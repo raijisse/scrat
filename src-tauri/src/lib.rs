@@ -1,4 +1,5 @@
 mod aggregation;
+mod projection;
 mod storage;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
