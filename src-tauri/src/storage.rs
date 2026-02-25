@@ -54,7 +54,7 @@ fn data_file_path() -> PathBuf {
 }
 
 pub fn dashboard_file_path() -> PathBuf {
-    data_dir().join("dashboard.txt")
+    data_dir().join("dashboard.html")
 }
 
 /// Migrate data from old location (~/.financial-planner/) to iCloud Drive if needed.
