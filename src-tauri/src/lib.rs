@@ -1,5 +1,6 @@
 mod aggregation;
 mod commands;
+mod dashboard;
 mod projection;
 mod storage;
 

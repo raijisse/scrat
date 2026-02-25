@@ -44,12 +44,37 @@ impl AppData {
     }
 }
 
-fn data_file_path() -> PathBuf {
+fn data_dir() -> PathBuf {
     let home = dirs::home_dir().expect("Could not find home directory");
-    home.join(".financial-planner").join("data.json")
+    home.join("Library/Mobile Documents/com~apple~CloudDocs/financial-planner")
+}
+
+fn data_file_path() -> PathBuf {
+    data_dir().join("data.json")
+}
+
+pub fn dashboard_file_path() -> PathBuf {
+    data_dir().join("dashboard.txt")
+}
+
+/// Migrate data from old location (~/.financial-planner/) to iCloud Drive if needed.
+fn migrate_if_needed() {
+    let home = dirs::home_dir().expect("Could not find home directory");
+    let old_path = home.join(".financial-planner").join("data.json");
+    let new_path = data_file_path();
+    if old_path.exists() && !new_path.exists() {
+        if let Some(parent) = new_path.parent() {
+            fs::create_dir_all(parent).ok();
+        }
+        fs::copy(&old_path, &new_path).ok();
+        fs::remove_file(&old_path).ok();
+        // Clean up old directory if empty
+        fs::remove_dir(home.join(".financial-planner")).ok();
+    }
 }
 
 pub fn load_data() -> AppData {
+    migrate_if_needed();
     let path = data_file_path();
     if path.exists() {
         let content = fs::read_to_string(&path).expect("Failed to read data file");
