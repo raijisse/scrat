@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Account, Projection, MonthlySnapshot } from "./types";
+import { AccountCard } from "./components/AccountCard";
 import { formatEuro } from "./utils";
 import "./App.css";
 
@@ -35,16 +36,28 @@ function App() {
 
       <main className="app-main">
         <section className="cards-grid">
-          {accounts.map((account) => (
-            <div key={account.id} className="card" style={{ borderColor: account.color }}>
-              <div className="card-header" style={{ color: account.color }}>
-                {account.label}
+          {accounts.map((account) => {
+            const acctProjection = projection?.per_account.find(
+              (p) => p.account_id === account.id
+            );
+            const acctSnapshots = snapshots.filter(
+              (s) => s.account_id === account.id
+            );
+            return (
+              <div key={account.id} className="card" style={{ borderColor: account.color }}>
+                <div className="card-header" style={{ color: account.color }}>
+                  {account.label}
+                </div>
+                <div className="card-body">
+                  <AccountCard
+                    account={account}
+                    projection={acctProjection}
+                    snapshots={acctSnapshots}
+                  />
+                </div>
               </div>
-              <div className="card-body">
-                <span className="text-secondary">Loading...</span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </section>
 
         <section className="card total-card">

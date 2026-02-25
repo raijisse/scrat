@@ -1,0 +1,42 @@
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-balance {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.balance-current {
+  font-weight: 700;
+}
+
+.balance-separator {
+  color: var(--text-secondary);
+}
+
+.balance-target {
+  color: var(--text-secondary);
+}
+
+.account-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.detail-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.detail-label {
+  color: var(--text-secondary);
+}
+
+.account-sparkline {
+  margin-top: 4px;
+}

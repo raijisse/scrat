@@ -1,0 +1,59 @@
+import type { Account, AccountProjection, MonthlySnapshot } from "../types";
+import { ProgressBar } from "./ProgressBar";
+import { Sparkline } from "./Sparkline";
+import { formatEuro } from "../utils";
+import "./AccountCard.css";
+
+interface Props {
+  account: Account;
+  projection: AccountProjection | undefined;
+  snapshots: MonthlySnapshot[];
+}
+
+export function AccountCard({ account, projection, snapshots }: Props) {
+  const currentBalance = projection?.current_balance ?? account.initial_balance;
+  const progressPct = (currentBalance / account.target) * 100;
+  const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
+  const totalGains = snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
+  const sparkData = snapshots.map((s) => s.balance);
+
+  if (sparkData.length === 0) {
+    sparkData.push(account.initial_balance);
+  }
+
+  return (
+    <div className="account-card">
+      <div className="account-balance">
+        <span className="balance-current" style={{ color: account.color }}>
+          {formatEuro(currentBalance)}
+        </span>
+        <span className="balance-separator"> / </span>
+        <span className="balance-target">{formatEuro(account.target)}</span>
+      </div>
+
+      <ProgressBar value={progressPct} color={account.color} />
+
+      <div className="account-details">
+        <div className="detail-row">
+          <span className="detail-label">versé</span>
+          <span className="detail-value" style={{ color: "var(--text-bright)" }}>
+            +{formatEuro(totalContributions)}
+          </span>
+        </div>
+        <div className="detail-row">
+          <span className="detail-label">plus-value</span>
+          <span
+            className="detail-value"
+            style={{ color: totalGains >= 0 ? "var(--green)" : "var(--red)" }}
+          >
+            {totalGains >= 0 ? "+" : ""}{formatEuro(totalGains)}
+          </span>
+        </div>
+      </div>
+
+      <div className="account-sparkline">
+        <Sparkline data={sparkData} color={account.color} />
+      </div>
+    </div>
+  );
+}
