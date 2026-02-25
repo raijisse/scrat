@@ -26,6 +26,12 @@ export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
 
   const months = [...new Set(snapshots.map((s) => s.month))].sort();
 
+  // Track last known balance per account to carry forward when a month has no entry
+  const lastKnown: Record<string, number> = {};
+  for (const account of accounts) {
+    lastKnown[account.id] = account.initial_balance;
+  }
+
   const chartData = months.map((month) => {
     const row: Record<string, string | number> = { month: formatMonth(month) };
     let total = 0;
@@ -33,7 +39,8 @@ export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
       const snap = snapshots.find(
         (s) => s.month === month && s.account_id === account.id
       );
-      const balance = snap?.balance ?? 0;
+      const balance = snap?.balance ?? lastKnown[account.id];
+      lastKnown[account.id] = balance;
       row[account.id] = balance;
       total += balance;
     }

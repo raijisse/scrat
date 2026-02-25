@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Account } from "../types";
 import "./EntryForm.css";
@@ -12,6 +12,12 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
   const today = new Date().toISOString().split("T")[0];
   const [date, setDate] = useState(today);
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+
+  useEffect(() => {
+    if (accounts.length > 0 && !accountId) {
+      setAccountId(accounts[0].id);
+    }
+  }, [accounts]);
   const [contribution, setContribution] = useState("");
   const [balance, setBalance] = useState("");
   const [submitting, setSubmitting] = useState(false);

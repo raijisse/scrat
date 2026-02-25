@@ -73,7 +73,7 @@ pub fn compute_projection(data: &AppData, today: NaiveDate) -> Projection {
             Some(today)
         } else if monthly_growth > 0.0 {
             let months_needed = (remaining / monthly_growth).ceil() as u32;
-            Some(add_months(today, months_needed))
+            if months_needed > 120 { None } else { Some(add_months(today, months_needed)) }
         } else { None };
 
         let on_track = estimated_target_date
@@ -104,7 +104,7 @@ pub fn compute_projection(data: &AppData, today: NaiveDate) -> Projection {
         Some(today)
     } else if total_monthly_growth > 0.0 {
         let months_needed = (total_remaining / total_monthly_growth).ceil() as u32;
-        Some(add_months(today, months_needed))
+        if months_needed > 120 { None } else { Some(add_months(today, months_needed)) }
     } else { None };
 
     Projection { per_account, total_current, total_target, estimated_target_date }
