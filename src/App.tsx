@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Account, Projection, MonthlySnapshot } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
+import { MonthlyChart } from "./components/MonthlyChart";
 import { formatEuro } from "./utils";
 import "./App.css";
 
@@ -75,7 +76,11 @@ function App() {
         <section className="card chart-card">
           <div className="card-header">ÉVOLUTION MENSUELLE</div>
           <div className="card-body">
-            <span className="text-secondary">No data yet</span>
+            <MonthlyChart
+              accounts={accounts}
+              snapshots={snapshots}
+              totalTarget={projection?.total_target ?? 55000}
+            />
           </div>
         </section>
 

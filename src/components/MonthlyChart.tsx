@@ -1,0 +1,109 @@
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ReferenceLine,
+  ResponsiveContainer,
+  Legend,
+} from "recharts";
+import type { Account, MonthlySnapshot } from "../types";
+import { formatEuro } from "../utils";
+import "./MonthlyChart.css";
+
+interface Props {
+  accounts: Account[];
+  snapshots: MonthlySnapshot[];
+  totalTarget: number;
+}
+
+export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
+  if (snapshots.length === 0) {
+    return <div className="chart-empty">Pas encore de données</div>;
+  }
+
+  const months = [...new Set(snapshots.map((s) => s.month))].sort();
+
+  const chartData = months.map((month) => {
+    const row: Record<string, string | number> = { month: formatMonth(month) };
+    let total = 0;
+    for (const account of accounts) {
+      const snap = snapshots.find(
+        (s) => s.month === month && s.account_id === account.id
+      );
+      const balance = snap?.balance ?? 0;
+      row[account.id] = balance;
+      total += balance;
+    }
+    row.total = total;
+    return row;
+  });
+
+  return (
+    <div className="monthly-chart">
+      <ResponsiveContainer width="100%" height={220}>
+        <AreaChart data={chartData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+          <XAxis
+            dataKey="month"
+            stroke="var(--text-secondary)"
+            fontSize={10}
+            tickLine={false}
+          />
+          <YAxis
+            stroke="var(--text-secondary)"
+            fontSize={10}
+            tickLine={false}
+            tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+          />
+          <Tooltip
+            contentStyle={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              fontSize: 11,
+              fontFamily: "JetBrains Mono, monospace",
+            }}
+            formatter={(value: number) => formatEuro(value)}
+            labelStyle={{ color: "var(--text-bright)" }}
+          />
+          <ReferenceLine
+            y={totalTarget}
+            stroke="var(--text-secondary)"
+            strokeDasharray="6 4"
+            label={{
+              value: `Target ${formatEuro(totalTarget)}`,
+              position: "right",
+              fill: "var(--text-secondary)",
+              fontSize: 10,
+            }}
+          />
+          {accounts.map((account) => (
+            <Area
+              key={account.id}
+              type="monotone"
+              dataKey={account.id}
+              name={account.label}
+              stackId="1"
+              stroke={account.color}
+              fill={account.color}
+              fillOpacity={0.15}
+              strokeWidth={1.5}
+            />
+          ))}
+          <Legend
+            wrapperStyle={{ fontSize: 10, fontFamily: "JetBrains Mono, monospace" }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function formatMonth(month: string): string {
+  const [year, m] = month.split("-");
+  const names = ["Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"];
+  return `${names[parseInt(m) - 1]} ${year.slice(2)}`;
+}
