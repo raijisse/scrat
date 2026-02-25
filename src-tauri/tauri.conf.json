@@ -12,9 +12,14 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Financial Planner",
-        "width": 800,
-        "height": 600
+        "width": 900,
+        "height": 750,
+        "minWidth": 700,
+        "minHeight": 600,
+        "decorations": true,
+        "resizable": true
       }
     ],
     "security": {
