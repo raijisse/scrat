@@ -4,6 +4,7 @@ import type { Account, Projection, MonthlySnapshot } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
+import { EntryForm } from "./components/EntryForm";
 import { formatEuro } from "./utils";
 import "./App.css";
 
@@ -87,7 +88,7 @@ function App() {
         <section className="card form-card">
           <div className="card-header">SAISIE</div>
           <div className="card-body">
-            <span className="text-secondary">Form placeholder</span>
+            <EntryForm accounts={accounts} onEntryAdded={loadData} />
           </div>
         </section>
       </main>
