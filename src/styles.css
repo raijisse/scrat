@@ -1,0 +1,36 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap');
+
+:root {
+  --bg-primary: #0a0a0f;
+  --bg-card: #0f0f1a;
+  --border: #1a1a2e;
+  --border-highlight: #2a2a4e;
+  --text-primary: #c0c0d0;
+  --text-secondary: #6a6a8a;
+  --text-bright: #e0e0f0;
+  --green: #00ff9f;
+  --cyan: #00d4ff;
+  --violet: #b388ff;
+  --amber: #ffb300;
+  --red: #ff5555;
+  --orange: #ff9f43;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'JetBrains Mono', monospace;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-primary); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }

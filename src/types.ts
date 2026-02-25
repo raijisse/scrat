@@ -1,0 +1,41 @@
+export interface Account {
+  id: string;
+  label: string;
+  initial_balance: number;
+  target: number;
+  color: string;
+}
+
+export interface Entry {
+  id: string;
+  account_id: string;
+  date: string;
+  contribution: number;
+  balance: number;
+}
+
+export interface MonthlySnapshot {
+  month: string;
+  account_id: string;
+  balance: number;
+  total_contributions: number;
+  capital_gain: number;
+  progress_pct: number;
+}
+
+export interface AccountProjection {
+  account_id: string;
+  current_balance: number;
+  target: number;
+  monthly_avg_contribution: number;
+  monthly_avg_gain: number;
+  estimated_target_date: string | null;
+  on_track: boolean;
+}
+
+export interface Projection {
+  per_account: AccountProjection[];
+  total_current: number;
+  total_target: number;
+  estimated_target_date: string | null;
+}

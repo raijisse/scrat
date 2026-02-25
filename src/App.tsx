@@ -1,50 +1,74 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import type { Account, Projection, MonthlySnapshot } from "./types";
+import { formatEuro } from "./utils";
 import "./App.css";
 
 function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [projection, setProjection] = useState<Projection | null>(null);
+  const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+  const loadData = async () => {
+    const accs = await invoke<Account[]>("get_accounts");
+    const proj = await invoke<Projection>("get_projection");
+    const snaps = await invoke<MonthlySnapshot[]>("get_monthly_snapshots");
+    setAccounts(accs);
+    setProjection(proj);
+    setSnapshots(snaps);
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <div className="app">
+      <header className="app-header">
+        <span className="app-title">FINANCIAL PLANNER</span>
+        <span className="app-subtitle">
+          {projection
+            ? `${formatEuro(projection.total_current)} / ${formatEuro(projection.total_target)}`
+            : "Loading..."}
+        </span>
+      </header>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
+      <main className="app-main">
+        <section className="cards-grid">
+          {accounts.map((account) => (
+            <div key={account.id} className="card" style={{ borderColor: account.color }}>
+              <div className="card-header" style={{ color: account.color }}>
+                {account.label}
+              </div>
+              <div className="card-body">
+                <span className="text-secondary">Loading...</span>
+              </div>
+            </div>
+          ))}
+        </section>
 
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+        <section className="card total-card">
+          <div className="card-header">TOTAL</div>
+          <div className="card-body">
+            <span className="text-secondary">Loading...</span>
+          </div>
+        </section>
+
+        <section className="card chart-card">
+          <div className="card-header">ÉVOLUTION MENSUELLE</div>
+          <div className="card-body">
+            <span className="text-secondary">No data yet</span>
+          </div>
+        </section>
+
+        <section className="card form-card">
+          <div className="card-header">SAISIE</div>
+          <div className="card-body">
+            <span className="text-secondary">Form placeholder</span>
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }
 
