@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Account, Projection, MonthlySnapshot } from "./types";
 import { AccountCard } from "./components/AccountCard";
+import { TotalCard } from "./components/TotalCard";
 import { formatEuro } from "./utils";
 import "./App.css";
 
@@ -63,7 +64,11 @@ function App() {
         <section className="card total-card">
           <div className="card-header">TOTAL</div>
           <div className="card-body">
-            <span className="text-secondary">Loading...</span>
+            {projection ? (
+              <TotalCard projection={projection} />
+            ) : (
+              <span className="text-secondary">Loading...</span>
+            )}
           </div>
         </section>
 

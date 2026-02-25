@@ -1,0 +1,27 @@
+.total-card-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.total-balance {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.total-current {
+  color: var(--text-bright);
+}
+
+.total-separator {
+  color: var(--text-secondary);
+}
+
+.total-target {
+  color: var(--text-secondary);
+}
+
+.total-projection {
+  font-size: 12px;
+  font-weight: 500;
+}
