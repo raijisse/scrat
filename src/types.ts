@@ -44,6 +44,7 @@ export interface Property {
   id: string;
   label: string;
   purchase_price: number;
+  share: number;
 }
 
 export interface PropertyUpdate {
@@ -60,6 +61,7 @@ export interface PropertySummary {
   purchase_price: number;
   estimated_value: number;
   crd: number;
+  share: number;
   equity: number;
 }
 
@@ -67,6 +69,5 @@ export interface NetWorth {
   total_savings: number;
   total_equity: number;
   total: number;
-  property_share: number;
   properties: PropertySummary[];
 }

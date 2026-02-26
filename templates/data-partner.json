@@ -1,0 +1,12 @@
+{
+  "accounts": [
+    { "id": "livret-a", "label": "Livret A", "initial_balance": 21490.0, "target": 21490.0, "color": "#00ff9f" },
+    { "id": "per", "label": "PER", "initial_balance": 2750.0, "target": 4000.0, "color": "#b388ff" },
+    { "id": "pee", "label": "PEE BL", "initial_balance": 8080.0, "target": 8080.0, "color": "#ffb300" },
+    { "id": "pea", "label": "PEA", "initial_balance": 2015.0, "target": 4200.0, "color": "#00d4ff" }
+  ],
+  "entries": [],
+  "properties": [],
+  "property_updates": [],
+  "objective_deadline": "2026-12-31"
+}

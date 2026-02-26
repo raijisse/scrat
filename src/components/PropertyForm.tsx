@@ -17,6 +17,7 @@ export function PropertyForm({ properties, onUpdated }: Props) {
   const [crd, setCrd] = useState("");
   const [newLabel, setNewLabel] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("");
+  const [share, setShare] = useState("100");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -52,15 +53,17 @@ export function PropertyForm({ properties, onUpdated }: Props) {
 
   const handleSubmitNew = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newLabel || !purchasePrice) return;
+    if (!newLabel || !purchasePrice || !share) return;
     setSubmitting(true);
     try {
       await invoke("add_property", {
         label: newLabel,
         purchasePrice: parseFloat(purchasePrice),
+        share: parseFloat(share) / 100,
       });
       setNewLabel("");
       setPurchasePrice("");
+      setShare("100");
       setMode("update");
       onUpdated();
     } catch (err) {
@@ -128,6 +131,10 @@ export function PropertyForm({ properties, onUpdated }: Props) {
           <label className="form-field">
             <span className="form-label">Prix d'achat</span>
             <input type="number" step="1" placeholder="290000" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} className="form-input" required />
+          </label>
+          <label className="form-field">
+            <span className="form-label">Ma part (%)</span>
+            <input type="number" step="1" min="1" max="100" placeholder="55" value={share} onChange={(e) => setShare(e.target.value)} className="form-input" required />
           </label>
           <button type="submit" className="form-submit" disabled={submitting}>
             {submitting ? "..." : "CRÉER"}

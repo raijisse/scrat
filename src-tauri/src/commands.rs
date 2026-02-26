@@ -60,8 +60,8 @@ pub fn get_properties() -> Vec<Property> {
 }
 
 #[tauri::command]
-pub fn add_property(label: String, purchase_price: f64) -> Property {
-    let prop = storage::add_property(label, purchase_price);
+pub fn add_property(label: String, purchase_price: f64, share: f64) -> Property {
+    let prop = storage::add_property(label, purchase_price, share);
     dashboard::refresh_dashboard();
     prop
 }

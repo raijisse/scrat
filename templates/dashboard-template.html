@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', monospace;
+    background: #0a0a0f;
+    color: #c0c0d0;
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+  }
+  .header {
+    border: 1px solid #1a1a2e;
+    border-radius: 6px;
+    background: #0f0f1a;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .header-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: #6a6a8a;
+    margin-bottom: 8px;
+  }
+  .header-balance {
+    font-size: 22px;
+    font-weight: 700;
+    color: #e0e0f0;
+  }
+  .header-target {
+    color: #6a6a8a;
+    font-weight: 400;
+  }
+  .progress {
+    position: relative;
+    height: 8px;
+    background: #0a0a0f;
+    border: 1px solid #1a1a2e;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 10px;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 3px;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .card {
+    border: 1px solid #1a1a2e;
+    border-radius: 6px;
+    background: #0f0f1a;
+    padding: 12px;
+    border-top: 2px solid;
+  }
+  .card-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    margin-bottom: 6px;
+  }
+  .card-balance {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .card-target {
+    font-size: 11px;
+    color: #6a6a8a;
+    margin-bottom: 8px;
+  }
+  .pct {
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 4px;
+    text-align: right;
+  }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 2px;
+  }
+  .label { color: #6a6a8a; }
+  .value { font-weight: 600; color: #e0e0f0; }
+  .separator { border-top: 1px solid #1a1a2e; margin: 4px 0; }
+  .footer {
+    text-align: center;
+    font-size: 10px;
+    color: #3a3a5a;
+    margin-top: 16px;
+    letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+<script>
+const DATA = __DATA_JSON__;
+
+function formatEuro(n) {
+  const abs = Math.abs(n);
+  let formatted;
+  if (abs >= 1000) {
+    const whole = Math.floor(abs);
+    const thousands = Math.floor(whole / 1000);
+    const remainder = whole % 1000;
+    formatted = remainder === 0
+      ? thousands + '\u202f000'
+      : thousands + '\u202f' + String(remainder).padStart(3, '0');
+  } else {
+    formatted = String(Math.floor(abs));
+  }
+  return (n < 0 ? '-' : '') + formatted + '\u202f€';
+}
+
+function getBalance(accountId) {
+  const entries = DATA.entries
+    .filter(e => e.account_id === accountId)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (entries.length > 0) return entries[entries.length - 1].balance;
+  const acct = DATA.accounts.find(a => a.id === accountId);
+  return acct ? acct.initial_balance : 0;
+}
+
+// Compute totals
+let totalCurrent = 0;
+let totalTarget = 0;
+DATA.accounts.forEach(a => {
+  totalCurrent += getBalance(a.id);
+  totalTarget += a.target;
+});
+const totalPct = totalTarget > 0 ? (totalCurrent / totalTarget) * 100 : 100;
+const barColor = totalPct >= 100 ? '#00ff9f' : '#ff9f43';
+
+let html = '';
+
+// Header
+html += '<div class="header">';
+html += '<div class="header-title">FINANCIAL PLANNER</div>';
+html += '<div class="header-balance">' + formatEuro(totalCurrent) + ' <span class="header-target">/ ' + formatEuro(totalTarget) + '</span></div>';
+html += '<div class="progress"><div class="progress-fill" style="width:' + Math.min(totalPct, 100).toFixed(1) + '%;background:' + barColor + '"></div></div>';
+html += '</div>';
+
+// Account cards
+html += '<div class="cards">';
+DATA.accounts.forEach(acct => {
+  const bal = getBalance(acct.id);
+  const pct = acct.target > 0 ? (bal / acct.target) * 100 : 100;
+  html += '<div class="card" style="border-top-color:' + acct.color + '">';
+  html += '<div class="card-label" style="color:' + acct.color + '">' + acct.label.toUpperCase() + '</div>';
+  html += '<div class="card-balance" style="color:' + acct.color + '">' + formatEuro(bal) + '</div>';
+  html += '<div class="card-target">/ ' + formatEuro(acct.target) + '</div>';
+  html += '<div class="progress"><div class="progress-fill" style="width:' + Math.min(pct, 100).toFixed(1) + '%;background:' + acct.color + '"></div></div>';
+  html += '<div class="pct" style="color:' + acct.color + '">' + pct.toFixed(1) + '%</div>';
+  html += '</div>';
+});
+html += '</div>';
+
+// Property section
+if (DATA.properties && DATA.properties.length > 0) {
+  html += '<div class="header" style="margin-top:12px"><div class="header-title">PATRIMOINE</div></div>';
+  html += '<div class="cards">';
+
+  let totalEquity = 0;
+  DATA.properties.forEach(prop => {
+    const share = prop.share || 1.0;
+    const updates = (DATA.property_updates || [])
+      .filter(u => u.property_id === prop.id)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const latest = updates.length > 0 ? updates[updates.length - 1] : null;
+    const estValue = latest ? latest.estimated_value : prop.purchase_price;
+    const crd = latest ? latest.crd : 0;
+    const fullEquity = estValue - crd;
+    const equity = fullEquity * share;
+    totalEquity += equity;
+    const ownerPct = estValue > 0 ? (equity / estValue) * 100 : 0;
+
+    html += '<div class="card" style="border-top-color:#4a9eff">';
+    html += '<div class="card-label" style="color:#4a9eff">' + prop.label.toUpperCase() + '</div>';
+    html += '<div class="row" style="font-size:12px"><span class="label">Valeur</span><span class="value">' + formatEuro(estValue) + '</span></div>';
+    html += '<div class="row" style="font-size:12px"><span class="label">CRD</span><span style="color:#ff9f43;font-weight:600">-' + formatEuro(crd) + '</span></div>';
+    html += '<div class="separator"></div>';
+    html += '<div class="row" style="font-size:14px"><span class="label">Equity (' + Math.round(share * 100) + '%)</span><span style="color:#4a9eff;font-weight:700">' + formatEuro(equity) + '</span></div>';
+    html += '<div class="progress"><div class="progress-fill" style="width:' + Math.min(ownerPct, 100).toFixed(1) + '%;background:#4a9eff"></div></div>';
+    html += '<div class="pct" style="color:#4a9eff">' + ownerPct.toFixed(1) + '%</div>';
+    html += '</div>';
+  });
+  html += '</div>';
+
+  // Net worth
+  html += '<div class="header" style="margin-top:12px">';
+  html += '<div class="header-title">NET WORTH</div>';
+  html += '<div class="row" style="font-size:13px;margin-top:6px"><span class="label">Épargne</span><span class="value">' + formatEuro(totalCurrent) + '</span></div>';
+  html += '<div class="row" style="font-size:13px;margin-top:4px"><span class="label">Equity immo</span><span style="color:#4a9eff;font-weight:600">' + formatEuro(totalEquity) + '</span></div>';
+  html += '<div class="separator" style="margin:6px 0"></div>';
+  html += '<div class="row" style="font-size:16px"><span style="color:#e0e0f0;font-weight:700">TOTAL</span><span style="color:#e0e0f0;font-weight:700">' + formatEuro(totalCurrent + totalEquity) + '</span></div>';
+  html += '</div>';
+}
+
+// Footer
+const now = new Date();
+const pad = n => String(n).padStart(2, '0');
+const dateStr = pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + '/' + now.getFullYear() + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+html += '<div class="footer">MIS À JOUR: ' + dateStr + '</div>';
+
+document.body.innerHTML = html;
+</script>
+</body>
+</html>

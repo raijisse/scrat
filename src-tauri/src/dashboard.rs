@@ -256,7 +256,7 @@ pub fn refresh_dashboard() {
   </div>
   <div style="border-top:1px solid #1a1a2e;margin:4px 0"></div>
   <div style="display:flex;justify-content:space-between;font-size:14px">
-    <span style="color:#6a6a8a">Equity</span>
+    <span style="color:#6a6a8a">Equity ({}%)</span>
     <span style="color:#4a9eff;font-weight:700">{}</span>
   </div>
   <div class="progress"><div class="progress-fill" style="width:{:.1}%;background:#4a9eff"></div></div>
@@ -265,6 +265,7 @@ pub fn refresh_dashboard() {
                 prop.label.to_uppercase(),
                 format_euro(prop.estimated_value),
                 format_euro(prop.crd),
+                (prop.share * 100.0).round() as i32,
                 format_euro(prop.equity),
                 ownership_pct.min(100.0),
                 ownership_pct,
@@ -282,7 +283,7 @@ pub fn refresh_dashboard() {
     <span style="color:#e0e0f0;font-weight:600">{}</span>
   </div>
   <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:4px">
-    <span style="color:#6a6a8a">Equity immo ({}%)</span>
+    <span style="color:#6a6a8a">Equity immo</span>
     <span style="color:#4a9eff;font-weight:600">{}</span>
   </div>
   <div style="border-top:1px solid #1a1a2e;margin:6px 0"></div>
@@ -292,7 +293,6 @@ pub fn refresh_dashboard() {
   </div>
 </div>"#,
             format_euro(net_worth.total_savings),
-            (net_worth.property_share * 100.0).round() as i32,
             format_euro(net_worth.total_equity),
             format_euro(net_worth.total),
         ).unwrap();

@@ -27,6 +27,8 @@ pub struct Property {
     pub id: String,
     pub label: String,
     pub purchase_price: f64,
+    #[serde(default = "default_property_share")]
+    pub share: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,8 +48,6 @@ pub struct AppData {
     pub properties: Vec<Property>,
     #[serde(default)]
     pub property_updates: Vec<PropertyUpdate>,
-    #[serde(default = "default_property_share")]
-    pub property_share: f64,
     pub objective_deadline: NaiveDate,
 }
 
@@ -67,7 +67,6 @@ impl AppData {
             entries: vec![],
             properties: vec![],
             property_updates: vec![],
-            property_share: 1.0,
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         }
     }
@@ -149,12 +148,13 @@ pub fn delete_entry(entry_id: &str) -> bool {
     deleted
 }
 
-pub fn add_property(label: String, purchase_price: f64) -> Property {
+pub fn add_property(label: String, purchase_price: f64, share: f64) -> Property {
     let mut data = load_data();
     let property = Property {
         id: Uuid::new_v4().to_string(),
         label,
         purchase_price,
+        share,
     };
     data.properties.push(property.clone());
     save_data(&data);
@@ -235,11 +235,13 @@ mod tests {
             id: "prop-1".into(),
             label: "Résidence principale".into(),
             purchase_price: 290000.0,
+            share: 0.55,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let parsed: Property = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.label, "Résidence principale");
         assert_eq!(parsed.purchase_price, 290000.0);
+        assert_eq!(parsed.share, 0.55);
     }
 
     #[test]

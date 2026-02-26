@@ -26,7 +26,7 @@ export function PropertyCard({ property }: Props) {
       </div>
       <div className="property-separator" />
       <div className="property-row">
-        <span className="property-label">Equity</span>
+        <span className="property-label">Equity ({Math.round(property.share * 100)}%)</span>
         <span className="property-value property-equity">{formatEuro(property.equity)}</span>
       </div>
       <ProgressBar value={ownershipPct} color={PROPERTY_COLOR} />
