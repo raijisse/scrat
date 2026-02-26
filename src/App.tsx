@@ -55,7 +55,7 @@ function App() {
     <div className="app">
       <header className="app-header">
         <div className="app-header-top">
-          <span className="app-title">FINANCIAL PLANNER</span>
+          <span className="app-title">ASCENT</span>
           {profiles.length > 1 && (
             <div className="profile-selector">
               {profiles.map((p) => (

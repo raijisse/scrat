@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "financial-planner",
+  "productName": "Ascent",
   "version": "0.1.0",
-  "identifier": "com.regisrauzy.financial-planner",
+  "identifier": "com.regisrauzy.ascent",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Financial Planner",
+        "title": "Ascent",
         "width": 900,
         "height": 750,
         "minWidth": 700,

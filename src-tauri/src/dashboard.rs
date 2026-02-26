@@ -147,7 +147,7 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 
     // App title
     write!(html, r#"<div class="header">
-  <div class="header-title">FINANCIAL PLANNER</div>
+  <div class="header-title">ASCENT</div>
 </div>
 "#).unwrap();
 

@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    financial_planner_lib::run()
+    ascent_lib::run()
 }

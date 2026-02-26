@@ -88,7 +88,7 @@ pub struct ProfilesConfig {
 
 fn base_dir() -> PathBuf {
     let home = dirs::home_dir().expect("Could not find home directory");
-    home.join("Library/Mobile Documents/com~apple~CloudDocs/financial-planner")
+    home.join("Library/Mobile Documents/com~apple~CloudDocs/ascent")
 }
 
 fn profiles_file_path() -> PathBuf {
