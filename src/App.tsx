@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Account, Projection, MonthlySnapshot } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, NetWorth } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
-import { EntryForm } from "./components/EntryForm";
+import { PropertyCard } from "./components/PropertyCard";
+import { NetWorthCard } from "./components/NetWorthCard";
+import { TabbedForm } from "./components/TabbedForm";
 import { formatEuro } from "./utils";
 import "./App.css";
 
@@ -12,19 +14,27 @@ function App() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [projection, setProjection] = useState<Projection | null>(null);
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
 
   const loadData = async () => {
     const accs = await invoke<Account[]>("get_accounts");
     const proj = await invoke<Projection>("get_projection");
     const snaps = await invoke<MonthlySnapshot[]>("get_monthly_snapshots");
+    const props = await invoke<Property[]>("get_properties");
+    const nw = await invoke<NetWorth>("get_net_worth");
     setAccounts(accs);
     setProjection(proj);
     setSnapshots(snaps);
+    setProperties(props);
+    setNetWorth(nw);
   };
 
   useEffect(() => {
     loadData();
   }, []);
+
+  const hasProperties = netWorth !== null && netWorth.properties.length > 0;
 
   return (
     <div className="app">
@@ -64,7 +74,7 @@ function App() {
         </section>
 
         <section className="card total-card">
-          <div className="card-header">TOTAL</div>
+          <div className="card-header">TOTAL ÉPARGNE</div>
           <div className="card-body">
             {projection ? (
               <TotalCard projection={projection} />
@@ -85,10 +95,38 @@ function App() {
           </div>
         </section>
 
+        {hasProperties && (
+          <>
+            <section className={netWorth.properties.length === 1 ? "cards-grid-single" : "cards-grid"}>
+              {netWorth.properties.map((prop) => (
+                <div key={prop.property_id} className="card" style={{ borderColor: "#4a9eff" }}>
+                  <div className="card-header" style={{ color: "#4a9eff" }}>
+                    {prop.label}
+                  </div>
+                  <div className="card-body">
+                    <PropertyCard property={prop} />
+                  </div>
+                </div>
+              ))}
+            </section>
+
+            <section className="card total-card" style={{ borderColor: "#2a2a4e" }}>
+              <div className="card-header">NET WORTH</div>
+              <div className="card-body">
+                <NetWorthCard netWorth={netWorth} />
+              </div>
+            </section>
+          </>
+        )}
+
         <section className="card form-card">
           <div className="card-header">SAISIE</div>
           <div className="card-body">
-            <EntryForm accounts={accounts} onEntryAdded={loadData} />
+            <TabbedForm
+              accounts={accounts}
+              properties={properties}
+              onDataChanged={loadData}
+            />
           </div>
         </section>
       </main>

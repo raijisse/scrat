@@ -77,3 +77,9 @@
 .text-secondary {
   color: var(--text-secondary);
 }
+
+.cards-grid-single {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
