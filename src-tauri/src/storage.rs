@@ -72,50 +72,98 @@ impl AppData {
     }
 }
 
-fn data_dir() -> PathBuf {
+// --- Profile management ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfilesConfig {
+    pub profiles: Vec<Profile>,
+}
+
+fn base_dir() -> PathBuf {
     let home = dirs::home_dir().expect("Could not find home directory");
     home.join("Library/Mobile Documents/com~apple~CloudDocs/financial-planner")
 }
 
-fn data_file_path() -> PathBuf {
-    data_dir().join("data.json")
+fn profiles_file_path() -> PathBuf {
+    base_dir().join("profiles.json")
 }
 
-pub fn dashboard_file_path() -> PathBuf {
-    data_dir().join("dashboard.html")
+fn profile_dir(profile: &str) -> PathBuf {
+    base_dir().join(profile)
 }
 
-/// Migrate data from old location (~/.financial-planner/) to iCloud Drive if needed.
-fn migrate_if_needed() {
-    let home = dirs::home_dir().expect("Could not find home directory");
-    let old_path = home.join(".financial-planner").join("data.json");
-    let new_path = data_file_path();
-    if old_path.exists() && !new_path.exists() {
-        if let Some(parent) = new_path.parent() {
-            fs::create_dir_all(parent).ok();
-        }
-        fs::copy(&old_path, &new_path).ok();
-        fs::remove_file(&old_path).ok();
-        // Clean up old directory if empty
-        fs::remove_dir(home.join(".financial-planner")).ok();
+fn data_file_path(profile: &str) -> PathBuf {
+    profile_dir(profile).join("data.json")
+}
+
+pub fn dashboard_file_path(profile: &str) -> PathBuf {
+    profile_dir(profile).join("dashboard.html")
+}
+
+pub fn load_profiles() -> ProfilesConfig {
+    let path = profiles_file_path();
+    if path.exists() {
+        let content = fs::read_to_string(&path).expect("Failed to read profiles.json");
+        serde_json::from_str(&content).expect("Failed to parse profiles.json")
+    } else {
+        let config = ProfilesConfig {
+            profiles: vec![
+                Profile { id: "regis".into(), name: "Régis".into(), color: "#00ff9f".into() },
+            ],
+        };
+        save_profiles(&config);
+        config
     }
 }
 
-pub fn load_data() -> AppData {
-    migrate_if_needed();
-    let path = data_file_path();
+pub fn save_profiles(config: &ProfilesConfig) {
+    let path = profiles_file_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("Failed to create base directory");
+    }
+    let json = serde_json::to_string_pretty(config).expect("Failed to serialize profiles");
+    fs::write(&path, json).expect("Failed to write profiles.json");
+}
+
+/// Migrate from flat layout (data.json at root) to profile layout (regis/data.json).
+fn migrate_to_profiles_if_needed() {
+    let old_data = base_dir().join("data.json");
+    let new_data = data_file_path("regis");
+    if old_data.exists() && !new_data.exists() {
+        fs::create_dir_all(profile_dir("regis")).ok();
+        fs::rename(&old_data, &new_data).ok();
+        // Move dashboard too
+        let old_dash = base_dir().join("dashboard.html");
+        if old_dash.exists() {
+            fs::rename(&old_dash, dashboard_file_path("regis")).ok();
+        }
+    }
+}
+
+// --- Data loading/saving (profile-aware) ---
+
+pub fn load_data(profile: &str) -> AppData {
+    migrate_to_profiles_if_needed();
+    let path = data_file_path(profile);
     if path.exists() {
         let content = fs::read_to_string(&path).expect("Failed to read data file");
         serde_json::from_str(&content).expect("Failed to parse data file")
     } else {
         let data = AppData::default_data();
-        save_data(&data);
+        save_data(profile, &data);
         data
     }
 }
 
-pub fn save_data(data: &AppData) {
-    let path = data_file_path();
+pub fn save_data(profile: &str, data: &AppData) {
+    let path = data_file_path(profile);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("Failed to create data directory");
     }
@@ -123,8 +171,8 @@ pub fn save_data(data: &AppData) {
     fs::write(&path, json).expect("Failed to write data file");
 }
 
-pub fn add_entry(account_id: String, date: NaiveDate, contribution: f64, balance: f64) -> Entry {
-    let mut data = load_data();
+pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64) -> Entry {
+    let mut data = load_data(profile);
     let entry = Entry {
         id: Uuid::new_v4().to_string(),
         account_id,
@@ -133,23 +181,23 @@ pub fn add_entry(account_id: String, date: NaiveDate, contribution: f64, balance
         balance,
     };
     data.entries.push(entry.clone());
-    save_data(&data);
+    save_data(profile, &data);
     entry
 }
 
-pub fn delete_entry(entry_id: &str) -> bool {
-    let mut data = load_data();
+pub fn delete_entry(profile: &str, entry_id: &str) -> bool {
+    let mut data = load_data(profile);
     let len_before = data.entries.len();
     data.entries.retain(|e| e.id != entry_id);
     let deleted = data.entries.len() < len_before;
     if deleted {
-        save_data(&data);
+        save_data(profile, &data);
     }
     deleted
 }
 
-pub fn add_property(label: String, purchase_price: f64, share: f64) -> Property {
-    let mut data = load_data();
+pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f64) -> Property {
+    let mut data = load_data(profile);
     let property = Property {
         id: Uuid::new_v4().to_string(),
         label,
@@ -157,29 +205,30 @@ pub fn add_property(label: String, purchase_price: f64, share: f64) -> Property 
         share,
     };
     data.properties.push(property.clone());
-    save_data(&data);
+    save_data(profile, &data);
     property
 }
 
-pub fn delete_property(property_id: &str) -> bool {
-    let mut data = load_data();
+pub fn delete_property(profile: &str, property_id: &str) -> bool {
+    let mut data = load_data(profile);
     let len_before = data.properties.len();
     data.properties.retain(|p| p.id != property_id);
     let deleted = data.properties.len() < len_before;
     if deleted {
         data.property_updates.retain(|u| u.property_id != property_id);
-        save_data(&data);
+        save_data(profile, &data);
     }
     deleted
 }
 
 pub fn add_property_update(
+    profile: &str,
     property_id: String,
     date: NaiveDate,
     estimated_value: f64,
     crd: f64,
 ) -> PropertyUpdate {
-    let mut data = load_data();
+    let mut data = load_data(profile);
     let update = PropertyUpdate {
         id: Uuid::new_v4().to_string(),
         property_id,
@@ -188,7 +237,7 @@ pub fn add_property_update(
         crd,
     };
     data.property_updates.push(update.clone());
-    save_data(&data);
+    save_data(profile, &data);
     update
 }
 

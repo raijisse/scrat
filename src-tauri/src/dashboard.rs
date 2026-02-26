@@ -7,8 +7,8 @@ use std::fmt::Write;
 use std::fs;
 
 /// Generate a styled HTML dashboard for iOS Shortcut (Quick Look renders HTML).
-pub fn refresh_dashboard() {
-    let data = storage::load_data();
+pub fn refresh_dashboard(profile: &str) {
+    let data = storage::load_data(profile);
     let today = Local::now().date_naive();
     let projection = compute_projection(&data, today);
     let snapshots = compute_monthly_snapshots(&data);
@@ -306,7 +306,7 @@ pub fn refresh_dashboard() {
         Local::now().format("%d/%m/%Y %H:%M").to_string().to_uppercase()
     ).unwrap();
 
-    let path = storage::dashboard_file_path();
+    let path = storage::dashboard_file_path(profile);
     fs::write(&path, html).expect("Failed to write dashboard.html");
 }
 

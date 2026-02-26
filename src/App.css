@@ -8,12 +8,46 @@
 
 .app-header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
   padding: 8px 16px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--bg-card);
+}
+
+.app-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.profile-selector {
+  display: flex;
+  gap: 4px;
+}
+
+.profile-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.profile-btn:hover {
+  color: var(--text-bright);
+}
+
+.profile-btn-active {
+  border-style: solid;
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .app-title {

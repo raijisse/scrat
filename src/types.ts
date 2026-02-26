@@ -1,3 +1,9 @@
+export interface Profile {
+  id: string;
+  name: string;
+  color: string;
+}
+
 export interface Account {
   id: string;
   label: string;

@@ -2,18 +2,57 @@ use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
 use crate::dashboard;
 use crate::projection::{compute_projection, Projection};
 use crate::net_worth::{compute_net_worth, NetWorth};
-use crate::storage::{self, Account, Entry, Property, PropertyUpdate};
+use crate::storage::{self, Account, Entry, Profile, Property, PropertyUpdate};
 use chrono::{Local, NaiveDate};
+use std::sync::Mutex;
+use tauri::State;
+
+pub struct AppState {
+    pub current_profile: Mutex<String>,
+}
+
+// --- Profile commands ---
 
 #[tauri::command]
-pub fn get_accounts() -> Vec<Account> {
-    let data = storage::load_data();
+pub fn get_profiles() -> Vec<Profile> {
+    let config = storage::load_profiles();
+    config.profiles
+}
+
+#[tauri::command]
+pub fn get_current_profile(state: State<'_, AppState>) -> String {
+    state.current_profile.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn set_current_profile(state: State<'_, AppState>, profile_id: String) -> String {
+    let mut current = state.current_profile.lock().unwrap();
+    *current = profile_id.clone();
+    profile_id
+}
+
+#[tauri::command]
+pub fn add_profile(id: String, name: String, color: String) -> Profile {
+    let mut config = storage::load_profiles();
+    let profile = Profile { id, name, color };
+    config.profiles.push(profile.clone());
+    storage::save_profiles(&config);
+    profile
+}
+
+// --- Data commands (profile-aware) ---
+
+#[tauri::command]
+pub fn get_accounts(state: State<'_, AppState>) -> Vec<Account> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
     data.accounts
 }
 
 #[tauri::command]
-pub fn get_entries(account_id: Option<String>) -> Vec<Entry> {
-    let data = storage::load_data();
+pub fn get_entries(state: State<'_, AppState>, account_id: Option<String>) -> Vec<Entry> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
     match account_id {
         Some(id) => data.entries.into_iter().filter(|e| e.account_id == id).collect(),
         None => data.entries,
@@ -21,76 +60,85 @@ pub fn get_entries(account_id: Option<String>) -> Vec<Entry> {
 }
 
 #[tauri::command]
-pub fn add_entry(account_id: String, date: String, contribution: f64, balance: f64) -> Result<Entry, String> {
+pub fn add_entry(state: State<'_, AppState>, account_id: String, date: String, contribution: f64, balance: f64) -> Result<Entry, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
     let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
         .map_err(|e| format!("Invalid date format: {}", e))?;
-    let entry = storage::add_entry(account_id, parsed_date, contribution, balance);
-    dashboard::refresh_dashboard();
+    let entry = storage::add_entry(&profile, account_id, parsed_date, contribution, balance);
+    dashboard::refresh_dashboard(&profile);
     Ok(entry)
 }
 
 #[tauri::command]
-pub fn delete_entry(entry_id: String) -> bool {
-    let deleted = storage::delete_entry(&entry_id);
+pub fn delete_entry(state: State<'_, AppState>, entry_id: String) -> bool {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let deleted = storage::delete_entry(&profile, &entry_id);
     if deleted {
-        dashboard::refresh_dashboard();
+        dashboard::refresh_dashboard(&profile);
     }
     deleted
 }
 
 #[tauri::command]
-pub fn get_monthly_snapshots() -> Vec<MonthlySnapshot> {
-    let data = storage::load_data();
+pub fn get_monthly_snapshots(state: State<'_, AppState>) -> Vec<MonthlySnapshot> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
     compute_monthly_snapshots(&data)
 }
 
 #[tauri::command]
-pub fn get_projection() -> Projection {
-    let data = storage::load_data();
+pub fn get_projection(state: State<'_, AppState>) -> Projection {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let data = storage::load_data(&profile);
     let today = Local::now().date_naive();
-    // Refresh dashboard on every projection load (app startup + after entries)
-    dashboard::refresh_dashboard();
+    dashboard::refresh_dashboard(&profile);
     compute_projection(&data, today)
 }
 
 #[tauri::command]
-pub fn get_properties() -> Vec<Property> {
-    let data = storage::load_data();
+pub fn get_properties(state: State<'_, AppState>) -> Vec<Property> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
     data.properties
 }
 
 #[tauri::command]
-pub fn add_property(label: String, purchase_price: f64, share: f64) -> Property {
-    let prop = storage::add_property(label, purchase_price, share);
-    dashboard::refresh_dashboard();
+pub fn add_property(state: State<'_, AppState>, label: String, purchase_price: f64, share: f64) -> Property {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let prop = storage::add_property(&profile, label, purchase_price, share);
+    dashboard::refresh_dashboard(&profile);
     prop
 }
 
 #[tauri::command]
-pub fn delete_property(property_id: String) -> bool {
-    let deleted = storage::delete_property(&property_id);
+pub fn delete_property(state: State<'_, AppState>, property_id: String) -> bool {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let deleted = storage::delete_property(&profile, &property_id);
     if deleted {
-        dashboard::refresh_dashboard();
+        dashboard::refresh_dashboard(&profile);
     }
     deleted
 }
 
 #[tauri::command]
 pub fn add_property_update(
+    state: State<'_, AppState>,
     property_id: String,
     date: String,
     estimated_value: f64,
     crd: f64,
 ) -> Result<PropertyUpdate, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
     let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
         .map_err(|e| format!("Invalid date format: {}", e))?;
-    let update = storage::add_property_update(property_id, parsed_date, estimated_value, crd);
-    dashboard::refresh_dashboard();
+    let update = storage::add_property_update(&profile, property_id, parsed_date, estimated_value, crd);
+    dashboard::refresh_dashboard(&profile);
     Ok(update)
 }
 
 #[tauri::command]
-pub fn get_net_worth() -> NetWorth {
-    let data = storage::load_data();
+pub fn get_net_worth(state: State<'_, AppState>) -> NetWorth {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
     compute_net_worth(&data)
 }

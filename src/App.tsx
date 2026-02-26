@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Account, Projection, MonthlySnapshot, Property, NetWorth } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, NetWorth, Profile } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -11,11 +11,26 @@ import { formatEuro } from "./utils";
 import "./App.css";
 
 function App() {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [currentProfile, setCurrentProfile] = useState<string>("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [projection, setProjection] = useState<Projection | null>(null);
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
+
+  const loadProfiles = async () => {
+    const profs = await invoke<Profile[]>("get_profiles");
+    const current = await invoke<string>("get_current_profile");
+    setProfiles(profs);
+    setCurrentProfile(current);
+  };
+
+  const switchProfile = async (profileId: string) => {
+    await invoke("set_current_profile", { profileId });
+    setCurrentProfile(profileId);
+    await loadData();
+  };
 
   const loadData = async () => {
     const accs = await invoke<Account[]>("get_accounts");
@@ -31,15 +46,35 @@ function App() {
   };
 
   useEffect(() => {
-    loadData();
+    loadProfiles().then(() => loadData());
   }, []);
 
   const hasProperties = netWorth !== null && netWorth.properties.length > 0;
+  const activeProfile = profiles.find(p => p.id === currentProfile);
 
   return (
     <div className="app">
       <header className="app-header">
-        <span className="app-title">FINANCIAL PLANNER</span>
+        <div className="app-header-top">
+          <span className="app-title">FINANCIAL PLANNER</span>
+          {profiles.length > 1 && (
+            <div className="profile-selector">
+              {profiles.map((p) => (
+                <button
+                  key={p.id}
+                  className={`profile-btn ${p.id === currentProfile ? "profile-btn-active" : ""}`}
+                  style={{
+                    borderColor: p.id === currentProfile ? p.color : "transparent",
+                    color: p.id === currentProfile ? p.color : undefined,
+                  }}
+                  onClick={() => switchProfile(p.id)}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <span className="app-subtitle">
           {projection
             ? `${formatEuro(projection.total_current)} / ${formatEuro(projection.total_target)}`
