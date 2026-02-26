@@ -1,7 +1,8 @@
 use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
 use crate::dashboard;
 use crate::projection::{compute_projection, Projection};
-use crate::storage::{self, Account, Entry};
+use crate::net_worth::{compute_net_worth, NetWorth};
+use crate::storage::{self, Account, Entry, Property, PropertyUpdate};
 use chrono::{Local, NaiveDate};
 
 #[tauri::command]
@@ -50,4 +51,46 @@ pub fn get_projection() -> Projection {
     // Refresh dashboard on every projection load (app startup + after entries)
     dashboard::refresh_dashboard();
     compute_projection(&data, today)
+}
+
+#[tauri::command]
+pub fn get_properties() -> Vec<Property> {
+    let data = storage::load_data();
+    data.properties
+}
+
+#[tauri::command]
+pub fn add_property(label: String, purchase_price: f64) -> Property {
+    let prop = storage::add_property(label, purchase_price);
+    dashboard::refresh_dashboard();
+    prop
+}
+
+#[tauri::command]
+pub fn delete_property(property_id: String) -> bool {
+    let deleted = storage::delete_property(&property_id);
+    if deleted {
+        dashboard::refresh_dashboard();
+    }
+    deleted
+}
+
+#[tauri::command]
+pub fn add_property_update(
+    property_id: String,
+    date: String,
+    estimated_value: f64,
+    crd: f64,
+) -> Result<PropertyUpdate, String> {
+    let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+        .map_err(|e| format!("Invalid date format: {}", e))?;
+    let update = storage::add_property_update(property_id, parsed_date, estimated_value, crd);
+    dashboard::refresh_dashboard();
+    Ok(update)
+}
+
+#[tauri::command]
+pub fn get_net_worth() -> NetWorth {
+    let data = storage::load_data();
+    compute_net_worth(&data)
 }

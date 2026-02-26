@@ -16,6 +16,11 @@ pub fn run() {
             commands::delete_entry,
             commands::get_monthly_snapshots,
             commands::get_projection,
+            commands::get_properties,
+            commands::add_property,
+            commands::delete_property,
+            commands::add_property_update,
+            commands::get_net_worth,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
