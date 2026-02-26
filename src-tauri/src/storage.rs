@@ -87,8 +87,27 @@ pub struct ProfilesConfig {
 }
 
 fn base_dir() -> PathBuf {
-    let home = dirs::home_dir().expect("Could not find home directory");
-    home.join("Library/Mobile Documents/com~apple~CloudDocs/ascent")
+    #[cfg(target_os = "macos")]
+    {
+        let home = dirs::home_dir().expect("Could not find home directory");
+        home.join("Library/Mobile Documents/com~apple~CloudDocs/ascent")
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let home = dirs::home_dir().expect("Could not find home directory");
+        let icloud = home.join("iCloudDrive").join("iCloud~is~workflow~my~friend").join("ascent");
+        if icloud.exists() {
+            icloud
+        } else {
+            dirs::data_dir().expect("Could not find AppData directory").join("ascent")
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        dirs::data_dir().expect("Could not find data directory").join("ascent")
+    }
 }
 
 fn profiles_file_path() -> PathBuf {
