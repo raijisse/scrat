@@ -39,3 +39,33 @@ export interface Projection {
   total_target: number;
   estimated_target_date: string | null;
 }
+
+export interface Property {
+  id: string;
+  label: string;
+  purchase_price: number;
+}
+
+export interface PropertyUpdate {
+  id: string;
+  property_id: string;
+  date: string;
+  estimated_value: number;
+  crd: number;
+}
+
+export interface PropertySummary {
+  property_id: string;
+  label: string;
+  purchase_price: number;
+  estimated_value: number;
+  crd: number;
+  equity: number;
+}
+
+export interface NetWorth {
+  total_savings: number;
+  total_equity: number;
+  total: number;
+  properties: PropertySummary[];
+}

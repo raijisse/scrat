@@ -1,0 +1,36 @@
+.net-worth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nw-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.nw-label {
+  color: var(--text-secondary);
+}
+
+.nw-value {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+.nw-equity {
+  color: #4a9eff;
+}
+
+.nw-separator {
+  border-top: 1px solid var(--border);
+  margin: 2px 0;
+}
+
+.nw-total .nw-label,
+.nw-total .nw-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
