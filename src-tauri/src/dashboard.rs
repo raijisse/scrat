@@ -1,4 +1,5 @@
 use crate::aggregation::compute_monthly_snapshots;
+use crate::net_worth::compute_net_worth;
 use crate::projection::compute_projection;
 use crate::storage;
 use chrono::{Datelike, Local};
@@ -224,6 +225,77 @@ pub fn refresh_dashboard() {
     }
 
     write!(html, r#"</div>"#).unwrap();
+
+    // Property section (only if properties exist)
+    let net_worth = compute_net_worth(&data);
+    if !net_worth.properties.is_empty() {
+        // Section header
+        write!(html, r#"
+<div class="header" style="margin-top:12px">
+  <div class="header-title">PATRIMOINE</div>
+</div>
+<div class="cards">"#).unwrap();
+
+        for prop in &net_worth.properties {
+            let ownership_pct = if prop.estimated_value > 0.0 {
+                (prop.equity / prop.estimated_value) * 100.0
+            } else {
+                0.0
+            };
+
+            write!(html, r#"
+<div class="card" style="border-top-color:#4a9eff">
+  <div class="card-label" style="color:#4a9eff">{}</div>
+  <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
+    <span style="color:#6a6a8a">Valeur</span>
+    <span style="color:#e0e0f0;font-weight:600">{}</span>
+  </div>
+  <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
+    <span style="color:#6a6a8a">CRD</span>
+    <span style="color:#ff9f43;font-weight:600">-{}</span>
+  </div>
+  <div style="border-top:1px solid #1a1a2e;margin:4px 0"></div>
+  <div style="display:flex;justify-content:space-between;font-size:14px">
+    <span style="color:#6a6a8a">Equity</span>
+    <span style="color:#4a9eff;font-weight:700">{}</span>
+  </div>
+  <div class="progress"><div class="progress-fill" style="width:{:.1}%;background:#4a9eff"></div></div>
+  <div class="pct" style="color:#4a9eff">{:.1}%</div>
+</div>"#,
+                prop.label.to_uppercase(),
+                format_euro(prop.estimated_value),
+                format_euro(prop.crd),
+                format_euro(prop.equity),
+                ownership_pct.min(100.0),
+                ownership_pct,
+            ).unwrap();
+        }
+
+        write!(html, r#"</div>"#).unwrap();
+
+        // Net worth summary
+        write!(html, r#"
+<div class="header" style="margin-top:12px">
+  <div class="header-title">NET WORTH</div>
+  <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:6px">
+    <span style="color:#6a6a8a">Épargne</span>
+    <span style="color:#e0e0f0;font-weight:600">{}</span>
+  </div>
+  <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:4px">
+    <span style="color:#6a6a8a">Equity immo</span>
+    <span style="color:#4a9eff;font-weight:600">{}</span>
+  </div>
+  <div style="border-top:1px solid #1a1a2e;margin:6px 0"></div>
+  <div style="display:flex;justify-content:space-between;font-size:16px">
+    <span style="color:#e0e0f0;font-weight:700">TOTAL</span>
+    <span style="color:#e0e0f0;font-weight:700">{}</span>
+  </div>
+</div>"#,
+            format_euro(net_worth.total_savings),
+            format_euro(net_worth.total_equity),
+            format_euro(net_worth.total),
+        ).unwrap();
+    }
 
     // Footer
     write!(html, r#"
