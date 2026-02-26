@@ -67,5 +67,6 @@ export interface NetWorth {
   total_savings: number;
   total_equity: number;
   total: number;
+  property_share: number;
   properties: PropertySummary[];
 }

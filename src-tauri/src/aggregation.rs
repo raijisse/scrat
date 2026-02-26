@@ -88,6 +88,7 @@ mod tests {
             entries,
             properties: vec![],
             property_updates: vec![],
+            property_share: 1.0,
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         }
     }

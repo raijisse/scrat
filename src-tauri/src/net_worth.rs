@@ -16,6 +16,7 @@ pub struct NetWorth {
     pub total_savings: f64,
     pub total_equity: f64,
     pub total: f64,
+    pub property_share: f64,
     pub properties: Vec<PropertySummary>,
 }
 
@@ -53,7 +54,8 @@ pub fn compute_net_worth(data: &AppData) -> NetWorth {
                 .map(|u| (u.estimated_value, u.crd))
                 .unwrap_or((prop.purchase_price, 0.0));
 
-            let equity = estimated_value - crd;
+            let full_equity = estimated_value - crd;
+            let equity = full_equity * data.property_share;
 
             PropertySummary {
                 property_id: prop.id.clone(),
@@ -72,6 +74,7 @@ pub fn compute_net_worth(data: &AppData) -> NetWorth {
         total_savings,
         total_equity,
         total: total_savings + total_equity,
+        property_share: data.property_share,
         properties,
     }
 }
@@ -94,6 +97,7 @@ mod tests {
             entries: vec![],
             properties: vec![],
             property_updates: vec![],
+            property_share: 1.0,
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         }
     }
@@ -150,6 +154,30 @@ mod tests {
         assert_eq!(nw.properties[0].crd, 245000.0);
         assert_eq!(nw.properties[0].equity, 75000.0);
         assert_eq!(nw.total, 12500.0 + 75000.0);
+    }
+
+    #[test]
+    fn test_property_share() {
+        let mut data = base_data();
+        data.property_share = 0.55;
+        data.properties.push(Property {
+            id: "prop-1".into(),
+            label: "Maison".into(),
+            purchase_price: 290000.0,
+        });
+        data.property_updates.push(PropertyUpdate {
+            id: "u1".into(),
+            property_id: "prop-1".into(),
+            date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            estimated_value: 320000.0,
+            crd: 245000.0,
+        });
+        let nw = compute_net_worth(&data);
+        // full equity = 320000 - 245000 = 75000, share = 55% → 41250
+        assert_eq!(nw.properties[0].equity, 41250.0);
+        assert_eq!(nw.total_equity, 41250.0);
+        assert_eq!(nw.total, 12500.0 + 41250.0);
+        assert_eq!(nw.property_share, 0.55);
     }
 
     #[test]

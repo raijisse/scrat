@@ -46,7 +46,13 @@ pub struct AppData {
     pub properties: Vec<Property>,
     #[serde(default)]
     pub property_updates: Vec<PropertyUpdate>,
+    #[serde(default = "default_property_share")]
+    pub property_share: f64,
     pub objective_deadline: NaiveDate,
+}
+
+fn default_property_share() -> f64 {
+    1.0
 }
 
 impl AppData {
@@ -61,6 +67,7 @@ impl AppData {
             entries: vec![],
             properties: vec![],
             property_updates: vec![],
+            property_share: 1.0,
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         }
     }

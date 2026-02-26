@@ -14,7 +14,7 @@ export function NetWorthCard({ netWorth }: Props) {
         <span className="nw-value">{formatEuro(netWorth.total_savings)}</span>
       </div>
       <div className="nw-row">
-        <span className="nw-label">Equity immo</span>
+        <span className="nw-label">Equity immo ({Math.round(netWorth.property_share * 100)}%)</span>
         <span className="nw-value nw-equity">{formatEuro(netWorth.total_equity)}</span>
       </div>
       <div className="nw-separator" />
