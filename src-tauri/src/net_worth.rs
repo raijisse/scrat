@@ -1,0 +1,168 @@
+use crate::storage::AppData;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PropertySummary {
+    pub property_id: String,
+    pub label: String,
+    pub purchase_price: f64,
+    pub estimated_value: f64,
+    pub crd: f64,
+    pub equity: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetWorth {
+    pub total_savings: f64,
+    pub total_equity: f64,
+    pub total: f64,
+    pub properties: Vec<PropertySummary>,
+}
+
+pub fn compute_net_worth(data: &AppData) -> NetWorth {
+    let total_savings: f64 = data
+        .accounts
+        .iter()
+        .map(|account| {
+            let mut account_entries: Vec<_> = data
+                .entries
+                .iter()
+                .filter(|e| e.account_id == account.id)
+                .collect();
+            account_entries.sort_by_key(|e| e.date);
+            account_entries
+                .last()
+                .map(|e| e.balance)
+                .unwrap_or(account.initial_balance)
+        })
+        .sum();
+
+    let properties: Vec<PropertySummary> = data
+        .properties
+        .iter()
+        .map(|prop| {
+            let mut updates: Vec<_> = data
+                .property_updates
+                .iter()
+                .filter(|u| u.property_id == prop.id)
+                .collect();
+            updates.sort_by_key(|u| u.date);
+
+            let (estimated_value, crd) = updates
+                .last()
+                .map(|u| (u.estimated_value, u.crd))
+                .unwrap_or((prop.purchase_price, 0.0));
+
+            let equity = estimated_value - crd;
+
+            PropertySummary {
+                property_id: prop.id.clone(),
+                label: prop.label.clone(),
+                purchase_price: prop.purchase_price,
+                estimated_value,
+                crd,
+                equity,
+            }
+        })
+        .collect();
+
+    let total_equity: f64 = properties.iter().map(|p| p.equity).sum();
+
+    NetWorth {
+        total_savings,
+        total_equity,
+        total: total_savings + total_equity,
+        properties,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{Account, AppData, Entry, Property, PropertyUpdate};
+    use chrono::NaiveDate;
+
+    fn base_data() -> AppData {
+        AppData {
+            accounts: vec![Account {
+                id: "pea".into(),
+                label: "PEA".into(),
+                initial_balance: 12500.0,
+                target: 23000.0,
+                color: "#00d4ff".into(),
+            }],
+            entries: vec![],
+            properties: vec![],
+            property_updates: vec![],
+            objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+        }
+    }
+
+    #[test]
+    fn test_no_properties() {
+        let data = base_data();
+        let nw = compute_net_worth(&data);
+        assert_eq!(nw.total_savings, 12500.0);
+        assert_eq!(nw.total_equity, 0.0);
+        assert_eq!(nw.total, 12500.0);
+        assert!(nw.properties.is_empty());
+    }
+
+    #[test]
+    fn test_property_no_updates() {
+        let mut data = base_data();
+        data.properties.push(Property {
+            id: "prop-1".into(),
+            label: "Maison".into(),
+            purchase_price: 290000.0,
+        });
+        let nw = compute_net_worth(&data);
+        assert_eq!(nw.properties.len(), 1);
+        assert_eq!(nw.properties[0].estimated_value, 290000.0);
+        assert_eq!(nw.properties[0].crd, 0.0);
+        assert_eq!(nw.properties[0].equity, 290000.0);
+    }
+
+    #[test]
+    fn test_property_with_updates() {
+        let mut data = base_data();
+        data.properties.push(Property {
+            id: "prop-1".into(),
+            label: "Maison".into(),
+            purchase_price: 290000.0,
+        });
+        data.property_updates.push(PropertyUpdate {
+            id: "u1".into(),
+            property_id: "prop-1".into(),
+            date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            estimated_value: 300000.0,
+            crd: 250000.0,
+        });
+        data.property_updates.push(PropertyUpdate {
+            id: "u2".into(),
+            property_id: "prop-1".into(),
+            date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            estimated_value: 320000.0,
+            crd: 245000.0,
+        });
+        let nw = compute_net_worth(&data);
+        assert_eq!(nw.properties[0].estimated_value, 320000.0);
+        assert_eq!(nw.properties[0].crd, 245000.0);
+        assert_eq!(nw.properties[0].equity, 75000.0);
+        assert_eq!(nw.total, 12500.0 + 75000.0);
+    }
+
+    #[test]
+    fn test_savings_uses_latest_entry() {
+        let mut data = base_data();
+        data.entries.push(Entry {
+            id: "e1".into(),
+            account_id: "pea".into(),
+            date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
+            contribution: 500.0,
+            balance: 13200.0,
+        });
+        let nw = compute_net_worth(&data);
+        assert_eq!(nw.total_savings, 13200.0);
+    }
+}

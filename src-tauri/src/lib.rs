@@ -1,6 +1,7 @@
 mod aggregation;
 mod commands;
 mod dashboard;
+mod net_worth;
 mod projection;
 mod storage;
 
