@@ -50,7 +50,6 @@ function App() {
   }, []);
 
   const hasProperties = netWorth !== null && netWorth.properties.length > 0;
-  const activeProfile = profiles.find(p => p.id === currentProfile);
 
   return (
     <div className="app">

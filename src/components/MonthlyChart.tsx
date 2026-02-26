@@ -73,7 +73,7 @@ export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
               fontSize: 11,
               fontFamily: "JetBrains Mono, monospace",
             }}
-            formatter={(value: number) => formatEuro(value)}
+            formatter={(value) => formatEuro(value as number)}
             labelStyle={{ color: "var(--text-bright)" }}
           />
           <ReferenceLine

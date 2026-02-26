@@ -107,6 +107,10 @@ pub fn dashboard_file_path(profile: &str) -> PathBuf {
     profile_dir(profile).join("dashboard.html")
 }
 
+pub fn unified_dashboard_path() -> PathBuf {
+    base_dir().join("dashboard.html")
+}
+
 pub fn load_profiles() -> ProfilesConfig {
     let path = profiles_file_path();
     if path.exists() {
