@@ -86,6 +86,8 @@ mod tests {
         AppData {
             accounts: vec![test_account()],
             entries,
+            properties: vec![],
+            property_updates: vec![],
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         }
     }

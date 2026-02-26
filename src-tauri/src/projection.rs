@@ -122,6 +122,8 @@ mod tests {
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
             }],
             entries,
+            properties: vec![],
+            property_updates: vec![],
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         }
     }

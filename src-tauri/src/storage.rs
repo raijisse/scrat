@@ -23,9 +23,29 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Property {
+    pub id: String,
+    pub label: String,
+    pub purchase_price: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PropertyUpdate {
+    pub id: String,
+    pub property_id: String,
+    pub date: NaiveDate,
+    pub estimated_value: f64,
+    pub crd: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
     pub accounts: Vec<Account>,
     pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub properties: Vec<Property>,
+    #[serde(default)]
+    pub property_updates: Vec<PropertyUpdate>,
     pub objective_deadline: NaiveDate,
 }
 
@@ -39,6 +59,8 @@ impl AppData {
                 Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into() },
             ],
             entries: vec![],
+            properties: vec![],
+            property_updates: vec![],
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
         }
     }
@@ -120,6 +142,49 @@ pub fn delete_entry(entry_id: &str) -> bool {
     deleted
 }
 
+pub fn add_property(label: String, purchase_price: f64) -> Property {
+    let mut data = load_data();
+    let property = Property {
+        id: Uuid::new_v4().to_string(),
+        label,
+        purchase_price,
+    };
+    data.properties.push(property.clone());
+    save_data(&data);
+    property
+}
+
+pub fn delete_property(property_id: &str) -> bool {
+    let mut data = load_data();
+    let len_before = data.properties.len();
+    data.properties.retain(|p| p.id != property_id);
+    let deleted = data.properties.len() < len_before;
+    if deleted {
+        data.property_updates.retain(|u| u.property_id != property_id);
+        save_data(&data);
+    }
+    deleted
+}
+
+pub fn add_property_update(
+    property_id: String,
+    date: NaiveDate,
+    estimated_value: f64,
+    crd: f64,
+) -> PropertyUpdate {
+    let mut data = load_data();
+    let update = PropertyUpdate {
+        id: Uuid::new_v4().to_string(),
+        property_id,
+        date,
+        estimated_value,
+        crd,
+    };
+    data.property_updates.push(update.clone());
+    save_data(&data);
+    update
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +220,45 @@ mod tests {
         assert_eq!(parsed.contribution, 500.0);
         assert_eq!(parsed.balance, 13000.0);
         assert_eq!(parsed.date, NaiveDate::from_ymd_opt(2026, 3, 15).unwrap());
+    }
+
+    #[test]
+    fn test_property_serde() {
+        let prop = Property {
+            id: "prop-1".into(),
+            label: "Résidence principale".into(),
+            purchase_price: 290000.0,
+        };
+        let json = serde_json::to_string(&prop).unwrap();
+        let parsed: Property = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.label, "Résidence principale");
+        assert_eq!(parsed.purchase_price, 290000.0);
+    }
+
+    #[test]
+    fn test_property_update_serde() {
+        let update = PropertyUpdate {
+            id: "upd-1".into(),
+            property_id: "prop-1".into(),
+            date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            estimated_value: 320000.0,
+            crd: 245000.0,
+        };
+        let json = serde_json::to_string(&update).unwrap();
+        let parsed: PropertyUpdate = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.estimated_value, 320000.0);
+        assert_eq!(parsed.crd, 245000.0);
+    }
+
+    #[test]
+    fn test_backward_compat_no_properties() {
+        let old_json = r#"{
+            "accounts": [],
+            "entries": [],
+            "objective_deadline": "2026-12-31"
+        }"#;
+        let parsed: AppData = serde_json::from_str(old_json).unwrap();
+        assert!(parsed.properties.is_empty());
+        assert!(parsed.property_updates.is_empty());
     }
 }
