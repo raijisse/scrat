@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Account, Projection, MonthlySnapshot, Property, NetWorth, Profile } from "./types";
 import { AccountCard } from "./components/AccountCard";
@@ -18,6 +18,8 @@ function App() {
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
+  const [animationDelay, setAnimationDelay] = useState(0);
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const loadProfiles = async () => {
     const profs = await invoke<Profile[]>("get_profiles");
@@ -29,6 +31,7 @@ function App() {
   const switchProfile = async (profileId: string) => {
     await invoke("set_current_profile", { profileId });
     setCurrentProfile(profileId);
+    setAnimationDelay(0);
     await loadData();
   };
 
@@ -44,6 +47,22 @@ function App() {
     setProperties(props);
     setNetWorth(nw);
   };
+
+  const handleDataChanged = useCallback(async (accountId?: string) => {
+    if (accountId) {
+      setAnimationDelay(1000);
+    }
+    await loadData();
+    if (accountId) {
+      // Wait for React to paint the new data, then scroll
+      requestAnimationFrame(() => {
+        const card = cardRefs.current[accountId];
+        if (card) {
+          card.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    }
+  }, []);
 
   useEffect(() => {
     loadProfiles().then(() => loadData());
@@ -91,7 +110,12 @@ function App() {
               (s) => s.account_id === account.id
             );
             return (
-              <div key={account.id} className="card" style={{ borderColor: account.color }}>
+              <div
+                key={account.id}
+                ref={(el) => { cardRefs.current[account.id] = el; }}
+                className="card"
+                style={{ borderColor: account.color }}
+              >
                 <div className="card-header" style={{ color: account.color }}>
                   {account.label}
                 </div>
@@ -100,6 +124,7 @@ function App() {
                     account={account}
                     projection={acctProjection}
                     snapshots={acctSnapshots}
+                    animationDelay={animationDelay}
                   />
                 </div>
               </div>
@@ -111,7 +136,7 @@ function App() {
           <div className="card-header">TOTAL ÉPARGNE</div>
           <div className="card-body">
             {projection ? (
-              <TotalCard projection={projection} />
+              <TotalCard projection={projection} animationDelay={animationDelay} />
             ) : (
               <span className="text-secondary">Loading...</span>
             )}
@@ -159,7 +184,7 @@ function App() {
             <TabbedForm
               accounts={accounts}
               properties={properties}
-              onDataChanged={loadData}
+              onDataChanged={handleDataChanged}
             />
           </div>
         </section>

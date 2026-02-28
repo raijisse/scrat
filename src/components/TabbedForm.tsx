@@ -7,7 +7,7 @@ import "./TabbedForm.css";
 interface Props {
   accounts: Account[];
   properties: Property[];
-  onDataChanged: () => void;
+  onDataChanged: (accountId?: string) => void;
 }
 
 export function TabbedForm({ accounts, properties, onDataChanged }: Props) {

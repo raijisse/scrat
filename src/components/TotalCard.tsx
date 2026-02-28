@@ -5,9 +5,10 @@ import "./TotalCard.css";
 
 interface Props {
   projection: Projection;
+  animationDelay?: number;
 }
 
-export function TotalCard({ projection }: Props) {
+export function TotalCard({ projection, animationDelay = 0 }: Props) {
   const progressPct = (projection.total_current / projection.total_target) * 100;
 
   const estimatedDate = projection.estimated_target_date
@@ -29,7 +30,7 @@ export function TotalCard({ projection }: Props) {
         <span className="total-target">{formatEuro(projection.total_target)}</span>
       </div>
 
-      <ProgressBar value={progressPct} color={onTrack ? "var(--green)" : "var(--orange)"} />
+      <ProgressBar value={progressPct} color={onTrack ? "var(--green)" : "var(--orange)"} delay={animationDelay} />
 
       <div className="total-projection">
         {estimatedDate ? (

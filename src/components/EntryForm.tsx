@@ -5,7 +5,7 @@ import "./EntryForm.css";
 
 interface Props {
   accounts: Account[];
-  onEntryAdded: () => void;
+  onEntryAdded: (accountId: string) => void;
 }
 
 export function EntryForm({ accounts, onEntryAdded }: Props) {
@@ -36,7 +36,7 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
       });
       setContribution("");
       setBalance("");
-      onEntryAdded();
+      onEntryAdded(accountId);
     } catch (err) {
       console.error("Failed to add entry:", err);
     } finally {

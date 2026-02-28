@@ -41,7 +41,7 @@
 
   <!-- Upward chart line with glow -->
   <polyline
-    points="80,380 150,360 210,340 260,310 310,260 360,220 420,150"
+    points="80,340 150,320 210,300 260,270 310,220 360,180 420,110"
     fill="none"
     stroke="url(#glow-green)"
     stroke-width="6"
@@ -51,21 +51,21 @@
   />
 
   <!-- Chart endpoint dot -->
-  <circle cx="420" cy="150" r="10" fill="#00ff9f" filter="url(#glow)" opacity="0.9"/>
+  <circle cx="420" cy="110" r="10" fill="#00ff9f" filter="url(#glow)" opacity="0.9"/>
 
   <!-- Target dashed line -->
-  <line x1="70" y1="140" x2="440" y2="140" stroke="#6a6a8a" stroke-width="1.5" stroke-dasharray="8,6" opacity="0.5"/>
+  <line x1="70" y1="100" x2="440" y2="100" stroke="#6a6a8a" stroke-width="1.5" stroke-dasharray="8,6" opacity="0.5"/>
 
   <!-- Mini progress bars (bottom area) -->
   <!-- Bar backgrounds -->
+  <rect x="80" y="368" width="350" height="12" rx="3" fill="#1a1a2e"/>
+  <rect x="80" y="388" width="350" height="12" rx="3" fill="#1a1a2e"/>
   <rect x="80" y="408" width="350" height="12" rx="3" fill="#1a1a2e"/>
-  <rect x="80" y="428" width="350" height="12" rx="3" fill="#1a1a2e"/>
-  <rect x="80" y="448" width="350" height="12" rx="3" fill="#1a1a2e"/>
 
   <!-- Bar fills -->
-  <rect x="80" y="408" width="300" height="12" rx="3" fill="url(#bar1)" opacity="0.85"/>
-  <rect x="80" y="428" width="200" height="12" rx="3" fill="url(#bar2)" opacity="0.85"/>
-  <rect x="80" y="448" width="245" height="12" rx="3" fill="url(#bar3)" opacity="0.85"/>
+  <rect x="80" y="368" width="300" height="12" rx="3" fill="url(#bar1)" opacity="0.85"/>
+  <rect x="80" y="388" width="200" height="12" rx="3" fill="url(#bar2)" opacity="0.85"/>
+  <rect x="80" y="408" width="245" height="12" rx="3" fill="url(#bar3)" opacity="0.85"/>
 
 
 </svg>
