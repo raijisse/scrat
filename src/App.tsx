@@ -9,6 +9,7 @@ import { NetWorthCard } from "./components/NetWorthCard";
 import { TabbedForm } from "./components/TabbedForm";
 import { formatEuro } from "./utils";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { MilestoneToast } from "./components/MilestoneToast";
 import "./App.css";
 
 const stored = localStorage.getItem("ascent-theme");
@@ -22,6 +23,7 @@ function App() {
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
+  const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrollableRef = useRef<HTMLDivElement>(null);
 
@@ -53,11 +55,30 @@ function App() {
     setSnapshots(snaps);
     setProperties(props);
     setNetWorth(nw);
+    return { accounts: accs, projection: proj };
   }, []);
 
   const handleDataChanged = useCallback(async (accountId?: string) => {
-    await loadData();
+    const { accounts: freshAccounts, projection: freshProj } = await loadData();
     if (accountId) {
+      // Milestone detection
+      const THRESHOLDS = [25, 50, 75, 100];
+      const acctProj = freshProj.per_account.find((p) => p.account_id === accountId);
+      if (acctProj) {
+        const newPct = (acctProj.current_balance / acctProj.target) * 100;
+        const key = `ascent-milestone-${accountId}`;
+        const lastPct = parseFloat(localStorage.getItem(key) || "0");
+        for (const threshold of THRESHOLDS) {
+          if (lastPct < threshold && newPct >= threshold) {
+            const label = freshAccounts.find((a) => a.id === accountId)?.label ?? accountId;
+            setMilestoneMsg(`${label} — ${threshold}% atteint !`);
+            break;
+          }
+        }
+        localStorage.setItem(key, String(newPct));
+      }
+
+      // Smart scroll + highlight
       requestAnimationFrame(() => {
         const card = cardRefs.current[accountId];
         const container = scrollableRef.current;
@@ -72,10 +93,9 @@ function App() {
         if (!isVisible) {
           card.scrollIntoView({ behavior: "smooth", block: "center" });
         }
-        // Highlight the card
         card.style.setProperty("--highlight-color", card.style.borderColor);
         card.classList.remove("card-highlight");
-        card.getBoundingClientRect(); // force reflow
+        card.getBoundingClientRect();
         card.classList.add("card-highlight");
       });
     }
@@ -89,6 +109,9 @@ function App() {
 
   return (
     <div className="app">
+      {milestoneMsg && (
+        <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
+      )}
       <div ref={scrollableRef} className="app-scrollable">
         <header className="app-header">
           <div className="app-header-top">
