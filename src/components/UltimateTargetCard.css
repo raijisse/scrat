@@ -1,0 +1,64 @@
+.ultimate-target-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ultimate-target-empty {
+  text-align: center;
+  padding: 8px;
+}
+
+.ultimate-set-btn {
+  background: transparent;
+  border: 1px dashed var(--border-highlight);
+  color: var(--text-secondary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.ultimate-set-btn:hover {
+  color: var(--violet);
+  border-color: var(--violet);
+}
+
+.ultimate-form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.ultimate-countdown {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--violet);
+}
+
+.ultimate-checkpoints {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.checkpoint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.checkpoint-year {
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.checkpoint-value {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-bright);
+}

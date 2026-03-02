@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Account, Projection, MonthlySnapshot, Property, NetWorth, Profile } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -11,6 +11,7 @@ import { formatEuro } from "./utils";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { BadgesSection } from "./components/BadgesSection";
+import { UltimateTargetCard } from "./components/UltimateTargetCard";
 import "./App.css";
 
 const stored = localStorage.getItem("ascent-theme");
@@ -24,6 +25,7 @@ function App() {
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
+  const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrollableRef = useRef<HTMLDivElement>(null);
@@ -44,18 +46,20 @@ function App() {
   };
 
   const loadData = useCallback(async () => {
-    const [accs, proj, snaps, props, nw] = await Promise.all([
+    const [accs, proj, snaps, props, nw, ut] = await Promise.all([
       invoke<Account[]>("get_accounts"),
       invoke<Projection>("get_projection"),
       invoke<MonthlySnapshot[]>("get_monthly_snapshots"),
       invoke<Property[]>("get_properties"),
       invoke<NetWorth>("get_net_worth"),
+      invoke<UltimateTarget | null>("get_ultimate_target"),
     ]);
     setAccounts(accs);
     setProjection(proj);
     setSnapshots(snaps);
     setProperties(props);
     setNetWorth(nw);
+    setUltimateTarget(ut);
     return { accounts: accs, projection: proj };
   }, []);
 
@@ -187,6 +191,18 @@ function App() {
             </div>
           </section>
 
+          <section className="card" style={{ borderColor: "var(--violet)" }}>
+            <div className="card-header" style={{ color: "var(--violet)" }}>OBJECTIF LONG TERME</div>
+            <div className="card-body">
+              <UltimateTargetCard
+                ultimateTarget={ultimateTarget}
+                netWorth={netWorth}
+                snapshots={snapshots}
+                onTargetSet={loadData}
+              />
+            </div>
+          </section>
+
           <section className="card chart-card">
             <div className="card-header">ÉVOLUTION MENSUELLE</div>
             <div className="card-body">
@@ -203,7 +219,7 @@ function App() {
               snapshots={snapshots}
               perAccount={projection?.per_account ?? []}
               totalCurrent={projection?.total_current ?? 0}
-              hasUltimateTarget={false}
+              hasUltimateTarget={ultimateTarget !== null}
               entryCount={snapshots.length > 0 ? 1 : 0}
             />
           </section>
