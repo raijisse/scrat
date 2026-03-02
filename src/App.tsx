@@ -10,6 +10,7 @@ import { TabbedForm } from "./components/TabbedForm";
 import { formatEuro } from "./utils";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { MilestoneToast } from "./components/MilestoneToast";
+import { BadgesSection } from "./components/BadgesSection";
 import "./App.css";
 
 const stored = localStorage.getItem("ascent-theme");
@@ -195,6 +196,16 @@ function App() {
                 totalTarget={projection?.total_target ?? 55000}
               />
             </div>
+          </section>
+
+          <section className="card">
+            <BadgesSection
+              snapshots={snapshots}
+              perAccount={projection?.per_account ?? []}
+              totalCurrent={projection?.total_current ?? 0}
+              hasUltimateTarget={false}
+              entryCount={snapshots.length > 0 ? 1 : 0}
+            />
           </section>
 
           {hasProperties && (
