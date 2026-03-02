@@ -77,3 +77,12 @@ export interface NetWorth {
   total: number;
   properties: PropertySummary[];
 }
+
+export interface BadgeUnlock {
+  unlocked_at: string;
+}
+
+export interface UltimateTarget {
+  amount: number;
+  target_date: string | null;
+}
