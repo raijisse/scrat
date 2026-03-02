@@ -8,7 +8,11 @@ import { PropertyCard } from "./components/PropertyCard";
 import { NetWorthCard } from "./components/NetWorthCard";
 import { TabbedForm } from "./components/TabbedForm";
 import { formatEuro } from "./utils";
+import { ThemeToggle } from "./components/ThemeToggle";
 import "./App.css";
+
+const stored = localStorage.getItem("ascent-theme");
+if (stored) document.documentElement.setAttribute("data-theme", stored);
 
 function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -89,23 +93,26 @@ function App() {
         <header className="app-header">
           <div className="app-header-top">
             <span className="app-title">ASCENT</span>
-            {profiles.length > 1 && (
-              <div className="profile-selector">
-                {profiles.map((p) => (
-                  <button
-                    key={p.id}
-                    className={`profile-btn ${p.id === currentProfile ? "profile-btn-active" : ""}`}
-                    style={{
-                      borderColor: p.id === currentProfile ? p.color : "transparent",
-                      color: p.id === currentProfile ? p.color : undefined,
-                    }}
-                    onClick={() => switchProfile(p.id)}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              {profiles.length > 1 && (
+                <div className="profile-selector">
+                  {profiles.map((p) => (
+                    <button
+                      key={p.id}
+                      className={`profile-btn ${p.id === currentProfile ? "profile-btn-active" : ""}`}
+                      style={{
+                        borderColor: p.id === currentProfile ? p.color : "transparent",
+                        color: p.id === currentProfile ? p.color : undefined,
+                      }}
+                      onClick={() => switchProfile(p.id)}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <ThemeToggle />
+            </div>
           </div>
           <span className="app-subtitle">
             {projection
