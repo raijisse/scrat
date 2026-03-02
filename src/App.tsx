@@ -10,6 +10,8 @@ import { TabbedForm } from "./components/TabbedForm";
 import { formatEuro } from "./utils";
 import "./App.css";
 
+const SCROLL_ANIMATION_DELAY_MS = 1000;
+
 function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [currentProfile, setCurrentProfile] = useState<string>("");
@@ -22,8 +24,10 @@ function App() {
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const loadProfiles = async () => {
-    const profs = await invoke<Profile[]>("get_profiles");
-    const current = await invoke<string>("get_current_profile");
+    const [profs, current] = await Promise.all([
+      invoke<Profile[]>("get_profiles"),
+      invoke<string>("get_current_profile"),
+    ]);
     setProfiles(profs);
     setCurrentProfile(current);
   };
@@ -35,160 +39,166 @@ function App() {
     await loadData();
   };
 
-  const loadData = async () => {
-    const accs = await invoke<Account[]>("get_accounts");
-    const proj = await invoke<Projection>("get_projection");
-    const snaps = await invoke<MonthlySnapshot[]>("get_monthly_snapshots");
-    const props = await invoke<Property[]>("get_properties");
-    const nw = await invoke<NetWorth>("get_net_worth");
+  const loadData = useCallback(async () => {
+    const [accs, proj, snaps, props, nw] = await Promise.all([
+      invoke<Account[]>("get_accounts"),
+      invoke<Projection>("get_projection"),
+      invoke<MonthlySnapshot[]>("get_monthly_snapshots"),
+      invoke<Property[]>("get_properties"),
+      invoke<NetWorth>("get_net_worth"),
+    ]);
     setAccounts(accs);
     setProjection(proj);
     setSnapshots(snaps);
     setProperties(props);
     setNetWorth(nw);
-  };
+  }, []);
 
   const handleDataChanged = useCallback(async (accountId?: string) => {
     if (accountId) {
-      setAnimationDelay(1000);
+      setAnimationDelay(SCROLL_ANIMATION_DELAY_MS);
     }
     await loadData();
     if (accountId) {
-      // Wait for React to paint the new data, then scroll
+      // Double-rAF: first rAF runs before paint, second runs after React commits
       requestAnimationFrame(() => {
-        const card = cardRefs.current[accountId];
-        if (card) {
-          card.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
+        requestAnimationFrame(() => {
+          const card = cardRefs.current[accountId];
+          if (card) {
+            card.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
       });
     }
-  }, []);
+  }, [loadData]);
 
   useEffect(() => {
-    loadProfiles().then(() => loadData());
+    Promise.all([loadProfiles(), loadData()]);
   }, []);
 
   const hasProperties = netWorth !== null && netWorth.properties.length > 0;
 
   return (
     <div className="app">
-      <header className="app-header">
-        <div className="app-header-top">
-          <span className="app-title">ASCENT</span>
-          {profiles.length > 1 && (
-            <div className="profile-selector">
-              {profiles.map((p) => (
-                <button
-                  key={p.id}
-                  className={`profile-btn ${p.id === currentProfile ? "profile-btn-active" : ""}`}
-                  style={{
-                    borderColor: p.id === currentProfile ? p.color : "transparent",
-                    color: p.id === currentProfile ? p.color : undefined,
-                  }}
-                  onClick={() => switchProfile(p.id)}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <span className="app-subtitle">
-          {projection
-            ? `${formatEuro(projection.total_current)} / ${formatEuro(projection.total_target)}`
-            : "Loading..."}
-        </span>
-      </header>
-
-      <main className="app-main">
-        <section className="cards-grid">
-          {accounts.map((account) => {
-            const acctProjection = projection?.per_account.find(
-              (p) => p.account_id === account.id
-            );
-            const acctSnapshots = snapshots.filter(
-              (s) => s.account_id === account.id
-            );
-            return (
-              <div
-                key={account.id}
-                ref={(el) => { cardRefs.current[account.id] = el; }}
-                className="card"
-                style={{ borderColor: account.color }}
-              >
-                <div className="card-header" style={{ color: account.color }}>
-                  {account.label}
-                </div>
-                <div className="card-body">
-                  <AccountCard
-                    account={account}
-                    projection={acctProjection}
-                    snapshots={acctSnapshots}
-                    animationDelay={animationDelay}
-                  />
-                </div>
+      <div className="app-scrollable">
+        <header className="app-header">
+          <div className="app-header-top">
+            <span className="app-title">ASCENT</span>
+            {profiles.length > 1 && (
+              <div className="profile-selector">
+                {profiles.map((p) => (
+                  <button
+                    key={p.id}
+                    className={`profile-btn ${p.id === currentProfile ? "profile-btn-active" : ""}`}
+                    style={{
+                      borderColor: p.id === currentProfile ? p.color : "transparent",
+                      color: p.id === currentProfile ? p.color : undefined,
+                    }}
+                    onClick={() => switchProfile(p.id)}
+                  >
+                    {p.name}
+                  </button>
+                ))}
               </div>
-            );
-          })}
-        </section>
-
-        <section className="card total-card">
-          <div className="card-header">TOTAL ÉPARGNE</div>
-          <div className="card-body">
-            {projection ? (
-              <TotalCard projection={projection} animationDelay={animationDelay} />
-            ) : (
-              <span className="text-secondary">Loading...</span>
             )}
           </div>
-        </section>
+          <span className="app-subtitle">
+            {projection
+              ? `${formatEuro(projection.total_current)} / ${formatEuro(projection.total_target)}`
+              : "Loading..."}
+          </span>
+        </header>
 
-        <section className="card chart-card">
-          <div className="card-header">ÉVOLUTION MENSUELLE</div>
-          <div className="card-body">
-            <MonthlyChart
-              accounts={accounts}
-              snapshots={snapshots}
-              totalTarget={projection?.total_target ?? 55000}
-            />
-          </div>
-        </section>
-
-        {hasProperties && (
-          <>
-            <section className={netWorth.properties.length === 1 ? "cards-grid-single" : "cards-grid"}>
-              {netWorth.properties.map((prop) => (
-                <div key={prop.property_id} className="card" style={{ borderColor: "#4a9eff" }}>
-                  <div className="card-header" style={{ color: "#4a9eff" }}>
-                    {prop.label}
+        <main className="app-main">
+          <section className="cards-grid">
+            {accounts.map((account) => {
+              const acctProjection = projection?.per_account.find(
+                (p) => p.account_id === account.id
+              );
+              const acctSnapshots = snapshots.filter(
+                (s) => s.account_id === account.id
+              );
+              return (
+                <div
+                  key={account.id}
+                  ref={(el) => { cardRefs.current[account.id] = el; }}
+                  className="card"
+                  style={{ borderColor: account.color }}
+                >
+                  <div className="card-header" style={{ color: account.color }}>
+                    {account.label}
                   </div>
                   <div className="card-body">
-                    <PropertyCard property={prop} />
+                    <AccountCard
+                      account={account}
+                      projection={acctProjection}
+                      snapshots={acctSnapshots}
+                      animationDelay={animationDelay}
+                    />
                   </div>
                 </div>
-              ))}
-            </section>
+              );
+            })}
+          </section>
 
-            <section className="card total-card" style={{ borderColor: "#2a2a4e" }}>
-              <div className="card-header">NET WORTH</div>
-              <div className="card-body">
-                <NetWorthCard netWorth={netWorth} />
-              </div>
-            </section>
-          </>
-        )}
+          <section className="card total-card">
+            <div className="card-header">TOTAL ÉPARGNE</div>
+            <div className="card-body">
+              {projection ? (
+                <TotalCard projection={projection} animationDelay={animationDelay} />
+              ) : (
+                <span className="text-secondary">Loading...</span>
+              )}
+            </div>
+          </section>
 
-        <section className="card form-card">
-          <div className="card-header">SAISIE</div>
-          <div className="card-body">
-            <TabbedForm
-              accounts={accounts}
-              properties={properties}
-              onDataChanged={handleDataChanged}
-            />
-          </div>
-        </section>
-      </main>
+          <section className="card chart-card">
+            <div className="card-header">ÉVOLUTION MENSUELLE</div>
+            <div className="card-body">
+              <MonthlyChart
+                accounts={accounts}
+                snapshots={snapshots}
+                totalTarget={projection?.total_target ?? 55000}
+              />
+            </div>
+          </section>
+
+          {hasProperties && (
+            <>
+              <section className={netWorth.properties.length === 1 ? "cards-grid-single" : "cards-grid"}>
+                {netWorth.properties.map((prop) => (
+                  <div key={prop.property_id} className="card" style={{ borderColor: "#4a9eff" }}>
+                    <div className="card-header" style={{ color: "#4a9eff" }}>
+                      {prop.label}
+                    </div>
+                    <div className="card-body">
+                      <PropertyCard property={prop} />
+                    </div>
+                  </div>
+                ))}
+              </section>
+
+              <section className="card total-card" style={{ borderColor: "#2a2a4e" }}>
+                <div className="card-header">NET WORTH</div>
+                <div className="card-body">
+                  <NetWorthCard netWorth={netWorth} />
+                </div>
+              </section>
+            </>
+          )}
+        </main>
+      </div>
+
+      <section className="card form-card">
+        <div className="card-header">SAISIE</div>
+        <div className="card-body">
+          <TabbedForm
+            accounts={accounts}
+            properties={properties}
+            onDataChanged={handleDataChanged}
+          />
+        </div>
+      </section>
     </div>
   );
 }
