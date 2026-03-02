@@ -31,7 +31,7 @@ export function AccountCard({ account, projection, snapshots }: Props) {
         <span className="balance-target">{formatEuro(account.target)}</span>
       </div>
 
-      <ProgressBar value={progressPct} color={account.color} />
+      <ProgressBar value={progressPct} color={account.color} showMilestones />
 
       <div className="account-details">
         <div className="detail-row">

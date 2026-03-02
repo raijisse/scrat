@@ -4,9 +4,10 @@ import "./ProgressBar.css";
 interface Props {
   value: number;
   color: string;
+  showMilestones?: boolean;
 }
 
-export function ProgressBar({ value, color }: Props) {
+export function ProgressBar({ value, color, showMilestones = false }: Props) {
   const clamped = Math.min(100, Math.max(0, value));
   const prevValue = useRef(0);
   const fillRef = useRef<HTMLDivElement>(null);
@@ -52,6 +53,13 @@ export function ProgressBar({ value, color }: Props) {
         style={{ width: "0%", backgroundColor: color }}
         onTransitionEnd={handleTransitionEnd}
       />
+      {showMilestones && (
+        <>
+          <div className="progress-tick" style={{ left: "25%" }} />
+          <div className="progress-tick" style={{ left: "50%" }} />
+          <div className="progress-tick" style={{ left: "75%" }} />
+        </>
+      )}
       <span className="progress-bar-label">{clamped.toFixed(1)}%</span>
     </div>
   );
