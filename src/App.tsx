@@ -15,7 +15,9 @@ import { UltimateTargetCard } from "./components/UltimateTargetCard";
 import "./App.css";
 
 const stored = localStorage.getItem("ascent-theme");
-if (stored) document.documentElement.setAttribute("data-theme", stored);
+if (stored === "midnight" || stored === "charcoal" || stored === "paper") {
+  document.documentElement.setAttribute("data-theme", stored);
+}
 
 function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -27,6 +29,7 @@ function App() {
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
+  const clearMilestone = useCallback(() => setMilestoneMsg(null), []);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrollableRef = useRef<HTMLDivElement>(null);
 
@@ -115,7 +118,7 @@ function App() {
   return (
     <div className="app">
       {milestoneMsg && (
-        <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
+        <MilestoneToast message={milestoneMsg} onDone={clearMilestone} />
       )}
       <div ref={scrollableRef} className="app-scrollable">
         <header className="app-header">
@@ -228,8 +231,8 @@ function App() {
             <>
               <section className={netWorth.properties.length === 1 ? "cards-grid-single" : "cards-grid"}>
                 {netWorth.properties.map((prop) => (
-                  <div key={prop.property_id} className="card" style={{ borderColor: "#4a9eff" }}>
-                    <div className="card-header" style={{ color: "#4a9eff" }}>
+                  <div key={prop.property_id} className="card" style={{ borderColor: "var(--cyan)" }}>
+                    <div className="card-header" style={{ color: "var(--cyan)" }}>
                       {prop.label}
                     </div>
                     <div className="card-body">
@@ -239,7 +242,7 @@ function App() {
                 ))}
               </section>
 
-              <section className="card total-card" style={{ borderColor: "#2a2a4e" }}>
+              <section className="card total-card" style={{ borderColor: "var(--border-highlight)" }}>
                 <div className="card-header">NET WORTH</div>
                 <div className="card-body">
                   <NetWorthCard netWorth={netWorth} />

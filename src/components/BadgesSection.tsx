@@ -39,37 +39,47 @@ export function BadgesSection({ snapshots, perAccount, totalCurrent, hasUltimate
 
   useEffect(() => { loadBadges(); }, [loadBadges]);
 
-  // Check and unlock badges
+  // Check and unlock badges (batched sequentially to avoid race conditions)
   useEffect(() => {
-    const checkAndUnlock = async (id: string, condition: boolean) => {
-      if (condition && !badges[id]) {
-        const today = new Date().toISOString().split("T")[0];
-        const unlocked = await invoke<boolean>("unlock_badge", { badgeId: id, date: today });
-        if (unlocked) loadBadges();
+    let cancelled = false;
+    const run = async () => {
+      // Compute streak
+      const monthSet = new Set(snapshots.map(s => s.month));
+      const months = Array.from(monthSet).sort().reverse();
+      let streak = 0;
+      for (const month of months) {
+        const contrib = snapshots.filter(s => s.month === month).reduce((sum, s) => sum + s.total_contributions, 0);
+        if (contrib > 0) streak++;
+        else break;
       }
+
+      const accountsWithEntries = new Set(snapshots.filter(s => s.total_contributions > 0).map(s => s.account_id));
+
+      const checks: [string, boolean][] = [
+        ["premier_pas", entryCount > 0],
+        ["regulier", streak >= 3],
+        ["machine", streak >= 12],
+        ["club_10k", totalCurrent >= 10000],
+        ["demi_objectif", perAccount.some(a => (a.current_balance / a.target) >= 0.5)],
+        ["objectif_atteint", perAccount.some(a => (a.current_balance / a.target) >= 1.0)],
+        ["diversifie", accountsWithEntries.size >= 3],
+        ["long_terme", hasUltimateTarget],
+      ];
+
+      const today = new Date().toISOString().split("T")[0];
+      let anyUnlocked = false;
+      for (const [id, condition] of checks) {
+        if (condition && !badges[id]) {
+          const unlocked = await invoke<boolean>("unlock_badge", { badgeId: id, date: today });
+          if (unlocked) anyUnlocked = true;
+        }
+      }
+      if (anyUnlocked && !cancelled) loadBadges();
     };
-
-    // Compute streak
-    const monthSet = new Set(snapshots.map(s => s.month));
-    const months = Array.from(monthSet).sort().reverse();
-    let streak = 0;
-    for (const month of months) {
-      const contrib = snapshots.filter(s => s.month === month).reduce((sum, s) => sum + s.total_contributions, 0);
-      if (contrib > 0) streak++;
-      else break;
-    }
-
-    const accountsWithEntries = new Set(snapshots.filter(s => s.total_contributions > 0).map(s => s.account_id));
-
-    checkAndUnlock("premier_pas", entryCount > 0);
-    checkAndUnlock("regulier", streak >= 3);
-    checkAndUnlock("machine", streak >= 12);
-    checkAndUnlock("club_10k", totalCurrent >= 10000);
-    checkAndUnlock("demi_objectif", perAccount.some(a => (a.current_balance / a.target) >= 0.5));
-    checkAndUnlock("objectif_atteint", perAccount.some(a => (a.current_balance / a.target) >= 1.0));
-    checkAndUnlock("diversifie", accountsWithEntries.size >= 3);
-    checkAndUnlock("long_terme", hasUltimateTarget);
-  }, [snapshots, perAccount, totalCurrent, hasUltimateTarget, entryCount, badges, loadBadges]);
+    run();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshots, perAccount, totalCurrent, hasUltimateTarget, entryCount]);
 
   const unlockedCount = Object.keys(badges).length;
 
@@ -88,7 +98,7 @@ export function BadgesSection({ snapshots, perAccount, totalCurrent, hasUltimate
                 <div className="badge-desc">{def.description}</div>
                 {unlock && (
                   <div className="badge-date">
-                    {new Date(unlock.unlocked_at).toLocaleDateString("fr-FR")}
+                    {(() => { const [y, m, d] = unlock.unlocked_at.split("-"); return new Date(+y, +m - 1, +d).toLocaleDateString("fr-FR"); })()}
                   </div>
                 )}
               </div>
