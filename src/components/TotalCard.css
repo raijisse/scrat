@@ -21,7 +21,21 @@
   color: var(--text-secondary);
 }
 
+.total-stats {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .total-projection {
   font-size: 12px;
   font-weight: 500;
+}
+
+.total-streak {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--amber);
+  white-space: nowrap;
 }

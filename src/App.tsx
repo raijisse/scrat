@@ -156,7 +156,7 @@ function App() {
             <div className="card-header">TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
-                <TotalCard projection={projection} />
+                <TotalCard projection={projection} snapshots={snapshots} />
               ) : (
                 <span className="text-secondary">Loading...</span>
               )}
