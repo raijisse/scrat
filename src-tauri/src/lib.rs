@@ -31,6 +31,10 @@ pub fn run() {
             commands::delete_property,
             commands::add_property_update,
             commands::get_net_worth,
+            commands::get_badges,
+            commands::unlock_badge,
+            commands::get_ultimate_target,
+            commands::set_ultimate_target,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

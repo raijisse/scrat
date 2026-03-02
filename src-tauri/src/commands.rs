@@ -2,8 +2,9 @@ use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
 use crate::dashboard;
 use crate::projection::{compute_projection, Projection};
 use crate::net_worth::{compute_net_worth, NetWorth};
-use crate::storage::{self, Account, Entry, Profile, Property, PropertyUpdate};
+use crate::storage::{self, Account, Entry, Profile, Property, PropertyUpdate, BadgeUnlock, UltimateTarget};
 use chrono::{Local, NaiveDate};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::State;
 
@@ -141,4 +142,47 @@ pub fn get_net_worth(state: State<'_, AppState>) -> NetWorth {
     let profile = state.current_profile.lock().unwrap();
     let data = storage::load_data(&profile);
     compute_net_worth(&data)
+}
+
+#[tauri::command]
+pub fn get_badges(state: State<'_, AppState>) -> HashMap<String, BadgeUnlock> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
+    data.badges
+}
+
+#[tauri::command]
+pub fn unlock_badge(state: State<'_, AppState>, badge_id: String, date: String) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let mut data = storage::load_data(&profile);
+    if data.badges.contains_key(&badge_id) {
+        return Ok(false);
+    }
+    let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+        .map_err(|e| format!("Invalid date: {}", e))?;
+    data.badges.insert(badge_id, BadgeUnlock { unlocked_at: parsed_date });
+    storage::save_data(&profile, &data);
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn get_ultimate_target(state: State<'_, AppState>) -> Option<UltimateTarget> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
+    data.ultimate_target
+}
+
+#[tauri::command]
+pub fn set_ultimate_target(state: State<'_, AppState>, amount: f64, target_date: Option<String>) -> Result<UltimateTarget, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let mut data = storage::load_data(&profile);
+    let parsed_date = match target_date {
+        Some(d) => Some(NaiveDate::parse_from_str(&d, "%Y-%m-%d")
+            .map_err(|e| format!("Invalid date: {}", e))?),
+        None => None,
+    };
+    let ut = UltimateTarget { amount, target_date: parsed_date };
+    data.ultimate_target = Some(ut.clone());
+    storage::save_data(&profile, &data);
+    Ok(ut)
 }
