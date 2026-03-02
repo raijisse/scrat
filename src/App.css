@@ -125,3 +125,13 @@
   grid-template-columns: 1fr;
   gap: 12px;
 }
+
+@keyframes card-highlight {
+  0% { box-shadow: 0 0 0 0 var(--highlight-color); }
+  50% { box-shadow: 0 0 12px 2px var(--highlight-color); }
+  100% { box-shadow: 0 0 0 0 var(--highlight-color); }
+}
+
+.card-highlight {
+  animation: card-highlight 1s ease-out;
+}

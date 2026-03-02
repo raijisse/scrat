@@ -8,10 +8,9 @@ interface Props {
   account: Account;
   projection: AccountProjection | undefined;
   snapshots: MonthlySnapshot[];
-  animationDelay?: number;
 }
 
-export function AccountCard({ account, projection, snapshots, animationDelay = 0 }: Props) {
+export function AccountCard({ account, projection, snapshots }: Props) {
   const currentBalance = projection?.current_balance ?? account.initial_balance;
   const progressPct = (currentBalance / account.target) * 100;
   const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
@@ -32,7 +31,7 @@ export function AccountCard({ account, projection, snapshots, animationDelay = 0
         <span className="balance-target">{formatEuro(account.target)}</span>
       </div>
 
-      <ProgressBar value={progressPct} color={account.color} delay={animationDelay} />
+      <ProgressBar value={progressPct} color={account.color} />
 
       <div className="account-details">
         <div className="detail-row">

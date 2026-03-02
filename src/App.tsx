@@ -10,8 +10,6 @@ import { TabbedForm } from "./components/TabbedForm";
 import { formatEuro } from "./utils";
 import "./App.css";
 
-const SCROLL_ANIMATION_DELAY_MS = 1000;
-
 function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [currentProfile, setCurrentProfile] = useState<string>("");
@@ -20,8 +18,8 @@ function App() {
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
-  const [animationDelay, setAnimationDelay] = useState(0);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollableRef = useRef<HTMLDivElement>(null);
 
   const loadProfiles = async () => {
     const [profs, current] = await Promise.all([
@@ -35,7 +33,6 @@ function App() {
   const switchProfile = async (profileId: string) => {
     await invoke("set_current_profile", { profileId });
     setCurrentProfile(profileId);
-    setAnimationDelay(0);
     await loadData();
   };
 
@@ -55,19 +52,27 @@ function App() {
   }, []);
 
   const handleDataChanged = useCallback(async (accountId?: string) => {
-    if (accountId) {
-      setAnimationDelay(SCROLL_ANIMATION_DELAY_MS);
-    }
     await loadData();
     if (accountId) {
-      // Double-rAF: first rAF runs before paint, second runs after React commits
       requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const card = cardRefs.current[accountId];
-          if (card) {
-            card.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
-        });
+        const card = cardRefs.current[accountId];
+        const container = scrollableRef.current;
+        if (!card || !container) return;
+
+        const cardRect = card.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+        const isVisible =
+          cardRect.top >= containerRect.top &&
+          cardRect.bottom <= containerRect.bottom;
+
+        if (!isVisible) {
+          card.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        // Highlight the card
+        card.style.setProperty("--highlight-color", card.style.borderColor);
+        card.classList.remove("card-highlight");
+        card.getBoundingClientRect(); // force reflow
+        card.classList.add("card-highlight");
       });
     }
   }, [loadData]);
@@ -80,7 +85,7 @@ function App() {
 
   return (
     <div className="app">
-      <div className="app-scrollable">
+      <div ref={scrollableRef} className="app-scrollable">
         <header className="app-header">
           <div className="app-header-top">
             <span className="app-title">ASCENT</span>
@@ -133,7 +138,6 @@ function App() {
                       account={account}
                       projection={acctProjection}
                       snapshots={acctSnapshots}
-                      animationDelay={animationDelay}
                     />
                   </div>
                 </div>
@@ -145,7 +149,7 @@ function App() {
             <div className="card-header">TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
-                <TotalCard projection={projection} animationDelay={animationDelay} />
+                <TotalCard projection={projection} />
               ) : (
                 <span className="text-secondary">Loading...</span>
               )}
