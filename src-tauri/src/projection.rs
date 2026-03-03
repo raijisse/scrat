@@ -56,14 +56,20 @@ pub fn compute_projection(data: &AppData, today: NaiveDate) -> Projection {
             .map(|s| s.balance)
             .unwrap_or(account.initial_balance);
 
-        let num_months = account_snapshots.len() as f64;
+        let lookback = 3;
+        let recent_snapshots: Vec<&&MonthlySnapshot> = account_snapshots
+            .iter()
+            .rev()
+            .take(lookback)
+            .collect();
+        let recent_count = recent_snapshots.len() as f64;
 
-        let monthly_avg_contribution = if num_months > 0.0 {
-            account_snapshots.iter().map(|s| s.total_contributions).sum::<f64>() / num_months
+        let monthly_avg_contribution = if recent_count > 0.0 {
+            recent_snapshots.iter().map(|s| s.total_contributions).sum::<f64>() / recent_count
         } else { 0.0 };
 
-        let monthly_avg_gain = if num_months > 0.0 {
-            account_snapshots.iter().map(|s| s.capital_gain).sum::<f64>() / num_months
+        let monthly_avg_gain = if recent_count > 0.0 {
+            recent_snapshots.iter().map(|s| s.capital_gain).sum::<f64>() / recent_count
         } else { 0.0 };
 
         let monthly_growth = monthly_avg_contribution + monthly_avg_gain;
@@ -114,6 +120,7 @@ pub fn compute_projection(data: &AppData, today: NaiveDate) -> Projection {
 mod tests {
     use super::*;
     use crate::storage::{Account, AppData, Entry};
+    use std::collections::HashMap;
 
     fn make_data(entries: Vec<Entry>) -> AppData {
         AppData {
@@ -125,6 +132,9 @@ mod tests {
             properties: vec![],
             property_updates: vec![],
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            badges: HashMap::new(),
+            ultimate_target: None,
+            currency: "EUR".into(),
         }
     }
 
@@ -175,5 +185,39 @@ mod tests {
         let d = NaiveDate::from_ymd_opt(2026, 1, 31).unwrap();
         let result = add_months(d, 1);
         assert_eq!(result, NaiveDate::from_ymd_opt(2026, 2, 28).unwrap());
+    }
+
+    #[test]
+    fn test_rolling_3month_avg() {
+        let data = make_data(vec![
+            Entry { id: "1".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
+                contribution: 200.0, balance: 12900.0 },
+            Entry { id: "2".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
+                contribution: 200.0, balance: 13300.0 },
+            Entry { id: "3".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
+                contribution: 200.0, balance: 13700.0 },
+            Entry { id: "4".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(),
+                contribution: 800.0, balance: 14700.0 },
+            Entry { id: "5".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(),
+                contribution: 800.0, balance: 15700.0 },
+            Entry { id: "6".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
+                contribution: 800.0, balance: 16700.0 },
+        ]);
+        let today = NaiveDate::from_ymd_opt(2026, 6, 25).unwrap();
+        let proj = compute_projection(&data, today);
+        let ap = &proj.per_account[0];
+        // Last 3 months (Apr, May, Jun) have 800 contribution each
+        assert_eq!(ap.monthly_avg_contribution, 800.0);
+        // Capital gains each month: balance_diff - contribution
+        // Apr: 14700 - 13700 - 800 = 200
+        // May: 15700 - 14700 - 800 = 200
+        // Jun: 16700 - 15700 - 800 = 200
+        assert!((ap.monthly_avg_gain - 200.0).abs() < 0.01);
     }
 }

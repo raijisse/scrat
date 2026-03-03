@@ -1,0 +1,98 @@
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry } from "./types";
+
+const API = "";
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${API}${path}`);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+export function getProfiles(): Promise<Profile[]> {
+  return get("/api/profiles");
+}
+
+export function getAccounts(profile: string): Promise<Account[]> {
+  return get(`/api/accounts/${profile}`);
+}
+
+export function getProjection(profile: string): Promise<Projection> {
+  return get(`/api/projection/${profile}`);
+}
+
+export function getSnapshots(profile: string): Promise<MonthlySnapshot[]> {
+  return get(`/api/snapshots/${profile}`);
+}
+
+export function getProperties(profile: string): Promise<Property[]> {
+  return get(`/api/properties/${profile}`);
+}
+
+export function getNetWorth(profile: string): Promise<NetWorth> {
+  return get(`/api/net-worth/${profile}`);
+}
+
+export function getBadges(profile: string): Promise<Record<string, BadgeUnlock>> {
+  return get(`/api/badges/${profile}`);
+}
+
+export function getUltimateTarget(profile: string): Promise<UltimateTarget | null> {
+  return get(`/api/ultimate-target/${profile}`);
+}
+
+export function getCurrency(profile: string): Promise<string> {
+  return get(`/api/currency/${profile}`);
+}
+
+export function addEntry(
+  profile: string,
+  accountId: string,
+  date: string,
+  contribution: number,
+  balance: number,
+): Promise<Entry> {
+  return postJson(`/api/entry/${profile}`, {
+    account_id: accountId,
+    date,
+    contribution,
+    balance,
+  });
+}
+
+export function addPropertyUpdate(
+  profile: string,
+  propertyId: string,
+  date: string,
+  estimatedValue: number,
+  crd: number,
+): Promise<PropertyUpdate> {
+  return postJson(`/api/property-update/${profile}`, {
+    property_id: propertyId,
+    date,
+    estimated_value: estimatedValue,
+    crd,
+  });
+}
+
+export function addProperty(
+  profile: string,
+  label: string,
+  purchasePrice: number,
+  share: number,
+): Promise<Property> {
+  return postJson(`/api/property/${profile}`, {
+    label,
+    purchase_price: purchasePrice,
+    share,
+  });
+}

@@ -1,0 +1,251 @@
+use crate::{aggregation, dashboard, net_worth, projection, storage};
+use axum::{
+    extract::Path,
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::{Local, NaiveDate};
+use serde::Deserialize;
+use std::path::PathBuf;
+use tower_http::services::{ServeDir, ServeFile};
+
+// ---------------------------------------------------------------------------
+// Request body types
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct AddEntryPayload {
+    account_id: String,
+    date: NaiveDate,
+    contribution: f64,
+    balance: f64,
+}
+
+#[derive(Deserialize)]
+struct AddPropertyUpdatePayload {
+    property_id: String,
+    date: NaiveDate,
+    estimated_value: f64,
+    crd: f64,
+}
+
+#[derive(Deserialize)]
+struct AddPropertyPayload {
+    label: String,
+    purchase_price: f64,
+    share: f64,
+}
+
+// ---------------------------------------------------------------------------
+// GET handlers
+// ---------------------------------------------------------------------------
+
+async fn get_profiles() -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let config = storage::load_profiles();
+    Ok(Json(config.profiles))
+}
+
+async fn get_accounts(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    Ok(Json(data.accounts))
+}
+
+async fn get_projection_handler(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    let today = Local::now().date_naive();
+    let proj = projection::compute_projection(&data, today);
+    Ok(Json(proj))
+}
+
+async fn get_snapshots(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    let snapshots = aggregation::compute_monthly_snapshots(&data);
+    Ok(Json(snapshots))
+}
+
+async fn get_properties(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    Ok(Json(data.properties))
+}
+
+async fn get_net_worth_handler(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    let nw = net_worth::compute_net_worth(&data);
+    Ok(Json(nw))
+}
+
+async fn get_badges(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    Ok(Json(data.badges))
+}
+
+async fn get_ultimate_target(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    Ok(Json(data.ultimate_target))
+}
+
+async fn get_currency(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    Ok(Json(data.currency))
+}
+
+// ---------------------------------------------------------------------------
+// POST handlers
+// ---------------------------------------------------------------------------
+
+async fn post_entry(
+    Path(profile): Path<String>,
+    Json(payload): Json<AddEntryPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let entry = storage::add_entry(
+        &profile,
+        payload.account_id,
+        payload.date,
+        payload.contribution,
+        payload.balance,
+    );
+    dashboard::refresh_dashboard(&profile);
+    Ok(Json(entry))
+}
+
+async fn post_property_update(
+    Path(profile): Path<String>,
+    Json(payload): Json<AddPropertyUpdatePayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let update = storage::add_property_update(
+        &profile,
+        payload.property_id,
+        payload.date,
+        payload.estimated_value,
+        payload.crd,
+    );
+    dashboard::refresh_dashboard(&profile);
+    Ok(Json(update))
+}
+
+async fn post_property(
+    Path(profile): Path<String>,
+    Json(payload): Json<AddPropertyPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let property = storage::add_property(
+        &profile,
+        payload.label,
+        payload.purchase_price,
+        payload.share,
+    );
+    dashboard::refresh_dashboard(&profile);
+    Ok(Json(property))
+}
+
+// ---------------------------------------------------------------------------
+// Static file serving helpers
+// ---------------------------------------------------------------------------
+
+fn find_dist_web() -> Option<PathBuf> {
+    let exe_path = std::env::current_exe().ok();
+
+    let candidates = [
+        // Inside .app bundle: Contents/Resources/dist-web
+        exe_path.as_ref().and_then(|p| {
+            p.parent()                   // Contents/MacOS
+                .and_then(|d| d.parent()) // Contents
+                .map(|d| d.join("Resources/dist-web"))
+        }),
+        // Next to the binary
+        exe_path.as_ref().and_then(|p| p.parent().map(|d| d.join("dist-web"))),
+        // Working directory
+        Some(PathBuf::from("dist-web")),
+        // Repo root (one level up from src-tauri)
+        Some(PathBuf::from("../dist-web")),
+        // Installed location
+        Some(PathBuf::from("/usr/local/share/ascent/dist-web")),
+    ];
+
+    for candidate in candidates.into_iter().flatten() {
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Public: start the web server on a background thread
+// ---------------------------------------------------------------------------
+
+pub fn start() {
+    std::thread::spawn(|| {
+        let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
+        rt.block_on(async {
+            // Print local IP for discovery
+            println!("Ascent web server starting...");
+            println!("Available on:");
+            println!("  http://localhost:3001");
+            match local_ip_address::local_ip() {
+                Ok(ip) => println!("  http://{}:3001  ← use this from your iPhone", ip),
+                Err(_) => {
+                    if let Ok(interfaces) = local_ip_address::list_afinet_netifas() {
+                        for (name, ip) in &interfaces {
+                            if ip.is_ipv4() && !ip.is_loopback() {
+                                println!("  http://{}:3001  ({})", ip, name);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Build routes
+            let api = Router::new()
+                .route("/api/profiles", get(get_profiles))
+                .route("/api/accounts/{profile}", get(get_accounts))
+                .route("/api/projection/{profile}", get(get_projection_handler))
+                .route("/api/snapshots/{profile}", get(get_snapshots))
+                .route("/api/properties/{profile}", get(get_properties))
+                .route("/api/net-worth/{profile}", get(get_net_worth_handler))
+                .route("/api/badges/{profile}", get(get_badges))
+                .route("/api/ultimate-target/{profile}", get(get_ultimate_target))
+                .route("/api/currency/{profile}", get(get_currency))
+                .route("/api/entry/{profile}", post(post_entry))
+                .route("/api/property-update/{profile}", post(post_property_update))
+                .route("/api/property/{profile}", post(post_property));
+
+            let app = if let Some(dist_dir) = find_dist_web() {
+                let index = dist_dir.join("web.html");
+                println!("Serving static files from: {}", dist_dir.display());
+                api.fallback_service(ServeDir::new(&dist_dir).fallback(ServeFile::new(&index)))
+            } else {
+                eprintln!("Warning: dist-web/ not found — static files will not be served.");
+                api.fallback_service(ServeDir::new("."))
+            };
+
+            match tokio::net::TcpListener::bind("0.0.0.0:3001").await {
+                Ok(listener) => {
+                    println!("Ascent web server listening on :3001");
+                    if let Err(e) = axum::serve(listener, app).await {
+                        eprintln!("Web server error: {}", e);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Could not bind to :3001 (maybe already running?): {}", e);
+                }
+            }
+        });
+    });
+}

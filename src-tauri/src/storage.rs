@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
@@ -41,6 +42,17 @@ pub struct PropertyUpdate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BadgeUnlock {
+    pub unlocked_at: NaiveDate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UltimateTarget {
+    pub amount: f64,
+    pub target_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
     pub accounts: Vec<Account>,
     pub entries: Vec<Entry>,
@@ -49,10 +61,20 @@ pub struct AppData {
     #[serde(default)]
     pub property_updates: Vec<PropertyUpdate>,
     pub objective_deadline: NaiveDate,
+    #[serde(default)]
+    pub badges: HashMap<String, BadgeUnlock>,
+    #[serde(default)]
+    pub ultimate_target: Option<UltimateTarget>,
+    #[serde(default = "default_currency")]
+    pub currency: String,
 }
 
 fn default_property_share() -> f64 {
     1.0
+}
+
+fn default_currency() -> String {
+    "EUR".into()
 }
 
 impl AppData {
@@ -68,6 +90,9 @@ impl AppData {
             properties: vec![],
             property_updates: vec![],
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            badges: HashMap::new(),
+            ultimate_target: None,
+            currency: "EUR".into(),
         }
     }
 }
@@ -341,5 +366,35 @@ mod tests {
         let parsed: AppData = serde_json::from_str(old_json).unwrap();
         assert!(parsed.properties.is_empty());
         assert!(parsed.property_updates.is_empty());
+    }
+
+    #[test]
+    fn test_backward_compat_no_badges_no_ultimate() {
+        let old_json = r#"{
+            "accounts": [],
+            "entries": [],
+            "objective_deadline": "2026-12-31"
+        }"#;
+        let parsed: AppData = serde_json::from_str(old_json).unwrap();
+        assert!(parsed.badges.is_empty());
+        assert!(parsed.ultimate_target.is_none());
+    }
+
+    #[test]
+    fn test_badges_serde_roundtrip() {
+        let mut data = AppData::default_data();
+        data.badges.insert("premier_pas".into(), BadgeUnlock {
+            unlocked_at: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
+        });
+        data.ultimate_target = Some(UltimateTarget {
+            amount: 500000.0,
+            target_date: NaiveDate::from_ymd_opt(2040, 12, 31),
+        });
+        let json = serde_json::to_string_pretty(&data).unwrap();
+        let parsed: AppData = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.badges.len(), 1);
+        assert!(parsed.badges.contains_key("premier_pas"));
+        let ut = parsed.ultimate_target.unwrap();
+        assert_eq!(ut.amount, 500000.0);
     }
 }

@@ -1,0 +1,117 @@
+import { useState } from "react";
+import { invoke } from "../invoke-adapter";
+import type { UltimateTarget, NetWorth, MonthlySnapshot } from "../types";
+import { ProgressBar } from "./ProgressBar";
+import { formatCurrency } from "../utils";
+import "./UltimateTargetCard.css";
+
+interface Props {
+  ultimateTarget: UltimateTarget | null;
+  netWorth: NetWorth | null;
+  snapshots: MonthlySnapshot[];
+  onTargetSet: () => void;
+  currency: string;
+}
+
+function computeYearlyCheckpoints(
+  currentNetWorth: number,
+  monthlyAvg: number,
+  target: number,
+): { year: number; projected: number }[] {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const checkpoints: { year: number; projected: number }[] = [];
+  let accumulated = currentNetWorth;
+  for (let y = currentYear; accumulated < target && y <= currentYear + 20; y++) {
+    const monthsInYear = y === currentYear ? (12 - now.getMonth()) : 12;
+    accumulated += monthlyAvg * monthsInYear;
+    checkpoints.push({ year: y, projected: Math.min(accumulated, target) });
+    if (accumulated >= target) break;
+  }
+  return checkpoints;
+}
+
+export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTargetSet, currency }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [targetDate, setTargetDate] = useState("");
+
+  if (!ultimateTarget) {
+    return (
+      <div className="ultimate-target-empty">
+        {editing ? (
+          <form className="ultimate-form" onSubmit={async (e) => {
+            e.preventDefault();
+            const parsedAmount = parseFloat(amount);
+            if (!parsedAmount) return;
+            await invoke("set_ultimate_target", {
+              amount: parsedAmount,
+              targetDate: targetDate || null,
+            });
+            setEditing(false);
+            onTargetSet();
+          }}>
+            <input type="number" placeholder="Montant (ex: 500000)" value={amount}
+              onChange={(e) => setAmount(e.target.value)} className="form-input" required />
+            <input type="date" value={targetDate}
+              onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
+            <button type="submit" className="form-submit">DEFINIR</button>
+          </form>
+        ) : (
+          <button className="ultimate-set-btn" onClick={() => setEditing(true)}>
+            + Definir un objectif long terme
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const currentNW = netWorth?.total ?? 0;
+  const progressPct = (currentNW / ultimateTarget.amount) * 100;
+
+  // Rolling 3-month avg from all snapshots
+  const monthSet = new Set(snapshots.map(s => s.month));
+  const months = Array.from(monthSet).sort().reverse().slice(0, 3);
+  const recentSnapshots = snapshots.filter(s => months.includes(s.month));
+  const monthlyAvg = months.length > 0
+    ? recentSnapshots.reduce((sum, s) => sum + s.total_contributions + s.capital_gain, 0) / months.length
+    : 0;
+
+  const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount);
+  const remainingMonths = monthlyAvg > 0 ? Math.ceil((ultimateTarget.amount - currentNW) / monthlyAvg) : null;
+
+  return (
+    <div className="ultimate-target-content">
+      <div className="total-balance">
+        <span className="total-current">{formatCurrency(currentNW, currency)}</span>
+        <span className="total-separator"> / </span>
+        <span className="total-target">{formatCurrency(ultimateTarget.amount, currency)}</span>
+      </div>
+
+      <ProgressBar value={progressPct} color="var(--violet)" showMilestones />
+
+      {remainingMonths !== null && remainingMonths > 0 && (
+        <div className="ultimate-countdown">
+          {remainingMonths >= 24
+            ? `${Math.floor(remainingMonths / 12)} an${Math.floor(remainingMonths / 12) > 1 ? "s" : ""} ${remainingMonths % 12 > 0 ? `${remainingMonths % 12} mois` : ""}`
+            : `${remainingMonths} mois`
+          } restants
+        </div>
+      )}
+      {remainingMonths !== null && remainingMonths <= 0 && (
+        <div className="ultimate-countdown">Objectif atteint !</div>
+      )}
+
+      {checkpoints.length > 0 && (
+        <div className="ultimate-checkpoints">
+          {checkpoints.slice(0, 5).map((cp) => (
+            <div key={cp.year} className="checkpoint">
+              <span className="checkpoint-year">{cp.year}</span>
+              <span className="checkpoint-value">{formatCurrency(cp.projected, currency)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

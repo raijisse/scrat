@@ -18,6 +18,15 @@
   opacity: 1;
 }
 
+.progress-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text-secondary);
+  opacity: 0.3;
+}
+
 .progress-bar-label {
   position: absolute;
   right: 6px;

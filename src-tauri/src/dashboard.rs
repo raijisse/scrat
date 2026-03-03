@@ -153,6 +153,7 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 
     for (i, profile) in profiles_config.profiles.iter().enumerate() {
         let data = storage::load_data(&profile.id);
+        let currency_symbol = currency_to_symbol(&data.currency);
         let projection = compute_projection(&data, today);
         let snapshots = compute_monthly_snapshots(&data);
         let net_worth = compute_net_worth(&data);
@@ -201,8 +202,8 @@ pub fn refresh_dashboard(_triggered_by: &str) {
   <div class="header-projection">{target_info}</div>
 </div>
 "#,
-            current = format_euro(projection.total_current),
-            target = format_euro(projection.total_target),
+            current = format_money(projection.total_current, &currency_symbol),
+            target = format_money(projection.total_target, &currency_symbol),
             pct = total_pct.min(100.0),
             bar_color = bar_color,
             target_info = target_info,
@@ -242,13 +243,13 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 </div>"#,
                 color = account.color,
                 label = account.label.to_uppercase(),
-                balance = format_euro(ap.current_balance),
-                target = format_euro(ap.target),
+                balance = format_money(ap.current_balance, &currency_symbol),
+                target = format_money(ap.target, &currency_symbol),
                 pct = pct.min(100.0),
-                contrib = format_euro(total_contrib),
+                contrib = format_money(total_contrib, &currency_symbol),
                 gain_class = gain_class,
                 gain_sign = gain_sign,
-                gain = format_euro(total_gain),
+                gain = format_money(total_gain, &currency_symbol),
             ).unwrap();
         }
 
@@ -289,10 +290,10 @@ pub fn refresh_dashboard(_triggered_by: &str) {
   <div class="pct" style="color:#4a9eff">{own_pct:.1}%</div>
 </div>"#,
                     label = prop.label.to_uppercase(),
-                    value = format_euro(prop.estimated_value),
-                    crd = format_euro(prop.crd),
+                    value = format_money(prop.estimated_value, &currency_symbol),
+                    crd = format_money(prop.crd, &currency_symbol),
                     share = (prop.share * 100.0).round() as i32,
-                    equity = format_euro(prop.equity),
+                    equity = format_money(prop.equity, &currency_symbol),
                     own_pct = ownership_pct.min(100.0),
                 ).unwrap();
             }
@@ -317,9 +318,9 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     <span style="color:#e0e0f0;font-weight:700">{total}</span>
   </div>
 </div>"#,
-                savings = format_euro(net_worth.total_savings),
-                equity = format_euro(net_worth.total_equity),
-                total = format_euro(net_worth.total),
+                savings = format_money(net_worth.total_savings, &currency_symbol),
+                equity = format_money(net_worth.total_equity, &currency_symbol),
+                total = format_money(net_worth.total, &currency_symbol),
             ).unwrap();
         }
     }
@@ -343,7 +344,7 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     }
 }
 
-fn format_euro(n: f64) -> String {
+fn format_money(n: f64, symbol: &str) -> String {
     let abs = n.abs();
     let formatted = if abs >= 1000.0 {
         let whole = abs as i64;
@@ -359,9 +360,19 @@ fn format_euro(n: f64) -> String {
     };
 
     if n < 0.0 {
-        format!("-{}\u{202f}€", formatted)
+        format!("-{}\u{202f}{}", formatted, symbol)
     } else {
-        format!("{}\u{202f}€", formatted)
+        format!("{}\u{202f}{}", formatted, symbol)
+    }
+}
+
+fn currency_to_symbol(code: &str) -> String {
+    match code {
+        "USD" => "$".into(),
+        "GBP" => "£".into(),
+        "CHF" => "CHF".into(),
+        "JPY" => "¥".into(),
+        _ => "€".into(),
     }
 }
 

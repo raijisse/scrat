@@ -1,0 +1,64 @@
+.badges-section {
+  padding: 0;
+}
+
+.badges-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+  padding: 6px 12px;
+  width: 100%;
+  text-align: left;
+  transition: color 0.2s;
+}
+
+.badges-toggle:hover {
+  color: var(--text-bright);
+}
+
+.badges-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 12px;
+}
+
+.badge {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px;
+  text-align: center;
+  transition: all 0.2s;
+}
+
+.badge-locked {
+  opacity: 0.3;
+}
+
+.badge-unlocked {
+  border-color: var(--amber);
+  background: rgba(255, 179, 0, 0.05);
+}
+
+.badge-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-bright);
+  margin-bottom: 2px;
+}
+
+.badge-desc {
+  font-size: 9px;
+  color: var(--text-secondary);
+}
+
+.badge-date {
+  font-size: 9px;
+  color: var(--amber);
+  margin-top: 4px;
+}

@@ -1,17 +1,26 @@
 import { useState } from "react";
+import { invoke } from "../invoke-adapter";
 import type { Account, Property } from "../types";
 import { EntryForm } from "./EntryForm";
 import { PropertyForm } from "./PropertyForm";
 import "./TabbedForm.css";
 
+const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"];
+
 interface Props {
   accounts: Account[];
   properties: Property[];
+  currency: string;
   onDataChanged: (accountId?: string) => void;
 }
 
-export function TabbedForm({ accounts, properties, onDataChanged }: Props) {
-  const [tab, setTab] = useState<"savings" | "property">("savings");
+export function TabbedForm({ accounts, properties, currency, onDataChanged }: Props) {
+  const [tab, setTab] = useState<"savings" | "property" | "settings">("savings");
+
+  const handleCurrencyChange = async (newCurrency: string) => {
+    await invoke("set_currency", { currency: newCurrency });
+    onDataChanged();
+  };
 
   return (
     <div className="tabbed-form">
@@ -28,12 +37,37 @@ export function TabbedForm({ accounts, properties, onDataChanged }: Props) {
         >
           Immobilier
         </button>
+        <button
+          className={`tab ${tab === "settings" ? "tab-active" : ""}`}
+          onClick={() => setTab("settings")}
+        >
+          Paramètres
+        </button>
       </div>
       <div className="tab-content">
-        {tab === "savings" ? (
+        {tab === "savings" && (
           <EntryForm accounts={accounts} onEntryAdded={onDataChanged} />
-        ) : (
+        )}
+        {tab === "property" && (
           <PropertyForm properties={properties} onUpdated={onDataChanged} />
+        )}
+        {tab === "settings" && (
+          <div className="settings-form">
+            <div className="form-field">
+              <label className="form-label">Devise</label>
+              <div className="currency-selector">
+                {CURRENCIES.map((cur) => (
+                  <button
+                    key={cur}
+                    className={`currency-btn ${cur === currency ? "currency-btn-active" : ""}`}
+                    onClick={() => handleCurrencyChange(cur)}
+                  >
+                    {cur}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

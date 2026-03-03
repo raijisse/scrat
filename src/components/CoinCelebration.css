@@ -1,0 +1,96 @@
+.coin-celebration {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2000;
+  overflow: hidden;
+}
+
+.coin {
+  position: absolute;
+  bottom: -40px;
+  animation: coin-rise 2s ease-out forwards;
+}
+
+.acorn {
+  position: relative;
+  width: 18px;
+  height: 22px;
+  animation: acorn-wobble 1.6s ease-in-out infinite;
+}
+
+/* Acorn body — rounded bottom, flatter top */
+.acorn-body {
+  position: absolute;
+  bottom: 0;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  background: #8B5E3C;
+  border-radius: 40% 40% 50% 50%;
+  border: 1.5px solid #6B3F1F;
+}
+
+/* Acorn cap — dome on top */
+.acorn-cap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 10px;
+  background: #A0724A;
+  border-radius: 50% 50% 20% 20%;
+  border: 1.5px solid #6B3F1F;
+  border-bottom: none;
+}
+
+/* Cap texture — horizontal lines */
+.acorn-cap::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 3px;
+  right: 3px;
+  height: 1px;
+  background: #6B3F1F;
+  opacity: 0.4;
+}
+
+/* Little stem */
+.acorn-cap::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2px;
+  height: 5px;
+  background: #6B3F1F;
+  border-radius: 1px;
+}
+
+@keyframes coin-rise {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-12vh) scale(1.05);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-75vh) scale(0.5);
+  }
+}
+
+@keyframes acorn-wobble {
+  0% { transform: rotate(0deg); }
+  25% { transform: rotate(12deg); }
+  50% { transform: rotate(0deg); }
+  75% { transform: rotate(-12deg); }
+  100% { transform: rotate(0deg); }
+}

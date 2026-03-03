@@ -4,14 +4,13 @@ import "./ProgressBar.css";
 interface Props {
   value: number;
   color: string;
-  delay?: number;
+  showMilestones?: boolean;
 }
 
-export function ProgressBar({ value, color, delay = 0 }: Props) {
+export function ProgressBar({ value, color, showMilestones = false }: Props) {
   const clamped = Math.min(100, Math.max(0, value));
   const prevValue = useRef(0);
   const fillRef = useRef<HTMLDivElement>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const rafRef = useRef(0);
 
   const animate = useCallback(() => {
@@ -37,27 +36,14 @@ export function ProgressBar({ value, color, delay = 0 }: Props) {
   }, [clamped]);
 
   useEffect(() => {
-    clearTimeout(timerRef.current);
     cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [animate]);
 
-    if (delay > 0) {
-      // Wait for scroll to finish, then animate
-      timerRef.current = setTimeout(() => {
-        rafRef.current = requestAnimationFrame(animate);
-      }, delay);
-    } else {
-      rafRef.current = requestAnimationFrame(animate);
-    }
-
-    return () => {
-      clearTimeout(timerRef.current);
-      cancelAnimationFrame(rafRef.current);
-    };
-  }, [animate, delay]);
-
-  const handleTransitionEnd = () => {
+  const handleTransitionEnd = useCallback(() => {
     fillRef.current?.classList.remove("animating");
-  };
+  }, []);
 
   return (
     <div className="progress-bar">
@@ -67,6 +53,13 @@ export function ProgressBar({ value, color, delay = 0 }: Props) {
         style={{ width: "0%", backgroundColor: color }}
         onTransitionEnd={handleTransitionEnd}
       />
+      {showMilestones && (
+        <>
+          <div className="progress-tick" style={{ left: "25%" }} />
+          <div className="progress-tick" style={{ left: "50%" }} />
+          <div className="progress-tick" style={{ left: "75%" }} />
+        </>
+      )}
       <span className="progress-bar-label">{clamped.toFixed(1)}%</span>
     </div>
   );

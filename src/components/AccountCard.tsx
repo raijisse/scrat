@@ -1,17 +1,17 @@
 import type { Account, AccountProjection, MonthlySnapshot } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { Sparkline } from "./Sparkline";
-import { formatEuro } from "../utils";
+import { formatCurrency } from "../utils";
 import "./AccountCard.css";
 
 interface Props {
   account: Account;
   projection: AccountProjection | undefined;
   snapshots: MonthlySnapshot[];
-  animationDelay?: number;
+  currency: string;
 }
 
-export function AccountCard({ account, projection, snapshots, animationDelay = 0 }: Props) {
+export function AccountCard({ account, projection, snapshots, currency }: Props) {
   const currentBalance = projection?.current_balance ?? account.initial_balance;
   const progressPct = (currentBalance / account.target) * 100;
   const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
@@ -26,19 +26,19 @@ export function AccountCard({ account, projection, snapshots, animationDelay = 0
     <div className="account-card">
       <div className="account-balance">
         <span className="balance-current" style={{ color: account.color }}>
-          {formatEuro(currentBalance)}
+          {formatCurrency(currentBalance, currency)}
         </span>
         <span className="balance-separator"> / </span>
-        <span className="balance-target">{formatEuro(account.target)}</span>
+        <span className="balance-target">{formatCurrency(account.target, currency)}</span>
       </div>
 
-      <ProgressBar value={progressPct} color={account.color} delay={animationDelay} />
+      <ProgressBar value={progressPct} color={account.color} showMilestones />
 
       <div className="account-details">
         <div className="detail-row">
           <span className="detail-label">versé</span>
           <span className="detail-value" style={{ color: "var(--text-bright)" }}>
-            +{formatEuro(totalContributions)}
+            +{formatCurrency(totalContributions, currency)}
           </span>
         </div>
         <div className="detail-row">
@@ -47,7 +47,7 @@ export function AccountCard({ account, projection, snapshots, animationDelay = 0
             className="detail-value"
             style={{ color: totalGains >= 0 ? "var(--green)" : "var(--red)" }}
           >
-            {totalGains >= 0 ? "+" : ""}{formatEuro(totalGains)}
+            {totalGains >= 0 ? "+" : ""}{formatCurrency(totalGains, currency)}
           </span>
         </div>
       </div>
