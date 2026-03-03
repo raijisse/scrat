@@ -26,6 +26,9 @@
 - **Real estate** — Property tracking with estimated value, remaining mortgage (CRD), and equity
 - **Net worth** — Consolidated view: savings + property equity
 - **Multi-profile** — Separate profiles for couples, with per-property ownership shares
+- **Gamification** — Badges, milestones, and coin celebrations for reaching savings goals
+- **Themes** — Three visual themes: Midnight (neon), Charcoal (muted), Ink (light)
+- **Mobile web app** — Standalone web version with embedded server for mobile access
 - **iOS integration** — Static HTML dashboard via iCloud Drive + Siri Shortcuts for mobile data entry
 
 ## Architecture
@@ -34,29 +37,36 @@
 graph TB
     subgraph Frontend ["Frontend — React 19 + TypeScript"]
         App[App.tsx]
+        WEB[WebApp.tsx]
         AC[AccountCard]
         TC[TotalCard]
         MC[MonthlyChart]
         PC[PropertyCard]
         NWC[NetWorthCard]
+        UTC[UltimateTargetCard]
         TF[TabbedForm]
         EF[EntryForm]
         PF[PropertyForm]
+        BDG[BadgesSection]
+        TT[ThemeToggle]
 
-        App --> AC & TC & MC & PC & NWC & TF
+        App --> AC & TC & MC & PC & NWC & UTC & TF & BDG & TT
+        WEB --> AC & TC & MC & PC & NWC & UTC & BDG & TT
         TF --> EF & PF
     end
 
     subgraph Backend ["Backend — Rust"]
-        CMD[commands.rs<br>15 Tauri commands]
+        CMD[commands.rs<br>Tauri commands]
         STR[storage.rs<br>JSON persistence]
         AGG[aggregation.rs<br>Monthly snapshots]
         PRJ[projection.rs<br>Target estimation]
         NW[net_worth.rs<br>Equity calculation]
         DSH[dashboard.rs<br>HTML generation]
+        WS[web_server.rs<br>Mobile web server]
 
         CMD --> STR & AGG & PRJ & NW
         STR --> DSH
+        WS --> STR
     end
 
     subgraph Storage ["Storage — iCloud Drive"]
@@ -67,6 +77,7 @@ graph TB
     end
 
     App -- "invoke()" --> CMD
+    WEB -- "web-api.ts" --> WS
     STR -- "read/write" --> PRF & DATA1 & DATA2
     DSH -- "generates" --> HTML
     HTML -. "iOS Quick Look" .-> iPhone[iPhone]
@@ -121,7 +132,11 @@ erDiagram
 ```
 ascent/
 ├── src/                          # React frontend
-│   ├── App.tsx                   # Main app: profiles, layout, data loading
+│   ├── App.tsx                   # Main desktop app
+│   ├── WebApp.tsx                # Mobile web app variant
+│   ├── web-main.tsx              # Web app entry point
+│   ├── web-api.ts                # HTTP API client for web version
+│   ├── invoke-adapter.ts         # Tauri invoke abstraction
 │   ├── types.ts                  # TypeScript interfaces
 │   ├── utils.ts                  # formatEuro helper
 │   └── components/
@@ -130,6 +145,11 @@ ascent/
 │       ├── MonthlyChart.tsx       # Stacked area chart (Recharts)
 │       ├── PropertyCard.tsx       # Property value, CRD, equity
 │       ├── NetWorthCard.tsx       # Savings + equity = net worth
+│       ├── UltimateTargetCard.tsx # Ultimate financial target tracking
+│       ├── BadgesSection.tsx      # Gamification badges & achievements
+│       ├── CoinCelebration.tsx    # Coin animation on milestones
+│       ├── MilestoneToast.tsx     # Toast notification for milestones
+│       ├── ThemeToggle.tsx        # Theme switcher (Midnight/Charcoal/Ink)
 │       ├── TabbedForm.tsx         # Entry / Property form tabs
 │       ├── EntryForm.tsx          # Add savings entry
 │       ├── PropertyForm.tsx       # Add property or valuation update
@@ -140,18 +160,20 @@ ascent/
 │   ├── src/
 │   │   ├── main.rs               # Entry point
 │   │   ├── lib.rs                # Tauri setup + command registration
-│   │   ├── commands.rs            # 15 Tauri command handlers
+│   │   ├── commands.rs            # Tauri command handlers
 │   │   ├── storage.rs             # JSON file I/O, profile management
 │   │   ├── aggregation.rs         # Monthly snapshot computation
 │   │   ├── projection.rs          # Target date estimation
 │   │   ├── net_worth.rs           # Net worth calculation
-│   │   └── dashboard.rs           # Static HTML dashboard generator
+│   │   ├── dashboard.rs           # Static HTML dashboard generator
+│   │   └── web_server.rs          # Embedded web server for mobile
 │   └── icons/                    # App icons (macOS, iOS, Android, Windows)
 ├── templates/                    # iOS Shortcuts integration
 │   ├── dashboard-template.html    # JS-powered dashboard for Shortcuts
 │   ├── data-partner.json          # Partner profile template
 │   └── SHORTCUT-SETUP.md         # iOS Shortcut setup guide
-└── docs/plans/                   # Design & implementation docs
+├── web.html                      # Web app HTML entry point
+└── vite.config.web.ts            # Vite config for web build
 ```
 
 ## Getting Started

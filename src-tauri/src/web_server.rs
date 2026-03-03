@@ -106,6 +106,24 @@ async fn get_currency(
     Ok(Json(data.currency))
 }
 
+async fn get_all_data(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    let today = chrono::Local::now().date_naive();
+    let result = crate::commands::DashboardData {
+        accounts: data.accounts.clone(),
+        projection: projection::compute_projection(&data, today),
+        snapshots: aggregation::compute_monthly_snapshots(&data),
+        properties: data.properties.clone(),
+        net_worth: net_worth::compute_net_worth(&data),
+        ultimate_target: data.ultimate_target.clone(),
+        currency: data.currency.clone(),
+        badges: data.badges.clone(),
+    };
+    Ok(Json(result))
+}
+
 // ---------------------------------------------------------------------------
 // POST handlers
 // ---------------------------------------------------------------------------
@@ -222,6 +240,7 @@ pub fn start() {
                 .route("/api/badges/{profile}", get(get_badges))
                 .route("/api/ultimate-target/{profile}", get(get_ultimate_target))
                 .route("/api/currency/{profile}", get(get_currency))
+                .route("/api/all/{profile}", get(get_all_data))
                 .route("/api/entry/{profile}", post(post_entry))
                 .route("/api/property-update/{profile}", post(post_property_update))
                 .route("/api/property/{profile}", post(post_property));

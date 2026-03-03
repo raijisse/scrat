@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import type { Account, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget } from "./types";
+import { invoke } from "./invoke-adapter";
+import type { Account, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -19,6 +19,8 @@ import "./App.css";
 const theme = getStoredTheme();
 document.documentElement.setAttribute("data-theme", theme);
 
+const isTouchDevice = "ontouchstart" in window || navigator.maxTouchPoints > 0;
+
 function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [currentProfile, setCurrentProfile] = useState<string>("");
@@ -35,41 +37,25 @@ function App() {
   const celebrate = useCallback(() => setCoinTrigger((n) => n + 1), []);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrollableRef = useRef<HTMLDivElement>(null);
+  const [formOpen, setFormOpen] = useState(!isTouchDevice);
 
-  const loadProfiles = async () => {
-    const [profs, current] = await Promise.all([
-      invoke<Profile[]>("get_profiles"),
-      invoke<string>("get_current_profile"),
-    ]);
-    setProfiles(profs);
-    setCurrentProfile(current);
-  };
+  const loadData = useCallback(async () => {
+    const data = await invoke<DashboardData>("get_all_data");
+    setAccounts(data.accounts);
+    setProjection(data.projection);
+    setSnapshots(data.snapshots);
+    setProperties(data.properties);
+    setNetWorth(data.net_worth);
+    setUltimateTarget(data.ultimate_target);
+    setCurrency(data.currency);
+    return { accounts: data.accounts, projection: data.projection };
+  }, []);
 
-  const switchProfile = async (profileId: string) => {
+  const switchProfile = useCallback(async (profileId: string) => {
     await invoke("set_current_profile", { profileId });
     setCurrentProfile(profileId);
     await loadData();
-  };
-
-  const loadData = useCallback(async () => {
-    const [accs, proj, snaps, props, nw, ut, cur] = await Promise.all([
-      invoke<Account[]>("get_accounts"),
-      invoke<Projection>("get_projection"),
-      invoke<MonthlySnapshot[]>("get_monthly_snapshots"),
-      invoke<Property[]>("get_properties"),
-      invoke<NetWorth>("get_net_worth"),
-      invoke<UltimateTarget | null>("get_ultimate_target"),
-      invoke<string>("get_currency"),
-    ]);
-    setAccounts(accs);
-    setProjection(proj);
-    setSnapshots(snaps);
-    setProperties(props);
-    setNetWorth(nw);
-    setUltimateTarget(ut);
-    setCurrency(cur);
-    return { accounts: accs, projection: proj };
-  }, []);
+  }, [loadData]);
 
   const handleDataChanged = useCallback(async (accountId?: string) => {
     const { accounts: freshAccounts, projection: freshProj } = await loadData();
@@ -113,11 +99,54 @@ function App() {
         card.classList.add("card-highlight");
       });
     }
+  }, [loadData, celebrate]);
+
+  // Init: load profiles, set current, load data
+  useEffect(() => {
+    (async () => {
+      const [profs, current] = await Promise.all([
+        invoke<Profile[]>("get_profiles"),
+        invoke<string>("get_current_profile"),
+      ]);
+      setProfiles(profs);
+      setCurrentProfile(current);
+      await loadData();
+    })();
   }, [loadData]);
 
-  useEffect(() => {
-    Promise.all([loadProfiles(), loadData()]);
+  // Pull-to-refresh (touch devices only)
+  const [pullDistance, setPullDistance] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const touchStartY = useRef(0);
+  const isPulling = useRef(false);
+
+  const onTouchStart = useCallback((e: React.TouchEvent) => {
+    const container = scrollableRef.current;
+    if (container && container.scrollTop <= 0) {
+      touchStartY.current = e.touches[0].clientY;
+      isPulling.current = true;
+    }
   }, []);
+
+  const onTouchMove = useCallback((e: React.TouchEvent) => {
+    if (!isPulling.current) return;
+    const delta = e.touches[0].clientY - touchStartY.current;
+    if (delta > 0) {
+      setPullDistance(Math.min(delta * 0.4, 80));
+    }
+  }, []);
+
+  const onTouchEnd = useCallback(async () => {
+    if (!isPulling.current) return;
+    isPulling.current = false;
+    if (pullDistance > 50) {
+      setRefreshing(true);
+      setPullDistance(40);
+      await loadData();
+      setRefreshing(false);
+    }
+    setPullDistance(0);
+  }, [pullDistance, loadData]);
 
   const hasProperties = netWorth !== null && netWorth.properties.length > 0;
 
@@ -127,7 +156,18 @@ function App() {
       {milestoneMsg && (
         <MilestoneToast message={milestoneMsg} onDone={clearMilestone} />
       )}
-      <div ref={scrollableRef} className="app-scrollable">
+      {pullDistance > 0 && (
+        <div className="pull-indicator" style={{ height: pullDistance }}>
+          {refreshing ? "↻" : pullDistance > 50 ? "↓ Relacher" : "↓ Tirer"}
+        </div>
+      )}
+      <div
+        ref={scrollableRef}
+        className="app-scrollable"
+        onTouchStart={isTouchDevice ? onTouchStart : undefined}
+        onTouchMove={isTouchDevice ? onTouchMove : undefined}
+        onTouchEnd={isTouchDevice ? onTouchEnd : undefined}
+      >
         <header className="app-header">
           <div className="app-header-top">
             <span className="app-title">ASCENT</span>
@@ -265,15 +305,19 @@ function App() {
       </div>
 
       <section className="card form-card">
-        <div className="card-header">SAISIE</div>
-        <div className="card-body">
-          <TabbedForm
-            accounts={accounts}
-            properties={properties}
-            currency={currency}
-            onDataChanged={handleDataChanged}
-          />
+        <div className="card-header form-toggle" onClick={() => setFormOpen(!formOpen)}>
+          SAISIE {formOpen ? "\u25BE" : "\u25B8"}
         </div>
+        {formOpen && (
+          <div className="card-body">
+            <TabbedForm
+              accounts={accounts}
+              properties={properties}
+              currency={currency}
+              onDataChanged={handleDataChanged}
+            />
+          </div>
+        )}
       </section>
     </div>
   );

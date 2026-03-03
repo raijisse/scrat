@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData } from "./types";
 
 const API = "";
 
@@ -52,6 +52,10 @@ export function getUltimateTarget(profile: string): Promise<UltimateTarget | nul
 
 export function getCurrency(profile: string): Promise<string> {
   return get(`/api/currency/${profile}`);
+}
+
+export function getAllData(profile: string): Promise<DashboardData> {
+  return get(`/api/all/${profile}`);
 }
 
 export function addEntry(

@@ -4,9 +4,22 @@ use crate::projection::{compute_projection, Projection};
 use crate::net_worth::{compute_net_worth, NetWorth};
 use crate::storage::{self, Account, Entry, Profile, Property, PropertyUpdate, BadgeUnlock, UltimateTarget};
 use chrono::{Local, NaiveDate};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::State;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DashboardData {
+    pub accounts: Vec<Account>,
+    pub projection: Projection,
+    pub snapshots: Vec<MonthlySnapshot>,
+    pub properties: Vec<Property>,
+    pub net_worth: NetWorth,
+    pub ultimate_target: Option<UltimateTarget>,
+    pub currency: String,
+    pub badges: HashMap<String, BadgeUnlock>,
+}
 
 pub struct AppState {
     pub current_profile: Mutex<String>,
@@ -201,4 +214,21 @@ pub fn set_currency(state: State<'_, AppState>, currency: String) -> String {
     storage::save_data(&profile, &data);
     dashboard::refresh_dashboard(&profile);
     currency
+}
+
+#[tauri::command]
+pub fn get_all_data(state: State<'_, AppState>) -> DashboardData {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let data = storage::load_data(&profile);
+    let today = Local::now().date_naive();
+    DashboardData {
+        accounts: data.accounts.clone(),
+        projection: compute_projection(&data, today),
+        snapshots: compute_monthly_snapshots(&data),
+        properties: data.properties.clone(),
+        net_worth: compute_net_worth(&data),
+        ultimate_target: data.ultimate_target.clone(),
+        currency: data.currency.clone(),
+        badges: data.badges.clone(),
+    }
 }

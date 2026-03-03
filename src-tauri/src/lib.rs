@@ -44,6 +44,7 @@ pub fn run() {
             commands::set_ultimate_target,
             commands::get_currency,
             commands::set_currency,
+            commands::get_all_data,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

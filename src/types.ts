@@ -86,3 +86,14 @@ export interface UltimateTarget {
   amount: number;
   target_date: string | null;
 }
+
+export interface DashboardData {
+  accounts: Account[];
+  projection: Projection;
+  snapshots: MonthlySnapshot[];
+  properties: Property[];
+  net_worth: NetWorth;
+  ultimate_target: UltimateTarget | null;
+  currency: string;
+  badges: Record<string, BadgeUnlock>;
+}

@@ -2,22 +2,29 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { setInvokeImpl } from "./invoke-adapter";
 import * as api from "./web-api";
-import { WebApp } from "./WebApp";
+import App from "./App";
 import "./styles.css";
 
 /**
  * Web invoke adapter — maps Tauri command names to web API fetch calls.
- * The current profile is stored here and updated by WebApp via setWebProfile().
+ * Profile is tracked here and updated via set_current_profile command.
  */
 let _currentProfile = "regis";
-
-export function setWebProfile(profile: string) {
-  _currentProfile = profile;
-}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 setInvokeImpl(async (cmd: string, args?: Record<string, any>) => {
   switch (cmd) {
+    case "get_profiles":
+      return api.getProfiles();
+    case "get_current_profile":
+      return _currentProfile;
+    case "set_current_profile": {
+      const id = args!.profileId as string;
+      _currentProfile = id;
+      return id;
+    }
+    case "get_all_data":
+      return api.getAllData(_currentProfile);
     case "add_entry":
       return api.addEntry(_currentProfile, args!.accountId, args!.date, args!.contribution, args!.balance);
     case "add_property_update":
@@ -43,6 +50,6 @@ setInvokeImpl(async (cmd: string, args?: Record<string, any>) => {
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <WebApp />
+    <App />
   </React.StrictMode>,
 );
