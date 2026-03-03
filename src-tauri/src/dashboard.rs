@@ -133,6 +133,67 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     margin-top: 4px;
     text-align: right;
   }}
+  .ultimate {{
+    border: 1px solid #2a2a4e;
+    border-radius: 6px;
+    background: #0f0f1a;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }}
+  .ultimate-label {{
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    color: #b388ff;
+    margin-bottom: 6px;
+  }}
+  .ultimate-amount {{
+    font-size: 18px;
+    font-weight: 700;
+    color: #b388ff;
+  }}
+  .ultimate-date {{
+    font-size: 11px;
+    color: #6a6a8a;
+    margin-top: 4px;
+  }}
+  .badges {{
+    border: 1px solid #1a1a2e;
+    border-radius: 6px;
+    background: #0f0f1a;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }}
+  .badges-title {{
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    color: #ffb300;
+    margin-bottom: 10px;
+  }}
+  .badge {{
+    display: inline-block;
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    margin: 2px 4px 2px 0;
+  }}
+  .badge-on {{
+    background: #1a1a2e;
+    color: #ffb300;
+    border: 1px solid #ffb300;
+  }}
+  .badge-off {{
+    background: transparent;
+    color: #3a3a5a;
+    border: 1px solid #1a1a2e;
+  }}
+  .streak {{
+    font-size: 11px;
+    font-weight: 600;
+    color: #ffb300;
+    margin-top: 8px;
+  }}
   .footer {{
     text-align: center;
     font-size: 10px;
@@ -254,6 +315,79 @@ pub fn refresh_dashboard(_triggered_by: &str) {
         }
 
         write!(html, r#"</div>"#).unwrap();
+
+        // Streak
+        let month_set: std::collections::HashSet<String> =
+            snapshots.iter().map(|s| s.month.clone()).collect();
+        let mut months_sorted: Vec<String> = month_set.into_iter().collect();
+        months_sorted.sort();
+        months_sorted.reverse();
+        let mut streak = 0usize;
+        for month in &months_sorted {
+            let contrib: f64 = snapshots
+                .iter()
+                .filter(|s| &s.month == month)
+                .map(|s| s.total_contributions)
+                .sum();
+            if contrib > 0.0 { streak += 1; } else { break; }
+        }
+
+        if streak > 0 {
+            write!(html, r#"<div class="streak">{streak} mois consécutif{s}</div>"#,
+                streak = streak,
+                s = if streak > 1 { "s" } else { "" },
+            ).unwrap();
+        }
+
+        // Ultimate target
+        if let Some(ut) = &data.ultimate_target {
+            let ut_date_str = ut.target_date
+                .map(|d| format_month_year(d))
+                .unwrap_or_default();
+            write!(html, r#"
+<div class="ultimate">
+  <div class="ultimate-label">OBJECTIF ULTIME</div>
+  <div class="ultimate-amount">{amount}</div>{date_line}
+  <div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:#b388ff"></div></div>
+  <div class="pct" style="color:#b388ff">{pct:.1}%</div>
+</div>"#,
+                amount = format_money(ut.amount, &currency_symbol),
+                date_line = if ut_date_str.is_empty() { String::new() }
+                    else { format!(r#"<div class="ultimate-date">Horizon : {}</div>"#, ut_date_str) },
+                pct = (projection.total_current / ut.amount * 100.0).min(100.0),
+            ).unwrap();
+        }
+
+        // Badges
+        let badge_defs = [
+            ("premier_pas", "Premier pas"),
+            ("regulier", "Régulier"),
+            ("machine", "Machine"),
+            ("club_10k", "10K Club"),
+            ("demi_objectif", "Demi-objectif"),
+            ("objectif_atteint", "Objectif atteint"),
+            ("diversifie", "Diversifié"),
+            ("long_terme", "Long terme"),
+        ];
+
+        let unlocked_count = data.badges.len();
+        write!(html, r#"
+<div class="badges">
+  <div class="badges-title">TROPHÉES ({unlocked}/{total})</div>"#,
+            unlocked = unlocked_count,
+            total = badge_defs.len(),
+        ).unwrap();
+
+        for (id, label) in &badge_defs {
+            let cls = if data.badges.contains_key(*id) { "badge-on" } else { "badge-off" };
+            write!(html, r#"<span class="badge {cls}">{label}</span>"#,
+                cls = cls,
+                label = label,
+            ).unwrap();
+        }
+
+        write!(html, r#"
+</div>"#).unwrap();
 
         // Properties
         if !net_worth.properties.is_empty() {
