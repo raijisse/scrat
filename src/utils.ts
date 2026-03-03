@@ -10,6 +10,20 @@ export function themeColor(color: string): string {
   return COLOR_VAR_MAP[color.toLowerCase()] ?? color;
 }
 
+export function computeStreak(snapshots: { month: string; total_contributions: number }[]): number {
+  const monthSet = new Set(snapshots.map((s) => s.month));
+  const months = Array.from(monthSet).sort().reverse();
+  let streak = 0;
+  for (const month of months) {
+    const contrib = snapshots
+      .filter((s) => s.month === month)
+      .reduce((sum, s) => sum + s.total_contributions, 0);
+    if (contrib > 0) streak++;
+    else break;
+  }
+  return streak;
+}
+
 export function formatCurrency(n: number, currency: string = "EUR"): string {
   const locale = currency === "USD" ? "en-US" : currency === "GBP" ? "en-GB" : currency === "JPY" ? "ja-JP" : "fr-FR";
   return new Intl.NumberFormat(locale, {

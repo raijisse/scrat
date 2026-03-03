@@ -92,7 +92,6 @@ pub fn get_projection(state: State<'_, AppState>) -> Projection {
     let profile = state.current_profile.lock().unwrap().clone();
     let data = storage::load_data(&profile);
     let today = Local::now().date_naive();
-    dashboard::refresh_dashboard(&profile);
     compute_projection(&data, today)
 }
 

@@ -1,23 +1,7 @@
 import type { Projection, MonthlySnapshot } from "../types";
 import { ProgressBar } from "./ProgressBar";
-import { formatCurrency } from "../utils";
+import { formatCurrency, computeStreak } from "../utils";
 import "./TotalCard.css";
-
-function computeStreak(snapshots: MonthlySnapshot[]): number {
-  const monthSet = new Set(snapshots.map((s) => s.month));
-  const months = Array.from(monthSet).sort().reverse();
-  let streak = 0;
-  for (const month of months) {
-    const monthSnapshots = snapshots.filter((s) => s.month === month);
-    const totalContrib = monthSnapshots.reduce((sum, s) => sum + s.total_contributions, 0);
-    if (totalContrib > 0) {
-      streak++;
-    } else {
-      break;
-    }
-  }
-  return streak;
-}
 
 function formatCountdown(dateStr: string | null): string | null {
   if (!dateStr) return null;

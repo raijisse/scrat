@@ -14,12 +14,11 @@ import { MilestoneToast } from "./components/MilestoneToast";
 import { BadgesSection } from "./components/BadgesSection";
 import { UltimateTargetCard } from "./components/UltimateTargetCard";
 import { CoinCelebration } from "./components/CoinCelebration";
+import { getStoredTheme } from "./components/ThemeToggle";
 import "./App.css";
 
-const stored = localStorage.getItem("ascent-theme");
-if (stored === "midnight" || stored === "charcoal" || stored === "ink") {
-  document.documentElement.setAttribute("data-theme", stored);
-}
+const theme = getStoredTheme();
+document.documentElement.setAttribute("data-theme", theme);
 
 export function WebApp() {
   const [profiles, setProfiles] = useState<Profile[]>([]);

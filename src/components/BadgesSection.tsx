@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { invoke } from "../invoke-adapter";
+import { computeStreak } from "../utils";
 import type { BadgeUnlock, MonthlySnapshot, AccountProjection } from "../types";
 import "./BadgesSection.css";
 
@@ -44,15 +45,7 @@ export function BadgesSection({ snapshots, perAccount, totalCurrent, hasUltimate
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
-      // Compute streak
-      const monthSet = new Set(snapshots.map(s => s.month));
-      const months = Array.from(monthSet).sort().reverse();
-      let streak = 0;
-      for (const month of months) {
-        const contrib = snapshots.filter(s => s.month === month).reduce((sum, s) => sum + s.total_contributions, 0);
-        if (contrib > 0) streak++;
-        else break;
-      }
+      const streak = computeStreak(snapshots);
 
       const accountsWithEntries = new Set(snapshots.filter(s => s.total_contributions > 0).map(s => s.account_id));
 

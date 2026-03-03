@@ -11,8 +11,8 @@ use std::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Refresh static dashboard on startup (updates iCloud HTML)
-    dashboard::refresh_dashboard("");
+    // Refresh static dashboard on startup (non-blocking, updates iCloud HTML)
+    std::thread::spawn(|| dashboard::refresh_dashboard(""));
 
     // Start the web server on a background thread (accessible from iPhone)
     web_server::start();
