@@ -7,8 +7,7 @@ use std::fmt::Write;
 use std::fs;
 
 /// Generate a static HTML dashboard for all profiles.
-/// Includes a JS check for the live server — if reachable, shows a banner to open the web app.
-/// Falls back to static content for iOS Quick Look (no JS support).
+/// Pure static HTML — works in iOS Quick Look (no JS needed).
 pub fn refresh_dashboard(_triggered_by: &str) {
     let profiles_config = storage::load_profiles();
     let today = Local::now().date_naive();
@@ -16,11 +15,6 @@ pub fn refresh_dashboard(_triggered_by: &str) {
         .format("%d/%m/%Y %H:%M")
         .to_string()
         .to_uppercase();
-
-    // Detect local IP for server check
-    let server_ip = local_ip_address::local_ip()
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(|_| "localhost".into());
 
     let mut html = String::new();
 
@@ -206,23 +200,6 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     margin-top: 16px;
     letter-spacing: 1px;
   }}
-  .live-banner {{
-    display: none;
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: #b388ff;
-    color: #0a0a0f;
-    text-align: center;
-    padding: 14px 16px;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 1px;
-    z-index: 100;
-    text-decoration: none;
-  }}
-  .live-banner.show {{ display: block; }}
 </style>
 </head>
 <body>
@@ -481,29 +458,12 @@ pub fn refresh_dashboard(_triggered_by: &str) {
         }
     }
 
-    // Footer + live server banner + check script
+    // Footer
     write!(html, r#"
 <div class="footer">MIS À JOUR: {updated_at}</div>
-<a id="live-banner" class="live-banner" href="http://{server_ip}:3001">▶ OUVRIR L'APP WEB</a>
-<script>
-(function() {{
-  var url = "http://{server_ip}:3001";
-  var img = new Image();
-  var done = false;
-  var timer = setTimeout(function() {{ done = true; }}, 3000);
-  img.onload = img.onerror = function() {{
-    if (done) return;
-    done = true;
-    clearTimeout(timer);
-    document.getElementById("live-banner").classList.add("show");
-  }};
-  img.src = url + "/favicon.ico?_=" + Date.now();
-}})();
-</script>
 </body>
 </html>"#,
         updated_at = updated_at,
-        server_ip = server_ip,
     ).unwrap();
 
     // Write unified dashboard at root level
