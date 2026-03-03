@@ -1,6 +1,6 @@
 import type { Projection, MonthlySnapshot } from "../types";
 import { ProgressBar } from "./ProgressBar";
-import { formatEuro } from "../utils";
+import { formatCurrency } from "../utils";
 import "./TotalCard.css";
 
 function computeStreak(snapshots: MonthlySnapshot[]): number {
@@ -39,9 +39,10 @@ function formatCountdown(dateStr: string | null): string | null {
 interface Props {
   projection: Projection;
   snapshots: MonthlySnapshot[];
+  currency: string;
 }
 
-export function TotalCard({ projection, snapshots }: Props) {
+export function TotalCard({ projection, snapshots, currency }: Props) {
   const streak = computeStreak(snapshots);
   const progressPct = (projection.total_current / projection.total_target) * 100;
 
@@ -54,9 +55,9 @@ export function TotalCard({ projection, snapshots }: Props) {
   return (
     <div className="total-card-content">
       <div className="total-balance">
-        <span className="total-current">{formatEuro(projection.total_current)}</span>
+        <span className="total-current">{formatCurrency(projection.total_current, currency)}</span>
         <span className="total-separator"> / </span>
-        <span className="total-target">{formatEuro(projection.total_target)}</span>
+        <span className="total-target">{formatCurrency(projection.total_target, currency)}</span>
       </div>
 
       <ProgressBar value={progressPct} color={onTrack ? "var(--green)" : "var(--orange)"} />

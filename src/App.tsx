@@ -7,7 +7,7 @@ import { MonthlyChart } from "./components/MonthlyChart";
 import { PropertyCard } from "./components/PropertyCard";
 import { NetWorthCard } from "./components/NetWorthCard";
 import { TabbedForm } from "./components/TabbedForm";
-import { formatEuro } from "./utils";
+import { formatCurrency } from "./utils";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { BadgesSection } from "./components/BadgesSection";
@@ -28,6 +28,7 @@ function App() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
+  const [currency, setCurrency] = useState<string>("EUR");
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const clearMilestone = useCallback(() => setMilestoneMsg(null), []);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -49,13 +50,14 @@ function App() {
   };
 
   const loadData = useCallback(async () => {
-    const [accs, proj, snaps, props, nw, ut] = await Promise.all([
+    const [accs, proj, snaps, props, nw, ut, cur] = await Promise.all([
       invoke<Account[]>("get_accounts"),
       invoke<Projection>("get_projection"),
       invoke<MonthlySnapshot[]>("get_monthly_snapshots"),
       invoke<Property[]>("get_properties"),
       invoke<NetWorth>("get_net_worth"),
       invoke<UltimateTarget | null>("get_ultimate_target"),
+      invoke<string>("get_currency"),
     ]);
     setAccounts(accs);
     setProjection(proj);
@@ -63,6 +65,7 @@ function App() {
     setProperties(props);
     setNetWorth(nw);
     setUltimateTarget(ut);
+    setCurrency(cur);
     return { accounts: accs, projection: proj };
   }, []);
 
@@ -147,7 +150,7 @@ function App() {
           </div>
           <span className="app-subtitle">
             {projection
-              ? `${formatEuro(projection.total_current)} / ${formatEuro(projection.total_target)}`
+              ? `${formatCurrency(projection.total_current, currency)} / ${formatCurrency(projection.total_target, currency)}`
               : "Loading..."}
           </span>
         </header>
@@ -176,6 +179,7 @@ function App() {
                       account={account}
                       projection={acctProjection}
                       snapshots={acctSnapshots}
+                      currency={currency}
                     />
                   </div>
                 </div>
@@ -187,7 +191,7 @@ function App() {
             <div className="card-header">TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
-                <TotalCard projection={projection} snapshots={snapshots} />
+                <TotalCard projection={projection} snapshots={snapshots} currency={currency} />
               ) : (
                 <span className="text-secondary">Loading...</span>
               )}
@@ -202,6 +206,7 @@ function App() {
                 netWorth={netWorth}
                 snapshots={snapshots}
                 onTargetSet={loadData}
+                currency={currency}
               />
             </div>
           </section>
@@ -213,6 +218,7 @@ function App() {
                 accounts={accounts}
                 snapshots={snapshots}
                 totalTarget={projection?.total_target ?? 55000}
+                currency={currency}
               />
             </div>
           </section>
@@ -236,7 +242,7 @@ function App() {
                       {prop.label}
                     </div>
                     <div className="card-body">
-                      <PropertyCard property={prop} />
+                      <PropertyCard property={prop} currency={currency} />
                     </div>
                   </div>
                 ))}
@@ -245,7 +251,7 @@ function App() {
               <section className="card total-card" style={{ borderColor: "var(--border-highlight)" }}>
                 <div className="card-header">NET WORTH</div>
                 <div className="card-body">
-                  <NetWorthCard netWorth={netWorth} />
+                  <NetWorthCard netWorth={netWorth} currency={currency} />
                 </div>
               </section>
             </>
@@ -259,6 +265,7 @@ function App() {
           <TabbedForm
             accounts={accounts}
             properties={properties}
+            currency={currency}
             onDataChanged={handleDataChanged}
           />
         </div>

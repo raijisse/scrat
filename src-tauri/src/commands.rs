@@ -186,3 +186,20 @@ pub fn set_ultimate_target(state: State<'_, AppState>, amount: f64, target_date:
     storage::save_data(&profile, &data);
     Ok(ut)
 }
+
+#[tauri::command]
+pub fn get_currency(state: State<'_, AppState>) -> String {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile);
+    data.currency
+}
+
+#[tauri::command]
+pub fn set_currency(state: State<'_, AppState>, currency: String) -> String {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let mut data = storage::load_data(&profile);
+    data.currency = currency.clone();
+    storage::save_data(&profile, &data);
+    dashboard::refresh_dashboard(&profile);
+    currency
+}

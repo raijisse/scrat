@@ -35,6 +35,8 @@ pub fn run() {
             commands::unlock_badge,
             commands::get_ultimate_target,
             commands::set_ultimate_target,
+            commands::get_currency,
+            commands::set_currency,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

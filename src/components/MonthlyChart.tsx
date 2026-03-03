@@ -10,16 +10,17 @@ import {
   Legend,
 } from "recharts";
 import type { Account, MonthlySnapshot } from "../types";
-import { formatEuro } from "../utils";
+import { formatCurrency } from "../utils";
 import "./MonthlyChart.css";
 
 interface Props {
   accounts: Account[];
   snapshots: MonthlySnapshot[];
   totalTarget: number;
+  currency: string;
 }
 
-export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
+export function MonthlyChart({ accounts, snapshots, totalTarget, currency }: Props) {
   if (snapshots.length === 0) {
     return <div className="chart-empty">Pas encore de données</div>;
   }
@@ -71,9 +72,9 @@ export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
               border: "1px solid var(--border)",
               borderRadius: 4,
               fontSize: 11,
-              fontFamily: "JetBrains Mono, monospace",
+              fontFamily: "inherit",
             }}
-            formatter={(value) => formatEuro(value as number)}
+            formatter={(value) => formatCurrency(value as number, currency)}
             labelStyle={{ color: "var(--text-bright)" }}
           />
           <ReferenceLine
@@ -81,7 +82,7 @@ export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
             stroke="var(--text-secondary)"
             strokeDasharray="6 4"
             label={{
-              value: `Target ${formatEuro(totalTarget)}`,
+              value: `Target ${formatCurrency(totalTarget, currency)}`,
               position: "right",
               fill: "var(--text-secondary)",
               fontSize: 10,
@@ -101,7 +102,7 @@ export function MonthlyChart({ accounts, snapshots, totalTarget }: Props) {
             />
           ))}
           <Legend
-            wrapperStyle={{ fontSize: 10, fontFamily: "JetBrains Mono, monospace" }}
+            wrapperStyle={{ fontSize: 10, fontFamily: "inherit" }}
           />
         </AreaChart>
       </ResponsiveContainer>

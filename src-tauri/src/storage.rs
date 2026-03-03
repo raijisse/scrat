@@ -65,10 +65,16 @@ pub struct AppData {
     pub badges: HashMap<String, BadgeUnlock>,
     #[serde(default)]
     pub ultimate_target: Option<UltimateTarget>,
+    #[serde(default = "default_currency")]
+    pub currency: String,
 }
 
 fn default_property_share() -> f64 {
     1.0
+}
+
+fn default_currency() -> String {
+    "EUR".into()
 }
 
 impl AppData {
@@ -86,6 +92,7 @@ impl AppData {
             objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
             badges: HashMap::new(),
             ultimate_target: None,
+            currency: "EUR".into(),
         }
     }
 }

@@ -2,7 +2,7 @@
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text-secondary);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family);
   font-size: 10px;
   font-weight: 600;
   width: 24px;

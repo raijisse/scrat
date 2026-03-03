@@ -6,7 +6,7 @@
   background: var(--bg-card);
   border: 1px solid var(--green);
   color: var(--green);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 1px;

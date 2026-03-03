@@ -2,7 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { UltimateTarget, NetWorth, MonthlySnapshot } from "../types";
 import { ProgressBar } from "./ProgressBar";
-import { formatEuro } from "../utils";
+import { formatCurrency } from "../utils";
 import "./UltimateTargetCard.css";
 
 interface Props {
@@ -10,6 +10,7 @@ interface Props {
   netWorth: NetWorth | null;
   snapshots: MonthlySnapshot[];
   onTargetSet: () => void;
+  currency: string;
 }
 
 function computeYearlyCheckpoints(
@@ -30,7 +31,7 @@ function computeYearlyCheckpoints(
   return checkpoints;
 }
 
-export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTargetSet }: Props) {
+export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTargetSet, currency }: Props) {
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
@@ -82,9 +83,9 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTarg
   return (
     <div className="ultimate-target-content">
       <div className="total-balance">
-        <span className="total-current">{formatEuro(currentNW)}</span>
+        <span className="total-current">{formatCurrency(currentNW, currency)}</span>
         <span className="total-separator"> / </span>
-        <span className="total-target">{formatEuro(ultimateTarget.amount)}</span>
+        <span className="total-target">{formatCurrency(ultimateTarget.amount, currency)}</span>
       </div>
 
       <ProgressBar value={progressPct} color="var(--violet)" showMilestones />
@@ -106,7 +107,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTarg
           {checkpoints.slice(0, 5).map((cp) => (
             <div key={cp.year} className="checkpoint">
               <span className="checkpoint-year">{cp.year}</span>
-              <span className="checkpoint-value">{formatEuro(cp.projected)}</span>
+              <span className="checkpoint-value">{formatCurrency(cp.projected, currency)}</span>
             </div>
           ))}
         </div>
