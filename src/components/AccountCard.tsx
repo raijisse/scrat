@@ -1,7 +1,7 @@
 import type { Account, AccountProjection, MonthlySnapshot } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { Sparkline } from "./Sparkline";
-import { formatCurrency } from "../utils";
+import { formatCurrency, themeColor } from "../utils";
 import "./AccountCard.css";
 
 interface Props {
@@ -25,14 +25,14 @@ export function AccountCard({ account, projection, snapshots, currency }: Props)
   return (
     <div className="account-card">
       <div className="account-balance">
-        <span className="balance-current" style={{ color: account.color }}>
+        <span className="balance-current" style={{ color: themeColor(account.color) }}>
           {formatCurrency(currentBalance, currency)}
         </span>
         <span className="balance-separator"> / </span>
         <span className="balance-target">{formatCurrency(account.target, currency)}</span>
       </div>
 
-      <ProgressBar value={progressPct} color={account.color} showMilestones />
+      <ProgressBar value={progressPct} color={themeColor(account.color)} showMilestones />
 
       <div className="account-details">
         <div className="detail-row">
@@ -53,7 +53,7 @@ export function AccountCard({ account, projection, snapshots, currency }: Props)
       </div>
 
       <div className="account-sparkline">
-        <Sparkline data={sparkData} color={account.color} />
+        <Sparkline data={sparkData} color={themeColor(account.color)} />
       </div>
     </div>
   );

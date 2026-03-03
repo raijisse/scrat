@@ -7,7 +7,7 @@ import { MonthlyChart } from "./components/MonthlyChart";
 import { PropertyCard } from "./components/PropertyCard";
 import { NetWorthCard } from "./components/NetWorthCard";
 import { TabbedForm } from "./components/TabbedForm";
-import { formatCurrency } from "./utils";
+import { formatCurrency, themeColor } from "./utils";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { BadgesSection } from "./components/BadgesSection";
@@ -16,7 +16,7 @@ import { CoinCelebration } from "./components/CoinCelebration";
 import "./App.css";
 
 const stored = localStorage.getItem("ascent-theme");
-if (stored === "midnight" || stored === "charcoal" || stored === "paper") {
+if (stored === "midnight" || stored === "charcoal" || stored === "ink") {
   document.documentElement.setAttribute("data-theme", stored);
 }
 
@@ -174,9 +174,9 @@ function App() {
                   key={account.id}
                   ref={(el) => { cardRefs.current[account.id] = el; }}
                   className="card"
-                  style={{ borderColor: account.color }}
+                  style={{ borderColor: themeColor(account.color) }}
                 >
-                  <div className="card-header" style={{ color: account.color }}>
+                  <div className="card-header" style={{ color: themeColor(account.color) }}>
                     {account.label}
                   </div>
                   <div className="card-body">

@@ -10,7 +10,7 @@ import {
   Legend,
 } from "recharts";
 import type { Account, MonthlySnapshot } from "../types";
-import { formatCurrency } from "../utils";
+import { formatCurrency, themeColor } from "../utils";
 import "./MonthlyChart.css";
 
 interface Props {
@@ -95,8 +95,8 @@ export function MonthlyChart({ accounts, snapshots, totalTarget, currency }: Pro
               dataKey={account.id}
               name={account.label}
               stackId="1"
-              stroke={account.color}
-              fill={account.color}
+              stroke={themeColor(account.color)}
+              fill={themeColor(account.color)}
               fillOpacity={0.15}
               strokeWidth={1.5}
             />

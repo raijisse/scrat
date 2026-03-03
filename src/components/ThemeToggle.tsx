@@ -1,17 +1,17 @@
 import { useState, useEffect } from "react";
 import "./ThemeToggle.css";
 
-type Theme = "midnight" | "charcoal" | "paper";
+type Theme = "midnight" | "charcoal" | "ink";
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: "midnight", label: "M" },
   { id: "charcoal", label: "C" },
-  { id: "paper", label: "P" },
+  { id: "ink", label: "I" },
 ];
 
 function getStoredTheme(): Theme {
   const stored = localStorage.getItem("ascent-theme");
-  if (stored === "midnight" || stored === "charcoal" || stored === "paper") return stored;
+  if (stored === "midnight" || stored === "charcoal" || stored === "ink") return stored;
   return "midnight";
 }
 
