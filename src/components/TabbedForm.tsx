@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../invoke-adapter";
 import type { Account, Property } from "../types";
 import { EntryForm } from "./EntryForm";
 import { PropertyForm } from "./PropertyForm";

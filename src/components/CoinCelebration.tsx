@@ -52,12 +52,10 @@ export function CoinCelebration({ trigger }: Props) {
             animationDuration: `${coin.duration}s`,
           }}
         >
-          <div
-            className="coin-disc"
-            style={{
-              animationDuration: `${0.7 + Math.random() * 0.3}s`,
-            }}
-          />
+          <div className="acorn">
+            <div className="acorn-cap"></div>
+            <div className="acorn-body"></div>
+          </div>
         </div>
       ))}
     </div>

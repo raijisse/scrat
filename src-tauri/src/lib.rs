@@ -1,15 +1,19 @@
-mod aggregation;
+pub mod aggregation;
 mod commands;
-mod dashboard;
-mod net_worth;
-mod projection;
-mod storage;
+pub mod dashboard;
+pub mod net_worth;
+pub mod projection;
+pub mod storage;
+mod web_server;
 
 use commands::AppState;
 use std::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Start the web server on a background thread (accessible from iPhone)
+    web_server::start();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {

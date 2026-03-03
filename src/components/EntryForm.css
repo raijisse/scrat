@@ -89,3 +89,34 @@ select.form-input {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Mobile: uniform input sizing */
+@media (max-width: 600px) {
+  .form-row {
+    gap: 8px;
+  }
+  .form-field {
+    min-width: 0;
+    flex: 1 1 calc(50% - 8px);
+  }
+  .form-input {
+    font-size: 13px;
+    height: 32px;
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+  }
+  .form-input[type="date"] {
+    font-size: 13px;
+    height: 32px;
+    min-height: 32px;
+    max-height: 32px;
+    line-height: 1;
+    padding: 4px 8px;
+  }
+  .form-submit {
+    width: 100%;
+    padding: 10px;
+    font-size: 13px;
+  }
+}

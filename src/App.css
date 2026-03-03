@@ -1,8 +1,9 @@
 .app {
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  padding-top: env(safe-area-inset-top);
 }
 
 .app-scrollable {
@@ -114,6 +115,12 @@
 
 .form-card {
   border-color: var(--border-highlight);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.form-toggle {
+  cursor: pointer;
+  user-select: none;
 }
 
 .text-secondary {
@@ -134,4 +141,15 @@
 
 .card-highlight {
   animation: card-highlight 1s ease-out;
+}
+
+.pull-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 12px;
+  letter-spacing: 1px;
+  overflow: hidden;
+  flex-shrink: 0;
 }
