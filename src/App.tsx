@@ -12,6 +12,7 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { BadgesSection } from "./components/BadgesSection";
 import { UltimateTargetCard } from "./components/UltimateTargetCard";
+import { CoinCelebration } from "./components/CoinCelebration";
 import "./App.css";
 
 const stored = localStorage.getItem("ascent-theme");
@@ -31,6 +32,8 @@ function App() {
   const [currency, setCurrency] = useState<string>("EUR");
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const clearMilestone = useCallback(() => setMilestoneMsg(null), []);
+  const [coinTrigger, setCoinTrigger] = useState(0);
+  const celebrate = useCallback(() => setCoinTrigger((n) => n + 1), []);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrollableRef = useRef<HTMLDivElement>(null);
 
@@ -83,6 +86,7 @@ function App() {
           if (lastPct < threshold && newPct >= threshold) {
             const label = freshAccounts.find((a) => a.id === accountId)?.label ?? accountId;
             setMilestoneMsg(`${label} — ${threshold}% atteint !`);
+            celebrate();
             break;
           }
         }
@@ -120,6 +124,7 @@ function App() {
 
   return (
     <div className="app">
+      <CoinCelebration trigger={coinTrigger} />
       {milestoneMsg && (
         <MilestoneToast message={milestoneMsg} onDone={clearMilestone} />
       )}
@@ -230,6 +235,7 @@ function App() {
               totalCurrent={projection?.total_current ?? 0}
               hasUltimateTarget={ultimateTarget !== null}
               entryCount={snapshots.length > 0 ? 1 : 0}
+              onBadgeUnlocked={celebrate}
             />
           </section>
 

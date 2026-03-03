@@ -26,9 +26,10 @@ interface Props {
   totalCurrent: number;
   hasUltimateTarget: boolean;
   entryCount: number;
+  onBadgeUnlocked?: () => void;
 }
 
-export function BadgesSection({ snapshots, perAccount, totalCurrent, hasUltimateTarget, entryCount }: Props) {
+export function BadgesSection({ snapshots, perAccount, totalCurrent, hasUltimateTarget, entryCount, onBadgeUnlocked }: Props) {
   const [badges, setBadges] = useState<Record<string, BadgeUnlock>>({});
   const [collapsed, setCollapsed] = useState(true);
 
@@ -74,7 +75,10 @@ export function BadgesSection({ snapshots, perAccount, totalCurrent, hasUltimate
           if (unlocked) anyUnlocked = true;
         }
       }
-      if (anyUnlocked && !cancelled) loadBadges();
+      if (anyUnlocked && !cancelled) {
+        loadBadges();
+        onBadgeUnlocked?.();
+      }
     };
     run();
     return () => { cancelled = true; };

@@ -1,0 +1,58 @@
+.coin-celebration {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2000;
+  overflow: hidden;
+}
+
+.coin {
+  position: absolute;
+  bottom: -40px;
+  animation: coin-rise 2s ease-out forwards;
+}
+
+.coin-disc {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #ffb300;
+  border: 2.5px solid #e09800;
+  animation: coin-spin 0.8s linear infinite;
+  position: relative;
+}
+
+/* Inner circle rim */
+.coin-disc::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1.5px solid #e09800;
+}
+
+@keyframes coin-rise {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-12vh) scale(1.05);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-75vh) scale(0.5);
+  }
+}
+
+@keyframes coin-spin {
+  0% { transform: rotateY(0deg); }
+  25% { transform: rotateY(90deg) scaleX(0.15); }
+  50% { transform: rotateY(180deg); }
+  75% { transform: rotateY(270deg) scaleX(0.15); }
+  100% { transform: rotateY(360deg); }
+}
