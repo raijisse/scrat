@@ -124,6 +124,7 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
           entries={entries.filter((e) => e.date.startsWith(selectedMonth))}
           accounts={accounts}
           snapshots={snapshots.filter((s) => s.month === selectedMonth)}
+          portfolios={selectedMonth === lastMonth ? portfolios : {}}
           currency={currency}
           onClose={() => setSelectedMonth(null)}
         />
@@ -164,11 +165,12 @@ function ChartTooltip({ active, payload, accounts, currency }: any) {
 
 // --- Month detail panel ---
 
-function MonthDetail({ month, entries, accounts, snapshots, currency, onClose }: {
+function MonthDetail({ month, entries, accounts, snapshots, portfolios, currency, onClose }: {
   month: string;
   entries: Entry[];
   accounts: Account[];
   snapshots: MonthlySnapshot[];
+  portfolios: Record<string, Portfolio>;
   currency: string;
   onClose: () => void;
 }) {
@@ -184,11 +186,13 @@ function MonthDetail({ month, entries, accounts, snapshots, currency, onClose }:
       {snapshots.map((snap) => {
         const acct = accountMap[snap.account_id];
         if (!acct) return null;
+        const portfolioValue = portfolios[snap.account_id]?.total_value ?? 0;
+        const balance = snap.balance + portfolioValue;
         return (
           <div key={snap.account_id} className="month-detail-account">
             <span className="month-detail-dot" style={{ background: themeColor(acct.color) }} />
             <span className="month-detail-label">{acct.label}</span>
-            <span className="month-detail-balance">{formatCurrency(snap.balance, currency)}</span>
+            <span className="month-detail-balance">{formatCurrency(balance, currency)}</span>
             <span className="month-detail-contrib">+{formatCurrency(snap.total_contributions, currency)}</span>
             <span className={`month-detail-gain ${snap.capital_gain >= 0 ? "" : "negative"}`}>
               {snap.capital_gain >= 0 ? "+" : ""}{formatCurrency(snap.capital_gain, currency)}

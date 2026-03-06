@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "./invoke-adapter";
-import type { Account, Entry, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position } from "./types";
+import type { Account, Entry, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData, Portfolio } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -32,7 +32,6 @@ function App() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
-  const [positions, setPositions] = useState<Position[]>([]);
   const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
   const [currency, setCurrency] = useState<string>("EUR");
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
@@ -53,7 +52,6 @@ function App() {
     setProperties(data.properties);
     setNetWorth(data.net_worth);
     setUltimateTarget(data.ultimate_target);
-    setPositions(data.positions ?? []);
     setPortfolios(data.portfolios ?? {});
     setCurrency(data.currency);
     // Detect if yearly targets need updating
@@ -129,10 +127,10 @@ function App() {
 
   // Refresh data every 60s (picks up updated quote cache)
   useEffect(() => {
-    if (positions.length === 0) return;
+    if (Object.keys(portfolios).length === 0) return;
     const interval = setInterval(() => loadData(), 60000);
     return () => clearInterval(interval);
-  }, [positions, loadData]);
+  }, [portfolios, loadData]);
 
   // Pull-to-refresh (touch devices only)
   const [pullDistance, setPullDistance] = useState(0);

@@ -294,17 +294,16 @@ async fn post_position(
 }
 
 async fn put_position_handler(
-    Path((_profile, id)): Path<(String, String)>,
+    Path((profile, id)): Path<(String, String)>,
     Json(payload): Json<UpdatePositionPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::update_position(&_profile, &id, payload.shares, payload.avg_cost);
+    let updated = storage::update_position(&profile, &id, payload.shares, payload.avg_cost);
     Ok(Json(updated))
 }
 
 async fn delete_position_handler(
-    Path((_profile, id)): Path<(String, String)>,
+    Path((profile, id)): Path<(String, String)>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let profile = _profile;
     let deleted = storage::delete_position(&profile, &id);
     Ok(Json(deleted))
 }

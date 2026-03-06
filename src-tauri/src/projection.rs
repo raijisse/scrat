@@ -72,11 +72,13 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
             recent_snapshots.iter().map(|s| s.total_contributions).sum::<f64>() / recent_count
         } else { 0.0 };
 
-        // Snapshot capital_gain is distorted for accounts with positions (cash used to
-        // buy stocks appears as a loss). portfolio_value corrects this: it covers both
-        // the cost basis that "left" cash and the actual market gains.
-        let monthly_avg_gain = if recent_count > 0.0 {
-            (recent_snapshots.iter().map(|s| s.capital_gain).sum::<f64>() + portfolio_value) / recent_count
+        // For accounts with positions, snapshot capital_gain is unreliable (cash used
+        // to buy stocks appears as a loss). Use 0 for gains — projections are based
+        // on contributions only, which is conservative but correct.
+        let monthly_avg_gain = if portfolio_value > 0.0 {
+            0.0
+        } else if recent_count > 0.0 {
+            recent_snapshots.iter().map(|s| s.capital_gain).sum::<f64>() / recent_count
         } else { 0.0 };
 
         let monthly_growth = monthly_avg_contribution + monthly_avg_gain;

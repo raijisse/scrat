@@ -39,6 +39,9 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
 
   if (sparkData.length === 0) {
     sparkData.push(account.initial_balance);
+  } else if (hasPortfolio) {
+    // Replace last point with total balance (cash + portfolio) for visual consistency
+    sparkData[sparkData.length - 1] = totalBalance;
   }
 
   return (
