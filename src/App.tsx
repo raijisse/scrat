@@ -70,7 +70,7 @@ function App() {
     const { accounts: freshAccounts, projection: freshProj } = await loadData();
     if (accountId) {
       // Milestone detection
-      const THRESHOLDS = [25, 50, 75, 100];
+      const THRESHOLDS = [100, 75, 50, 25];
       const acctProj = freshProj.per_account.find((p) => p.account_id === accountId);
       if (acctProj) {
         const newPct = (acctProj.current_balance / acctProj.target) * 100;

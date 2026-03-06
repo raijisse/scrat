@@ -38,6 +38,11 @@
   color: var(--violet);
 }
 
+.ultimate-pace {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
 .ultimate-checkpoints {
   display: flex;
   gap: 12px;

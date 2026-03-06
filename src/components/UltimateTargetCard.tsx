@@ -13,6 +13,17 @@ interface Props {
   currency: string;
 }
 
+function formatDuration(months: number): string {
+  if (months >= 24) {
+    const years = Math.floor(months / 12);
+    const rem = months % 12;
+    return rem > 0
+      ? `${years} an${years > 1 ? "s" : ""} ${rem} mois`
+      : `${years} an${years > 1 ? "s" : ""}`;
+  }
+  return `${months} mois`;
+}
+
 function computeYearlyCheckpoints(
   currentNetWorth: number,
   monthlyAvg: number,
@@ -78,7 +89,18 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTarg
     : 0;
 
   const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount);
-  const remainingMonths = monthlyAvg > 0 ? Math.ceil((ultimateTarget.amount - currentNW) / monthlyAvg) : null;
+
+  // Time remaining until target date (if set)
+  const deadlineMonths = ultimateTarget.target_date
+    ? (() => {
+        const target = new Date(ultimateTarget.target_date);
+        const now = new Date();
+        return (target.getFullYear() - now.getFullYear()) * 12 + (target.getMonth() - now.getMonth());
+      })()
+    : null;
+
+  // Estimated months at current pace
+  const paceMonths = monthlyAvg > 0 ? Math.ceil((ultimateTarget.amount - currentNW) / monthlyAvg) : null;
 
   if (editing) {
     return (
@@ -120,16 +142,23 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTarg
 
       <ProgressBar value={progressPct} color="var(--violet)" showMilestones />
 
-      {remainingMonths !== null && remainingMonths > 0 && (
+      {deadlineMonths !== null && deadlineMonths > 0 && (
         <div className="ultimate-countdown">
-          {remainingMonths >= 24
-            ? `${Math.floor(remainingMonths / 12)} an${Math.floor(remainingMonths / 12) > 1 ? "s" : ""} ${remainingMonths % 12 > 0 ? `${remainingMonths % 12} mois` : ""}`
-            : `${remainingMonths} mois`
-          } restants
+          {formatDuration(deadlineMonths)} restants
         </div>
       )}
-      {remainingMonths !== null && remainingMonths <= 0 && (
-        <div className="ultimate-countdown">Objectif atteint !</div>
+      {deadlineMonths !== null && deadlineMonths <= 0 && (
+        <div className="ultimate-countdown">Echeance depassee</div>
+      )}
+      {paceMonths !== null && paceMonths > 0 && (
+        <div className="ultimate-pace">
+          Au rythme actuel : {formatDuration(paceMonths)}
+          {deadlineMonths !== null && deadlineMonths > 0 && (
+            paceMonths <= deadlineMonths
+              ? <span style={{ color: "var(--green)" }}> ✓</span>
+              : <span style={{ color: "var(--orange)" }}> ⚠</span>
+          )}
+        </div>
       )}
 
       {checkpoints.length > 0 && (
