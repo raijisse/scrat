@@ -80,3 +80,143 @@
 .inline-edit-cancel:hover {
   color: var(--red);
 }
+
+.portfolio-section {
+  margin-top: 8px;
+  border-top: 1px solid var(--border-highlight);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.portfolio-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 11px;
+}
+
+.portfolio-toggle-arrow {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.portfolio-toggle-label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.portfolio-toggle-gain {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.portfolio-toggle-gain.positive {
+  color: var(--green);
+}
+
+.portfolio-toggle-gain.negative {
+  color: var(--red);
+}
+
+.portfolio-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.portfolio-ticker {
+  font-weight: 600;
+  color: var(--text-bright);
+  min-width: 60px;
+}
+
+.portfolio-shares {
+  color: var(--text-secondary);
+  min-width: 30px;
+  text-align: right;
+}
+
+.portfolio-value {
+  flex: 1;
+  text-align: right;
+  color: var(--text-bright);
+}
+
+.portfolio-gain {
+  min-width: 90px;
+  text-align: right;
+  font-size: 10px;
+}
+
+.portfolio-gain.positive {
+  color: var(--green);
+}
+
+.portfolio-gain.negative {
+  color: var(--red);
+}
+
+.portfolio-day {
+  font-size: 10px;
+  min-width: 50px;
+  text-align: right;
+}
+
+.portfolio-day.positive {
+  color: var(--green);
+}
+
+.portfolio-day.negative {
+  color: var(--red);
+}
+
+
+.portfolio-line-wrapper {
+  /* wrapper for line or edit form */
+}
+
+.portfolio-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.portfolio-line:hover .portfolio-actions {
+  opacity: 1;
+}
+
+.portfolio-edit-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.portfolio-edit-form .inline-edit-input {
+  width: 60px;
+}
+
+@media (max-width: 600px) {
+  .portfolio-line {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .portfolio-gain {
+    min-width: auto;
+  }
+
+  .portfolio-day {
+    min-width: auto;
+  }
+
+  .portfolio-actions {
+    opacity: 1;
+  }
+}

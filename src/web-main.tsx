@@ -42,6 +42,16 @@ setInvokeImpl(async (cmd: string, args?: Record<string, any>) => {
       return api.setAccountTarget(_currentProfile, args!.accountId, args!.target);
     case "set_yearly_targets":
       return api.setYearlyTargets(_currentProfile, args!.archiveYear, args!.targets);
+    case "add_position":
+      return api.addPosition(_currentProfile, args!.accountId, args!.ticker, args!.label, args!.shares, args!.avgCost);
+    case "update_position":
+      return api.updatePosition(_currentProfile, args!.positionId, args!.shares, args!.avgCost);
+    case "delete_position":
+      return api.deletePosition(_currentProfile, args!.positionId);
+    case "get_portfolio":
+      return api.getPortfolio(_currentProfile, args!.accountId);
+    case "search_ticker":
+      return api.searchTicker(args!.query);
     case "set_currency":
       // TODO: add server endpoint for set_currency if needed
       return args!.currency;

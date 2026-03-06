@@ -1,6 +1,6 @@
-use crate::{aggregation, dashboard, net_worth, projection, storage};
+use crate::{aggregation, dashboard, net_worth, projection, quotes, storage};
 use axum::{
-    extract::Path,
+    extract::{Path, Query, State as AxumState},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -59,6 +59,26 @@ struct SetYearlyTargetsPayload {
 struct SetYearlyTargetEntry {
     account_id: String,
     target: f64,
+}
+
+#[derive(Deserialize)]
+struct AddPositionPayload {
+    account_id: String,
+    ticker: String,
+    label: String,
+    shares: f64,
+    avg_cost: f64,
+}
+
+#[derive(Deserialize)]
+struct UpdatePositionPayload {
+    shares: f64,
+    avg_cost: f64,
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    q: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +165,7 @@ async fn get_all_data(
         ultimate_target: data.ultimate_target.clone(),
         currency: data.currency.clone(),
         badges: data.badges.clone(),
+        positions: data.positions.clone(),
     };
     Ok(Json(result))
 }
@@ -233,6 +254,62 @@ async fn post_yearly_targets(
     Ok(Json(true))
 }
 
+async fn post_position(
+    Path(profile): Path<String>,
+    Json(payload): Json<AddPositionPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let position = storage::add_position(
+        &profile,
+        payload.account_id,
+        payload.ticker,
+        payload.label,
+        payload.shares,
+        payload.avg_cost,
+    );
+    Ok(Json(position))
+}
+
+async fn put_position_handler(
+    Path((_profile, id)): Path<(String, String)>,
+    Json(payload): Json<UpdatePositionPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::update_position(&_profile, &id, payload.shares, payload.avg_cost);
+    Ok(Json(updated))
+}
+
+async fn delete_position_handler(
+    Path((_profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let profile = _profile;
+    let deleted = storage::delete_position(&profile, &id);
+    Ok(Json(deleted))
+}
+
+async fn get_portfolio_handler(
+    Path((profile, account_id)): Path<(String, String)>,
+    AxumState(cache): AxumState<quotes::QuoteCache>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = storage::load_data(&profile);
+    let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
+    let cache_read = cache.read().await;
+    let portfolio = crate::commands::build_portfolio_from_cache(positions, &cache_read);
+    Ok(Json(portfolio))
+}
+
+async fn search_ticker_handler(
+    Query(query): Query<SearchQuery>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let results = quotes::search_ticker(&query.q).await;
+    Ok(Json(results))
+}
+
+async fn get_quotes_handler(
+    AxumState(cache): AxumState<quotes::QuoteCache>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let cache_read = cache.read().await;
+    Ok(Json(cache_read.clone()))
+}
+
 // ---------------------------------------------------------------------------
 // Static file serving helpers
 // ---------------------------------------------------------------------------
@@ -269,8 +346,8 @@ fn find_dist_web() -> Option<PathBuf> {
 // Public: start the web server on a background thread
 // ---------------------------------------------------------------------------
 
-pub fn start() {
-    std::thread::spawn(|| {
+pub fn start(quote_cache: quotes::QuoteCache) {
+    std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
         rt.block_on(async {
             // Print local IP for discovery
@@ -290,6 +367,22 @@ pub fn start() {
                 }
             }
 
+            // Start the quote refresh loop
+            let cache_for_loop = quote_cache.clone();
+            quotes::start_refresh_loop(cache_for_loop, || {
+                let config = storage::load_profiles();
+                let mut tickers = Vec::new();
+                for profile in &config.profiles {
+                    let data = storage::load_data(&profile.id);
+                    for pos in &data.positions {
+                        if !tickers.contains(&pos.ticker) {
+                            tickers.push(pos.ticker.clone());
+                        }
+                    }
+                }
+                tickers
+            });
+
             // Build routes
             let api = Router::new()
                 .route("/api/profiles", get(get_profiles))
@@ -307,7 +400,13 @@ pub fn start() {
                 .route("/api/property/{profile}", post(post_property))
                 .route("/api/account-target/{profile}", post(post_account_target))
                 .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
-                .route("/api/yearly-targets/{profile}", post(post_yearly_targets));
+                .route("/api/yearly-targets/{profile}", post(post_yearly_targets))
+                .route("/api/position/{profile}", post(post_position))
+                .route("/api/position/{profile}/{id}", axum::routing::delete(delete_position_handler).put(put_position_handler))
+                .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
+                .route("/api/search-ticker", get(search_ticker_handler))
+                .route("/api/quotes", get(get_quotes_handler))
+                .with_state(quote_cache);
 
             let app = if let Some(dist_dir) = find_dist_web() {
                 let index = dist_dir.join("web.html");

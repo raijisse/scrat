@@ -136,6 +136,7 @@ mod tests {
             badges: HashMap::new(),
             ultimate_target: None,
             currency: "EUR".into(),
+            positions: vec![],
         }
     }
 

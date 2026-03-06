@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult } from "./types";
 
 const API = "";
 
@@ -119,6 +119,54 @@ export function setUltimateTarget(
     amount,
     target_date: targetDate,
   });
+}
+
+export function addPosition(
+  profile: string,
+  accountId: string,
+  ticker: string,
+  label: string,
+  shares: number,
+  avgCost: number,
+): Promise<Position> {
+  return postJson(`/api/position/${profile}`, {
+    account_id: accountId,
+    ticker,
+    label,
+    shares,
+    avg_cost: avgCost,
+  });
+}
+
+export function updatePosition(
+  profile: string,
+  positionId: string,
+  shares: number,
+  avgCost: number,
+): Promise<boolean> {
+  return fetch(`${API}/api/position/${profile}/${positionId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ shares, avg_cost: avgCost }),
+  }).then(r => r.json());
+}
+
+export function deletePosition(
+  profile: string,
+  positionId: string,
+): Promise<boolean> {
+  return fetch(`${API}/api/position/${profile}/${positionId}`, { method: "DELETE" }).then(r => r.json());
+}
+
+export function getPortfolio(
+  profile: string,
+  accountId: string,
+): Promise<Portfolio> {
+  return get(`/api/portfolio/${profile}/${accountId}`);
+}
+
+export function searchTicker(query: string): Promise<SearchResult[]> {
+  return get(`/api/search-ticker?q=${encodeURIComponent(query)}`);
 }
 
 export function addProperty(

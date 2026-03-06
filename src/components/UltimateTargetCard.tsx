@@ -11,6 +11,7 @@ interface Props {
   snapshots: MonthlySnapshot[];
   onTargetSet: () => void;
   currency: string;
+  portfolioTotalValue: number;
 }
 
 function formatDuration(months: number): string {
@@ -42,7 +43,7 @@ function computeYearlyCheckpoints(
   return checkpoints;
 }
 
-export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTargetSet, currency }: Props) {
+export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTargetSet, currency, portfolioTotalValue }: Props) {
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
@@ -77,15 +78,18 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTarg
     );
   }
 
-  const currentNW = netWorth?.total ?? 0;
+  const currentNW = (netWorth?.total ?? 0) + portfolioTotalValue;
   const progressPct = (currentNW / ultimateTarget.amount) * 100;
 
   // Rolling 3-month avg from all snapshots
+  // Snapshot capital_gain is distorted for accounts with positions (cash used to buy
+  // stocks appears as a loss). portfolioTotalValue corrects this: it covers
+  // cost basis that "left" cash + actual market gains.
   const monthSet = new Set(snapshots.map(s => s.month));
   const months = Array.from(monthSet).sort().reverse().slice(0, 3);
   const recentSnapshots = snapshots.filter(s => months.includes(s.month));
   const monthlyAvg = months.length > 0
-    ? recentSnapshots.reduce((sum, s) => sum + s.total_contributions + s.capital_gain, 0) / months.length
+    ? (recentSnapshots.reduce((sum, s) => sum + s.total_contributions + s.capital_gain, 0) + portfolioTotalValue) / months.length
     : 0;
 
   const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount);

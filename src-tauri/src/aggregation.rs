@@ -94,6 +94,7 @@ mod tests {
             badges: std::collections::HashMap::new(),
             ultimate_target: None,
             currency: "EUR".into(),
+            positions: vec![],
         }
     }
 

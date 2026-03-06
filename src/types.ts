@@ -88,6 +88,39 @@ export interface UltimateTarget {
   target_date: string | null;
 }
 
+export interface Position {
+  id: string;
+  account_id: string;
+  ticker: string;
+  label: string;
+  shares: number;
+  avg_cost: number;
+}
+
+export interface PortfolioLine {
+  position: Position;
+  current_price: number | null;
+  change_pct: number | null;
+  market_value: number | null;
+  unrealized_gain: number | null;
+  unrealized_gain_pct: number | null;
+}
+
+export interface Portfolio {
+  lines: PortfolioLine[];
+  total_cost: number;
+  total_value: number;
+  total_gain: number;
+  total_gain_pct: number;
+}
+
+export interface SearchResult {
+  symbol: string;
+  name: string;
+  exchange: string;
+  quote_type: string;
+}
+
 export interface DashboardData {
   accounts: Account[];
   entries: Entry[];
@@ -98,4 +131,5 @@ export interface DashboardData {
   ultimate_target: UltimateTarget | null;
   currency: string;
   badges: Record<string, BadgeUnlock>;
+  positions: Position[];
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Account, AccountProjection, MonthlySnapshot } from "../types";
+import type { Account, AccountProjection, MonthlySnapshot, Portfolio } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { Sparkline } from "./Sparkline";
 import { formatCurrency, themeColor } from "../utils";
@@ -10,18 +10,30 @@ interface Props {
   account: Account;
   projection: AccountProjection | undefined;
   snapshots: MonthlySnapshot[];
+  portfolio: Portfolio | null;
   currency: string;
   onTargetChanged: () => void;
 }
 
-export function AccountCard({ account, projection, snapshots, currency, onTargetChanged }: Props) {
+export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged }: Props) {
   const [editing, setEditing] = useState(false);
   const [targetValue, setTargetValue] = useState("");
+  const [editingPosition, setEditingPosition] = useState<string | null>(null);
+  const [editShares, setEditShares] = useState("");
+  const [editAvgCost, setEditAvgCost] = useState("");
+  const [portfolioCollapsed, setPortfolioCollapsed] = useState(true);
 
-  const currentBalance = projection?.current_balance ?? account.initial_balance;
-  const progressPct = (currentBalance / account.target) * 100;
+  const cashBalance = projection?.current_balance ?? account.initial_balance;
+  const hasPortfolio = portfolio !== null && portfolio.lines.length > 0;
+  const portfolioValue = hasPortfolio ? portfolio.total_value : 0;
+  const totalBalance = cashBalance + portfolioValue;
+  const progressPct = (totalBalance / account.target) * 100;
   const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
-  const totalGains = snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
+  // For accounts with positions, compute real gain from total (cash+portfolio) vs starting point
+  // Snapshot-based capital_gain only sees cash balance changes and misses money moved to positions
+  const totalGains = hasPortfolio
+    ? totalBalance - account.initial_balance - totalContributions
+    : snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
   const sparkData = snapshots.map((s) => s.balance);
 
   if (sparkData.length === 0) {
@@ -32,7 +44,7 @@ export function AccountCard({ account, projection, snapshots, currency, onTarget
     <div className="account-card">
       <div className="account-balance">
         <span className="balance-current" style={{ color: themeColor(account.color) }}>
-          {formatCurrency(currentBalance, currency)}
+          {formatCurrency(totalBalance, currency)}
         </span>
         <span className="balance-separator"> / </span>
         {editing ? (
@@ -64,6 +76,22 @@ export function AccountCard({ account, projection, snapshots, currency, onTarget
       <ProgressBar value={progressPct} color={themeColor(account.color)} showMilestones />
 
       <div className="account-details">
+        {hasPortfolio && (
+          <>
+            <div className="detail-row">
+              <span className="detail-label">espèces</span>
+              <span className="detail-value" style={{ color: "var(--text-bright)" }}>
+                {formatCurrency(cashBalance, currency)}
+              </span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-label">portefeuille</span>
+              <span className="detail-value" style={{ color: "var(--text-bright)" }}>
+                {formatCurrency(portfolioValue, currency)}
+              </span>
+            </div>
+          </>
+        )}
         <div className="detail-row">
           <span className="detail-label">versé</span>
           <span className="detail-value" style={{ color: "var(--text-bright)" }}>
@@ -84,6 +112,68 @@ export function AccountCard({ account, projection, snapshots, currency, onTarget
       <div className="account-sparkline">
         <Sparkline data={sparkData} color={themeColor(account.color)} />
       </div>
+
+      {hasPortfolio && (
+        <div className="portfolio-section">
+          <div className="portfolio-toggle" onClick={() => setPortfolioCollapsed(!portfolioCollapsed)}>
+            <span className="portfolio-toggle-arrow">{portfolioCollapsed ? "▸" : "▾"}</span>
+            <span className="portfolio-toggle-label">Positions ({portfolio.lines.length})</span>
+            <span className={`portfolio-toggle-gain ${portfolio.total_gain >= 0 ? "positive" : "negative"}`}>
+              {portfolio.total_gain >= 0 ? "+" : ""}{formatCurrency(portfolio.total_gain, currency)}
+              {" "}({portfolio.total_gain_pct.toFixed(1)}%)
+            </span>
+          </div>
+          {!portfolioCollapsed && portfolio.lines.map((line) => (
+            <div key={line.position.id} className="portfolio-line-wrapper">
+              {editingPosition === line.position.id ? (
+                <form className="portfolio-edit-form" onSubmit={async (e) => {
+                  e.preventDefault();
+                  const s = parseFloat(editShares);
+                  const c = parseFloat(editAvgCost);
+                  if (!s || !c) return;
+                  await invoke("update_position", { positionId: line.position.id, shares: s, avgCost: c });
+                  setEditingPosition(null);
+                  onTargetChanged();
+                }}>
+                  <span className="portfolio-ticker">{line.position.ticker}</span>
+                  <input type="number" step="any" value={editShares} onChange={(e) => setEditShares(e.target.value)}
+                    className="inline-edit-input" placeholder="Parts" required />
+                  <input type="number" step="any" value={editAvgCost} onChange={(e) => setEditAvgCost(e.target.value)}
+                    className="inline-edit-input" placeholder="PRU" required />
+                  <button type="submit" className="inline-edit-ok">OK</button>
+                  <button type="button" className="inline-edit-cancel" onClick={() => setEditingPosition(null)}>✕</button>
+                </form>
+              ) : (
+                <div className="portfolio-line">
+                  <span className="portfolio-ticker">{line.position.ticker}</span>
+                  <span className="portfolio-shares">{line.position.shares}</span>
+                  <span className="portfolio-value">{formatCurrency(line.market_value ?? line.position.shares * line.position.avg_cost, currency)}</span>
+                  <span className={`portfolio-gain ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
+                    {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{formatCurrency(line.unrealized_gain ?? 0, currency)}
+                    {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
+                  </span>
+                  {line.change_pct != null && (
+                    <span className={`portfolio-day ${line.change_pct >= 0 ? "positive" : "negative"}`}>
+                      {line.change_pct >= 0 ? "+" : ""}{line.change_pct.toFixed(2)}%
+                    </span>
+                  )}
+                  <span className="portfolio-actions">
+                    <button className="edit-btn" onClick={() => {
+                      setEditShares(String(line.position.shares));
+                      setEditAvgCost(String(line.position.avg_cost));
+                      setEditingPosition(line.position.id);
+                    }}>✎</button>
+                    <button className="edit-btn" onClick={async () => {
+                      await invoke("delete_position", { positionId: line.position.id });
+                      onTargetChanged();
+                    }}>✕</button>
+                  </span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

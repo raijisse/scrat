@@ -3,6 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { Account, Property } from "../types";
 import { EntryForm } from "./EntryForm";
 import { PropertyForm } from "./PropertyForm";
+import { PositionForm } from "./PositionForm";
 import "./TabbedForm.css";
 
 const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"];
@@ -15,7 +16,7 @@ interface Props {
 }
 
 export function TabbedForm({ accounts, properties, currency, onDataChanged }: Props) {
-  const [tab, setTab] = useState<"savings" | "property" | "settings">("savings");
+  const [tab, setTab] = useState<"savings" | "portfolio" | "property" | "settings">("savings");
 
   const handleCurrencyChange = async (newCurrency: string) => {
     await invoke("set_currency", { currency: newCurrency });
@@ -30,6 +31,12 @@ export function TabbedForm({ accounts, properties, currency, onDataChanged }: Pr
           onClick={() => setTab("savings")}
         >
           Épargne
+        </button>
+        <button
+          className={`tab ${tab === "portfolio" ? "tab-active" : ""}`}
+          onClick={() => setTab("portfolio")}
+        >
+          Portefeuille
         </button>
         <button
           className={`tab ${tab === "property" ? "tab-active" : ""}`}
@@ -47,6 +54,9 @@ export function TabbedForm({ accounts, properties, currency, onDataChanged }: Pr
       <div className="tab-content">
         {tab === "savings" && (
           <EntryForm accounts={accounts} onEntryAdded={onDataChanged} />
+        )}
+        {tab === "portfolio" && (
+          <PositionForm accounts={accounts} onPositionAdded={onDataChanged} />
         )}
         {tab === "property" && (
           <PropertyForm properties={properties} onUpdated={onDataChanged} />

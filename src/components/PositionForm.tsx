@@ -1,0 +1,147 @@
+import { useState, useRef, useEffect } from "react";
+import { invoke } from "../invoke-adapter";
+import type { Account, SearchResult } from "../types";
+import "./PositionForm.css";
+
+interface Props {
+  accounts: Account[];
+  onPositionAdded: () => void;
+}
+
+export function PositionForm({ accounts, onPositionAdded }: Props) {
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+  const [query, setQuery] = useState("");
+  const [ticker, setTicker] = useState("");
+  const [label, setLabel] = useState("");
+  const [shares, setShares] = useState("");
+  const [avgCost, setAvgCost] = useState("");
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [showResults, setShowResults] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setShowResults(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  const handleSearch = (value: string) => {
+    setQuery(value);
+    setTicker("");
+    setLabel("");
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (value.length < 2) {
+      setResults([]);
+      setShowResults(false);
+      return;
+    }
+    debounceRef.current = setTimeout(async () => {
+      const res = await invoke<SearchResult[]>("search_ticker", { query: value });
+      setResults(res);
+      setShowResults(res.length > 0);
+    }, 300);
+  };
+
+  const selectResult = (r: SearchResult) => {
+    setTicker(r.symbol);
+    setLabel(r.name);
+    setQuery(`${r.symbol} — ${r.name}`);
+    setShowResults(false);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticker || !shares || !avgCost) return;
+    await invoke("add_position", {
+      accountId,
+      ticker,
+      label,
+      shares: parseFloat(shares),
+      avgCost: parseFloat(avgCost),
+    });
+    setQuery("");
+    setTicker("");
+    setLabel("");
+    setShares("");
+    setAvgCost("");
+    onPositionAdded();
+  };
+
+  return (
+    <form className="position-form" onSubmit={handleSubmit}>
+      <div className="form-field">
+        <label className="form-label">Compte</label>
+        <select className="form-input" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>{a.label}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-field" ref={wrapperRef}>
+        <label className="form-label">Ticker</label>
+        <input
+          className="form-input"
+          type="text"
+          placeholder="Rechercher (nom, ISIN, ticker...)"
+          value={query}
+          onChange={(e) => handleSearch(e.target.value)}
+          onFocus={() => results.length > 0 && setShowResults(true)}
+          required
+        />
+        {showResults && (
+          <div className="ticker-results">
+            {results.map((r) => (
+              <button
+                key={r.symbol}
+                type="button"
+                className="ticker-result"
+                onClick={() => selectResult(r)}
+              >
+                <span className="ticker-symbol">{r.symbol}</span>
+                <span className="ticker-name">{r.name}</span>
+                <span className="ticker-exchange">{r.exchange}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="form-row">
+        <div className="form-field">
+          <label className="form-label">Parts</label>
+          <input
+            className="form-input"
+            type="number"
+            step="any"
+            placeholder="12.5"
+            value={shares}
+            onChange={(e) => setShares(e.target.value)}
+            required
+          />
+        </div>
+        <div className="form-field">
+          <label className="form-label">PRU</label>
+          <input
+            className="form-input"
+            type="number"
+            step="any"
+            placeholder="450.00"
+            value={avgCost}
+            onChange={(e) => setAvgCost(e.target.value)}
+            required
+          />
+        </div>
+      </div>
+
+      <button type="submit" className="form-submit" disabled={!ticker}>
+        AJOUTER
+      </button>
+    </form>
+  );
+}

@@ -84,6 +84,12 @@
   gap: 12px;
 }
 
+@media (max-width: 600px) {
+  .cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .card {
   border: 1px solid var(--border);
   border-radius: 4px;

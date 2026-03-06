@@ -44,6 +44,16 @@ pub struct PropertyUpdate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Position {
+    pub id: String,
+    pub account_id: String,
+    pub ticker: String,
+    pub label: String,
+    pub shares: f64,
+    pub avg_cost: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BadgeUnlock {
     pub unlocked_at: NaiveDate,
 }
@@ -69,6 +79,8 @@ pub struct AppData {
     pub ultimate_target: Option<UltimateTarget>,
     #[serde(default = "default_currency")]
     pub currency: String,
+    #[serde(default)]
+    pub positions: Vec<Position>,
 }
 
 fn default_property_share() -> f64 {
@@ -95,6 +107,7 @@ impl AppData {
             badges: HashMap::new(),
             ultimate_target: None,
             currency: "EUR".into(),
+            positions: vec![],
         }
     }
 }
@@ -317,6 +330,44 @@ pub fn add_property_update(
     update
 }
 
+pub fn add_position(profile: &str, account_id: String, ticker: String, label: String, shares: f64, avg_cost: f64) -> Position {
+    let mut data = load_data(profile);
+    let position = Position {
+        id: Uuid::new_v4().to_string(),
+        account_id,
+        ticker,
+        label,
+        shares,
+        avg_cost,
+    };
+    data.positions.push(position.clone());
+    save_data(profile, &data);
+    position
+}
+
+pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: f64) -> bool {
+    let mut data = load_data(profile);
+    if let Some(pos) = data.positions.iter_mut().find(|p| p.id == position_id) {
+        pos.shares = shares;
+        pos.avg_cost = avg_cost;
+        save_data(profile, &data);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn delete_position(profile: &str, position_id: &str) -> bool {
+    let mut data = load_data(profile);
+    let len_before = data.positions.len();
+    data.positions.retain(|p| p.id != position_id);
+    let deleted = data.positions.len() < len_before;
+    if deleted {
+        save_data(profile, &data);
+    }
+    deleted
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,5 +490,32 @@ mod tests {
         assert_eq!(data.accounts[0].target_history.get(&2026), Some(&old_target));
         assert_eq!(data.accounts[0].target, 25000.0);
         assert_eq!(data.accounts[3].target, 28000.0);
+    }
+
+    #[test]
+    fn test_position_serde() {
+        let pos = Position {
+            id: "pos-1".into(),
+            account_id: "pea".into(),
+            ticker: "CW8.PA".into(),
+            label: "Amundi MSCI World".into(),
+            shares: 12.0,
+            avg_cost: 450.0,
+        };
+        let json = serde_json::to_string(&pos).unwrap();
+        let parsed: Position = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.ticker, "CW8.PA");
+        assert_eq!(parsed.shares, 12.0);
+    }
+
+    #[test]
+    fn test_backward_compat_no_positions() {
+        let old_json = r#"{
+            "accounts": [],
+            "entries": [],
+            "objective_deadline": "2026-12-31"
+        }"#;
+        let parsed: AppData = serde_json::from_str(old_json).unwrap();
+        assert!(parsed.positions.is_empty());
     }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "./invoke-adapter";
-import type { Account, Entry, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData } from "./types";
+import type { Account, Entry, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -32,6 +32,8 @@ function App() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
   const [currency, setCurrency] = useState<string>("EUR");
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const clearMilestone = useCallback(() => setMilestoneMsg(null), []);
@@ -51,13 +53,28 @@ function App() {
     setProperties(data.properties);
     setNetWorth(data.net_worth);
     setUltimateTarget(data.ultimate_target);
+    setPositions(data.positions ?? []);
     setCurrency(data.currency);
     // Detect if yearly targets need updating
     const prevYear = new Date().getFullYear() - 1;
     const needsUpdate = data.accounts.length > 0
       && !data.accounts[0].target_history?.[prevYear];
     setShowNewYear(needsUpdate);
-    return { accounts: data.accounts, projection: data.projection };
+    return { accounts: data.accounts, projection: data.projection, positions: data.positions ?? [] };
+  }, []);
+
+  const fetchPortfolios = useCallback(async (positionList: Position[]) => {
+    const accountIds = [...new Set(positionList.map(p => p.account_id))];
+    const results: Record<string, Portfolio> = {};
+    for (const id of accountIds) {
+      try {
+        const portfolio = await invoke<Portfolio>("get_portfolio", { accountId: id });
+        results[id] = portfolio;
+      } catch (e) {
+        console.warn("Failed to fetch portfolio for", id, e);
+      }
+    }
+    setPortfolios(results);
   }, []);
 
   const switchProfile = useCallback(async (profileId: string) => {
@@ -67,7 +84,8 @@ function App() {
   }, [loadData]);
 
   const handleDataChanged = useCallback(async (accountId?: string) => {
-    const { accounts: freshAccounts, projection: freshProj } = await loadData();
+    const { accounts: freshAccounts, projection: freshProj, positions: freshPositions } = await loadData();
+    if (freshPositions.length > 0) fetchPortfolios(freshPositions);
     if (accountId) {
       // Milestone detection
       const THRESHOLDS = [100, 75, 50, 25];
@@ -123,6 +141,17 @@ function App() {
     })();
   }, [loadData]);
 
+  // Fetch portfolios on load and poll every 60s
+  useEffect(() => {
+    if (positions.length === 0) {
+      setPortfolios({});
+      return;
+    }
+    fetchPortfolios(positions);
+    const interval = setInterval(() => fetchPortfolios(positions), 60000);
+    return () => clearInterval(interval);
+  }, [positions, fetchPortfolios]);
+
   // Pull-to-refresh (touch devices only)
   const [pullDistance, setPullDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -158,6 +187,10 @@ function App() {
   }, [pullDistance, loadData]);
 
   const hasProperties = netWorth !== null && netWorth.properties.length > 0;
+
+  // Augmented total: projection total + portfolio market values
+  const portfolioTotalValue = Object.values(portfolios).reduce((sum, p) => sum + p.total_value, 0);
+  const augmentedTotalCurrent = (projection?.total_current ?? 0) + portfolioTotalValue;
 
   return (
     <div className="app">
@@ -203,7 +236,7 @@ function App() {
           </div>
           <span className="app-subtitle">
             {projection
-              ? `${formatCurrency(projection.total_current, currency)} / ${formatCurrency(projection.total_target, currency)}`
+              ? `${formatCurrency(augmentedTotalCurrent, currency)} / ${formatCurrency(projection.total_target, currency)}`
               : "Loading..."}
           </span>
         </header>
@@ -241,6 +274,7 @@ function App() {
                       account={account}
                       projection={acctProjection}
                       snapshots={acctSnapshots}
+                      portfolio={portfolios[account.id] ?? null}
                       currency={currency}
                       onTargetChanged={loadData}
                     />
@@ -254,7 +288,7 @@ function App() {
             <div className="card-header">TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
-                <TotalCard projection={projection} snapshots={snapshots} currency={currency} />
+                <TotalCard projection={projection} snapshots={snapshots} currency={currency} portfolioTotalValue={portfolioTotalValue} />
               ) : (
                 <span className="text-secondary">Loading...</span>
               )}
@@ -270,6 +304,7 @@ function App() {
                 snapshots={snapshots}
                 onTargetSet={loadData}
                 currency={currency}
+                portfolioTotalValue={portfolioTotalValue}
               />
             </div>
           </section>
@@ -283,6 +318,7 @@ function App() {
                 entries={entries}
                 totalTarget={projection?.total_target ?? 55000}
                 currency={currency}
+                portfolios={portfolios}
               />
             </div>
           </section>

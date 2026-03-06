@@ -10,7 +10,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
-import type { Account, MonthlySnapshot, Entry } from "../types";
+import type { Account, MonthlySnapshot, Entry, Portfolio } from "../types";
 import { formatCurrency, themeColor } from "../utils";
 import "./MonthlyChart.css";
 
@@ -20,9 +20,10 @@ interface Props {
   entries: Entry[];
   totalTarget: number;
   currency: string;
+  portfolios: Record<string, Portfolio>;
 }
 
-export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency }: Props) {
+export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency, portfolios }: Props) {
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
 
   if (snapshots.length === 0) {
@@ -36,6 +37,8 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
     lastKnown[account.id] = account.initial_balance;
   }
 
+  const lastMonth = months[months.length - 1];
+
   const chartData = months.map((month) => {
     const row: Record<string, string | number> = { month: formatMonth(month), rawMonth: month };
     let total = 0;
@@ -43,8 +46,12 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
       const snap = snapshots.find(
         (s) => s.month === month && s.account_id === account.id
       );
-      const balance = snap?.balance ?? lastKnown[account.id];
-      lastKnown[account.id] = balance;
+      let balance = snap?.balance ?? lastKnown[account.id];
+      // For the latest month, add portfolio market value to cash balance
+      if (month === lastMonth && portfolios[account.id]) {
+        balance += portfolios[account.id].total_value;
+      }
+      lastKnown[account.id] = snap?.balance ?? lastKnown[account.id];
       row[account.id] = balance;
       row[`${account.id}_contrib`] = snap?.total_contributions ?? 0;
       row[`${account.id}_gain`] = snap?.capital_gain ?? 0;
