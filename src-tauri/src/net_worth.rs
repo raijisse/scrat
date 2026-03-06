@@ -1,5 +1,6 @@
 use crate::storage::AppData;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertySummary {
@@ -20,7 +21,7 @@ pub struct NetWorth {
     pub properties: Vec<PropertySummary>,
 }
 
-pub fn compute_net_worth(data: &AppData) -> NetWorth {
+pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>) -> NetWorth {
     let total_savings: f64 = data
         .accounts
         .iter()
@@ -31,10 +32,12 @@ pub fn compute_net_worth(data: &AppData) -> NetWorth {
                 .filter(|e| e.account_id == account.id)
                 .collect();
             account_entries.sort_by_key(|e| e.date);
-            account_entries
+            let cash = account_entries
                 .last()
                 .map(|e| e.balance)
-                .unwrap_or(account.initial_balance)
+                .unwrap_or(account.initial_balance);
+            let portfolio = portfolio_values.get(&account.id).copied().unwrap_or(0.0);
+            cash + portfolio
         })
         .sum();
 
@@ -110,7 +113,7 @@ mod tests {
     #[test]
     fn test_no_properties() {
         let data = base_data();
-        let nw = compute_net_worth(&data);
+        let nw = compute_net_worth(&data, &HashMap::new());
         assert_eq!(nw.total_savings, 12500.0);
         assert_eq!(nw.total_equity, 0.0);
         assert_eq!(nw.total, 12500.0);
@@ -126,7 +129,7 @@ mod tests {
             purchase_price: 290000.0,
             share: 1.0,
         });
-        let nw = compute_net_worth(&data);
+        let nw = compute_net_worth(&data, &HashMap::new());
         assert_eq!(nw.properties.len(), 1);
         assert_eq!(nw.properties[0].estimated_value, 290000.0);
         assert_eq!(nw.properties[0].crd, 0.0);
@@ -156,7 +159,7 @@ mod tests {
             estimated_value: 320000.0,
             crd: 245000.0,
         });
-        let nw = compute_net_worth(&data);
+        let nw = compute_net_worth(&data, &HashMap::new());
         assert_eq!(nw.properties[0].estimated_value, 320000.0);
         assert_eq!(nw.properties[0].crd, 245000.0);
         assert_eq!(nw.properties[0].equity, 75000.0);
@@ -179,7 +182,7 @@ mod tests {
             estimated_value: 320000.0,
             crd: 245000.0,
         });
-        let nw = compute_net_worth(&data);
+        let nw = compute_net_worth(&data, &HashMap::new());
         // full equity = 320000 - 245000 = 75000, share = 55% → 41250
         assert_eq!(nw.properties[0].equity, 41250.0);
         assert_eq!(nw.properties[0].share, 0.55);
@@ -197,7 +200,7 @@ mod tests {
             contribution: 500.0,
             balance: 13200.0,
         });
-        let nw = compute_net_worth(&data);
+        let nw = compute_net_worth(&data, &HashMap::new());
         assert_eq!(nw.total_savings, 13200.0);
     }
 }

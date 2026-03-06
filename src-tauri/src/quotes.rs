@@ -91,6 +91,24 @@ pub async fn search_ticker(query: &str) -> Vec<SearchResult> {
     }
 }
 
+/// Fetch quotes into cache if the cache doesn't have them yet.
+pub async fn ensure_loaded(cache: &QuoteCache, tickers: &[String]) {
+    if tickers.is_empty() {
+        return;
+    }
+    let needs_fetch = {
+        let c = cache.read().await;
+        tickers.iter().any(|t| !c.contains_key(t))
+    };
+    if needs_fetch {
+        let fresh = fetch_quotes(tickers).await;
+        let mut c = cache.write().await;
+        for (k, v) in fresh {
+            c.insert(k, v);
+        }
+    }
+}
+
 /// Start background task that refreshes quotes every 60 seconds.
 pub fn start_refresh_loop(cache: QuoteCache, get_tickers: impl Fn() -> Vec<String> + Send + 'static) {
     tokio::spawn(async move {

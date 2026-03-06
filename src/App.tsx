@@ -54,27 +54,14 @@ function App() {
     setNetWorth(data.net_worth);
     setUltimateTarget(data.ultimate_target);
     setPositions(data.positions ?? []);
+    setPortfolios(data.portfolios ?? {});
     setCurrency(data.currency);
     // Detect if yearly targets need updating
     const prevYear = new Date().getFullYear() - 1;
     const needsUpdate = data.accounts.length > 0
       && !data.accounts[0].target_history?.[prevYear];
     setShowNewYear(needsUpdate);
-    return { accounts: data.accounts, projection: data.projection, positions: data.positions ?? [] };
-  }, []);
-
-  const fetchPortfolios = useCallback(async (positionList: Position[]) => {
-    const accountIds = [...new Set(positionList.map(p => p.account_id))];
-    const results: Record<string, Portfolio> = {};
-    for (const id of accountIds) {
-      try {
-        const portfolio = await invoke<Portfolio>("get_portfolio", { accountId: id });
-        results[id] = portfolio;
-      } catch (e) {
-        console.warn("Failed to fetch portfolio for", id, e);
-      }
-    }
-    setPortfolios(results);
+    return { accounts: data.accounts, projection: data.projection };
   }, []);
 
   const switchProfile = useCallback(async (profileId: string) => {
@@ -84,8 +71,7 @@ function App() {
   }, [loadData]);
 
   const handleDataChanged = useCallback(async (accountId?: string) => {
-    const { accounts: freshAccounts, projection: freshProj, positions: freshPositions } = await loadData();
-    if (freshPositions.length > 0) fetchPortfolios(freshPositions);
+    const { accounts: freshAccounts, projection: freshProj } = await loadData();
     if (accountId) {
       // Milestone detection
       const THRESHOLDS = [100, 75, 50, 25];
@@ -141,16 +127,12 @@ function App() {
     })();
   }, [loadData]);
 
-  // Fetch portfolios on load and poll every 60s
+  // Refresh data every 60s (picks up updated quote cache)
   useEffect(() => {
-    if (positions.length === 0) {
-      setPortfolios({});
-      return;
-    }
-    fetchPortfolios(positions);
-    const interval = setInterval(() => fetchPortfolios(positions), 60000);
+    if (positions.length === 0) return;
+    const interval = setInterval(() => loadData(), 60000);
     return () => clearInterval(interval);
-  }, [positions, fetchPortfolios]);
+  }, [positions, loadData]);
 
   // Pull-to-refresh (touch devices only)
   const [pullDistance, setPullDistance] = useState(0);
@@ -188,9 +170,7 @@ function App() {
 
   const hasProperties = netWorth !== null && netWorth.properties.length > 0;
 
-  // Augmented total: projection total + portfolio market values
-  const portfolioTotalValue = Object.values(portfolios).reduce((sum, p) => sum + p.total_value, 0);
-  const augmentedTotalCurrent = (projection?.total_current ?? 0) + portfolioTotalValue;
+  // projection.total_current already includes portfolio values from backend
 
   return (
     <div className="app">
@@ -236,7 +216,7 @@ function App() {
           </div>
           <span className="app-subtitle">
             {projection
-              ? `${formatCurrency(augmentedTotalCurrent, currency)} / ${formatCurrency(projection.total_target, currency)}`
+              ? `${formatCurrency(projection.total_current, currency)} / ${formatCurrency(projection.total_target, currency)}`
               : "Loading..."}
           </span>
         </header>
@@ -288,7 +268,7 @@ function App() {
             <div className="card-header">TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
-                <TotalCard projection={projection} snapshots={snapshots} currency={currency} portfolioTotalValue={portfolioTotalValue} />
+                <TotalCard projection={projection} snapshots={snapshots} currency={currency} />
               ) : (
                 <span className="text-secondary">Loading...</span>
               )}
@@ -301,10 +281,9 @@ function App() {
               <UltimateTargetCard
                 ultimateTarget={ultimateTarget}
                 netWorth={netWorth}
-                snapshots={snapshots}
+                projection={projection}
                 onTargetSet={loadData}
                 currency={currency}
-                portfolioTotalValue={portfolioTotalValue}
               />
             </div>
           </section>

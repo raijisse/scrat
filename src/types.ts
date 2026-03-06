@@ -132,4 +132,5 @@ export interface DashboardData {
   currency: string;
   badges: Record<string, BadgeUnlock>;
   positions: Position[];
+  portfolios: Record<string, Portfolio>;
 }

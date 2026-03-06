@@ -2,6 +2,7 @@ use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
 use crate::storage::AppData;
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountProjection {
@@ -39,7 +40,7 @@ fn days_in_month(year: i32, month: u32) -> u32 {
     }
 }
 
-pub fn compute_projection(data: &AppData, today: NaiveDate) -> Projection {
+pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &HashMap<String, f64>) -> Projection {
     let snapshots = compute_monthly_snapshots(data);
     let mut per_account = Vec::new();
     let mut total_current = 0.0;
@@ -51,10 +52,13 @@ pub fn compute_projection(data: &AppData, today: NaiveDate) -> Projection {
             .filter(|s| s.account_id == account.id)
             .collect();
 
+        let portfolio_value = portfolio_values.get(&account.id).copied().unwrap_or(0.0);
+
         let current_balance = account_snapshots
             .last()
             .map(|s| s.balance)
-            .unwrap_or(account.initial_balance);
+            .unwrap_or(account.initial_balance)
+            + portfolio_value;
 
         let lookback = 3;
         let recent_snapshots: Vec<&&MonthlySnapshot> = account_snapshots
@@ -68,8 +72,11 @@ pub fn compute_projection(data: &AppData, today: NaiveDate) -> Projection {
             recent_snapshots.iter().map(|s| s.total_contributions).sum::<f64>() / recent_count
         } else { 0.0 };
 
+        // Snapshot capital_gain is distorted for accounts with positions (cash used to
+        // buy stocks appears as a loss). portfolio_value corrects this: it covers both
+        // the cost basis that "left" cash and the actual market gains.
         let monthly_avg_gain = if recent_count > 0.0 {
-            recent_snapshots.iter().map(|s| s.capital_gain).sum::<f64>() / recent_count
+            (recent_snapshots.iter().map(|s| s.capital_gain).sum::<f64>() + portfolio_value) / recent_count
         } else { 0.0 };
 
         let monthly_growth = monthly_avg_contribution + monthly_avg_gain;
@@ -144,7 +151,7 @@ mod tests {
     fn test_no_entries_projection() {
         let data = make_data(vec![]);
         let today = NaiveDate::from_ymd_opt(2026, 2, 25).unwrap();
-        let proj = compute_projection(&data, today);
+        let proj = compute_projection(&data, today, &HashMap::new());
         assert_eq!(proj.total_current, 12500.0);
         assert_eq!(proj.per_account[0].current_balance, 12500.0);
         assert!(proj.per_account[0].estimated_target_date.is_none());
@@ -161,7 +168,7 @@ mod tests {
                 contribution: 800.0, balance: 14500.0 },
         ]);
         let today = NaiveDate::from_ymd_opt(2026, 3, 25).unwrap();
-        let proj = compute_projection(&data, today);
+        let proj = compute_projection(&data, today, &HashMap::new());
         let ap = &proj.per_account[0];
         assert_eq!(ap.current_balance, 14500.0);
         assert_eq!(ap.monthly_avg_contribution, 800.0);
@@ -177,7 +184,7 @@ mod tests {
             contribution: 0.0, balance: 25000.0,
         }]);
         let today = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
-        let proj = compute_projection(&data, today);
+        let proj = compute_projection(&data, today, &HashMap::new());
         assert_eq!(proj.per_account[0].estimated_target_date, Some(today));
         assert!(proj.per_account[0].on_track);
     }
@@ -212,7 +219,7 @@ mod tests {
                 contribution: 800.0, balance: 16700.0 },
         ]);
         let today = NaiveDate::from_ymd_opt(2026, 6, 25).unwrap();
-        let proj = compute_projection(&data, today);
+        let proj = compute_projection(&data, today, &HashMap::new());
         let ap = &proj.per_account[0];
         // Last 3 months (Apr, May, Jun) have 800 contribution each
         assert_eq!(ap.monthly_avg_contribution, 800.0);

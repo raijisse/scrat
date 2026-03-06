@@ -23,10 +23,11 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const [editAvgCost, setEditAvgCost] = useState("");
   const [portfolioCollapsed, setPortfolioCollapsed] = useState(true);
 
-  const cashBalance = projection?.current_balance ?? account.initial_balance;
+  // projection.current_balance already includes portfolio value from backend
   const hasPortfolio = portfolio !== null && portfolio.lines.length > 0;
   const portfolioValue = hasPortfolio ? portfolio.total_value : 0;
-  const totalBalance = cashBalance + portfolioValue;
+  const totalBalance = projection?.current_balance ?? account.initial_balance;
+  const cashBalance = totalBalance - portfolioValue;
   const progressPct = (totalBalance / account.target) * 100;
   const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
   // For accounts with positions, compute real gain from total (cash+portfolio) vs starting point

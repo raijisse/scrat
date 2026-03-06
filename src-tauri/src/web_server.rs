@@ -102,7 +102,7 @@ async fn get_projection_handler(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let data = storage::load_data(&profile);
     let today = Local::now().date_naive();
-    let proj = projection::compute_projection(&data, today);
+    let proj = projection::compute_projection(&data, today, &std::collections::HashMap::new());
     Ok(Json(proj))
 }
 
@@ -125,7 +125,7 @@ async fn get_net_worth_handler(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let data = storage::load_data(&profile);
-    let nw = net_worth::compute_net_worth(&data);
+    let nw = net_worth::compute_net_worth(&data, &std::collections::HashMap::new());
     Ok(Json(nw))
 }
 
@@ -152,20 +152,44 @@ async fn get_currency(
 
 async fn get_all_data(
     Path(profile): Path<String>,
+    AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let data = storage::load_data(&profile);
     let today = chrono::Local::now().date_naive();
+
+    // Ensure quotes are loaded before reading cache
+    let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+    quotes::ensure_loaded(&cache, &tickers).await;
+
+    // Build portfolio values from quote cache
+    let cache_read = cache.read().await;
+    let mut portfolio_values = std::collections::HashMap::new();
+    let mut portfolios = std::collections::HashMap::new();
+    for account in &data.accounts {
+        let positions: Vec<_> = data.positions.iter()
+            .filter(|p| p.account_id == account.id)
+            .cloned()
+            .collect();
+        if !positions.is_empty() {
+            let portfolio = crate::commands::build_portfolio_from_cache(positions, &cache_read);
+            portfolio_values.insert(account.id.clone(), portfolio.total_value);
+            portfolios.insert(account.id.clone(), portfolio);
+        }
+    }
+    drop(cache_read);
+
     let result = crate::commands::DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
-        projection: projection::compute_projection(&data, today),
+        projection: projection::compute_projection(&data, today, &portfolio_values),
         snapshots: aggregation::compute_monthly_snapshots(&data),
         properties: data.properties.clone(),
-        net_worth: net_worth::compute_net_worth(&data),
+        net_worth: net_worth::compute_net_worth(&data, &portfolio_values),
         ultimate_target: data.ultimate_target.clone(),
         currency: data.currency.clone(),
         badges: data.badges.clone(),
         positions: data.positions.clone(),
+        portfolios,
     };
     Ok(Json(result))
 }

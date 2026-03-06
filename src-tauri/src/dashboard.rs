@@ -214,9 +214,10 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     for (i, profile) in profiles_config.profiles.iter().enumerate() {
         let data = storage::load_data(&profile.id);
         let currency_symbol = currency_to_symbol(&data.currency);
-        let projection = compute_projection(&data, today);
+        let empty_portfolios = std::collections::HashMap::new();
+        let projection = compute_projection(&data, today, &empty_portfolios);
         let snapshots = compute_monthly_snapshots(&data);
-        let net_worth = compute_net_worth(&data);
+        let net_worth = compute_net_worth(&data, &empty_portfolios);
 
         let total_pct = if projection.total_target > 0.0 {
             (projection.total_current / projection.total_target) * 100.0

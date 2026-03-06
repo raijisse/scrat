@@ -24,12 +24,11 @@ interface Props {
   projection: Projection;
   snapshots: MonthlySnapshot[];
   currency: string;
-  portfolioTotalValue?: number;
 }
 
-export function TotalCard({ projection, snapshots, currency, portfolioTotalValue = 0 }: Props) {
+export function TotalCard({ projection, snapshots, currency }: Props) {
   const streak = computeStreak(snapshots);
-  const totalCurrent = projection.total_current + portfolioTotalValue;
+  const totalCurrent = projection.total_current;
   const progressPct = (totalCurrent / projection.total_target) * 100;
 
   const yearEnd = new Date(new Date().getFullYear(), 11, 31);

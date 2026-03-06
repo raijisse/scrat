@@ -22,6 +22,7 @@ pub struct DashboardData {
     pub currency: String,
     pub badges: HashMap<String, BadgeUnlock>,
     pub positions: Vec<Position>,
+    pub portfolios: HashMap<String, Portfolio>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -115,7 +116,7 @@ pub fn get_projection(state: State<'_, AppState>) -> Projection {
     let profile = state.current_profile.lock().unwrap().clone();
     let data = storage::load_data(&profile);
     let today = Local::now().date_naive();
-    compute_projection(&data, today)
+    compute_projection(&data, today, &HashMap::new())
 }
 
 #[tauri::command]
@@ -163,7 +164,7 @@ pub fn add_property_update(
 pub fn get_net_worth(state: State<'_, AppState>) -> NetWorth {
     let profile = state.current_profile.lock().unwrap();
     let data = storage::load_data(&profile);
-    compute_net_worth(&data)
+    compute_net_worth(&data, &HashMap::new())
 }
 
 #[tauri::command]
@@ -246,22 +247,45 @@ pub fn set_currency(state: State<'_, AppState>, currency: String) -> String {
 }
 
 #[tauri::command]
-pub fn get_all_data(state: State<'_, AppState>) -> DashboardData {
+pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, String> {
     let profile = state.current_profile.lock().unwrap().clone();
     let data = storage::load_data(&profile);
     let today = Local::now().date_naive();
-    DashboardData {
+
+    // Ensure quotes are loaded before reading cache
+    let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+    quotes::ensure_loaded(&state.quote_cache, &tickers).await;
+
+    // Build portfolio values from quote cache
+    let cache = state.quote_cache.read().await;
+    let mut portfolio_values: HashMap<String, f64> = HashMap::new();
+    let mut portfolios: HashMap<String, Portfolio> = HashMap::new();
+    for account in &data.accounts {
+        let positions: Vec<_> = data.positions.iter()
+            .filter(|p| p.account_id == account.id)
+            .cloned()
+            .collect();
+        if !positions.is_empty() {
+            let portfolio = build_portfolio_from_cache(positions, &cache);
+            portfolio_values.insert(account.id.clone(), portfolio.total_value);
+            portfolios.insert(account.id.clone(), portfolio);
+        }
+    }
+    drop(cache);
+
+    Ok(DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
-        projection: compute_projection(&data, today),
+        projection: compute_projection(&data, today, &portfolio_values),
         snapshots: compute_monthly_snapshots(&data),
         properties: data.properties.clone(),
-        net_worth: compute_net_worth(&data),
+        net_worth: compute_net_worth(&data, &portfolio_values),
         ultimate_target: data.ultimate_target.clone(),
         currency: data.currency.clone(),
         badges: data.badges.clone(),
         positions: data.positions.clone(),
-    }
+        portfolios,
+    })
 }
 
 // --- Portfolio types ---
