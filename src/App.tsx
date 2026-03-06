@@ -42,8 +42,10 @@ function App() {
   const scrollableRef = useRef<HTMLDivElement>(null);
   const [formOpen, setFormOpen] = useState(!isTouchDevice);
   const [showNewYear, setShowNewYear] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const loadData = useCallback(async () => {
+    setLoading(true);
     const data = await invoke<DashboardData>("get_all_data");
     setAccounts(data.accounts);
     setEntries(data.entries);
@@ -59,6 +61,7 @@ function App() {
     const needsUpdate = data.accounts.length > 0
       && !data.accounts[0].target_history?.[prevYear];
     setShowNewYear(needsUpdate);
+    setLoading(false);
     return { accounts: data.accounts, projection: data.projection };
   }, []);
 
@@ -178,7 +181,9 @@ function App() {
       )}
       {pullDistance > 0 && (
         <div className="pull-indicator" style={{ height: pullDistance }}>
-          {refreshing ? "↻" : pullDistance > 50 ? "↓ Relacher" : "↓ Tirer"}
+          <span className={`pull-icon ${refreshing ? "pull-spinning" : ""}`} style={{ transform: refreshing ? undefined : `rotate(${Math.min(pullDistance / 50, 1) * 180}deg)` }}>
+            ↻
+          </span>
         </div>
       )}
       <div
@@ -190,7 +195,7 @@ function App() {
       >
         <header className="app-header">
           <div className="app-header-top">
-            <span className="app-title">ASCENT</span>
+            <span className="app-title">ASCENT{loading && <span className="loading-dot" />}</span>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               {profiles.length > 1 && (
                 <div className="profile-selector">
@@ -287,7 +292,7 @@ function App() {
           </section>
 
           <section className="card chart-card">
-            <div className="card-header">ÉVOLUTION MENSUELLE</div>
+            <div className="card-header">ÉVOLUTION MENSUELLE <span className="chart-hint">tap pour details</span></div>
             <div className="card-body">
               <MonthlyChart
                 accounts={accounts}

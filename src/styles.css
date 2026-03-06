@@ -87,16 +87,26 @@ body {
   background: transparent;
   border: none;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
-  padding: 0 4px;
+  padding: 4px 8px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   opacity: 0.5;
-  transition: opacity 0.2s;
+  transition: opacity 0.2s, color 0.2s;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .edit-btn:hover {
   opacity: 1;
   color: var(--violet);
+}
+
+.edit-btn:active {
+  opacity: 1;
 }
 
 .form-cancel {

@@ -168,6 +168,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
                       setEditingPosition(line.position.id);
                     }}>✎</button>
                     <button className="edit-btn" onClick={async () => {
+                      if (!confirm(`Supprimer ${line.position.ticker} ?`)) return;
                       await invoke("delete_position", { positionId: line.position.id });
                       onTargetChanged();
                     }}>✕</button>
