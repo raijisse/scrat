@@ -31,31 +31,42 @@ pub async fn fetch_quotes(tickers: &[String]) -> HashMap<String, QuoteData> {
     let now = chrono::Utc::now().format("%H:%M:%S").to_string();
 
     for ticker in tickers {
-        match provider.get_latest_quotes(ticker, "1d").await {
-            Ok(response) => {
-                if let Ok(quote) = response.last_quote() {
-                    let close = quote.close;
-                    let (prev_close, currency) = match response.metadata() {
-                        Ok(meta) => (
-                            meta.previous_close.unwrap_or(close),
-                            meta.currency.unwrap_or_else(|| "EUR".into()),
-                        ),
-                        Err(_) => (close, "EUR".into()),
-                    };
-                    let change_pct = if prev_close > 0.0 {
-                        ((close - prev_close) / prev_close) * 100.0
-                    } else {
-                        0.0
-                    };
-                    results.insert(
-                        ticker.clone(),
-                        QuoteData { price: close, change_pct, currency, updated_at: now.clone() },
-                    );
+        let mut last_err = None;
+        for attempt in 0..3 {
+            if attempt > 0 {
+                tokio::time::sleep(tokio::time::Duration::from_millis(500 * attempt as u64)).await;
+            }
+            match provider.get_latest_quotes(ticker, "1d").await {
+                Ok(response) => {
+                    if let Ok(quote) = response.last_quote() {
+                        let close = quote.close;
+                        let (prev_close, currency) = match response.metadata() {
+                            Ok(meta) => (
+                                meta.previous_close.unwrap_or(close),
+                                meta.currency.unwrap_or_else(|| "EUR".into()),
+                            ),
+                            Err(_) => (close, "EUR".into()),
+                        };
+                        let change_pct = if prev_close > 0.0 {
+                            ((close - prev_close) / prev_close) * 100.0
+                        } else {
+                            0.0
+                        };
+                        results.insert(
+                            ticker.clone(),
+                            QuoteData { price: close, change_pct, currency, updated_at: now.clone() },
+                        );
+                    }
+                    last_err = None;
+                    break;
+                }
+                Err(e) => {
+                    last_err = Some(e);
                 }
             }
-            Err(e) => {
-                eprintln!("Failed to fetch quote for {}: {}", ticker, e);
-            }
+        }
+        if let Some(e) = last_err {
+            eprintln!("Failed to fetch quote for {} after 3 attempts: {}", ticker, e);
         }
     }
     results

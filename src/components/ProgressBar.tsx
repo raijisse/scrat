@@ -50,7 +50,7 @@ export function ProgressBar({ value, color, showMilestones = false }: Props) {
       <div
         ref={fillRef}
         className="progress-bar-fill"
-        style={{ width: "0%", backgroundColor: color }}
+        style={{ width: "0%", backgroundColor: color, "--bar-color": color } as React.CSSProperties}
         onTransitionEnd={handleTransitionEnd}
       />
       {showMilestones && (

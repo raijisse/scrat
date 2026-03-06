@@ -8,7 +8,7 @@
   --border: #1a1a2e;
   --border-highlight: #2a2a4e;
   --text-primary: #c0c0d0;
-  --text-secondary: #6a6a8a;
+  --text-secondary: #8a8aa0;
   --text-bright: #e0e0f0;
   --green: #00ff9f;
   --cyan: #00d4ff;
@@ -29,7 +29,7 @@
   --border: #2e2e3e;
   --border-highlight: #3e3e52;
   --text-primary: #b8b8c8;
-  --text-secondary: #7a7a96;
+  --text-secondary: #9090a8;
   --text-bright: #dcdcea;
   --green: #4ade80;
   --cyan: #22d3ee;
@@ -44,7 +44,7 @@
 }
 
 [data-theme="ink"] {
-  --font-family: 'SF Pro Display', 'SF Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-family: 'JetBrains Mono', monospace;
   --bg-primary: #fafaf8;
   --bg-card: #ffffff;
   --border: #e5e3dd;
