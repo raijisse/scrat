@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { invoke } from "../invoke-adapter";
 import type { Account, AccountProjection, MonthlySnapshot } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { Sparkline } from "./Sparkline";
@@ -9,9 +11,13 @@ interface Props {
   projection: AccountProjection | undefined;
   snapshots: MonthlySnapshot[];
   currency: string;
+  onTargetChanged: () => void;
 }
 
-export function AccountCard({ account, projection, snapshots, currency }: Props) {
+export function AccountCard({ account, projection, snapshots, currency, onTargetChanged }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [targetValue, setTargetValue] = useState("");
+
   const currentBalance = projection?.current_balance ?? account.initial_balance;
   const progressPct = (currentBalance / account.target) * 100;
   const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
@@ -29,7 +35,30 @@ export function AccountCard({ account, projection, snapshots, currency }: Props)
           {formatCurrency(currentBalance, currency)}
         </span>
         <span className="balance-separator"> / </span>
-        <span className="balance-target">{formatCurrency(account.target, currency)}</span>
+        {editing ? (
+          <form className="inline-edit" onSubmit={async (e) => {
+            e.preventDefault();
+            const parsed = parseFloat(targetValue);
+            if (!parsed) return;
+            await invoke("set_account_target", { accountId: account.id, target: parsed });
+            setEditing(false);
+            onTargetChanged();
+          }}>
+            <input type="number" value={targetValue}
+              onChange={(e) => setTargetValue(e.target.value)}
+              className="inline-edit-input" autoFocus required />
+            <button type="submit" className="inline-edit-ok">OK</button>
+            <button type="button" className="inline-edit-cancel" onClick={() => setEditing(false)}>✕</button>
+          </form>
+        ) : (
+          <>
+            <span className="balance-target">{formatCurrency(account.target, currency)}</span>
+            <button className="edit-btn" onClick={() => {
+              setTargetValue(String(account.target));
+              setEditing(true);
+            }}>✎</button>
+          </>
+        )}
       </div>
 
       <ProgressBar value={progressPct} color={themeColor(account.color)} showMilestones />

@@ -40,3 +40,43 @@
 .account-sparkline {
   margin-top: 4px;
 }
+
+.inline-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inline-edit-input {
+  width: 80px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-highlight);
+  color: var(--text-bright);
+  font-family: var(--font-family);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.inline-edit-input:focus {
+  outline: none;
+  border-color: var(--violet);
+}
+
+.inline-edit-ok,
+.inline-edit-cancel {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.inline-edit-ok:hover {
+  color: var(--green);
+}
+
+.inline-edit-cancel:hover {
+  color: var(--red);
+}

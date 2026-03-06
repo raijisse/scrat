@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "./invoke-adapter";
-import type { Account, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData } from "./types";
+import type { Account, Entry, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -13,6 +13,7 @@ import { MilestoneToast } from "./components/MilestoneToast";
 import { BadgesSection } from "./components/BadgesSection";
 import { UltimateTargetCard } from "./components/UltimateTargetCard";
 import { CoinCelebration } from "./components/CoinCelebration";
+import { NewYearBanner } from "./components/NewYearBanner";
 import { getStoredTheme } from "./components/ThemeToggle";
 import "./App.css";
 
@@ -25,6 +26,7 @@ function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [currentProfile, setCurrentProfile] = useState<string>("");
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
   const [projection, setProjection] = useState<Projection | null>(null);
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
@@ -38,16 +40,23 @@ function App() {
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrollableRef = useRef<HTMLDivElement>(null);
   const [formOpen, setFormOpen] = useState(!isTouchDevice);
+  const [showNewYear, setShowNewYear] = useState(false);
 
   const loadData = useCallback(async () => {
     const data = await invoke<DashboardData>("get_all_data");
     setAccounts(data.accounts);
+    setEntries(data.entries);
     setProjection(data.projection);
     setSnapshots(data.snapshots);
     setProperties(data.properties);
     setNetWorth(data.net_worth);
     setUltimateTarget(data.ultimate_target);
     setCurrency(data.currency);
+    // Detect if yearly targets need updating
+    const prevYear = new Date().getFullYear() - 1;
+    const needsUpdate = data.accounts.length > 0
+      && !data.accounts[0].target_history?.[prevYear];
+    setShowNewYear(needsUpdate);
     return { accounts: data.accounts, projection: data.projection };
   }, []);
 
@@ -200,6 +209,15 @@ function App() {
         </header>
 
         <main className="app-main">
+          {showNewYear && (
+            <NewYearBanner
+              accounts={accounts}
+              previousYear={new Date().getFullYear() - 1}
+              currency={currency}
+              onComplete={() => { setShowNewYear(false); loadData(); }}
+            />
+          )}
+
           <section className="cards-grid">
             {accounts.map((account) => {
               const acctProjection = projection?.per_account.find(
@@ -224,6 +242,7 @@ function App() {
                       projection={acctProjection}
                       snapshots={acctSnapshots}
                       currency={currency}
+                      onTargetChanged={loadData}
                     />
                   </div>
                 </div>
@@ -261,6 +280,7 @@ function App() {
               <MonthlyChart
                 accounts={accounts}
                 snapshots={snapshots}
+                entries={entries}
                 totalTarget={projection?.total_target ?? 55000}
                 currency={currency}
               />

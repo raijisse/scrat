@@ -88,6 +88,39 @@ export function addPropertyUpdate(
   });
 }
 
+export function setYearlyTargets(
+  profile: string,
+  archiveYear: number,
+  targets: { account_id: string; target: number }[],
+): Promise<boolean> {
+  return postJson(`/api/yearly-targets/${profile}`, {
+    archive_year: archiveYear,
+    targets,
+  });
+}
+
+export function setAccountTarget(
+  profile: string,
+  accountId: string,
+  target: number,
+): Promise<boolean> {
+  return postJson(`/api/account-target/${profile}`, {
+    account_id: accountId,
+    target,
+  });
+}
+
+export function setUltimateTarget(
+  profile: string,
+  amount: number,
+  targetDate: string | null,
+): Promise<UltimateTarget> {
+  return postJson(`/api/ultimate-target/${profile}`, {
+    amount,
+    target_date: targetDate,
+  });
+}
+
 export function addProperty(
   profile: string,
   label: string,

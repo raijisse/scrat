@@ -4,7 +4,7 @@ use crate::projection::{compute_projection, Projection};
 use crate::net_worth::{compute_net_worth, NetWorth};
 use crate::storage::{self, Account, Entry, Profile, Property, PropertyUpdate, BadgeUnlock, UltimateTarget};
 use chrono::{Local, NaiveDate};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::State;
@@ -12,6 +12,7 @@ use tauri::State;
 #[derive(Debug, Clone, Serialize)]
 pub struct DashboardData {
     pub accounts: Vec<Account>,
+    pub entries: Vec<Entry>,
     pub projection: Projection,
     pub snapshots: Vec<MonthlySnapshot>,
     pub properties: Vec<Property>,
@@ -19,6 +20,12 @@ pub struct DashboardData {
     pub ultimate_target: Option<UltimateTarget>,
     pub currency: String,
     pub badges: HashMap<String, BadgeUnlock>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccountTarget {
+    pub account_id: String,
+    pub target: f64,
 }
 
 pub struct AppState {
@@ -200,6 +207,25 @@ pub fn set_ultimate_target(state: State<'_, AppState>, amount: f64, target_date:
 }
 
 #[tauri::command]
+pub fn set_account_target(state: State<'_, AppState>, account_id: String, target: f64) -> bool {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let updated = storage::set_account_target(&profile, &account_id, target);
+    if updated {
+        dashboard::refresh_dashboard(&profile);
+    }
+    updated
+}
+
+#[tauri::command]
+pub fn set_yearly_targets(state: State<'_, AppState>, archive_year: u16, targets: Vec<AccountTarget>) -> bool {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let pairs: Vec<(String, f64)> = targets.into_iter().map(|t| (t.account_id, t.target)).collect();
+    storage::set_yearly_targets(&profile, archive_year, &pairs);
+    dashboard::refresh_dashboard(&profile);
+    true
+}
+
+#[tauri::command]
 pub fn get_currency(state: State<'_, AppState>) -> String {
     let profile = state.current_profile.lock().unwrap();
     let data = storage::load_data(&profile);
@@ -223,6 +249,7 @@ pub fn get_all_data(state: State<'_, AppState>) -> DashboardData {
     let today = Local::now().date_naive();
     DashboardData {
         accounts: data.accounts.clone(),
+        entries: data.entries.clone(),
         projection: compute_projection(&data, today),
         snapshots: compute_monthly_snapshots(&data),
         properties: data.properties.clone(),

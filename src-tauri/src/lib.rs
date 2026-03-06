@@ -42,6 +42,8 @@ pub fn run() {
             commands::unlock_badge,
             commands::get_ultimate_target,
             commands::set_ultimate_target,
+            commands::set_account_target,
+            commands::set_yearly_targets,
             commands::get_currency,
             commands::set_currency,
             commands::get_all_data,

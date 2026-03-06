@@ -84,6 +84,7 @@ mod tests {
     use super::*;
     use crate::storage::{Account, AppData, Entry, Property, PropertyUpdate};
     use chrono::NaiveDate;
+    use std::collections::HashMap;
 
     fn base_data() -> AppData {
         AppData {
@@ -93,6 +94,7 @@ mod tests {
                 initial_balance: 12500.0,
                 target: 23000.0,
                 color: "#00d4ff".into(),
+                target_history: HashMap::new(),
             }],
             entries: vec![],
             properties: vec![],

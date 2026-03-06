@@ -37,6 +37,30 @@ struct AddPropertyPayload {
     share: f64,
 }
 
+#[derive(Deserialize)]
+struct SetAccountTargetPayload {
+    account_id: String,
+    target: f64,
+}
+
+#[derive(Deserialize)]
+struct SetUltimateTargetPayload {
+    amount: f64,
+    target_date: Option<NaiveDate>,
+}
+
+#[derive(Deserialize)]
+struct SetYearlyTargetsPayload {
+    archive_year: u16,
+    targets: Vec<SetYearlyTargetEntry>,
+}
+
+#[derive(Deserialize)]
+struct SetYearlyTargetEntry {
+    account_id: String,
+    target: f64,
+}
+
 // ---------------------------------------------------------------------------
 // GET handlers
 // ---------------------------------------------------------------------------
@@ -113,6 +137,7 @@ async fn get_all_data(
     let today = chrono::Local::now().date_naive();
     let result = crate::commands::DashboardData {
         accounts: data.accounts.clone(),
+        entries: data.entries.clone(),
         projection: projection::compute_projection(&data, today),
         snapshots: aggregation::compute_monthly_snapshots(&data),
         properties: data.properties.clone(),
@@ -170,6 +195,42 @@ async fn post_property(
     );
     dashboard::refresh_dashboard(&profile);
     Ok(Json(property))
+}
+
+async fn post_account_target(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetAccountTargetPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::set_account_target(&profile, &payload.account_id, payload.target);
+    if updated {
+        dashboard::refresh_dashboard(&profile);
+    }
+    Ok(Json(updated))
+}
+
+async fn post_ultimate_target(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetUltimateTargetPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let mut data = storage::load_data(&profile);
+    let ut = storage::UltimateTarget {
+        amount: payload.amount,
+        target_date: payload.target_date,
+    };
+    data.ultimate_target = Some(ut.clone());
+    storage::save_data(&profile, &data);
+    dashboard::refresh_dashboard(&profile);
+    Ok(Json(ut))
+}
+
+async fn post_yearly_targets(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetYearlyTargetsPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let pairs: Vec<(String, f64)> = payload.targets.into_iter().map(|t| (t.account_id, t.target)).collect();
+    storage::set_yearly_targets(&profile, payload.archive_year, &pairs);
+    dashboard::refresh_dashboard(&profile);
+    Ok(Json(true))
 }
 
 // ---------------------------------------------------------------------------
@@ -243,7 +304,10 @@ pub fn start() {
                 .route("/api/all/{profile}", get(get_all_data))
                 .route("/api/entry/{profile}", post(post_entry))
                 .route("/api/property-update/{profile}", post(post_property_update))
-                .route("/api/property/{profile}", post(post_property));
+                .route("/api/property/{profile}", post(post_property))
+                .route("/api/account-target/{profile}", post(post_account_target))
+                .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
+                .route("/api/yearly-targets/{profile}", post(post_yearly_targets));
 
             let app = if let Some(dist_dir) = find_dist_web() {
                 let index = dist_dir.join("web.html");

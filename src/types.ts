@@ -10,6 +10,7 @@ export interface Account {
   initial_balance: number;
   target: number;
   color: string;
+  target_history: Record<number, number>;
 }
 
 export interface Entry {
@@ -89,6 +90,7 @@ export interface UltimateTarget {
 
 export interface DashboardData {
   accounts: Account[];
+  entries: Entry[];
   projection: Projection;
   snapshots: MonthlySnapshot[];
   properties: Property[];

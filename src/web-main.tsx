@@ -37,8 +37,11 @@ setInvokeImpl(async (cmd: string, args?: Record<string, any>) => {
       // Badge unlocking is computed client-side in BadgesSection — just no-op on web
       return false;
     case "set_ultimate_target":
-      // TODO: add server endpoint for set_ultimate_target if needed
-      return { amount: args!.amount, target_date: args!.targetDate ?? null };
+      return api.setUltimateTarget(_currentProfile, args!.amount, args!.targetDate ?? null);
+    case "set_account_target":
+      return api.setAccountTarget(_currentProfile, args!.accountId, args!.target);
+    case "set_yearly_targets":
+      return api.setYearlyTargets(_currentProfile, args!.archiveYear, args!.targets);
     case "set_currency":
       // TODO: add server endpoint for set_currency if needed
       return args!.currency;

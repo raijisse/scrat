@@ -80,12 +80,42 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, snapshots, onTarg
   const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount);
   const remainingMonths = monthlyAvg > 0 ? Math.ceil((ultimateTarget.amount - currentNW) / monthlyAvg) : null;
 
+  if (editing) {
+    return (
+      <div className="ultimate-target-content">
+        <form className="ultimate-form" onSubmit={async (e) => {
+          e.preventDefault();
+          const parsedAmount = parseFloat(amount);
+          if (!parsedAmount) return;
+          await invoke("set_ultimate_target", {
+            amount: parsedAmount,
+            targetDate: targetDate || null,
+          });
+          setEditing(false);
+          onTargetSet();
+        }}>
+          <input type="number" placeholder="Montant" value={amount}
+            onChange={(e) => setAmount(e.target.value)} className="form-input" required />
+          <input type="date" value={targetDate}
+            onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
+          <button type="submit" className="form-submit">OK</button>
+          <button type="button" className="form-cancel" onClick={() => setEditing(false)}>✕</button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="ultimate-target-content">
       <div className="total-balance">
         <span className="total-current">{formatCurrency(currentNW, currency)}</span>
         <span className="total-separator"> / </span>
         <span className="total-target">{formatCurrency(ultimateTarget.amount, currency)}</span>
+        <button className="edit-btn" onClick={() => {
+          setAmount(String(ultimateTarget.amount));
+          setTargetDate(ultimateTarget.target_date ?? "");
+          setEditing(true);
+        }}>✎</button>
       </div>
 
       <ProgressBar value={progressPct} color="var(--violet)" showMilestones />

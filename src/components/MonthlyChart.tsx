@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   AreaChart,
   Area,
@@ -9,32 +10,34 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
-import type { Account, MonthlySnapshot } from "../types";
+import type { Account, MonthlySnapshot, Entry } from "../types";
 import { formatCurrency, themeColor } from "../utils";
 import "./MonthlyChart.css";
 
 interface Props {
   accounts: Account[];
   snapshots: MonthlySnapshot[];
+  entries: Entry[];
   totalTarget: number;
   currency: string;
 }
 
-export function MonthlyChart({ accounts, snapshots, totalTarget, currency }: Props) {
+export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency }: Props) {
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+
   if (snapshots.length === 0) {
-    return <div className="chart-empty">Pas encore de données</div>;
+    return <div className="chart-empty">Pas encore de donnees</div>;
   }
 
   const months = [...new Set(snapshots.map((s) => s.month))].sort();
 
-  // Track last known balance per account to carry forward when a month has no entry
   const lastKnown: Record<string, number> = {};
   for (const account of accounts) {
     lastKnown[account.id] = account.initial_balance;
   }
 
   const chartData = months.map((month) => {
-    const row: Record<string, string | number> = { month: formatMonth(month) };
+    const row: Record<string, string | number> = { month: formatMonth(month), rawMonth: month };
     let total = 0;
     for (const account of accounts) {
       const snap = snapshots.find(
@@ -43,6 +46,8 @@ export function MonthlyChart({ accounts, snapshots, totalTarget, currency }: Pro
       const balance = snap?.balance ?? lastKnown[account.id];
       lastKnown[account.id] = balance;
       row[account.id] = balance;
+      row[`${account.id}_contrib`] = snap?.total_contributions ?? 0;
+      row[`${account.id}_gain`] = snap?.capital_gain ?? 0;
       total += balance;
     }
     row.total = total;
@@ -52,7 +57,16 @@ export function MonthlyChart({ accounts, snapshots, totalTarget, currency }: Pro
   return (
     <div className="monthly-chart">
       <ResponsiveContainer width="100%" height={220}>
-        <AreaChart data={chartData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
+        <AreaChart
+          data={chartData}
+          margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          onClick={(e: any) => {
+            const raw = e?.activePayload?.[0]?.payload?.rawMonth;
+            if (raw) setSelectedMonth(selectedMonth === raw ? null : raw);
+          }}
+          style={{ cursor: "pointer" }}
+        >
           <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
           <XAxis
             dataKey="month"
@@ -66,17 +80,7 @@ export function MonthlyChart({ accounts, snapshots, totalTarget, currency }: Pro
             tickLine={false}
             tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
           />
-          <Tooltip
-            contentStyle={{
-              background: "var(--bg-card)",
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              fontSize: 11,
-              fontFamily: "inherit",
-            }}
-            formatter={(value) => formatCurrency(value as number, currency)}
-            labelStyle={{ color: "var(--text-bright)" }}
-          />
+          <Tooltip content={<ChartTooltip accounts={accounts} currency={currency} />} />
           <ReferenceLine
             y={totalTarget}
             stroke="var(--text-secondary)"
@@ -106,12 +110,107 @@ export function MonthlyChart({ accounts, snapshots, totalTarget, currency }: Pro
           />
         </AreaChart>
       </ResponsiveContainer>
+
+      {selectedMonth && (
+        <MonthDetail
+          month={selectedMonth}
+          entries={entries.filter((e) => e.date.startsWith(selectedMonth))}
+          accounts={accounts}
+          snapshots={snapshots.filter((s) => s.month === selectedMonth)}
+          currency={currency}
+          onClose={() => setSelectedMonth(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// --- Custom tooltip ---
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function ChartTooltip({ active, payload, accounts, currency }: any) {
+  if (!active || !payload?.length) return null;
+  const data = payload[0]?.payload;
+  if (!data) return null;
+
+  return (
+    <div className="chart-tooltip">
+      <div className="chart-tooltip-month">{data.month}</div>
+      {(accounts as Account[]).map((a) => (
+        <div key={a.id} className="chart-tooltip-row">
+          <span className="chart-tooltip-dot" style={{ background: themeColor(a.color) }} />
+          <span className="chart-tooltip-label">{a.label}</span>
+          <span className="chart-tooltip-values">
+            {formatCurrency(data[a.id] as number, currency)}
+            <span className="chart-tooltip-detail">
+              {" "}(+{formatCurrency(data[`${a.id}_contrib`] as number, currency)} / {formatCurrency(data[`${a.id}_gain`] as number, currency)})
+            </span>
+          </span>
+        </div>
+      ))}
+      <div className="chart-tooltip-total">
+        Total: {formatCurrency(data.total as number, currency)}
+      </div>
+    </div>
+  );
+}
+
+// --- Month detail panel ---
+
+function MonthDetail({ month, entries, accounts, snapshots, currency, onClose }: {
+  month: string;
+  entries: Entry[];
+  accounts: Account[];
+  snapshots: MonthlySnapshot[];
+  currency: string;
+  onClose: () => void;
+}) {
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+  const accountMap = Object.fromEntries(accounts.map((a) => [a.id, a]));
+
+  return (
+    <div className="month-detail">
+      <div className="month-detail-header">
+        <span className="month-detail-title">{formatMonth(month)}</span>
+        <button className="month-detail-close" onClick={onClose}>✕</button>
+      </div>
+      {snapshots.map((snap) => {
+        const acct = accountMap[snap.account_id];
+        if (!acct) return null;
+        return (
+          <div key={snap.account_id} className="month-detail-account">
+            <span className="month-detail-dot" style={{ background: themeColor(acct.color) }} />
+            <span className="month-detail-label">{acct.label}</span>
+            <span className="month-detail-balance">{formatCurrency(snap.balance, currency)}</span>
+            <span className="month-detail-contrib">+{formatCurrency(snap.total_contributions, currency)}</span>
+            <span className={`month-detail-gain ${snap.capital_gain >= 0 ? "" : "negative"}`}>
+              {snap.capital_gain >= 0 ? "+" : ""}{formatCurrency(snap.capital_gain, currency)}
+            </span>
+          </div>
+        );
+      })}
+      {sorted.length > 0 && (
+        <div className="month-detail-entries">
+          <div className="month-detail-entries-title">Ecritures</div>
+          {sorted.map((entry) => {
+            const acct = accountMap[entry.account_id];
+            return (
+              <div key={entry.id} className="month-detail-entry">
+                <span className="month-detail-date">{entry.date.slice(8)}/{entry.date.slice(5, 7)}</span>
+                <span style={{ color: acct ? themeColor(acct.color) : undefined }}>{acct?.label}</span>
+                <span>+{formatCurrency(entry.contribution, currency)}</span>
+                <span className="month-detail-entry-bal">{formatCurrency(entry.balance, currency)}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
 function formatMonth(month: string): string {
   const [year, m] = month.split("-");
-  const names = ["Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"];
+  const names = ["Jan", "Fev", "Mar", "Avr", "Mai", "Jun", "Jul", "Aou", "Sep", "Oct", "Nov", "Dec"];
   return `${names[parseInt(m) - 1]} ${year.slice(2)}`;
 }

@@ -30,8 +30,9 @@ export function TotalCard({ projection, snapshots, currency }: Props) {
   const streak = computeStreak(snapshots);
   const progressPct = (projection.total_current / projection.total_target) * 100;
 
+  const yearEnd = new Date(new Date().getFullYear(), 11, 31);
   const onTrack = projection.estimated_target_date
-    ? new Date(projection.estimated_target_date) <= new Date("2026-12-31")
+    ? new Date(projection.estimated_target_date) <= yearEnd
     : false;
 
   const countdown = formatCountdown(projection.estimated_target_date);

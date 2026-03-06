@@ -12,6 +12,8 @@ pub struct Account {
     pub initial_balance: f64,
     pub target: f64,
     pub color: String,
+    #[serde(default)]
+    pub target_history: HashMap<u16, f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,10 +83,10 @@ impl AppData {
     pub fn default_data() -> Self {
         AppData {
             accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into() },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into() },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into() },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into() },
+                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new() },
+                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new() },
+                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new() },
+                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new() },
             ],
             entries: vec![],
             properties: vec![],
@@ -244,6 +246,32 @@ pub fn delete_entry(profile: &str, entry_id: &str) -> bool {
     deleted
 }
 
+pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_targets: &[(String, f64)]) {
+    for account in &mut data.accounts {
+        account.target_history.insert(archive_year, account.target);
+        if let Some((_, new_target)) = new_targets.iter().find(|(id, _)| *id == account.id) {
+            account.target = *new_target;
+        }
+    }
+}
+
+pub fn set_yearly_targets(profile: &str, archive_year: u16, new_targets: &[(String, f64)]) {
+    let mut data = load_data(profile);
+    set_yearly_targets_in_memory(&mut data, archive_year, new_targets);
+    save_data(profile, &data);
+}
+
+pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> bool {
+    let mut data = load_data(profile);
+    if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
+        account.target = target;
+        save_data(profile, &data);
+        true
+    } else {
+        false
+    }
+}
+
 pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f64) -> Property {
     let mut data = load_data(profile);
     let property = Property {
@@ -396,5 +424,20 @@ mod tests {
         assert!(parsed.badges.contains_key("premier_pas"));
         let ut = parsed.ultimate_target.unwrap();
         assert_eq!(ut.amount, 500000.0);
+    }
+
+    #[test]
+    fn test_set_yearly_targets_archives_old() {
+        let mut data = AppData::default_data();
+        let old_target = data.accounts[0].target;
+        set_yearly_targets_in_memory(&mut data, 2026, &[
+            ("livret-a".into(), 25000.0),
+            ("per".into(), 7000.0),
+            ("pee".into(), 7000.0),
+            ("pea".into(), 28000.0),
+        ]);
+        assert_eq!(data.accounts[0].target_history.get(&2026), Some(&old_target));
+        assert_eq!(data.accounts[0].target, 25000.0);
+        assert_eq!(data.accounts[3].target, 28000.0);
     }
 }
