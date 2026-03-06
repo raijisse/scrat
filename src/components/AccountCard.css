@@ -91,7 +91,14 @@
   padding-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
+}
+
+.portfolio-section .edit-btn {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 2px 4px;
+  font-size: 12px;
 }
 
 .portfolio-toggle {
