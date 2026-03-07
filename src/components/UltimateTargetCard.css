@@ -22,8 +22,8 @@
 }
 
 .ultimate-set-btn:hover {
-  color: var(--violet);
-  border-color: var(--violet);
+  color: var(--gold);
+  border-color: var(--gold);
 }
 
 .ultimate-form {
@@ -35,7 +35,7 @@
 .ultimate-countdown {
   font-size: 12px;
   font-weight: 500;
-  color: var(--violet);
+  color: var(--gold);
 }
 
 .ultimate-pace {

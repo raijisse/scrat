@@ -7,7 +7,7 @@ import { MonthlyChart } from "./components/MonthlyChart";
 import { PropertyCard } from "./components/PropertyCard";
 import { NetWorthCard } from "./components/NetWorthCard";
 import { TabbedForm } from "./components/TabbedForm";
-import { formatCurrency, themeColor } from "./utils";
+import { themeColor } from "./utils";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { BadgesSection } from "./components/BadgesSection";
@@ -220,11 +220,6 @@ function App() {
               <ThemeToggle />
             </div>
           </div>
-          <span className="app-subtitle">
-            {projection
-              ? `${formatCurrency(projection.total_current, currency)} / ${formatCurrency(projection.total_target, currency)}`
-              : "Loading..."}
-          </span>
         </header>
 
         <main className="app-main">
@@ -236,6 +231,30 @@ function App() {
               onComplete={() => { setShowNewYear(false); loadData(); }}
             />
           )}
+
+          <section className="card" style={{ borderColor: "var(--gold)" }}>
+            <div className="card-header" style={{ color: "var(--gold)" }}>OBJECTIF LONG TERME</div>
+            <div className="card-body">
+              <UltimateTargetCard
+                ultimateTarget={ultimateTarget}
+                netWorth={netWorth}
+                projection={projection}
+                onTargetSet={loadData}
+                currency={currency}
+              />
+            </div>
+          </section>
+
+          <section className="card total-card" style={{ borderColor: "var(--green)" }}>
+            <div className="card-header">TOTAL ÉPARGNE</div>
+            <div className="card-body">
+              {projection ? (
+                <TotalCard projection={projection} snapshots={snapshots} currency={currency} />
+              ) : (
+                <span className="text-secondary">Loading...</span>
+              )}
+            </div>
+          </section>
 
           <section className="cards-grid">
             {accounts.map((account) => {
@@ -268,30 +287,6 @@ function App() {
                 </div>
               );
             })}
-          </section>
-
-          <section className="card total-card">
-            <div className="card-header">TOTAL ÉPARGNE</div>
-            <div className="card-body">
-              {projection ? (
-                <TotalCard projection={projection} snapshots={snapshots} currency={currency} />
-              ) : (
-                <span className="text-secondary">Loading...</span>
-              )}
-            </div>
-          </section>
-
-          <section className="card" style={{ borderColor: "var(--violet)" }}>
-            <div className="card-header" style={{ color: "var(--violet)" }}>OBJECTIF LONG TERME</div>
-            <div className="card-body">
-              <UltimateTargetCard
-                ultimateTarget={ultimateTarget}
-                netWorth={netWorth}
-                projection={projection}
-                onTargetSet={loadData}
-                currency={currency}
-              />
-            </div>
           </section>
 
           <section className="card chart-card">

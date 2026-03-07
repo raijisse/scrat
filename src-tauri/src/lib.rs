@@ -5,7 +5,7 @@ pub mod net_worth;
 pub mod projection;
 pub mod quotes;
 pub mod storage;
-pub mod web_server;
+mod web_server;
 
 use commands::AppState;
 use std::sync::Mutex;
