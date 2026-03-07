@@ -354,7 +354,7 @@ fn find_dist_web() -> Option<PathBuf> {
         // Repo root (one level up from src-tauri)
         Some(PathBuf::from("../dist-web")),
         // Installed location
-        Some(PathBuf::from("/usr/local/share/ascent/dist-web")),
+        Some(PathBuf::from("/usr/local/share/scrat/dist-web")),
     ];
 
     for candidate in candidates.into_iter().flatten() {
@@ -374,7 +374,7 @@ pub fn start(quote_cache: quotes::QuoteCache) {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
         rt.block_on(async {
             // Print local IP for discovery
-            println!("Ascent web server starting...");
+            println!("Scrat web server starting...");
             println!("Available on:");
             println!("  http://localhost:3001");
             match local_ip_address::local_ip() {
@@ -442,7 +442,7 @@ pub fn start(quote_cache: quotes::QuoteCache) {
 
             match tokio::net::TcpListener::bind("0.0.0.0:3001").await {
                 Ok(listener) => {
-                    println!("Ascent web server listening on :3001");
+                    println!("Scrat web server listening on :3001");
                     if let Err(e) = axum::serve(listener, app).await {
                         eprintln!("Web server error: {}", e);
                     }

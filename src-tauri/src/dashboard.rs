@@ -28,25 +28,25 @@ pub fn refresh_dashboard(_triggered_by: &str) {
   * {{ margin:0; padding:0; box-sizing:border-box; }}
   body {{
     font-family: 'SF Mono', 'Menlo', monospace;
-    background: #0a0a0f;
-    color: #c0c0d0;
+    background: #0a1520;
+    color: #c8dae8;
     padding: 16px;
     font-size: 13px;
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
   }}
   .header {{
-    border: 1px solid #1a1a2e;
-    border-radius: 6px;
-    background: #0f0f1a;
+    border: 1px solid #1a3348;
+    border-radius: 8px;
+    background: #0e1d2d;
     padding: 14px 16px;
     margin-bottom: 12px;
   }}
   .header-title {{
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 3px;
-    color: #6a6a8a;
+    color: #88a8c4;
     margin-bottom: 8px;
   }}
   .profile-name {{
@@ -57,28 +57,28 @@ pub fn refresh_dashboard(_triggered_by: &str) {
   }}
   .profile-divider {{
     border: none;
-    border-top: 1px solid #2a2a4e;
+    border-top: 1px solid #2a4a65;
     margin: 20px 0 12px;
   }}
   .header-balance {{
     font-size: 22px;
     font-weight: 700;
-    color: #e0e0f0;
+    color: #e8f2fa;
   }}
   .header-target {{
-    color: #6a6a8a;
+    color: #88a8c4;
     font-weight: 400;
   }}
   .header-projection {{
     font-size: 12px;
     margin-top: 8px;
-    color: #6a6a8a;
+    color: #88a8c4;
   }}
   .progress {{
     position: relative;
     height: 8px;
-    background: #0a0a0f;
-    border: 1px solid #1a1a2e;
+    background: #0a1520;
+    border: 1px solid #1a3348;
     border-radius: 4px;
     overflow: hidden;
     margin-top: 10px;
@@ -94,9 +94,9 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     margin-bottom: 12px;
   }}
   .card {{
-    border: 1px solid #1a1a2e;
-    border-radius: 6px;
-    background: #0f0f1a;
+    border: 1px solid #1a3348;
+    border-radius: 8px;
+    background: #0e1d2d;
     padding: 12px;
     border-top: 2px solid;
   }}
@@ -113,7 +113,7 @@ pub fn refresh_dashboard(_triggered_by: &str) {
   }}
   .card-target {{
     font-size: 11px;
-    color: #6a6a8a;
+    color: #88a8c4;
     margin-bottom: 8px;
   }}
   .card-stats {{
@@ -122,10 +122,10 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     font-size: 10px;
     margin-top: 8px;
   }}
-  .stat-label {{ color: #6a6a8a; }}
+  .stat-label {{ color: #88a8c4; }}
   .stat-value {{ font-weight: 600; }}
-  .stat-positive {{ color: #00ff9f; }}
-  .stat-negative {{ color: #ff5555; }}
+  .stat-positive {{ color: #5eeaaa; }}
+  .stat-negative {{ color: #ee6666; }}
   .pct {{
     font-size: 11px;
     font-weight: 600;
@@ -133,9 +133,9 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     text-align: right;
   }}
   .ultimate {{
-    border: 1px solid #2a2a4e;
-    border-radius: 6px;
-    background: #0f0f1a;
+    border: 1px solid #2a4a65;
+    border-radius: 8px;
+    background: #0e1d2d;
     padding: 14px 16px;
     margin-bottom: 12px;
   }}
@@ -143,23 +143,23 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     font-size: 10px;
     font-weight: 600;
     letter-spacing: 1.5px;
-    color: #b388ff;
+    color: #c8a850;
     margin-bottom: 6px;
   }}
   .ultimate-amount {{
     font-size: 18px;
     font-weight: 700;
-    color: #b388ff;
+    color: #c8a850;
   }}
   .ultimate-date {{
     font-size: 11px;
-    color: #6a6a8a;
+    color: #88a8c4;
     margin-top: 4px;
   }}
   .badges {{
-    border: 1px solid #1a1a2e;
-    border-radius: 6px;
-    background: #0f0f1a;
+    border: 1px solid #1a3348;
+    border-radius: 8px;
+    background: #0e1d2d;
     padding: 14px 16px;
     margin-bottom: 12px;
   }}
@@ -167,7 +167,7 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     font-size: 10px;
     font-weight: 600;
     letter-spacing: 1.5px;
-    color: #ffb300;
+    color: #e0b840;
     margin-bottom: 10px;
   }}
   .badge {{
@@ -178,25 +178,25 @@ pub fn refresh_dashboard(_triggered_by: &str) {
     margin: 2px 4px 2px 0;
   }}
   .badge-on {{
-    background: #1a1a2e;
-    color: #ffb300;
-    border: 1px solid #ffb300;
+    background: #1a3348;
+    color: #e0b840;
+    border: 1px solid #e0b840;
   }}
   .badge-off {{
     background: transparent;
-    color: #3a3a5a;
-    border: 1px solid #1a1a2e;
+    color: #2a4a65;
+    border: 1px solid #1a3348;
   }}
   .streak {{
     font-size: 11px;
     font-weight: 600;
-    color: #ffb300;
+    color: #e0b840;
     margin-top: 8px;
   }}
   .footer {{
     text-align: center;
     font-size: 10px;
-    color: #3a3a5a;
+    color: #2a4a65;
     margin-top: 16px;
     letter-spacing: 1px;
   }}
@@ -207,7 +207,7 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 
     // App title
     write!(html, r#"<div class="header">
-  <div class="header-title">ASCENT</div>
+  <div class="header-title">SCRAT</div>
 </div>
 "#).unwrap();
 
@@ -230,15 +230,15 @@ pub fn refresh_dashboard(_triggered_by: &str) {
             .map(|d| d <= data.objective_deadline)
             .unwrap_or(false);
 
-        let bar_color = if on_track { "#00ff9f" } else { "#ff9f43" };
+        let bar_color = if on_track { "#5eeaaa" } else { "#e09050" };
 
         let target_info = match projection.estimated_target_date {
             Some(d) if d <= data.objective_deadline => format!(
-                "Target atteint en <span style=\"color:#00ff9f\">{}</span> ✓",
+                "Target atteint en <span style=\"color:#5eeaaa\">{}</span> ✓",
                 format_month_year(d)
             ),
             Some(d) => format!(
-                "Target atteint en <span style=\"color:#ff9f43\">{}</span> ⚠",
+                "Target atteint en <span style=\"color:#e09050\">{}</span> ⚠",
                 format_month_year(d)
             ),
             None => "Pas assez de données pour projeter".into(),
@@ -348,8 +348,8 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 <div class="ultimate">
   <div class="ultimate-label">OBJECTIF ULTIME</div>
   <div class="ultimate-amount">{amount}</div>{date_line}
-  <div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:#b388ff"></div></div>
-  <div class="pct" style="color:#b388ff">{pct:.1}%</div>
+  <div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:#c8a850"></div></div>
+  <div class="pct" style="color:#c8a850">{pct:.1}%</div>
 </div>"#,
                 amount = format_money(ut.amount, &currency_symbol),
                 date_line = if ut_date_str.is_empty() { String::new() }
@@ -408,16 +408,16 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 <div class="card" style="border-top-color:#4a9eff">
   <div class="card-label" style="color:#4a9eff">{label}</div>
   <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
-    <span style="color:#6a6a8a">Valeur</span>
-    <span style="color:#e0e0f0;font-weight:600">{value}</span>
+    <span style="color:#88a8c4">Valeur</span>
+    <span style="color:#e8f2fa;font-weight:600">{value}</span>
   </div>
   <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
-    <span style="color:#6a6a8a">CRD</span>
-    <span style="color:#ff9f43;font-weight:600">-{crd}</span>
+    <span style="color:#88a8c4">CRD</span>
+    <span style="color:#e09050;font-weight:600">-{crd}</span>
   </div>
-  <div style="border-top:1px solid #1a1a2e;margin:4px 0"></div>
+  <div style="border-top:1px solid #1a3348;margin:4px 0"></div>
   <div style="display:flex;justify-content:space-between;font-size:14px">
-    <span style="color:#6a6a8a">Equity ({share}%)</span>
+    <span style="color:#88a8c4">Equity ({share}%)</span>
     <span style="color:#4a9eff;font-weight:700">{equity}</span>
   </div>
   <div class="progress"><div class="progress-fill" style="width:{own_pct:.1}%;background:#4a9eff"></div></div>
@@ -439,17 +439,17 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 <div class="header" style="margin-top:12px">
   <div class="header-title">NET WORTH</div>
   <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:6px">
-    <span style="color:#6a6a8a">Épargne</span>
-    <span style="color:#e0e0f0;font-weight:600">{savings}</span>
+    <span style="color:#88a8c4">Épargne</span>
+    <span style="color:#e8f2fa;font-weight:600">{savings}</span>
   </div>
   <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:4px">
-    <span style="color:#6a6a8a">Equity immo</span>
+    <span style="color:#88a8c4">Equity immo</span>
     <span style="color:#4a9eff;font-weight:600">{equity}</span>
   </div>
-  <div style="border-top:1px solid #1a1a2e;margin:6px 0"></div>
+  <div style="border-top:1px solid #1a3348;margin:6px 0"></div>
   <div style="display:flex;justify-content:space-between;font-size:16px">
-    <span style="color:#e0e0f0;font-weight:700">TOTAL</span>
-    <span style="color:#e0e0f0;font-weight:700">{total}</span>
+    <span style="color:#e8f2fa;font-weight:700">TOTAL</span>
+    <span style="color:#e8f2fa;font-weight:700">{total}</span>
   </div>
 </div>"#,
                 savings = format_money(net_worth.total_savings, &currency_symbol),

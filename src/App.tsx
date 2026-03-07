@@ -79,7 +79,7 @@ function App() {
       const acctProj = freshProj.per_account.find((p) => p.account_id === accountId);
       if (acctProj) {
         const newPct = (acctProj.current_balance / acctProj.target) * 100;
-        const key = `ascent-milestone-${accountId}`;
+        const key = `scrat-milestone-${accountId}`;
         const lastPct = parseFloat(localStorage.getItem(key) || "0");
         for (const threshold of THRESHOLDS) {
           if (lastPct < threshold && newPct >= threshold) {
@@ -195,7 +195,10 @@ function App() {
       >
         <header className="app-header">
           <div className="app-header-top">
-            <span className="app-title">ASCENT{loading && <span className="loading-dot" />}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <img src="/scrat.png" alt="Scrat" className="app-logo" />
+              <span className="app-title">SCRAT{loading && <span className="loading-dot" />}</span>
+            </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               {profiles.length > 1 && (
                 <div className="profile-selector">
