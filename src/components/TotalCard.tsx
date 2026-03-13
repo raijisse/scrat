@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Projection, MonthlySnapshot } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { formatCurrency, computeStreak } from "../utils";
@@ -20,6 +21,14 @@ function formatCountdown(dateStr: string | null): string | null {
   return `${totalMonths} mois`;
 }
 
+function formatMonthYear(d: Date): string {
+  const months = [
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+  ];
+  return `${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+
 interface Props {
   projection: Projection;
   snapshots: MonthlySnapshot[];
@@ -37,6 +46,20 @@ export function TotalCard({ projection, snapshots, currency }: Props) {
     : false;
 
   const countdown = formatCountdown(projection.estimated_target_date);
+
+  // Simulator
+  const [simOpen, setSimOpen] = useState(false);
+  const avgMonthly = projection.per_account.reduce(
+    (sum, a) => sum + a.monthly_avg_contribution, 0
+  );
+  const defaultAmount = Math.round(avgMonthly / 50) * 50 || 200;
+  const [simAmount, setSimAmount] = useState(defaultAmount);
+
+  const remaining = projection.total_target - totalCurrent;
+  const monthsToAnnual = simAmount > 0 ? Math.ceil(Math.max(remaining, 0) / simAmount) : null;
+  const annualDate = monthsToAnnual !== null
+    ? new Date(Date.now() + monthsToAnnual * 30.44 * 24 * 60 * 60 * 1000)
+    : null;
 
   return (
     <div className="total-card-content">
@@ -66,6 +89,36 @@ export function TotalCard({ projection, snapshots, currency }: Props) {
           </div>
         )}
       </div>
+
+      <div className="sim-toggle" onClick={() => setSimOpen(!simOpen)}>
+        Simuler {simOpen ? "\u25BE" : "\u25B8"}
+      </div>
+
+      {simOpen && (
+        <div className="sim-panel">
+          <div className="sim-slider-row">
+            <input
+              type="range"
+              className="sim-slider"
+              min={50}
+              max={2000}
+              step={50}
+              value={simAmount}
+              onChange={(e) => setSimAmount(Number(e.target.value))}
+            />
+            <span className="sim-amount">{formatCurrency(simAmount, currency)}/mois</span>
+          </div>
+          <div className="sim-results">
+            {remaining <= 0 ? (
+              <div className="sim-line sim-line-green">Objectif annuel déjà atteint</div>
+            ) : annualDate ? (
+              <div className="sim-line">
+                Objectif en <strong>{formatMonthYear(annualDate)}</strong>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@
 }
 
 .total-current {
-  color: var(--text-bright);
+  color: var(--green);
 }
 
 .total-separator {
@@ -38,4 +38,77 @@
   font-weight: 600;
   color: var(--amber);
   white-space: nowrap;
+}
+
+.sim-toggle {
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  padding: 2px 0;
+}
+
+.sim-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sim-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sim-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: var(--border-highlight);
+  border-radius: 2px;
+  outline: none;
+}
+
+.sim-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--green);
+  cursor: pointer;
+}
+
+.sim-amount {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  min-width: 90px;
+  text-align: right;
+}
+
+.sim-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sim-line {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.sim-line strong {
+  color: var(--text-bright);
+}
+
+.sim-line-green {
+  color: var(--green);
+}
+
+.sim-line-gold {
+  color: var(--gold);
 }

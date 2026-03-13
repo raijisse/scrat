@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { UltimateTarget, NetWorth, Projection } from "../types";
+import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { formatCurrency } from "../utils";
 import "./UltimateTargetCard.css";
@@ -9,8 +9,30 @@ interface Props {
   ultimateTarget: UltimateTarget | null;
   netWorth: NetWorth | null;
   projection: Projection | null;
+  properties: Property[];
+  propertyUpdates: PropertyUpdate[];
   onTargetSet: () => void;
   currency: string;
+}
+
+function computeMonthlyCrdDelta(properties: Property[], updates: PropertyUpdate[]): number {
+  let totalMonthlyDelta = 0;
+  for (const prop of properties) {
+    const propUpdates = updates
+      .filter((u) => u.property_id === prop.id)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (propUpdates.length < 2) continue;
+    const prev = propUpdates[propUpdates.length - 2];
+    const last = propUpdates[propUpdates.length - 1];
+    const crdDrop = prev.crd - last.crd;
+    if (crdDrop <= 0) continue;
+    const d0 = new Date(prev.date);
+    const d1 = new Date(last.date);
+    const months = (d1.getFullYear() - d0.getFullYear()) * 12 + (d1.getMonth() - d0.getMonth());
+    if (months <= 0) continue;
+    totalMonthlyDelta += (crdDrop / months) * prop.share;
+  }
+  return totalMonthlyDelta;
 }
 
 function formatDuration(months: number): string {
@@ -42,7 +64,7 @@ function computeYearlyCheckpoints(
   return checkpoints;
 }
 
-export function UltimateTargetCard({ ultimateTarget, netWorth, projection, onTargetSet, currency }: Props) {
+export function UltimateTargetCard({ ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency }: Props) {
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
@@ -81,10 +103,12 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, onTar
   const currentNW = netWorth?.total ?? 0;
   const progressPct = (currentNW / ultimateTarget.amount) * 100;
 
-  // Use projection's corrected monthly growth (includes portfolio value corrections)
-  const monthlyAvg = projection
+  // Monthly growth = savings contributions + capital gains + equity gained from CRD repayment
+  const savingsMonthly = projection
     ? projection.per_account.reduce((sum, a) => sum + a.monthly_avg_contribution + a.monthly_avg_gain, 0)
     : 0;
+  const crdMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
+  const monthlyAvg = savingsMonthly + crdMonthly;
 
   const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount);
 
@@ -127,10 +151,10 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, onTar
 
   return (
     <div className="ultimate-target-content">
-      <div className="total-balance">
-        <span className="total-current">{formatCurrency(currentNW, currency)}</span>
-        <span className="total-separator"> / </span>
-        <span className="total-target">{formatCurrency(ultimateTarget.amount, currency)}</span>
+      <div className="ultimate-balance">
+        <span className="ultimate-current">{formatCurrency(currentNW, currency)}</span>
+        <span className="ultimate-sep"> / </span>
+        <span className="ultimate-goal">{formatCurrency(ultimateTarget.amount, currency)}</span>
         <button className="edit-btn" onClick={() => {
           setAmount(String(ultimateTarget.amount));
           setTargetDate(ultimateTarget.target_date ?? "");
@@ -143,6 +167,9 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, onTar
       {deadlineMonths !== null && deadlineMonths > 0 && (
         <div className="ultimate-countdown">
           {formatDuration(deadlineMonths)} restants
+          <span className="ultimate-deadline-date">
+            {new Date(ultimateTarget.target_date!).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}
+          </span>
         </div>
       )}
       {deadlineMonths !== null && deadlineMonths <= 0 && (

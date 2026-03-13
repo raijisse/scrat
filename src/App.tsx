@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "./invoke-adapter";
-import type { Account, Entry, Projection, MonthlySnapshot, Property, NetWorth, Profile, UltimateTarget, DashboardData, Portfolio } from "./types";
+import type { Account, Entry, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, DashboardData, Portfolio } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -33,6 +33,7 @@ function App() {
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
   const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
+  const [propertyUpdates, setPropertyUpdates] = useState<PropertyUpdate[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const clearMilestone = useCallback(() => setMilestoneMsg(null), []);
@@ -55,6 +56,7 @@ function App() {
     setNetWorth(data.net_worth);
     setUltimateTarget(data.ultimate_target);
     setPortfolios(data.portfolios ?? {});
+    setPropertyUpdates(data.property_updates ?? []);
     setCurrency(data.currency);
     // Detect if yearly targets need updating
     const prevYear = new Date().getFullYear() - 1;
@@ -239,6 +241,8 @@ function App() {
                 ultimateTarget={ultimateTarget}
                 netWorth={netWorth}
                 projection={projection}
+                properties={properties}
+                propertyUpdates={propertyUpdates}
                 onTargetSet={loadData}
                 currency={currency}
               />
@@ -246,7 +250,7 @@ function App() {
           </section>
 
           <section className="card total-card" style={{ borderColor: "var(--green)" }}>
-            <div className="card-header">TOTAL ÉPARGNE</div>
+            <div className="card-header" style={{ color: "var(--green)" }}>TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
                 <TotalCard projection={projection} snapshots={snapshots} currency={currency} />
@@ -289,7 +293,7 @@ function App() {
             })}
           </section>
 
-          <section className="card chart-card">
+          <section className="card chart-card" style={{ borderColor: "var(--border-highlight)" }}>
             <div className="card-header">ÉVOLUTION MENSUELLE <span className="chart-hint">tap pour details</span></div>
             <div className="card-body">
               <MonthlyChart
@@ -303,7 +307,7 @@ function App() {
             </div>
           </section>
 
-          <section className="card">
+          <section className="card" style={{ borderColor: "var(--border-highlight)" }}>
             <BadgesSection
               snapshots={snapshots}
               perAccount={projection?.per_account ?? []}
@@ -329,8 +333,8 @@ function App() {
                 ))}
               </section>
 
-              <section className="card total-card" style={{ borderColor: "var(--border-highlight)" }}>
-                <div className="card-header">NET WORTH</div>
+              <section className="card total-card" style={{ borderColor: "var(--cyan)" }}>
+                <div className="card-header" style={{ color: "var(--cyan)" }}>NET WORTH</div>
                 <div className="card-body">
                   <NetWorthCard netWorth={netWorth} currency={currency} />
                 </div>
@@ -349,6 +353,7 @@ function App() {
             <TabbedForm
               accounts={accounts}
               properties={properties}
+              portfolios={portfolios}
               currency={currency}
               onDataChanged={handleDataChanged}
             />

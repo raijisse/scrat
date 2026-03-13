@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Account, Property } from "../types";
+import type { Account, Portfolio, Property } from "../types";
 import { EntryForm } from "./EntryForm";
 import { PropertyForm } from "./PropertyForm";
 import { PositionForm } from "./PositionForm";
@@ -11,11 +11,12 @@ const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"];
 interface Props {
   accounts: Account[];
   properties: Property[];
+  portfolios: Record<string, Portfolio>;
   currency: string;
   onDataChanged: (accountId?: string) => void;
 }
 
-export function TabbedForm({ accounts, properties, currency, onDataChanged }: Props) {
+export function TabbedForm({ accounts, properties, portfolios, currency, onDataChanged }: Props) {
   const [tab, setTab] = useState<"savings" | "portfolio" | "property" | "settings">("savings");
 
   const handleCurrencyChange = async (newCurrency: string) => {
@@ -56,7 +57,7 @@ export function TabbedForm({ accounts, properties, currency, onDataChanged }: Pr
           <EntryForm accounts={accounts} onEntryAdded={onDataChanged} />
         )}
         {tab === "portfolio" && (
-          <PositionForm accounts={accounts} onPositionAdded={onDataChanged} />
+          <PositionForm accounts={accounts} portfolios={portfolios} onPositionAdded={onDataChanged} />
         )}
         {tab === "property" && (
           <PropertyForm properties={properties} onUpdated={onDataChanged} />

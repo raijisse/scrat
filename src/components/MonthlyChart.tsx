@@ -47,8 +47,9 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
         (s) => s.month === month && s.account_id === account.id
       );
       let balance = snap?.balance ?? lastKnown[account.id];
-      // For the latest month, add portfolio market value to cash balance
-      if (month === lastMonth && portfolios[account.id]) {
+      // For accounts with positions, add portfolio value to all months
+      // (approximation: we don't have historical position values)
+      if (portfolios[account.id]) {
         balance += portfolios[account.id].total_value;
       }
       lastKnown[account.id] = snap?.balance ?? lastKnown[account.id];

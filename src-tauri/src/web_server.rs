@@ -178,6 +178,15 @@ async fn get_all_data(
     }
     drop(cache_read);
 
+    // Refresh HTML dashboard with real portfolio values
+    {
+        let profile_clone = profile.clone();
+        let pv_clone = portfolio_values.clone();
+        let mut all_pv = std::collections::HashMap::new();
+        all_pv.insert(profile_clone.clone(), pv_clone);
+        std::thread::spawn(move || dashboard::refresh_dashboard(&profile_clone, &all_pv));
+    }
+
     let result = crate::commands::DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
@@ -190,6 +199,7 @@ async fn get_all_data(
         badges: data.badges.clone(),
         positions: data.positions.clone(),
         portfolios,
+        property_updates: data.property_updates.clone(),
     };
     Ok(Json(result))
 }
@@ -209,7 +219,7 @@ async fn post_entry(
         payload.contribution,
         payload.balance,
     );
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(entry))
 }
 
@@ -224,7 +234,7 @@ async fn post_property_update(
         payload.estimated_value,
         payload.crd,
     );
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(update))
 }
 
@@ -238,7 +248,7 @@ async fn post_property(
         payload.purchase_price,
         payload.share,
     );
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(property))
 }
 
@@ -248,7 +258,7 @@ async fn post_account_target(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let updated = storage::set_account_target(&profile, &payload.account_id, payload.target);
     if updated {
-        dashboard::refresh_dashboard(&profile);
+        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     }
     Ok(Json(updated))
 }
@@ -264,7 +274,7 @@ async fn post_ultimate_target(
     };
     data.ultimate_target = Some(ut.clone());
     storage::save_data(&profile, &data);
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(ut))
 }
 
@@ -274,7 +284,7 @@ async fn post_yearly_targets(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let pairs: Vec<(String, f64)> = payload.targets.into_iter().map(|t| (t.account_id, t.target)).collect();
     storage::set_yearly_targets(&profile, payload.archive_year, &pairs);
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(true))
 }
 
@@ -337,24 +347,24 @@ async fn get_quotes_handler(
 // Static file serving helpers
 // ---------------------------------------------------------------------------
 
-fn find_dist_web() -> Option<PathBuf> {
+fn find_dist() -> Option<PathBuf> {
     let exe_path = std::env::current_exe().ok();
 
     let candidates = [
-        // Inside .app bundle: Contents/Resources/dist-web
+        // Inside .app bundle: Contents/Resources/dist
         exe_path.as_ref().and_then(|p| {
             p.parent()                   // Contents/MacOS
                 .and_then(|d| d.parent()) // Contents
-                .map(|d| d.join("Resources/dist-web"))
+                .map(|d| d.join("Resources/dist"))
         }),
         // Next to the binary
-        exe_path.as_ref().and_then(|p| p.parent().map(|d| d.join("dist-web"))),
+        exe_path.as_ref().and_then(|p| p.parent().map(|d| d.join("dist"))),
         // Working directory
-        Some(PathBuf::from("dist-web")),
+        Some(PathBuf::from("dist")),
         // Repo root (one level up from src-tauri)
-        Some(PathBuf::from("../dist-web")),
+        Some(PathBuf::from("../dist")),
         // Installed location
-        Some(PathBuf::from("/usr/local/share/scrat/dist-web")),
+        Some(PathBuf::from("/usr/local/share/scrat/dist")),
     ];
 
     for candidate in candidates.into_iter().flatten() {
@@ -431,12 +441,12 @@ pub fn start(quote_cache: quotes::QuoteCache) {
                 .route("/api/quotes", get(get_quotes_handler))
                 .with_state(quote_cache);
 
-            let app = if let Some(dist_dir) = find_dist_web() {
-                let index = dist_dir.join("web.html");
+            let app = if let Some(dist_dir) = find_dist() {
+                let index = dist_dir.join("index.html");
                 println!("Serving static files from: {}", dist_dir.display());
                 api.fallback_service(ServeDir::new(&dist_dir).fallback(ServeFile::new(&index)))
             } else {
-                eprintln!("Warning: dist-web/ not found — static files will not be served.");
+                eprintln!("Warning: dist/ not found — static files will not be served.");
                 api.fallback_service(ServeDir::new("."))
             };
 

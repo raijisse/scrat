@@ -24,7 +24,7 @@
 }
 
 .property-equity {
-  color: #4a9eff;
+  color: var(--cyan);
   font-size: 14px;
 }
 

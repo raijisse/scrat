@@ -3,7 +3,7 @@ import { formatCurrency } from "../utils";
 import type { PropertySummary } from "../types";
 import "./PropertyCard.css";
 
-const PROPERTY_COLOR = "#4a9eff";
+const PROPERTY_COLOR = "var(--cyan)";
 
 interface Props {
   property: PropertySummary;

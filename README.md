@@ -23,6 +23,7 @@
 - **Savings tracking** — Monitor multiple investment accounts (Livret A, PEA, PER, PEE) toward yearly targets
 - **Portfolio tracking** — Live stock positions with Yahoo Finance quotes, gain/loss per line
 - **Projections** — Estimated target date based on contribution + capital gain trends
+- **Savings simulator** — "What if" slider to project target dates at different monthly amounts
 - **Monthly evolution** — Stacked area chart with contributions vs. gains breakdown
 - **Real estate** — Property tracking with estimated value, remaining mortgage (CRD), and equity
 - **Net worth** — Consolidated view: savings + portfolio value + property equity
@@ -31,7 +32,6 @@
 - **Gamification** — Badges, milestones, streaks, and coin celebrations
 - **5 themes** — Midnight (neon), Charcoal (muted), Ink (light), Glacier (icy dark), Tundra (snowy light)
 - **Mobile web server** — Embedded Axum server on port 3001 for iPhone access
-- **Headless server** — Standalone `scrat-server` binary with launchd auto-start at boot
 - **iOS integration** — Static HTML dashboard via iCloud Drive + Siri Shortcuts
 - **Pull-to-refresh** — Touch-friendly mobile UX with loading indicators
 
@@ -69,12 +69,9 @@ graph TB
         QT[quotes.rs<br>Yahoo Finance quotes]
         DSH[dashboard.rs<br>HTML generation]
         WS[web_server.rs<br>Mobile web server]
-        SRV[bin/server.rs<br>Headless server]
-
         CMD --> STR & AGG & PRJ & NW & QT
         STR --> DSH
         WS --> STR & QT
-        SRV --> WS & DSH & QT
     end
 
     subgraph Storage ["Storage — iCloud Drive"]
@@ -183,7 +180,6 @@ scrat/
 │   ├── src/
 │   │   ├── main.rs               # Entry point
 │   │   ├── lib.rs                # Tauri setup + command registration
-│   │   ├── bin/server.rs         # Headless server binary (no GUI)
 │   │   ├── commands.rs           # Tauri command handlers
 │   │   ├── storage.rs            # JSON file I/O, profile management
 │   │   ├── aggregation.rs        # Monthly snapshot computation
@@ -222,24 +218,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-### Headless Server (auto-start at boot)
-
-A standalone server binary serves the web dashboard without opening a GUI window:
-
-```bash
-# Build the headless server
-cargo build --manifest-path src-tauri/Cargo.toml --release --bin server
-
-# Install
-sudo cp src-tauri/target/release/server /usr/local/bin/scrat-server
-sudo mkdir -p /usr/local/share/scrat
-sudo cp -R dist-web /usr/local/share/scrat/dist-web
-
-# Auto-start via launchd (plist at ~/Library/LaunchAgents/com.scrat.server.plist)
-launchctl load ~/Library/LaunchAgents/com.scrat.server.plist
-```
-
-The server runs on `http://localhost:3001` and is accessible from any device on the local network.
+The embedded web server starts automatically with the app on port 3001, accessible from any device on the local network.
 
 ### Run Tests
 

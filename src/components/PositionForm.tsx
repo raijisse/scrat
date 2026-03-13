@@ -1,14 +1,16 @@
 import { useState, useRef, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Account, SearchResult } from "../types";
+import type { Account, Portfolio, SearchResult } from "../types";
 import "./PositionForm.css";
 
 interface Props {
   accounts: Account[];
+  portfolios: Record<string, Portfolio>;
   onPositionAdded: () => void;
 }
 
-export function PositionForm({ accounts, onPositionAdded }: Props) {
+export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
+  const [mode, setMode] = useState<"add" | "delete">("add");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [query, setQuery] = useState("");
   const [ticker, setTicker] = useState("");
@@ -17,8 +19,14 @@ export function PositionForm({ accounts, onPositionAdded }: Props) {
   const [avgCost, setAvgCost] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [showResults, setShowResults] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+
+  // Collect all positions from all portfolios
+  const allPositions = Object.values(portfolios).flatMap(
+    (p) => p.lines.map((l) => l.position)
+  );
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -72,76 +80,133 @@ export function PositionForm({ accounts, onPositionAdded }: Props) {
     onPositionAdded();
   };
 
-  return (
-    <form className="position-form" onSubmit={handleSubmit}>
-      <div className="form-field">
-        <label className="form-label">Compte</label>
-        <select className="form-input" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>{a.label}</option>
-          ))}
-        </select>
-      </div>
+  const [deletePositionId, setDeletePositionId] = useState(allPositions[0]?.id ?? "");
 
-      <div className="form-field" ref={wrapperRef}>
-        <label className="form-label">Ticker</label>
-        <input
-          className="form-input"
-          type="text"
-          placeholder="Rechercher (nom, ISIN, ticker...)"
-          value={query}
-          onChange={(e) => handleSearch(e.target.value)}
-          onFocus={() => results.length > 0 && setShowResults(true)}
-          required
-        />
-        {showResults && (
-          <div className="ticker-results">
-            {results.map((r) => (
-              <button
-                key={r.symbol}
-                type="button"
-                className="ticker-result"
-                onClick={() => selectResult(r)}
-              >
-                <span className="ticker-symbol">{r.symbol}</span>
-                <span className="ticker-name">{r.name}</span>
-                <span className="ticker-exchange">{r.exchange}</span>
-              </button>
-            ))}
-          </div>
+  const handleDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePositionId) return;
+    setDeleting(true);
+    try {
+      await invoke("delete_position", { positionId: deletePositionId });
+      onPositionAdded();
+    } catch (err) {
+      console.error("Failed to delete position:", err);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="position-form">
+      <div className="pf-mode-toggle">
+        <button
+          className={`pf-toggle ${mode === "add" ? "pf-toggle-active" : ""}`}
+          onClick={() => setMode("add")}
+        >
+          Ajouter
+        </button>
+        {allPositions.length > 0 && (
+          <button
+            className={`pf-toggle ${mode === "delete" ? "pf-toggle-active" : ""}`}
+            onClick={() => setMode("delete")}
+          >
+            Supprimer
+          </button>
         )}
       </div>
 
-      <div className="form-row">
-        <div className="form-field">
-          <label className="form-label">Parts</label>
-          <input
-            className="form-input"
-            type="number"
-            step="any"
-            placeholder="12.5"
-            value={shares}
-            onChange={(e) => setShares(e.target.value)}
-            required
-          />
-        </div>
-        <div className="form-field">
-          <label className="form-label">PRU</label>
-          <input
-            className="form-input"
-            type="number"
-            step="any"
-            placeholder="450.00"
-            value={avgCost}
-            onChange={(e) => setAvgCost(e.target.value)}
-            required
-          />
-        </div>
-      </div>
+      {mode === "add" ? (
+        <form onSubmit={handleSubmit}>
+          <div className="form-field">
+            <label className="form-label">Compte</label>
+            <select className="form-input" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.label}</option>
+              ))}
+            </select>
+          </div>
 
-      <button type="submit" className="form-submit" disabled={!ticker}>
-        AJOUTER
-      </button>
-    </form>
+          <div className="form-field" ref={wrapperRef}>
+            <label className="form-label">Ticker</label>
+            <input
+              className="form-input"
+              type="text"
+              placeholder="Rechercher (nom, ISIN, ticker...)"
+              value={query}
+              onChange={(e) => handleSearch(e.target.value)}
+              onFocus={() => results.length > 0 && setShowResults(true)}
+              required
+            />
+            {showResults && (
+              <div className="ticker-results">
+                {results.map((r) => (
+                  <button
+                    key={r.symbol}
+                    type="button"
+                    className="ticker-result"
+                    onClick={() => selectResult(r)}
+                  >
+                    <span className="ticker-symbol">{r.symbol}</span>
+                    <span className="ticker-name">{r.name}</span>
+                    <span className="ticker-exchange">{r.exchange}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="form-row">
+            <div className="form-field">
+              <label className="form-label">Parts</label>
+              <input
+                className="form-input"
+                type="number"
+                step="any"
+                placeholder="12.5"
+                value={shares}
+                onChange={(e) => setShares(e.target.value)}
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label className="form-label">PRU</label>
+              <input
+                className="form-input"
+                type="number"
+                step="any"
+                placeholder="450.00"
+                value={avgCost}
+                onChange={(e) => setAvgCost(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+
+          <button type="submit" className="form-submit" disabled={!ticker}>
+            AJOUTER
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={handleDelete}>
+          <div className="form-field">
+            <label className="form-label">Ligne à supprimer</label>
+            <select
+              className="form-input"
+              value={deletePositionId}
+              onChange={(e) => setDeletePositionId(e.target.value)}
+            >
+              {allPositions.map((pos) => (
+                <option key={pos.id} value={pos.id}>
+                  {pos.ticker} — {pos.label} ({pos.shares} parts)
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" className="form-submit form-submit-danger" disabled={deleting || !deletePositionId}>
+            {deleting ? "..." : "SUPPRIMER"}
+          </button>
+        </form>
+      )}
+    </div>
   );
 }

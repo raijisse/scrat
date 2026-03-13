@@ -8,7 +8,12 @@ use std::fs;
 
 /// Generate a static HTML dashboard for all profiles.
 /// Pure static HTML — works in iOS Quick Look (no JS needed).
-pub fn refresh_dashboard(_triggered_by: &str) {
+/// Matches the mobile app layout: single-column cards, same visual hierarchy.
+/// `all_portfolio_values` maps profile_id -> (account_id -> market_value).
+pub fn refresh_dashboard(
+    _triggered_by: &str,
+    all_portfolio_values: &std::collections::HashMap<String, std::collections::HashMap<String, f64>>,
+) {
     let profiles_config = storage::load_profiles();
     let today = Local::now().date_naive();
     let updated_at = Local::now()
@@ -24,203 +29,387 @@ pub fn refresh_dashboard(_triggered_by: &str) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
   * {{ margin:0; padding:0; box-sizing:border-box; }}
   body {{
-    font-family: 'SF Mono', 'Menlo', monospace;
-    background: #0a1520;
-    color: #c8dae8;
-    padding: 16px;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', monospace;
+    background: #0a0a0f;
+    color: #c0c0d0;
+    padding: 12px;
     font-size: 13px;
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
   }}
-  .header {{
-    border: 1px solid #1a3348;
+  .app-header {{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid #1a1a2e;
     border-radius: 8px;
-    background: #0e1d2d;
-    padding: 14px 16px;
-    margin-bottom: 12px;
+    background: #0f0f1a;
+    margin-bottom: 16px;
   }}
-  .header-title {{
-    font-size: 12px;
+  .app-title {{
+    font-size: 14px;
     font-weight: 700;
-    letter-spacing: 3px;
-    color: #88a8c4;
-    margin-bottom: 8px;
-  }}
-  .profile-name {{
-    font-size: 13px;
-    font-weight: 700;
+    color: #e0e0f0;
     letter-spacing: 2px;
-    padding: 10px 0 2px;
   }}
   .profile-divider {{
     border: none;
-    border-top: 1px solid #2a4a65;
-    margin: 20px 0 12px;
+    border-top: 1px solid #2a2a4e;
+    margin: 24px 0 16px;
   }}
-  .header-balance {{
-    font-size: 22px;
-    font-weight: 700;
-    color: #e8f2fa;
+  .profile-name {{
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    padding: 4px 0 12px;
   }}
-  .header-target {{
-    color: #88a8c4;
-    font-weight: 400;
+  .sections {{
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }}
-  .header-projection {{
+  .card {{
+    border: 1px solid #1a1a2e;
+    border-radius: 8px;
+    background: #0f0f1a;
+    overflow: hidden;
+  }}
+  .card-header {{
+    padding: 8px 12px;
     font-size: 12px;
-    margin-top: 8px;
-    color: #88a8c4;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    border-bottom: 1px solid #1a1a2e;
+    color: #8a8aa0;
   }}
+  .card-body {{
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }}
+  /* Progress bar — matches app ProgressBar component */
   .progress {{
     position: relative;
-    height: 8px;
-    background: #0a1520;
-    border: 1px solid #1a3348;
+    height: 16px;
+    background: #0a0a0f;
+    border: 1px solid #1a1a2e;
     border-radius: 4px;
     overflow: hidden;
-    margin-top: 10px;
   }}
   .progress-fill {{
     height: 100%;
-    border-radius: 3px;
+    opacity: 0.85;
   }}
-  .cards {{
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-bottom: 12px;
+  .progress-tick {{
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: #8a8aa0;
+    opacity: 0.3;
   }}
-  .card {{
-    border: 1px solid #1a3348;
-    border-radius: 8px;
-    background: #0e1d2d;
-    padding: 12px;
-    border-top: 2px solid;
-  }}
-  .card-label {{
+  .progress-label {{
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
     font-size: 10px;
     font-weight: 600;
-    letter-spacing: 1.5px;
-    margin-bottom: 6px;
+    color: #e0e0f0;
   }}
-  .card-balance {{
+  /* Balance line */
+  .balance-line {{
     font-size: 16px;
     font-weight: 700;
-    margin-bottom: 2px;
   }}
-  .card-target {{
-    font-size: 11px;
-    color: #88a8c4;
-    margin-bottom: 8px;
+  .balance-sep {{
+    color: #8a8aa0;
   }}
-  .card-stats {{
+  .balance-target {{
+    color: #8a8aa0;
+  }}
+  /* Stats row */
+  .stats-row {{
     display: flex;
     justify-content: space-between;
-    font-size: 10px;
-    margin-top: 8px;
+    align-items: baseline;
+    gap: 8px;
   }}
-  .stat-label {{ color: #88a8c4; }}
-  .stat-value {{ font-weight: 600; }}
-  .stat-positive {{ color: #5eeaaa; }}
-  .stat-negative {{ color: #ee6666; }}
-  .pct {{
+  .projection-text {{
+    font-size: 12px;
+    font-weight: 500;
+  }}
+  .streak-text {{
     font-size: 11px;
     font-weight: 600;
-    margin-top: 4px;
-    text-align: right;
+    color: #ffb300;
+    white-space: nowrap;
   }}
-  .ultimate {{
-    border: 1px solid #2a4a65;
-    border-radius: 8px;
-    background: #0e1d2d;
-    padding: 14px 16px;
-    margin-bottom: 12px;
+  /* Detail rows (account details) */
+  .detail-row {{
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
   }}
-  .ultimate-label {{
-    font-size: 10px;
+  .detail-label {{
+    color: #8a8aa0;
+  }}
+  .detail-value {{
     font-weight: 600;
-    letter-spacing: 1.5px;
-    color: #c8a850;
-    margin-bottom: 6px;
+    color: #e0e0f0;
   }}
-  .ultimate-amount {{
-    font-size: 18px;
+  /* Ultimate target specifics */
+  .ultimate-countdown {{
+    font-size: 12px;
+    font-weight: 500;
+    color: #d4a843;
+  }}
+  .ultimate-deadline {{
+    margin-left: 8px;
+    font-size: 11px;
+    font-weight: 400;
+    color: #8a8aa0;
+    opacity: 0.7;
+  }}
+  .ultimate-pace {{
+    font-size: 11px;
+    color: #8a8aa0;
+  }}
+  .checkpoints {{
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+  }}
+  .checkpoint {{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }}
+  .checkpoint-year {{
+    font-size: 10px;
+    color: #8a8aa0;
+  }}
+  .checkpoint-value {{
+    font-size: 11px;
+    font-weight: 600;
+    color: #e0e0f0;
+  }}
+  /* Property rows */
+  .prop-row {{
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+  }}
+  .prop-label {{
+    color: #8a8aa0;
+  }}
+  .prop-value {{
+    font-weight: 600;
+    color: #e0e0f0;
+  }}
+  .prop-separator {{
+    border-top: 1px solid #1a1a2e;
+    margin: 2px 0;
+  }}
+  /* Net worth */
+  .nw-row {{
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+  }}
+  .nw-label {{
+    color: #8a8aa0;
+  }}
+  .nw-value {{
+    font-weight: 600;
+    color: #e0e0f0;
+  }}
+  .nw-separator {{
+    border-top: 1px solid #1a1a2e;
+    margin: 2px 0;
+  }}
+  .nw-total {{
+    font-size: 16px;
     font-weight: 700;
-    color: #c8a850;
   }}
-  .ultimate-date {{
-    font-size: 11px;
-    color: #88a8c4;
-    margin-top: 4px;
-  }}
-  .badges {{
-    border: 1px solid #1a3348;
-    border-radius: 8px;
-    background: #0e1d2d;
-    padding: 14px 16px;
-    margin-bottom: 12px;
-  }}
-  .badges-title {{
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 1.5px;
-    color: #e0b840;
-    margin-bottom: 10px;
+  /* Badges */
+  .badges-row {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
   }}
   .badge {{
     display: inline-block;
     font-size: 10px;
     padding: 3px 8px;
     border-radius: 4px;
-    margin: 2px 4px 2px 0;
   }}
   .badge-on {{
-    background: #1a3348;
-    color: #e0b840;
-    border: 1px solid #e0b840;
+    background: rgba(255, 179, 0, 0.1);
+    color: #ffb300;
+    border: 1px solid #ffb300;
   }}
   .badge-off {{
     background: transparent;
-    color: #2a4a65;
-    border: 1px solid #1a3348;
+    color: #2a2a4e;
+    border: 1px solid #1a1a2e;
   }}
-  .streak {{
-    font-size: 11px;
-    font-weight: 600;
-    color: #e0b840;
-    margin-top: 8px;
-  }}
+  /* Footer */
   .footer {{
     text-align: center;
     font-size: 10px;
-    color: #2a4a65;
-    margin-top: 16px;
+    color: #2a2a4e;
+    margin-top: 20px;
     letter-spacing: 1px;
   }}
+  /* Colors */
+  .c-green {{ color: #00ff9f; }}
+  .c-red {{ color: #ff5555; }}
+  .c-orange {{ color: #ff9f43; }}
+  .c-gold {{ color: #d4a843; }}
+  .c-cyan {{ color: #00d4ff; }}
+  .c-amber {{ color: #ffb300; }}
 </style>
 </head>
 <body>
 "#).unwrap();
 
-    // App title
-    write!(html, r#"<div class="header">
-  <div class="header-title">SCRAT</div>
+    // App header
+    write!(html, r#"<div class="app-header">
+  <span class="app-title">SCRAT</span>
 </div>
 "#).unwrap();
 
     for (i, profile) in profiles_config.profiles.iter().enumerate() {
         let data = storage::load_data(&profile.id);
         let currency_symbol = currency_to_symbol(&data.currency);
-        let empty_portfolios = std::collections::HashMap::new();
-        let projection = compute_projection(&data, today, &empty_portfolios);
+        let empty = std::collections::HashMap::new();
+        let portfolio_values = all_portfolio_values.get(&profile.id).unwrap_or(&empty);
+        let projection = compute_projection(&data, today, portfolio_values);
         let snapshots = compute_monthly_snapshots(&data);
-        let net_worth = compute_net_worth(&data, &empty_portfolios);
+        let net_worth = compute_net_worth(&data, portfolio_values);
 
-        let total_pct = if projection.total_target > 0.0 {
-            (projection.total_current / projection.total_target) * 100.0
+        // Profile divider (between profiles, not before the first)
+        if i > 0 {
+            write!(html, r#"<hr class="profile-divider">"#).unwrap();
+        }
+
+        // Profile name (only if multiple profiles)
+        if profiles_config.profiles.len() > 1 {
+            write!(html, r#"<div class="profile-name" style="color:{color}">{name}</div>
+"#,
+                color = profile.color,
+                name = profile.name.to_uppercase(),
+            ).unwrap();
+        }
+
+        write!(html, r#"<div class="sections">"#).unwrap();
+
+        // ─── 1. OBJECTIF LONG TERME (Ultimate Target) ───
+        if let Some(ut) = &data.ultimate_target {
+            let current_nw = net_worth.total;
+            let progress_pct = (current_nw / ut.amount * 100.0).min(100.0);
+
+            // Monthly growth = savings contributions + capital gains + CRD repayment
+            let savings_monthly: f64 = projection.per_account.iter()
+                .map(|a| a.monthly_avg_contribution + a.monthly_avg_gain)
+                .sum();
+            let crd_monthly = compute_monthly_crd_delta(&data);
+            let monthly_avg = savings_monthly + crd_monthly;
+
+            // Time remaining
+            let deadline_months = ut.target_date.map(|td| {
+                let now = today;
+                (td.year() - now.year()) * 12 + (td.month() as i32 - now.month() as i32)
+            });
+
+            // Pace
+            let pace_months = if monthly_avg > 0.0 {
+                Some(((ut.amount - current_nw) / monthly_avg).ceil() as i32)
+            } else {
+                None
+            };
+
+            write!(html, r#"<section class="card" style="border-color:#d4a843">
+  <div class="card-header" style="color:#d4a843">OBJECTIF LONG TERME</div>
+  <div class="card-body">
+    <div class="balance-line">
+      <span class="c-gold">{current}</span>
+      <span class="balance-sep"> / </span>
+      <span class="balance-target">{target}</span>
+    </div>
+    {progress}
+"#,
+                current = format_money(current_nw, &currency_symbol),
+                target = format_money(ut.amount, &currency_symbol),
+                progress = progress_bar_html(progress_pct, "#d4a843", true),
+            ).unwrap();
+
+            // Countdown
+            if let Some(dm) = deadline_months {
+                if dm > 0 {
+                    let date_str = ut.target_date.map(|d| format_month_year(d)).unwrap_or_default();
+                    write!(html, r#"    <div class="ultimate-countdown">{duration} restants<span class="ultimate-deadline">{date}</span></div>
+"#,
+                        duration = format_duration(dm),
+                        date = date_str,
+                    ).unwrap();
+                } else {
+                    write!(html, r#"    <div class="ultimate-countdown">Échéance dépassée</div>
+"#).unwrap();
+                }
+            }
+
+            // Pace
+            if let Some(pm) = pace_months {
+                if pm > 0 {
+                    let pace_indicator = if let Some(dm) = deadline_months {
+                        if dm > 0 {
+                            if pm <= dm { r#" <span class="c-green">✓</span>"# } else { r#" <span class="c-orange">⚠</span>"# }
+                        } else { "" }
+                    } else { "" };
+                    write!(html, r#"    <div class="ultimate-pace">Au rythme actuel : {duration}{indicator}</div>
+"#,
+                        duration = format_duration(pm),
+                        indicator = pace_indicator,
+                    ).unwrap();
+                }
+            }
+
+            // Yearly checkpoints
+            let checkpoints = compute_yearly_checkpoints(current_nw, monthly_avg, ut.amount, today);
+            if !checkpoints.is_empty() {
+                write!(html, r#"    <div class="checkpoints">"#).unwrap();
+                for (year, projected) in checkpoints.iter().take(5) {
+                    write!(html, r#"<div class="checkpoint"><span class="checkpoint-year">{year}</span><span class="checkpoint-value">{value}</span></div>"#,
+                        year = year,
+                        value = format_money(*projected, &currency_symbol),
+                    ).unwrap();
+                }
+                write!(html, r#"</div>
+"#).unwrap();
+            }
+
+            write!(html, r#"  </div>
+</section>
+"#).unwrap();
+        }
+
+        // ─── 2. TOTAL ÉPARGNE ───
+        let total_current = projection.total_current;
+        let total_target = projection.total_target;
+        let total_pct = if total_target > 0.0 {
+            (total_current / total_target) * 100.0
         } else {
             100.0
         };
@@ -229,92 +418,20 @@ pub fn refresh_dashboard(_triggered_by: &str) {
             .estimated_target_date
             .map(|d| d <= data.objective_deadline)
             .unwrap_or(false);
+        let bar_color = if on_track { "#00ff9f" } else { "#ff9f43" };
 
-        let bar_color = if on_track { "#5eeaaa" } else { "#e09050" };
-
-        let target_info = match projection.estimated_target_date {
-            Some(d) if d <= data.objective_deadline => format!(
-                "Target atteint en <span style=\"color:#5eeaaa\">{}</span> ✓",
-                format_month_year(d)
-            ),
-            Some(d) => format!(
-                "Target atteint en <span style=\"color:#e09050\">{}</span> ⚠",
-                format_month_year(d)
-            ),
-            None => "Pas assez de données pour projeter".into(),
+        let countdown = match projection.estimated_target_date {
+            Some(d) => {
+                let diff_ms = (d - today).num_days() as f64;
+                let total_months = (diff_ms / 30.44).ceil() as i32;
+                if total_months <= 0 {
+                    "Objectif atteint !".to_string()
+                } else {
+                    format_duration(total_months)
+                }
+            }
+            None => String::new(),
         };
-
-        // Profile divider (between profiles, not before the first)
-        if i > 0 {
-            write!(html, r#"<hr class="profile-divider">"#).unwrap();
-        }
-
-        // Profile name header
-        write!(html, r#"<div class="profile-name" style="color:{color}">{name}</div>
-"#,
-            color = profile.color,
-            name = profile.name.to_uppercase(),
-        ).unwrap();
-
-        // Total summary
-        write!(html, r#"<div class="header">
-  <div class="header-balance">{current} <span class="header-target">/ {target}</span></div>
-  <div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:{bar_color}"></div></div>
-  <div class="header-projection">{target_info}</div>
-</div>
-"#,
-            current = format_money(projection.total_current, &currency_symbol),
-            target = format_money(projection.total_target, &currency_symbol),
-            pct = total_pct.min(100.0),
-            bar_color = bar_color,
-            target_info = target_info,
-        ).unwrap();
-
-        // Account cards
-        write!(html, r#"<div class="cards">"#).unwrap();
-
-        for ap in &projection.per_account {
-            let account = data.accounts.iter().find(|a| a.id == ap.account_id).unwrap();
-            let pct = if ap.target > 0.0 {
-                (ap.current_balance / ap.target) * 100.0
-            } else {
-                100.0
-            };
-
-            let acct_snaps: Vec<_> = snapshots
-                .iter()
-                .filter(|s| s.account_id == ap.account_id)
-                .collect();
-            let total_contrib: f64 = acct_snaps.iter().map(|s| s.total_contributions).sum();
-            let total_gain: f64 = acct_snaps.iter().map(|s| s.capital_gain).sum();
-            let gain_class = if total_gain >= 0.0 { "stat-positive" } else { "stat-negative" };
-            let gain_sign = if total_gain >= 0.0 { "+" } else { "" };
-
-            write!(html, r#"
-<div class="card" style="border-top-color:{color}">
-  <div class="card-label" style="color:{color}">{label}</div>
-  <div class="card-balance" style="color:{color}">{balance}</div>
-  <div class="card-target">/ {target}</div>
-  <div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:{color}"></div></div>
-  <div class="pct" style="color:{color}">{pct:.1}%</div>
-  <div class="card-stats">
-    <div><span class="stat-label">versé </span><span class="stat-value">+{contrib}</span></div>
-    <div><span class="stat-label">±val </span><span class="stat-value {gain_class}">{gain_sign}{gain}</span></div>
-  </div>
-</div>"#,
-                color = account.color,
-                label = account.label.to_uppercase(),
-                balance = format_money(ap.current_balance, &currency_symbol),
-                target = format_money(ap.target, &currency_symbol),
-                pct = pct.min(100.0),
-                contrib = format_money(total_contrib, &currency_symbol),
-                gain_class = gain_class,
-                gain_sign = gain_sign,
-                gain = format_money(total_gain, &currency_symbol),
-            ).unwrap();
-        }
-
-        write!(html, r#"</div>"#).unwrap();
 
         // Streak
         let month_set: std::collections::HashSet<String> =
@@ -332,33 +449,137 @@ pub fn refresh_dashboard(_triggered_by: &str) {
             if contrib > 0.0 { streak += 1; } else { break; }
         }
 
+        write!(html, r#"<section class="card" style="border-color:#00ff9f">
+  <div class="card-header" style="color:#00ff9f">TOTAL ÉPARGNE</div>
+  <div class="card-body">
+    <div class="balance-line">
+      <span class="c-green">{current}</span>
+      <span class="balance-sep"> / </span>
+      <span class="balance-target">{target}</span>
+    </div>
+    {progress}
+    <div class="stats-row">
+      <div class="projection-text">"#,
+            current = format_money(total_current, &currency_symbol),
+            target = format_money(total_target, &currency_symbol),
+            progress = progress_bar_html(total_pct.min(100.0), bar_color, false),
+        ).unwrap();
+
+        if !countdown.is_empty() {
+            let color = if on_track { "#00ff9f" } else { "#ff9f43" };
+            let icon = if on_track { "✓" } else { "⚠" };
+            write!(html, r#"<span style="color:{color}">{countdown} {icon}</span>"#,
+                color = color, countdown = countdown, icon = icon,
+            ).unwrap();
+        } else {
+            write!(html, r#"<span style="color:#8a8aa0">Pas assez de données</span>"#).unwrap();
+        }
+
+        write!(html, r#"</div>"#).unwrap();
+
         if streak > 0 {
-            write!(html, r#"<div class="streak">{streak} mois consécutif{s}</div>"#,
+            write!(html, r#"
+      <div class="streak-text">{streak} mois consécutif{s}</div>"#,
                 streak = streak,
                 s = if streak > 1 { "s" } else { "" },
             ).unwrap();
         }
 
-        // Ultimate target
-        if let Some(ut) = &data.ultimate_target {
-            let ut_date_str = ut.target_date
-                .map(|d| format_month_year(d))
-                .unwrap_or_default();
-            write!(html, r#"
-<div class="ultimate">
-  <div class="ultimate-label">OBJECTIF ULTIME</div>
-  <div class="ultimate-amount">{amount}</div>{date_line}
-  <div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:#c8a850"></div></div>
-  <div class="pct" style="color:#c8a850">{pct:.1}%</div>
-</div>"#,
-                amount = format_money(ut.amount, &currency_symbol),
-                date_line = if ut_date_str.is_empty() { String::new() }
-                    else { format!(r#"<div class="ultimate-date">Horizon : {}</div>"#, ut_date_str) },
-                pct = (projection.total_current / ut.amount * 100.0).min(100.0),
+        write!(html, r#"
+    </div>
+  </div>
+</section>
+"#).unwrap();
+
+        // ─── 3. ACCOUNT CARDS (one per line) ───
+        for ap in &projection.per_account {
+            let account = data.accounts.iter().find(|a| a.id == ap.account_id).unwrap();
+            let pct = if ap.target > 0.0 {
+                (ap.current_balance / ap.target) * 100.0
+            } else {
+                100.0
+            };
+
+            let acct_snaps: Vec<_> = snapshots
+                .iter()
+                .filter(|s| s.account_id == ap.account_id)
+                .collect();
+            let total_contrib: f64 = acct_snaps.iter().map(|s| s.total_contributions).sum();
+
+            // Portfolio value for this account
+            let portfolio_value = portfolio_values.get(&account.id).copied().unwrap_or(0.0);
+            let has_portfolio = portfolio_value > 0.0;
+            let cash_balance = ap.current_balance - portfolio_value;
+
+            // When total_deposits is set, use it for accurate gain: total - deposits
+            // Otherwise fall back to portfolio gain or snapshot sums
+            let total_gains = if let Some(total_deposits) = account.total_deposits {
+                ap.current_balance - total_deposits
+            } else if has_portfolio {
+                let total_cost: f64 = data.positions.iter()
+                    .filter(|p| p.account_id == account.id)
+                    .map(|p| p.shares * p.avg_cost)
+                    .sum();
+                portfolio_value - total_cost
+            } else {
+                acct_snaps.iter().map(|s| s.capital_gain).sum()
+            };
+
+            let gain_color = if total_gains >= 0.0 { "#00ff9f" } else { "#ff5555" };
+            let gain_sign = if total_gains >= 0.0 { "+" } else { "" };
+
+            write!(html, r#"<section class="card" style="border-color:{color}">
+  <div class="card-header" style="color:{color}">{label}</div>
+  <div class="card-body">
+    <div class="balance-line">
+      <span style="color:{color}">{balance}</span>
+      <span class="balance-sep"> / </span>
+      <span class="balance-target">{target}</span>
+    </div>
+    {progress}
+"#,
+                color = account.color,
+                label = account.label.to_uppercase(),
+                balance = format_money(ap.current_balance, &currency_symbol),
+                target = format_money(ap.target, &currency_symbol),
+                progress = progress_bar_html(pct.min(100.0), &account.color, true),
+            ).unwrap();
+
+            // Detail rows
+            if has_portfolio {
+                write!(html, r#"    <div class="detail-row">
+      <span class="detail-label">espèces</span>
+      <span class="detail-value">{cash}</span>
+    </div>
+    <div class="detail-row">
+      <span class="detail-label">portefeuille</span>
+      <span class="detail-value">{portfolio}</span>
+    </div>
+"#,
+                    cash = format_money(cash_balance, &currency_symbol),
+                    portfolio = format_money(portfolio_value, &currency_symbol),
+                ).unwrap();
+            }
+
+            write!(html, r#"    <div class="detail-row">
+      <span class="detail-label">versé</span>
+      <span class="detail-value">+{contrib}</span>
+    </div>
+    <div class="detail-row">
+      <span class="detail-label">plus-value</span>
+      <span class="detail-value" style="color:{gain_color}">{gain_sign}{gain}</span>
+    </div>
+  </div>
+</section>
+"#,
+                contrib = format_money(total_contrib, &currency_symbol),
+                gain_color = gain_color,
+                gain_sign = gain_sign,
+                gain = format_money(total_gains, &currency_symbol),
             ).unwrap();
         }
 
-        // Badges
+        // ─── 4. BADGES ───
         let badge_defs = [
             ("premier_pas", "Premier pas"),
             ("regulier", "Régulier"),
@@ -371,9 +592,10 @@ pub fn refresh_dashboard(_triggered_by: &str) {
         ];
 
         let unlocked_count = data.badges.len();
-        write!(html, r#"
-<div class="badges">
-  <div class="badges-title">TROPHÉES ({unlocked}/{total})</div>"#,
+        write!(html, r#"<section class="card" style="border-color:#1a1a2e">
+  <div class="card-header" style="color:#ffb300">TROPHÉES ({unlocked}/{total})</div>
+  <div class="card-body">
+    <div class="badges-row">"#,
             unlocked = unlocked_count,
             total = badge_defs.len(),
         ).unwrap();
@@ -387,16 +609,13 @@ pub fn refresh_dashboard(_triggered_by: &str) {
         }
 
         write!(html, r#"
-</div>"#).unwrap();
+    </div>
+  </div>
+</section>
+"#).unwrap();
 
-        // Properties
+        // ─── 5. PROPERTIES ───
         if !net_worth.properties.is_empty() {
-            write!(html, r#"
-<div class="header" style="margin-top:12px">
-  <div class="header-title">PATRIMOINE</div>
-</div>
-<div class="cards">"#).unwrap();
-
             for prop in &net_worth.properties {
                 let ownership_pct = if prop.estimated_value > 0.0 {
                     (prop.equity / prop.estimated_value) * 100.0
@@ -404,64 +623,72 @@ pub fn refresh_dashboard(_triggered_by: &str) {
                     0.0
                 };
 
-                write!(html, r#"
-<div class="card" style="border-top-color:#4a9eff">
-  <div class="card-label" style="color:#4a9eff">{label}</div>
-  <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
-    <span style="color:#88a8c4">Valeur</span>
-    <span style="color:#e8f2fa;font-weight:600">{value}</span>
+                write!(html, r#"<section class="card" style="border-color:#00d4ff">
+  <div class="card-header" style="color:#00d4ff">{label}</div>
+  <div class="card-body">
+    <div class="prop-row">
+      <span class="prop-label">Valeur</span>
+      <span class="prop-value">{value}</span>
+    </div>
+    <div class="prop-row">
+      <span class="prop-label">CRD</span>
+      <span class="prop-value" style="color:#ff9f43">-{crd}</span>
+    </div>
+    <div class="prop-separator"></div>
+    <div class="prop-row">
+      <span class="prop-label">Equity ({share}%)</span>
+      <span class="prop-value" style="color:#00d4ff;font-size:14px">{equity}</span>
+    </div>
+    {progress}
+    <div class="prop-row" style="margin-top:4px;font-size:10px;opacity:0.6">
+      <span class="prop-label">Achat</span>
+      <span class="prop-value">{purchase}</span>
+    </div>
   </div>
-  <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
-    <span style="color:#88a8c4">CRD</span>
-    <span style="color:#e09050;font-weight:600">-{crd}</span>
-  </div>
-  <div style="border-top:1px solid #1a3348;margin:4px 0"></div>
-  <div style="display:flex;justify-content:space-between;font-size:14px">
-    <span style="color:#88a8c4">Equity ({share}%)</span>
-    <span style="color:#4a9eff;font-weight:700">{equity}</span>
-  </div>
-  <div class="progress"><div class="progress-fill" style="width:{own_pct:.1}%;background:#4a9eff"></div></div>
-  <div class="pct" style="color:#4a9eff">{own_pct:.1}%</div>
-</div>"#,
+</section>
+"#,
                     label = prop.label.to_uppercase(),
                     value = format_money(prop.estimated_value, &currency_symbol),
                     crd = format_money(prop.crd, &currency_symbol),
                     share = (prop.share * 100.0).round() as i32,
                     equity = format_money(prop.equity, &currency_symbol),
-                    own_pct = ownership_pct.min(100.0),
+                    progress = progress_bar_html(ownership_pct.min(100.0), "#00d4ff", false),
+                    purchase = format_money(prop.purchase_price, &currency_symbol),
                 ).unwrap();
             }
 
-            write!(html, r#"</div>"#).unwrap();
-
-            // Net worth summary
-            write!(html, r#"
-<div class="header" style="margin-top:12px">
-  <div class="header-title">NET WORTH</div>
-  <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:6px">
-    <span style="color:#88a8c4">Épargne</span>
-    <span style="color:#e8f2fa;font-weight:600">{savings}</span>
+            // ─── 6. NET WORTH ───
+            write!(html, r#"<section class="card" style="border-color:#00d4ff">
+  <div class="card-header" style="color:#00d4ff">NET WORTH</div>
+  <div class="card-body">
+    <div class="nw-row">
+      <span class="nw-label">Épargne</span>
+      <span class="nw-value">{savings}</span>
+    </div>
+    <div class="nw-row">
+      <span class="nw-label">Equity immo</span>
+      <span class="nw-value" style="color:#00d4ff">{equity}</span>
+    </div>
+    <div class="nw-separator"></div>
+    <div class="nw-row nw-total" style="color:#00d4ff">
+      <span>TOTAL</span>
+      <span>{total}</span>
+    </div>
   </div>
-  <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:4px">
-    <span style="color:#88a8c4">Equity immo</span>
-    <span style="color:#4a9eff;font-weight:600">{equity}</span>
-  </div>
-  <div style="border-top:1px solid #1a3348;margin:6px 0"></div>
-  <div style="display:flex;justify-content:space-between;font-size:16px">
-    <span style="color:#e8f2fa;font-weight:700">TOTAL</span>
-    <span style="color:#e8f2fa;font-weight:700">{total}</span>
-  </div>
-</div>"#,
+</section>
+"#,
                 savings = format_money(net_worth.total_savings, &currency_symbol),
                 equity = format_money(net_worth.total_equity, &currency_symbol),
                 total = format_money(net_worth.total, &currency_symbol),
             ).unwrap();
         }
+
+        write!(html, r#"</div>"#).unwrap(); // close .sections
     }
 
     // Footer
     write!(html, r#"
-<div class="footer">MIS À JOUR: {updated_at}</div>
+<div class="footer">MIS À JOUR : {updated_at}</div>
 </body>
 </html>"#,
         updated_at = updated_at,
@@ -476,6 +703,19 @@ pub fn refresh_dashboard(_triggered_by: &str) {
         let profile_path = storage::dashboard_file_path(_triggered_by);
         fs::write(&profile_path, &html).expect("Failed to write profile dashboard.html");
     }
+}
+
+/// Generate the HTML for a progress bar matching the app's ProgressBar component.
+fn progress_bar_html(pct: f64, color: &str, milestones: bool) -> String {
+    let mut s = String::new();
+    write!(s, r#"<div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:{color}"></div>"#,
+        pct = pct, color = color,
+    ).unwrap();
+    if milestones {
+        write!(s, r#"<div class="progress-tick" style="left:25%"></div><div class="progress-tick" style="left:50%"></div><div class="progress-tick" style="left:75%"></div>"#).unwrap();
+    }
+    write!(s, r#"<span class="progress-label">{pct:.1}%</span></div>"#, pct = pct).unwrap();
+    s
 }
 
 fn format_money(n: f64, symbol: &str) -> String {
@@ -517,4 +757,60 @@ fn format_month_year(d: chrono::NaiveDate) -> String {
     ];
     let m = d.month() as usize;
     format!("{} {}", months[m - 1], d.year())
+}
+
+fn format_duration(months: i32) -> String {
+    if months >= 24 {
+        let years = months / 12;
+        let rem = months % 12;
+        if rem > 0 {
+            format!("{} an{} {} mois", years, if years > 1 { "s" } else { "" }, rem)
+        } else {
+            format!("{} an{}", years, if years > 1 { "s" } else { "" })
+        }
+    } else {
+        format!("{} mois", months)
+    }
+}
+
+/// Compute monthly CRD delta across all properties (for ultimate target pace).
+fn compute_monthly_crd_delta(data: &storage::AppData) -> f64 {
+    let mut total = 0.0;
+    for prop in &data.properties {
+        let mut updates: Vec<_> = data.property_updates.iter()
+            .filter(|u| u.property_id == prop.id)
+            .collect();
+        updates.sort_by_key(|u| u.date);
+        if updates.len() < 2 { continue; }
+        let prev = &updates[updates.len() - 2];
+        let last = &updates[updates.len() - 1];
+        let crd_drop = prev.crd - last.crd;
+        if crd_drop <= 0.0 { continue; }
+        let months = (last.date.year() - prev.date.year()) * 12
+            + (last.date.month() as i32 - prev.date.month() as i32);
+        if months <= 0 { continue; }
+        total += (crd_drop / months as f64) * prop.share;
+    }
+    total
+}
+
+/// Compute yearly checkpoint projections for ultimate target.
+fn compute_yearly_checkpoints(
+    current_nw: f64,
+    monthly_avg: f64,
+    target: f64,
+    today: chrono::NaiveDate,
+) -> Vec<(i32, f64)> {
+    let current_year = today.year();
+    let mut checkpoints = Vec::new();
+    let mut accumulated = current_nw;
+    for y in current_year..=(current_year + 20) {
+        if accumulated >= target { break; }
+        let months_in_year = if y == current_year { 12 - today.month() as i32 } else { 12 };
+        accumulated += monthly_avg * months_in_year as f64;
+        let capped = accumulated.min(target);
+        checkpoints.push((y, capped));
+        if accumulated >= target { break; }
+    }
+    checkpoints
 }

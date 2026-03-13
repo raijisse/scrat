@@ -207,6 +207,11 @@
   opacity: 1;
 }
 
+.confirm-delete {
+  color: var(--red) !important;
+  font-weight: 700;
+}
+
 .portfolio-edit-form {
   display: flex;
   align-items: center;

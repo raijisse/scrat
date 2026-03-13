@@ -81,6 +81,7 @@ mod tests {
             target: 23000.0,
             color: "#00d4ff".into(),
             target_history: HashMap::new(),
+            total_deposits: None,
         }
     }
 

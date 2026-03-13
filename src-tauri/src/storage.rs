@@ -14,6 +14,10 @@ pub struct Account {
     pub color: String,
     #[serde(default)]
     pub target_history: HashMap<u16, f64>,
+    /// Total money ever deposited into this account (initial + all contributions).
+    /// When set, used for accurate capital gain calculation instead of summing entry contributions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_deposits: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,10 +99,10 @@ impl AppData {
     pub fn default_data() -> Self {
         AppData {
             accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new() },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new() },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new() },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new() },
+                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None },
+                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None },
+                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None },
+                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None },
             ],
             entries: vec![],
             properties: vec![],
@@ -236,6 +240,14 @@ pub fn save_data(profile: &str, data: &AppData) {
 
 pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64) -> Entry {
     let mut data = load_data(profile);
+    // Auto-increment total_deposits when contribution > 0
+    if contribution > 0.0 {
+        if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
+            if let Some(ref mut td) = account.total_deposits {
+                *td += contribution;
+            }
+        }
+    }
     let entry = Entry {
         id: Uuid::new_v4().to_string(),
         account_id,

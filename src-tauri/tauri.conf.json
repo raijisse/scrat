@@ -30,7 +30,7 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../dist-web": "dist-web"
+      "../dist": "dist"
     },
     "icon": [
       "icons/32x32.png",

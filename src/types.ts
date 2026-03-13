@@ -11,6 +11,7 @@ export interface Account {
   target: number;
   color: string;
   target_history: Record<number, number>;
+  total_deposits?: number;
 }
 
 export interface Entry {
@@ -133,4 +134,5 @@ export interface DashboardData {
   badges: Record<string, BadgeUnlock>;
   positions: Position[];
   portfolios: Record<string, Portfolio>;
+  property_updates: PropertyUpdate[];
 }

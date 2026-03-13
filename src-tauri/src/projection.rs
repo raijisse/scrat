@@ -136,7 +136,7 @@ mod tests {
             accounts: vec![Account {
                 id: "pea".into(), label: "PEA".into(),
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
-                target_history: HashMap::new(),
+                target_history: HashMap::new(), total_deposits: None,
             }],
             entries,
             properties: vec![],

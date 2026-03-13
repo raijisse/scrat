@@ -23,6 +23,7 @@ pub struct DashboardData {
     pub badges: HashMap<String, BadgeUnlock>,
     pub positions: Vec<Position>,
     pub portfolios: HashMap<String, Portfolio>,
+    pub property_updates: Vec<PropertyUpdate>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -90,7 +91,7 @@ pub fn add_entry(state: State<'_, AppState>, account_id: String, date: String, c
     let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
         .map_err(|e| format!("Invalid date format: {}", e))?;
     let entry = storage::add_entry(&profile, account_id, parsed_date, contribution, balance);
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(entry)
 }
 
@@ -99,7 +100,7 @@ pub fn delete_entry(state: State<'_, AppState>, entry_id: String) -> bool {
     let profile = state.current_profile.lock().unwrap().clone();
     let deleted = storage::delete_entry(&profile, &entry_id);
     if deleted {
-        dashboard::refresh_dashboard(&profile);
+        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     }
     deleted
 }
@@ -130,7 +131,7 @@ pub fn get_properties(state: State<'_, AppState>) -> Vec<Property> {
 pub fn add_property(state: State<'_, AppState>, label: String, purchase_price: f64, share: f64) -> Property {
     let profile = state.current_profile.lock().unwrap().clone();
     let prop = storage::add_property(&profile, label, purchase_price, share);
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     prop
 }
 
@@ -139,7 +140,7 @@ pub fn delete_property(state: State<'_, AppState>, property_id: String) -> bool 
     let profile = state.current_profile.lock().unwrap().clone();
     let deleted = storage::delete_property(&profile, &property_id);
     if deleted {
-        dashboard::refresh_dashboard(&profile);
+        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     }
     deleted
 }
@@ -156,7 +157,7 @@ pub fn add_property_update(
     let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
         .map_err(|e| format!("Invalid date format: {}", e))?;
     let update = storage::add_property_update(&profile, property_id, parsed_date, estimated_value, crd);
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(update)
 }
 
@@ -215,7 +216,7 @@ pub fn set_account_target(state: State<'_, AppState>, account_id: String, target
     let profile = state.current_profile.lock().unwrap().clone();
     let updated = storage::set_account_target(&profile, &account_id, target);
     if updated {
-        dashboard::refresh_dashboard(&profile);
+        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     }
     updated
 }
@@ -225,7 +226,7 @@ pub fn set_yearly_targets(state: State<'_, AppState>, archive_year: u16, targets
     let profile = state.current_profile.lock().unwrap().clone();
     let pairs: Vec<(String, f64)> = targets.into_iter().map(|t| (t.account_id, t.target)).collect();
     storage::set_yearly_targets(&profile, archive_year, &pairs);
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     true
 }
 
@@ -242,7 +243,7 @@ pub fn set_currency(state: State<'_, AppState>, currency: String) -> String {
     let mut data = storage::load_data(&profile);
     data.currency = currency.clone();
     storage::save_data(&profile, &data);
-    dashboard::refresh_dashboard(&profile);
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     currency
 }
 
@@ -273,6 +274,11 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
     }
     drop(cache);
 
+    // Refresh HTML dashboard with real portfolio values
+    let mut all_pv = HashMap::new();
+    all_pv.insert(profile.clone(), portfolio_values.clone());
+    std::thread::spawn(move || dashboard::refresh_dashboard(&profile, &all_pv));
+
     Ok(DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
@@ -285,6 +291,7 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         badges: data.badges.clone(),
         positions: data.positions.clone(),
         portfolios,
+        property_updates: data.property_updates.clone(),
     })
 }
 

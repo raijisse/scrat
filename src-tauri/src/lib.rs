@@ -12,8 +12,46 @@ use std::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Refresh static dashboard on startup (non-blocking, updates iCloud HTML)
-    std::thread::spawn(|| dashboard::refresh_dashboard(""));
+    // Refresh static dashboard on startup with real portfolio values (non-blocking)
+    std::thread::spawn(|| {
+        let rt = tokio::runtime::Runtime::new().expect("Failed to create startup tokio runtime");
+        let profiles_config = storage::load_profiles();
+
+        // Collect all tickers across all profiles
+        let mut all_tickers = Vec::new();
+        for profile in &profiles_config.profiles {
+            let data = storage::load_data(&profile.id);
+            for pos in &data.positions {
+                if !all_tickers.contains(&pos.ticker) {
+                    all_tickers.push(pos.ticker.clone());
+                }
+            }
+        }
+
+        // Fetch quotes synchronously within this thread
+        let quotes_map = rt.block_on(quotes::fetch_quotes(&all_tickers));
+
+        // Build portfolio values per profile
+        let mut all_portfolio_values = std::collections::HashMap::new();
+        for profile in &profiles_config.profiles {
+            let data = storage::load_data(&profile.id);
+            let mut portfolio_values = std::collections::HashMap::new();
+            for account in &data.accounts {
+                let positions: Vec<_> = data.positions.iter()
+                    .filter(|p| p.account_id == account.id)
+                    .cloned()
+                    .collect();
+                if !positions.is_empty() {
+                    let portfolio = commands::build_portfolio_from_cache(positions, &quotes_map);
+                    portfolio_values.insert(account.id.clone(), portfolio.total_value);
+                }
+            }
+            all_portfolio_values.insert(profile.id.clone(), portfolio_values);
+        }
+
+        dashboard::refresh_dashboard("", &all_portfolio_values);
+        println!("Dashboard HTML refreshed at startup with {} quotes", quotes_map.len());
+    });
 
     // Create a shared quote cache for both Tauri and web server
     let shared_cache = quotes::new_cache();

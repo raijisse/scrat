@@ -22,6 +22,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const [editShares, setEditShares] = useState("");
   const [editAvgCost, setEditAvgCost] = useState("");
   const [portfolioCollapsed, setPortfolioCollapsed] = useState(true);
+  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
 
   // projection.current_balance already includes portfolio value from backend
   const hasPortfolio = portfolio !== null && portfolio.lines.length > 0;
@@ -30,11 +31,13 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const cashBalance = totalBalance - portfolioValue;
   const progressPct = (totalBalance / account.target) * 100;
   const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
-  // For accounts with positions, compute real gain from total (cash+portfolio) vs starting point
-  // Snapshot-based capital_gain only sees cash balance changes and misses money moved to positions
-  const totalGains = hasPortfolio
-    ? totalBalance - account.initial_balance - totalContributions
-    : snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
+  // When total_deposits is set, use it for accurate gain: total - deposits
+  // Otherwise fall back to portfolio gain (positions only) or snapshot sums
+  const totalGains = account.total_deposits != null
+    ? totalBalance - account.total_deposits
+    : hasPortfolio
+      ? portfolio.total_gain
+      : snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
   const sparkData = snapshots.map((s) => s.balance);
 
   if (sparkData.length === 0) {
@@ -167,11 +170,18 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
                       setEditAvgCost(String(line.position.avg_cost));
                       setEditingPosition(line.position.id);
                     }}>✎</button>
-                    <button className="edit-btn" onClick={async () => {
-                      if (!confirm(`Supprimer ${line.position.ticker} ?`)) return;
-                      await invoke("delete_position", { positionId: line.position.id });
-                      onTargetChanged();
-                    }}>✕</button>
+                    {confirmingDelete === line.position.id ? (
+                      <>
+                        <button className="edit-btn confirm-delete" onClick={async () => {
+                          await invoke("delete_position", { positionId: line.position.id });
+                          setConfirmingDelete(null);
+                          onTargetChanged();
+                        }}>✓</button>
+                        <button className="edit-btn" onClick={() => setConfirmingDelete(null)}>✕</button>
+                      </>
+                    ) : (
+                      <button className="edit-btn" onClick={() => setConfirmingDelete(line.position.id)}>✕</button>
+                    )}
                   </span>
                 </div>
               )}

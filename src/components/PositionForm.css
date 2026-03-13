@@ -65,3 +65,18 @@
 .position-form .form-field {
   position: relative;
 }
+
+.position-form form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form-submit-danger {
+  background: #c0392b !important;
+  border-color: #e74c3c !important;
+}
+
+.form-submit-danger:hover {
+  background: #e74c3c !important;
+}
