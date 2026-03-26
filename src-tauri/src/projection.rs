@@ -60,9 +60,11 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
             .unwrap_or(account.initial_balance)
             + portfolio_value;
 
+        let current_month = today.format("%Y-%m").to_string();
         let lookback = 3;
         let recent_snapshots: Vec<&&MonthlySnapshot> = account_snapshots
             .iter()
+            .filter(|s| s.month != current_month)
             .rev()
             .take(lookback)
             .collect();
@@ -169,7 +171,8 @@ mod tests {
                 date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
                 contribution: 800.0, balance: 14500.0 },
         ]);
-        let today = NaiveDate::from_ymd_opt(2026, 3, 25).unwrap();
+        // today is in April so both Feb and Mar are complete months
+        let today = NaiveDate::from_ymd_opt(2026, 4, 5).unwrap();
         let proj = compute_projection(&data, today, &HashMap::new());
         let ap = &proj.per_account[0];
         assert_eq!(ap.current_balance, 14500.0);
@@ -220,15 +223,40 @@ mod tests {
                 date: NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
                 contribution: 800.0, balance: 16700.0 },
         ]);
-        let today = NaiveDate::from_ymd_opt(2026, 6, 25).unwrap();
+        // today is in July so June is the last complete month
+        let today = NaiveDate::from_ymd_opt(2026, 7, 5).unwrap();
         let proj = compute_projection(&data, today, &HashMap::new());
         let ap = &proj.per_account[0];
-        // Last 3 months (Apr, May, Jun) have 800 contribution each
+        // Last 3 complete months (Apr, May, Jun) have 800 contribution each
         assert_eq!(ap.monthly_avg_contribution, 800.0);
         // Capital gains each month: balance_diff - contribution
         // Apr: 14700 - 13700 - 800 = 200
         // May: 15700 - 14700 - 800 = 200
         // Jun: 16700 - 15700 - 800 = 200
         assert!((ap.monthly_avg_gain - 200.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_current_month_excluded_from_lookback() {
+        // Simulates: Jan & Feb have real contributions, March has a balance-only update (contribution=0)
+        let data = make_data(vec![
+            Entry { id: "1".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 1, 25).unwrap(),
+                contribution: 1382.0, balance: 14000.0 },
+            Entry { id: "2".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 2, 25).unwrap(),
+                contribution: 800.0, balance: 15000.0 },
+            Entry { id: "3".into(), account_id: "pea".into(),
+                date: NaiveDate::from_ymd_opt(2026, 3, 10).unwrap(),
+                contribution: 0.0, balance: 15200.0 },
+        ]);
+        // today is in March — March should be excluded from average
+        let today = NaiveDate::from_ymd_opt(2026, 3, 15).unwrap();
+        let proj = compute_projection(&data, today, &HashMap::new());
+        let ap = &proj.per_account[0];
+        // Balance includes current month snapshot
+        assert_eq!(ap.current_balance, 15200.0);
+        // Average should only use Jan (1382) and Feb (800), not March (0)
+        assert!((ap.monthly_avg_contribution - 1091.0).abs() < 1.0);
     }
 }
