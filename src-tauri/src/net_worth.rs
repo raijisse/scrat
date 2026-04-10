@@ -109,6 +109,7 @@ mod tests {
             ultimate_target: None,
             currency: "EUR".into(),
             positions: vec![],
+            portfolio_snapshots: std::collections::HashMap::new(),
         }
     }
 

@@ -136,4 +136,5 @@ export interface DashboardData {
   positions: Position[];
   portfolios: Record<string, Portfolio>;
   property_updates: PropertyUpdate[];
+  portfolio_snapshots: Record<string, number>;
 }

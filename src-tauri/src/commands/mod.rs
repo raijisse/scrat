@@ -1,0 +1,95 @@
+pub mod accounts;
+pub mod badges;
+pub mod portfolio;
+pub mod profiles;
+pub mod properties;
+
+use crate::aggregation::compute_monthly_snapshots;
+use crate::dashboard;
+use crate::projection::compute_projection;
+use crate::net_worth::compute_net_worth;
+use crate::quotes;
+use crate::storage::{self, Account, Entry, Position, Property, PropertyUpdate, BadgeUnlock, StorageError, UltimateTarget};
+use crate::aggregation::MonthlySnapshot;
+use crate::projection::Projection;
+use crate::net_worth::NetWorth;
+use chrono::Local;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use tauri::State;
+
+use portfolio::{Portfolio, build_portfolio_from_cache};
+
+fn se(e: StorageError) -> String { e.to_string() }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DashboardData {
+    pub accounts: Vec<Account>,
+    pub entries: Vec<Entry>,
+    pub projection: Projection,
+    pub snapshots: Vec<MonthlySnapshot>,
+    pub properties: Vec<Property>,
+    pub net_worth: NetWorth,
+    pub ultimate_target: Option<UltimateTarget>,
+    pub currency: String,
+    pub badges: HashMap<String, BadgeUnlock>,
+    pub positions: Vec<Position>,
+    pub portfolios: HashMap<String, Portfolio>,
+    pub property_updates: Vec<PropertyUpdate>,
+    pub portfolio_snapshots: HashMap<String, f64>,
+}
+
+pub struct AppState {
+    pub current_profile: Mutex<String>,
+    pub quote_cache: quotes::QuoteCache,
+}
+
+#[tauri::command]
+pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let data = storage::load_data(&profile).map_err(se)?;
+    let today = Local::now().date_naive();
+
+    // Ensure quotes are loaded before reading cache
+    let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+    quotes::ensure_loaded(&state.quote_cache, &tickers).await;
+
+    // Build portfolio values from quote cache
+    let cache = state.quote_cache.read().await;
+    let mut portfolio_values: HashMap<String, f64> = HashMap::new();
+    let mut portfolios: HashMap<String, Portfolio> = HashMap::new();
+    for account in &data.accounts {
+        let positions: Vec<_> = data.positions.iter()
+            .filter(|p| p.account_id == account.id)
+            .cloned()
+            .collect();
+        if !positions.is_empty() {
+            let portfolio = build_portfolio_from_cache(positions, &cache);
+            portfolio_values.insert(account.id.clone(), portfolio.total_value);
+            portfolios.insert(account.id.clone(), portfolio);
+        }
+    }
+    drop(cache);
+
+    // Refresh HTML dashboard with real portfolio values
+    let mut all_pv = HashMap::new();
+    all_pv.insert(profile.clone(), portfolio_values.clone());
+    std::thread::spawn(move || dashboard::refresh_dashboard(&profile, &all_pv));
+
+    Ok(DashboardData {
+        accounts: data.accounts.clone(),
+        entries: data.entries.clone(),
+        projection: compute_projection(&data, today, &portfolio_values),
+        snapshots: compute_monthly_snapshots(&data),
+        properties: data.properties.clone(),
+        net_worth: compute_net_worth(&data, &portfolio_values),
+        ultimate_target: data.ultimate_target.clone(),
+        currency: data.currency.clone(),
+        badges: data.badges.clone(),
+        positions: data.positions.clone(),
+        portfolios,
+        property_updates: data.property_updates.clone(),
+        portfolio_snapshots: data.portfolio_snapshots.clone(),
+    })
+}

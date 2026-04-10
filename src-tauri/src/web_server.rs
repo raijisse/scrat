@@ -1,13 +1,16 @@
 use crate::{aggregation, dashboard, net_worth, projection, quotes, storage};
 use axum::{
-    extract::{Path, Query, State as AxumState},
+    extract::{Path, Query, Request, State as AxumState},
     http::StatusCode,
+    middleware::{self, Next},
+    response::Response,
     routing::{get, post},
     Json, Router,
 };
 use chrono::{Local, NaiveDate};
 use serde::Deserialize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tower_http::services::{ServeDir, ServeFile};
 
 // ---------------------------------------------------------------------------
@@ -82,25 +85,59 @@ struct SearchQuery {
 }
 
 // ---------------------------------------------------------------------------
+// Auth middleware
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct TokenQuery {
+    token: Option<String>,
+}
+
+async fn auth_middleware(
+    AxumState(expected_token): AxumState<Arc<String>>,
+    Query(query): Query<TokenQuery>,
+    req: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    // Check query param first, then Authorization header
+    let provided = query.token.or_else(|| {
+        req.headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(|s| s.to_owned())
+    });
+
+    match provided {
+        Some(t) if t == *expected_token => Ok(next.run(req).await),
+        _ => Err(StatusCode::UNAUTHORIZED),
+    }
+}
+
+fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
+    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+}
+
+// ---------------------------------------------------------------------------
 // GET handlers
 // ---------------------------------------------------------------------------
 
 async fn get_profiles() -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let config = storage::load_profiles();
+    let config = storage::load_profiles().map_err(storage_err)?;
     Ok(Json(config.profiles))
 }
 
 async fn get_accounts(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.accounts))
 }
 
 async fn get_projection_handler(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     let today = Local::now().date_naive();
     let proj = projection::compute_projection(&data, today, &std::collections::HashMap::new());
     Ok(Json(proj))
@@ -109,7 +146,7 @@ async fn get_projection_handler(
 async fn get_snapshots(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     let snapshots = aggregation::compute_monthly_snapshots(&data);
     Ok(Json(snapshots))
 }
@@ -117,14 +154,14 @@ async fn get_snapshots(
 async fn get_properties(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.properties))
 }
 
 async fn get_net_worth_handler(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     let nw = net_worth::compute_net_worth(&data, &std::collections::HashMap::new());
     Ok(Json(nw))
 }
@@ -132,21 +169,21 @@ async fn get_net_worth_handler(
 async fn get_badges(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.badges))
 }
 
 async fn get_ultimate_target(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.ultimate_target))
 }
 
 async fn get_currency(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.currency))
 }
 
@@ -154,7 +191,7 @@ async fn get_all_data(
     Path(profile): Path<String>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     let today = chrono::Local::now().date_naive();
 
     // Ensure quotes are loaded before reading cache
@@ -171,7 +208,7 @@ async fn get_all_data(
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = crate::commands::build_portfolio_from_cache(positions, &cache_read);
+            let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read);
             portfolio_values.insert(account.id.clone(), portfolio.total_value);
             portfolios.insert(account.id.clone(), portfolio);
         }
@@ -200,6 +237,7 @@ async fn get_all_data(
         positions: data.positions.clone(),
         portfolios,
         property_updates: data.property_updates.clone(),
+        portfolio_snapshots: data.portfolio_snapshots.clone(),
     };
     Ok(Json(result))
 }
@@ -218,7 +256,7 @@ async fn post_entry(
         payload.date,
         payload.contribution,
         payload.balance,
-    );
+    ).map_err(storage_err)?;
     dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(entry))
 }
@@ -233,7 +271,7 @@ async fn post_property_update(
         payload.date,
         payload.estimated_value,
         payload.crd,
-    );
+    ).map_err(storage_err)?;
     dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(update))
 }
@@ -247,7 +285,7 @@ async fn post_property(
         payload.label,
         payload.purchase_price,
         payload.share,
-    );
+    ).map_err(storage_err)?;
     dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(property))
 }
@@ -256,7 +294,7 @@ async fn post_account_target(
     Path(profile): Path<String>,
     Json(payload): Json<SetAccountTargetPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::set_account_target(&profile, &payload.account_id, payload.target);
+    let updated = storage::set_account_target(&profile, &payload.account_id, payload.target).map_err(storage_err)?;
     if updated {
         dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     }
@@ -267,13 +305,13 @@ async fn post_ultimate_target(
     Path(profile): Path<String>,
     Json(payload): Json<SetUltimateTargetPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let mut data = storage::load_data(&profile);
+    let mut data = storage::load_data(&profile).map_err(storage_err)?;
     let ut = storage::UltimateTarget {
         amount: payload.amount,
         target_date: payload.target_date,
     };
     data.ultimate_target = Some(ut.clone());
-    storage::save_data(&profile, &data);
+    storage::save_data(&profile, &data).map_err(storage_err)?;
     dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(ut))
 }
@@ -283,7 +321,7 @@ async fn post_yearly_targets(
     Json(payload): Json<SetYearlyTargetsPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let pairs: Vec<(String, f64)> = payload.targets.into_iter().map(|t| (t.account_id, t.target)).collect();
-    storage::set_yearly_targets(&profile, payload.archive_year, &pairs);
+    storage::set_yearly_targets(&profile, payload.archive_year, &pairs).map_err(storage_err)?;
     dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
     Ok(Json(true))
 }
@@ -299,7 +337,7 @@ async fn post_position(
         payload.label,
         payload.shares,
         payload.avg_cost,
-    );
+    ).map_err(storage_err)?;
     Ok(Json(position))
 }
 
@@ -307,14 +345,14 @@ async fn put_position_handler(
     Path((profile, id)): Path<(String, String)>,
     Json(payload): Json<UpdatePositionPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::update_position(&profile, &id, payload.shares, payload.avg_cost);
+    let updated = storage::update_position(&profile, &id, payload.shares, payload.avg_cost).map_err(storage_err)?;
     Ok(Json(updated))
 }
 
 async fn delete_position_handler(
     Path((profile, id)): Path<(String, String)>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let deleted = storage::delete_position(&profile, &id);
+    let deleted = storage::delete_position(&profile, &id).map_err(storage_err)?;
     Ok(Json(deleted))
 }
 
@@ -322,10 +360,10 @@ async fn get_portfolio_handler(
     Path((profile, account_id)): Path<(String, String)>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile);
+    let data = storage::load_data(&profile).map_err(storage_err)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
     let cache_read = cache.read().await;
-    let portfolio = crate::commands::build_portfolio_from_cache(positions, &cache_read);
+    let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read);
     Ok(Json(portfolio))
 }
 
@@ -383,17 +421,21 @@ pub fn start(quote_cache: quotes::QuoteCache) {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
         rt.block_on(async {
+            let config = storage::load_config().expect("Failed to load config.json at startup");
+            let port = config.port;
+            let token = Arc::new(config.web_token.clone());
+
             // Print local IP for discovery
             println!("Scrat web server starting...");
             println!("Available on:");
-            println!("  http://localhost:3001");
+            println!("  http://localhost:{}?token={}", port, config.web_token);
             match local_ip_address::local_ip() {
-                Ok(ip) => println!("  http://{}:3001  ← use this from your iPhone", ip),
+                Ok(ip) => println!("  http://{}:{}?token={}  ← use this from your iPhone", ip, port, config.web_token),
                 Err(_) => {
                     if let Ok(interfaces) = local_ip_address::list_afinet_netifas() {
                         for (name, ip) in &interfaces {
                             if ip.is_ipv4() && !ip.is_loopback() {
-                                println!("  http://{}:3001  ({})", ip, name);
+                                println!("  http://{}:{}?token={}  ({})", ip, port, config.web_token, name);
                             }
                         }
                     }
@@ -403,13 +445,17 @@ pub fn start(quote_cache: quotes::QuoteCache) {
             // Start the quote refresh loop
             let cache_for_loop = quote_cache.clone();
             quotes::start_refresh_loop(cache_for_loop, || {
-                let config = storage::load_profiles();
+                let config = match storage::load_profiles() {
+                    Ok(c) => c,
+                    Err(e) => { eprintln!("Failed to load profiles for quote refresh: {}", e); return Vec::new(); }
+                };
                 let mut tickers = Vec::new();
                 for profile in &config.profiles {
-                    let data = storage::load_data(&profile.id);
-                    for pos in &data.positions {
-                        if !tickers.contains(&pos.ticker) {
-                            tickers.push(pos.ticker.clone());
+                    if let Ok(data) = storage::load_data(&profile.id) {
+                        for pos in &data.positions {
+                            if !tickers.contains(&pos.ticker) {
+                                tickers.push(pos.ticker.clone());
+                            }
                         }
                     }
                 }
@@ -439,7 +485,8 @@ pub fn start(quote_cache: quotes::QuoteCache) {
                 .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
                 .route("/api/search-ticker", get(search_ticker_handler))
                 .route("/api/quotes", get(get_quotes_handler))
-                .with_state(quote_cache);
+                .with_state(quote_cache)
+                .route_layer(middleware::from_fn_with_state(token, auth_middleware));
 
             let app = if let Some(dist_dir) = find_dist() {
                 let index = dist_dir.join("index.html");
@@ -450,15 +497,16 @@ pub fn start(quote_cache: quotes::QuoteCache) {
                 api.fallback_service(ServeDir::new("."))
             };
 
-            match tokio::net::TcpListener::bind("0.0.0.0:3001").await {
+            let addr = format!("0.0.0.0:{}", port);
+            match tokio::net::TcpListener::bind(&addr).await {
                 Ok(listener) => {
-                    println!("Scrat web server listening on :3001");
+                    println!("Scrat web server listening on :{}", port);
                     if let Err(e) = axum::serve(listener, app).await {
                         eprintln!("Web server error: {}", e);
                     }
                 }
                 Err(e) => {
-                    eprintln!("Could not bind to :3001 (maybe already running?): {}", e);
+                    eprintln!("Could not bind to :{} (maybe already running?): {}", port, e);
                 }
             }
         });

@@ -111,6 +111,8 @@ pub struct AppData {
     pub currency: String,
     #[serde(default)]
     pub positions: Vec<Position>,
+    #[serde(default)]
+    pub portfolio_snapshots: HashMap<String, f64>,
 }
 
 fn default_category() -> String {
@@ -142,6 +144,7 @@ impl AppData {
             ultimate_target: None,
             currency: "EUR".into(),
             positions: vec![],
+            portfolio_snapshots: HashMap::new(),
         }
     }
 }
