@@ -1,0 +1,105 @@
+use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
+use crate::dashboard;
+use crate::projection::{compute_projection, Projection};
+use crate::storage::{self, Account, Entry, StorageError};
+use chrono::{Local, NaiveDate};
+use serde::Deserialize;
+use std::collections::HashMap;
+use super::AppState;
+use tauri::State;
+
+fn se(e: StorageError) -> String { e.to_string() }
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccountTarget {
+    pub account_id: String,
+    pub target: f64,
+}
+
+#[tauri::command]
+pub fn get_accounts(state: State<'_, AppState>) -> Result<Vec<Account>, String> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile).map_err(se)?;
+    Ok(data.accounts)
+}
+
+#[tauri::command]
+pub fn get_entries(state: State<'_, AppState>, account_id: Option<String>) -> Result<Vec<Entry>, String> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile).map_err(se)?;
+    Ok(match account_id {
+        Some(id) => data.entries.into_iter().filter(|e| e.account_id == id).collect(),
+        None => data.entries,
+    })
+}
+
+#[tauri::command]
+pub fn add_entry(state: State<'_, AppState>, account_id: String, date: String, contribution: f64, balance: f64) -> Result<Entry, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+        .map_err(|e| format!("Invalid date format: {}", e))?;
+    let entry = storage::add_entry(&profile, account_id, parsed_date, contribution, balance).map_err(se)?;
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    Ok(entry)
+}
+
+#[tauri::command]
+pub fn delete_entry(state: State<'_, AppState>, entry_id: String) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let deleted = storage::delete_entry(&profile, &entry_id).map_err(se)?;
+    if deleted {
+        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    }
+    Ok(deleted)
+}
+
+#[tauri::command]
+pub fn get_monthly_snapshots(state: State<'_, AppState>) -> Result<Vec<MonthlySnapshot>, String> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile).map_err(se)?;
+    Ok(compute_monthly_snapshots(&data))
+}
+
+#[tauri::command]
+pub fn get_projection(state: State<'_, AppState>) -> Result<Projection, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let data = storage::load_data(&profile).map_err(se)?;
+    let today = Local::now().date_naive();
+    Ok(compute_projection(&data, today, &HashMap::new()))
+}
+
+#[tauri::command]
+pub fn set_account_target(state: State<'_, AppState>, account_id: String, target: f64) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let updated = storage::set_account_target(&profile, &account_id, target).map_err(se)?;
+    if updated {
+        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_yearly_targets(state: State<'_, AppState>, archive_year: u16, targets: Vec<AccountTarget>) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let pairs: Vec<(String, f64)> = targets.into_iter().map(|t| (t.account_id, t.target)).collect();
+    storage::set_yearly_targets(&profile, archive_year, &pairs).map_err(se)?;
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn get_currency(state: State<'_, AppState>) -> Result<String, String> {
+    let profile = state.current_profile.lock().unwrap();
+    let data = storage::load_data(&profile).map_err(se)?;
+    Ok(data.currency)
+}
+
+#[tauri::command]
+pub fn set_currency(state: State<'_, AppState>, currency: String) -> Result<String, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let mut data = storage::load_data(&profile).map_err(se)?;
+    data.currency = currency.clone();
+    storage::save_data(&profile, &data).map_err(se)?;
+    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    Ok(currency)
+}
