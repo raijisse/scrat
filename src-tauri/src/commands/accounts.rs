@@ -1,5 +1,5 @@
 use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
-use crate::dashboard;
+
 use crate::projection::{compute_projection, Projection};
 use crate::storage::{self, Account, Entry, StorageError};
 use chrono::{Local, NaiveDate};
@@ -39,7 +39,7 @@ pub fn add_entry(state: State<'_, AppState>, account_id: String, date: String, c
     let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
         .map_err(|e| format!("Invalid date format: {}", e))?;
     let entry = storage::add_entry(&profile, account_id, parsed_date, contribution, balance).map_err(se)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(entry)
 }
 
@@ -48,7 +48,7 @@ pub fn delete_entry(state: State<'_, AppState>, entry_id: String) -> Result<bool
     let profile = state.current_profile.lock().unwrap().clone();
     let deleted = storage::delete_entry(&profile, &entry_id).map_err(se)?;
     if deleted {
-        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+        // Dashboard will be refreshed on next get_all_data with full portfolio values
     }
     Ok(deleted)
 }
@@ -73,7 +73,7 @@ pub fn set_account_target(state: State<'_, AppState>, account_id: String, target
     let profile = state.current_profile.lock().unwrap().clone();
     let updated = storage::set_account_target(&profile, &account_id, target).map_err(se)?;
     if updated {
-        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+        // Dashboard will be refreshed on next get_all_data with full portfolio values
     }
     Ok(updated)
 }
@@ -83,7 +83,7 @@ pub fn set_yearly_targets(state: State<'_, AppState>, archive_year: u16, targets
     let profile = state.current_profile.lock().unwrap().clone();
     let pairs: Vec<(String, f64)> = targets.into_iter().map(|t| (t.account_id, t.target)).collect();
     storage::set_yearly_targets(&profile, archive_year, &pairs).map_err(se)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(true)
 }
 
@@ -100,6 +100,6 @@ pub fn set_currency(state: State<'_, AppState>, currency: String) -> Result<Stri
     let mut data = storage::load_data(&profile).map_err(se)?;
     data.currency = currency.clone();
     storage::save_data(&profile, &data).map_err(se)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(currency)
 }

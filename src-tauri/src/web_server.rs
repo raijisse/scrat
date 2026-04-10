@@ -323,7 +323,7 @@ async fn post_entry(
         payload.contribution,
         payload.balance,
     ).map_err(storage_err)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(entry))
 }
 
@@ -338,7 +338,7 @@ async fn post_property_update(
         payload.estimated_value,
         payload.crd,
     ).map_err(storage_err)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(update))
 }
 
@@ -352,7 +352,7 @@ async fn post_property(
         payload.purchase_price,
         payload.share,
     ).map_err(storage_err)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(property))
 }
 
@@ -362,7 +362,7 @@ async fn post_account_target(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let updated = storage::set_account_target(&profile, &payload.account_id, payload.target).map_err(storage_err)?;
     if updated {
-        dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+        // Dashboard will be refreshed on next get_all_data with full portfolio values
     }
     Ok(Json(updated))
 }
@@ -378,7 +378,7 @@ async fn post_ultimate_target(
     };
     data.ultimate_target = Some(ut.clone());
     storage::save_data(&profile, &data).map_err(storage_err)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(ut))
 }
 
@@ -388,7 +388,7 @@ async fn post_yearly_targets(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let pairs: Vec<(String, f64)> = payload.targets.into_iter().map(|t| (t.account_id, t.target)).collect();
     storage::set_yearly_targets(&profile, payload.archive_year, &pairs).map_err(storage_err)?;
-    dashboard::refresh_dashboard(&profile, &std::collections::HashMap::new());
+    // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(true))
 }
 
