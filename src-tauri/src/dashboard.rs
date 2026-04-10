@@ -14,7 +14,10 @@ pub fn refresh_dashboard(
     _triggered_by: &str,
     all_portfolio_values: &std::collections::HashMap<String, std::collections::HashMap<String, f64>>,
 ) {
-    let profiles_config = storage::load_profiles();
+    let profiles_config = match storage::load_profiles() {
+        Ok(c) => c,
+        Err(e) => { eprintln!("Dashboard: failed to load profiles: {}", e); return; }
+    };
     let today = Local::now().date_naive();
     let updated_at = Local::now()
         .format("%d/%m/%Y %H:%M")
@@ -290,8 +293,82 @@ pub fn refresh_dashboard(
 </div>
 "#).unwrap();
 
+    // ─── COUPLE VIEW ───
+    // When multiple profiles exist, show a combined overview card at the top.
+    if profiles_config.profiles.len() > 1 {
+        struct ProfileSummary {
+            name: String,
+            color: String,
+            current: f64,
+            target: f64,
+        }
+        let mut summaries = Vec::new();
+        let mut combined_current = 0.0;
+        let mut combined_target = 0.0;
+        // Use the currency from the first profile
+        let couple_currency = match storage::load_data(&profiles_config.profiles[0].id) {
+            Ok(d) => currency_to_symbol(&d.currency),
+            Err(_) => "€".into(),
+        };
+
+        for profile in &profiles_config.profiles {
+            let data = match storage::load_data(&profile.id) { Ok(d) => d, Err(_) => continue };
+            let empty = std::collections::HashMap::new();
+            let pv = all_portfolio_values.get(&profile.id).unwrap_or(&empty);
+            let proj = compute_projection(&data, today, pv);
+            combined_current += proj.total_current;
+            combined_target += proj.total_target;
+            summaries.push(ProfileSummary {
+                name: profile.name.clone(),
+                color: profile.color.clone(),
+                current: proj.total_current,
+                target: proj.total_target,
+            });
+        }
+
+        let combined_pct = if combined_target > 0.0 {
+            (combined_current / combined_target * 100.0).min(100.0)
+        } else { 100.0 };
+
+        write!(html, r#"<div class="sections">
+<section class="card" style="border-color:#8a8aa0">
+  <div class="card-header" style="color:#e0e0f0">VUE COUPLE</div>
+  <div class="card-body">
+    <div class="balance-line">
+      <span style="color:#e0e0f0">{current}</span>
+      <span class="balance-sep"> / </span>
+      <span class="balance-target">{target}</span>
+    </div>
+    {progress}
+"#,
+            current = format_money(combined_current, &couple_currency),
+            target = format_money(combined_target, &couple_currency),
+            progress = progress_bar_html(combined_pct, "#e0e0f0", false),
+        ).unwrap();
+
+        for s in &summaries {
+            let pct = if s.target > 0.0 { (s.current / s.target * 100.0).min(100.0) } else { 100.0 };
+            write!(html, r#"    <div class="detail-row" style="align-items:center;gap:8px;margin-top:4px">
+      <span class="detail-label" style="color:{color};min-width:60px">{name}</span>
+      <div style="flex:1">{progress}</div>
+      <span class="detail-value" style="color:{color};white-space:nowrap">{current}</span>
+    </div>
+"#,
+                color = s.color,
+                name = escape_html(&s.name.to_uppercase()),
+                progress = progress_bar_html(pct, &s.color, false),
+                current = format_money(s.current, &couple_currency),
+            ).unwrap();
+        }
+
+        write!(html, r#"  </div>
+</section>
+</div>
+"#).unwrap();
+    }
+
     for (i, profile) in profiles_config.profiles.iter().enumerate() {
-        let data = storage::load_data(&profile.id);
+        let data = match storage::load_data(&profile.id) { Ok(d) => d, Err(e) => { eprintln!("Dashboard: failed to load data for {}: {}", profile.id, e); continue; } };
         let currency_symbol = currency_to_symbol(&data.currency);
         let empty = std::collections::HashMap::new();
         let portfolio_values = all_portfolio_values.get(&profile.id).unwrap_or(&empty);
@@ -309,7 +386,7 @@ pub fn refresh_dashboard(
             write!(html, r#"<div class="profile-name" style="color:{color}">{name}</div>
 "#,
                 color = profile.color,
-                name = profile.name.to_uppercase(),
+                name = escape_html(&profile.name.to_uppercase()),
             ).unwrap();
         }
 
@@ -458,12 +535,85 @@ pub fn refresh_dashboard(
       <span class="balance-target">{target}</span>
     </div>
     {progress}
-    <div class="stats-row">
-      <div class="projection-text">"#,
+"#,
             current = format_money(total_current, &currency_symbol),
             target = format_money(total_target, &currency_symbol),
             progress = progress_bar_html(total_pct.min(100.0), bar_color, false),
         ).unwrap();
+
+        // Task 5: Monthly summary
+        if let Some(summary) = compute_monthly_summary(&snapshots, total_current, total_target) {
+            let gains_color = if summary.gains >= 0.0 { "#00ff9f" } else { "#ff5555" };
+            let gains_sign = if summary.gains >= 0.0 { "+" } else { "" };
+            let delta_color = if summary.delta_pct >= 0.0 { "#00ff9f" } else { "#ff9f43" };
+            let delta_sign = if summary.delta_pct >= 0.0 { "+" } else { "" };
+            write!(html, r#"    <div style="font-size:11px;font-weight:500;color:#8a8aa0;margin:4px 0;white-space:nowrap">
+      {month} : +{contrib} versés · <span style="color:{gc}">{gs}{gains}</span> gains · {pct:.1}% <span style="color:{dc}">({ds}{dp:.1}%)</span>
+    </div>
+"#,
+                month = summary.month_name,
+                contrib = format_money(summary.contributions, &currency_symbol),
+                gc = gains_color,
+                gs = gains_sign,
+                gains = format_money(summary.gains.abs(), &currency_symbol),
+                pct = summary.pct,
+                dc = delta_color,
+                ds = delta_sign,
+                dp = summary.delta_pct,
+            ).unwrap();
+        }
+
+        // Task 6: Savings allocation bars
+        {
+            let categories: Vec<(&str, &str, &str)> = vec![
+                ("safe", "Sécurisé", "#00ff9f"),
+                ("market", "Marchés", "#00d4ff"),
+                ("retirement", "Retraite", "#b388ff"),
+            ];
+
+            let mut cat_totals: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
+            for ap in &projection.per_account {
+                let account = data.accounts.iter().find(|a| a.id == ap.account_id);
+                let cat = account.map(|a| a.category.as_str()).unwrap_or("safe");
+                *cat_totals.entry(cat).or_insert(0.0) += ap.current_balance;
+            }
+            let grand_total: f64 = cat_totals.values().sum();
+
+            let active: Vec<_> = categories.iter().filter(|(k, _, _)| cat_totals.get(k).copied().unwrap_or(0.0) > 0.0).collect();
+
+            if grand_total > 0.0 && active.len() > 1 {
+                write!(html, r#"    <div style="display:flex;flex-direction:column;gap:3px;margin:6px 0 4px">"#).unwrap();
+                for (key, label, color) in &active {
+                    let amount = cat_totals.get(key).copied().unwrap_or(0.0);
+                    let pct = (amount / grand_total) * 100.0;
+                    write!(html, r#"
+      <div style="display:flex;align-items:center;gap:6px;font-size:10px">
+        <span style="color:{color};min-width:55px;font-weight:600">{label}</span>
+        <div style="flex:1;height:6px;background:#0a0a0f;border:1px solid #1a1a2e;border-radius:3px;overflow:hidden">
+          <div style="height:100%;width:{pct:.1}%;background:{color};opacity:0.7;border-radius:3px"></div>
+        </div>
+        <span style="min-width:28px;text-align:right;font-weight:600;color:#e0e0f0">{pct:.0}%</span>
+        <span style="min-width:60px;text-align:right;color:#8a8aa0">{amount}</span>
+      </div>"#,
+                        color = color,
+                        label = label,
+                        pct = pct,
+                        amount = format_money(amount, &currency_symbol),
+                    ).unwrap();
+                }
+                write!(html, r#"
+    </div>"#).unwrap();
+            }
+        }
+
+        // Task 7: Cumulative SVG sparkline
+        let sparkline = cumulative_sparkline_svg(&snapshots, &data.accounts, 200.0, 30.0);
+        if !sparkline.is_empty() {
+            write!(html, "    {}\n", sparkline).unwrap();
+        }
+
+        write!(html, r#"    <div class="stats-row">
+      <div class="projection-text">"#).unwrap();
 
         if !countdown.is_empty() {
             let color = if on_track { "#00ff9f" } else { "#ff9f43" };
@@ -539,7 +689,7 @@ pub fn refresh_dashboard(
     {progress}
 "#,
                 color = account.color,
-                label = account.label.to_uppercase(),
+                label = escape_html(&account.label.to_uppercase()),
                 balance = format_money(ap.current_balance, &currency_symbol),
                 target = format_money(ap.target, &currency_symbol),
                 progress = progress_bar_html(pct.min(100.0), &account.color, true),
@@ -647,7 +797,7 @@ pub fn refresh_dashboard(
   </div>
 </section>
 "#,
-                    label = prop.label.to_uppercase(),
+                    label = escape_html(&prop.label.to_uppercase()),
                     value = format_money(prop.estimated_value, &currency_symbol),
                     crd = format_money(prop.crd, &currency_symbol),
                     share = (prop.share * 100.0).round() as i32,
@@ -716,6 +866,13 @@ fn progress_bar_html(pct: f64, color: &str, milestones: bool) -> String {
     }
     write!(s, r#"<span class="progress-label">{pct:.1}%</span></div>"#, pct = pct).unwrap();
     s
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn format_money(n: f64, symbol: &str) -> String {
@@ -813,4 +970,93 @@ fn compute_yearly_checkpoints(
         if accumulated >= target { break; }
     }
     checkpoints
+}
+
+struct MonthlySummary {
+    month_name: String,
+    contributions: f64,
+    gains: f64,
+    pct: f64,
+    delta_pct: f64,
+}
+
+fn compute_monthly_summary(
+    snapshots: &[crate::aggregation::MonthlySnapshot],
+    total_current: f64,
+    total_target: f64,
+) -> Option<MonthlySummary> {
+    let mut months: Vec<String> = snapshots.iter().map(|s| s.month.clone()).collect();
+    months.sort();
+    months.dedup();
+    if months.len() < 2 { return None; }
+
+    let current_month = &months[months.len() - 1];
+    let prev_month = &months[months.len() - 2];
+
+    let current_snaps: Vec<_> = snapshots.iter().filter(|s| &s.month == current_month).collect();
+    let prev_snaps: Vec<_> = snapshots.iter().filter(|s| &s.month == prev_month).collect();
+
+    let contributions: f64 = current_snaps.iter().map(|s| s.total_contributions).sum();
+    let gains: f64 = current_snaps.iter().map(|s| s.capital_gain).sum();
+    let pct = if total_target > 0.0 { (total_current / total_target) * 100.0 } else { 100.0 };
+    let prev_total: f64 = prev_snaps.iter().map(|s| s.balance).sum();
+    let prev_pct = if total_target > 0.0 { (prev_total / total_target) * 100.0 } else { 100.0 };
+    let delta_pct = pct - prev_pct;
+
+    let month_names = [
+        "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+        "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
+    ];
+    let m: usize = current_month[5..7].parse().unwrap_or(1);
+    let month_name = month_names[m - 1].to_string();
+
+    Some(MonthlySummary { month_name, contributions, gains, pct, delta_pct })
+}
+
+fn cumulative_sparkline_svg(
+    snapshots: &[crate::aggregation::MonthlySnapshot],
+    accounts: &[crate::storage::Account],
+    width: f64,
+    height: f64,
+) -> String {
+    let mut months: Vec<String> = snapshots.iter().map(|s| s.month.clone()).collect();
+    months.sort();
+    months.dedup();
+    if months.len() < 2 { return String::new(); }
+
+    let mut totals: Vec<f64> = Vec::new();
+    let mut last_known: std::collections::HashMap<&str, f64> = accounts.iter()
+        .map(|a| (a.id.as_str(), a.initial_balance))
+        .collect();
+
+    for month in &months {
+        let mut total = 0.0;
+        for account in accounts {
+            let snap = snapshots.iter().find(|s| &s.month == month && s.account_id == account.id);
+            let balance = snap.map(|s| s.balance).unwrap_or(*last_known.get(account.id.as_str()).unwrap_or(&0.0));
+            if let Some(s) = snap { last_known.insert(&account.id, s.balance); }
+            total += balance;
+        }
+        totals.push(total);
+    }
+
+    let min_val = totals.iter().cloned().fold(f64::INFINITY, f64::min);
+    let max_val = totals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let range = max_val - min_val;
+    if range <= 0.0 { return String::new(); }
+
+    let padding = 2.0;
+    let draw_w = width - padding * 2.0;
+    let draw_h = height - padding * 2.0;
+
+    let points: Vec<String> = totals.iter().enumerate().map(|(i, v)| {
+        let x = padding + (i as f64 / (totals.len() - 1) as f64) * draw_w;
+        let y = padding + draw_h - ((v - min_val) / range) * draw_h;
+        format!("{:.1},{:.1}", x, y)
+    }).collect();
+
+    format!(
+        "<svg width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block;margin:6px 0\">\n  <polyline points=\"{pts}\" fill=\"none\" stroke=\"#00ff9f\" stroke-width=\"1.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n</svg>",
+        w = width, h = height, pts = points.join(" "),
+    )
 }
