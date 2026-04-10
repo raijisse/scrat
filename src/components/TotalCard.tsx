@@ -32,7 +32,6 @@ function formatMonthYear(d: Date): string {
 function computeMonthlySummary(
   snapshots: MonthlySnapshot[],
   accounts: Account[],
-  totalCurrent: number,
   totalTarget: number,
 ): { month: string; contributions: number; gains: number; deltaPct: number } | null {
   const months = [...new Set(snapshots.map((s) => s.month))].sort();
@@ -45,20 +44,25 @@ function computeMonthlySummary(
 
   const contributions = currentSnaps.reduce((sum, s) => sum + s.total_contributions, 0);
   const gains = currentSnaps.reduce((sum, s) => sum + s.capital_gain, 0);
-  const currentPct = totalTarget > 0 ? (totalCurrent / totalTarget) * 100 : 100;
 
-  // Compute previous month total using last known balance per account
-  // (not just accounts with snapshots that month)
-  let prevTotal = 0;
-  for (const account of accounts) {
-    const accountSnaps = snapshots
-      .filter((s) => s.account_id === account.id && s.month <= prevMonth)
-      .sort((a, b) => a.month.localeCompare(b.month));
-    prevTotal += accountSnaps.length > 0
-      ? accountSnaps[accountSnaps.length - 1].balance
-      : account.initial_balance;
+  // Compute both totals from snapshots only (consistent comparison, no portfolio values)
+  function totalAtMonth(upToMonth: string): number {
+    let total = 0;
+    for (const account of accounts) {
+      const accountSnaps = snapshots
+        .filter((s) => s.account_id === account.id && s.month <= upToMonth)
+        .sort((a, b) => a.month.localeCompare(b.month));
+      total += accountSnaps.length > 0
+        ? accountSnaps[accountSnaps.length - 1].balance
+        : account.initial_balance;
+    }
+    return total;
   }
 
+  const currentTotal = totalAtMonth(currentMonth);
+  const prevTotal = totalAtMonth(prevMonth);
+
+  const currentPct = totalTarget > 0 ? (currentTotal / totalTarget) * 100 : 100;
   const prevPct = totalTarget > 0 ? (prevTotal / totalTarget) * 100 : 100;
   const deltaPct = currentPct - prevPct;
 
@@ -113,7 +117,7 @@ export function TotalCard({ projection, snapshots, currency, accounts }: Props) 
       <ProgressBar value={progressPct} color={onTrack ? "var(--green)" : "var(--orange)"} />
 
       {(() => {
-        const summary = computeMonthlySummary(snapshots, accounts, totalCurrent, projection.total_target);
+        const summary = computeMonthlySummary(snapshots, accounts, projection.total_target);
         if (!summary) return null;
         const gainsColor = summary.gains >= 0 ? "var(--green)" : "var(--red)";
         const deltaColor = summary.deltaPct >= 0 ? "var(--green)" : "var(--orange)";
