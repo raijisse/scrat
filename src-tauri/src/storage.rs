@@ -1,9 +1,33 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
+
+#[derive(Debug)]
+pub enum StorageError {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+}
+
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StorageError::Io(e) => write!(f, "I/O error: {}", e),
+            StorageError::Json(e) => write!(f, "JSON error: {}", e),
+        }
+    }
+}
+
+impl From<std::io::Error> for StorageError {
+    fn from(e: std::io::Error) -> Self { StorageError::Io(e) }
+}
+
+impl From<serde_json::Error> for StorageError {
+    fn from(e: serde_json::Error) -> Self { StorageError::Json(e) }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Account {
@@ -18,6 +42,8 @@ pub struct Account {
     /// When set, used for accurate capital gain calculation instead of summing entry contributions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_deposits: Option<f64>,
+    #[serde(default = "default_category")]
+    pub category: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,6 +113,10 @@ pub struct AppData {
     pub positions: Vec<Position>,
 }
 
+fn default_category() -> String {
+    "safe".into()
+}
+
 fn default_property_share() -> f64 {
     1.0
 }
@@ -99,10 +129,10 @@ impl AppData {
     pub fn default_data() -> Self {
         AppData {
             accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None },
+                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, category: "safe".into() },
+                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, category: "retirement".into() },
+                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, category: "market".into() },
+                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, category: "market".into() },
             ],
             entries: vec![],
             properties: vec![],
@@ -114,6 +144,48 @@ impl AppData {
             positions: vec![],
         }
     }
+}
+
+// --- Web config ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebConfig {
+    pub web_token: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+}
+
+fn default_port() -> u16 {
+    3001
+}
+
+fn config_file_path() -> PathBuf {
+    base_dir().join("config.json")
+}
+
+pub fn load_config() -> Result<WebConfig, StorageError> {
+    let path = config_file_path();
+    if path.exists() {
+        let content = fs::read_to_string(&path)?;
+        Ok(serde_json::from_str(&content)?)
+    } else {
+        let config = WebConfig {
+            web_token: Uuid::new_v4().to_string().replace("-", ""),
+            port: 3001,
+        };
+        save_config(&config)?;
+        Ok(config)
+    }
+}
+
+pub fn save_config(config: &WebConfig) -> Result<(), StorageError> {
+    let path = config_file_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(config)?;
+    fs::write(&path, json)?;
+    Ok(())
 }
 
 // --- Profile management ---
@@ -174,29 +246,30 @@ pub fn unified_dashboard_path() -> PathBuf {
     base_dir().join("dashboard.html")
 }
 
-pub fn load_profiles() -> ProfilesConfig {
+pub fn load_profiles() -> Result<ProfilesConfig, StorageError> {
     let path = profiles_file_path();
     if path.exists() {
-        let content = fs::read_to_string(&path).expect("Failed to read profiles.json");
-        serde_json::from_str(&content).expect("Failed to parse profiles.json")
+        let content = fs::read_to_string(&path)?;
+        Ok(serde_json::from_str(&content)?)
     } else {
         let config = ProfilesConfig {
             profiles: vec![
                 Profile { id: "regis".into(), name: "Régis".into(), color: "#00ff9f".into() },
             ],
         };
-        save_profiles(&config);
-        config
+        save_profiles(&config)?;
+        Ok(config)
     }
 }
 
-pub fn save_profiles(config: &ProfilesConfig) {
+pub fn save_profiles(config: &ProfilesConfig) -> Result<(), StorageError> {
     let path = profiles_file_path();
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("Failed to create base directory");
+        fs::create_dir_all(parent)?;
     }
-    let json = serde_json::to_string_pretty(config).expect("Failed to serialize profiles");
-    fs::write(&path, json).expect("Failed to write profiles.json");
+    let json = serde_json::to_string_pretty(config)?;
+    fs::write(&path, json)?;
+    Ok(())
 }
 
 /// Migrate from flat layout (data.json at root) to profile layout (regis/data.json).
@@ -216,30 +289,31 @@ fn migrate_to_profiles_if_needed() {
 
 // --- Data loading/saving (profile-aware) ---
 
-pub fn load_data(profile: &str) -> AppData {
+pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
     migrate_to_profiles_if_needed();
     let path = data_file_path(profile);
     if path.exists() {
-        let content = fs::read_to_string(&path).expect("Failed to read data file");
-        serde_json::from_str(&content).expect("Failed to parse data file")
+        let content = fs::read_to_string(&path)?;
+        Ok(serde_json::from_str(&content)?)
     } else {
         let data = AppData::default_data();
-        save_data(profile, &data);
-        data
+        save_data(profile, &data)?;
+        Ok(data)
     }
 }
 
-pub fn save_data(profile: &str, data: &AppData) {
+pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
     let path = data_file_path(profile);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("Failed to create data directory");
+        fs::create_dir_all(parent)?;
     }
-    let json = serde_json::to_string_pretty(data).expect("Failed to serialize data");
-    fs::write(&path, json).expect("Failed to write data file");
+    let json = serde_json::to_string_pretty(data)?;
+    fs::write(&path, json)?;
+    Ok(())
 }
 
-pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64) -> Entry {
-    let mut data = load_data(profile);
+pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64) -> Result<Entry, StorageError> {
+    let mut data = load_data(profile)?;
     // Auto-increment total_deposits when contribution > 0
     if contribution > 0.0 {
         if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
@@ -256,19 +330,19 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
         balance,
     };
     data.entries.push(entry.clone());
-    save_data(profile, &data);
-    entry
+    save_data(profile, &data)?;
+    Ok(entry)
 }
 
-pub fn delete_entry(profile: &str, entry_id: &str) -> bool {
-    let mut data = load_data(profile);
+pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError> {
+    let mut data = load_data(profile)?;
     let len_before = data.entries.len();
     data.entries.retain(|e| e.id != entry_id);
     let deleted = data.entries.len() < len_before;
     if deleted {
-        save_data(profile, &data);
+        save_data(profile, &data)?;
     }
-    deleted
+    Ok(deleted)
 }
 
 pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_targets: &[(String, f64)]) {
@@ -280,25 +354,25 @@ pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_t
     }
 }
 
-pub fn set_yearly_targets(profile: &str, archive_year: u16, new_targets: &[(String, f64)]) {
-    let mut data = load_data(profile);
+pub fn set_yearly_targets(profile: &str, archive_year: u16, new_targets: &[(String, f64)]) -> Result<(), StorageError> {
+    let mut data = load_data(profile)?;
     set_yearly_targets_in_memory(&mut data, archive_year, new_targets);
-    save_data(profile, &data);
+    save_data(profile, &data)
 }
 
-pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> bool {
-    let mut data = load_data(profile);
+pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> Result<bool, StorageError> {
+    let mut data = load_data(profile)?;
     if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
         account.target = target;
-        save_data(profile, &data);
-        true
+        save_data(profile, &data)?;
+        Ok(true)
     } else {
-        false
+        Ok(false)
     }
 }
 
-pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f64) -> Property {
-    let mut data = load_data(profile);
+pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f64) -> Result<Property, StorageError> {
+    let mut data = load_data(profile)?;
     let property = Property {
         id: Uuid::new_v4().to_string(),
         label,
@@ -306,20 +380,20 @@ pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f6
         share,
     };
     data.properties.push(property.clone());
-    save_data(profile, &data);
-    property
+    save_data(profile, &data)?;
+    Ok(property)
 }
 
-pub fn delete_property(profile: &str, property_id: &str) -> bool {
-    let mut data = load_data(profile);
+pub fn delete_property(profile: &str, property_id: &str) -> Result<bool, StorageError> {
+    let mut data = load_data(profile)?;
     let len_before = data.properties.len();
     data.properties.retain(|p| p.id != property_id);
     let deleted = data.properties.len() < len_before;
     if deleted {
         data.property_updates.retain(|u| u.property_id != property_id);
-        save_data(profile, &data);
+        save_data(profile, &data)?;
     }
-    deleted
+    Ok(deleted)
 }
 
 pub fn add_property_update(
@@ -328,8 +402,8 @@ pub fn add_property_update(
     date: NaiveDate,
     estimated_value: f64,
     crd: f64,
-) -> PropertyUpdate {
-    let mut data = load_data(profile);
+) -> Result<PropertyUpdate, StorageError> {
+    let mut data = load_data(profile)?;
     let update = PropertyUpdate {
         id: Uuid::new_v4().to_string(),
         property_id,
@@ -338,12 +412,12 @@ pub fn add_property_update(
         crd,
     };
     data.property_updates.push(update.clone());
-    save_data(profile, &data);
-    update
+    save_data(profile, &data)?;
+    Ok(update)
 }
 
-pub fn add_position(profile: &str, account_id: String, ticker: String, label: String, shares: f64, avg_cost: f64) -> Position {
-    let mut data = load_data(profile);
+pub fn add_position(profile: &str, account_id: String, ticker: String, label: String, shares: f64, avg_cost: f64) -> Result<Position, StorageError> {
+    let mut data = load_data(profile)?;
     let position = Position {
         id: Uuid::new_v4().to_string(),
         account_id,
@@ -353,31 +427,31 @@ pub fn add_position(profile: &str, account_id: String, ticker: String, label: St
         avg_cost,
     };
     data.positions.push(position.clone());
-    save_data(profile, &data);
-    position
+    save_data(profile, &data)?;
+    Ok(position)
 }
 
-pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: f64) -> bool {
-    let mut data = load_data(profile);
+pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: f64) -> Result<bool, StorageError> {
+    let mut data = load_data(profile)?;
     if let Some(pos) = data.positions.iter_mut().find(|p| p.id == position_id) {
         pos.shares = shares;
         pos.avg_cost = avg_cost;
-        save_data(profile, &data);
-        true
+        save_data(profile, &data)?;
+        Ok(true)
     } else {
-        false
+        Ok(false)
     }
 }
 
-pub fn delete_position(profile: &str, position_id: &str) -> bool {
-    let mut data = load_data(profile);
+pub fn delete_position(profile: &str, position_id: &str) -> Result<bool, StorageError> {
+    let mut data = load_data(profile)?;
     let len_before = data.positions.len();
     data.positions.retain(|p| p.id != position_id);
     let deleted = data.positions.len() < len_before;
     if deleted {
-        save_data(profile, &data);
+        save_data(profile, &data)?;
     }
-    deleted
+    Ok(deleted)
 }
 
 #[cfg(test)]

@@ -99,6 +99,7 @@ mod tests {
                 color: "#00d4ff".into(),
                 target_history: HashMap::new(),
                 total_deposits: None,
+                category: "market".into(),
             }],
             entries: vec![],
             properties: vec![],

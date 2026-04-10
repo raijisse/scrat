@@ -12,6 +12,7 @@ export interface Account {
   color: string;
   target_history: Record<number, number>;
   total_deposits?: number;
+  category?: string;  // "safe" | "market" | "retirement", defaults to "safe"
 }
 
 export interface Entry {
