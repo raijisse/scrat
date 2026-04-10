@@ -102,6 +102,49 @@ pub async fn search_ticker(query: &str) -> Vec<SearchResult> {
     }
 }
 
+/// Fetch closing prices for a list of tickers at a specific date.
+/// Looks back up to 5 days to handle weekends/holidays.
+pub async fn fetch_historical_quotes(tickers: &[String], date: chrono::NaiveDate) -> HashMap<String, f64> {
+    let provider = match yahoo::YahooConnector::new() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("Failed to create Yahoo connector for historical quotes: {}", e);
+            return HashMap::new();
+        }
+    };
+
+    // Convert NaiveDate to time::OffsetDateTime range: [date-5days, date+1day]
+    let end_date = date + chrono::Duration::days(1);
+    let start_date = date - chrono::Duration::days(5);
+
+    let to_offset_dt = |d: chrono::NaiveDate| -> time::OffsetDateTime {
+        let midnight = d.and_hms_opt(0, 0, 0).unwrap();
+        let ts = midnight.and_utc().timestamp();
+        time::OffsetDateTime::from_unix_timestamp(ts).unwrap()
+    };
+
+    let start = to_offset_dt(start_date);
+    let end = to_offset_dt(end_date);
+
+    let mut results = HashMap::new();
+    for ticker in tickers {
+        match provider.get_quote_history(ticker, start, end).await {
+            Ok(response) => {
+                if let Ok(quotes) = response.quotes() {
+                    // Take the last quote (closest to target date)
+                    if let Some(q) = quotes.last() {
+                        results.insert(ticker.clone(), q.close);
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("Failed to fetch historical quote for {}: {}", ticker, e);
+            }
+        }
+    }
+    results
+}
+
 /// Fetch quotes into cache if the cache doesn't have them yet.
 pub async fn ensure_loaded(cache: &QuoteCache, tickers: &[String]) {
     if tickers.is_empty() {
