@@ -33,6 +33,8 @@ function computeMonthlySummary(
   snapshots: MonthlySnapshot[],
   accounts: Account[],
   totalTarget: number,
+  portfolioSnapshots: Record<string, number>,
+  livePortfolioValues: Record<string, number>,
 ): { month: string; contributions: number; gains: number; deltaPct: number } | null {
   const months = [...new Set(snapshots.map((s) => s.month))].sort();
   if (months.length < 2) return null;
@@ -45,8 +47,7 @@ function computeMonthlySummary(
   const contributions = currentSnaps.reduce((sum, s) => sum + s.total_contributions, 0);
   const gains = currentSnaps.reduce((sum, s) => sum + s.capital_gain, 0);
 
-  // Compute both totals from snapshots only (consistent comparison, no portfolio values)
-  function totalAtMonth(upToMonth: string): number {
+  function totalAtMonth(upToMonth: string, isCurrentMonth: boolean): number {
     let total = 0;
     for (const account of accounts) {
       const accountSnaps = snapshots
@@ -55,12 +56,19 @@ function computeMonthlySummary(
       total += accountSnaps.length > 0
         ? accountSnaps[accountSnaps.length - 1].balance
         : account.initial_balance;
+      // Add portfolio value
+      if (isCurrentMonth) {
+        total += livePortfolioValues[account.id] ?? 0;
+      } else {
+        const key = `${upToMonth}_${account.id}`;
+        total += portfolioSnapshots[key] ?? 0;
+      }
     }
     return total;
   }
 
-  const currentTotal = totalAtMonth(currentMonth);
-  const prevTotal = totalAtMonth(prevMonth);
+  const currentTotal = totalAtMonth(currentMonth, true);
+  const prevTotal = totalAtMonth(prevMonth, false);
 
   const currentPct = totalTarget > 0 ? (currentTotal / totalTarget) * 100 : 100;
   const prevPct = totalTarget > 0 ? (prevTotal / totalTarget) * 100 : 100;
@@ -78,9 +86,11 @@ interface Props {
   snapshots: MonthlySnapshot[];
   currency: string;
   accounts: Account[];
+  portfolioSnapshots: Record<string, number>;
+  livePortfolioValues: Record<string, number>;
 }
 
-export function TotalCard({ projection, snapshots, currency, accounts }: Props) {
+export function TotalCard({ projection, snapshots, currency, accounts, portfolioSnapshots, livePortfolioValues }: Props) {
   const streak = computeStreak(snapshots);
   const totalCurrent = projection.total_current;
   const progressPct = (totalCurrent / projection.total_target) * 100;
@@ -117,7 +127,7 @@ export function TotalCard({ projection, snapshots, currency, accounts }: Props) 
       <ProgressBar value={progressPct} color={onTrack ? "var(--green)" : "var(--orange)"} />
 
       {(() => {
-        const summary = computeMonthlySummary(snapshots, accounts, projection.total_target);
+        const summary = computeMonthlySummary(snapshots, accounts, projection.total_target, portfolioSnapshots, livePortfolioValues);
         if (!summary) return null;
         const gainsColor = summary.gains >= 0 ? "var(--green)" : "var(--red)";
         const deltaColor = summary.deltaPct >= 0 ? "var(--green)" : "var(--orange)";

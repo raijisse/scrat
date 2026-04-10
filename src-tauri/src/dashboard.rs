@@ -542,7 +542,7 @@ pub fn refresh_dashboard(
         ).unwrap();
 
         // Task 5: Monthly summary
-        if let Some(summary) = compute_monthly_summary(&snapshots, &data.accounts, total_target) {
+        if let Some(summary) = compute_monthly_summary(&snapshots, &data.accounts, total_target, &data.portfolio_snapshots, portfolio_values) {
             let gains_color = if summary.gains >= 0.0 { "#00ff9f" } else { "#ff5555" };
             let gains_sign = if summary.gains >= 0.0 { "+" } else { "" };
             let delta_color = if summary.delta_pct >= 0.0 { "#00ff9f" } else { "#ff9f43" };
@@ -982,6 +982,8 @@ fn compute_monthly_summary(
     snapshots: &[crate::aggregation::MonthlySnapshot],
     accounts: &[crate::storage::Account],
     total_target: f64,
+    portfolio_snapshots: &std::collections::HashMap<String, f64>,
+    live_portfolio_values: &std::collections::HashMap<String, f64>,
 ) -> Option<MonthlySummary> {
     let mut months: Vec<String> = snapshots.iter().map(|s| s.month.clone()).collect();
     months.sort();
@@ -996,19 +998,25 @@ fn compute_monthly_summary(
     let contributions: f64 = current_snaps.iter().map(|s| s.total_contributions).sum();
     let gains: f64 = current_snaps.iter().map(|s| s.capital_gain).sum();
 
-    // Compute both totals from snapshots only (consistent, no portfolio values)
-    let total_at_month = |up_to: &str| -> f64 {
+    let total_at_month = |up_to: &str, is_current: bool| -> f64 {
         accounts.iter().map(|account| {
-            snapshots.iter()
+            let cash = snapshots.iter()
                 .filter(|s| s.account_id == account.id && s.month.as_str() <= up_to)
                 .max_by(|a, b| a.month.cmp(&b.month))
                 .map(|s| s.balance)
-                .unwrap_or(account.initial_balance)
+                .unwrap_or(account.initial_balance);
+            let portfolio = if is_current {
+                live_portfolio_values.get(&account.id).copied().unwrap_or(0.0)
+            } else {
+                let key = format!("{}_{}", up_to, account.id);
+                portfolio_snapshots.get(&key).copied().unwrap_or(0.0)
+            };
+            cash + portfolio
         }).sum()
     };
 
-    let current_total = total_at_month(current_month);
-    let prev_total = total_at_month(prev_month);
+    let current_total = total_at_month(current_month, true);
+    let prev_total = total_at_month(prev_month, false);
 
     let current_pct = if total_target > 0.0 { (current_total / total_target) * 100.0 } else { 100.0 };
     let prev_pct = if total_target > 0.0 { (prev_total / total_target) * 100.0 } else { 100.0 };

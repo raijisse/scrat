@@ -33,6 +33,7 @@ function App() {
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
   const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
+  const [portfolioSnapshots, setPortfolioSnapshots] = useState<Record<string, number>>({});
   const [propertyUpdates, setPropertyUpdates] = useState<PropertyUpdate[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
@@ -56,6 +57,7 @@ function App() {
     setNetWorth(data.net_worth);
     setUltimateTarget(data.ultimate_target);
     setPortfolios(data.portfolios ?? {});
+    setPortfolioSnapshots(data.portfolio_snapshots ?? {});
     setPropertyUpdates(data.property_updates ?? []);
     setCurrency(data.currency);
     // Detect if yearly targets need updating
@@ -253,7 +255,16 @@ function App() {
             <div className="card-header" style={{ color: "var(--green)" }}>TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
-                <TotalCard projection={projection} snapshots={snapshots} currency={currency} accounts={accounts} />
+                <TotalCard
+                  projection={projection}
+                  snapshots={snapshots}
+                  currency={currency}
+                  accounts={accounts}
+                  portfolioSnapshots={portfolioSnapshots}
+                  livePortfolioValues={Object.fromEntries(
+                    Object.entries(portfolios).map(([id, p]) => [id, p.total_value])
+                  )}
+                />
               ) : (
                 <span className="text-secondary">Loading...</span>
               )}
