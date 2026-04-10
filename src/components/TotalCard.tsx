@@ -29,6 +29,35 @@ function formatMonthYear(d: Date): string {
   return `${months[d.getMonth()]} ${d.getFullYear()}`;
 }
 
+function computeMonthlySummary(
+  snapshots: MonthlySnapshot[],
+  totalCurrent: number,
+  totalTarget: number,
+): { month: string; contributions: number; gains: number; pct: number; deltaPct: number } | null {
+  const months = [...new Set(snapshots.map((s) => s.month))].sort();
+  if (months.length < 2) return null;
+
+  const currentMonth = months[months.length - 1];
+  const prevMonth = months[months.length - 2];
+
+  const currentSnaps = snapshots.filter((s) => s.month === currentMonth);
+  const prevSnaps = snapshots.filter((s) => s.month === prevMonth);
+
+  const contributions = currentSnaps.reduce((sum, s) => sum + s.total_contributions, 0);
+  const gains = currentSnaps.reduce((sum, s) => sum + s.capital_gain, 0);
+  const pct = totalTarget > 0 ? (totalCurrent / totalTarget) * 100 : 100;
+
+  const prevTotal = prevSnaps.reduce((sum, s) => sum + s.balance, 0);
+  const prevPct = totalTarget > 0 ? (prevTotal / totalTarget) * 100 : 100;
+  const deltaPct = pct - prevPct;
+
+  const [, m] = currentMonth.split("-");
+  const names = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+  const month = names[parseInt(m) - 1];
+
+  return { month, contributions, gains, pct, deltaPct };
+}
+
 interface Props {
   projection: Projection;
   snapshots: MonthlySnapshot[];
@@ -70,6 +99,22 @@ export function TotalCard({ projection, snapshots, currency }: Props) {
       </div>
 
       <ProgressBar value={progressPct} color={onTrack ? "var(--green)" : "var(--orange)"} />
+
+      {(() => {
+        const summary = computeMonthlySummary(snapshots, totalCurrent, projection.total_target);
+        if (!summary) return null;
+        const gainsColor = summary.gains >= 0 ? "var(--green)" : "var(--red)";
+        const deltaColor = summary.deltaPct >= 0 ? "var(--green)" : "var(--orange)";
+        const deltaSign = summary.deltaPct >= 0 ? "+" : "";
+        const gainsSign = summary.gains >= 0 ? "+" : "";
+        return (
+          <div className="monthly-summary">
+            {summary.month} : +{formatCurrency(summary.contributions, currency)} versés
+            {" · "}<span style={{ color: gainsColor }}>{gainsSign}{formatCurrency(summary.gains, currency)} gains</span>
+            {" · "}{summary.pct.toFixed(1)}% <span style={{ color: deltaColor }}>({deltaSign}{summary.deltaPct.toFixed(1)}%)</span>
+          </div>
+        );
+      })()}
 
       <div className="total-stats">
         <div className="total-projection">
