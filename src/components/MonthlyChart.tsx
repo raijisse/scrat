@@ -25,6 +25,7 @@ interface Props {
 
 export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency, portfolios }: Props) {
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"monthly" | "cumulative">("monthly");
 
   if (snapshots.length === 0) {
     return <div className="chart-empty">Pas encore de donnees</div>;
@@ -62,64 +63,138 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
     return row;
   });
 
+  const cumulativeData = chartData.map((row) => ({
+    month: row.month,
+    rawMonth: row.rawMonth,
+    total: row.total,
+  }));
+
   return (
     <div className="monthly-chart">
-      <ResponsiveContainer width="100%" height={220}>
-        <AreaChart
-          data={chartData}
-          margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          onClick={(e: any) => {
-            const raw = e?.activePayload?.[0]?.payload?.rawMonth;
-            if (raw) setSelectedMonth(selectedMonth === raw ? null : raw);
-          }}
-          style={{ cursor: "pointer" }}
+      <div className="chart-toggle">
+        <button
+          className={`chart-toggle-btn ${viewMode === "monthly" ? "active" : ""}`}
+          onClick={() => setViewMode("monthly")}
         >
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-          <XAxis
-            dataKey="month"
-            stroke="var(--text-secondary)"
-            fontSize={10}
-            tickLine={false}
-          />
-          <YAxis
-            stroke="var(--text-secondary)"
-            fontSize={10}
-            tickLine={false}
-            tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
-          />
-          <Tooltip content={<ChartTooltip accounts={accounts} currency={currency} />} />
-          <ReferenceLine
-            y={totalTarget}
-            stroke="var(--text-secondary)"
-            strokeDasharray="6 4"
-            label={{
-              value: `Target ${formatCurrency(totalTarget, currency)}`,
-              position: "right",
-              fill: "var(--text-secondary)",
-              fontSize: 10,
-            }}
-          />
-          {accounts.map((account) => (
-            <Area
-              key={account.id}
-              type="monotone"
-              dataKey={account.id}
-              name={account.label}
-              stackId="1"
-              stroke={themeColor(account.color)}
-              fill={themeColor(account.color)}
-              fillOpacity={0.15}
-              strokeWidth={1.5}
-            />
-          ))}
-          <Legend
-            wrapperStyle={{ fontSize: 10, fontFamily: "inherit" }}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
+          Mensuel
+        </button>
+        <button
+          className={`chart-toggle-btn ${viewMode === "cumulative" ? "active" : ""}`}
+          onClick={() => setViewMode("cumulative")}
+        >
+          Cumulé
+        </button>
+      </div>
 
-      {selectedMonth && (
+      {viewMode === "monthly" ? (
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart
+            data={chartData}
+            margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            onClick={(e: any) => {
+              const raw = e?.activePayload?.[0]?.payload?.rawMonth;
+              if (raw) setSelectedMonth(selectedMonth === raw ? null : raw);
+            }}
+            style={{ cursor: "pointer" }}
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+            <XAxis
+              dataKey="month"
+              stroke="var(--text-secondary)"
+              fontSize={10}
+              tickLine={false}
+            />
+            <YAxis
+              stroke="var(--text-secondary)"
+              fontSize={10}
+              tickLine={false}
+              tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+            />
+            <Tooltip content={<ChartTooltip accounts={accounts} currency={currency} />} />
+            <ReferenceLine
+              y={totalTarget}
+              stroke="var(--text-secondary)"
+              strokeDasharray="6 4"
+              label={{
+                value: `Target ${formatCurrency(totalTarget, currency)}`,
+                position: "right",
+                fill: "var(--text-secondary)",
+                fontSize: 10,
+              }}
+            />
+            {accounts.map((account) => (
+              <Area
+                key={account.id}
+                type="monotone"
+                dataKey={account.id}
+                name={account.label}
+                stackId="1"
+                stroke={themeColor(account.color)}
+                fill={themeColor(account.color)}
+                fillOpacity={0.15}
+                strokeWidth={1.5}
+              />
+            ))}
+            <Legend
+              wrapperStyle={{ fontSize: 10, fontFamily: "inherit" }}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      ) : (
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart
+            data={cumulativeData}
+            margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+            <XAxis
+              dataKey="month"
+              stroke="var(--text-secondary)"
+              fontSize={10}
+              tickLine={false}
+            />
+            <YAxis
+              stroke="var(--text-secondary)"
+              fontSize={10}
+              tickLine={false}
+              tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+            />
+            <Tooltip
+              contentStyle={{
+                background: "var(--bg-card)",
+                border: "1px solid var(--border)",
+                borderRadius: 6,
+                fontSize: 11,
+                fontFamily: "inherit",
+              }}
+              formatter={(value: number) => [formatCurrency(value, currency), "Total"]}
+            />
+            <ReferenceLine
+              y={totalTarget}
+              stroke="var(--text-secondary)"
+              strokeDasharray="6 4"
+              label={{
+                value: `Target ${formatCurrency(totalTarget, currency)}`,
+                position: "right",
+                fill: "var(--text-secondary)",
+                fontSize: 10,
+              }}
+            />
+            <Area
+              type="monotone"
+              dataKey="total"
+              name="Total"
+              stroke="var(--green)"
+              fill="var(--green)"
+              fillOpacity={0.1}
+              strokeWidth={2}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      )}
+
+      {viewMode === "monthly" && selectedMonth && (
         <MonthDetail
           month={selectedMonth}
           entries={entries.filter((e) => e.date.startsWith(selectedMonth))}
