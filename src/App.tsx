@@ -253,7 +253,7 @@ function App() {
             <div className="card-header" style={{ color: "var(--green)" }}>TOTAL ÉPARGNE</div>
             <div className="card-body">
               {projection ? (
-                <TotalCard projection={projection} snapshots={snapshots} currency={currency} />
+                <TotalCard projection={projection} snapshots={snapshots} currency={currency} accounts={accounts} />
               ) : (
                 <span className="text-secondary">Loading...</span>
               )}

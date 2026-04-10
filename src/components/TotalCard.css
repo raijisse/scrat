@@ -122,3 +122,51 @@
 .sim-line-gold {
   color: var(--gold);
 }
+
+.allocation-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0 4px;
+}
+
+.allocation-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.allocation-label {
+  min-width: 55px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.allocation-bar-track {
+  flex: 1;
+  height: 6px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.allocation-bar-fill {
+  height: 100%;
+  opacity: 0.7;
+  border-radius: 3px;
+}
+
+.allocation-pct {
+  min-width: 28px;
+  text-align: right;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.allocation-amount {
+  min-width: 60px;
+  text-align: right;
+  color: var(--text-secondary);
+}

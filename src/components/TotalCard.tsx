@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Projection, MonthlySnapshot } from "../types";
+import type { Projection, MonthlySnapshot, Account } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { formatCurrency, computeStreak } from "../utils";
 import "./TotalCard.css";
@@ -62,9 +62,10 @@ interface Props {
   projection: Projection;
   snapshots: MonthlySnapshot[];
   currency: string;
+  accounts: Account[];
 }
 
-export function TotalCard({ projection, snapshots, currency }: Props) {
+export function TotalCard({ projection, snapshots, currency, accounts }: Props) {
   const streak = computeStreak(snapshots);
   const totalCurrent = projection.total_current;
   const progressPct = (totalCurrent / projection.total_target) * 100;
@@ -112,6 +113,46 @@ export function TotalCard({ projection, snapshots, currency }: Props) {
             {summary.month} : +{formatCurrency(summary.contributions, currency)} versés
             {" · "}<span style={{ color: gainsColor }}>{gainsSign}{formatCurrency(summary.gains, currency)} gains</span>
             {" · "}{summary.pct.toFixed(1)}% <span style={{ color: deltaColor }}>({deltaSign}{summary.deltaPct.toFixed(1)}%)</span>
+          </div>
+        );
+      })()}
+
+      {(() => {
+        const CATEGORIES: { key: string; label: string; color: string }[] = [
+          { key: "safe", label: "Sécurisé", color: "var(--green)" },
+          { key: "market", label: "Marchés", color: "var(--cyan)" },
+          { key: "retirement", label: "Retraite", color: "var(--purple)" },
+        ];
+
+        const totals: Record<string, number> = {};
+        for (const a of accounts) {
+          const cat = a.category || "safe";
+          const ap = projection.per_account.find((p) => p.account_id === a.id);
+          totals[cat] = (totals[cat] || 0) + (ap?.current_balance ?? 0);
+        }
+
+        const grandTotal = Object.values(totals).reduce((a, b) => a + b, 0);
+        if (grandTotal <= 0) return null;
+
+        const active = CATEGORIES.filter((c) => (totals[c.key] || 0) > 0);
+        if (active.length <= 1) return null;
+
+        return (
+          <div className="allocation-bars">
+            {active.map((cat) => {
+              const amount = totals[cat.key] || 0;
+              const pct = (amount / grandTotal) * 100;
+              return (
+                <div key={cat.key} className="allocation-row">
+                  <span className="allocation-label" style={{ color: cat.color }}>{cat.label}</span>
+                  <div className="allocation-bar-track">
+                    <div className="allocation-bar-fill" style={{ width: `${pct}%`, background: cat.color }} />
+                  </div>
+                  <span className="allocation-pct">{pct.toFixed(0)}%</span>
+                  <span className="allocation-amount">{formatCurrency(amount, currency)}</span>
+                </div>
+              );
+            })}
           </div>
         );
       })()}
