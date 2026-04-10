@@ -168,7 +168,8 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
                 fontSize: 11,
                 fontFamily: "inherit",
               }}
-              formatter={(value: number) => [formatCurrency(value, currency), "Total"]}
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              formatter={(value: any) => [formatCurrency(Number(value ?? 0), currency), "Total"]}
             />
             <ReferenceLine
               y={totalTarget}
