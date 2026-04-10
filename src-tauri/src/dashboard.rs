@@ -542,13 +542,13 @@ pub fn refresh_dashboard(
         ).unwrap();
 
         // Task 5: Monthly summary
-        if let Some(summary) = compute_monthly_summary(&snapshots, total_current, total_target) {
+        if let Some(summary) = compute_monthly_summary(&snapshots, &data.accounts, total_current, total_target) {
             let gains_color = if summary.gains >= 0.0 { "#00ff9f" } else { "#ff5555" };
             let gains_sign = if summary.gains >= 0.0 { "+" } else { "" };
             let delta_color = if summary.delta_pct >= 0.0 { "#00ff9f" } else { "#ff9f43" };
             let delta_sign = if summary.delta_pct >= 0.0 { "+" } else { "" };
             write!(html, r#"    <div style="font-size:11px;font-weight:500;color:#8a8aa0;margin:4px 0;white-space:nowrap">
-      {month} : +{contrib} versés · <span style="color:{gc}">{gs}{gains}</span> gains · {pct:.1}% <span style="color:{dc}">({ds}{dp:.1}%)</span>
+      {month} : +{contrib} versés · <span style="color:{gc}">{gs}{gains}</span> gains · <span style="color:{dc}">{ds}{dp:.1}% vs mois préc.</span>
     </div>
 "#,
                 month = summary.month_name,
@@ -556,7 +556,6 @@ pub fn refresh_dashboard(
                 gc = gains_color,
                 gs = gains_sign,
                 gains = format_money(summary.gains.abs(), &currency_symbol),
-                pct = summary.pct,
                 dc = delta_color,
                 ds = delta_sign,
                 dp = summary.delta_pct,
@@ -976,12 +975,12 @@ struct MonthlySummary {
     month_name: String,
     contributions: f64,
     gains: f64,
-    pct: f64,
     delta_pct: f64,
 }
 
 fn compute_monthly_summary(
     snapshots: &[crate::aggregation::MonthlySnapshot],
+    accounts: &[crate::storage::Account],
     total_current: f64,
     total_target: f64,
 ) -> Option<MonthlySummary> {
@@ -994,14 +993,22 @@ fn compute_monthly_summary(
     let prev_month = &months[months.len() - 2];
 
     let current_snaps: Vec<_> = snapshots.iter().filter(|s| &s.month == current_month).collect();
-    let prev_snaps: Vec<_> = snapshots.iter().filter(|s| &s.month == prev_month).collect();
 
     let contributions: f64 = current_snaps.iter().map(|s| s.total_contributions).sum();
     let gains: f64 = current_snaps.iter().map(|s| s.capital_gain).sum();
-    let pct = if total_target > 0.0 { (total_current / total_target) * 100.0 } else { 100.0 };
-    let prev_total: f64 = prev_snaps.iter().map(|s| s.balance).sum();
+    let current_pct = if total_target > 0.0 { (total_current / total_target) * 100.0 } else { 100.0 };
+
+    // Use last known balance per account up to prev_month (not just accounts with snapshots that month)
+    let mut prev_total = 0.0;
+    for account in accounts {
+        let last_snap = snapshots.iter()
+            .filter(|s| s.account_id == account.id && s.month.as_str() <= prev_month.as_str())
+            .max_by(|a, b| a.month.cmp(&b.month));
+        prev_total += last_snap.map(|s| s.balance).unwrap_or(account.initial_balance);
+    }
+
     let prev_pct = if total_target > 0.0 { (prev_total / total_target) * 100.0 } else { 100.0 };
-    let delta_pct = pct - prev_pct;
+    let delta_pct = current_pct - prev_pct;
 
     let month_names = [
         "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -1010,7 +1017,7 @@ fn compute_monthly_summary(
     let m: usize = current_month[5..7].parse().unwrap_or(1);
     let month_name = month_names[m - 1].to_string();
 
-    Some(MonthlySummary { month_name, contributions, gains, pct, delta_pct })
+    Some(MonthlySummary { month_name, contributions, gains, delta_pct })
 }
 
 fn cumulative_sparkline_svg(
