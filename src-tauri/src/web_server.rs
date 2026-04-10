@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{Local, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -214,6 +214,72 @@ async fn get_all_data(
         }
     }
     drop(cache_read);
+
+    // Lazily create portfolio snapshots for previous month if missing
+    let prev_month = {
+        let now = today;
+        if now.month() == 1 {
+            format!("{}-12", now.year() - 1)
+        } else {
+            format!("{}-{:02}", now.year(), now.month() - 1)
+        }
+    };
+    let mut snapshot_created = false;
+    {
+        let mut missing_tickers: Vec<String> = Vec::new();
+        let mut accounts_needing_snapshot: Vec<String> = Vec::new();
+        for account in &data.accounts {
+            let positions: Vec<_> = data.positions.iter()
+                .filter(|p| p.account_id == account.id)
+                .collect();
+            if positions.is_empty() { continue; }
+            let key = format!("{}_{}", prev_month, account.id);
+            if data.portfolio_snapshots.contains_key(&key) { continue; }
+            accounts_needing_snapshot.push(account.id.clone());
+            for pos in positions {
+                if !missing_tickers.contains(&pos.ticker) {
+                    missing_tickers.push(pos.ticker.clone());
+                }
+            }
+        }
+        if !missing_tickers.is_empty() {
+            let last_day = chrono::NaiveDate::parse_from_str(
+                &format!("{}-01", prev_month), "%Y-%m-%d"
+            ).ok().and_then(|d| {
+                if d.month() == 12 {
+                    chrono::NaiveDate::from_ymd_opt(d.year() + 1, 1, 1)
+                } else {
+                    chrono::NaiveDate::from_ymd_opt(d.year(), d.month() + 1, 1)
+                }
+            }).map(|d| d - chrono::Duration::days(1));
+
+            if let Some(last_day) = last_day {
+                let historical = quotes::fetch_historical_quotes(&missing_tickers, last_day).await;
+                if !historical.is_empty() {
+                    let mut updated_data = storage::load_data(&profile).unwrap_or(data.clone());
+                    for account_id in &accounts_needing_snapshot {
+                        let value: f64 = data.positions.iter()
+                            .filter(|p| &p.account_id == account_id)
+                            .map(|p| {
+                                let price = historical.get(&p.ticker).copied().unwrap_or(p.avg_cost);
+                                p.shares * price
+                            })
+                            .sum();
+                        let key = format!("{}_{}", prev_month, account_id);
+                        updated_data.portfolio_snapshots.insert(key, value);
+                    }
+                    let _ = storage::save_data(&profile, &updated_data);
+                    snapshot_created = true;
+                }
+            }
+        }
+    }
+    // Reload data if snapshots were created
+    let data = if snapshot_created {
+        storage::load_data(&profile).unwrap_or(data)
+    } else {
+        data
+    };
 
     // Refresh HTML dashboard with real portfolio values
     {
