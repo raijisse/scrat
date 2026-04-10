@@ -110,6 +110,7 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
               fontSize={10}
               tickLine={false}
               tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+              domain={[(dataMin: number) => Math.floor(dataMin * 0.9 / 1000) * 1000, "auto"]}
             />
             <Tooltip content={<ChartTooltip accounts={accounts} currency={currency} />} />
             <ReferenceLine
@@ -159,6 +160,7 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
               fontSize={10}
               tickLine={false}
               tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+              domain={[(dataMin: number) => Math.floor(dataMin * 0.9 / 1000) * 1000, "auto"]}
             />
             <Tooltip
               contentStyle={{
