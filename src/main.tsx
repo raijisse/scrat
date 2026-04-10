@@ -17,12 +17,15 @@ if (isTauri) {
   import("./web-api").then((api) => {
     // Check if we have a token — if not, show login
     if (!api.getToken()) {
-      mountLogin();
+      const authFailed = new URLSearchParams(window.location.search).get("auth") === "failed";
+      mountLogin(authFailed ? "Token invalide" : undefined);
       return;
     }
 
-    // Listen for 401 to show login again
-    window.addEventListener("scrat-unauthorized", () => mountLogin("Token invalide"));
+    // Listen for 401 to clear token and reload → login page will show
+    window.addEventListener("scrat-unauthorized", () => {
+      window.location.href = "/?auth=failed";
+    });
 
     let _currentProfile = "regis";
 
