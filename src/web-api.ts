@@ -2,20 +2,46 @@ import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, Ne
 
 const API = "";
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${API}${path}`);
+// Read token from URL query params or localStorage
+const urlToken = new URLSearchParams(window.location.search).get("token");
+if (urlToken) {
+  localStorage.setItem("scrat_token", urlToken);
+}
+let _token = urlToken || localStorage.getItem("scrat_token") || "";
+
+export function getToken(): string { return _token; }
+
+export function clearToken(): void {
+  _token = "";
+  localStorage.removeItem("scrat_token");
+}
+
+function authHeaders(): Record<string, string> {
+  return _token ? { "Authorization": `Bearer ${_token}` } : {};
+}
+
+async function handleResponse<T>(res: Response): Promise<T> {
+  if (res.status === 401) {
+    clearToken();
+    window.dispatchEvent(new CustomEvent("scrat-unauthorized"));
+    throw new Error("Unauthorized");
+  }
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return res.json();
+}
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${API}${path}`, { headers: authHeaders() });
+  return handleResponse(res);
 }
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-  return res.json();
+  return handleResponse(res);
 }
 
 export function getProfiles(): Promise<Profile[]> {
@@ -146,16 +172,16 @@ export function updatePosition(
 ): Promise<boolean> {
   return fetch(`${API}/api/position/${profile}/${positionId}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ shares, avg_cost: avgCost }),
-  }).then(r => r.json());
+  }).then(r => handleResponse(r));
 }
 
 export function deletePosition(
   profile: string,
   positionId: string,
 ): Promise<boolean> {
-  return fetch(`${API}/api/position/${profile}/${positionId}`, { method: "DELETE" }).then(r => r.json());
+  return fetch(`${API}/api/position/${profile}/${positionId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
 
 export function getPortfolio(
