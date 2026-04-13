@@ -299,12 +299,17 @@ pub fn refresh_dashboard(
         struct ProfileSummary {
             name: String,
             color: String,
-            current: f64,
-            target: f64,
+            current_savings: f64,
+            target_savings: f64,
+            net_worth: f64,
+            ultimate_target: Option<storage::UltimateTarget>,
         }
         let mut summaries = Vec::new();
-        let mut combined_current = 0.0;
-        let mut combined_target = 0.0;
+        let mut combined_savings_current = 0.0;
+        let mut combined_savings_target = 0.0;
+        let mut combined_nw = 0.0;
+        let mut combined_ut_amount = 0.0;
+        let mut has_ultimate = false;
         // Use the currency from the first profile
         let couple_currency = match storage::load_data(&profiles_config.profiles[0].id) {
             Ok(d) => currency_to_symbol(&d.currency),
@@ -316,24 +321,33 @@ pub fn refresh_dashboard(
             let empty = std::collections::HashMap::new();
             let pv = all_portfolio_values.get(&profile.id).unwrap_or(&empty);
             let proj = compute_projection(&data, today, pv);
-            combined_current += proj.total_current;
-            combined_target += proj.total_target;
+            let nw = compute_net_worth(&data, pv);
+            combined_savings_current += proj.total_current;
+            combined_savings_target += proj.total_target;
+            combined_nw += nw.total;
+            if let Some(ref ut) = data.ultimate_target {
+                combined_ut_amount += ut.amount;
+                has_ultimate = true;
+            }
             summaries.push(ProfileSummary {
                 name: profile.name.clone(),
                 color: profile.color.clone(),
-                current: proj.total_current,
-                target: proj.total_target,
+                current_savings: proj.total_current,
+                target_savings: proj.total_target,
+                net_worth: nw.total,
+                ultimate_target: data.ultimate_target.clone(),
             });
         }
 
-        let combined_pct = if combined_target > 0.0 {
-            (combined_current / combined_target * 100.0).min(100.0)
+        let savings_pct = if combined_savings_target > 0.0 {
+            (combined_savings_current / combined_savings_target * 100.0).min(100.0)
         } else { 100.0 };
 
         write!(html, r#"<div class="sections">
 <section class="card" style="border-color:#8a8aa0">
   <div class="card-header" style="color:#e0e0f0">VUE COUPLE</div>
   <div class="card-body">
+    <div style="font-size:10px;font-weight:600;letter-spacing:1px;color:#8a8aa0;margin-bottom:4px">ÉPARGNE</div>
     <div class="balance-line">
       <span style="color:#e0e0f0">{current}</span>
       <span class="balance-sep"> / </span>
@@ -341,13 +355,13 @@ pub fn refresh_dashboard(
     </div>
     {progress}
 "#,
-            current = format_money(combined_current, &couple_currency),
-            target = format_money(combined_target, &couple_currency),
-            progress = progress_bar_html(combined_pct, "#e0e0f0", false),
+            current = format_money(combined_savings_current, &couple_currency),
+            target = format_money(combined_savings_target, &couple_currency),
+            progress = progress_bar_html(savings_pct, "#e0e0f0", false),
         ).unwrap();
 
         for s in &summaries {
-            let pct = if s.target > 0.0 { (s.current / s.target * 100.0).min(100.0) } else { 100.0 };
+            let pct = if s.target_savings > 0.0 { (s.current_savings / s.target_savings * 100.0).min(100.0) } else { 100.0 };
             write!(html, r#"    <div class="detail-row" style="align-items:center;gap:8px;margin-top:4px">
       <span class="detail-label" style="color:{color};min-width:60px">{name}</span>
       <div style="flex:1">{progress}</div>
@@ -357,8 +371,45 @@ pub fn refresh_dashboard(
                 color = s.color,
                 name = escape_html(&s.name.to_uppercase()),
                 progress = progress_bar_html(pct, &s.color, false),
-                current = format_money(s.current, &couple_currency),
+                current = format_money(s.current_savings, &couple_currency),
             ).unwrap();
+        }
+
+        // Combined ultimate target / net worth
+        if has_ultimate {
+            let ut_pct = if combined_ut_amount > 0.0 {
+                (combined_nw / combined_ut_amount * 100.0).min(100.0)
+            } else { 100.0 };
+
+            write!(html, r#"    <div style="font-size:10px;font-weight:600;letter-spacing:1px;color:#d4a843;margin:12px 0 4px">OBJECTIF LONG TERME</div>
+    <div class="balance-line">
+      <span class="c-gold">{current}</span>
+      <span class="balance-sep"> / </span>
+      <span class="balance-target">{target}</span>
+    </div>
+    {progress}
+"#,
+                current = format_money(combined_nw, &couple_currency),
+                target = format_money(combined_ut_amount, &couple_currency),
+                progress = progress_bar_html(ut_pct, "#d4a843", false),
+            ).unwrap();
+
+            for s in &summaries {
+                let ut_amount = s.ultimate_target.as_ref().map(|u| u.amount).unwrap_or(0.0);
+                if ut_amount <= 0.0 { continue; }
+                let pct = (s.net_worth / ut_amount * 100.0).min(100.0);
+                write!(html, r#"    <div class="detail-row" style="align-items:center;gap:8px;margin-top:4px">
+      <span class="detail-label" style="color:{color};min-width:60px">{name}</span>
+      <div style="flex:1">{progress}</div>
+      <span class="detail-value" style="color:{color};white-space:nowrap">{current}</span>
+    </div>
+"#,
+                    color = s.color,
+                    name = escape_html(&s.name.to_uppercase()),
+                    progress = progress_bar_html(pct, &s.color, false),
+                    current = format_money(s.net_worth, &couple_currency),
+                ).unwrap();
+            }
         }
 
         write!(html, r#"  </div>
