@@ -102,26 +102,23 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
   const annualDone = totalCurrent - totalSoy;
   const annualPct = annualGap > 0 ? (annualDone / annualGap) * 100 : (totalCurrent >= projection.total_target ? 100 : 0);
 
-  const yearEnd = new Date(new Date().getFullYear(), 11, 31);
-  const onTrack = projection.estimated_target_date
-    ? new Date(projection.estimated_target_date) <= yearEnd
-    : false;
-
-  const countdown = formatCountdown(projection.estimated_target_date);
-
-  // Simulator
+  // Simulator — based on annual remaining gap
   const [simOpen, setSimOpen] = useState(false);
   const avgMonthly = projection.per_account.reduce(
-    (sum, a) => sum + a.monthly_avg_contribution, 0
+    (sum, a) => sum + a.monthly_avg_contribution + a.monthly_avg_gain, 0
   );
   const defaultAmount = Math.round(avgMonthly / 50) * 50 || 200;
   const [simAmount, setSimAmount] = useState(defaultAmount);
 
-  const remaining = projection.total_target - totalCurrent;
-  const monthsToAnnual = simAmount > 0 ? Math.ceil(Math.max(remaining, 0) / simAmount) : null;
-  const annualDate = monthsToAnnual !== null
-    ? new Date(Date.now() + monthsToAnnual * 30.44 * 24 * 60 * 60 * 1000)
-    : null;
+  const annualRemaining = Math.max(projection.total_target - totalCurrent, 0);
+  const monthsToTarget = simAmount > 0 ? Math.ceil(annualRemaining / simAmount) : null;
+  const remainingMonthsInYear = 12 - new Date().getMonth();
+  const onTrack = annualRemaining <= 0 || (monthsToTarget !== null && monthsToTarget <= remainingMonthsInYear);
+  const countdown = annualRemaining <= 0
+    ? "Objectif atteint !"
+    : monthsToTarget !== null
+      ? formatCountdown(new Date(Date.now() + monthsToTarget * 30.44 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10))
+      : null;
 
   return (
     <div className="total-card-content">
@@ -236,11 +233,11 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
             <span className="sim-amount">{formatCurrency(simAmount, currency)}/mois</span>
           </div>
           <div className="sim-results">
-            {remaining <= 0 ? (
+            {annualRemaining <= 0 ? (
               <div className="sim-line sim-line-green">Objectif annuel déjà atteint</div>
-            ) : annualDate ? (
+            ) : monthsToTarget !== null ? (
               <div className="sim-line">
-                Objectif en <strong>{formatMonthYear(annualDate)}</strong>
+                Objectif en <strong>{formatMonthYear(new Date(Date.now() + monthsToTarget * 30.44 * 24 * 60 * 60 * 1000))}</strong>
               </div>
             ) : null}
           </div>
