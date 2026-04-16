@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Account, AccountProjection, MonthlySnapshot, Portfolio } from "../types";
+import type { Account, AccountProjection, MonthlySnapshot, Portfolio, Position } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { Sparkline } from "./Sparkline";
 import { formatCurrency, themeColor, startOfYearBalance } from "../utils";
@@ -13,9 +13,11 @@ interface Props {
   portfolio: Portfolio | null;
   currency: string;
   onTargetChanged: () => void;
+  portfolioSnapshots: Record<string, number>;
+  positions: Position[];
 }
 
-export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged }: Props) {
+export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots, positions }: Props) {
   const [editing, setEditing] = useState(false);
   const [targetValue, setTargetValue] = useState("");
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const totalBalance = projection?.current_balance ?? account.initial_balance;
   const cashBalance = totalBalance - portfolioValue;
   const progressPct = (totalBalance / account.target) * 100;
-  const soyBalance = startOfYearBalance(account.id, account.initial_balance, snapshots);
+  const soyBalance = startOfYearBalance(account.id, account.initial_balance, snapshots, portfolioSnapshots, positions);
   const annualGap = account.target - soyBalance;
   const annualDone = totalBalance - soyBalance;
   const annualPct = annualGap > 0 ? (annualDone / annualGap) * 100 : (totalBalance >= account.target ? 100 : 0);

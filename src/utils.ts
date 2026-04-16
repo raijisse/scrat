@@ -25,17 +25,26 @@ export function computeStreak(snapshots: { month: string; total_contributions: n
   return streak;
 }
 
-/** Get the balance of an account at the end of last year (last snapshot of December prev year, or initial_balance). */
+/** Get the total balance of an account at the end of last year (cash + portfolio). */
 export function startOfYearBalance(
   accountId: string,
   initialBalance: number,
   snapshots: { month: string; account_id: string; balance: number }[],
+  portfolioSnapshots?: Record<string, number>,
+  positions?: { account_id: string; shares: number; avg_cost: number }[],
 ): number {
   const prevDec = `${new Date().getFullYear() - 1}-12`;
   const decSnap = snapshots
     .filter((s) => s.account_id === accountId && s.month <= prevDec)
     .sort((a, b) => a.month.localeCompare(b.month));
-  return decSnap.length > 0 ? decSnap[decSnap.length - 1].balance : initialBalance;
+  const cash = decSnap.length > 0 ? decSnap[decSnap.length - 1].balance : initialBalance;
+  // Add portfolio value at end of previous year
+  const portfolioKey = `${prevDec}_${accountId}`;
+  const portfolioValue = portfolioSnapshots?.[portfolioKey]
+    ?? positions?.filter((p) => p.account_id === accountId)
+        .reduce((sum, p) => sum + p.shares * p.avg_cost, 0)
+    ?? 0;
+  return cash + portfolioValue;
 }
 
 export function formatCurrency(n: number, currency: string = "EUR"): string {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Projection, MonthlySnapshot, Account } from "../types";
+import type { Projection, MonthlySnapshot, Account, Position } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { formatCurrency, computeStreak, startOfYearBalance } from "../utils";
 import "./TotalCard.css";
@@ -88,15 +88,16 @@ interface Props {
   accounts: Account[];
   portfolioSnapshots: Record<string, number>;
   livePortfolioValues: Record<string, number>;
+  positions: Position[];
 }
 
-export function TotalCard({ projection, snapshots, currency, accounts, portfolioSnapshots, livePortfolioValues }: Props) {
+export function TotalCard({ projection, snapshots, currency, accounts, portfolioSnapshots, livePortfolioValues, positions }: Props) {
   const streak = computeStreak(snapshots);
   const totalCurrent = projection.total_current;
   const progressPct = (totalCurrent / projection.total_target) * 100;
 
   // Annual progress
-  const totalSoy = accounts.reduce((sum, a) => sum + startOfYearBalance(a.id, a.initial_balance, snapshots), 0);
+  const totalSoy = accounts.reduce((sum, a) => sum + startOfYearBalance(a.id, a.initial_balance, snapshots, portfolioSnapshots, positions), 0);
   const annualGap = projection.total_target - totalSoy;
   const annualDone = totalCurrent - totalSoy;
   const annualPct = annualGap > 0 ? (annualDone / annualGap) * 100 : (totalCurrent >= projection.total_target ? 100 : 0);

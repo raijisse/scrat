@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "./invoke-adapter";
-import type { Account, Entry, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, DashboardData, Portfolio } from "./types";
+import type { Account, Entry, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position } from "./types";
 import { AccountCard } from "./components/AccountCard";
 import { TotalCard } from "./components/TotalCard";
 import { MonthlyChart } from "./components/MonthlyChart";
@@ -34,6 +34,7 @@ function App() {
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
   const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
   const [portfolioSnapshots, setPortfolioSnapshots] = useState<Record<string, number>>({});
+  const [allPositions, setAllPositions] = useState<Position[]>([]);
   const [propertyUpdates, setPropertyUpdates] = useState<PropertyUpdate[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
@@ -58,6 +59,7 @@ function App() {
     setUltimateTarget(data.ultimate_target);
     setPortfolios(data.portfolios ?? {});
     setPortfolioSnapshots(data.portfolio_snapshots ?? {});
+    setAllPositions(data.positions ?? []);
     setPropertyUpdates(data.property_updates ?? []);
     setCurrency(data.currency);
     // Detect if yearly targets need updating
@@ -264,6 +266,7 @@ function App() {
                   livePortfolioValues={Object.fromEntries(
                     Object.entries(portfolios).map(([id, p]) => [id, p.total_value])
                   )}
+                  positions={allPositions}
                 />
               ) : (
                 <span className="text-secondary">Loading...</span>
@@ -297,6 +300,8 @@ function App() {
                       portfolio={portfolios[account.id] ?? null}
                       currency={currency}
                       onTargetChanged={loadData}
+                      portfolioSnapshots={portfolioSnapshots}
+                      positions={allPositions}
                     />
                   </div>
                 </div>

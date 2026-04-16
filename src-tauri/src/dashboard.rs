@@ -578,7 +578,7 @@ pub fn refresh_dashboard(
         }
 
         let total_soy: f64 = data.accounts.iter()
-            .map(|a| start_of_year_balance(a, &snapshots, today))
+            .map(|a| start_of_year_balance(a, &snapshots, today, &data.portfolio_snapshots, &data.positions))
             .sum();
         let annual_gap = total_target - total_soy;
         let annual_done = total_current - total_soy;
@@ -714,7 +714,7 @@ pub fn refresh_dashboard(
                 100.0
             };
 
-            let soy = start_of_year_balance(account, &snapshots, today);
+            let soy = start_of_year_balance(account, &snapshots, today, &data.portfolio_snapshots, &data.positions);
             let acct_annual_gap = ap.target - soy;
             let acct_annual_done = ap.current_balance - soy;
             let acct_annual_pct = if acct_annual_gap > 0.0 {
@@ -936,13 +936,25 @@ fn start_of_year_balance(
     account: &storage::Account,
     snapshots: &[crate::aggregation::MonthlySnapshot],
     today: chrono::NaiveDate,
+    portfolio_snapshots: &std::collections::HashMap<String, f64>,
+    positions: &[storage::Position],
 ) -> f64 {
     let prev_dec = format!("{}-12", today.year() - 1);
-    snapshots.iter()
+    let cash = snapshots.iter()
         .filter(|s| s.account_id == account.id && s.month.as_str() <= prev_dec.as_str())
         .max_by(|a, b| a.month.cmp(&b.month))
         .map(|s| s.balance)
-        .unwrap_or(account.initial_balance)
+        .unwrap_or(account.initial_balance);
+    // Add portfolio value at end of previous year; fallback to cost basis
+    let portfolio_key = format!("{}_{}", prev_dec, account.id);
+    let portfolio = portfolio_snapshots.get(&portfolio_key).copied()
+        .unwrap_or_else(|| {
+            positions.iter()
+                .filter(|p| p.account_id == account.id)
+                .map(|p| p.shares * p.avg_cost)
+                .sum()
+        });
+    cash + portfolio
 }
 
 fn progress_bar_html(pct: f64, color: &str, milestones: bool) -> String {
