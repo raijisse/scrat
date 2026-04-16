@@ -25,6 +25,19 @@ export function computeStreak(snapshots: { month: string; total_contributions: n
   return streak;
 }
 
+/** Get the balance of an account at the end of last year (last snapshot of December prev year, or initial_balance). */
+export function startOfYearBalance(
+  accountId: string,
+  initialBalance: number,
+  snapshots: { month: string; account_id: string; balance: number }[],
+): number {
+  const prevDec = `${new Date().getFullYear() - 1}-12`;
+  const decSnap = snapshots
+    .filter((s) => s.account_id === accountId && s.month <= prevDec)
+    .sort((a, b) => a.month.localeCompare(b.month));
+  return decSnap.length > 0 ? decSnap[decSnap.length - 1].balance : initialBalance;
+}
+
 export function formatCurrency(n: number, currency: string = "EUR"): string {
   const locale = currency === "USD" ? "en-US" : currency === "GBP" ? "en-GB" : currency === "JPY" ? "ja-JP" : "fr-FR";
   return new Intl.NumberFormat(locale, {

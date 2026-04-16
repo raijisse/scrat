@@ -577,19 +577,33 @@ pub fn refresh_dashboard(
             if contrib > 0.0 { streak += 1; } else { break; }
         }
 
+        let total_soy: f64 = data.accounts.iter()
+            .map(|a| start_of_year_balance(a, &snapshots, today))
+            .sum();
+        let annual_gap = total_target - total_soy;
+        let annual_done = total_current - total_soy;
+        let annual_pct = if annual_gap > 0.0 {
+            (annual_done / annual_gap * 100.0).min(100.0)
+        } else if total_current >= total_target { 100.0 } else { 0.0 };
+
         write!(html, r#"<section class="card" style="border-color:#00ff9f">
   <div class="card-header" style="color:#00ff9f">TOTAL ÉPARGNE</div>
   <div class="card-body">
     <div class="balance-line">
-      <span class="c-green">{current}</span>
+      <span class="c-green">{annual_sign}{annual_done}</span>
       <span class="balance-sep"> / </span>
-      <span class="balance-target">{target}</span>
+      <span class="balance-target">{annual_gap} à faire</span>
     </div>
     {progress}
+    <div style="font-size:11px;color:#8a8aa0">{current} / {target} ({total_pct:.0}%)</div>
 "#,
+            annual_sign = if annual_done >= 0.0 { "+" } else { "" },
+            annual_done = format_money(annual_done, &currency_symbol),
+            annual_gap = format_money(if annual_gap > 0.0 { annual_gap } else { 0.0 }, &currency_symbol),
+            progress = progress_bar_html(annual_pct.max(0.0), bar_color, false),
             current = format_money(total_current, &currency_symbol),
             target = format_money(total_target, &currency_symbol),
-            progress = progress_bar_html(total_pct.min(100.0), bar_color, false),
+            total_pct = total_pct,
         ).unwrap();
 
         // Task 5: Monthly summary
@@ -700,6 +714,13 @@ pub fn refresh_dashboard(
                 100.0
             };
 
+            let soy = start_of_year_balance(account, &snapshots, today);
+            let acct_annual_gap = ap.target - soy;
+            let acct_annual_done = ap.current_balance - soy;
+            let acct_annual_pct = if acct_annual_gap > 0.0 {
+                (acct_annual_done / acct_annual_gap * 100.0).min(100.0)
+            } else if ap.current_balance >= ap.target { 100.0 } else { 0.0 };
+
             let acct_snaps: Vec<_> = snapshots
                 .iter()
                 .filter(|s| s.account_id == ap.account_id)
@@ -732,17 +753,22 @@ pub fn refresh_dashboard(
   <div class="card-header" style="color:{color}">{label}</div>
   <div class="card-body">
     <div class="balance-line">
-      <span style="color:{color}">{balance}</span>
+      <span style="color:{color}">{annual_sign}{annual_done}</span>
       <span class="balance-sep"> / </span>
-      <span class="balance-target">{target}</span>
+      <span class="balance-target">{annual_gap} à faire</span>
     </div>
     {progress}
+    <div style="font-size:11px;color:#8a8aa0">{balance} / {target} ({pct:.0}%)</div>
 "#,
                 color = account.color,
                 label = escape_html(&account.label.to_uppercase()),
+                annual_sign = if acct_annual_done >= 0.0 { "+" } else { "" },
+                annual_done = format_money(acct_annual_done, &currency_symbol),
+                annual_gap = format_money(if acct_annual_gap > 0.0 { acct_annual_gap } else { 0.0 }, &currency_symbol),
+                progress = progress_bar_html(acct_annual_pct.max(0.0).min(100.0), &account.color, true),
                 balance = format_money(ap.current_balance, &currency_symbol),
                 target = format_money(ap.target, &currency_symbol),
-                progress = progress_bar_html(pct.min(100.0), &account.color, true),
+                pct = pct,
             ).unwrap();
 
             // Detail rows
@@ -906,6 +932,19 @@ pub fn refresh_dashboard(
 }
 
 /// Generate the HTML for a progress bar matching the app's ProgressBar component.
+fn start_of_year_balance(
+    account: &storage::Account,
+    snapshots: &[crate::aggregation::MonthlySnapshot],
+    today: chrono::NaiveDate,
+) -> f64 {
+    let prev_dec = format!("{}-12", today.year() - 1);
+    snapshots.iter()
+        .filter(|s| s.account_id == account.id && s.month.as_str() <= prev_dec.as_str())
+        .max_by(|a, b| a.month.cmp(&b.month))
+        .map(|s| s.balance)
+        .unwrap_or(account.initial_balance)
+}
+
 fn progress_bar_html(pct: f64, color: &str, milestones: bool) -> String {
     let mut s = String::new();
     write!(s, r#"<div class="progress"><div class="progress-fill" style="width:{pct:.1}%;background:{color}"></div>"#,

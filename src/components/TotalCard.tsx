@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Projection, MonthlySnapshot, Account } from "../types";
 import { ProgressBar } from "./ProgressBar";
-import { formatCurrency, computeStreak } from "../utils";
+import { formatCurrency, computeStreak, startOfYearBalance } from "../utils";
 import "./TotalCard.css";
 
 function formatCountdown(dateStr: string | null): string | null {
@@ -95,6 +95,12 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
   const totalCurrent = projection.total_current;
   const progressPct = (totalCurrent / projection.total_target) * 100;
 
+  // Annual progress
+  const totalSoy = accounts.reduce((sum, a) => sum + startOfYearBalance(a.id, a.initial_balance, snapshots), 0);
+  const annualGap = projection.total_target - totalSoy;
+  const annualDone = totalCurrent - totalSoy;
+  const annualPct = annualGap > 0 ? (annualDone / annualGap) * 100 : (totalCurrent >= projection.total_target ? 100 : 0);
+
   const yearEnd = new Date(new Date().getFullYear(), 11, 31);
   const onTrack = projection.estimated_target_date
     ? new Date(projection.estimated_target_date) <= yearEnd
@@ -118,13 +124,22 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
 
   return (
     <div className="total-card-content">
-      <div className="total-balance">
-        <span className="total-current">{formatCurrency(totalCurrent, currency)}</span>
+      <div className="total-annual">
+        <span className="total-current">
+          {annualDone >= 0 ? "+" : ""}{formatCurrency(annualDone, currency)}
+        </span>
         <span className="total-separator"> / </span>
-        <span className="total-target">{formatCurrency(projection.total_target, currency)}</span>
+        <span className="total-target">{formatCurrency(annualGap > 0 ? annualGap : 0, currency)} à faire</span>
       </div>
 
-      <ProgressBar value={progressPct} color={onTrack ? "var(--green)" : "var(--orange)"} />
+      <ProgressBar value={Math.min(annualPct, 100)} color={onTrack ? "var(--green)" : "var(--orange)"} />
+
+      <div className="total-overall">
+        {formatCurrency(totalCurrent, currency)}
+        <span className="total-separator"> / </span>
+        {formatCurrency(projection.total_target, currency)}
+        <span className="total-overall-pct">({progressPct.toFixed(0)}%)</span>
+      </div>
 
       {(() => {
         const summary = computeMonthlySummary(snapshots, accounts, projection.total_target, portfolioSnapshots, livePortfolioValues);

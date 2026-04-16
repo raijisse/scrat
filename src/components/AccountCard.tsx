@@ -3,7 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { Account, AccountProjection, MonthlySnapshot, Portfolio } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { Sparkline } from "./Sparkline";
-import { formatCurrency, themeColor } from "../utils";
+import { formatCurrency, themeColor, startOfYearBalance } from "../utils";
 import "./AccountCard.css";
 
 interface Props {
@@ -30,6 +30,10 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const totalBalance = projection?.current_balance ?? account.initial_balance;
   const cashBalance = totalBalance - portfolioValue;
   const progressPct = (totalBalance / account.target) * 100;
+  const soyBalance = startOfYearBalance(account.id, account.initial_balance, snapshots);
+  const annualGap = account.target - soyBalance;
+  const annualDone = totalBalance - soyBalance;
+  const annualPct = annualGap > 0 ? (annualDone / annualGap) * 100 : (totalBalance >= account.target ? 100 : 0);
   const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
   // When total_deposits is set, use it for accurate gain: total - deposits
   // Otherwise fall back to portfolio gain (positions only) or snapshot sums
@@ -49,11 +53,17 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
 
   return (
     <div className="account-card">
-      <div className="account-balance">
-        <span className="balance-current" style={{ color: themeColor(account.color) }}>
-          {formatCurrency(totalBalance, currency)}
+      <div className="account-annual">
+        <span className="annual-done" style={{ color: themeColor(account.color) }}>
+          {annualDone >= 0 ? "+" : ""}{formatCurrency(annualDone, currency)}
         </span>
-        <span className="balance-separator"> / </span>
+        <span className="annual-sep"> / </span>
+        <span className="annual-gap">{formatCurrency(annualGap > 0 ? annualGap : 0, currency)} à faire</span>
+      </div>
+
+      <ProgressBar value={Math.min(annualPct, 100)} color={themeColor(account.color)} showMilestones />
+
+      <div className="account-total">
         {editing ? (
           <form className="inline-edit" onSubmit={async (e) => {
             e.preventDefault();
@@ -71,7 +81,10 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
           </form>
         ) : (
           <>
+            {formatCurrency(totalBalance, currency)}
+            <span className="balance-separator"> / </span>
             <span className="balance-target">{formatCurrency(account.target, currency)}</span>
+            <span className="total-pct">({progressPct.toFixed(0)}%)</span>
             <button className="edit-btn" onClick={() => {
               setTargetValue(String(account.target));
               setEditing(true);
@@ -79,8 +92,6 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
           </>
         )}
       </div>
-
-      <ProgressBar value={progressPct} color={themeColor(account.color)} showMilestones />
 
       <div className="account-details">
         {hasPortfolio && (

@@ -4,6 +4,35 @@
   gap: 8px;
 }
 
+.account-annual {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.annual-done {
+  font-weight: 700;
+}
+
+.annual-sep {
+  color: var(--text-secondary);
+}
+
+.annual-gap {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.account-total {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.total-pct {
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
 .account-balance {
   font-size: 14px;
   font-weight: 600;

@@ -4,6 +4,22 @@
   gap: 8px;
 }
 
+.total-annual {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.total-overall {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.total-overall-pct {
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
 .total-balance {
   font-size: 16px;
   font-weight: 700;
