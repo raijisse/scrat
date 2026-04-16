@@ -542,23 +542,24 @@ pub fn refresh_dashboard(
             100.0
         };
 
-        let on_track = projection
-            .estimated_target_date
-            .map(|d| d <= data.objective_deadline)
-            .unwrap_or(false);
+        // Countdown based on annual remaining gap and avg monthly growth
+        let avg_monthly: f64 = projection.per_account.iter()
+            .map(|a| a.monthly_avg_contribution + a.monthly_avg_gain)
+            .sum();
+        let annual_remaining = (total_target - total_current).max(0.0);
+        let months_to_target = if avg_monthly > 0.0 {
+            Some((annual_remaining / avg_monthly).ceil() as i32)
+        } else { None };
+        let remaining_months_in_year = 12 - today.month() as i32;
+        let on_track = annual_remaining <= 0.0 || months_to_target.map(|m| m <= remaining_months_in_year).unwrap_or(false);
         let bar_color = if on_track { "#00ff9f" } else { "#ff9f43" };
 
-        let countdown = match projection.estimated_target_date {
-            Some(d) => {
-                let diff_ms = (d - today).num_days() as f64;
-                let total_months = (diff_ms / 30.44).ceil() as i32;
-                if total_months <= 0 {
-                    "Objectif atteint !".to_string()
-                } else {
-                    format_duration(total_months)
-                }
-            }
-            None => String::new(),
+        let countdown = if annual_remaining <= 0.0 {
+            "Objectif atteint !".to_string()
+        } else if let Some(m) = months_to_target {
+            if m > 0 { format_duration(m) } else { "Objectif atteint !".to_string() }
+        } else {
+            String::new()
         };
 
         // Streak
