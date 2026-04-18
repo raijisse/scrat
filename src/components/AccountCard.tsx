@@ -125,6 +125,8 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
             style={{ color: totalGains >= 0 ? "var(--green)" : "var(--red)" }}
           >
             {totalGains >= 0 ? "+" : ""}{formatCurrency(totalGains, currency)}
+            {account.total_deposits != null && account.total_deposits > 0 &&
+              ` (${totalGains >= 0 ? "+" : ""}${(totalGains / account.total_deposits * 100).toFixed(1)}%)`}
           </span>
         </div>
       </div>

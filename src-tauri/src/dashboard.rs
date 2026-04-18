@@ -749,6 +749,14 @@ pub fn refresh_dashboard(
 
             let gain_color = if total_gains >= 0.0 { "#00ff9f" } else { "#ff5555" };
             let gain_sign = if total_gains >= 0.0 { "+" } else { "" };
+            let gain_pct_str = match account.total_deposits {
+                Some(td) if td > 0.0 => {
+                    let pct = total_gains / td * 100.0;
+                    let sign = if pct >= 0.0 { "+" } else { "" };
+                    format!(" ({}{:.1}%)", sign, pct)
+                }
+                _ => String::new(),
+            };
 
             write!(html, r#"<section class="card" style="border-color:{color}">
   <div class="card-header" style="color:{color}">{label}</div>
@@ -794,7 +802,7 @@ pub fn refresh_dashboard(
     </div>
     <div class="detail-row">
       <span class="detail-label">plus-value</span>
-      <span class="detail-value" style="color:{gain_color}">{gain_sign}{gain}</span>
+      <span class="detail-value" style="color:{gain_color}">{gain_sign}{gain}{gain_pct}</span>
     </div>
   </div>
 </section>
@@ -803,6 +811,7 @@ pub fn refresh_dashboard(
                 gain_color = gain_color,
                 gain_sign = gain_sign,
                 gain = format_money(total_gains, &currency_symbol),
+                gain_pct = gain_pct_str,
             ).unwrap();
         }
 
