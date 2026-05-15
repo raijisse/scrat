@@ -1,3 +1,118 @@
+import { Link } from "react-router-dom";
+import { Hero } from "../components/Hero";
+import { AccountCard } from "../components/AccountCard";
+import { CompactBarChart } from "../components/CompactBarChart";
+import { useAppData } from "../AppDataContext";
+import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
+import { formatCurrency } from "../utils";
+import "./DashboardPage.css";
+
+const TOP_N = 3;
+
 export function DashboardPage() {
-  return <div>Dashboard (stub)</div>;
+  const {
+    accounts, projection, snapshots, portfolios, portfolioSnapshots,
+    allPositions, currency, ultimateTarget, netWorth, reload,
+  } = useAppData();
+
+  const perAccount = projection?.per_account ?? [];
+  const { active } = partitionAccountsByCompletion(accounts, perAccount);
+  const sorted = sortAccountsByProgressAsc(active, perAccount);
+  const top = sorted.slice(0, TOP_N);
+  const remaining = sorted.length - top.length;
+
+  const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
+  const annualPctText = projection
+    ? `${((projection.total_current / projection.total_target) * 100).toFixed(0)}%`
+    : "—";
+  const objectiveLabel = projection?.estimated_target_date
+    ? new Date(projection.estimated_target_date).getFullYear().toString()
+    : "—";
+
+  // 12-month chart: aggregate snapshots by month
+  const monthValues: number[] = (() => {
+    const months = [...new Set(snapshots.map((s) => s.month))].sort();
+    if (months.length === 0) return [];
+    return months.slice(-12).map((m) => {
+      return snapshots
+        .filter((s) => s.month === m)
+        .reduce((sum, s) => sum + s.balance, 0);
+    });
+  })();
+
+  // Delta this month (approx): last snapshot total minus previous
+  let monthDelta: number | undefined;
+  if (monthValues.length >= 2) {
+    monthDelta = monthValues[monthValues.length - 1] - monthValues[monthValues.length - 2];
+  }
+
+  return (
+    <div className="dashboard-page">
+      <Hero
+        netWorth={netWorthValue}
+        currency={currency}
+        annualPctText={annualPctText}
+        objectiveLabel={objectiveLabel}
+        monthDelta={monthDelta}
+      />
+
+      <section className="dashboard-section">
+        <header className="section-divider">
+          <span>Comptes · attention</span>
+          <span className="section-sort">tri: <b>% asc</b></span>
+        </header>
+        <div className="dashboard-cards-grid">
+          {top.map((account) => {
+            const acctProj = perAccount.find((p) => p.account_id === account.id);
+            const acctSnaps = snapshots.filter((s) => s.account_id === account.id);
+            return (
+              <AccountCard
+                key={account.id}
+                account={account}
+                projection={acctProj}
+                snapshots={acctSnaps}
+                portfolio={portfolios[account.id] ?? null}
+                currency={currency}
+                onTargetChanged={() => reload()}
+                portfolioSnapshots={portfolioSnapshots}
+                positions={allPositions}
+              />
+            );
+          })}
+        </div>
+        {remaining > 0 && (
+          <Link to="/comptes" className="dashboard-more">
+            + {remaining} autre{remaining > 1 ? "s" : ""} compte{remaining > 1 ? "s" : ""} ▸
+          </Link>
+        )}
+      </section>
+
+      <section className="dashboard-section">
+        <header className="section-divider">
+          <span>Évolution · 12 mois</span>
+          {monthDelta !== undefined && (
+            <span className={`section-delta ${monthDelta >= 0 ? "positive" : "negative"}`}>
+              {monthDelta >= 0 ? "+" : ""}{formatCurrency(monthDelta, currency)}
+            </span>
+          )}
+        </header>
+        <div className="dashboard-chart-wrap">
+          <CompactBarChart values={monthValues} ariaLabel="Évolution sur 12 mois" />
+        </div>
+      </section>
+
+      {ultimateTarget && (
+        <Link to="/patrimoine" className="dashboard-ultimate">
+          <span className="ultimate-label">Objectif long-terme</span>
+          <span className="ultimate-value">
+            {formatCurrency(netWorthValue, currency)} / {formatCurrency(ultimateTarget.amount, currency)}
+          </span>
+          <span className="ultimate-pct">
+            {((netWorthValue / ultimateTarget.amount) * 100).toFixed(0)}%
+          </span>
+          <span className="ultimate-arrow">▸</span>
+        </Link>
+      )}
+    </div>
+  );
 }
