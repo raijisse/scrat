@@ -35,9 +35,12 @@ export function PortfolioPage() {
     }));
   });
 
-  const totalValue = Object.values(portfolios).reduce((sum, p) => sum + p.total_value, 0);
-  const totalGain = Object.values(portfolios).reduce((sum, p) => sum + p.total_gain, 0);
-  const totalCost = Object.values(portfolios).reduce((sum, p) => sum + p.total_cost, 0);
+  const totalValue = allLines.reduce(
+    (sum, l) => sum + (l.marketValue ?? l.shares * l.avgCost),
+    0,
+  );
+  const totalGain = allLines.reduce((sum, l) => sum + (l.unrealizedGain ?? 0), 0);
+  const totalCost = allLines.reduce((sum, l) => sum + l.shares * l.avgCost, 0);
   const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : 0;
 
   if (allLines.length === 0) {
@@ -74,13 +77,13 @@ export function PortfolioPage() {
         <table className="portfolio-table">
           <thead>
             <tr>
-              <th>Ticker</th>
-              <th>Compte</th>
-              <th className="col-num">Parts</th>
-              <th className="col-num">PRU</th>
-              <th className="col-num">Valeur</th>
-              <th className="col-num">+/-</th>
-              <th className="col-num">Day%</th>
+              <th scope="col">Ticker</th>
+              <th scope="col">Compte</th>
+              <th scope="col" className="col-num">Parts</th>
+              <th scope="col" className="col-num">PRU</th>
+              <th scope="col" className="col-num">Valeur</th>
+              <th scope="col" className="col-num">+/-</th>
+              <th scope="col" className="col-num">Day%</th>
             </tr>
           </thead>
           <tbody>
