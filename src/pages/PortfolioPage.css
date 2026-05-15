@@ -1,0 +1,142 @@
+.portfolio-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Empty state */
+.portfolio-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 60px 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.portfolio-empty-icon {
+  font-size: 32px;
+  margin-bottom: 4px;
+}
+
+.portfolio-empty-text {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.portfolio-empty-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* Summary block */
+.portfolio-summary {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+}
+
+.portfolio-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.portfolio-summary-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: var(--text-tertiary);
+  font-weight: 600;
+}
+
+.portfolio-summary-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.portfolio-summary-pct {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Table */
+.portfolio-table-wrap {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-x: auto;
+}
+
+.portfolio-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-family: var(--font-family);
+}
+
+.portfolio-table thead {
+  border-bottom: 1px solid var(--border);
+}
+
+.portfolio-table th {
+  padding: 10px 14px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--text-tertiary);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.portfolio-table td {
+  padding: 10px 14px;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.portfolio-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.portfolio-table tbody tr:hover td {
+  background: var(--bg-soft);
+}
+
+.col-ticker {
+  font-weight: 700;
+  font-family: var(--font-mono, monospace);
+  color: var(--violet) !important;
+}
+
+.col-account {
+  color: var(--text-secondary) !important;
+  font-size: 11px !important;
+}
+
+.col-num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.gain-positive {
+  color: var(--green) !important;
+}
+
+.gain-negative {
+  color: var(--red) !important;
+}

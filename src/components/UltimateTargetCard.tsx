@@ -2,7 +2,9 @@ import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
 import { ProgressBar } from "./ProgressBar";
+import { YearlyCheckpoints } from "./YearlyCheckpoints";
 import { formatCurrency } from "../utils";
+import { computeYearlyCheckpoints, computeUltimateMonthlyGrowth } from "../utils/projections";
 import "./UltimateTargetCard.css";
 
 interface Props {
@@ -15,26 +17,6 @@ interface Props {
   currency: string;
 }
 
-function computeMonthlyCrdDelta(properties: Property[], updates: PropertyUpdate[]): number {
-  let totalMonthlyDelta = 0;
-  for (const prop of properties) {
-    const propUpdates = updates
-      .filter((u) => u.property_id === prop.id)
-      .sort((a, b) => a.date.localeCompare(b.date));
-    if (propUpdates.length < 2) continue;
-    const prev = propUpdates[propUpdates.length - 2];
-    const last = propUpdates[propUpdates.length - 1];
-    const crdDrop = prev.crd - last.crd;
-    if (crdDrop <= 0) continue;
-    const d0 = new Date(prev.date);
-    const d1 = new Date(last.date);
-    const months = (d1.getFullYear() - d0.getFullYear()) * 12 + (d1.getMonth() - d0.getMonth());
-    if (months <= 0) continue;
-    totalMonthlyDelta += (crdDrop / months) * prop.share;
-  }
-  return totalMonthlyDelta;
-}
-
 function formatDuration(months: number): string {
   if (months >= 24) {
     const years = Math.floor(months / 12);
@@ -44,24 +26,6 @@ function formatDuration(months: number): string {
       : `${years} an${years > 1 ? "s" : ""}`;
   }
   return `${months} mois`;
-}
-
-function computeYearlyCheckpoints(
-  currentNetWorth: number,
-  monthlyAvg: number,
-  target: number,
-): { year: number; projected: number }[] {
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const checkpoints: { year: number; projected: number }[] = [];
-  let accumulated = currentNetWorth;
-  for (let y = currentYear; accumulated < target && y <= currentYear + 20; y++) {
-    const monthsInYear = y === currentYear ? (12 - now.getMonth()) : 12;
-    accumulated += monthlyAvg * monthsInYear;
-    checkpoints.push({ year: y, projected: Math.min(accumulated, target) });
-    if (accumulated >= target) break;
-  }
-  return checkpoints;
 }
 
 export function UltimateTargetCard({ ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency }: Props) {
@@ -84,11 +48,17 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
             setEditing(false);
             onTargetSet();
           }}>
-            <input type="number" placeholder="Montant (ex: 500000)" value={amount}
-              onChange={(e) => setAmount(e.target.value)} className="form-input" required />
-            <input type="date" value={targetDate}
-              onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
-            <button type="submit" className="form-submit">DEFINIR</button>
+            <label className="ultimate-form-field">
+              <span className="ultimate-form-label">Montant cible</span>
+              <input type="number" placeholder="ex: 500000" value={amount}
+                onChange={(e) => setAmount(e.target.value)} className="form-input" required />
+            </label>
+            <label className="ultimate-form-field">
+              <span className="ultimate-form-label">Date cible (optionnel)</span>
+              <input type="date" value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
+            </label>
+            <button type="submit" className="form-submit">Définir</button>
           </form>
         ) : (
           <button className="ultimate-set-btn" onClick={() => setEditing(true)}>
@@ -104,12 +74,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
   const progressPct = (currentNW / ultimateTarget.amount) * 100;
 
   // Monthly growth = savings contributions + capital gains + equity gained from CRD repayment
-  const savingsMonthly = projection
-    ? projection.per_account.reduce((sum, a) => sum + a.monthly_avg_contribution + a.monthly_avg_gain, 0)
-    : 0;
-  const crdMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
-  const monthlyAvg = savingsMonthly + crdMonthly;
-
+  const monthlyAvg = computeUltimateMonthlyGrowth(projection, properties, propertyUpdates);
   const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount);
 
   // Time remaining until target date (if set)
@@ -138,12 +103,20 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
           setEditing(false);
           onTargetSet();
         }}>
-          <input type="number" placeholder="Montant" value={amount}
-            onChange={(e) => setAmount(e.target.value)} className="form-input" required />
-          <input type="date" value={targetDate}
-            onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
-          <button type="submit" className="form-submit">OK</button>
-          <button type="button" className="form-cancel" onClick={() => setEditing(false)}>✕</button>
+          <label className="ultimate-form-field">
+            <span className="ultimate-form-label">Montant cible</span>
+            <input type="number" placeholder="ex: 500000" value={amount}
+              onChange={(e) => setAmount(e.target.value)} className="form-input" required />
+          </label>
+          <label className="ultimate-form-field">
+            <span className="ultimate-form-label">Date cible (optionnel)</span>
+            <input type="date" value={targetDate}
+              onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
+          </label>
+          <div className="ultimate-form-actions">
+            <button type="submit" className="form-submit">Enregistrer</button>
+            <button type="button" className="form-cancel" onClick={() => setEditing(false)}>Annuler</button>
+          </div>
         </form>
       </div>
     );
@@ -186,16 +159,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
         </div>
       )}
 
-      {checkpoints.length > 0 && (
-        <div className="ultimate-checkpoints">
-          {checkpoints.slice(0, 5).map((cp) => (
-            <div key={cp.year} className="checkpoint">
-              <span className="checkpoint-year">{cp.year}</span>
-              <span className="checkpoint-value">{formatCurrency(cp.projected, currency)}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <YearlyCheckpoints checkpoints={checkpoints} currency={currency} max={5} />
     </div>
   );
 }
