@@ -29,7 +29,7 @@ export function AppShell({ onAddClick }: Props) {
         />
       </div>
       <div className="appshell-main">
-        <Topbar onBurgerClick={() => setSidebarOpen(true)} loading={loading} />
+        <Topbar onBurgerClick={() => setSidebarOpen(true)} loading={loading} sidebarOpen={sidebarOpen} />
         <main className="appshell-content">
           <Outlet />
         </main>

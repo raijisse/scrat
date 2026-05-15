@@ -206,9 +206,6 @@
     width: 220px;
     padding: 14px 8px;
   }
-  .sidebar.sidebar-open {
-    transform: translateX(0);
-  }
   .sidebar-brandname,
   .sidebar-label,
   .sidebar-count,

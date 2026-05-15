@@ -65,45 +65,52 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
 
   const reload = useCallback(async (accountIdForMilestone?: string) => {
     setLoading(true);
-    const data = await invoke<DashboardData>("get_all_data");
-    setAccounts(data.accounts);
-    setEntries(data.entries);
-    setProjection(data.projection);
-    setSnapshots(data.snapshots);
-    setProperties(data.properties);
-    setNetWorth(data.net_worth);
-    setUltimateTarget(data.ultimate_target);
-    setPortfolios(data.portfolios ?? {});
-    setPortfolioSnapshots(data.portfolio_snapshots ?? {});
-    setAllPositions(data.positions ?? []);
-    setPropertyUpdates(data.property_updates ?? []);
-    setCurrency(data.currency);
-    const prevYear = new Date().getFullYear() - 1;
-    const needsUpdate = data.accounts.length > 0
-      && !data.accounts[0].target_history?.[prevYear];
-    setShowNewYear(needsUpdate);
-    setLoading(false);
+    let result: { accounts: Account[]; projection: Projection | null } = { accounts: [], projection: null };
+    try {
+      const data = await invoke<DashboardData>("get_all_data");
+      setAccounts(data.accounts);
+      setEntries(data.entries);
+      setProjection(data.projection);
+      setSnapshots(data.snapshots);
+      setProperties(data.properties);
+      setNetWorth(data.net_worth);
+      setUltimateTarget(data.ultimate_target);
+      setPortfolios(data.portfolios ?? {});
+      setPortfolioSnapshots(data.portfolio_snapshots ?? {});
+      setAllPositions(data.positions ?? []);
+      setPropertyUpdates(data.property_updates ?? []);
+      setCurrency(data.currency);
+      const prevYear = new Date().getFullYear() - 1;
+      const needsUpdate = data.accounts.length > 0
+        && !data.accounts[0].target_history?.[prevYear];
+      setShowNewYear(needsUpdate);
 
-    if (accountIdForMilestone && data.projection) {
-      const THRESHOLDS = [100, 75, 50, 25];
-      const acctProj = data.projection.per_account.find((p) => p.account_id === accountIdForMilestone);
-      if (acctProj) {
-        const newPct = (acctProj.current_balance / acctProj.target) * 100;
-        const key = `scrat-milestone-${accountIdForMilestone}`;
-        const lastPct = parseFloat(localStorage.getItem(key) || "0");
-        for (const threshold of THRESHOLDS) {
-          if (lastPct < threshold && newPct >= threshold) {
-            const label = data.accounts.find((a) => a.id === accountIdForMilestone)?.label ?? accountIdForMilestone;
-            onMilestoneRef.current?.(`${label} — ${threshold}% atteint !`);
-            onCelebrateRef.current?.();
-            break;
+      if (accountIdForMilestone && data.projection) {
+        const THRESHOLDS = [100, 75, 50, 25];
+        const acctProj = data.projection.per_account.find((p) => p.account_id === accountIdForMilestone);
+        if (acctProj) {
+          const newPct = (acctProj.current_balance / acctProj.target) * 100;
+          const key = `scrat-milestone-${accountIdForMilestone}`;
+          const lastPct = parseFloat(localStorage.getItem(key) || "0");
+          for (const threshold of THRESHOLDS) {
+            if (lastPct < threshold && newPct >= threshold) {
+              const label = data.accounts.find((a) => a.id === accountIdForMilestone)?.label ?? accountIdForMilestone;
+              onMilestoneRef.current?.(`${label} — ${threshold}% atteint !`);
+              onCelebrateRef.current?.();
+              break;
+            }
           }
+          localStorage.setItem(key, String(newPct));
         }
-        localStorage.setItem(key, String(newPct));
       }
-    }
 
-    return { accounts: data.accounts, projection: data.projection };
+      result = { accounts: data.accounts, projection: data.projection };
+    } catch (err) {
+      console.error("[scrat] reload failed", err);
+    } finally {
+      setLoading(false);
+    }
+    return result;
   }, []);
 
   const switchProfile = useCallback(async (profileId: string) => {

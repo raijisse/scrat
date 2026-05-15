@@ -21,7 +21,7 @@ interface Props {
 
 export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, accountsCount }: Props) {
   return (
-    <aside className="sidebar">
+    <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
         <div className="sidebar-mark">▲</div>
         <span className="sidebar-brandname">SCRAT</span>

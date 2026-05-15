@@ -12,9 +12,10 @@ const CRUMB_LABELS: Record<string, string> = {
 interface Props {
   onBurgerClick?: () => void;
   loading?: boolean;
+  sidebarOpen?: boolean;
 }
 
-export function Topbar({ onBurgerClick, loading }: Props) {
+export function Topbar({ onBurgerClick, loading, sidebarOpen }: Props) {
   const { pathname } = useLocation();
   const label = CRUMB_LABELS[pathname] ?? "Scrat";
 
@@ -24,7 +25,9 @@ export function Topbar({ onBurgerClick, loading }: Props) {
         <button
           className="topbar-burger"
           onClick={onBurgerClick}
-          aria-label="Ouvrir le menu"
+          aria-label={sidebarOpen ? "Fermer le menu" : "Ouvrir le menu"}
+          aria-expanded={sidebarOpen ?? false}
+          aria-controls="sidebar"
         >
           ☰
         </button>
