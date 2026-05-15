@@ -37,17 +37,28 @@ export function DashboardPage() {
     ? new Date(projection.estimated_target_date).getFullYear().toString()
     : "—";
 
-  // 12-month chart: aggregate snapshots by month
-  const MONTH_FR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
+  // 12-month chart: snapshot.balance is cash-only; we add the portfolio snapshot
+  // for that month to get the real total per account. For the latest month we
+  // override with projection.total_current to reflect live portfolio prices.
+  const MONTH_FR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aoû", "Sep", "Oct", "Nov", "Déc"];
   const monthData: { label: string; value: number }[] = (() => {
     const months = [...new Set(snapshots.map((s) => s.month))].sort();
     if (months.length === 0) return [];
+    const lastMonth = months[months.length - 1];
     return months.slice(-12).map((m) => {
       const [, mm] = m.split("-");
       const idx = parseInt(mm, 10) - 1;
-      const value = snapshots
-        .filter((s) => s.month === m)
-        .reduce((sum, s) => sum + s.balance, 0);
+      let value: number;
+      if (m === lastMonth && projection) {
+        value = projection.total_current;
+      } else {
+        value = accounts.reduce((sum, a) => {
+          const snap = snapshots.find((s) => s.month === m && s.account_id === a.id);
+          const cash = snap?.balance ?? 0;
+          const portfolioValue = portfolioSnapshots[`${m}_${a.id}`] ?? 0;
+          return sum + cash + portfolioValue;
+        }, 0);
+      }
       return { label: MONTH_FR[idx] ?? m, value };
     });
   })();

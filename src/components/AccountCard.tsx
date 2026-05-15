@@ -29,14 +29,15 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const progressPct = (totalBalance / account.target) * 100;
   const annualRemaining = Math.max(0, account.target - totalBalance);
 
-  // Versé: prefer the user-curated total_deposits when set (some accounts
-  // pre-date the snapshot history), else sum monthly contributions.
+  // Versé = user-curated total_deposits if set (authoritative — captures
+  // money put in before tracking started), else initial_balance + sum of
+  // monthly contributions (the snapshot history).
   const snapshotContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
-  const totalContributions = account.total_deposits ?? snapshotContributions;
+  const totalContributions = account.total_deposits ?? (account.initial_balance + snapshotContributions);
 
-  // Plus-value = current value minus what was deposited. Captures dividends
-  // reinvested, currency effects, etc. as part of "gain", which matches what
-  // the user looks at for performance.
+  // Plus-value = (encours + espèces) - versé. Captures dividends réinvestis,
+  // intérêts capitalisés, effets de change comme partie du gain. Matches
+  // ce qui compte côté performance pour l'utilisateur.
   const totalGains = totalBalance - totalContributions;
 
   // Portfolio breakdown (only shown for accounts that hold positions)
