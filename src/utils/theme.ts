@@ -29,7 +29,6 @@ export function getStoredTheme(): Theme {
 
 export function setStoredTheme(theme: Theme): void {
   localStorage.setItem(STORAGE_KEY, theme);
-  document.documentElement.setAttribute("data-theme", theme);
 }
 
 export function applyTheme(theme: Theme): void {
