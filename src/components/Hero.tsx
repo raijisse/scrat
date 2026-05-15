@@ -13,7 +13,7 @@ export function Hero({ netWorth, currency, annualPctText, objectiveLabel, monthD
   return (
     <section className="hero">
       <div className="hero-block hero-primary">
-        <div className="hero-label">Net Worth</div>
+        <div className="hero-label">Patrimoine</div>
         <div className="hero-num">{formatCurrency(netWorth, currency)}</div>
         {monthDelta !== undefined && (
           <div className="hero-sub">

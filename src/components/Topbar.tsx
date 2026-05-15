@@ -13,9 +13,10 @@ interface Props {
   onBurgerClick?: () => void;
   loading?: boolean;
   sidebarOpen?: boolean;
+  onRefresh?: () => void;
 }
 
-export function Topbar({ onBurgerClick, loading, sidebarOpen }: Props) {
+export function Topbar({ onBurgerClick, loading, sidebarOpen, onRefresh }: Props) {
   const { pathname } = useLocation();
   const label = CRUMB_LABELS[pathname] ?? "Scrat";
 
@@ -36,10 +37,24 @@ export function Topbar({ onBurgerClick, loading, sidebarOpen }: Props) {
           {loading && <span className="topbar-loading" />}
         </div>
       </div>
-      <div className="topbar-search" aria-disabled="true">
-        <span>⌕</span>
-        <span>Rechercher…</span>
-        <kbd>⌘K</kbd>
+      <div className="topbar-right">
+        {onRefresh && (
+          <button
+            type="button"
+            className={`topbar-refresh${loading ? " topbar-refresh-spinning" : ""}`}
+            onClick={onRefresh}
+            disabled={loading}
+            aria-label="Rafraîchir les données"
+            title="Rafraîchir les données"
+          >
+            ↻
+          </button>
+        )}
+        <div className="topbar-search" aria-disabled="true">
+          <span>⌕</span>
+          <span>Rechercher…</span>
+          <kbd>⌘K</kbd>
+        </div>
       </div>
     </header>
   );

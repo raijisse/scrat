@@ -77,19 +77,43 @@
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 14px 18px;
   display: flex;
-  align-items: center;
-  gap: 16px;
-  color: var(--text-primary);
-  text-decoration: none;
+  align-items: stretch;
   font-family: var(--font-family);
   transition: border-color 0.15s, box-shadow 0.15s;
+  overflow: hidden;
 }
 
 .dashboard-ultimate:hover {
   border-color: var(--violet-soft-border);
   box-shadow: var(--shadow-card-hover);
+}
+
+.dashboard-ultimate-link {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: 1;
+  padding: 14px 18px;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.dashboard-ultimate-edit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 16px;
+  border-left: 1px solid var(--border);
+  transition: color 0.15s, background 0.15s;
+}
+
+.dashboard-ultimate-edit:hover {
+  color: var(--violet);
+  background: var(--violet-soft-bg);
 }
 
 .ultimate-label {
@@ -111,8 +135,4 @@
   font-size: 13px;
   font-weight: 700;
   color: var(--violet);
-}
-
-.ultimate-arrow {
-  color: var(--text-tertiary);
 }

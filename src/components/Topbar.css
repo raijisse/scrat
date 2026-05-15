@@ -56,6 +56,49 @@
   50% { opacity: 1; transform: scale(1.2); }
 }
 
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-refresh {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: var(--font-family);
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+
+.topbar-refresh:hover {
+  color: var(--violet);
+  border-color: var(--violet-soft-border);
+  background: var(--violet-soft-bg);
+}
+
+.topbar-refresh:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.topbar-refresh-spinning {
+  animation: topbar-spin 0.8s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes topbar-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .topbar-search {
   display: flex;
   align-items: center;

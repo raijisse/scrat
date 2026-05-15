@@ -65,7 +65,12 @@ export function AppShell({ onAddClick }: Props) {
         />
       </div>
       <div className="appshell-main">
-        <Topbar onBurgerClick={() => setSidebarOpen(true)} loading={loading} sidebarOpen={sidebarOpen} />
+        <Topbar
+          onBurgerClick={() => setSidebarOpen(true)}
+          loading={loading}
+          sidebarOpen={sidebarOpen}
+          onRefresh={() => reload()}
+        />
         {pullDistance > 0 && (
           <div className="pull-indicator" style={{ height: pullDistance }}>
             <span

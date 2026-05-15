@@ -137,16 +137,25 @@ export function DashboardPage() {
 
       {ultimateTarget && (
         <>
-          <Link to="/patrimoine" className="dashboard-ultimate">
-            <span className="ultimate-label">Objectif long-terme</span>
-            <span className="ultimate-value">
-              {formatCurrency(netWorthValue, currency)} / {formatCurrency(ultimateTarget.amount, currency)}
-            </span>
-            <span className="ultimate-pct">
-              {((netWorthValue / ultimateTarget.amount) * 100).toFixed(0)}%
-            </span>
-            <span className="ultimate-arrow">▸</span>
-          </Link>
+          <div className="dashboard-ultimate">
+            <Link to="/patrimoine" className="dashboard-ultimate-link" aria-label="Voir l'objectif long-terme">
+              <span className="ultimate-label">Objectif long-terme</span>
+              <span className="ultimate-value">
+                {formatCurrency(netWorthValue, currency)} / {formatCurrency(ultimateTarget.amount, currency)}
+              </span>
+              <span className="ultimate-pct">
+                {((netWorthValue / ultimateTarget.amount) * 100).toFixed(0)}%
+              </span>
+            </Link>
+            <Link
+              to="/patrimoine"
+              className="dashboard-ultimate-edit"
+              aria-label="Modifier l'objectif long-terme"
+              title="Modifier"
+            >
+              ✎
+            </Link>
+          </div>
 
           {ultimateCheckpoints.length > 0 && (
             <section className="dashboard-section">
