@@ -1,0 +1,79 @@
+import { NavLink } from "react-router-dom";
+import { ThemeToggle } from "./ThemeToggle";
+import type { Profile } from "../types";
+import "./Sidebar.css";
+
+const NAV_ITEMS = [
+  { to: "/", label: "Dashboard", icon: "◆", end: true },
+  { to: "/comptes", label: "Comptes", icon: "▣" },
+  { to: "/portfolio", label: "Portfolio", icon: "≡" },
+  { to: "/patrimoine", label: "Patrimoine", icon: "⌂" },
+  { to: "/badges", label: "Badges", icon: "★" },
+];
+
+interface Props {
+  onAddClick: () => void;
+  profiles: Profile[];
+  currentProfile: string;
+  onProfileSwitch: (id: string) => void;
+  accountsCount?: number;
+}
+
+export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, accountsCount }: Props) {
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-brand">
+        <div className="sidebar-mark">▲</div>
+        <span className="sidebar-brandname">SCRAT</span>
+      </div>
+
+      <nav className="sidebar-nav">
+        {NAV_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) =>
+              `sidebar-item${isActive ? " sidebar-item-active" : ""}`
+            }
+          >
+            <span className="sidebar-icon">{item.icon}</span>
+            <span className="sidebar-label">{item.label}</span>
+            {item.label === "Comptes" && accountsCount != null && (
+              <span className="sidebar-count">{accountsCount}</span>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+
+      {profiles.length > 1 && (
+        <>
+          <div className="sidebar-section-label">Profils</div>
+          {profiles.map((p) => {
+            const active = p.id === currentProfile;
+            return (
+              <button
+                key={p.id}
+                className={`sidebar-profile${active ? " sidebar-profile-active" : ""}`}
+                onClick={() => onProfileSwitch(p.id)}
+              >
+                <span className="sidebar-avatar" style={{ background: active ? p.color : undefined }}>
+                  {p.name[0]?.toUpperCase() ?? "?"}
+                </span>
+                <span>{p.name}</span>
+              </button>
+            );
+          })}
+        </>
+      )}
+
+      <div className="sidebar-foot">
+        <button className="sidebar-add" onClick={onAddClick}>
+          <span className="sidebar-icon">+</span>
+          <span>Ajouter</span>
+        </button>
+        <ThemeToggle />
+      </div>
+    </aside>
+  );
+}

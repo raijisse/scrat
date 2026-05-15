@@ -1,0 +1,143 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { invoke } from "./invoke-adapter";
+import type {
+  Account, Entry, Projection, MonthlySnapshot, Property, PropertyUpdate,
+  NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position,
+} from "./types";
+
+interface AppData {
+  profiles: Profile[];
+  currentProfile: string;
+  accounts: Account[];
+  entries: Entry[];
+  projection: Projection | null;
+  snapshots: MonthlySnapshot[];
+  properties: Property[];
+  netWorth: NetWorth | null;
+  ultimateTarget: UltimateTarget | null;
+  portfolios: Record<string, Portfolio>;
+  portfolioSnapshots: Record<string, number>;
+  allPositions: Position[];
+  propertyUpdates: PropertyUpdate[];
+  currency: string;
+  loading: boolean;
+  showNewYear: boolean;
+  setShowNewYear: (v: boolean) => void;
+  switchProfile: (profileId: string) => Promise<void>;
+  reload: (accountIdForMilestone?: string) => Promise<{ accounts: Account[]; projection: Projection | null }>;
+}
+
+const AppDataCtx = createContext<AppData | null>(null);
+
+export function useAppData(): AppData {
+  const ctx = useContext(AppDataCtx);
+  if (!ctx) throw new Error("useAppData must be used inside <AppDataProvider>");
+  return ctx;
+}
+
+interface ProviderProps {
+  children: ReactNode;
+  onMilestone?: (msg: string) => void;
+  onCoinCelebrate?: () => void;
+}
+
+export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: ProviderProps) {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [currentProfile, setCurrentProfile] = useState<string>("");
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [projection, setProjection] = useState<Projection | null>(null);
+  const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
+  const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
+  const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
+  const [portfolioSnapshots, setPortfolioSnapshots] = useState<Record<string, number>>({});
+  const [allPositions, setAllPositions] = useState<Position[]>([]);
+  const [propertyUpdates, setPropertyUpdates] = useState<PropertyUpdate[]>([]);
+  const [currency, setCurrency] = useState<string>("EUR");
+  const [loading, setLoading] = useState(false);
+  const [showNewYear, setShowNewYear] = useState(false);
+  const onMilestoneRef = useRef(onMilestone);
+  const onCelebrateRef = useRef(onCoinCelebrate);
+  onMilestoneRef.current = onMilestone;
+  onCelebrateRef.current = onCoinCelebrate;
+
+  const reload = useCallback(async (accountIdForMilestone?: string) => {
+    setLoading(true);
+    const data = await invoke<DashboardData>("get_all_data");
+    setAccounts(data.accounts);
+    setEntries(data.entries);
+    setProjection(data.projection);
+    setSnapshots(data.snapshots);
+    setProperties(data.properties);
+    setNetWorth(data.net_worth);
+    setUltimateTarget(data.ultimate_target);
+    setPortfolios(data.portfolios ?? {});
+    setPortfolioSnapshots(data.portfolio_snapshots ?? {});
+    setAllPositions(data.positions ?? []);
+    setPropertyUpdates(data.property_updates ?? []);
+    setCurrency(data.currency);
+    const prevYear = new Date().getFullYear() - 1;
+    const needsUpdate = data.accounts.length > 0
+      && !data.accounts[0].target_history?.[prevYear];
+    setShowNewYear(needsUpdate);
+    setLoading(false);
+
+    if (accountIdForMilestone && data.projection) {
+      const THRESHOLDS = [100, 75, 50, 25];
+      const acctProj = data.projection.per_account.find((p) => p.account_id === accountIdForMilestone);
+      if (acctProj) {
+        const newPct = (acctProj.current_balance / acctProj.target) * 100;
+        const key = `scrat-milestone-${accountIdForMilestone}`;
+        const lastPct = parseFloat(localStorage.getItem(key) || "0");
+        for (const threshold of THRESHOLDS) {
+          if (lastPct < threshold && newPct >= threshold) {
+            const label = data.accounts.find((a) => a.id === accountIdForMilestone)?.label ?? accountIdForMilestone;
+            onMilestoneRef.current?.(`${label} — ${threshold}% atteint !`);
+            onCelebrateRef.current?.();
+            break;
+          }
+        }
+        localStorage.setItem(key, String(newPct));
+      }
+    }
+
+    return { accounts: data.accounts, projection: data.projection };
+  }, []);
+
+  const switchProfile = useCallback(async (profileId: string) => {
+    await invoke("set_current_profile", { profileId });
+    setCurrentProfile(profileId);
+    await reload();
+  }, [reload]);
+
+  // Initial load
+  useEffect(() => {
+    (async () => {
+      const [profs, current] = await Promise.all([
+        invoke<Profile[]>("get_profiles"),
+        invoke<string>("get_current_profile"),
+      ]);
+      setProfiles(profs);
+      setCurrentProfile(current);
+      await reload();
+    })();
+  }, [reload]);
+
+  // Refresh data every 60s while we have portfolios
+  useEffect(() => {
+    if (Object.keys(portfolios).length === 0) return;
+    const interval = setInterval(() => reload(), 60000);
+    return () => clearInterval(interval);
+  }, [portfolios, reload]);
+
+  const value: AppData = {
+    profiles, currentProfile, accounts, entries, projection, snapshots,
+    properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
+    allPositions, propertyUpdates, currency, loading, showNewYear, setShowNewYear,
+    switchProfile, reload,
+  };
+
+  return <AppDataCtx.Provider value={value}>{children}</AppDataCtx.Provider>;
+}
