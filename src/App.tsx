@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { AppDataProvider, useAppData } from "./AppDataContext";
@@ -10,6 +10,8 @@ import { BadgesPage } from "./pages/BadgesPage";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
+import { EntryFormModal } from "./components/EntryFormModal";
+import { TabbedForm } from "./components/TabbedForm";
 import { applyTheme, getStoredTheme } from "./utils/theme";
 import "./App.css";
 
@@ -33,22 +35,34 @@ function AppOverlays() {
 }
 
 function AppShellRoutes() {
-  // EntryFormModal is wired in Task 14; for now the add button only logs.
-  const onAddClick = useCallback(() => {
-    console.log("[scrat] add button — wired in Task 14");
-  }, []);
+  const [modalOpen, setModalOpen] = useState(false);
+  const { accounts, properties, portfolios, currency, reload } = useAppData();
 
   return (
-    <Routes>
-      <Route element={<AppShell onAddClick={onAddClick} />}>
-        <Route index element={<DashboardPage />} />
-        <Route path="/comptes" element={<ComptesPage />} />
-        <Route path="/portfolio" element={<PortfolioPage />} />
-        <Route path="/patrimoine" element={<PatrimoinePage />} />
-        <Route path="/badges" element={<BadgesPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <>
+      <Routes>
+        <Route element={<AppShell onAddClick={() => setModalOpen(true)} />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="/comptes" element={<ComptesPage />} />
+          <Route path="/portfolio" element={<PortfolioPage />} />
+          <Route path="/patrimoine" element={<PatrimoinePage />} />
+          <Route path="/badges" element={<BadgesPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+      <EntryFormModal open={modalOpen} onClose={() => setModalOpen(false)}>
+        <TabbedForm
+          accounts={accounts}
+          properties={properties}
+          portfolios={portfolios}
+          currency={currency}
+          onDataChanged={async (accountId) => {
+            await reload(accountId);
+            setModalOpen(false);
+          }}
+        />
+      </EntryFormModal>
+    </>
   );
 }
 
