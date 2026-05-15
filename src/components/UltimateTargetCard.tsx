@@ -48,11 +48,17 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
             setEditing(false);
             onTargetSet();
           }}>
-            <input type="number" placeholder="Montant (ex: 500000)" value={amount}
-              onChange={(e) => setAmount(e.target.value)} className="form-input" required />
-            <input type="date" value={targetDate}
-              onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
-            <button type="submit" className="form-submit">DEFINIR</button>
+            <label className="ultimate-form-field">
+              <span className="ultimate-form-label">Montant cible</span>
+              <input type="number" placeholder="ex: 500000" value={amount}
+                onChange={(e) => setAmount(e.target.value)} className="form-input" required />
+            </label>
+            <label className="ultimate-form-field">
+              <span className="ultimate-form-label">Date cible (optionnel)</span>
+              <input type="date" value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
+            </label>
+            <button type="submit" className="form-submit">Définir</button>
           </form>
         ) : (
           <button className="ultimate-set-btn" onClick={() => setEditing(true)}>
@@ -97,12 +103,20 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
           setEditing(false);
           onTargetSet();
         }}>
-          <input type="number" placeholder="Montant" value={amount}
-            onChange={(e) => setAmount(e.target.value)} className="form-input" required />
-          <input type="date" value={targetDate}
-            onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
-          <button type="submit" className="form-submit">OK</button>
-          <button type="button" className="form-cancel" onClick={() => setEditing(false)}>✕</button>
+          <label className="ultimate-form-field">
+            <span className="ultimate-form-label">Montant cible</span>
+            <input type="number" placeholder="ex: 500000" value={amount}
+              onChange={(e) => setAmount(e.target.value)} className="form-input" required />
+          </label>
+          <label className="ultimate-form-field">
+            <span className="ultimate-form-label">Date cible (optionnel)</span>
+            <input type="date" value={targetDate}
+              onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
+          </label>
+          <div className="ultimate-form-actions">
+            <button type="submit" className="form-submit">Enregistrer</button>
+            <button type="button" className="form-cancel" onClick={() => setEditing(false)}>Annuler</button>
+          </div>
         </form>
       </div>
     );
