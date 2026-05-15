@@ -104,7 +104,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
 
       <div className="account-meta">
         <span>
-          <b className="positive">+{formatCurrency(totalContributions, currency)}</b> versé
+          <b>+{formatCurrency(totalContributions, currency)}</b> versé
         </span>
         <span>
           <b className={totalGains >= 0 ? "positive" : "negative"}>
