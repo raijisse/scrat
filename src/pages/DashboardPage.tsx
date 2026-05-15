@@ -2,8 +2,10 @@ import { Link } from "react-router-dom";
 import { Hero } from "../components/Hero";
 import { AccountCard } from "../components/AccountCard";
 import { CompactBarChart } from "../components/CompactBarChart";
+import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
 import { useAppData } from "../AppDataContext";
 import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
+import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
 import { formatCurrency, startOfYearBalance } from "../utils";
 import "./DashboardPage.css";
 
@@ -12,7 +14,8 @@ const TOP_N = 3;
 export function DashboardPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
-    allPositions, currency, ultimateTarget, netWorth, reload,
+    allPositions, currency, ultimateTarget, netWorth, properties, propertyUpdates,
+    reload,
   } = useAppData();
 
   const perAccount = projection?.per_account ?? [];
@@ -33,9 +36,17 @@ export function DashboardPage() {
       ? `${Math.max(0, (annualDone / annualGap) * 100).toFixed(0)}%`
       : "100%"
     : "—";
-  const objectiveLabel = projection?.estimated_target_date
-    ? new Date(projection.estimated_target_date).getFullYear().toString()
-    : "—";
+  // Ultimate-target projection: when will the user reach their long-term goal?
+  // Either the user-set deadline year, or compute it at current monthly pace.
+  const monthlyGrowth = computeUltimateMonthlyGrowth(projection, properties, propertyUpdates);
+  const ultimateCheckpoints = ultimateTarget
+    ? computeYearlyCheckpoints(netWorthValue, monthlyGrowth, ultimateTarget.amount)
+    : [];
+  const objectiveLabel = ultimateTarget?.target_date
+    ? new Date(ultimateTarget.target_date).getFullYear().toString()
+    : ultimateCheckpoints.length > 0
+      ? ultimateCheckpoints[ultimateCheckpoints.length - 1].year.toString()
+      : "—";
 
   // 12-month chart: snapshot.balance is cash-only; we add the portfolio snapshot
   // for that month to get the real total per account. For the latest month we
@@ -125,16 +136,31 @@ export function DashboardPage() {
       </section>
 
       {ultimateTarget && (
-        <Link to="/patrimoine" className="dashboard-ultimate">
-          <span className="ultimate-label">Objectif long-terme</span>
-          <span className="ultimate-value">
-            {formatCurrency(netWorthValue, currency)} / {formatCurrency(ultimateTarget.amount, currency)}
-          </span>
-          <span className="ultimate-pct">
-            {((netWorthValue / ultimateTarget.amount) * 100).toFixed(0)}%
-          </span>
-          <span className="ultimate-arrow">▸</span>
-        </Link>
+        <>
+          <Link to="/patrimoine" className="dashboard-ultimate">
+            <span className="ultimate-label">Objectif long-terme</span>
+            <span className="ultimate-value">
+              {formatCurrency(netWorthValue, currency)} / {formatCurrency(ultimateTarget.amount, currency)}
+            </span>
+            <span className="ultimate-pct">
+              {((netWorthValue / ultimateTarget.amount) * 100).toFixed(0)}%
+            </span>
+            <span className="ultimate-arrow">▸</span>
+          </Link>
+
+          {ultimateCheckpoints.length > 0 && (
+            <section className="dashboard-section">
+              <header className="section-divider">
+                <span>Projections au rythme actuel</span>
+              </header>
+              <YearlyCheckpoints
+                checkpoints={ultimateCheckpoints}
+                currency={currency}
+                max={6}
+              />
+            </section>
+          )}
+        </>
       )}
     </div>
   );

@@ -1,0 +1,47 @@
+.yearly-checkpoints {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.yearly-checkpoints .checkpoint {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--font-family);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.yearly-checkpoints .checkpoint:hover {
+  border-color: var(--violet-soft-border);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.yearly-checkpoints .checkpoint-year {
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  font-weight: 600;
+}
+
+.yearly-checkpoints .checkpoint-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.2px;
+}
+
+.yearly-checkpoints-empty {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  padding: 12px;
+  background: var(--bg-soft);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  text-align: center;
+}
