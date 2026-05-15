@@ -1,17 +1,53 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { useAppData } from "../AppDataContext";
 import "./AppShell.css";
 
+const isTouchDevice = typeof window !== "undefined"
+  && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
+
 interface Props {
   onAddClick: () => void;
 }
 
 export function AppShell({ onAddClick }: Props) {
-  const { profiles, currentProfile, switchProfile, accounts, loading } = useAppData();
+  const { profiles, currentProfile, switchProfile, accounts, loading, reload } = useAppData();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const touchStartY = useRef(0);
+  const isPulling = useRef(false);
+  const contentRef = useRef<HTMLElement>(null);
+
+  const onTouchStart = useCallback((e: React.TouchEvent) => {
+    const el = contentRef.current;
+    if (el && el.scrollTop <= 0) {
+      touchStartY.current = e.touches[0].clientY;
+      isPulling.current = true;
+    }
+  }, []);
+
+  const onTouchMove = useCallback((e: React.TouchEvent) => {
+    if (!isPulling.current) return;
+    const delta = e.touches[0].clientY - touchStartY.current;
+    if (delta > 0) {
+      setPullDistance(Math.min(delta * 0.4, 80));
+    }
+  }, []);
+
+  const onTouchEnd = useCallback(async () => {
+    if (!isPulling.current) return;
+    isPulling.current = false;
+    if (pullDistance > 50) {
+      setRefreshing(true);
+      setPullDistance(40);
+      await reload();
+      setRefreshing(false);
+    }
+    setPullDistance(0);
+  }, [pullDistance, reload]);
 
   return (
     <div className="appshell">
@@ -29,8 +65,26 @@ export function AppShell({ onAddClick }: Props) {
         />
       </div>
       <div className="appshell-main">
-        <Topbar onBurgerClick={() => setSidebarOpen(true)} loading={loading} sidebarOpen={sidebarOpen} />
-        <main className="appshell-content">
+        <Topbar onBurgerClick={() => setSidebarOpen(true)} loading={loading} />
+        {pullDistance > 0 && (
+          <div className="pull-indicator" style={{ height: pullDistance }}>
+            <span
+              className={`pull-icon ${refreshing ? "pull-spinning" : ""}`}
+              style={{
+                transform: refreshing ? undefined : `rotate(${Math.min(pullDistance / 50, 1) * 180}deg)`,
+              }}
+            >
+              ↻
+            </span>
+          </div>
+        )}
+        <main
+          className="appshell-content"
+          ref={contentRef}
+          onTouchStart={isTouchDevice ? onTouchStart : undefined}
+          onTouchMove={isTouchDevice ? onTouchMove : undefined}
+          onTouchEnd={isTouchDevice ? onTouchEnd : undefined}
+        >
           <Outlet />
         </main>
       </div>
