@@ -25,20 +25,11 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
 
   const hasPortfolio = portfolio !== null && portfolio.lines.length > 0;
-  const portfolioValue = hasPortfolio ? portfolio.total_value : 0;
   const totalBalance = projection?.current_balance ?? account.initial_balance;
-  const cashBalance = totalBalance - portfolioValue;
   const progressPct = (totalBalance / account.target) * 100;
   const soyBalance = startOfYearBalance(account.id, account.initial_balance, snapshots, portfolioSnapshots, positions);
   const annualGap = account.target - soyBalance;
   const annualDone = totalBalance - soyBalance;
-  const annualPct = annualGap > 0 ? (annualDone / annualGap) * 100 : (totalBalance >= account.target ? 100 : 0);
-  const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
-  const totalGains = account.total_deposits != null
-    ? totalBalance - account.total_deposits
-    : hasPortfolio
-      ? portfolio.total_gain
-      : snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
   const sparkData = snapshots.map((s) => s.balance);
   if (sparkData.length === 0) sparkData.push(account.initial_balance);
   else if (hasPortfolio) sparkData[sparkData.length - 1] = totalBalance;
@@ -175,11 +166,6 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
         <Sparkline data={sparkData} color={dotColor} />
       </div>
 
-      {/* annualPct exposed for future progress treatments */}
-      <div hidden data-annual-pct={annualPct.toFixed(2)} />
-      {/* totalContributions / totalGains used in future detail expansion */}
-      <div hidden data-versé={totalContributions} data-pv={totalGains} />
-      <div hidden data-cash={cashBalance} />
     </article>
   );
 }

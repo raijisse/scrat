@@ -4,7 +4,7 @@ import { AccountCard } from "../components/AccountCard";
 import { CompactBarChart } from "../components/CompactBarChart";
 import { useAppData } from "../AppDataContext";
 import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
-import { formatCurrency } from "../utils";
+import { formatCurrency, startOfYearBalance } from "../utils";
 import "./DashboardPage.css";
 
 const TOP_N = 3;
@@ -22,8 +22,16 @@ export function DashboardPage() {
   const remaining = sorted.length - top.length;
 
   const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
+  const totalSoy = accounts.reduce(
+    (sum, a) => sum + startOfYearBalance(a.id, a.initial_balance, snapshots, portfolioSnapshots, allPositions),
+    0,
+  );
+  const annualGap = projection ? projection.total_target - totalSoy : 0;
+  const annualDone = projection ? projection.total_current - totalSoy : 0;
   const annualPctText = projection
-    ? `${((projection.total_current / projection.total_target) * 100).toFixed(0)}%`
+    ? annualGap > 0
+      ? `${Math.max(0, (annualDone / annualGap) * 100).toFixed(0)}%`
+      : "100%"
     : "—";
   const objectiveLabel = projection?.estimated_target_date
     ? new Date(projection.estimated_target_date).getFullYear().toString()

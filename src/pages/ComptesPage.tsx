@@ -1,21 +1,40 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TotalCard } from "../components/TotalCard";
 import { AccountCard } from "../components/AccountCard";
 import { CollapsedAccountsBanner } from "../components/CollapsedAccountsBanner";
 import { MonthlyChart } from "../components/MonthlyChart";
 import { useAppData } from "../AppDataContext";
 import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
+import { themeColor } from "../utils";
 import "./ComptesPage.css";
 
 export function ComptesPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
     allPositions, entries, currency, reload,
+    lastChangedAccountId, clearLastChanged,
   } = useAppData();
 
   const [expandedCompleted, setExpandedCompleted] = useState(false);
-  // Card refs map — reserved for smart scroll after entry add (wired in Task 14).
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!lastChangedAccountId) return;
+    const card = cardRefs.current[lastChangedAccountId];
+    if (!card) return;
+    requestAnimationFrame(() => {
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      const account = accounts.find((a) => a.id === lastChangedAccountId);
+      if (account) {
+        card.style.setProperty("--highlight-color", themeColor(account.color));
+      }
+      card.classList.remove("card-highlight");
+      void card.getBoundingClientRect(); // force reflow so the animation restarts
+      card.classList.add("card-highlight");
+    });
+    const t = setTimeout(() => clearLastChanged(), 1100);
+    return () => clearTimeout(t);
+  }, [lastChangedAccountId, clearLastChanged, accounts]);
 
   const perAccount = projection?.per_account ?? [];
   const { active, completed } = partitionAccountsByCompletion(accounts, perAccount);

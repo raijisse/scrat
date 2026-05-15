@@ -23,6 +23,8 @@ interface AppData {
   loading: boolean;
   showNewYear: boolean;
   setShowNewYear: (v: boolean) => void;
+  lastChangedAccountId: string | null;
+  clearLastChanged: () => void;
   switchProfile: (profileId: string) => Promise<void>;
   reload: (accountIdForMilestone?: string) => Promise<{ accounts: Account[]; projection: Projection | null }>;
 }
@@ -58,6 +60,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   const [showNewYear, setShowNewYear] = useState(false);
+  const [lastChangedAccountId, setLastChangedAccountId] = useState<string | null>(null);
   const onMilestoneRef = useRef(onMilestone);
   const onCelebrateRef = useRef(onCoinCelebrate);
   onMilestoneRef.current = onMilestone;
@@ -104,6 +107,10 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
         }
       }
 
+      if (accountIdForMilestone) {
+        setLastChangedAccountId(accountIdForMilestone);
+      }
+
       result = { accounts: data.accounts, projection: data.projection };
     } catch (err) {
       console.error("[scrat] reload failed", err);
@@ -143,6 +150,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
     allPositions, propertyUpdates, currency, loading, showNewYear, setShowNewYear,
+    lastChangedAccountId,
+    clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload,
   };
 
