@@ -29,16 +29,25 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const progressPct = (totalBalance / account.target) * 100;
   const annualRemaining = Math.max(0, account.target - totalBalance);
 
-  // Versé = user-curated total_deposits if set (authoritative — captures
-  // money put in before tracking started), else initial_balance + sum of
-  // monthly contributions (the snapshot history).
-  const snapshotContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
-  const totalContributions = account.total_deposits ?? (account.initial_balance + snapshotContributions);
+  // Versé affiché = contributions de l'année en cours uniquement (annuel).
+  // Plus-value affichée = gain lifetime (depuis le début du tracking).
+  // Mix volontaire : annuel pour les flux ("ce que j'ai versé cette année",
+  // "ce qu'il me reste pour l'objectif annuel"), lifetime pour la perf
+  // ("combien mes investissements ont gagné en tout").
+  const yearPrefix = String(new Date().getFullYear());
+  const annualContributions = snapshots
+    .filter((s) => s.month.startsWith(yearPrefix))
+    .reduce((sum, s) => sum + s.total_contributions, 0);
 
-  // Plus-value = (encours + espèces) - versé. Captures dividends réinvestis,
-  // intérêts capitalisés, effets de change comme partie du gain. Matches
-  // ce qui compte côté performance pour l'utilisateur.
-  const totalGains = totalBalance - totalContributions;
+  // Lifetime versé baseline pour la plus-value : user-curated total_deposits
+  // s'il est défini (captures les versements pré-tracking), sinon
+  // initial_balance + somme des contributions snapshot.
+  const snapshotContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
+  const lifetimeVersed = account.total_deposits ?? (account.initial_balance + snapshotContributions);
+
+  // Plus-value = (encours + espèces) - lifetime versé. Captures dividendes
+  // réinvestis, intérêts capitalisés, effets de change comme partie du gain.
+  const totalGains = totalBalance - lifetimeVersed;
 
   // Portfolio breakdown (only shown for accounts that hold positions)
   const portfolioValue = hasPortfolio ? portfolio.total_value : 0;
@@ -104,7 +113,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
 
       <div className="account-meta">
         <span>
-          <b>+{formatCurrency(totalContributions, currency)}</b> versé
+          <b>+{formatCurrency(annualContributions, currency)}</b> versé
         </span>
         <span>
           <b className={totalGains >= 0 ? "positive" : "negative"}>
