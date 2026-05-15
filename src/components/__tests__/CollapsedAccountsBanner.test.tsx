@@ -5,7 +5,7 @@ import { CollapsedAccountsBanner } from "../CollapsedAccountsBanner";
 import type { Account } from "../../types";
 
 const acc = (id: string, label: string): Account =>
-  ({ id, label, color: "00ff9f", target: 1000, initial_balance: 0, monthly_savings: 0, target_history: {} } as Account);
+  ({ id, label, color: "00ff9f", target: 1000, initial_balance: 0, target_history: {} } as Account);
 
 function Harness({ accounts }: { accounts: Account[] }) {
   const [expanded, setExpanded] = useState(false);
