@@ -29,18 +29,15 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const progressPct = (totalBalance / account.target) * 100;
   const annualRemaining = Math.max(0, account.target - totalBalance);
 
-  // Lifetime versé = sum of all monthly contributions ever recorded.
-  // Matches what the old AccountCard displayed; user-facing "depuis le début".
-  const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
+  // Versé: prefer the user-curated total_deposits when set (some accounts
+  // pre-date the snapshot history), else sum monthly contributions.
+  const snapshotContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
+  const totalContributions = account.total_deposits ?? snapshotContributions;
 
-  // Lifetime plus-value: prefer the live portfolio gain when positions exist,
-  // else use total_deposits-based delta when available, else fall back to summing
-  // capital gains from snapshots. This is the exact precedence used historically.
-  const totalGains = hasPortfolio
-    ? portfolio.total_gain
-    : account.total_deposits != null
-      ? totalBalance - account.total_deposits
-      : snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
+  // Plus-value = current value minus what was deposited. Captures dividends
+  // reinvested, currency effects, etc. as part of "gain", which matches what
+  // the user looks at for performance.
+  const totalGains = totalBalance - totalContributions;
 
   // Portfolio breakdown (only shown for accounts that hold positions)
   const portfolioValue = hasPortfolio ? portfolio.total_value : 0;

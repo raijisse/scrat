@@ -38,20 +38,24 @@ export function DashboardPage() {
     : "—";
 
   // 12-month chart: aggregate snapshots by month
-  const monthValues: number[] = (() => {
+  const MONTH_FR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
+  const monthData: { label: string; value: number }[] = (() => {
     const months = [...new Set(snapshots.map((s) => s.month))].sort();
     if (months.length === 0) return [];
     return months.slice(-12).map((m) => {
-      return snapshots
+      const [, mm] = m.split("-");
+      const idx = parseInt(mm, 10) - 1;
+      const value = snapshots
         .filter((s) => s.month === m)
         .reduce((sum, s) => sum + s.balance, 0);
+      return { label: MONTH_FR[idx] ?? m, value };
     });
   })();
 
   // Delta this month (approx): last snapshot total minus previous
   let monthDelta: number | undefined;
-  if (monthValues.length >= 2) {
-    monthDelta = monthValues[monthValues.length - 1] - monthValues[monthValues.length - 2];
+  if (monthData.length >= 2) {
+    monthDelta = monthData[monthData.length - 1].value - monthData[monthData.length - 2].value;
   }
 
   return (
@@ -105,7 +109,7 @@ export function DashboardPage() {
           )}
         </header>
         <div className="dashboard-chart-wrap">
-          <CompactBarChart values={monthValues} ariaLabel="Évolution sur 12 mois" />
+          <CompactBarChart data={monthData} currency={currency} ariaLabel="Évolution sur 12 mois" />
         </div>
       </section>
 

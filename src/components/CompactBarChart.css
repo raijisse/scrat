@@ -1,3 +1,8 @@
+.compact-bar-wrap {
+  position: relative;
+  padding-top: 56px;
+}
+
 .compact-bar-chart {
   display: flex;
   align-items: flex-end;
@@ -12,10 +17,17 @@
   background: linear-gradient(to top, var(--violet-soft-bg) 0%, var(--violet) 100%);
   border-radius: 3px 3px 0 0;
   opacity: 0.85;
-  transition: opacity 0.15s;
+  transition: opacity 0.12s, transform 0.12s;
+  cursor: pointer;
 }
 
 .compact-bar:hover { opacity: 1; }
+
+.compact-bar-hover {
+  opacity: 1;
+  transform: scaleY(1.02);
+  transform-origin: bottom;
+}
 
 .compact-bar-last {
   opacity: 1;
@@ -27,4 +39,50 @@
   color: var(--text-tertiary);
   font-size: 11px;
   padding: 20px;
+}
+
+.compact-bar-tooltip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 10px;
+  box-shadow: var(--shadow-card-hover);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+  min-width: 120px;
+}
+
+.compact-bar-tooltip-label {
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin-bottom: 2px;
+}
+
+.compact-bar-tooltip-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.2px;
+}
+
+.compact-bar-tooltip-diff {
+  font-size: 10px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.compact-bar-tooltip-diff.positive { color: var(--green); }
+.compact-bar-tooltip-diff.negative { color: var(--red); }
+
+.compact-bar-tooltip-diff span {
+  color: var(--text-tertiary);
+  font-weight: 400;
+  margin-left: 2px;
 }
