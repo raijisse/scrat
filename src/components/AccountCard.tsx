@@ -28,8 +28,19 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const totalBalance = projection?.current_balance ?? account.initial_balance;
   const progressPct = (totalBalance / account.target) * 100;
   const soyBalance = startOfYearBalance(account.id, account.initial_balance, snapshots, portfolioSnapshots, positions);
-  const annualGap = account.target - soyBalance;
   const annualDone = totalBalance - soyBalance;
+  const annualRemaining = Math.max(0, account.target - totalBalance);
+
+  // Annual breakdown: split annualDone into contributions vs gains using this year's snapshots
+  const yearPrefix = String(new Date().getFullYear());
+  const thisYearSnaps = snapshots.filter((s) => s.month.startsWith(yearPrefix));
+  const annualContributions = thisYearSnaps.reduce((sum, s) => sum + s.total_contributions, 0);
+  const annualGains = annualDone - annualContributions;
+
+  // Portfolio breakdown (only shown for accounts that hold positions)
+  const portfolioValue = hasPortfolio ? portfolio.total_value : 0;
+  const cashBalance = totalBalance - portfolioValue;
+
   const sparkData = snapshots.map((s) => s.balance);
   if (sparkData.length === 0) sparkData.push(account.initial_balance);
   else if (hasPortfolio) sparkData[sparkData.length - 1] = totalBalance;
@@ -90,14 +101,28 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
 
       <div className="account-meta">
         <span>
-          <b className={annualDone >= 0 ? "positive" : "negative"}>
-            {annualDone >= 0 ? "+" : ""}{formatCurrency(annualDone, currency)}
+          <b className={annualContributions >= 0 ? "positive" : "negative"}>
+            {annualContributions >= 0 ? "+" : ""}{formatCurrency(annualContributions, currency)}
           </b> versé
         </span>
         <span>
-          {annualGap > 0 ? formatCurrency(annualGap, currency) + " à faire" : "objectif atteint"}
+          <b className={annualGains >= 0 ? "positive" : "negative"}>
+            {annualGains >= 0 ? "+" : ""}{formatCurrency(annualGains, currency)}
+          </b> plus-value
+        </span>
+        <span>
+          {annualRemaining > 0
+            ? <><b>{formatCurrency(annualRemaining, currency)}</b> à faire</>
+            : "objectif atteint"}
         </span>
       </div>
+
+      {hasPortfolio && (
+        <div className="account-meta account-meta-secondary">
+          <span><b>{formatCurrency(cashBalance, currency)}</b> espèces</span>
+          <span><b>{formatCurrency(portfolioValue, currency)}</b> portefeuille</span>
+        </div>
+      )}
 
       {hasPortfolio && (
         <details className="account-portfolio">

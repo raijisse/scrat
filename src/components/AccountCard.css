@@ -94,7 +94,20 @@
   font-size: 9px;
   color: var(--text-secondary);
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+
+.account-meta > span {
+  white-space: nowrap;
+}
+
+.account-meta-secondary {
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  margin-top: 2px;
+  opacity: 0.9;
 }
 
 .account-meta b {
