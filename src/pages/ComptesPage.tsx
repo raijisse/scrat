@@ -14,6 +14,7 @@ export function ComptesPage() {
   } = useAppData();
 
   const [expandedCompleted, setExpandedCompleted] = useState(false);
+  // Card refs map — reserved for smart scroll after entry add (wired in Task 14).
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const perAccount = projection?.per_account ?? [];
@@ -82,7 +83,7 @@ export function ComptesPage() {
           accounts={accounts}
           snapshots={snapshots}
           entries={entries}
-          totalTarget={projection?.total_target ?? 55000}
+          totalTarget={projection?.total_target ?? 0}
           currency={currency}
           portfolios={portfolios}
         />
