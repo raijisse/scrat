@@ -2,7 +2,7 @@ import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account, AccountProjection, MonthlySnapshot, Portfolio, Position } from "../types";
 import { Sparkline } from "./Sparkline";
-import { formatCurrency, themeColor, startOfYearBalance } from "../utils";
+import { formatCurrency, themeColor } from "../utils";
 import "./AccountCard.css";
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
   positions: Position[];
 }
 
-export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots, positions }: Props) {
+export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged }: Props) {
   const [editing, setEditing] = useState(false);
   const [targetValue, setTargetValue] = useState("");
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
@@ -27,15 +27,20 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const hasPortfolio = portfolio !== null && portfolio.lines.length > 0;
   const totalBalance = projection?.current_balance ?? account.initial_balance;
   const progressPct = (totalBalance / account.target) * 100;
-  const soyBalance = startOfYearBalance(account.id, account.initial_balance, snapshots, portfolioSnapshots, positions);
-  const annualDone = totalBalance - soyBalance;
   const annualRemaining = Math.max(0, account.target - totalBalance);
 
-  // Annual breakdown: split annualDone into contributions vs gains using this year's snapshots
-  const yearPrefix = String(new Date().getFullYear());
-  const thisYearSnaps = snapshots.filter((s) => s.month.startsWith(yearPrefix));
-  const annualContributions = thisYearSnaps.reduce((sum, s) => sum + s.total_contributions, 0);
-  const annualGains = annualDone - annualContributions;
+  // Lifetime versé = sum of all monthly contributions ever recorded.
+  // Matches what the old AccountCard displayed; user-facing "depuis le début".
+  const totalContributions = snapshots.reduce((sum, s) => sum + s.total_contributions, 0);
+
+  // Lifetime plus-value: prefer the live portfolio gain when positions exist,
+  // else use total_deposits-based delta when available, else fall back to summing
+  // capital gains from snapshots. This is the exact precedence used historically.
+  const totalGains = hasPortfolio
+    ? portfolio.total_gain
+    : account.total_deposits != null
+      ? totalBalance - account.total_deposits
+      : snapshots.reduce((sum, s) => sum + s.capital_gain, 0);
 
   // Portfolio breakdown (only shown for accounts that hold positions)
   const portfolioValue = hasPortfolio ? portfolio.total_value : 0;
@@ -101,13 +106,11 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
 
       <div className="account-meta">
         <span>
-          <b className={annualContributions >= 0 ? "positive" : "negative"}>
-            {annualContributions >= 0 ? "+" : ""}{formatCurrency(annualContributions, currency)}
-          </b> versé
+          <b className="positive">+{formatCurrency(totalContributions, currency)}</b> versé
         </span>
         <span>
-          <b className={annualGains >= 0 ? "positive" : "negative"}>
-            {annualGains >= 0 ? "+" : ""}{formatCurrency(annualGains, currency)}
+          <b className={totalGains >= 0 ? "positive" : "negative"}>
+            {totalGains >= 0 ? "+" : ""}{formatCurrency(totalGains, currency)}
           </b> plus-value
         </span>
         <span>
