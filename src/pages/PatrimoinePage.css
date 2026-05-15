@@ -1,0 +1,52 @@
+.patrimoine-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.patrimoine-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.patrimoine-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 9px;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  font-weight: 600;
+}
+
+.patrimoine-divider > span:first-child::after {
+  content: "";
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  background: var(--border);
+  margin-left: 10px;
+  vertical-align: middle;
+}
+
+.patrimoine-properties-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.patrimoine-property-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.patrimoine-property-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--text-secondary);
+}
