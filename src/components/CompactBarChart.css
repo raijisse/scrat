@@ -1,0 +1,30 @@
+.compact-bar-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 60px;
+  width: 100%;
+}
+
+.compact-bar {
+  flex: 1;
+  min-width: 4px;
+  background: linear-gradient(to top, var(--violet-soft-bg) 0%, var(--violet) 100%);
+  border-radius: 3px 3px 0 0;
+  opacity: 0.85;
+  transition: opacity 0.15s;
+}
+
+.compact-bar:hover { opacity: 1; }
+
+.compact-bar-last {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--violet-soft-border);
+}
+
+.compact-bar-empty {
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  padding: 20px;
+}
