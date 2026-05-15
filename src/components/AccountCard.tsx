@@ -22,7 +22,6 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
   const [editShares, setEditShares] = useState("");
   const [editAvgCost, setEditAvgCost] = useState("");
-  const [portfolioCollapsed, _setPortfolioCollapsed] = useState(true);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
 
   const hasPortfolio = portfolio !== null && portfolio.lines.length > 0;
@@ -75,7 +74,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
           onSubmit={async (e) => {
             e.preventDefault();
             const parsed = parseFloat(targetValue);
-            if (!parsed) return;
+            if (isNaN(parsed)) return;
             await invoke("set_account_target", { accountId: account.id, target: parsed });
             setEditing(false);
             onTargetChanged();
@@ -181,7 +180,6 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
       {/* totalContributions / totalGains used in future detail expansion */}
       <div hidden data-versé={totalContributions} data-pv={totalGains} />
       <div hidden data-cash={cashBalance} />
-      <div hidden data-portfolio-collapsed={portfolioCollapsed ? 1 : 0} />
     </article>
   );
 }
