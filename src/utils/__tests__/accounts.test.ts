@@ -73,4 +73,12 @@ describe("partitionAccountsByCompletion", () => {
     expect(active.map((a) => a.id)).toEqual(["a"]);
     expect(completed).toHaveLength(0);
   });
+
+  it("treats zero-target projection as active (not completed)", () => {
+    const accounts = [makeAccount("a", 0)];
+    const projs = [makeProj("a", 0, 0)];
+    const { active, completed } = partitionAccountsByCompletion(accounts, projs);
+    expect(active).toHaveLength(1);
+    expect(completed).toHaveLength(0);
+  });
 });
