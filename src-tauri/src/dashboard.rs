@@ -31,16 +31,56 @@ pub fn refresh_dashboard(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
+  :root {{
+    --bg: #fafafb;
+    --bg-card: #ffffff;
+    --bg-soft: #f9fafb;
+    --border: #e5e7eb;
+    --text: #111827;
+    --text-2: #6b7280;
+    --text-3: #9ca3af;
+    --violet: #7c3aed;
+    --violet-deep: #6d28d9;
+    --violet-soft: #faf5ff;
+    --green: #10b981;
+    --red: #ef4444;
+    --orange: #f97316;
+    --amber: #f59e0b;
+    --gold: #7c3aed;
+    --cyan: #06b6d4;
+    --shadow: 0 1px 3px rgba(17, 24, 39, 0.04);
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --bg: #1a1a24;
+      --bg-card: #22222e;
+      --bg-soft: #1f1f2a;
+      --border: #2e2e3e;
+      --text: #dcdcea;
+      --text-2: #9090a8;
+      --text-3: #5a5a70;
+      --violet: #a78bfa;
+      --violet-deep: #8b5cf6;
+      --violet-soft: rgba(167,139,250,0.10);
+      --green: #4ade80;
+      --red: #f87171;
+      --orange: #fb923c;
+      --amber: #fbbf24;
+      --gold: #d4a843;
+      --cyan: #22d3ee;
+      --shadow: 0 1px 3px rgba(0,0,0,0.25);
+    }}
+  }}
   * {{ margin:0; padding:0; box-sizing:border-box; }}
   body {{
     font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', monospace;
-    background: #0a0a0f;
-    color: #c0c0d0;
-    padding: 12px;
+    background: var(--bg);
+    color: var(--text);
+    padding: 14px;
     font-size: 13px;
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
@@ -49,96 +89,113 @@ pub fn refresh_dashboard(
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 12px;
-    border: 1px solid #1a1a2e;
-    border-radius: 8px;
-    background: #0f0f1a;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-card);
+    box-shadow: var(--shadow);
     margin-bottom: 16px;
   }}
-  .app-title {{
-    font-size: 14px;
+  .app-header::before {{
+    content: "▲";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, var(--violet) 0%, var(--violet-deep) 100%);
+    color: #fff;
+    font-size: 11px;
     font-weight: 700;
-    color: #e0e0f0;
+  }}
+  .app-title {{
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
     letter-spacing: 2px;
   }}
   .profile-divider {{
     border: none;
-    border-top: 1px solid #2a2a4e;
-    margin: 24px 0 16px;
+    border-top: 1px solid var(--border);
+    margin: 24px 0 12px;
   }}
   .profile-name {{
-    font-size: 11px;
+    font-size: 9px;
     font-weight: 600;
-    letter-spacing: 1.5px;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    color: var(--text-3);
     padding: 4px 0 12px;
   }}
   .sections {{
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
   }}
   .card {{
-    border: 1px solid #1a1a2e;
-    border-radius: 8px;
-    background: #0f0f1a;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-card);
     overflow: hidden;
+    box-shadow: var(--shadow);
   }}
   .card-header {{
-    padding: 8px 12px;
-    font-size: 12px;
+    padding: 10px 14px;
+    font-size: 9px;
     font-weight: 600;
     letter-spacing: 1.5px;
     text-transform: uppercase;
-    border-bottom: 1px solid #1a1a2e;
-    color: #8a8aa0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
   }}
   .card-body {{
-    padding: 12px;
+    padding: 14px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }}
-  /* Progress bar — matches app ProgressBar component */
+  /* Progress bar */
   .progress {{
     position: relative;
-    height: 16px;
-    background: #0a0a0f;
-    border: 1px solid #1a1a2e;
+    height: 8px;
+    background: var(--bg-soft);
     border-radius: 4px;
     overflow: hidden;
   }}
   .progress-fill {{
     height: 100%;
-    opacity: 0.85;
+    background: var(--violet);
+    border-radius: 4px;
   }}
   .progress-tick {{
     position: absolute;
     top: 0;
     bottom: 0;
     width: 1px;
-    background: #8a8aa0;
-    opacity: 0.3;
+    background: var(--border);
+    opacity: 0.6;
   }}
   .progress-label {{
-    position: absolute;
-    right: 6px;
-    top: 50%;
-    transform: translateY(-50%);
+    display: block;
+    position: static;
+    transform: none;
     font-size: 10px;
-    font-weight: 600;
-    color: #e0e0f0;
+    font-weight: 700;
+    color: var(--violet);
+    text-align: right;
+    margin-top: 4px;
   }}
   /* Balance line */
   .balance-line {{
-    font-size: 16px;
+    font-size: 22px;
     font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.5px;
+    line-height: 1;
   }}
-  .balance-sep {{
-    color: #8a8aa0;
-  }}
-  .balance-target {{
-    color: #8a8aa0;
-  }}
+  .balance-sep {{ color: var(--text-3); font-size: 13px; font-weight: 500; }}
+  .balance-target {{ color: var(--text-3); font-size: 13px; font-weight: 500; }}
   /* Stats row */
   .stats-row {{
     display: flex;
@@ -147,141 +204,141 @@ pub fn refresh_dashboard(
     gap: 8px;
   }}
   .projection-text {{
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 500;
+    color: var(--text-2);
   }}
   .streak-text {{
-    font-size: 11px;
-    font-weight: 600;
-    color: #ffb300;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--violet);
+    background: var(--violet-soft);
+    padding: 2px 8px;
+    border-radius: 10px;
     white-space: nowrap;
   }}
-  /* Detail rows (account details) */
+  /* Detail rows */
   .detail-row {{
     display: flex;
     justify-content: space-between;
     font-size: 11px;
   }}
-  .detail-label {{
-    color: #8a8aa0;
-  }}
-  .detail-value {{
-    font-weight: 600;
-    color: #e0e0f0;
-  }}
-  /* Ultimate target specifics */
+  .detail-label {{ color: var(--text-2); }}
+  .detail-value {{ font-weight: 600; color: var(--text); }}
+  /* Ultimate target */
   .ultimate-countdown {{
-    font-size: 12px;
-    font-weight: 500;
-    color: #d4a843;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--violet);
   }}
   .ultimate-deadline {{
     margin-left: 8px;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 400;
-    color: #8a8aa0;
-    opacity: 0.7;
+    color: var(--text-3);
   }}
   .ultimate-pace {{
     font-size: 11px;
-    color: #8a8aa0;
+    color: var(--text-2);
   }}
   .checkpoints {{
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 8px;
     margin-top: 4px;
   }}
   .checkpoint {{
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: 2px;
   }}
   .checkpoint-year {{
-    font-size: 10px;
-    color: #8a8aa0;
+    font-size: 9px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--text-3);
+    font-weight: 600;
   }}
   .checkpoint-value {{
-    font-size: 11px;
-    font-weight: 600;
-    color: #e0e0f0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.2px;
   }}
   /* Property rows */
   .prop-row {{
     display: flex;
     justify-content: space-between;
-    font-size: 12px;
+    font-size: 11px;
   }}
-  .prop-label {{
-    color: #8a8aa0;
-  }}
-  .prop-value {{
-    font-weight: 600;
-    color: #e0e0f0;
-  }}
+  .prop-label {{ color: var(--text-2); }}
+  .prop-value {{ font-weight: 600; color: var(--text); }}
   .prop-separator {{
-    border-top: 1px solid #1a1a2e;
-    margin: 2px 0;
+    border-top: 1px solid var(--border);
+    margin: 4px 0;
   }}
   /* Net worth */
   .nw-row {{
     display: flex;
     justify-content: space-between;
-    font-size: 13px;
+    font-size: 12px;
+    margin-bottom: 2px;
   }}
-  .nw-label {{
-    color: #8a8aa0;
-  }}
-  .nw-value {{
-    font-weight: 600;
-    color: #e0e0f0;
-  }}
+  .nw-label {{ color: var(--text-2); }}
+  .nw-value {{ font-weight: 600; color: var(--text); }}
   .nw-separator {{
-    border-top: 1px solid #1a1a2e;
-    margin: 2px 0;
+    border-top: 1px solid var(--border);
+    margin: 6px 0;
   }}
   .nw-total {{
     font-size: 16px;
     font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.3px;
   }}
   /* Badges */
   .badges-row {{
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 6px;
   }}
   .badge {{
     display: inline-block;
     font-size: 10px;
-    padding: 3px 8px;
-    border-radius: 4px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
   }}
   .badge-on {{
-    background: rgba(255, 179, 0, 0.1);
-    color: #ffb300;
-    border: 1px solid #ffb300;
+    background: var(--violet);
+    color: #fff;
   }}
   .badge-off {{
-    background: transparent;
-    color: #2a2a4e;
-    border: 1px solid #1a1a2e;
+    background: var(--bg-soft);
+    color: var(--text-3);
+    border: 1px solid var(--border);
   }}
   /* Footer */
   .footer {{
     text-align: center;
-    font-size: 10px;
-    color: #2a2a4e;
+    font-size: 9px;
+    color: var(--text-3);
     margin-top: 20px;
-    letter-spacing: 1px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
   }}
-  /* Colors */
-  .c-green {{ color: #00ff9f; }}
-  .c-red {{ color: #ff5555; }}
-  .c-orange {{ color: #ff9f43; }}
-  .c-gold {{ color: #d4a843; }}
-  .c-cyan {{ color: #00d4ff; }}
-  .c-amber {{ color: #ffb300; }}
+  /* Semantic color classes (kept for backward compat with inline usage) */
+  .c-green {{ color: var(--green); }}
+  .c-red {{ color: var(--red); }}
+  .c-orange {{ color: var(--orange); }}
+  .c-gold {{ color: var(--gold); }}
+  .c-cyan {{ color: var(--cyan); }}
+  .c-amber {{ color: var(--amber); }}
 </style>
 </head>
 <body>
