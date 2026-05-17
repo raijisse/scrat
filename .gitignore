@@ -16,6 +16,9 @@ dist-ssr
 # Visual brainstorm sessions
 .superpowers/
 
+# Claude Code session state + worktrees
+.claude/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
