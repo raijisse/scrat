@@ -25,22 +25,26 @@ interface FlatLine {
 export function PortfolioPage() {
   const { accounts, portfolios, currency } = useAppData();
 
-  const allLines: FlatLine[] = Object.entries(portfolios).flatMap(([accountId, portfolio]) => {
-    const account = accounts.find((a) => a.id === accountId);
-    const accountLabel = account?.label ?? accountId;
-    return portfolio.lines.map((line) => ({
-      accountId,
-      accountLabel,
-      ticker: line.position.ticker,
-      shares: line.position.shares,
-      avgCost: line.position.avg_cost,
-      currentPrice: line.current_price,
-      marketValue: line.market_value,
-      unrealizedGain: line.unrealized_gain,
-      unrealizedGainPct: line.unrealized_gain_pct,
-      changePct: line.change_pct,
-    }));
-  });
+  const allLines: FlatLine[] = useMemo(
+    () =>
+      Object.entries(portfolios).flatMap(([accountId, portfolio]) => {
+        const account = accounts.find((a) => a.id === accountId);
+        const accountLabel = account?.label ?? accountId;
+        return portfolio.lines.map((line) => ({
+          accountId,
+          accountLabel,
+          ticker: line.position.ticker,
+          shares: line.position.shares,
+          avgCost: line.position.avg_cost,
+          currentPrice: line.current_price,
+          marketValue: line.market_value,
+          unrealizedGain: line.unrealized_gain,
+          unrealizedGainPct: line.unrealized_gain_pct,
+          changePct: line.change_pct,
+        }));
+      }),
+    [portfolios, accounts],
+  );
 
   const totalValue = allLines.reduce(
     (sum, l) => sum + (l.marketValue ?? l.shares * l.avgCost),

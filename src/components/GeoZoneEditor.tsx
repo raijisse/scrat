@@ -19,9 +19,22 @@ export function GeoZoneEditor({ ticker, current, onSave, onReset, onClose }: Pro
     current.length > 1 ? current : [{ zone: single, weight: 1 }],
   );
 
+  // Keep the two editing modes in sync so a round-trip never silently drops edits.
+  const toggleAdvanced = () => {
+    if (advanced) {
+      setSingle(rows[0]?.zone ?? single);
+    } else {
+      setRows([{ zone: single, weight: 1 }]);
+    }
+    setAdvanced((a) => !a);
+  };
+
   const save = () => {
     if (!advanced) {
       onSave(ticker, [{ zone: single, weight: 1 }]);
+    } else if (rows.length === 0) {
+      // All rows removed: the user means "unclassified", not "no change".
+      onSave(ticker, [{ zone: "Non classé", weight: 1 }]);
     } else {
       const total = rows.reduce((s, r) => s + r.weight, 0) || 1;
       onSave(ticker, rows.map((r) => ({ zone: r.zone, weight: r.weight / total })));
@@ -78,7 +91,7 @@ export function GeoZoneEditor({ ticker, current, onSave, onReset, onClose }: Pro
         </div>
       )}
 
-      <button className="geo-editor-toggle" onClick={() => setAdvanced(!advanced)}>
+      <button className="geo-editor-toggle" onClick={toggleAdvanced}>
         {advanced ? "Revenir à une seule zone" : "Répartir sur plusieurs zones"}
       </button>
 
