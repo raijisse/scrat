@@ -1,7 +1,6 @@
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 import type { GeoBreakdown } from "../utils/geo";
 import type { Zone } from "../utils/tickerGeo";
-import { ZONE_ORDER } from "../utils/tickerGeo";
 import { formatCurrency } from "../utils";
 
 // Stepped violet shades; "Non classé" is grey.
@@ -40,9 +39,7 @@ export function GeoDonut({ breakdown, currency }: Props) {
         </ResponsiveContainer>
       </div>
       <ul className="geo-legend">
-        {[...data]
-          .sort((a, b) => ZONE_ORDER.indexOf(a.zone) - ZONE_ORDER.indexOf(b.zone))
-          .map((s) => (
+        {data.map((s) => (
             <li key={s.zone} className="geo-legend-row">
               <span className="geo-legend-swatch" style={{ background: ZONE_COLOR[s.zone] }} />
               <span className="geo-legend-zone">{s.zone}</span>
