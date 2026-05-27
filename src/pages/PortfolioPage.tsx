@@ -1,5 +1,12 @@
+import { useMemo, useState } from "react";
 import { useAppData } from "../AppDataContext";
 import { formatCurrency } from "../utils";
+import { computeGeoBreakdown } from "../utils/geo";
+import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
+import { loadOverrides, saveOverride, clearOverride, type Overrides } from "../utils/geoOverrides";
+import { GeoDonut } from "../components/GeoDonut";
+import { GeoMap } from "../components/GeoMap";
+import { GeoZoneEditor } from "../components/GeoZoneEditor";
 import "./PortfolioPage.css";
 
 interface FlatLine {
@@ -43,6 +50,33 @@ export function PortfolioPage() {
   const totalCost = allLines.reduce((sum, l) => sum + l.shares * l.avgCost, 0);
   const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : 0;
 
+  const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
+  const [editing, setEditing] = useState<string | null>(null);
+
+  const resolve = useMemo(() => (t: string) => resolveZones(t, overrides), [overrides]);
+
+  const geo = useMemo(
+    () =>
+      computeGeoBreakdown(
+        allLines.map((l) => ({
+          ticker: l.ticker,
+          marketValue: l.marketValue,
+          shares: l.shares,
+          avgCost: l.avgCost,
+        })),
+        resolve,
+      ),
+    [allLines, resolve],
+  );
+
+  const uniqueTickers = useMemo(
+    () => [...new Map(allLines.map((l) => [l.ticker, l])).values()],
+    [allLines],
+  );
+
+  const handleSave = (ticker: string, weights: ZoneWeight[]) => setOverrides(saveOverride(ticker, weights));
+  const handleReset = (ticker: string) => setOverrides(clearOverride(ticker));
+
   if (allLines.length === 0) {
     return (
       <div className="portfolio-page">
@@ -72,6 +106,37 @@ export function PortfolioPage() {
           </span>
         </div>
       </div>
+
+      <section className="portfolio-geo">
+        <h2 className="portfolio-geo-title">Origine géographique</h2>
+        <div className="portfolio-geo-grid">
+          <GeoDonut breakdown={geo} currency={currency} />
+          <GeoMap breakdown={geo} />
+        </div>
+        <ul className="geo-assets">
+          {uniqueTickers.map((l) => {
+            const zones = resolve(l.ticker);
+            const label = zones.length === 1 ? zones[0].zone : `${zones.length} zones`;
+            return (
+              <li key={l.ticker} className="geo-asset-row">
+                <span className="geo-asset-ticker">{l.ticker}</span>
+                <button className="geo-asset-badge" onClick={() => setEditing(l.ticker)}>
+                  {label} ✎
+                </button>
+                {editing === l.ticker && (
+                  <GeoZoneEditor
+                    ticker={l.ticker}
+                    current={zones}
+                    onSave={handleSave}
+                    onReset={handleReset}
+                    onClose={() => setEditing(null)}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
       <div className="portfolio-table-wrap">
         <table className="portfolio-table">
