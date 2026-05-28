@@ -1165,7 +1165,21 @@ fn compute_monthly_summary(
     let current_snaps: Vec<_> = snapshots.iter().filter(|s| &s.month == current_month).collect();
 
     let contributions: f64 = current_snaps.iter().map(|s| s.total_contributions).sum();
-    let gains: f64 = current_snaps.iter().map(|s| s.capital_gain).sum();
+    let gains: f64 = accounts.iter().filter_map(|account| {
+        // Skip accounts without a snapshot this month (matches existing behaviour).
+        let cur = snapshots.iter().find(|s| s.account_id == account.id && &s.month == current_month)?;
+        let cash_prev = snapshots.iter()
+            .filter(|s| s.account_id == account.id && s.month.as_str() <= prev_month.as_str())
+            .max_by(|a, b| a.month.cmp(&b.month))
+            .map(|s| s.balance)
+            .unwrap_or(account.initial_balance);
+        let portfolio_now = live_portfolio_values.get(&account.id).copied().unwrap_or(0.0);
+        let portfolio_prev = portfolio_snapshots
+            .get(&format!("{}_{}", prev_month, account.id))
+            .copied()
+            .unwrap_or(0.0);
+        Some((cur.balance + portfolio_now) - (cash_prev + portfolio_prev) - cur.total_contributions)
+    }).sum();
 
     let total_at_month = |up_to: &str, is_current: bool| -> f64 {
         accounts.iter().map(|account| {
@@ -1247,4 +1261,56 @@ fn cumulative_sparkline_svg(
         "<svg width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block;margin:6px 0\">\n  <polyline points=\"{pts}\" fill=\"none\" stroke=\"#00ff9f\" stroke-width=\"1.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n</svg>",
         w = width, h = height, pts = points.join(" "),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aggregation::MonthlySnapshot;
+    use crate::storage::Account;
+    use std::collections::HashMap;
+
+    fn snap(account_id: &str, month: &str, balance: f64, contributions: f64) -> MonthlySnapshot {
+        MonthlySnapshot {
+            month: month.to_string(),
+            account_id: account_id.to_string(),
+            balance,
+            total_contributions: contributions,
+            capital_gain: 0.0,
+            progress_pct: 0.0,
+        }
+    }
+
+    fn acct(id: &str, initial_balance: f64) -> Account {
+        Account {
+            id: id.to_string(),
+            label: id.to_string(),
+            initial_balance,
+            target: 0.0,
+            color: "000000".to_string(),
+            target_history: Default::default(),
+            total_deposits: None,
+            category: "default".to_string(),
+        }
+    }
+
+    #[test]
+    fn monthly_gains_use_portfolio_value_for_position_accounts() {
+        // PEA: cash 2250 -> 691 (-1559), deposit +425; portfolio 12338 (April) -> 14000 (live).
+        // Expected gain ≈ (691 + 14000) - (2250 + 12338) - 425 = -322.
+        let snapshots = vec![
+            snap("pea", "2026-04", 2250.0, 0.0),
+            snap("pea", "2026-05", 691.0, 425.0),
+        ];
+        let accounts = vec![acct("pea", 0.0)];
+        let mut portfolio_snapshots = HashMap::new();
+        portfolio_snapshots.insert("2026-04_pea".to_string(), 12338.0);
+        let mut live = HashMap::new();
+        live.insert("pea".to_string(), 14000.0);
+
+        let summary = compute_monthly_summary(&snapshots, &accounts, 0.0, &portfolio_snapshots, &live)
+            .expect("summary should be Some when 2+ months exist");
+
+        assert!((summary.gains - (-322.0)).abs() < 0.01, "gains was {}", summary.gains);
+    }
 }
