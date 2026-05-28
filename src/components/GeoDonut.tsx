@@ -1,5 +1,5 @@
-import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
-import type { GeoBreakdown } from "../utils/geo";
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
+import type { GeoBreakdown, GeoSlice } from "../utils/geo";
 import type { Zone } from "../utils/tickerGeo";
 import { formatCurrency } from "../utils";
 
@@ -30,6 +30,21 @@ export function GeoDonut({ breakdown, currency }: Props) {
       <div className="geo-donut-chart">
         <ResponsiveContainer width="100%" height={220}>
           <PieChart>
+            <Tooltip
+              cursor={false}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const slice = payload[0].payload as GeoSlice;
+                return (
+                  <div className="geo-donut-tooltip">
+                    <span className="geo-donut-tooltip-swatch" style={{ background: ZONE_COLOR[slice.zone] }} />
+                    <strong>{slice.zone}</strong>
+                    <span>{formatCurrency(slice.value, currency)}</span>
+                    <span className="geo-donut-tooltip-pct">{slice.pct.toFixed(1)} %</span>
+                  </div>
+                );
+              }}
+            />
             <Pie data={data} dataKey="value" nameKey="zone" innerRadius={55} outerRadius={90} paddingAngle={2}>
               {data.map((s) => (
                 <Cell key={s.zone} fill={ZONE_COLOR[s.zone]} stroke="var(--bg-card)" />

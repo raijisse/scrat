@@ -153,6 +153,9 @@
 .geo-legend-amount { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 .geo-hint { font-size: 0.8rem; color: var(--amber); margin-top: 0.5rem; }
 .geo-empty { color: var(--text-tertiary); padding: 2rem; text-align: center; }
+.geo-donut-tooltip { display: flex; align-items: center; gap: 0.5rem; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.65rem; font-size: 0.82rem; color: var(--text-primary); box-shadow: var(--shadow-card-hover); }
+.geo-donut-tooltip-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+.geo-donut-tooltip-pct { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .geo-map { position: relative; }
 .geo-map-svg { width: 100%; height: auto; }
 .geo-map-loading { color: var(--text-tertiary); padding: 2rem; text-align: center; }
