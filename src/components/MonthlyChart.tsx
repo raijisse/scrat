@@ -35,8 +35,10 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
   const months = [...new Set(snapshots.map((s) => s.month))].sort();
 
   const lastKnown: Record<string, number> = {};
+  const lastBalance: Record<string, number> = {}; // cash + portfolio, for economic-gain calc
   for (const account of accounts) {
     lastKnown[account.id] = account.initial_balance;
+    lastBalance[account.id] = account.initial_balance;
   }
 
   const lastMonth = months[months.length - 1];
@@ -48,20 +50,25 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
       const snap = snapshots.find(
         (s) => s.month === month && s.account_id === account.id
       );
-      let balance = snap?.balance ?? lastKnown[account.id];
-      // For accounts with positions: use live market value for the current month,
-      // stored portfolio_snapshots for historical months.
+      const cash = snap?.balance ?? lastKnown[account.id];
+      let portfolioValue = 0;
       if (portfolios[account.id]) {
-        if (month === lastMonth) {
-          balance += portfolios[account.id].total_value;
-        } else {
-          balance += portfolioSnapshots[`${month}_${account.id}`] ?? 0;
-        }
+        portfolioValue = month === lastMonth
+          ? portfolios[account.id].total_value
+          : (portfolioSnapshots[`${month}_${account.id}`] ?? 0);
       }
+      const balance = cash + portfolioValue;
+      // Economic gain mirrors computeMonthlyGains: balance - prev_balance - contributions.
+      // For position accounts this absorbs cash<->shares conversions; for cash-only
+      // accounts portfolio_value is 0 and this collapses to legacy capital_gain.
+      const contributions = snap?.total_contributions ?? 0;
+      const gain = balance - lastBalance[account.id] - contributions;
+
       lastKnown[account.id] = snap?.balance ?? lastKnown[account.id];
+      lastBalance[account.id] = balance;
       row[account.id] = balance;
-      row[`${account.id}_contrib`] = snap?.total_contributions ?? 0;
-      row[`${account.id}_gain`] = snap?.capital_gain ?? 0;
+      row[`${account.id}_contrib`] = contributions;
+      row[`${account.id}_gain`] = gain;
       total += balance;
     }
     row.total = total;
@@ -202,17 +209,29 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
         </ResponsiveContainer>
       )}
 
-      {viewMode === "monthly" && selectedMonth && (
-        <MonthDetail
-          month={selectedMonth}
-          entries={entries.filter((e) => e.date.startsWith(selectedMonth))}
-          accounts={accounts}
-          snapshots={snapshots.filter((s) => s.month === selectedMonth)}
-          portfolios={selectedMonth === lastMonth ? portfolios : {}}
-          currency={currency}
-          onClose={() => setSelectedMonth(null)}
-        />
-      )}
+      {viewMode === "monthly" && selectedMonth && (() => {
+        const row = chartData.find((r) => r.rawMonth === selectedMonth);
+        const balances: Record<string, number> = {};
+        const gains: Record<string, number> = {};
+        if (row) {
+          for (const a of accounts) {
+            balances[a.id] = (row[a.id] as number) ?? 0;
+            gains[a.id] = (row[`${a.id}_gain`] as number) ?? 0;
+          }
+        }
+        return (
+          <MonthDetail
+            month={selectedMonth}
+            entries={entries.filter((e) => e.date.startsWith(selectedMonth))}
+            accounts={accounts}
+            snapshots={snapshots.filter((s) => s.month === selectedMonth)}
+            balances={balances}
+            gains={gains}
+            currency={currency}
+            onClose={() => setSelectedMonth(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -249,12 +268,13 @@ function ChartTooltip({ active, payload, accounts, currency }: any) {
 
 // --- Month detail panel ---
 
-function MonthDetail({ month, entries, accounts, snapshots, portfolios, currency, onClose }: {
+function MonthDetail({ month, entries, accounts, snapshots, balances, gains, currency, onClose }: {
   month: string;
   entries: Entry[];
   accounts: Account[];
   snapshots: MonthlySnapshot[];
-  portfolios: Record<string, Portfolio>;
+  balances: Record<string, number>; // cash + portfolio per account for this month
+  gains: Record<string, number>;    // economic gain per account for this month
   currency: string;
   onClose: () => void;
 }) {
@@ -270,16 +290,16 @@ function MonthDetail({ month, entries, accounts, snapshots, portfolios, currency
       {snapshots.map((snap) => {
         const acct = accountMap[snap.account_id];
         if (!acct) return null;
-        const portfolioValue = portfolios[snap.account_id]?.total_value ?? 0;
-        const balance = snap.balance + portfolioValue;
+        const balance = balances[snap.account_id] ?? snap.balance;
+        const gain = gains[snap.account_id] ?? snap.capital_gain;
         return (
           <div key={snap.account_id} className="month-detail-account">
             <span className="month-detail-dot" style={{ background: themeColor(acct.color) }} />
             <span className="month-detail-label">{acct.label}</span>
             <span className="month-detail-balance">{formatCurrency(balance, currency)}</span>
             <span className="month-detail-contrib">{snap.total_contributions >= 0 ? "+" : ""}{formatCurrency(snap.total_contributions, currency)}</span>
-            <span className={`month-detail-gain ${snap.capital_gain >= 0 ? "" : "negative"}`}>
-              {snap.capital_gain >= 0 ? "+" : ""}{formatCurrency(snap.capital_gain, currency)}
+            <span className={`month-detail-gain ${gain >= 0 ? "" : "negative"}`}>
+              {gain >= 0 ? "+" : ""}{formatCurrency(gain, currency)}
             </span>
           </div>
         );
