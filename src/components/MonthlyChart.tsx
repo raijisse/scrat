@@ -21,9 +21,10 @@ interface Props {
   totalTarget: number;
   currency: string;
   portfolios: Record<string, Portfolio>;
+  portfolioSnapshots: Record<string, number>;
 }
 
-export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency, portfolios }: Props) {
+export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency, portfolios, portfolioSnapshots }: Props) {
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"monthly" | "cumulative">("monthly");
 
@@ -48,10 +49,14 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
         (s) => s.month === month && s.account_id === account.id
       );
       let balance = snap?.balance ?? lastKnown[account.id];
-      // For accounts with positions, add portfolio value to all months
-      // (approximation: we don't have historical position values)
+      // For accounts with positions: use live market value for the current month,
+      // stored portfolio_snapshots for historical months.
       if (portfolios[account.id]) {
-        balance += portfolios[account.id].total_value;
+        if (month === lastMonth) {
+          balance += portfolios[account.id].total_value;
+        } else {
+          balance += portfolioSnapshots[`${month}_${account.id}`] ?? 0;
+        }
       }
       lastKnown[account.id] = snap?.balance ?? lastKnown[account.id];
       row[account.id] = balance;
@@ -230,7 +235,7 @@ function ChartTooltip({ active, payload, accounts, currency }: any) {
           <span className="chart-tooltip-values">
             {formatCurrency(data[a.id] as number, currency)}
             <span className="chart-tooltip-detail">
-              {" "}(+{formatCurrency(data[`${a.id}_contrib`] as number, currency)} / {formatCurrency(data[`${a.id}_gain`] as number, currency)})
+              {" "}({(data[`${a.id}_contrib`] as number) >= 0 ? "+" : ""}{formatCurrency(data[`${a.id}_contrib`] as number, currency)} / {formatCurrency(data[`${a.id}_gain`] as number, currency)})
             </span>
           </span>
         </div>
@@ -272,7 +277,7 @@ function MonthDetail({ month, entries, accounts, snapshots, portfolios, currency
             <span className="month-detail-dot" style={{ background: themeColor(acct.color) }} />
             <span className="month-detail-label">{acct.label}</span>
             <span className="month-detail-balance">{formatCurrency(balance, currency)}</span>
-            <span className="month-detail-contrib">+{formatCurrency(snap.total_contributions, currency)}</span>
+            <span className="month-detail-contrib">{snap.total_contributions >= 0 ? "+" : ""}{formatCurrency(snap.total_contributions, currency)}</span>
             <span className={`month-detail-gain ${snap.capital_gain >= 0 ? "" : "negative"}`}>
               {snap.capital_gain >= 0 ? "+" : ""}{formatCurrency(snap.capital_gain, currency)}
             </span>
@@ -288,7 +293,7 @@ function MonthDetail({ month, entries, accounts, snapshots, portfolios, currency
               <div key={entry.id} className="month-detail-entry">
                 <span className="month-detail-date">{entry.date.slice(8)}/{entry.date.slice(5, 7)}</span>
                 <span style={{ color: acct ? themeColor(acct.color) : undefined }}>{acct?.label}</span>
-                <span>+{formatCurrency(entry.contribution, currency)}</span>
+                <span>{entry.contribution >= 0 ? "+" : ""}{formatCurrency(entry.contribution, currency)}</span>
                 <span className="month-detail-entry-bal">{formatCurrency(entry.balance, currency)}</span>
               </div>
             );

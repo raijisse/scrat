@@ -105,6 +105,7 @@ export function ComptesPage() {
           totalTarget={projection?.total_target ?? 0}
           currency={currency}
           portfolios={portfolios}
+          portfolioSnapshots={portfolioSnapshots}
         />
       </div>
     </div>
