@@ -110,6 +110,11 @@
   opacity: 0.9;
 }
 
+.account-meta-faint {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
 .account-meta b {
   color: var(--text-primary);
   font-weight: 600;
