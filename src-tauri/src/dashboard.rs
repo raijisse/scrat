@@ -670,12 +670,14 @@ pub fn refresh_dashboard(
             let gains_sign = if summary.gains >= 0.0 { "+" } else { "" };
             let delta_color = if summary.delta_pct >= 0.0 { "#00ff9f" } else { "#ff9f43" };
             let delta_sign = if summary.delta_pct >= 0.0 { "+" } else { "" };
+            let contrib_sign = if summary.contributions >= 0.0 { "+" } else { "" };
             write!(html, r#"    <div style="font-size:11px;font-weight:500;color:#8a8aa0;margin:4px 0;white-space:nowrap">
-      {month} : +{contrib} versés · <span style="color:{gc}">{gs}{gains}</span> gains · <span style="color:{dc}">{ds}{dp:.1}% vs mois préc.</span>
+      {month} : {cs}{contrib} versés · <span style="color:{gc}">{gs}{gains}</span> gains · <span style="color:{dc}">{ds}{dp:.1}% vs mois préc.</span>
     </div>
 "#,
                 month = summary.month_name,
-                contrib = format_money(summary.contributions, &currency_symbol),
+                cs = contrib_sign,
+                contrib = format_money(summary.contributions.abs(), &currency_symbol),
                 gc = gains_color,
                 gs = gains_sign,
                 gains = format_money(summary.gains.abs(), &currency_symbol),

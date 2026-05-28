@@ -154,9 +154,10 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
         const deltaColor = summary.deltaPct >= 0 ? "var(--green)" : "var(--orange)";
         const deltaSign = summary.deltaPct >= 0 ? "+" : "";
         const gainsSign = summary.gains >= 0 ? "+" : "";
+        const contribSign = summary.contributions >= 0 ? "+" : "";
         return (
           <div className="monthly-summary">
-            {summary.month} : +{formatCurrency(summary.contributions, currency)} versés
+            {summary.month} : {contribSign}{formatCurrency(summary.contributions, currency)} versés
             {" · "}<span style={{ color: gainsColor }}>{gainsSign}{formatCurrency(summary.gains, currency)} gains</span>
             {" · "}<span style={{ color: deltaColor }}>{deltaSign}{summary.deltaPct.toFixed(1)}% vs mois préc.</span>
           </div>
