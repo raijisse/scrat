@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Projection, MonthlySnapshot, Account, Position } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { formatCurrency, computeStreak, startOfYearBalance } from "../utils";
+import { computeMonthlyGains } from "../utils/monthlyGains";
 import "./TotalCard.css";
 
 function formatCountdown(dateStr: string | null): string | null {
@@ -45,7 +46,14 @@ function computeMonthlySummary(
   const currentSnaps = snapshots.filter((s) => s.month === currentMonth);
 
   const contributions = currentSnaps.reduce((sum, s) => sum + s.total_contributions, 0);
-  const gains = currentSnaps.reduce((sum, s) => sum + s.capital_gain, 0);
+  const gains = computeMonthlyGains(
+    currentMonth,
+    prevMonth,
+    snapshots,
+    accounts,
+    portfolioSnapshots,
+    livePortfolioValues,
+  );
 
   function totalAtMonth(upToMonth: string, isCurrentMonth: boolean): number {
     let total = 0;

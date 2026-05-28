@@ -22,10 +22,10 @@ export function computeMonthlyGains(
     const cur = snapshots.find((s) => s.account_id === account.id && s.month === currentMonth);
     if (!cur) continue;
 
-    const prevSnap = snapshots
+    const prevSnaps = snapshots
       .filter((s) => s.account_id === account.id && s.month <= prevMonth)
-      .sort((a, b) => a.month.localeCompare(b.month))
-      .at(-1);
+      .sort((a, b) => a.month.localeCompare(b.month));
+    const prevSnap = prevSnaps[prevSnaps.length - 1];
     const cashPrev = prevSnap?.balance ?? account.initial_balance;
     const portfolioNow = livePortfolioValues[account.id] ?? 0;
     const portfolioPrev = portfolioSnapshots[`${prevMonth}_${account.id}`] ?? 0;
