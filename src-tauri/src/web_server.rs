@@ -11,7 +11,9 @@ use chrono::{Datelike, Local, NaiveDate};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
+use axum::http::{Method, header};
 
 // ---------------------------------------------------------------------------
 // Request body types
@@ -474,6 +476,56 @@ fn find_dist() -> Option<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------
+// Public: build the full Axum app (testable, no I/O)
+// ---------------------------------------------------------------------------
+
+/// Builds the full Axum app: API routes + auth + optional static file fallback + CORS.
+/// `dist_dir = None` skips static serving (used by tests).
+pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Option<PathBuf>) -> Router {
+    let token = Arc::new(token);
+
+    let api = Router::new()
+        .route("/api/profiles", get(get_profiles))
+        .route("/api/accounts/{profile}", get(get_accounts))
+        .route("/api/projection/{profile}", get(get_projection_handler))
+        .route("/api/snapshots/{profile}", get(get_snapshots))
+        .route("/api/properties/{profile}", get(get_properties))
+        .route("/api/net-worth/{profile}", get(get_net_worth_handler))
+        .route("/api/badges/{profile}", get(get_badges))
+        .route("/api/ultimate-target/{profile}", get(get_ultimate_target))
+        .route("/api/currency/{profile}", get(get_currency))
+        .route("/api/all/{profile}", get(get_all_data))
+        .route("/api/entry/{profile}", post(post_entry))
+        .route("/api/property-update/{profile}", post(post_property_update))
+        .route("/api/property/{profile}", post(post_property))
+        .route("/api/account-target/{profile}", post(post_account_target))
+        .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
+        .route("/api/yearly-targets/{profile}", post(post_yearly_targets))
+        .route("/api/position/{profile}", post(post_position))
+        .route("/api/position/{profile}/{id}", axum::routing::delete(delete_position_handler).put(put_position_handler))
+        .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
+        .route("/api/search-ticker", get(search_ticker_handler))
+        .route("/api/quotes", get(get_quotes_handler))
+        .with_state(quote_cache)
+        .route_layer(middleware::from_fn_with_state(token, auth_middleware));
+
+    let app = match dist_dir {
+        Some(dir) => {
+            let index = dir.join("index.html");
+            api.fallback_service(ServeDir::new(&dir).fallback(ServeFile::new(&index)))
+        }
+        None => api,
+    };
+
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+
+    app.layer(cors)
+}
+
+// ---------------------------------------------------------------------------
 // Public: start the web server on a background thread
 // ---------------------------------------------------------------------------
 
@@ -483,7 +535,6 @@ pub fn start(quote_cache: quotes::QuoteCache) {
         rt.block_on(async {
             let config = storage::load_config().expect("Failed to load config.json at startup");
             let port = config.port;
-            let token = Arc::new(config.web_token.clone());
 
             println!("Scrat web server starting (localhost only)...");
             println!("  Local:   http://localhost:{}?token={}", port, config.web_token);
@@ -510,40 +561,12 @@ pub fn start(quote_cache: quotes::QuoteCache) {
                 tickers
             });
 
-            // Build routes
-            let api = Router::new()
-                .route("/api/profiles", get(get_profiles))
-                .route("/api/accounts/{profile}", get(get_accounts))
-                .route("/api/projection/{profile}", get(get_projection_handler))
-                .route("/api/snapshots/{profile}", get(get_snapshots))
-                .route("/api/properties/{profile}", get(get_properties))
-                .route("/api/net-worth/{profile}", get(get_net_worth_handler))
-                .route("/api/badges/{profile}", get(get_badges))
-                .route("/api/ultimate-target/{profile}", get(get_ultimate_target))
-                .route("/api/currency/{profile}", get(get_currency))
-                .route("/api/all/{profile}", get(get_all_data))
-                .route("/api/entry/{profile}", post(post_entry))
-                .route("/api/property-update/{profile}", post(post_property_update))
-                .route("/api/property/{profile}", post(post_property))
-                .route("/api/account-target/{profile}", post(post_account_target))
-                .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
-                .route("/api/yearly-targets/{profile}", post(post_yearly_targets))
-                .route("/api/position/{profile}", post(post_position))
-                .route("/api/position/{profile}/{id}", axum::routing::delete(delete_position_handler).put(put_position_handler))
-                .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
-                .route("/api/search-ticker", get(search_ticker_handler))
-                .route("/api/quotes", get(get_quotes_handler))
-                .with_state(quote_cache)
-                .route_layer(middleware::from_fn_with_state(token, auth_middleware));
-
-            let app = if let Some(dist_dir) = find_dist() {
-                let index = dist_dir.join("index.html");
-                println!("Serving static files from: {}", dist_dir.display());
-                api.fallback_service(ServeDir::new(&dist_dir).fallback(ServeFile::new(&index)))
-            } else {
-                eprintln!("Warning: dist/ not found — static files will not be served.");
-                api.fallback_service(ServeDir::new("."))
-            };
+            // Build app
+            let dist = find_dist();
+            if dist.is_some() {
+                println!("Serving static files from: {}", dist.as_ref().unwrap().display());
+            }
+            let app = build_router(config.web_token.clone(), quote_cache, dist);
 
             let addr = format!("127.0.0.1:{}", port);
             match tokio::net::TcpListener::bind(&addr).await {
