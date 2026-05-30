@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useParams, Navigate, Link } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
@@ -10,6 +10,7 @@ export function ComptesDetailPage() {
   const { accountId } = useParams();
   const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
   if (!account) return <Navigate to="/comptes" replace />;
@@ -55,8 +56,13 @@ export function ComptesDetailPage() {
               <span className="op-balance">{formatCurrency(e.balance, currency)}</span>
               {confirmingId === e.id ? (
                 <span className="op-confirm">
-                  <button className="op-confirm-yes" onClick={async () => { setConfirmingId(null); await deleteEntry(e.id); }}>Confirmer</button>
-                  <button className="op-confirm-no" onClick={() => setConfirmingId(null)}>✕</button>
+                  <button className="op-confirm-yes" onClick={async () => {
+                    if (deletingRef.current) return;
+                    deletingRef.current = true;
+                    setConfirmingId(null);
+                    try { await deleteEntry(e.id); } finally { deletingRef.current = false; }
+                  }}>Confirmer</button>
+                  <button className="op-confirm-no" aria-label="Annuler la suppression" onClick={() => setConfirmingId(null)}>✕</button>
                 </span>
               ) : (
                 <button className="op-delete" aria-label="Supprimer l'opération" onClick={() => setConfirmingId(e.id)}>🗑</button>

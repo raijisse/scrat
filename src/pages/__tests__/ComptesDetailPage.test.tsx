@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import type { Entry } from "../../types";
@@ -33,6 +33,8 @@ function renderAt(id: string) {
 }
 
 describe("ComptesDetailPage", () => {
+  beforeEach(() => { deleteEntry.mockClear(); });
+
   it("lists the account's operations newest-first", () => {
     renderAt("pea");
     const rows = screen.getAllByTestId("op-row");
