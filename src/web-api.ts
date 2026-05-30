@@ -1,6 +1,11 @@
 import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult } from "./types";
 
-const API = "";
+/** Base URL for API calls. Empty = same-origin (desktop web / Safari).
+ *  The iOS build sets VITE_SCRAT_REMOTE_URL to the Mac's Tailscale URL. */
+export function apiBase(): string {
+  return import.meta.env.VITE_SCRAT_REMOTE_URL ?? "";
+}
+const API = apiBase();
 
 /** Pure, testable token resolution. Returns the token and whether the URL
  *  should be cleaned (i.e. the token came from the query string). */
