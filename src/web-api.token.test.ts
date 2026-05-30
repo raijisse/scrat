@@ -44,7 +44,10 @@ describe("resolveToken", () => {
 });
 
 describe("apiBase", () => {
+  it("returns the configured remote URL", () => {
+    expect(apiBase({ VITE_SCRAT_REMOTE_URL: "https://mac.tailXXXX.ts.net" })).toBe("https://mac.tailXXXX.ts.net");
+  });
   it("is empty (same-origin) when no remote URL configured", () => {
-    expect(apiBase()).toBe("");
+    expect(apiBase({})).toBe("");
   });
 });
