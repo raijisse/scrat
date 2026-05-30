@@ -97,9 +97,6 @@ pub fn get_currency(state: State<'_, AppState>) -> Result<String, String> {
 #[tauri::command]
 pub fn set_currency(state: State<'_, AppState>, currency: String) -> Result<String, String> {
     let profile = state.current_profile.lock().unwrap().clone();
-    let mut data = storage::load_data(&profile).map_err(se)?;
-    data.currency = currency.clone();
-    storage::save_data(&profile, &data).map_err(se)?;
-    // Dashboard will be refreshed on next get_all_data with full portfolio values
+    storage::set_currency(&profile, currency.clone()).map_err(se)?;
     Ok(currency)
 }

@@ -198,7 +198,9 @@ pub fn save_config(config: &WebConfig) -> Result<(), StorageError> {
         fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(config)?;
-    fs::write(&path, json)?;
+    let tmp = path.with_extension("json.scrat-tmp");
+    fs::write(&tmp, &json)?;
+    fs::rename(&tmp, &path)?;
     Ok(())
 }
 
@@ -309,7 +311,9 @@ pub fn save_profiles(config: &ProfilesConfig) -> Result<(), StorageError> {
         fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(config)?;
-    fs::write(&path, json)?;
+    let tmp = path.with_extension("json.scrat-tmp");
+    fs::write(&tmp, &json)?;
+    fs::rename(&tmp, &path)?;
     Ok(())
 }
 
@@ -357,7 +361,18 @@ pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
     // erroneous write (e.g. default data over real data) is always recoverable.
     if path.exists() {
         let bak = path.with_extension("json.bak");
-        let _ = fs::copy(&path, &bak);
+        // Refresh the backup at most once per day, so a cascade of bad writes on
+        // the same day cannot clobber the last good copy from before today.
+        let refresh = match fs::metadata(&bak).and_then(|m| m.modified()) {
+            Ok(modified) => {
+                let modified: chrono::DateTime<chrono::Local> = modified.into();
+                modified.date_naive() != chrono::Local::now().date_naive()
+            }
+            Err(_) => true, // no backup yet
+        };
+        if refresh {
+            let _ = fs::copy(&path, &bak);
+        }
     }
     fs::rename(&tmp, &path)?;
     Ok(())
@@ -530,6 +545,34 @@ pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>
         data.portfolio_snapshots.insert(key, value);
     }
     save_data(profile, &data)?;
+    Ok(())
+}
+
+pub fn set_currency(profile: &str, currency: String) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    data.currency = currency;
+    save_data(profile, &data)?;
+    Ok(())
+}
+
+/// Unlocks a badge if not already present. Returns true if newly unlocked.
+pub fn unlock_badge(profile: &str, badge_id: String, date: NaiveDate) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    if data.badges.contains_key(&badge_id) {
+        return Ok(false);
+    }
+    data.badges.insert(badge_id, BadgeUnlock { unlocked_at: date });
+    save_data(profile, &data)?;
+    Ok(true)
+}
+
+pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut config = load_profiles()?;
+    config.profiles.push(profile);
+    save_profiles(&config)?;
     Ok(())
 }
 

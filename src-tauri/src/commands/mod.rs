@@ -113,7 +113,7 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
             if let Some(last_day) = last_day {
                 let historical = quotes::fetch_historical_quotes(&missing_tickers, last_day).await;
                 if !historical.is_empty() {
-                    let mut updated_data = storage::load_data(&profile).unwrap_or(data.clone());
+                    let mut new_snapshots = std::collections::HashMap::new();
                     for account_id in &accounts_needing_snapshot {
                         let value: f64 = data.positions.iter()
                             .filter(|p| &p.account_id == account_id)
@@ -123,9 +123,9 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
                             })
                             .sum();
                         let key = format!("{}_{}", prev_month, account_id);
-                        updated_data.portfolio_snapshots.insert(key, value);
+                        new_snapshots.insert(key, value);
                     }
-                    let _ = storage::save_data(&profile, &updated_data);
+                    let _ = storage::insert_portfolio_snapshots(&profile, new_snapshots);
                     snapshot_created = true;
                 }
             }

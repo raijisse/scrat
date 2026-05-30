@@ -24,9 +24,7 @@ pub fn set_current_profile(state: State<'_, AppState>, profile_id: String) -> St
 
 #[tauri::command]
 pub fn add_profile(id: String, name: String, color: String) -> Result<Profile, String> {
-    let mut config = storage::load_profiles().map_err(se)?;
     let profile = Profile { id, name, color };
-    config.profiles.push(profile.clone());
-    storage::save_profiles(&config).map_err(se)?;
+    storage::add_profile(profile.clone()).map_err(se)?;
     Ok(profile)
 }

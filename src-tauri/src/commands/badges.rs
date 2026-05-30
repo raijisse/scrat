@@ -16,15 +16,8 @@ pub fn get_badges(state: State<'_, AppState>) -> Result<HashMap<String, BadgeUnl
 #[tauri::command]
 pub fn unlock_badge(state: State<'_, AppState>, badge_id: String, date: String) -> Result<bool, String> {
     let profile = state.current_profile.lock().unwrap().clone();
-    let mut data = storage::load_data(&profile).map_err(se)?;
-    if data.badges.contains_key(&badge_id) {
-        return Ok(false);
-    }
-    let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
-        .map_err(|e| format!("Invalid date: {}", e))?;
-    data.badges.insert(badge_id, BadgeUnlock { unlocked_at: parsed_date });
-    storage::save_data(&profile, &data).map_err(se)?;
-    Ok(true)
+    let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|e| format!("Invalid date: {}", e))?;
+    storage::unlock_badge(&profile, badge_id, parsed_date).map_err(se)
 }
 
 #[tauri::command]
@@ -37,14 +30,11 @@ pub fn get_ultimate_target(state: State<'_, AppState>) -> Result<Option<Ultimate
 #[tauri::command]
 pub fn set_ultimate_target(state: State<'_, AppState>, amount: f64, target_date: Option<String>) -> Result<UltimateTarget, String> {
     let profile = state.current_profile.lock().unwrap().clone();
-    let mut data = storage::load_data(&profile).map_err(se)?;
     let parsed_date = match target_date {
-        Some(d) => Some(NaiveDate::parse_from_str(&d, "%Y-%m-%d")
-            .map_err(|e| format!("Invalid date: {}", e))?),
+        Some(d) => Some(NaiveDate::parse_from_str(&d, "%Y-%m-%d").map_err(|e| format!("Invalid date: {}", e))?),
         None => None,
     };
     let ut = UltimateTarget { amount, target_date: parsed_date };
-    data.ultimate_target = Some(ut.clone());
-    storage::save_data(&profile, &data).map_err(se)?;
+    storage::set_ultimate_target(&profile, ut.amount, ut.target_date).map_err(se)?;
     Ok(ut)
 }

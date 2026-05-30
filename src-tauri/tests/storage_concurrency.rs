@@ -136,3 +136,21 @@ fn set_ultimate_target_persists() {
     let ut = data.ultimate_target.expect("ultimate_target should be set");
     assert_eq!(ut.amount, 500000.0);
 }
+
+#[test]
+fn set_currency_persists() {
+    let (_dir, _env) = set_temp_data_dir("currency");
+    let _ = storage::load_data("regis").unwrap();
+    storage::set_currency("regis", "USD".to_string()).unwrap();
+    assert_eq!(storage::load_data("regis").unwrap().currency, "USD");
+}
+
+#[test]
+fn unlock_badge_is_idempotent() {
+    let (_dir, _env) = set_temp_data_dir("badge");
+    let _ = storage::load_data("regis").unwrap();
+    let d = chrono::NaiveDate::from_ymd_opt(2026, 5, 30).unwrap();
+    assert!(storage::unlock_badge("regis", "first_step".to_string(), d).unwrap());
+    assert!(!storage::unlock_badge("regis", "first_step".to_string(), d).unwrap());
+    assert_eq!(storage::load_data("regis").unwrap().badges.len(), 1);
+}
