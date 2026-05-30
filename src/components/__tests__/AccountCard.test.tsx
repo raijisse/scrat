@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { AccountCard } from "../AccountCard";
 import type { Account, AccountProjection } from "../../types";
 
@@ -23,16 +24,18 @@ const projection = {
 describe("AccountCard", () => {
   it("renders the account name, percentage, balance, and target", () => {
     render(
-      <AccountCard
-        account={account}
-        projection={projection}
-        snapshots={[]}
-        portfolio={null}
-        currency="EUR"
-        onTargetChanged={() => {}}
-        portfolioSnapshots={{}}
-        positions={[]}
-      />,
+      <MemoryRouter>
+        <AccountCard
+          account={account}
+          projection={projection}
+          snapshots={[]}
+          portfolio={null}
+          currency="EUR"
+          onTargetChanged={() => {}}
+          portfolioSnapshots={{}}
+          positions={[]}
+        />
+      </MemoryRouter>,
     );
     expect(screen.getByText("PEA")).toBeInTheDocument();
     expect(screen.getByText(/34/)).toBeInTheDocument();
@@ -42,16 +45,18 @@ describe("AccountCard", () => {
 
   it("renders the colored identification dot", () => {
     const { container } = render(
-      <AccountCard
-        account={account}
-        projection={projection}
-        snapshots={[]}
-        portfolio={null}
-        currency="EUR"
-        onTargetChanged={() => {}}
-        portfolioSnapshots={{}}
-        positions={[]}
-      />,
+      <MemoryRouter>
+        <AccountCard
+          account={account}
+          projection={projection}
+          snapshots={[]}
+          portfolio={null}
+          currency="EUR"
+          onTargetChanged={() => {}}
+          portfolioSnapshots={{}}
+          positions={[]}
+        />
+      </MemoryRouter>,
     );
     const dot = container.querySelector(".account-dot");
     expect(dot).toBeInTheDocument();

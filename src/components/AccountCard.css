@@ -289,3 +289,5 @@ details[open] .account-portfolio-toggle::before {
   .portfolio-gain, .portfolio-day { min-width: auto; }
   .portfolio-actions { opacity: 1; }
 }
+
+.account-card-clickable { cursor: pointer; }

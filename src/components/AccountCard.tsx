@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { invoke } from "../invoke-adapter";
 import type { Account, AccountProjection, MonthlySnapshot, Portfolio, Position } from "../types";
 import { Sparkline } from "./Sparkline";
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots }: Props) {
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [targetValue, setTargetValue] = useState("");
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const pctClass = progressPct >= 100 ? "done" : progressPct < 40 ? "warn" : "";
 
   return (
-    <article className="account-card">
+    <article className="account-card account-card-clickable" onClick={() => navigate(`/comptes/${account.id}`)}>
       <header className="account-card-head">
         <span className="account-dot" style={{ background: dotColor }} aria-hidden />
         <span className="account-name">{account.label}</span>
@@ -78,7 +80,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
         {!editing && (
           <button
             className="edit-btn"
-            onClick={() => { setTargetValue(String(account.target)); setEditing(true); }}
+            onClick={(e) => { e.stopPropagation(); setTargetValue(String(account.target)); setEditing(true); }}
             aria-label="Modifier l'objectif"
           >
             ✎
@@ -89,6 +91,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
       {editing && (
         <form
           className="inline-edit"
+          onClick={(e) => e.stopPropagation()}
           onSubmit={async (e) => {
             e.preventDefault();
             const parsed = parseFloat(targetValue);
@@ -140,7 +143,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
       )}
 
       {hasPortfolio && (
-        <details className="account-portfolio">
+        <details className="account-portfolio" onClick={(e) => e.stopPropagation()}>
           <summary className="account-portfolio-toggle">
             Positions ({portfolio.lines.length})
             <span className={`account-portfolio-gain ${portfolio.total_gain >= 0 ? "positive" : "negative"}`}>
