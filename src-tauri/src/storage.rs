@@ -4,7 +4,18 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use uuid::Uuid;
+
+/// Process-global write lock. Serializes the load→mutate→save critical section
+/// of every mutating function so concurrent writers cannot lose updates.
+/// NOTE: never call this from inside load_data/save_data — std Mutex is not reentrant.
+fn write_lock() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[derive(Debug)]
 pub enum StorageError {
@@ -324,6 +335,7 @@ pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
 }
 
 pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64) -> Result<Entry, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     // Auto-increment total_deposits when contribution > 0
     if contribution > 0.0 {
@@ -346,6 +358,7 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
 }
 
 pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     let len_before = data.entries.len();
     data.entries.retain(|e| e.id != entry_id);
@@ -366,12 +379,14 @@ pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_t
 }
 
 pub fn set_yearly_targets(profile: &str, archive_year: u16, new_targets: &[(String, f64)]) -> Result<(), StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     set_yearly_targets_in_memory(&mut data, archive_year, new_targets);
     save_data(profile, &data)
 }
 
 pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> Result<bool, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
         account.target = target;
@@ -383,6 +398,7 @@ pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> Resul
 }
 
 pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f64) -> Result<Property, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     let property = Property {
         id: Uuid::new_v4().to_string(),
@@ -396,6 +412,7 @@ pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f6
 }
 
 pub fn delete_property(profile: &str, property_id: &str) -> Result<bool, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     let len_before = data.properties.len();
     data.properties.retain(|p| p.id != property_id);
@@ -414,6 +431,7 @@ pub fn add_property_update(
     estimated_value: f64,
     crd: f64,
 ) -> Result<PropertyUpdate, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     let update = PropertyUpdate {
         id: Uuid::new_v4().to_string(),
@@ -428,6 +446,7 @@ pub fn add_property_update(
 }
 
 pub fn add_position(profile: &str, account_id: String, ticker: String, label: String, shares: f64, avg_cost: f64) -> Result<Position, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     let position = Position {
         id: Uuid::new_v4().to_string(),
@@ -443,6 +462,7 @@ pub fn add_position(profile: &str, account_id: String, ticker: String, label: St
 }
 
 pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: f64) -> Result<bool, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     if let Some(pos) = data.positions.iter_mut().find(|p| p.id == position_id) {
         pos.shares = shares;
@@ -455,6 +475,7 @@ pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: 
 }
 
 pub fn delete_position(profile: &str, position_id: &str) -> Result<bool, StorageError> {
+    let _guard = write_lock();
     let mut data = load_data(profile)?;
     let len_before = data.positions.len();
     data.positions.retain(|p| p.id != position_id);

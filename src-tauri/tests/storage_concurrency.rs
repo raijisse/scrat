@@ -44,3 +44,29 @@ fn walkdir(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     out
 }
+
+#[test]
+fn concurrent_add_entry_loses_no_updates() {
+    let (_dir, _env) = set_temp_data_dir("concurrent");
+    // Initialize default data (4 accounts incl. "livret-a").
+    let _ = storage::load_data("regis").unwrap();
+
+    let handles: Vec<_> = (0..50)
+        .map(|i| {
+            std::thread::spawn(move || {
+                storage::add_entry(
+                    "regis",
+                    "livret-a".to_string(),
+                    chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+                    0.0,
+                    1000.0 + i as f64,
+                )
+                .expect("add_entry should succeed");
+            })
+        })
+        .collect();
+    for h in handles { h.join().unwrap(); }
+
+    let data = storage::load_data("regis").unwrap();
+    assert_eq!(data.entries.len(), 50, "all 50 concurrent entries must persist");
+}
