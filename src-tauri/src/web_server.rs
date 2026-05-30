@@ -416,6 +416,13 @@ async fn delete_position_handler(
     Ok(Json(deleted))
 }
 
+async fn delete_entry_handler(
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let deleted = storage::delete_entry(&profile, &id).map_err(storage_err)?;
+    Ok(Json(deleted))
+}
+
 async fn get_portfolio_handler(
     Path((profile, account_id)): Path<(String, String)>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
@@ -494,6 +501,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/currency/{profile}", get(get_currency))
         .route("/api/all/{profile}", get(get_all_data))
         .route("/api/entry/{profile}", post(post_entry))
+        .route("/api/entry/{profile}/{id}", axum::routing::delete(delete_entry_handler))
         .route("/api/property-update/{profile}", post(post_property_update))
         .route("/api/property/{profile}", post(post_property))
         .route("/api/account-target/{profile}", post(post_account_target))

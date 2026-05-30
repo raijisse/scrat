@@ -199,6 +199,13 @@ export function deletePosition(
   return fetch(`${API}/api/position/${profile}/${positionId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
 
+export function deleteEntry(
+  profile: string,
+  entryId: string,
+): Promise<boolean> {
+  return fetch(`${API}/api/entry/${profile}/${entryId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
+}
+
 export function getPortfolio(
   profile: string,
   accountId: string,
