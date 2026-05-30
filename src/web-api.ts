@@ -16,8 +16,11 @@ export function resolveToken(search: string, store: Storage): { token: string; s
 const { token: _resolved, stripUrl: _strip } = resolveToken(window.location.search, localStorage);
 let _token = _resolved;
 if (_strip) {
-  // Remove ?token=... from the address bar and history so it isn't logged.
-  const clean = window.location.pathname + window.location.hash;
+  // Remove only the token param from the address bar/history; keep any others.
+  const params = new URLSearchParams(window.location.search);
+  params.delete("token");
+  const qs = params.toString() ? "?" + params.toString() : "";
+  const clean = window.location.pathname + qs + window.location.hash;
   window.history.replaceState({}, document.title, clean);
 }
 

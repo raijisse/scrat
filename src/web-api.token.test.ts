@@ -33,4 +33,12 @@ describe("resolveToken", () => {
     const { token } = resolveToken("", fakeStorage());
     expect(token).toBe("");
   });
+
+  it("URL token overwrites an existing stored token", () => {
+    const store = fakeStorage({ scrat_token: "old" });
+    const { token, stripUrl } = resolveToken("?token=new123", store);
+    expect(token).toBe("new123");
+    expect(store.getItem("scrat_token")).toBe("new123");
+    expect(stripUrl).toBe(true);
+  });
 });
