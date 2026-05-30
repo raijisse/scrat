@@ -1,7 +1,7 @@
 use crate::{aggregation, dashboard, net_worth, projection, quotes, storage};
 use axum::{
     extract::{Path, Query, Request, State as AxumState},
-    http::StatusCode,
+    http::{Method, StatusCode, header},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
@@ -13,7 +13,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
-use axum::http::{Method, header};
 
 // ---------------------------------------------------------------------------
 // Request body types
@@ -518,6 +517,8 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
     };
 
     let cors = CorsLayer::new()
+        // allow_origin(Any) is intentional: auth uses bearer tokens, not cookies.
+        // Credentials mode (cookies) is incompatible with Any — revisit if that changes.
         .allow_origin(Any)
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
