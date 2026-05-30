@@ -27,6 +27,7 @@ interface AppData {
   clearLastChanged: () => void;
   switchProfile: (profileId: string) => Promise<void>;
   reload: (accountIdForMilestone?: string) => Promise<{ accounts: Account[]; projection: Projection | null }>;
+  deleteEntry: (entryId: string) => Promise<void>;
 }
 
 const AppDataCtx = createContext<AppData | null>(null);
@@ -120,6 +121,11 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     return result;
   }, []);
 
+  const deleteEntry = useCallback(async (entryId: string) => {
+    await invoke("delete_entry", { entryId });
+    await reload();
+  }, [reload]);
+
   const switchProfile = useCallback(async (profileId: string) => {
     await invoke("set_current_profile", { profileId });
     setCurrentProfile(profileId);
@@ -152,7 +158,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     allPositions, propertyUpdates, currency, loading, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
-    switchProfile, reload,
+    switchProfile, reload, deleteEntry,
   };
 
   return <AppDataCtx.Provider value={value}>{children}</AppDataCtx.Provider>;
