@@ -12,6 +12,11 @@ use std::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Authorize use of the real (iCloud/AppData) data directory. Only the running
+    // application opts in; tests/scripts must instead set SCRAT_DATA_DIR, so a
+    // misconfigured run fails loudly rather than clobbering the user's real data.
+    std::env::set_var("SCRAT_ALLOW_DEFAULT_DIR", "1");
+
     // Refresh static dashboard on startup with real portfolio values (non-blocking)
     std::thread::spawn(|| {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create startup tokio runtime");

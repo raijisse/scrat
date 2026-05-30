@@ -72,6 +72,55 @@ fn concurrent_add_entry_loses_no_updates() {
 }
 
 #[test]
+fn base_dir_refuses_real_path_without_authorization() {
+    // Pure resolution, no filesystem access: must NOT fall back to the real
+    // iCloud/AppData path when neither SCRAT_DATA_DIR (tests) nor
+    // SCRAT_ALLOW_DEFAULT_DIR (the running app) is set. This is the guard that
+    // stops a misconfigured test run from clobbering the user's real data.
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    env::remove_var("SCRAT_DATA_DIR");
+    env::remove_var("SCRAT_ALLOW_DEFAULT_DIR");
+
+    let resolved = storage::resolve_base_dir();
+    assert!(
+        resolved.is_err(),
+        "base_dir must refuse the real data dir without explicit authorization, got {:?}",
+        resolved
+    );
+}
+
+#[test]
+fn save_data_backs_up_previous_version_before_overwrite() {
+    // A write must never destroy the prior version irrecoverably: the previous
+    // content is copied to data.json.bak before the atomic replace, so an
+    // erroneous overwrite (e.g. default data over real data) stays recoverable.
+    let (dir, _env) = set_temp_data_dir("backup");
+
+    let mut real = storage::AppData::default_data();
+    real.currency = "EUR".to_string();
+    real.entries.push(storage::Entry {
+        id: "keep-me".to_string(),
+        account_id: "livret-a".to_string(),
+        date: chrono::NaiveDate::from_ymd_opt(2026, 4, 1).unwrap(),
+        contribution: 1330.0,
+        balance: 22950.0,
+    });
+    storage::save_data("regis", &real).expect("first save should succeed");
+
+    // Simulate the destructive overwrite with fresh default data.
+    let mut clobber = storage::AppData::default_data();
+    clobber.currency = "USD".to_string();
+    storage::save_data("regis", &clobber).expect("second save should succeed");
+
+    let bak = dir.join("regis").join("data.json.bak");
+    assert!(bak.exists(), "previous version must be backed up to {:?}", bak);
+    let backed: storage::AppData =
+        serde_json::from_str(&std::fs::read_to_string(&bak).unwrap()).unwrap();
+    assert_eq!(backed.currency, "EUR", "backup must hold the pre-overwrite data");
+    assert_eq!(backed.entries.len(), 1, "backup must retain the real entry");
+}
+
+#[test]
 fn set_ultimate_target_persists() {
     let (_dir, _env) = set_temp_data_dir("ultimate");
     let _ = storage::load_data("regis").unwrap();

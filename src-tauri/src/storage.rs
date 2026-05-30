@@ -217,30 +217,53 @@ pub struct ProfilesConfig {
 }
 
 fn base_dir() -> PathBuf {
+    resolve_base_dir().unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Resolve the storage base directory without touching the filesystem.
+///
+/// Resolution order:
+/// 1. `SCRAT_DATA_DIR` — explicit override (tests, CI, custom deployments).
+/// 2. The real per-OS data path (iCloud Drive on macOS, etc.) — but ONLY when
+///    `SCRAT_ALLOW_DEFAULT_DIR` is set. The running application opts in to this
+///    in `run()`; nothing else does.
+/// 3. Otherwise `Err` — so a misconfigured test or script fails loudly instead
+///    of silently reading/writing the user's real data. This is the guard that
+///    prevents a stray `save_data` from clobbering the real profile.
+pub fn resolve_base_dir() -> Result<PathBuf, String> {
     if let Ok(custom) = std::env::var("SCRAT_DATA_DIR") {
-        return PathBuf::from(custom);
+        return Ok(PathBuf::from(custom));
+    }
+
+    if std::env::var_os("SCRAT_ALLOW_DEFAULT_DIR").is_none() {
+        return Err(
+            "Refusing to use the real data directory: neither SCRAT_DATA_DIR nor \
+             SCRAT_ALLOW_DEFAULT_DIR is set. Tests must set SCRAT_DATA_DIR to a temp dir; \
+             the application sets SCRAT_ALLOW_DEFAULT_DIR at startup."
+                .to_string(),
+        );
     }
 
     #[cfg(target_os = "macos")]
     {
-        let home = dirs::home_dir().expect("Could not find home directory");
-        home.join("Library/Mobile Documents/com~apple~CloudDocs/scrat")
+        let home = dirs::home_dir().ok_or("Could not find home directory")?;
+        Ok(home.join("Library/Mobile Documents/com~apple~CloudDocs/scrat"))
     }
 
     #[cfg(target_os = "windows")]
     {
-        let home = dirs::home_dir().expect("Could not find home directory");
+        let home = dirs::home_dir().ok_or("Could not find home directory")?;
         let icloud = home.join("iCloudDrive").join("iCloud~is~workflow~my~friend").join("scrat");
         if icloud.exists() {
-            icloud
+            Ok(icloud)
         } else {
-            dirs::data_dir().expect("Could not find AppData directory").join("scrat")
+            Ok(dirs::data_dir().ok_or("Could not find AppData directory")?.join("scrat"))
         }
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        dirs::data_dir().expect("Could not find data directory").join("scrat")
+        Ok(dirs::data_dir().ok_or("Could not find data directory")?.join("scrat"))
     }
 }
 
@@ -330,6 +353,12 @@ pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
     // observe a half-written file. rename() is atomic on the same filesystem.
     let tmp = path.with_extension("json.scrat-tmp");
     fs::write(&tmp, json)?;
+    // Keep a one-deep backup of the previous version before replacing it, so an
+    // erroneous write (e.g. default data over real data) is always recoverable.
+    if path.exists() {
+        let bak = path.with_extension("json.bak");
+        let _ = fs::copy(&path, &bak);
+    }
     fs::rename(&tmp, &path)?;
     Ok(())
 }
