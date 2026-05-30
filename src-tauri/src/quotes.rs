@@ -18,6 +18,45 @@ pub fn new_cache() -> QuoteCache {
     Arc::new(RwLock::new(HashMap::new()))
 }
 
+/// Thin listings (e.g. Stuttgart .SG tickers) return a chart response whose
+/// `timestamp` array is absent, causing the yahoo_finance_api crate's
+/// deserializer to fail before we can even call `last_quote()`.  This helper
+/// fetches the raw JSON and extracts `regularMarketPrice`, `chartPreviousClose`,
+/// and `currency` directly from the chart metadata object.
+async fn fetch_quote_from_raw_meta(
+    ticker: &str,
+) -> Option<QuoteData> {
+    let url = format!(
+        "https://query1.finance.yahoo.com/v8/finance/chart/{}?symbol={}&interval=1d&range=1d",
+        ticker, ticker,
+    );
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+        .build()
+        .ok()?;
+    let json: serde_json::Value = client.get(&url).send().await.ok()?.json().await.ok()?;
+
+    let meta = json.pointer("/chart/result/0/meta")?;
+    let price = meta.get("regularMarketPrice")?.as_f64()?;
+    let prev_close = meta
+        .get("chartPreviousClose")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(price);
+    let currency = meta
+        .get("currency")
+        .and_then(|v| v.as_str())
+        .unwrap_or("EUR")
+        .to_string();
+
+    let change_pct = if prev_close > 0.0 {
+        ((price - prev_close) / prev_close) * 100.0
+    } else {
+        0.0
+    };
+    let updated_at = chrono::Utc::now().format("%H:%M:%S").to_string();
+    Some(QuoteData { price, change_pct, currency, updated_at })
+}
+
 /// Fetch quotes for a list of tickers from Yahoo Finance.
 pub async fn fetch_quotes(tickers: &[String]) -> HashMap<String, QuoteData> {
     let provider = match yahoo::YahooConnector::new() {
@@ -38,14 +77,22 @@ pub async fn fetch_quotes(tickers: &[String]) -> HashMap<String, QuoteData> {
             }
             match provider.get_latest_quotes(ticker, "1d").await {
                 Ok(response) => {
-                    if let Ok(quote) = response.last_quote() {
-                        let close = quote.close;
-                        let (prev_close, currency) = match response.metadata() {
-                            Ok(meta) => (
-                                meta.previous_close.unwrap_or(close),
-                                meta.currency.unwrap_or_else(|| "EUR".into()),
+                    // Access meta directly (bypasses check_consistency so it works for thin
+                    // listings like .SG tickers whose candle/timestamp array is empty).
+                    let meta = response.chart.result.first().map(|r| &r.meta);
+
+                    // Prefer the latest candle close; fall back to the chart's regular market
+                    // price for thin listings (e.g. Stuttgart .SG) whose candle array is empty.
+                    let close_opt = response.last_quote().ok().map(|q| q.close)
+                        .or_else(|| meta.map(|m| m.regular_market_price));
+
+                    if let Some(close) = close_opt {
+                        let (prev_close, currency) = match meta {
+                            Some(m) => (
+                                m.previous_close.unwrap_or(close),
+                                m.currency.clone().unwrap_or_else(|| "EUR".into()),
                             ),
-                            Err(_) => (close, "EUR".into()),
+                            None => (close, "EUR".into()),
                         };
                         let change_pct = if prev_close > 0.0 {
                             ((close - prev_close) / prev_close) * 100.0
@@ -65,8 +112,23 @@ pub async fn fetch_quotes(tickers: &[String]) -> HashMap<String, QuoteData> {
                 }
             }
         }
-        if let Some(e) = last_err {
-            eprintln!("Failed to fetch quote for {} after 3 attempts: {}", ticker, e);
+        if last_err.is_some() {
+            // The yahoo_finance_api crate's deserializer fails for thin listings
+            // (e.g. Stuttgart .SG tickers) whose response omits the `timestamp`
+            // array.  Fall back to parsing the chart metadata directly via a raw
+            // HTTP request, which always carries `regularMarketPrice`.
+            if let Some(data) = fetch_quote_from_raw_meta(ticker).await {
+                eprintln!(
+                    "Resolved {} via raw-meta fallback (price={}, currency={})",
+                    ticker, data.price, data.currency
+                );
+                results.insert(ticker.clone(), data);
+            } else {
+                eprintln!(
+                    "Failed to fetch quote for {} after 3 attempts + raw-meta fallback",
+                    ticker
+                );
+            }
         }
     }
     results
