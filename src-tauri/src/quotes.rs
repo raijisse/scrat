@@ -2,6 +2,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use urlencoding::encode;
 use yahoo_finance_api as yahoo;
 
 #[derive(Debug, Clone, Serialize)]
@@ -26,12 +27,14 @@ pub fn new_cache() -> QuoteCache {
 async fn fetch_quote_from_raw_meta(
     ticker: &str,
 ) -> Option<QuoteData> {
+    let enc = encode(ticker);
     let url = format!(
         "https://query1.finance.yahoo.com/v8/finance/chart/{}?symbol={}&interval=1d&range=1d",
-        ticker, ticker,
+        enc, enc,
     );
     let client = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+        .timeout(std::time::Duration::from_secs(10))
         .build()
         .ok()?;
     let json: serde_json::Value = client.get(&url).send().await.ok()?.json().await.ok()?;
