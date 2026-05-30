@@ -1,7 +1,7 @@
 use crate::{aggregation, dashboard, net_worth, projection, quotes, storage};
 use axum::{
     extract::{Path, Query, Request, State as AxumState},
-    http::{Method, StatusCode, header},
+    http::StatusCode,
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
@@ -11,7 +11,6 @@ use chrono::{Datelike, Local, NaiveDate};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
 // ---------------------------------------------------------------------------
@@ -478,7 +477,7 @@ fn find_dist() -> Option<PathBuf> {
 // Public: build the full Axum app (testable, no I/O)
 // ---------------------------------------------------------------------------
 
-/// Builds the full Axum app: API routes + auth + optional static file fallback + CORS.
+/// Builds the full Axum app: API routes + auth + optional static file fallback.
 /// `dist_dir = None` skips static serving (used by tests).
 pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Option<PathBuf>) -> Router {
     let token = Arc::new(token);
@@ -515,15 +514,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         }
         None => api,
     };
-
-    let cors = CorsLayer::new()
-        // allow_origin(Any) is intentional: auth uses bearer tokens, not cookies.
-        // Credentials mode (cookies) is incompatible with Any — revisit if that changes.
-        .allow_origin(Any)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
-
-    app.layer(cors)
+    app
 }
 
 // ---------------------------------------------------------------------------

@@ -3484,7 +3484,6 @@ dependencies = [
  "tauri-plugin-opener",
  "time",
  "tokio",
- "tower",
  "tower-http",
  "urlencoding",
  "uuid",
