@@ -31,19 +31,16 @@ export function startOfYearBalance(
   initialBalance: number,
   snapshots: { month: string; account_id: string; balance: number }[],
   portfolioSnapshots?: Record<string, number>,
-  positions?: { account_id: string; shares: number; avg_cost: number }[],
+  _positions?: { account_id: string; shares: number; avg_cost: number }[],
 ): number {
   const prevDec = `${new Date().getFullYear() - 1}-12`;
   const decSnap = snapshots
     .filter((s) => s.account_id === accountId && s.month <= prevDec)
     .sort((a, b) => a.month.localeCompare(b.month));
   const cash = decSnap.length > 0 ? decSnap[decSnap.length - 1].balance : initialBalance;
-  // Add portfolio value at end of previous year
+  // Add portfolio value at end of previous year (snapshot only; never cost basis to avoid double-counting)
   const portfolioKey = `${prevDec}_${accountId}`;
-  const portfolioValue = portfolioSnapshots?.[portfolioKey]
-    ?? positions?.filter((p) => p.account_id === accountId)
-        .reduce((sum, p) => sum + p.shares * p.avg_cost, 0)
-    ?? 0;
+  const portfolioValue = portfolioSnapshots?.[portfolioKey] ?? 0;
   return cash + portfolioValue;
 }
 

@@ -1007,7 +1007,7 @@ fn start_of_year_balance(
     snapshots: &[crate::aggregation::MonthlySnapshot],
     today: chrono::NaiveDate,
     portfolio_snapshots: &std::collections::HashMap<String, f64>,
-    positions: &[storage::Position],
+    _positions: &[storage::Position],
 ) -> f64 {
     let prev_dec = format!("{}-12", today.year() - 1);
     let cash = snapshots.iter()
@@ -1015,15 +1015,9 @@ fn start_of_year_balance(
         .max_by(|a, b| a.month.cmp(&b.month))
         .map(|s| s.balance)
         .unwrap_or(account.initial_balance);
-    // Add portfolio value at end of previous year; fallback to cost basis
+    // Add portfolio value at end of previous year (snapshot only; never cost basis to avoid double-counting)
     let portfolio_key = format!("{}_{}", prev_dec, account.id);
-    let portfolio = portfolio_snapshots.get(&portfolio_key).copied()
-        .unwrap_or_else(|| {
-            positions.iter()
-                .filter(|p| p.account_id == account.id)
-                .map(|p| p.shares * p.avg_cost)
-                .sum()
-        });
+    let portfolio = portfolio_snapshots.get(&portfolio_key).copied().unwrap_or(0.0);
     cash + portfolio
 }
 
