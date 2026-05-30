@@ -2,12 +2,24 @@ import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, Ne
 
 const API = "";
 
-// Read token from URL query params or localStorage
-const urlToken = new URLSearchParams(window.location.search).get("token");
-if (urlToken) {
-  localStorage.setItem("scrat_token", urlToken);
+/** Pure, testable token resolution. Returns the token and whether the URL
+ *  should be cleaned (i.e. the token came from the query string). */
+export function resolveToken(search: string, store: Storage): { token: string; stripUrl: boolean } {
+  const urlToken = new URLSearchParams(search).get("token");
+  if (urlToken) {
+    store.setItem("scrat_token", urlToken);
+    return { token: urlToken, stripUrl: true };
+  }
+  return { token: store.getItem("scrat_token") || "", stripUrl: false };
 }
-let _token = urlToken || localStorage.getItem("scrat_token") || "";
+
+const { token: _resolved, stripUrl: _strip } = resolveToken(window.location.search, localStorage);
+let _token = _resolved;
+if (_strip) {
+  // Remove ?token=... from the address bar and history so it isn't logged.
+  const clean = window.location.pathname + window.location.hash;
+  window.history.replaceState({}, document.title, clean);
+}
 
 export function getToken(): string { return _token; }
 
