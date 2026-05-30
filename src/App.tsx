@@ -4,6 +4,7 @@ import { AppShell } from "./components/AppShell";
 import { AppDataProvider, useAppData } from "./AppDataContext";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ComptesPage } from "./pages/ComptesPage";
+import { ComptesDetailPage } from "./pages/ComptesDetailPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { PatrimoinePage } from "./pages/PatrimoinePage";
 import { BadgesPage } from "./pages/BadgesPage";
@@ -44,6 +45,7 @@ function AppShellRoutes() {
         <Route element={<AppShell onAddClick={() => setModalOpen(true)} />}>
           <Route index element={<DashboardPage />} />
           <Route path="/comptes" element={<ComptesPage />} />
+          <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
           <Route path="/portfolio" element={<PortfolioPage />} />
           <Route path="/patrimoine" element={<PatrimoinePage />} />
           <Route path="/badges" element={<BadgesPage />} />
