@@ -1,13 +1,15 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { setInvokeImpl } from "./invoke-adapter";
+import { chooseDataMode } from "./data-mode";
 import App from "./App";
 import "./styles.css";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const isTauri = !!(window as any).__TAURI_INTERNALS__;
+const remoteUrl = import.meta.env.VITE_SCRAT_REMOTE_URL ?? "";
 
-if (isTauri) {
+if (chooseDataMode(isTauri, remoteUrl) === "local") {
   // Dynamic import so the Tauri SDK is not bundled when running as web
   import("@tauri-apps/api/core").then(({ invoke }) => {
     setInvokeImpl(invoke);
