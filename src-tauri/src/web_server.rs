@@ -485,22 +485,10 @@ pub fn start(quote_cache: quotes::QuoteCache) {
             let port = config.port;
             let token = Arc::new(config.web_token.clone());
 
-            // Print local IP for discovery
-            println!("Scrat web server starting...");
-            println!("Available on:");
-            println!("  http://localhost:{}?token={}", port, config.web_token);
-            match local_ip_address::local_ip() {
-                Ok(ip) => println!("  http://{}:{}?token={}  ← use this from your iPhone", ip, port, config.web_token),
-                Err(_) => {
-                    if let Ok(interfaces) = local_ip_address::list_afinet_netifas() {
-                        for (name, ip) in &interfaces {
-                            if ip.is_ipv4() && !ip.is_loopback() {
-                                println!("  http://{}:{}?token={}  ({})", ip, port, config.web_token, name);
-                            }
-                        }
-                    }
-                }
-            }
+            println!("Scrat web server starting (localhost only)...");
+            println!("  Local:   http://localhost:{}?token={}", port, config.web_token);
+            println!("  Phones:  expose via `scripts/tailscale-serve.sh`, then open");
+            println!("           https://<your-mac>.<tailnet>.ts.net  and enter the token once.");
 
             // Start the quote refresh loop
             let cache_for_loop = quote_cache.clone();
@@ -557,7 +545,7 @@ pub fn start(quote_cache: quotes::QuoteCache) {
                 api.fallback_service(ServeDir::new("."))
             };
 
-            let addr = format!("0.0.0.0:{}", port);
+            let addr = format!("127.0.0.1:{}", port);
             match tokio::net::TcpListener::bind(&addr).await {
                 Ok(listener) => {
                     println!("Scrat web server listening on :{}", port);
