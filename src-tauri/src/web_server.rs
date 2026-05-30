@@ -562,9 +562,12 @@ pub fn start(quote_cache: quotes::QuoteCache) {
             });
 
             // Build app
+            // Note: when dist/ is missing we now serve no static files (build_router(None)),
+            // rather than the old ServeDir::new(".") fallback — safer (never serves the cwd).
             let dist = find_dist();
-            if dist.is_some() {
-                println!("Serving static files from: {}", dist.as_ref().unwrap().display());
+            match &dist {
+                Some(dir) => println!("Serving static files from: {}", dir.display()),
+                None => eprintln!("Warning: dist/ not found — static files will not be served."),
             }
             let app = build_router(config.web_token.clone(), quote_cache, dist);
 
