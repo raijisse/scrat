@@ -206,6 +206,10 @@ pub struct ProfilesConfig {
 }
 
 fn base_dir() -> PathBuf {
+    if let Ok(custom) = std::env::var("SCRAT_DATA_DIR") {
+        return PathBuf::from(custom);
+    }
+
     #[cfg(target_os = "macos")]
     {
         let home = dirs::home_dir().expect("Could not find home directory");
@@ -311,7 +315,11 @@ pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
         fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(data)?;
-    fs::write(&path, json)?;
+    // Write to a temp file then atomically rename, so concurrent readers never
+    // observe a half-written file. rename() is atomic on the same filesystem.
+    let tmp = path.with_extension("json.scrat-tmp");
+    fs::write(&tmp, json)?;
+    fs::rename(&tmp, &path)?;
     Ok(())
 }
 
