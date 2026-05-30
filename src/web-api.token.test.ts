@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveToken, apiBase } from "./web-api";
+import { resolveToken } from "./web-api";
 
 function fakeStorage(initial: Record<string, string> = {}): Storage {
   const m = new Map(Object.entries(initial));
@@ -40,14 +40,5 @@ describe("resolveToken", () => {
     expect(token).toBe("new123");
     expect(store.getItem("scrat_token")).toBe("new123");
     expect(stripUrl).toBe(true);
-  });
-});
-
-describe("apiBase", () => {
-  it("returns the configured remote URL", () => {
-    expect(apiBase({ VITE_SCRAT_REMOTE_URL: "https://mac.tailXXXX.ts.net" })).toBe("https://mac.tailXXXX.ts.net");
-  });
-  it("is empty (same-origin) when no remote URL configured", () => {
-    expect(apiBase({})).toBe("");
   });
 });

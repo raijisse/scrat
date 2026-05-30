@@ -4,16 +4,6 @@ import react from "@vitejs/plugin-react";
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
-// iOS builds are a thin remote client of the Mac's server: bake in the Mac's
-// Tailscale URL so the app talks to it. Desktop/web builds keep same-origin ("").
-// Tauri sets TAURI_ENV_PLATFORM during mobile builds; an explicit
-// VITE_SCRAT_REMOTE_URL env var still wins if provided.
-// @ts-expect-error process is a nodejs global
-if (process.env.TAURI_ENV_PLATFORM?.toLowerCase() === "ios" && !process.env.VITE_SCRAT_REMOTE_URL) {
-  // @ts-expect-error process is a nodejs global
-  process.env.VITE_SCRAT_REMOTE_URL = "https://macbook-pro-de-rgis.taila47a60.ts.net";
-}
-
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [react()],
