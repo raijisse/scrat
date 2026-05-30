@@ -140,8 +140,8 @@ export function setUltimateTarget(
   profile: string,
   amount: number,
   targetDate: string | null,
-): Promise<UltimateTarget> {
-  return postJson(`/api/ultimate-target/${profile}`, {
+): Promise<boolean> {
+  return postJson<boolean>(`/api/ultimate-target/${profile}`, {
     amount,
     target_date: targetDate,
   });
