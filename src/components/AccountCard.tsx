@@ -2,7 +2,7 @@ import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account, AccountProjection, MonthlySnapshot, Portfolio, Position } from "../types";
 import { Sparkline } from "./Sparkline";
-import { formatCurrency, themeColor } from "../utils";
+import { formatCurrency, themeColor, startOfYearBalance } from "../utils";
 import "./AccountCard.css";
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
   positions: Position[];
 }
 
-export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged }: Props) {
+export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots }: Props) {
   const [editing, setEditing] = useState(false);
   const [targetValue, setTargetValue] = useState("");
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
@@ -27,7 +27,11 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
   const hasPortfolio = portfolio !== null && portfolio.lines.length > 0;
   const totalBalance = projection?.current_balance ?? account.initial_balance;
   const progressPct = (totalBalance / account.target) * 100;
-  const annualRemaining = Math.max(0, account.target - totalBalance);
+
+  // à faire = objectif annuel depuis le début d'année (target − début),
+  // cohérent avec la carte Total. On mesure l'écart entre l'objectif et
+  // la balance en début d'année (snapshot de janvier ou initial_balance).
+  const annualGap = Math.max(0, account.target - startOfYearBalance(account.id, account.initial_balance, snapshots, portfolioSnapshots));
 
   // Versé affiché = contributions de l'année en cours uniquement (annuel).
   // Plus-value affichée = gain lifetime (depuis le début du tracking).
@@ -122,8 +126,8 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
           </b> plus-value
         </span>
         <span>
-          {annualRemaining > 0
-            ? <><b>{formatCurrency(annualRemaining, currency)}</b> à faire</>
+          {annualGap > 0
+            ? <><b>{formatCurrency(annualGap, currency)}</b> à faire</>
             : "objectif atteint"}
         </span>
       </div>

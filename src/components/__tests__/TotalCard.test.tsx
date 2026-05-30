@@ -4,8 +4,9 @@ import { TotalCard } from "../TotalCard";
 import type { Account, Projection } from "../../types";
 
 // initial_balance = 1000, target = 2000, current = 1500
-// annualGap (buggy) = target - startOfYear = 2000 - 1000 = 1000
-// annualRemaining (correct) = max(target - current, 0) = max(2000 - 1500, 0) = 500
+// annualGap (from start-of-year) = target - startOfYear = 2000 - 1000 = 1000
+// annualRemaining (target - current) = max(2000 - 1500, 0) = 500
+// "à faire" should now show the annual goal from start = 1000, NOT 500
 
 const account: Account = {
   id: "a1",
@@ -35,7 +36,7 @@ const projection: Projection = {
 };
 
 describe("TotalCard", () => {
-  it("shows annualRemaining (target - current = 500) not annualGap (target - startOfYear = 1000)", () => {
+  it("shows annualGap (target - startOfYear = 1000) not annualRemaining (target - current = 500)", () => {
     const { container } = render(
       <TotalCard
         projection={projection}
@@ -53,14 +54,13 @@ describe("TotalCard", () => {
 
     const text = targetEl?.textContent ?? "";
 
-    // The correct remaining is 500 — must appear
-    expect(text).toContain("500");
-
-    // The buggy value is 1 000 (French number formatting uses a thin space)
-    // Strip all whitespace/non-breaking spaces and digits to check the numeric value
+    // Strip all non-digit characters to get the numeric value
     const digitsOnly = text.replace(/\D/g, "");
-    // "500" → "500 €" → digits "500"
-    // "1 000" → digits "1000"
-    expect(digitsOnly).toBe("500");
+
+    // The correct from-start value is 1000 → digits "1000"
+    expect(digitsOnly).toBe("1000");
+
+    // The old wrong value was 500 — must NOT appear
+    expect(digitsOnly).not.toBe("500");
   });
 });

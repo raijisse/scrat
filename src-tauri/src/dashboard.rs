@@ -657,7 +657,7 @@ pub fn refresh_dashboard(
 "#,
             annual_sign = if annual_done >= 0.0 { "+" } else { "" },
             annual_done = format_money(annual_done, &currency_symbol),
-            annual_gap = format_money(annual_remaining, &currency_symbol),
+            annual_gap = format_money(if annual_gap > 0.0 { annual_gap } else { 0.0 }, &currency_symbol),
             progress = progress_bar_html(annual_pct.max(0.0), bar_color, false),
             current = format_money(total_current, &currency_symbol),
             target = format_money(total_target, &currency_symbol),
@@ -776,7 +776,6 @@ pub fn refresh_dashboard(
 
             let soy = start_of_year_balance(account, &snapshots, today, &data.portfolio_snapshots, &data.positions);
             let acct_annual_gap = ap.target - soy;
-            let acct_annual_remaining = (ap.target - ap.current_balance).max(0.0);
             let acct_annual_done = ap.current_balance - soy;
             let acct_annual_pct = if acct_annual_gap > 0.0 {
                 (acct_annual_done / acct_annual_gap * 100.0).min(100.0)
@@ -833,7 +832,7 @@ pub fn refresh_dashboard(
                 label = escape_html(&account.label.to_uppercase()),
                 annual_sign = if acct_annual_done >= 0.0 { "+" } else { "" },
                 annual_done = format_money(acct_annual_done, &currency_symbol),
-                annual_gap = format_money(acct_annual_remaining, &currency_symbol),
+                annual_gap = format_money(if acct_annual_gap > 0.0 { acct_annual_gap } else { 0.0 }, &currency_symbol),
                 progress = progress_bar_html(acct_annual_pct.max(0.0).min(100.0), &account.color, true),
                 balance = format_money(ap.current_balance, &currency_symbol),
                 target = format_money(ap.target, &currency_symbol),

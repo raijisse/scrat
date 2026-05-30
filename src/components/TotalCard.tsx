@@ -135,7 +135,7 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
           {annualDone >= 0 ? "+" : ""}{formatCurrency(annualDone, currency)}
         </span>
         <span className="total-separator"> / </span>
-        <span className="total-target">{formatCurrency(annualRemaining, currency)} à faire</span>
+        <span className="total-target">{formatCurrency(Math.max(annualGap, 0), currency)} à faire</span>
       </div>
 
       <ProgressBar value={Math.min(annualPct, 100)} color={onTrack ? "var(--green)" : "var(--orange)"} />
