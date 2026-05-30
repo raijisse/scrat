@@ -358,7 +358,11 @@ pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
     let tmp = path.with_extension("json.scrat-tmp");
     fs::write(&tmp, json)?;
     // Keep a one-deep backup of the previous version before replacing it, so an
-    // erroneous write (e.g. default data over real data) is always recoverable.
+    // erroneous write (e.g. default data over real data) can be recovered.
+    // Limitation: the backup refreshes at most once per calendar day (below), so a
+    // bad write that is the FIRST write of a new day will overwrite the prior good
+    // .bak. The primary safeguard against the 2026-05-30 incident is the base_dir
+    // guard; this backup is defense-in-depth, not a guarantee.
     if path.exists() {
         let bak = path.with_extension("json.bak");
         // Refresh the backup at most once per day, so a cascade of bad writes on
