@@ -486,6 +486,24 @@ pub fn delete_position(profile: &str, position_id: &str) -> Result<bool, Storage
     Ok(deleted)
 }
 
+pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<NaiveDate>) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    data.ultimate_target = Some(UltimateTarget { amount, target_date });
+    save_data(profile, &data)?;
+    Ok(())
+}
+
+pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    for (key, value) in snapshots {
+        data.portfolio_snapshots.insert(key, value);
+    }
+    save_data(profile, &data)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

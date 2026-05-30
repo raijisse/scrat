@@ -70,3 +70,20 @@ fn concurrent_add_entry_loses_no_updates() {
     let data = storage::load_data("regis").unwrap();
     assert_eq!(data.entries.len(), 50, "all 50 concurrent entries must persist");
 }
+
+#[test]
+fn set_ultimate_target_persists() {
+    let (_dir, _env) = set_temp_data_dir("ultimate");
+    let _ = storage::load_data("regis").unwrap();
+
+    storage::set_ultimate_target(
+        "regis",
+        500000.0,
+        Some(chrono::NaiveDate::from_ymd_opt(2040, 1, 1).unwrap()),
+    )
+    .expect("set_ultimate_target should succeed");
+
+    let data = storage::load_data("regis").unwrap();
+    let ut = data.ultimate_target.expect("ultimate_target should be set");
+    assert_eq!(ut.amount, 500000.0);
+}
