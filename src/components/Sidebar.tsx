@@ -17,9 +17,11 @@ interface Props {
   currentProfile: string;
   onProfileSwitch: (id: string) => void;
   accountsCount?: number;
+  onRefresh?: () => void;
+  loading?: boolean;
 }
 
-export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, accountsCount }: Props) {
+export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, accountsCount, onRefresh, loading }: Props) {
   return (
     <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
@@ -72,7 +74,21 @@ export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch,
           <span className="sidebar-icon">+</span>
           <span>Ajouter</span>
         </button>
-        <ThemeToggle />
+        <div className="sidebar-foot-row">
+          <ThemeToggle />
+          {onRefresh && (
+            <button
+              type="button"
+              className={`sidebar-refresh${loading ? " sidebar-refresh-spinning" : ""}`}
+              onClick={onRefresh}
+              disabled={loading}
+              aria-label="Rafraîchir les données"
+              title="Rafraîchir les données"
+            >
+              ↻
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

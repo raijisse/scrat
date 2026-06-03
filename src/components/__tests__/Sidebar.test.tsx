@@ -1,12 +1,13 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Sidebar } from "../Sidebar";
+import type { ComponentProps } from "react";
 
-function renderAt(path: string) {
+function renderAt(path: string, extra?: Partial<ComponentProps<typeof Sidebar>>) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Sidebar onAddClick={() => {}} profiles={[]} currentProfile="" onProfileSwitch={() => {}} />
+      <Sidebar onAddClick={() => {}} profiles={[]} currentProfile="" onProfileSwitch={() => {}} {...extra} />
     </MemoryRouter>,
   );
 }
@@ -36,5 +37,24 @@ describe("Sidebar", () => {
   it("exposes an Add button", () => {
     renderAt("/");
     expect(screen.getByRole("button", { name: /Ajouter/i })).toBeInTheDocument();
+  });
+
+  describe("refresh button", () => {
+    it("is absent when onRefresh is not provided", () => {
+      renderAt("/");
+      expect(screen.queryByRole("button", { name: /rafraîchir/i })).not.toBeInTheDocument();
+    });
+
+    it("calls onRefresh on click", () => {
+      const onRefresh = vi.fn();
+      renderAt("/", { onRefresh });
+      fireEvent.click(screen.getByRole("button", { name: /rafraîchir/i }));
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("is disabled while loading", () => {
+      renderAt("/", { onRefresh: () => {}, loading: true });
+      expect(screen.getByRole("button", { name: /rafraîchir/i })).toBeDisabled();
+    });
   });
 });

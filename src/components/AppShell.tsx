@@ -62,6 +62,8 @@ export function AppShell({ onAddClick }: Props) {
           currentProfile={currentProfile}
           onProfileSwitch={(id) => { switchProfile(id); setSidebarOpen(false); }}
           accountsCount={accounts.length}
+          onRefresh={() => reload()}
+          loading={loading}
         />
       </div>
       <div className="appshell-main">
