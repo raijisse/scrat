@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAppData } from "../AppDataContext";
+import "./SearchPalette.css";
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+}
+
+interface PaletteItem {
+  id: string;
+  icon: string;
+  label: string;
+  kind: "page" | "compte" | "position" | "bien";
+  to: string;
+}
+
+const PAGE_ITEMS: PaletteItem[] = [
+  { id: "page-dashboard", icon: "◆", label: "Dashboard", kind: "page", to: "/" },
+  { id: "page-comptes", icon: "▣", label: "Comptes", kind: "page", to: "/comptes" },
+  { id: "page-portfolio", icon: "≡", label: "Portfolio", kind: "page", to: "/portfolio" },
+  { id: "page-patrimoine", icon: "⌂", label: "Patrimoine", kind: "page", to: "/patrimoine" },
+  { id: "page-badges", icon: "★", label: "Badges", kind: "page", to: "/badges" },
+];
+
+const MAX_RESULTS = 8;
+
+/** Minuscules + suppression des accents : « Épargne » → « epargne ». */
+function fold(s: string): string {
+  return s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+export function SearchPalette({ open, onClose }: Props) {
+  const { accounts, allPositions, properties } = useAppData();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const q = fold(query.trim());
+    if (!q) return PAGE_ITEMS;
+    const all: PaletteItem[] = [
+      ...accounts.map((a): PaletteItem => ({
+        id: `compte-${a.id}`, icon: "▣", label: a.label, kind: "compte", to: `/comptes/${a.id}`,
+      })),
+      ...allPositions.map((p): PaletteItem => ({
+        id: `position-${p.id}`, icon: "≡", label: `${p.ticker} — ${p.label}`, kind: "position", to: "/portfolio",
+      })),
+      ...properties.map((p): PaletteItem => ({
+        id: `bien-${p.id}`, icon: "⌂", label: p.label, kind: "bien", to: "/patrimoine",
+      })),
+      ...PAGE_ITEMS,
+    ];
+    return all.filter((item) => fold(item.label).includes(q)).slice(0, MAX_RESULTS);
+  }, [query, accounts, allPositions, properties]);
+
+  // Réinitialise la saisie à chaque ouverture.
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setSelected(0);
+    }
+  }, [open]);
+
+  // La sélection repart en haut quand la requête change.
+  useEffect(() => { setSelected(0); }, [query]);
+
+  if (!open) return null;
+
+  const go = (item: PaletteItem) => {
+    navigate(item.to);
+    onClose();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSelected((s) => Math.min(s + 1, items.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSelected((s) => Math.max(s - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (items[selected]) go(items[selected]);
+    } else if (e.key === "Escape") {
+      onClose();
+    }
+  };
+
+  return (
+    <div className="palette-backdrop" data-testid="palette-backdrop" onClick={onClose}>
+      <div
+        className="palette"
+        role="dialog"
+        aria-label="Aller à"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="palette-input-row">
+          <span className="palette-loupe">⌕</span>
+          <input
+            className="palette-input"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-results"
+            aria-activedescendant={items[selected]?.id}
+            placeholder="Compte, position, bien, page…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+            autoFocus
+          />
+          <kbd>esc</kbd>
+        </div>
+        <div className="palette-results" id="palette-results" role="listbox">
+          {items.length === 0 && <div className="palette-empty">Aucun résultat</div>}
+          {items.map((item, i) => (
+            <button
+              key={item.id}
+              id={item.id}
+              type="button"
+              role="option"
+              aria-selected={i === selected}
+              className={`palette-result${i === selected ? " palette-result-active" : ""}`}
+              onClick={() => go(item)}
+              onMouseEnter={() => setSelected(i)}
+            >
+              <span className="palette-icon">{item.icon}</span>
+              <span className="palette-label">{item.label}</span>
+              <span className="palette-kind">{item.kind}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
