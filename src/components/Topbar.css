@@ -1,5 +1,5 @@
 .topbar {
-  display: flex;
+  display: none;
   justify-content: space-between;
   align-items: center;
   padding: 14px 24px;
@@ -128,5 +128,5 @@
 @media (max-width: 599px) {
   .topbar-burger { display: inline-flex; align-items: center; justify-content: center; }
   .topbar-search { display: none; }
-  .topbar { padding: 10px 14px; }
+  .topbar { display: flex; padding: 10px 14px; }
 }
