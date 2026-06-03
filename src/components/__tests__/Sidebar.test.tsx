@@ -57,4 +57,18 @@ describe("Sidebar", () => {
       expect(screen.getByRole("button", { name: /rafraîchir/i })).toBeDisabled();
     });
   });
+
+  describe("search button", () => {
+    it("is absent when onSearchClick is not provided", () => {
+      renderAt("/");
+      expect(screen.queryByRole("button", { name: /rechercher/i })).not.toBeInTheDocument();
+    });
+
+    it("calls onSearchClick on click", () => {
+      const onSearchClick = vi.fn();
+      renderAt("/", { onSearchClick });
+      fireEvent.click(screen.getByRole("button", { name: /rechercher/i }));
+      expect(onSearchClick).toHaveBeenCalledTimes(1);
+    });
+  });
 });

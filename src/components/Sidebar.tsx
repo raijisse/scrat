@@ -19,14 +19,26 @@ interface Props {
   accountsCount?: number;
   onRefresh?: () => void;
   loading?: boolean;
+  onSearchClick?: () => void;
 }
 
-export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, accountsCount, onRefresh, loading }: Props) {
+export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, accountsCount, onRefresh, loading, onSearchClick }: Props) {
   return (
     <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
         <div className="sidebar-mark">▲</div>
         <span className="sidebar-brandname">SCRAT</span>
+        {onSearchClick && (
+          <button
+            type="button"
+            className="sidebar-loupe"
+            onClick={onSearchClick}
+            aria-label="Rechercher"
+            title="Aller à… (⌘K)"
+          >
+            ⌕
+          </button>
+        )}
       </div>
 
       <nav className="sidebar-nav">

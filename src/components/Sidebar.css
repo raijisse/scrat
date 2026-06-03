@@ -38,6 +38,22 @@
   letter-spacing: 2px;
   color: var(--text-primary);
   font-size: 12px;
+  flex: 1;
+}
+
+.sidebar-loupe {
+  background: transparent;
+  border: none;
+  color: var(--text-tertiary);
+  font-size: 15px;
+  cursor: pointer;
+  padding: 2px 4px;
+  font-family: var(--font-family);
+  line-height: 1;
+}
+
+.sidebar-loupe:hover {
+  color: var(--violet);
 }
 
 .sidebar-nav {
