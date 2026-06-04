@@ -31,6 +31,7 @@
   font-weight: 700;
   font-size: 12px;
   box-shadow: 0 2px 4px rgba(124, 58, 237, 0.25);
+  flex-shrink: 0;
 }
 
 .sidebar-brandname {
@@ -271,6 +272,7 @@
   }
   .sidebar-add { justify-content: center; }
   .sidebar-foot-row { flex-direction: column; }
+  .sidebar-loupe { display: none; }
 }
 
 @media (max-width: 599px) {
@@ -293,4 +295,5 @@
   }
   .sidebar-foot-row { flex-direction: row; }
   .sidebar-refresh { display: none; }
+  .sidebar-loupe { display: inline-flex; }
 }

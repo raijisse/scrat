@@ -50,11 +50,6 @@ export function Topbar({ onBurgerClick, loading, sidebarOpen, onRefresh }: Props
             ↻
           </button>
         )}
-        <div className="topbar-search" aria-disabled="true">
-          <span>⌕</span>
-          <span>Rechercher…</span>
-          <kbd>⌘K</kbd>
-        </div>
       </div>
     </header>
   );
