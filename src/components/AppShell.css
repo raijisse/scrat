@@ -27,6 +27,18 @@
   display: none;
 }
 
+/* App desktop (Tauri) : barre de titre macOS en mode Overlay — les feux
+   tricolores flottent en haut à gauche au-dessus de la sidebar, et la bande
+   du haut sert de zone de drag native. On décale le contenu pour ne rien
+   glisser dessous. Ne s'applique pas à la version web (pas de classe .tauri). */
+.tauri .sidebar {
+  padding-top: 36px;
+}
+
+.tauri .appshell-content {
+  padding-top: 38px;
+}
+
 @media (max-width: 599px) {
   .appshell-content { padding: 14px 14px env(safe-area-inset-bottom); }
   .appshell-backdrop {

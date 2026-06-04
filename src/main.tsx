@@ -8,6 +8,10 @@ import "./styles.css";
 const isTauri = !!(window as any).__TAURI_INTERNALS__;
 
 if (isTauri) {
+  // Marque l'app desktop : la barre de titre macOS est en mode Overlay
+  // (feux tricolores flottants), donc on décale le haut du contenu. La
+  // version web (Safari/Tailscale) n'a pas cette classe et reste inchangée.
+  document.documentElement.classList.add("tauri");
   // Dynamic import so the Tauri SDK is not bundled when running as web
   import("@tauri-apps/api/core").then(({ invoke }) => {
     setInvokeImpl(invoke);
