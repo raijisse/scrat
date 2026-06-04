@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
+import { SearchPalette } from "./SearchPalette";
 import { useAppData } from "../AppDataContext";
 import "./AppShell.css";
 
@@ -17,6 +18,20 @@ export function AppShell({ onAddClick }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // ⌘K / Ctrl+K ouvre/ferme la palette.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const touchStartY = useRef(0);
   const isPulling = useRef(false);
   const contentRef = useRef<HTMLElement>(null);
@@ -64,6 +79,7 @@ export function AppShell({ onAddClick }: Props) {
           accountsCount={accounts.length}
           onRefresh={() => reload()}
           loading={loading}
+          onSearchClick={() => { setSearchOpen(true); setSidebarOpen(false); }}
         />
       </div>
       <div className="appshell-main">
@@ -95,6 +111,7 @@ export function AppShell({ onAddClick }: Props) {
           <Outlet />
         </main>
       </div>
+      <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   );
 }
