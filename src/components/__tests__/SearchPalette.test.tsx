@@ -114,4 +114,28 @@ describe("SearchPalette", () => {
     fireEvent.click(screen.getByTestId("palette-backdrop"));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("keeps selection in range on ArrowUp at the top", () => {
+    renderPalette();
+    const input = screen.getByRole("combobox");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledWith("/"); // still first item (Dashboard)
+  });
+
+  it("does not crash or navigate on ArrowDown when there are no results", () => {
+    const onClose = vi.fn();
+    renderPalette(true, onClose);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "zzzz" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows exactly the five pages on empty query", () => {
+    renderPalette();
+    expect(screen.getAllByRole("option")).toHaveLength(5);
+  });
 });

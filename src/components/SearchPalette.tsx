@@ -55,6 +55,9 @@ export function SearchPalette({ open, onClose }: Props) {
     return all.filter((item) => fold(item.label).includes(q)).slice(0, MAX_RESULTS);
   }, [query, accounts, allPositions, properties]);
 
+  // Fix #1+#2: derive clamped index synchronously to avoid stale-index frame.
+  const clampedSelected = items.length === 0 ? 0 : Math.min(selected, items.length - 1);
+
   // Réinitialise la saisie à chaque ouverture.
   useEffect(() => {
     if (open) {
@@ -66,6 +69,16 @@ export function SearchPalette({ open, onClose }: Props) {
   // La sélection repart en haut quand la requête change.
   useEffect(() => { setSelected(0); }, [query]);
 
+  // Fix #3: document-level Escape handler so Escape works even when focus is on a result button.
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const go = (item: PaletteItem) => {
@@ -76,13 +89,13 @@ export function SearchPalette({ open, onClose }: Props) {
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelected((s) => Math.min(s + 1, items.length - 1));
+      if (items.length > 0) setSelected((s) => Math.min(s + 1, items.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelected((s) => Math.max(s - 1, 0));
+      if (items.length > 0) setSelected((s) => Math.max(s - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (items[selected]) go(items[selected]);
+      if (items[clampedSelected]) go(items[clampedSelected]);
     } else if (e.key === "Escape") {
       onClose();
     }
@@ -94,6 +107,7 @@ export function SearchPalette({ open, onClose }: Props) {
         className="palette"
         role="dialog"
         aria-label="Aller à"
+        aria-modal="true"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="palette-input-row">
@@ -103,7 +117,9 @@ export function SearchPalette({ open, onClose }: Props) {
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-results"
-            aria-activedescendant={items[selected]?.id}
+            aria-haspopup="listbox"
+            aria-autocomplete="list"
+            aria-activedescendant={items[clampedSelected]?.id}
             placeholder="Compte, position, bien, page…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -120,8 +136,8 @@ export function SearchPalette({ open, onClose }: Props) {
               id={item.id}
               type="button"
               role="option"
-              aria-selected={i === selected}
-              className={`palette-result${i === selected ? " palette-result-active" : ""}`}
+              aria-selected={i === clampedSelected}
+              className={`palette-result${i === clampedSelected ? " palette-result-active" : ""}`}
               onClick={() => go(item)}
               onMouseEnter={() => setSelected(i)}
             >
