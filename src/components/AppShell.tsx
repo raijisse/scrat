@@ -24,6 +24,11 @@ export function AppShell({ onAddClick }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        const el = e.target as HTMLElement | null;
+        const inField = el != null
+          && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+        // On ignore ⌘K dans un champ de saisie, sauf celui de la palette elle-même.
+        if (inField && !el.classList.contains("palette-input")) return;
         e.preventDefault();
         setSearchOpen((o) => !o);
       }
@@ -31,6 +36,8 @@ export function AppShell({ onAddClick }: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   const touchStartY = useRef(0);
   const isPulling = useRef(false);
@@ -111,7 +118,7 @@ export function AppShell({ onAddClick }: Props) {
           <Outlet />
         </main>
       </div>
-      <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <SearchPalette open={searchOpen} onClose={closeSearch} />
     </div>
   );
 }
