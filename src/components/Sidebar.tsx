@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
+import { PrivacyToggle } from "./PrivacyToggle";
 import type { Profile } from "../types";
 import "./Sidebar.css";
 
@@ -88,6 +89,7 @@ export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch,
         </button>
         <div className="sidebar-foot-row">
           <ThemeToggle />
+          <PrivacyToggle />
           {onRefresh && (
             <button
               type="button"

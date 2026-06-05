@@ -1,0 +1,26 @@
+.privacy-toggle {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: var(--font-family);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.15s;
+}
+
+.privacy-toggle:hover {
+  color: var(--violet);
+  border-color: var(--violet-soft-border);
+  background: var(--violet-soft-bg);
+}
+
+.privacy-toggle:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
