@@ -13,6 +13,7 @@ import {
 import type { Account, MonthlySnapshot, Entry, Portfolio } from "../types";
 import { themeColor } from "../utils";
 import { useMoney } from "../utils/money";
+import { usePrivacy } from "../PrivacyContext";
 import "./MonthlyChart.css";
 
 interface Props {
@@ -27,6 +28,7 @@ interface Props {
 
 export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency, portfolios, portfolioSnapshots }: Props) {
   const money = useMoney();
+  const { hidden } = usePrivacy();
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"monthly" | "cumulative">("monthly");
 
@@ -123,7 +125,7 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
               stroke="var(--text-secondary)"
               fontSize={10}
               tickLine={false}
-              tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+              tickFormatter={(v: number) => (hidden ? "•••" : `${(v / 1000).toFixed(0)}k`)}
               domain={[(dataMin: number) => Math.floor(dataMin * 0.9 / 1000) * 1000, "auto"]}
             />
             <Tooltip content={<ChartTooltip accounts={accounts} currency={currency} />} />
@@ -173,7 +175,7 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
               stroke="var(--text-secondary)"
               fontSize={10}
               tickLine={false}
-              tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+              tickFormatter={(v: number) => (hidden ? "•••" : `${(v / 1000).toFixed(0)}k`)}
               domain={[(dataMin: number) => Math.floor(dataMin * 0.9 / 1000) * 1000, "auto"]}
             />
             <Tooltip
