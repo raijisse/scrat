@@ -14,6 +14,7 @@ import { NewYearBanner } from "./components/NewYearBanner";
 import { EntryFormModal } from "./components/EntryFormModal";
 import { TabbedForm } from "./components/TabbedForm";
 import { applyTheme, getStoredTheme } from "./utils/theme";
+import { PrivacyProvider } from "./PrivacyContext";
 import "./App.css";
 
 // Apply theme before first paint
@@ -78,12 +79,14 @@ function App() {
         onMilestone={(msg) => setMilestoneMsg(msg)}
         onCoinCelebrate={() => setCoinTrigger((n) => n + 1)}
       >
-        <CoinCelebration trigger={coinTrigger} />
-        {milestoneMsg && (
-          <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
-        )}
-        <AppOverlays />
-        <AppShellRoutes />
+        <PrivacyProvider>
+          <CoinCelebration trigger={coinTrigger} />
+          {milestoneMsg && (
+            <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
+          )}
+          <AppOverlays />
+          <AppShellRoutes />
+        </PrivacyProvider>
       </AppDataProvider>
     </BrowserRouter>
   );
