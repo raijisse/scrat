@@ -23,7 +23,7 @@ describe("PrivacyToggle", () => {
 
   it("reflects aria-pressed", () => {
     renderToggle();
-    const btn = screen.getByRole("button");
+    const btn = screen.getByRole("button", { name: /masquer les montants/i });
     expect(btn).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(btn);
     expect(btn).toHaveAttribute("aria-pressed", "true");
