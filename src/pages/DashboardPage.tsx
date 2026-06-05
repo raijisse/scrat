@@ -6,12 +6,14 @@ import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
 import { useAppData } from "../AppDataContext";
 import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
 import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
-import { formatCurrency, startOfYearBalance } from "../utils";
+import { startOfYearBalance } from "../utils";
+import { useMoney } from "../utils/money";
 import "./DashboardPage.css";
 
 const TOP_N = 3;
 
 export function DashboardPage() {
+  const money = useMoney();
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
     allPositions, currency, ultimateTarget, netWorth, properties, propertyUpdates,
@@ -126,7 +128,7 @@ export function DashboardPage() {
           <span>Évolution · 12 mois</span>
           {monthDelta !== undefined && (
             <span className={`section-delta ${monthDelta >= 0 ? "positive" : "negative"}`}>
-              {monthDelta >= 0 ? "+" : ""}{formatCurrency(monthDelta, currency)}
+              {monthDelta >= 0 ? "+" : ""}{money(monthDelta, currency)}
             </span>
           )}
         </header>
@@ -141,7 +143,7 @@ export function DashboardPage() {
             <Link to="/patrimoine" className="dashboard-ultimate-link" aria-label="Voir l'objectif long-terme">
               <span className="ultimate-label">Objectif long-terme</span>
               <span className="ultimate-value">
-                {formatCurrency(netWorthValue, currency)} / {formatCurrency(ultimateTarget.amount, currency)}
+                {money(netWorthValue, currency)} / {money(ultimateTarget.amount, currency)}
               </span>
               <span className="ultimate-pct">
                 {((netWorthValue / ultimateTarget.amount) * 100).toFixed(0)}%

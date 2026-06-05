@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useAppData } from "../AppDataContext";
-import { formatCurrency } from "../utils";
+import { useMoney } from "../utils/money";
 import { computeGeoBreakdown } from "../utils/geo";
 import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
 import { loadOverrides, saveOverride, clearOverride, type Overrides } from "../utils/geoOverrides";
@@ -23,6 +23,7 @@ interface FlatLine {
 }
 
 export function PortfolioPage() {
+  const money = useMoney();
   const { accounts, portfolios, currency } = useAppData();
 
   const allLines: FlatLine[] = useMemo(
@@ -98,12 +99,12 @@ export function PortfolioPage() {
       <div className="portfolio-summary">
         <div className="portfolio-summary-item">
           <span className="portfolio-summary-label">Valeur totale</span>
-          <span className="portfolio-summary-value">{formatCurrency(totalValue, currency)}</span>
+          <span className="portfolio-summary-value">{money(totalValue, currency)}</span>
         </div>
         <div className="portfolio-summary-item">
           <span className="portfolio-summary-label">+/- global</span>
           <span className={`portfolio-summary-value ${totalGain >= 0 ? "gain-positive" : "gain-negative"}`}>
-            {totalGain >= 0 ? "+" : ""}{formatCurrency(totalGain, currency)}
+            {totalGain >= 0 ? "+" : ""}{money(totalGain, currency)}
             <span className="portfolio-summary-pct">
               {" "}({totalGainPct >= 0 ? "+" : ""}{totalGainPct.toFixed(2)}%)
             </span>
@@ -165,13 +166,13 @@ export function PortfolioPage() {
                   <td className="col-ticker">{line.ticker}</td>
                   <td className="col-account">{line.accountLabel}</td>
                   <td className="col-num">{line.shares.toFixed(4)}</td>
-                  <td className="col-num">{formatCurrency(line.avgCost, currency)}</td>
+                  <td className="col-num">{money(line.avgCost, currency)}</td>
                   <td className="col-num">
-                    {line.marketValue !== null ? formatCurrency(line.marketValue, currency) : "—"}
+                    {line.marketValue !== null ? money(line.marketValue, currency) : "—"}
                   </td>
                   <td className={`col-num ${gain !== null ? (gain >= 0 ? "gain-positive" : "gain-negative") : ""}`}>
                     {gain !== null
-                      ? `${gain >= 0 ? "+" : ""}${formatCurrency(gain, currency)} (${gainPct !== null ? `${gainPct >= 0 ? "+" : ""}${gainPct.toFixed(2)}%` : "—"})`
+                      ? `${gain >= 0 ? "+" : ""}${money(gain, currency)} (${gainPct !== null ? `${gainPct >= 0 ? "+" : ""}${gainPct.toFixed(2)}%` : "—"})`
                       : "—"}
                   </td>
                   <td className={`col-num ${dayPct !== null ? (dayPct >= 0 ? "gain-positive" : "gain-negative") : ""}`}>

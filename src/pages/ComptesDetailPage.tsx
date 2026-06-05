@@ -2,11 +2,13 @@ import { useState, useRef } from "react";
 import { useParams, Navigate, Link } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
-import { formatCurrency, startOfYearBalance, themeColor } from "../utils";
+import { startOfYearBalance, themeColor } from "../utils";
+import { useMoney } from "../utils/money";
 import { Sparkline } from "../components/Sparkline";
 import "./ComptesDetailPage.css";
 
 export function ComptesDetailPage() {
+  const money = useMoney();
   const { accountId } = useParams();
   const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -33,9 +35,9 @@ export function ComptesDetailPage() {
       </header>
 
       <div className="compte-detail-summary">
-        <div><span className="cd-label">Solde</span><b>{formatCurrency(current, currency)}</b></div>
-        <div><span className="cd-label">Objectif</span><b>{formatCurrency(account.target, currency)}</b></div>
-        <div><span className="cd-label">À faire</span><b>{aFaire > 0 ? formatCurrency(aFaire, currency) : "objectif atteint"}</b></div>
+        <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
+        <div><span className="cd-label">Objectif</span><b>{money(account.target, currency)}</b></div>
+        <div><span className="cd-label">À faire</span><b>{aFaire > 0 ? money(aFaire, currency) : "objectif atteint"}</b></div>
       </div>
 
       {chartData.length >= 2 && (
@@ -52,8 +54,8 @@ export function ComptesDetailPage() {
           {ops.map((e) => (
             <li key={e.id} className="compte-detail-op" data-testid="op-row">
               <span className="op-date">{e.date}</span>
-              <span className="op-contrib">{e.contribution >= 0 ? "+" : ""}{formatCurrency(e.contribution, currency)}</span>
-              <span className="op-balance">{formatCurrency(e.balance, currency)}</span>
+              <span className="op-contrib">{e.contribution >= 0 ? "+" : ""}{money(e.contribution, currency)}</span>
+              <span className="op-balance">{money(e.balance, currency)}</span>
               {confirmingId === e.id ? (
                 <span className="op-confirm">
                   <button className="op-confirm-yes" onClick={async () => {
