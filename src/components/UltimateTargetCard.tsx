@@ -3,7 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
 import { ProgressBar } from "./ProgressBar";
 import { YearlyCheckpoints } from "./YearlyCheckpoints";
-import { formatCurrency } from "../utils";
+import { useMoney } from "../utils/money";
 import { computeYearlyCheckpoints, computeUltimateMonthlyGrowth } from "../utils/projections";
 import "./UltimateTargetCard.css";
 
@@ -29,6 +29,7 @@ function formatDuration(months: number): string {
 }
 
 export function UltimateTargetCard({ ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency }: Props) {
+  const money = useMoney();
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
@@ -125,9 +126,9 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
   return (
     <div className="ultimate-target-content">
       <div className="ultimate-balance">
-        <span className="ultimate-current">{formatCurrency(currentNW, currency)}</span>
+        <span className="ultimate-current">{money(currentNW, currency)}</span>
         <span className="ultimate-sep"> / </span>
-        <span className="ultimate-goal">{formatCurrency(ultimateTarget.amount, currency)}</span>
+        <span className="ultimate-goal">{money(ultimateTarget.amount, currency)}</span>
         <button className="edit-btn" onClick={() => {
           setAmount(String(ultimateTarget.amount));
           setTargetDate(ultimateTarget.target_date ?? "");

@@ -1,7 +1,7 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import type { GeoBreakdown, GeoSlice } from "../utils/geo";
 import type { Zone } from "../utils/tickerGeo";
-import { formatCurrency } from "../utils";
+import { useMoney } from "../utils/money";
 
 // Stepped violet shades; "Non classé" is grey.
 const ZONE_COLOR: Record<Zone, string> = {
@@ -21,6 +21,7 @@ interface Props {
 }
 
 export function GeoDonut({ breakdown, currency }: Props) {
+  const money = useMoney();
   if (breakdown.total === 0) {
     return <div className="geo-empty">Aucune donnée géographique</div>;
   }
@@ -39,7 +40,7 @@ export function GeoDonut({ breakdown, currency }: Props) {
                   <div className="geo-donut-tooltip">
                     <span className="geo-donut-tooltip-swatch" style={{ background: ZONE_COLOR[slice.zone] }} />
                     <strong>{slice.zone}</strong>
-                    <span>{formatCurrency(slice.value, currency)}</span>
+                    <span>{money(slice.value, currency)}</span>
                     <span className="geo-donut-tooltip-pct">{slice.pct.toFixed(1)} %</span>
                   </div>
                 );
@@ -59,13 +60,13 @@ export function GeoDonut({ breakdown, currency }: Props) {
               <span className="geo-legend-swatch" style={{ background: ZONE_COLOR[s.zone] }} />
               <span className="geo-legend-zone">{s.zone}</span>
               <span className="geo-legend-pct">{s.pct.toFixed(1)} %</span>
-              <span className="geo-legend-amount">{formatCurrency(s.value, currency)}</span>
+              <span className="geo-legend-amount">{money(s.value, currency)}</span>
             </li>
           ))}
       </ul>
       {breakdown.unclassified > 0 && (
         <p className="geo-hint">
-          {formatCurrency(breakdown.unclassified, currency)} non classé — assigne une zone à ces actifs ci-dessous.
+          {money(breakdown.unclassified, currency)} non classé — assigne une zone à ces actifs ci-dessous.
         </p>
       )}
     </div>

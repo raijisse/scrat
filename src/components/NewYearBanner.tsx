@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account } from "../types";
-import { formatCurrency } from "../utils";
+import { useMoney } from "../utils/money";
 import "./NewYearBanner.css";
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
 }
 
 export function NewYearBanner({ accounts, previousYear, onComplete, currency }: Props) {
+  const money = useMoney();
   const [targets, setTargets] = useState<Record<string, string>>(
     Object.fromEntries(accounts.map((a) => [a.id, String(a.target)]))
   );
@@ -43,7 +44,7 @@ export function NewYearBanner({ accounts, previousYear, onComplete, currency }: 
           <label key={a.id} className="new-year-field">
             <span className="new-year-label">{a.label}</span>
             <span className="new-year-previous">
-              {previousYear}: {formatCurrency(a.target, currency)}
+              {previousYear}: {money(a.target, currency)}
             </span>
             <input
               type="number"

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Projection, MonthlySnapshot, Account, Position } from "../types";
 import { ProgressBar } from "./ProgressBar";
-import { formatCurrency, computeStreak, startOfYearBalance } from "../utils";
+import { computeStreak, startOfYearBalance } from "../utils";
+import { useMoney } from "../utils/money";
 import { computeMonthlyGains } from "../utils/monthlyGains";
 import "./TotalCard.css";
 
@@ -100,6 +101,7 @@ interface Props {
 }
 
 export function TotalCard({ projection, snapshots, currency, accounts, portfolioSnapshots, livePortfolioValues, positions }: Props) {
+  const money = useMoney();
   const streak = computeStreak(snapshots);
   const totalCurrent = projection.total_current;
   const progressPct = (totalCurrent / projection.total_target) * 100;
@@ -132,18 +134,18 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
     <div className="total-card-content">
       <div className="total-annual">
         <span className="total-current">
-          {annualDone >= 0 ? "+" : ""}{formatCurrency(annualDone, currency)}
+          {annualDone >= 0 ? "+" : ""}{money(annualDone, currency)}
         </span>
         <span className="total-separator"> / </span>
-        <span className="total-target">{formatCurrency(Math.max(annualGap, 0), currency)} à faire</span>
+        <span className="total-target">{money(Math.max(annualGap, 0), currency)} à faire</span>
       </div>
 
       <ProgressBar value={Math.min(annualPct, 100)} color={onTrack ? "var(--green)" : "var(--orange)"} />
 
       <div className="total-overall">
-        {formatCurrency(totalCurrent, currency)}
+        {money(totalCurrent, currency)}
         <span className="total-separator"> / </span>
-        {formatCurrency(projection.total_target, currency)}
+        {money(projection.total_target, currency)}
         <span className="total-overall-pct">({progressPct.toFixed(0)}%)</span>
       </div>
 
@@ -157,8 +159,8 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
         const contribSign = summary.contributions >= 0 ? "+" : "";
         return (
           <div className="monthly-summary">
-            {summary.month} : {contribSign}{formatCurrency(summary.contributions, currency)} versés
-            {" · "}<span style={{ color: gainsColor }}>{gainsSign}{formatCurrency(summary.gains, currency)} gains</span>
+            {summary.month} : {contribSign}{money(summary.contributions, currency)} versés
+            {" · "}<span style={{ color: gainsColor }}>{gainsSign}{money(summary.gains, currency)} gains</span>
             {" · "}<span style={{ color: deltaColor }}>{deltaSign}{summary.deltaPct.toFixed(1)}% vs mois préc.</span>
           </div>
         );
@@ -196,7 +198,7 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
                     <div className="allocation-bar-fill" style={{ width: `${pct}%`, background: cat.color }} />
                   </div>
                   <span className="allocation-pct">{pct.toFixed(0)}%</span>
-                  <span className="allocation-amount">{formatCurrency(amount, currency)}</span>
+                  <span className="allocation-amount">{money(amount, currency)}</span>
                 </div>
               );
             })}
@@ -239,7 +241,7 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
               value={simAmount}
               onChange={(e) => setSimAmount(Number(e.target.value))}
             />
-            <span className="sim-amount">{formatCurrency(simAmount, currency)}/mois</span>
+            <span className="sim-amount">{money(simAmount, currency)}/mois</span>
           </div>
           <div className="sim-results">
             {annualRemaining <= 0 ? (

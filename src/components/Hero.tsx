@@ -1,4 +1,4 @@
-import { formatCurrency } from "../utils";
+import { useMoney } from "../utils/money";
 import "./Hero.css";
 
 interface Props {
@@ -10,15 +10,16 @@ interface Props {
 }
 
 export function Hero({ netWorth, currency, annualPctText, objectiveLabel, monthDelta }: Props) {
+  const money = useMoney();
   return (
     <section className="hero">
       <div className="hero-block hero-primary">
         <div className="hero-label">Patrimoine</div>
-        <div className="hero-num">{formatCurrency(netWorth, currency)}</div>
+        <div className="hero-num">{money(netWorth, currency)}</div>
         {monthDelta !== undefined && (
           <div className="hero-sub">
             <b className={monthDelta >= 0 ? "positive" : "negative"}>
-              {monthDelta >= 0 ? "+" : ""}{formatCurrency(monthDelta, currency)}
+              {monthDelta >= 0 ? "+" : ""}{money(monthDelta, currency)}
             </b> ce mois
           </div>
         )}

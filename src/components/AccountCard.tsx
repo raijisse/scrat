@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { invoke } from "../invoke-adapter";
 import type { Account, AccountProjection, MonthlySnapshot, Portfolio, Position } from "../types";
 import { Sparkline } from "./Sparkline";
-import { formatCurrency, themeColor, startOfYearBalance } from "../utils";
+import { themeColor, startOfYearBalance } from "../utils";
+import { useMoney } from "../utils/money";
 import "./AccountCard.css";
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
 
 export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots }: Props) {
   const navigate = useNavigate();
+  const money = useMoney();
   const [editing, setEditing] = useState(false);
   const [targetValue, setTargetValue] = useState("");
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
@@ -75,8 +77,8 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
       </header>
 
       <div className="account-balance">
-        {totalBalance >= 0 ? formatCurrency(totalBalance, currency) : "—"}
-        <span className="account-balance-target"> / {formatCurrency(account.target, currency)}</span>
+        {totalBalance >= 0 ? money(totalBalance, currency) : "—"}
+        <span className="account-balance-target"> / {money(account.target, currency)}</span>
         {!editing && (
           <button
             className="edit-btn"
@@ -120,25 +122,25 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
 
       <div className="account-meta">
         <span>
-          <b>{annualContributions >= 0 ? "+" : ""}{formatCurrency(annualContributions, currency)}</b> versé
-          {" · "}<span className="account-meta-faint">{formatCurrency(lifetimeVersed, currency)} depuis l'ouverture</span>
+          <b>{annualContributions >= 0 ? "+" : ""}{money(annualContributions, currency)}</b> versé
+          {" · "}<span className="account-meta-faint">{money(lifetimeVersed, currency)} depuis l'ouverture</span>
         </span>
         <span>
           <b className={totalGains >= 0 ? "positive" : "negative"}>
-            {totalGains >= 0 ? "+" : ""}{formatCurrency(totalGains, currency)}
+            {totalGains >= 0 ? "+" : ""}{money(totalGains, currency)}
           </b> plus-value
         </span>
         <span>
           {annualGap > 0
-            ? <><b>{formatCurrency(annualGap, currency)}</b> à faire</>
+            ? <><b>{money(annualGap, currency)}</b> à faire</>
             : "objectif atteint"}
         </span>
       </div>
 
       {hasPortfolio && (
         <div className="account-meta account-meta-secondary">
-          <span><b>{formatCurrency(cashBalance, currency)}</b> espèces</span>
-          <span><b>{formatCurrency(portfolioValue, currency)}</b> portefeuille</span>
+          <span><b>{money(cashBalance, currency)}</b> espèces</span>
+          <span><b>{money(portfolioValue, currency)}</b> portefeuille</span>
         </div>
       )}
 
@@ -147,7 +149,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
           <summary className="account-portfolio-toggle">
             Positions ({portfolio.lines.length})
             <span className={`account-portfolio-gain ${portfolio.total_gain >= 0 ? "positive" : "negative"}`}>
-              {portfolio.total_gain >= 0 ? "+" : ""}{formatCurrency(portfolio.total_gain, currency)}
+              {portfolio.total_gain >= 0 ? "+" : ""}{money(portfolio.total_gain, currency)}
               {" "}({portfolio.total_gain_pct.toFixed(1)}%)
             </span>
           </summary>
@@ -177,9 +179,9 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
                 <div className="portfolio-line">
                   <span className="portfolio-ticker">{line.position.ticker}</span>
                   <span className="portfolio-shares">{line.position.shares}</span>
-                  <span className="portfolio-value">{formatCurrency(line.market_value ?? line.position.shares * line.position.avg_cost, currency)}</span>
+                  <span className="portfolio-value">{money(line.market_value ?? line.position.shares * line.position.avg_cost, currency)}</span>
                   <span className={`portfolio-gain ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
-                    {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{formatCurrency(line.unrealized_gain ?? 0, currency)}
+                    {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
                     {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
                   </span>
                   {line.change_pct != null && (

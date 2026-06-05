@@ -11,7 +11,8 @@ import {
   Legend,
 } from "recharts";
 import type { Account, MonthlySnapshot, Entry, Portfolio } from "../types";
-import { formatCurrency, themeColor } from "../utils";
+import { themeColor } from "../utils";
+import { useMoney } from "../utils/money";
 import "./MonthlyChart.css";
 
 interface Props {
@@ -25,6 +26,7 @@ interface Props {
 }
 
 export function MonthlyChart({ accounts, snapshots, entries, totalTarget, currency, portfolios, portfolioSnapshots }: Props) {
+  const money = useMoney();
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"monthly" | "cumulative">("monthly");
 
@@ -130,7 +132,7 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
               stroke="var(--text-secondary)"
               strokeDasharray="6 4"
               label={{
-                value: `Target ${formatCurrency(totalTarget, currency)}`,
+                value: `Target ${money(totalTarget, currency)}`,
                 position: "right",
                 fill: "var(--text-secondary)",
                 fontSize: 10,
@@ -183,14 +185,14 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
                 fontFamily: "inherit",
               }}
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              formatter={(value: any) => [formatCurrency(Number(value ?? 0), currency), "Total"]}
+              formatter={(value: any) => [money(Number(value ?? 0), currency), "Total"]}
             />
             <ReferenceLine
               y={totalTarget}
               stroke="var(--text-secondary)"
               strokeDasharray="6 4"
               label={{
-                value: `Target ${formatCurrency(totalTarget, currency)}`,
+                value: `Target ${money(totalTarget, currency)}`,
                 position: "right",
                 fill: "var(--text-secondary)",
                 fontSize: 10,
@@ -240,6 +242,7 @@ export function MonthlyChart({ accounts, snapshots, entries, totalTarget, curren
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function ChartTooltip({ active, payload, accounts, currency }: any) {
+  const money = useMoney();
   if (!active || !payload?.length) return null;
   const data = payload[0]?.payload;
   if (!data) return null;
@@ -252,15 +255,15 @@ function ChartTooltip({ active, payload, accounts, currency }: any) {
           <span className="chart-tooltip-dot" style={{ background: themeColor(a.color) }} />
           <span className="chart-tooltip-label">{a.label}</span>
           <span className="chart-tooltip-values">
-            {formatCurrency(data[a.id] as number, currency)}
+            {money(data[a.id] as number, currency)}
             <span className="chart-tooltip-detail">
-              {" "}({(data[`${a.id}_contrib`] as number) >= 0 ? "+" : ""}{formatCurrency(data[`${a.id}_contrib`] as number, currency)} / {formatCurrency(data[`${a.id}_gain`] as number, currency)})
+              {" "}({(data[`${a.id}_contrib`] as number) >= 0 ? "+" : ""}{money(data[`${a.id}_contrib`] as number, currency)} / {money(data[`${a.id}_gain`] as number, currency)})
             </span>
           </span>
         </div>
       ))}
       <div className="chart-tooltip-total">
-        Total: {formatCurrency(data.total as number, currency)}
+        Total: {money(data.total as number, currency)}
       </div>
     </div>
   );
@@ -278,6 +281,7 @@ function MonthDetail({ month, entries, accounts, snapshots, balances, gains, cur
   currency: string;
   onClose: () => void;
 }) {
+  const money = useMoney();
   const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
   const accountMap = Object.fromEntries(accounts.map((a) => [a.id, a]));
 
@@ -296,10 +300,10 @@ function MonthDetail({ month, entries, accounts, snapshots, balances, gains, cur
           <div key={snap.account_id} className="month-detail-account">
             <span className="month-detail-dot" style={{ background: themeColor(acct.color) }} />
             <span className="month-detail-label">{acct.label}</span>
-            <span className="month-detail-balance">{formatCurrency(balance, currency)}</span>
-            <span className="month-detail-contrib">{snap.total_contributions >= 0 ? "+" : ""}{formatCurrency(snap.total_contributions, currency)}</span>
+            <span className="month-detail-balance">{money(balance, currency)}</span>
+            <span className="month-detail-contrib">{snap.total_contributions >= 0 ? "+" : ""}{money(snap.total_contributions, currency)}</span>
             <span className={`month-detail-gain ${gain >= 0 ? "" : "negative"}`}>
-              {gain >= 0 ? "+" : ""}{formatCurrency(gain, currency)}
+              {gain >= 0 ? "+" : ""}{money(gain, currency)}
             </span>
           </div>
         );
@@ -313,8 +317,8 @@ function MonthDetail({ month, entries, accounts, snapshots, balances, gains, cur
               <div key={entry.id} className="month-detail-entry">
                 <span className="month-detail-date">{entry.date.slice(8)}/{entry.date.slice(5, 7)}</span>
                 <span style={{ color: acct ? themeColor(acct.color) : undefined }}>{acct?.label}</span>
-                <span>{entry.contribution >= 0 ? "+" : ""}{formatCurrency(entry.contribution, currency)}</span>
-                <span className="month-detail-entry-bal">{formatCurrency(entry.balance, currency)}</span>
+                <span>{entry.contribution >= 0 ? "+" : ""}{money(entry.contribution, currency)}</span>
+                <span className="month-detail-entry-bal">{money(entry.balance, currency)}</span>
               </div>
             );
           })}

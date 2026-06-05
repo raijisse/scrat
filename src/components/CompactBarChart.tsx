@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatCurrency } from "../utils";
+import { useMoney } from "../utils/money";
 import "./CompactBarChart.css";
 
 export interface ChartPoint {
@@ -14,6 +14,7 @@ interface Props {
 }
 
 export function CompactBarChart({ data, currency = "EUR", ariaLabel }: Props) {
+  const money = useMoney();
   const [hovered, setHovered] = useState<number | null>(null);
 
   if (data.length === 0) {
@@ -32,10 +33,10 @@ export function CompactBarChart({ data, currency = "EUR", ariaLabel }: Props) {
           style={{ left: `${((hovered! + 0.5) / data.length) * 100}%` }}
         >
           <div className="compact-bar-tooltip-label">{active.label}</div>
-          <div className="compact-bar-tooltip-value">{formatCurrency(active.value, currency)}</div>
+          <div className="compact-bar-tooltip-value">{money(active.value, currency)}</div>
           {diff !== null && prev && (
             <div className={`compact-bar-tooltip-diff ${diff >= 0 ? "positive" : "negative"}`}>
-              {diff >= 0 ? "+" : ""}{formatCurrency(diff, currency)} <span>vs {prev.label}</span>
+              {diff >= 0 ? "+" : ""}{money(diff, currency)} <span>vs {prev.label}</span>
             </div>
           )}
         </div>
@@ -56,7 +57,7 @@ export function CompactBarChart({ data, currency = "EUR", ariaLabel }: Props) {
               className={`compact-bar${isLast ? " compact-bar-last" : ""}${isHovered ? " compact-bar-hover" : ""}`}
               style={{ height: `${h}%` }}
               onMouseEnter={() => setHovered(i)}
-              aria-label={`${d.label}: ${formatCurrency(d.value, currency)}`}
+              aria-label={`${d.label}: ${money(d.value, currency)}`}
             />
           );
         })}
