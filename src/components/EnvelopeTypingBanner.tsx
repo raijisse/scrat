@@ -1,41 +1,51 @@
 import { useState } from "react";
 import type { Account } from "../types";
+import { isTauri } from "../platform";
 import { EnvelopeEditModal } from "./EnvelopeEditModal";
 import "./EnvelopeTypingBanner.css";
 
 interface Props {
   accounts: Account[];
   onChanged: () => void;
+  /** Whether envelope editing is available. Defaults to `isTauri` (desktop only). */
+  canEdit?: boolean;
 }
 
-export function EnvelopeTypingBanner({ accounts, onChanged }: Props) {
+export function EnvelopeTypingBanner({ accounts, onChanged, canEdit = isTauri }: Props) {
   const [editing, setEditing] = useState<Account | null>(null);
   const untyped = accounts.filter((a) => a.needs_typing);
 
-  if (untyped.length === 0) return null;
+  // Fix 2: keep modal alive even if untyped list empties mid-edit (background reload)
+  if (untyped.length === 0 && !editing) return null;
 
   return (
     <>
-      <div className="envelope-typing-banner" role="alert">
-        <span className="envelope-typing-badge">{untyped.length}</span>
-        <span className="envelope-typing-text">
-          {untyped.length === 1
-            ? "1 compte à typer (enveloppe fiscale)"
-            : `${untyped.length} comptes à typer (enveloppe fiscale)`}
-        </span>
-        <span className="envelope-typing-buttons">
-          {untyped.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              className="envelope-typing-btn"
-              onClick={() => setEditing(a)}
-            >
-              {a.label}
-            </button>
-          ))}
-        </span>
-      </div>
+      {untyped.length > 0 && (
+        <div className="envelope-typing-banner" role="alert">
+          <span className="envelope-typing-badge">{untyped.length}</span>
+          <span className="envelope-typing-text">
+            {untyped.length === 1
+              ? "1 compte à typer (enveloppe fiscale)"
+              : `${untyped.length} comptes à typer (enveloppe fiscale)`}
+          </span>
+          {canEdit ? (
+            <span className="envelope-typing-buttons">
+              {untyped.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  className="envelope-typing-btn"
+                  onClick={() => setEditing(a)}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </span>
+          ) : (
+            <span className="envelope-banner-hint">à typer depuis l'app desktop</span>
+          )}
+        </div>
+      )}
 
       {editing && (
         <EnvelopeEditModal

@@ -4,6 +4,7 @@ import { useAppData } from "../AppDataContext";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
 import { startOfYearBalance, themeColor } from "../utils";
 import { useMoney } from "../utils/money";
+import { isTauri } from "../platform";
 import { Sparkline } from "../components/Sparkline";
 import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
 import "./ComptesDetailPage.css";
@@ -34,14 +35,16 @@ export function ComptesDetailPage() {
       <header className="compte-detail-head">
         <span className="account-dot" style={{ background: themeColor(account.color) }} aria-hidden />
         <h1>{account.label}</h1>
-        <button
-          className="edit-btn"
-          title="Modifier l'enveloppe fiscale"
-          aria-label="Modifier l'enveloppe fiscale"
-          onClick={() => setEnvelopeEditing(true)}
-        >
-          ✎ enveloppe
-        </button>
+        {isTauri && (
+          <button
+            className="edit-btn"
+            title="Modifier l'enveloppe fiscale"
+            aria-label="Modifier l'enveloppe fiscale"
+            onClick={() => setEnvelopeEditing(true)}
+          >
+            ✎ enveloppe
+          </button>
+        )}
       </header>
 
       <div className="compte-detail-summary">

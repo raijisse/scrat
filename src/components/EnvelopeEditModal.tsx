@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account, EnvelopeType } from "../types";
 import { ENVELOPE_LABELS } from "../utils";
+import "./EntryFormModal.css";
 import "./EnvelopeEditModal.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee"];

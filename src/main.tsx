@@ -1,11 +1,9 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { setInvokeImpl } from "./invoke-adapter";
+import { isTauri } from "./platform";
 import App from "./App";
 import "./styles.css";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const isTauri = !!(window as any).__TAURI_INTERNALS__;
 
 if (isTauri) {
   // Marque l'app desktop : la barre de titre macOS est en mode Overlay
