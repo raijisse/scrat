@@ -1,0 +1,75 @@
+/* EnvelopeEditModal — specific styles only; shared overlay/dialog come from EntryFormModal.css */
+
+.envelope-modal-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0 0 20px;
+}
+
+.envelope-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.envelope-modal-label {
+  font-size: 10px;
+  color: var(--text-secondary);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.envelope-modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+
+.envelope-modal-submit {
+  background: transparent;
+  border: 1px solid var(--green);
+  color: var(--green);
+  font-family: var(--font-family);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  padding: 6px 16px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.envelope-modal-submit:hover {
+  background: var(--green);
+  color: var(--bg-primary);
+}
+
+.envelope-modal-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.envelope-modal-cancel {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  padding: 6px 16px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.envelope-modal-cancel:hover {
+  border-color: var(--text-secondary);
+  color: var(--text-primary);
+}

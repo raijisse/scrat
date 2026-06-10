@@ -5,13 +5,15 @@ import { accountEntriesNewestFirst } from "../utils/accountHistory";
 import { startOfYearBalance, themeColor } from "../utils";
 import { useMoney } from "../utils/money";
 import { Sparkline } from "../components/Sparkline";
+import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
 import "./ComptesDetailPage.css";
 
 export function ComptesDetailPage() {
   const money = useMoney();
   const { accountId } = useParams();
-  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry } = useAppData();
+  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
@@ -32,6 +34,14 @@ export function ComptesDetailPage() {
       <header className="compte-detail-head">
         <span className="account-dot" style={{ background: themeColor(account.color) }} aria-hidden />
         <h1>{account.label}</h1>
+        <button
+          className="edit-btn"
+          title="Modifier l'enveloppe fiscale"
+          aria-label="Modifier l'enveloppe fiscale"
+          onClick={() => setEnvelopeEditing(true)}
+        >
+          ✎ enveloppe
+        </button>
       </header>
 
       <div className="compte-detail-summary">
@@ -72,6 +82,14 @@ export function ComptesDetailPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {envelopeEditing && (
+        <EnvelopeEditModal
+          account={account}
+          onClose={() => setEnvelopeEditing(false)}
+          onSaved={() => reload()}
+        />
       )}
     </div>
   );

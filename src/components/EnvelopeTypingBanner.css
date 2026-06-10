@@ -1,0 +1,57 @@
+.envelope-typing-banner {
+  width: 100%;
+  background: var(--amber-soft-bg, rgba(255, 179, 0, 0.08));
+  border: 1px solid var(--amber, #ffb300);
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.envelope-typing-badge {
+  background: var(--amber, #ffb300);
+  color: #0a0a0f;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.envelope-typing-text {
+  color: var(--text-secondary);
+  flex: 1;
+  font-size: 11px;
+  min-width: 120px;
+}
+
+.envelope-typing-buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.envelope-typing-btn {
+  background: transparent;
+  border: 1px solid var(--amber, #ffb300);
+  color: var(--amber, #ffb300);
+  font-family: var(--font-family);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.envelope-typing-btn:hover {
+  background: var(--amber, #ffb300);
+  color: #0a0a0f;
+}

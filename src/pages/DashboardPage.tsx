@@ -3,6 +3,7 @@ import { Hero } from "../components/Hero";
 import { AccountCard } from "../components/AccountCard";
 import { CompactBarChart } from "../components/CompactBarChart";
 import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
+import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { useAppData } from "../AppDataContext";
 import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
 import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
@@ -97,6 +98,7 @@ export function DashboardPage() {
           <span>Comptes · attention</span>
           <span className="section-sort">tri: <b>% asc</b></span>
         </header>
+        <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />
         <div className="dashboard-cards-grid">
           {top.map((account) => {
             const acctProj = perAccount.find((p) => p.account_id === account.id);
