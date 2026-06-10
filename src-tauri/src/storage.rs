@@ -374,7 +374,19 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
     let path = data_file_path(profile);
     if path.exists() {
         let content = fs::read_to_string(&path)?;
-        Ok(serde_json::from_str(&content)?)
+        let mut data: AppData = serde_json::from_str(&content)?;
+        if migrate_envelope_types(&mut data) {
+            // Never persist a migration without a successful backup of the
+            // pre-migration file (one-shot: an existing .bak is not refreshed).
+            let bak = path.with_extension("pre-envelope.bak");
+            let backup_ok = bak.exists() || fs::copy(&path, &bak).is_ok();
+            if backup_ok {
+                save_data(profile, &data)?;
+            } else {
+                eprintln!("[scrat] envelope migration: backup failed for {path:?}, migration not persisted");
+            }
+        }
+        Ok(data)
     } else {
         let data = AppData::default_data();
         save_data(profile, &data)?;
@@ -987,5 +999,42 @@ mod tests {
         assert_eq!(EnvelopeType::Per.category(), "retirement");
         assert_eq!(EnvelopeType::Pee.category(), "retirement");
         assert_eq!(EnvelopeType::Other.category(), "safe");
+    }
+
+    #[test]
+    fn test_load_data_migrates_with_backup() {
+        let dir = std::env::temp_dir().join(format!("scrat-mig-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("regis")).unwrap();
+        std::env::set_var("SCRAT_DATA_DIR", &dir);
+
+        let old_json = r##"{
+            "accounts": [
+                {"id":"a1","label":"Livret A","initial_balance":100.0,"target":200.0,"color":"#fff","category":"safe"},
+                {"id":"a2","label":"Compte mystère","initial_balance":50.0,"target":100.0,"color":"#fff","category":"safe"}
+            ],
+            "entries": [],
+            "objective_deadline": "2026-12-31"
+        }"##;
+        let data_path = dir.join("regis").join("data.json");
+        std::fs::write(&data_path, old_json).unwrap();
+
+        let data = load_data("regis").unwrap();
+        assert_eq!(data.accounts[0].envelope_type, EnvelopeType::LivretA);
+        assert!(data.accounts[1].needs_typing);
+
+        // Backup of the pre-migration file exists and still holds the old schema
+        let bak = data_path.with_extension("pre-envelope.bak");
+        assert!(bak.exists());
+        assert!(std::fs::read_to_string(&bak).unwrap().contains("\"category\""));
+
+        // data.json was rewritten without the legacy field
+        assert!(!std::fs::read_to_string(&data_path).unwrap().contains("\"category\""));
+
+        // Reload: idempotent, backup untouched
+        let again = load_data("regis").unwrap();
+        assert_eq!(again.accounts[0].envelope_type, EnvelopeType::LivretA);
+
+        std::env::remove_var("SCRAT_DATA_DIR");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
