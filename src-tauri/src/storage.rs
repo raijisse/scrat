@@ -633,17 +633,22 @@ fn normalize_label(label: &str) -> String {
         .collect()
 }
 
+fn has_word(n: &str, w: &str) -> bool {
+    n.split(|c: char| !c.is_alphanumeric()).any(|t| t == w)
+}
+
 /// Label heuristic for the category→envelope migration.
-/// Longest/most specific patterns first (pea-pme before pea).
+/// Multi-word patterns by substring; short acronyms on word boundaries
+/// to avoid matching inside ordinary words ("Super livret", "perso").
 fn envelope_type_from_label(label: &str) -> Option<EnvelopeType> {
     let n = normalize_label(label);
     if n.contains("livret a") { return Some(EnvelopeType::LivretA); }
-    if n.contains("ldds") || n.contains("livret dd") { return Some(EnvelopeType::Ldds); }
-    if n.contains("lep") { return Some(EnvelopeType::Lep); }
+    if has_word(&n, "ldds") || n.contains("livret dd") { return Some(EnvelopeType::Ldds); }
+    if has_word(&n, "lep") { return Some(EnvelopeType::Lep); }
     if n.contains("pea-pme") || n.contains("pea pme") { return Some(EnvelopeType::PeaPme); }
-    if n.contains("pea") { return Some(EnvelopeType::Pea); }
-    if n.contains("per") { return Some(EnvelopeType::Per); }
-    if n.contains("pee") { return Some(EnvelopeType::Pee); }
+    if has_word(&n, "pea") { return Some(EnvelopeType::Pea); }
+    if has_word(&n, "per") { return Some(EnvelopeType::Per); }
+    if has_word(&n, "pee") { return Some(EnvelopeType::Pee); }
     None
 }
 
@@ -663,8 +668,7 @@ pub fn migrate_envelope_types(data: &mut AppData) -> bool {
             Some(t) => acc.envelope_type = t,
             None if category == "retirement" => acc.envelope_type = EnvelopeType::Per,
             None => {
-                // safe/market (or missing → serde default "safe"): never guess
-                // between Livret A and LDDS — flag for the user instead.
+                // safe/market: never guess between Livret A and LDDS — flag for the user instead.
                 acc.envelope_type = EnvelopeType::Other;
                 acc.needs_typing = true;
             }
@@ -688,24 +692,41 @@ mod tests {
 
     #[test]
     fn test_migration_label_heuristic() {
-        // (label, expected) — case- and accent-insensitive, pea_pme before pea
-        let cases = [
-            ("Livret A", EnvelopeType::LivretA),
-            ("LIVRET A Eva", EnvelopeType::LivretA),
-            ("LDDS", EnvelopeType::Ldds),
-            ("Livret DD Solidaire", EnvelopeType::Ldds),
-            ("LEP", EnvelopeType::Lep),
-            ("PEA-PME Bourso", EnvelopeType::PeaPme),
-            ("PEA", EnvelopeType::Pea),
-            ("Mon pér", EnvelopeType::Per),
-            ("PEE Picta", EnvelopeType::Pee),
+        // (label, Some(expected)) → positive match; None → Other + needs_typing
+        let cases: &[(&str, Option<EnvelopeType>)] = &[
+            // --- positive matches (must still map identically) ---
+            ("Livret A",            Some(EnvelopeType::LivretA)),
+            ("LIVRET A Eva",        Some(EnvelopeType::LivretA)),
+            ("LDDS",                Some(EnvelopeType::Ldds)),
+            ("Livret DD Solidaire", Some(EnvelopeType::Ldds)),
+            ("LEP",                 Some(EnvelopeType::Lep)),
+            ("PEA-PME Bourso",      Some(EnvelopeType::PeaPme)),
+            ("PEA",                 Some(EnvelopeType::Pea)),
+            ("Mon pér",             Some(EnvelopeType::Per)),
+            ("PEE Picta",           Some(EnvelopeType::Pee)),
+            // --- negative cases: must NOT match any known type ---
+            ("Super livret",        None),
+            ("Compte perso",        None),
+            ("Livret perso",        None),
+            ("Boursorama Espèces",  None),
+            ("Assurance vie",       None),
         ];
-        for (label, expected) in cases {
+        for (label, expected_type) in cases {
             let mut data = AppData::default_data();
             data.accounts = vec![legacy_account(label, "safe")];
             assert!(migrate_envelope_types(&mut data));
-            assert_eq!(data.accounts[0].envelope_type, expected, "label: {label}");
-            assert!(!data.accounts[0].needs_typing, "label: {label}");
+            match expected_type {
+                Some(t) => {
+                    assert_eq!(&data.accounts[0].envelope_type, t, "label: {label}");
+                    assert!(!data.accounts[0].needs_typing, "label: {label}");
+                }
+                None => {
+                    assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Other,
+                        "label: {label} should be Other");
+                    assert!(data.accounts[0].needs_typing,
+                        "label: {label} should need typing");
+                }
+            }
             assert!(data.accounts[0].legacy_category.is_none());
         }
     }
@@ -737,10 +758,21 @@ mod tests {
     }
 
     #[test]
-    fn test_migration_skips_already_typed() {
+    fn test_migration_no_legacy_keys_is_noop() {
         // No legacy_category anywhere → nothing to do
         let mut data = AppData::default_data();
         assert!(!migrate_envelope_types(&mut data));
+    }
+
+    #[test]
+    fn test_migration_label_beats_category() {
+        // Label "PEA" must win over the "retirement" category fallback.
+        let mut data = AppData::default_data();
+        data.accounts = vec![legacy_account("PEA", "retirement")];
+        assert!(migrate_envelope_types(&mut data));
+        assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Pea,
+            "label should take precedence over category");
+        assert!(!data.accounts[0].needs_typing);
     }
 
     #[test]
