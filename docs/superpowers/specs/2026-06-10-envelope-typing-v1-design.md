@@ -65,8 +65,10 @@ chargement.
    `"per"` → `per`, `"pee"` → `pee`
 3. **Repli par ancienne catégorie** : `retirement` → `per` ;
    `safe`/`market` → `other` + `needs_typing: true` (on ne devine jamais
-   entre Livret A et LDDS). Un compte sans champ `category` (optionnel,
-   défaut historique "safe") est traité comme `safe`.
+   entre Livret A et LDDS). Un compte sans clé `category` (cas non
+   atteignable avec les fichiers réels — l'ancien binaire sérialisait
+   toujours le champ) est ignoré par la migration : il reste `other`,
+   non flagué.
 4. **Résolution du flag** : sauvegarder le formulaire d'un compte flagué
    remet `needs_typing: false`, quel que soit le type choisi (y compris
    "Autre" confirmé).
@@ -99,7 +101,9 @@ Bases de calcul :
 - `balance` (livrets) : dernier solde connu — c'est le solde qui bloque les
   versements ; les intérêts peuvent légalement dépasser le plafond
 - `deposits` (PEA) : `initial_balance + Σ contributions positives` — les
-  retraits ne réduisent pas les versements cumulés (règle légale)
+  retraits ne réduisent pas les versements cumulés (règle légale).
+  `total_deposits` (champ utilisateur, inclut le pré-tracking) fait foi
+  quand il est défini ; reconstruction par entries sinon.
 
 ## Calcul — `src-tauri/src/envelopes.rs`
 
@@ -141,7 +145,8 @@ pub struct EnvelopeSummary {
 ### Formulaires
 
 - Select "Type d'enveloppe" (8 valeurs, défaut Autre) dans le formulaire
-  compte
+  compte — concrètement la modal `EnvelopeEditModal` (premier formulaire
+  d'édition de compte de l'app), desktop-only (pas de route POST web en V1)
 - Champ "Date d'ouverture" visible uniquement pour PEA/PEA-PME/PER/PEE,
   optionnel
 

@@ -102,8 +102,12 @@ pub struct Account {
     /// unambiguously. Cleared when the user confirms a type.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_typing: bool,
-    /// Old `category` field, read for migration only, never written back.
-    #[serde(default, rename = "category", skip_serializing)]
+    /// Old `category` field. Round-trips on disk (skip_serializing_if = None) so
+    /// that a backup-failure fallback (load returns pristine data without persisting
+    /// the migration) survives subsequent saves and the migration can retry on the
+    /// next load. Once `migrate_envelope_types` consumes the value via `.take()`,
+    /// `legacy_category` is `None` and the key is omitted from the next save.
+    #[serde(default, rename = "category", skip_serializing_if = "Option::is_none")]
     pub legacy_category: Option<String>,
 }
 
@@ -421,11 +425,10 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
                 "[scrat] envelope migration: backup failed for {path:?}, \
                  migration not persisted — returning unmigrated data"
             );
-            // Return the pristine (unmigrated) parse so that callers see the
-            // honest state. Any subsequent mutating command will load→mutate→save
-            // the untyped data, which is safe: legacy_category is not written
-            // back (skip_serializing), and the migration will be retried on the
-            // next launch that succeeds in creating the backup.
+            // Return the pristine (unmigrated) parse. The `legacy_category` field
+            // round-trips (skip_serializing_if = None), so any intermediate save
+            // keeps the `category` key intact on disk. The migration will retry on
+            // the next load that successfully creates the backup.
             Ok(serde_json::from_str(&content)?)
         }
     } else {
@@ -1068,9 +1071,54 @@ mod tests {
         assert_eq!(acc.envelope_type, EnvelopeType::Other);
         assert_eq!(acc.legacy_category.as_deref(), Some("safe"));
         assert!(!acc.needs_typing);
-        // legacy_category must never be written back
-        let out = serde_json::to_string(&acc).unwrap();
-        assert!(!out.contains("category"));
+
+        // While legacy_category is Some, the key round-trips on disk so that an
+        // intermediate save (backup-failure fallback) does not silently discard it.
+        let out_with = serde_json::to_string(&acc).unwrap();
+        assert!(out_with.contains("\"category\":"), "category must round-trip while Some");
+
+        // Once the migration consumes it via take(), the key disappears from the output.
+        let mut acc_consumed = acc.clone();
+        acc_consumed.legacy_category = None;
+        let out_none = serde_json::to_string(&acc_consumed).unwrap();
+        assert!(!out_none.contains("category"), "category must be absent after migration");
+    }
+
+    #[test]
+    fn test_legacy_category_survives_intermediate_save_and_migration_retries() {
+        // Simulates the backup-failure fallback: load returns pristine data
+        // (legacy_category still Some). A subsequent save must preserve the key on
+        // disk, so the migration can retry on the next load.
+        let acc = Account {
+            id: "a1".into(), label: "Super livret".into(), initial_balance: 0.0,
+            target: 0.0, color: "#fff".into(), target_history: HashMap::new(),
+            total_deposits: None, envelope_type: EnvelopeType::Other,
+            opening_date: None, needs_typing: false,
+            legacy_category: Some("safe".into()),
+        };
+
+        // Step 1: serialize as save_data would (intermediate save, no migration).
+        let serialized = serde_json::to_string(&acc).unwrap();
+        assert!(serialized.contains("\"category\":"),
+            "legacy key must persist through an intermediate save");
+
+        // Step 2: re-parse as load_data would on the next launch.
+        let reparsed: Account = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(reparsed.legacy_category.as_deref(), Some("safe"),
+            "legacy key must survive the round-trip");
+
+        // Step 3: migration now succeeds — label doesn't match, so Other + needs_typing.
+        let mut data = AppData::default_data();
+        data.accounts = vec![reparsed];
+        assert!(migrate_envelope_types(&mut data), "migration must run on retry");
+        assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Other);
+        assert!(data.accounts[0].needs_typing);
+        assert!(data.accounts[0].legacy_category.is_none());
+
+        // Step 4: post-migration save must NOT contain "category".
+        let post_migration = serde_json::to_string(&data.accounts[0]).unwrap();
+        assert!(!post_migration.contains("category"),
+            "category must be gone after migration consumes it");
     }
 
     #[test]

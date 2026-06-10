@@ -3,13 +3,9 @@ mod common;
 use scrat_lib::storage;
 use std::env;
 
-fn set_temp_data_dir(tag: &str) -> (std::path::PathBuf, std::sync::MutexGuard<'static, ()>) {
-    common::set_temp_data_dir(tag)
-}
-
 #[test]
 fn save_data_is_atomic_and_roundtrips() {
-    let (dir, _env) = set_temp_data_dir("atomic");
+    let (dir, _env) = common::set_temp_data_dir("atomic");
     let mut data = storage::AppData::default_data();
     data.currency = "USD".to_string();
 
@@ -38,7 +34,7 @@ fn walkdir(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 #[test]
 fn concurrent_add_entry_loses_no_updates() {
-    let (_dir, _env) = set_temp_data_dir("concurrent");
+    let (_dir, _env) = common::set_temp_data_dir("concurrent");
     // Initialize default data (4 accounts incl. "livret-a").
     let _ = storage::load_data("regis").unwrap();
 
@@ -85,7 +81,7 @@ fn save_data_backs_up_previous_version_before_overwrite() {
     // A write must never destroy the prior version irrecoverably: the previous
     // content is copied to data.json.bak before the atomic replace, so an
     // erroneous overwrite (e.g. default data over real data) stays recoverable.
-    let (dir, _env) = set_temp_data_dir("backup");
+    let (dir, _env) = common::set_temp_data_dir("backup");
 
     let mut real = storage::AppData::default_data();
     real.currency = "EUR".to_string();
@@ -113,7 +109,7 @@ fn save_data_backs_up_previous_version_before_overwrite() {
 
 #[test]
 fn set_ultimate_target_persists() {
-    let (_dir, _env) = set_temp_data_dir("ultimate");
+    let (_dir, _env) = common::set_temp_data_dir("ultimate");
     let _ = storage::load_data("regis").unwrap();
 
     storage::set_ultimate_target(
@@ -130,7 +126,7 @@ fn set_ultimate_target_persists() {
 
 #[test]
 fn set_currency_persists() {
-    let (_dir, _env) = set_temp_data_dir("currency");
+    let (_dir, _env) = common::set_temp_data_dir("currency");
     let _ = storage::load_data("regis").unwrap();
     storage::set_currency("regis", "USD".to_string()).unwrap();
     assert_eq!(storage::load_data("regis").unwrap().currency, "USD");
@@ -138,7 +134,7 @@ fn set_currency_persists() {
 
 #[test]
 fn unlock_badge_is_idempotent() {
-    let (_dir, _env) = set_temp_data_dir("badge");
+    let (_dir, _env) = common::set_temp_data_dir("badge");
     let _ = storage::load_data("regis").unwrap();
     let d = chrono::NaiveDate::from_ymd_opt(2026, 5, 30).unwrap();
     assert!(storage::unlock_badge("regis", "first_step".to_string(), d).unwrap());

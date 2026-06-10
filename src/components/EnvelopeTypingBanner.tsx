@@ -15,7 +15,9 @@ export function EnvelopeTypingBanner({ accounts, onChanged, canEdit = isTauri }:
   const [editing, setEditing] = useState<Account | null>(null);
   const untyped = accounts.filter((a) => a.needs_typing);
 
-  // Fix 2: keep modal alive even if untyped list empties mid-edit (background reload)
+  // Keep the modal alive even if the untyped list empties during a background reload
+  // mid-edit: the modal is driven by `editing` state, not by `untyped`, so the user
+  // can still confirm their choice before the banner itself disappears.
   if (untyped.length === 0 && !editing) return null;
 
   return (
