@@ -133,7 +133,7 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
             Plafond légal — {money(envelopeSummary.plafond, currency)}
           </div>
           <div className="account-plafond-bar">
-            <div className="account-plafond-fill" style={{ width: `${envelopeSummary.pct}%` }} />
+            <div className="account-plafond-fill" style={{ width: `${Math.min(envelopeSummary.pct, 100)}%` }} />
           </div>
           <div className="account-plafond-rest">
             Reste {money(envelopeSummary.remaining, currency)}
