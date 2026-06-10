@@ -1,0 +1,13 @@
+{
+  "year": 2026,
+  "envelopes": {
+    "livret_a": { "label": "Livret A", "plafond": 22950,  "basis": "balance"  },
+    "ldds":     { "label": "LDDS",     "plafond": 12000,  "basis": "balance"  },
+    "lep":      { "label": "LEP",      "plafond": 10000,  "basis": "balance"  },
+    "pea":      { "label": "PEA",      "plafond": 150000, "basis": "deposits" },
+    "pea_pme":  { "label": "PEA-PME",  "plafond": 225000, "basis": "deposits" },
+    "per":      { "label": "PER",      "plafond": null,   "basis": null       },
+    "pee":      { "label": "PEE",      "plafond": null,   "basis": null       },
+    "other":    { "label": "Autre",    "plafond": null,   "basis": null       }
+  }
+}
