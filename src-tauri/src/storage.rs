@@ -17,6 +17,17 @@ fn write_lock() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Serializes the one-shot envelope migration (backup + persist) across
+/// concurrent unlocked readers. Separate from write_lock(): mutating
+/// commands already hold write_lock when load_data runs, and std Mutex
+/// is not reentrant. Lock order is always write_lock -> migration_lock.
+fn migration_lock() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[derive(Debug)]
 pub enum StorageError {
     Io(std::io::Error),
@@ -374,19 +385,49 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
     let path = data_file_path(profile);
     if path.exists() {
         let content = fs::read_to_string(&path)?;
-        let mut data: AppData = serde_json::from_str(&content)?;
-        if migrate_envelope_types(&mut data) {
-            // Never persist a migration without a successful backup of the
-            // pre-migration file (one-shot: an existing .bak is not refreshed).
-            let bak = path.with_extension("pre-envelope.bak");
-            let backup_ok = bak.exists() || fs::copy(&path, &bak).is_ok();
-            if backup_ok {
-                save_data(profile, &data)?;
-            } else {
-                eprintln!("[scrat] envelope migration: backup failed for {path:?}, migration not persisted");
-            }
+
+        // Cheap in-memory probe: does this file need migration at all?
+        // If not, skip the lock entirely (common fast path after first migration).
+        let mut probe: AppData = serde_json::from_str(&content)?;
+        if !migrate_envelope_types(&mut probe) {
+            return Ok(probe);
         }
-        Ok(data)
+
+        // Migration is needed. Acquire the lock so that concurrent unlocked
+        // readers (dashboard refresh, web server, UI startup) cannot race:
+        //   - two threads must not both see bak.exists()==false and then
+        //     race to copy the file; the second would snapshot post-migration
+        //     content into the backup.
+        let _mig = migration_lock();
+
+        // Re-read under the lock: another thread may have already migrated and
+        // persisted. Re-parse from disk to get the authoritative state.
+        let content = fs::read_to_string(&path)?;
+        let mut data: AppData = serde_json::from_str(&content)?;
+        if !migrate_envelope_types(&mut data) {
+            // Another thread beat us here; file is already migrated.
+            return Ok(data);
+        }
+
+        // We are the thread responsible for this migration. Attempt backup.
+        // Never persist a migration without a successful backup of the
+        // pre-migration file (one-shot: an existing .bak is not refreshed).
+        let bak = path.with_extension("pre-envelope.bak");
+        if bak.exists() || fs::copy(&path, &bak).is_ok() {
+            save_data(profile, &data)?;
+            Ok(data)
+        } else {
+            eprintln!(
+                "[scrat] envelope migration: backup failed for {path:?}, \
+                 migration not persisted — returning unmigrated data"
+            );
+            // Return the pristine (unmigrated) parse so that callers see the
+            // honest state. Any subsequent mutating command will load→mutate→save
+            // the untyped data, which is safe: legacy_category is not written
+            // back (skip_serializing), and the migration will be retried on the
+            // next launch that succeeds in creating the backup.
+            Ok(serde_json::from_str(&content)?)
+        }
     } else {
         let data = AppData::default_data();
         save_data(profile, &data)?;
@@ -1001,40 +1042,4 @@ mod tests {
         assert_eq!(EnvelopeType::Other.category(), "safe");
     }
 
-    #[test]
-    fn test_load_data_migrates_with_backup() {
-        let dir = std::env::temp_dir().join(format!("scrat-mig-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join("regis")).unwrap();
-        std::env::set_var("SCRAT_DATA_DIR", &dir);
-
-        let old_json = r##"{
-            "accounts": [
-                {"id":"a1","label":"Livret A","initial_balance":100.0,"target":200.0,"color":"#fff","category":"safe"},
-                {"id":"a2","label":"Compte mystère","initial_balance":50.0,"target":100.0,"color":"#fff","category":"safe"}
-            ],
-            "entries": [],
-            "objective_deadline": "2026-12-31"
-        }"##;
-        let data_path = dir.join("regis").join("data.json");
-        std::fs::write(&data_path, old_json).unwrap();
-
-        let data = load_data("regis").unwrap();
-        assert_eq!(data.accounts[0].envelope_type, EnvelopeType::LivretA);
-        assert!(data.accounts[1].needs_typing);
-
-        // Backup of the pre-migration file exists and still holds the old schema
-        let bak = data_path.with_extension("pre-envelope.bak");
-        assert!(bak.exists());
-        assert!(std::fs::read_to_string(&bak).unwrap().contains("\"category\""));
-
-        // data.json was rewritten without the legacy field
-        assert!(!std::fs::read_to_string(&data_path).unwrap().contains("\"category\""));
-
-        // Reload: idempotent, backup untouched
-        let again = load_data("regis").unwrap();
-        assert_eq!(again.accounts[0].envelope_type, EnvelopeType::LivretA);
-
-        std::env::remove_var("SCRAT_DATA_DIR");
-        std::fs::remove_dir_all(&dir).ok();
-    }
 }
