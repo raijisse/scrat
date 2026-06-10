@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "../invoke-adapter";
-import type { Account, AccountProjection, MonthlySnapshot, Portfolio, Position } from "../types";
+import type { Account, AccountProjection, EnvelopeSummary, MonthlySnapshot, Portfolio, Position } from "../types";
 import { Sparkline } from "./Sparkline";
 import { themeColor, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
@@ -16,9 +16,10 @@ interface Props {
   onTargetChanged: () => void;
   portfolioSnapshots: Record<string, number>;
   positions: Position[];
+  envelopeSummary?: EnvelopeSummary;
 }
 
-export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots }: Props) {
+export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots, envelopeSummary }: Props) {
   const navigate = useNavigate();
   const money = useMoney();
   const [editing, setEditing] = useState(false);
@@ -73,6 +74,12 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
       <header className="account-card-head">
         <span className="account-dot" style={{ background: dotColor }} aria-hidden />
         <span className="account-name">{account.label}</span>
+        {envelopeSummary && envelopeSummary.envelope_type !== "other" && (
+          <span className="account-envelope-badge">{envelopeSummary.label}</span>
+        )}
+        {envelopeSummary?.near_limit && (
+          <span className="account-envelope-warn">Plafond à {envelopeSummary.pct.toFixed(0)}%</span>
+        )}
         <span className={`account-pct ${pctClass}`}>{progressPct.toFixed(0)}%</span>
       </header>
 
@@ -119,6 +126,20 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
       <div className="account-bar">
         <div className="account-bar-fill" style={{ width: `${Math.min(progressPct, 100)}%` }} />
       </div>
+
+      {envelopeSummary?.plafond != null && (
+        <div className="account-plafond">
+          <div className="account-plafond-label">
+            Plafond légal — {money(envelopeSummary.plafond, currency)}
+          </div>
+          <div className="account-plafond-bar">
+            <div className="account-plafond-fill" style={{ width: `${envelopeSummary.pct}%` }} />
+          </div>
+          <div className="account-plafond-rest">
+            Reste {money(envelopeSummary.remaining, currency)}
+          </div>
+        </div>
+      )}
 
       <div className="account-meta">
         <span>

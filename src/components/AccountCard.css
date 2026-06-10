@@ -291,3 +291,51 @@ details[open] .account-portfolio-toggle::before {
 }
 
 .account-card-clickable { cursor: pointer; }
+
+/* Envelope badge and plafond gauge */
+.account-envelope-badge {
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--violet);
+  border: 1px solid var(--violet-soft-border);
+  background: var(--violet-soft-bg);
+  border-radius: 4px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+.account-envelope-warn {
+  font-size: 9px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: 4px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+.account-plafond-label,
+.account-plafond-rest {
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin-top: 6px;
+}
+
+.account-plafond-bar {
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+.account-plafond-fill {
+  height: 100%;
+  background: var(--cyan);
+  opacity: 0.7;
+  border-radius: 2px;
+}

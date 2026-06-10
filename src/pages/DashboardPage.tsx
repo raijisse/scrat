@@ -17,7 +17,7 @@ export function DashboardPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
     allPositions, currency, ultimateTarget, netWorth, properties, propertyUpdates,
-    reload,
+    envelopeSummaries, reload,
   } = useAppData();
 
   const perAccount = projection?.per_account ?? [];
@@ -112,6 +112,7 @@ export function DashboardPage() {
                 onTargetChanged={() => reload()}
                 portfolioSnapshots={portfolioSnapshots}
                 positions={allPositions}
+                envelopeSummary={envelopeSummaries.find((s) => s.account_id === account.id)}
               />
             );
           })}

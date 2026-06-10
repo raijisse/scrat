@@ -11,7 +11,7 @@ import "./ComptesPage.css";
 export function ComptesPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
-    allPositions, entries, currency, reload,
+    allPositions, entries, currency, envelopeSummaries, reload,
     lastChangedAccountId, clearLastChanged,
   } = useAppData();
 
@@ -82,6 +82,7 @@ export function ComptesPage() {
                 onTargetChanged={() => reload()}
                 portfolioSnapshots={portfolioSnapshots}
                 positions={allPositions}
+                envelopeSummary={envelopeSummaries.find((s) => s.account_id === account.id)}
               />
             </div>
           );
