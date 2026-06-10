@@ -130,7 +130,7 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{Account, AppData, Entry};
+    use crate::storage::{Account, AppData, Entry, EnvelopeType};
     use std::collections::HashMap;
 
     fn make_data(entries: Vec<Entry>) -> AppData {
@@ -138,7 +138,7 @@ mod tests {
             accounts: vec![Account {
                 id: "pea".into(), label: "PEA".into(),
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
-                target_history: HashMap::new(), total_deposits: None, category: "market".into(),
+                target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None,
             }],
             entries,
             properties: vec![],

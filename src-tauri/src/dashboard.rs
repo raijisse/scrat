@@ -698,7 +698,7 @@ pub fn refresh_dashboard(
             let mut cat_totals: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
             for ap in &projection.per_account {
                 let account = data.accounts.iter().find(|a| a.id == ap.account_id);
-                let cat = account.map(|a| a.category.as_str()).unwrap_or("safe");
+                let cat = account.map(|a| a.envelope_type.category()).unwrap_or("safe");
                 *cat_totals.entry(cat).or_insert(0.0) += ap.current_balance;
             }
             let grand_total: f64 = cat_totals.values().sum();
@@ -1286,7 +1286,10 @@ mod tests {
             color: "000000".to_string(),
             target_history: Default::default(),
             total_deposits: None,
-            category: "default".to_string(),
+            envelope_type: crate::storage::EnvelopeType::Other,
+            opening_date: None,
+            needs_typing: false,
+            legacy_category: None,
         }
     }
 

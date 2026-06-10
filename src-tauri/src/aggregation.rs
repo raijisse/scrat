@@ -69,7 +69,7 @@ pub fn compute_monthly_snapshots(data: &AppData) -> Vec<MonthlySnapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{Account, AppData, Entry};
+    use crate::storage::{Account, AppData, Entry, EnvelopeType};
     use chrono::NaiveDate;
     use std::collections::HashMap;
 
@@ -82,7 +82,10 @@ mod tests {
             color: "#00d4ff".into(),
             target_history: HashMap::new(),
             total_deposits: None,
-            category: "market".into(),
+            envelope_type: EnvelopeType::Pea,
+            opening_date: None,
+            needs_typing: false,
+            legacy_category: None,
         }
     }
 

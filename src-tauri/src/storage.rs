@@ -40,6 +40,34 @@ impl From<serde_json::Error> for StorageError {
     fn from(e: serde_json::Error) -> Self { StorageError::Json(e) }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EnvelopeType {
+    LivretA,
+    Ldds,
+    Lep,
+    Pea,
+    PeaPme,
+    Per,
+    Pee,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl EnvelopeType {
+    /// Derived grouping kept for TotalCard / dashboard répartition
+    /// (replaces the old free-text `category` field).
+    pub fn category(&self) -> &'static str {
+        match self {
+            EnvelopeType::LivretA | EnvelopeType::Ldds | EnvelopeType::Lep => "safe",
+            EnvelopeType::Pea | EnvelopeType::PeaPme => "market",
+            EnvelopeType::Per | EnvelopeType::Pee => "retirement",
+            EnvelopeType::Other => "safe",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Account {
     pub id: String,
@@ -53,8 +81,19 @@ pub struct Account {
     /// When set, used for accurate capital gain calculation instead of summing entry contributions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_deposits: Option<f64>,
-    #[serde(default = "default_category")]
-    pub category: String,
+    #[serde(default)]
+    pub envelope_type: EnvelopeType,
+    /// ISO date the envelope was opened (PEA/PER/PEE). Inert in V1,
+    /// feeds the fiscal maturity clocks in V2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_date: Option<NaiveDate>,
+    /// Set by the migration when the old category could not be mapped
+    /// unambiguously. Cleared when the user confirms a type.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_typing: bool,
+    /// Old `category` field, read for migration only, never written back.
+    #[serde(default, rename = "category", skip_serializing)]
+    pub legacy_category: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,10 +165,6 @@ pub struct AppData {
     pub portfolio_snapshots: HashMap<String, f64>,
 }
 
-fn default_category() -> String {
-    "safe".into()
-}
-
 fn default_property_share() -> f64 {
     1.0
 }
@@ -142,10 +177,10 @@ impl AppData {
     pub fn default_data() -> Self {
         AppData {
             accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, category: "safe".into() },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, category: "retirement".into() },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, category: "market".into() },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, category: "market".into() },
+                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None },
+                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None },
+                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None },
+                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None },
             ],
             entries: vec![],
             properties: vec![],
@@ -729,5 +764,47 @@ mod tests {
         }"#;
         let parsed: AppData = serde_json::from_str(old_json).unwrap();
         assert!(parsed.positions.is_empty());
+    }
+
+    #[test]
+    fn test_envelope_type_snake_case_roundtrip() {
+        let json = serde_json::to_string(&EnvelopeType::LivretA).unwrap();
+        assert_eq!(json, "\"livret_a\"");
+        let parsed: EnvelopeType = serde_json::from_str("\"pea_pme\"").unwrap();
+        assert_eq!(parsed, EnvelopeType::PeaPme);
+    }
+
+    #[test]
+    fn test_envelope_type_unknown_falls_back_to_other() {
+        // Forward-compat: a V2 type opened by a V1 binary must not crash
+        let parsed: EnvelopeType = serde_json::from_str("\"assurance_vie\"").unwrap();
+        assert_eq!(parsed, EnvelopeType::Other);
+    }
+
+    #[test]
+    fn test_account_legacy_file_parses_and_keeps_category() {
+        let old_json = r##"{
+            "id": "a1", "label": "Livret A", "initial_balance": 100.0,
+            "target": 200.0, "color": "#fff", "category": "safe"
+        }"##;
+        let acc: Account = serde_json::from_str(old_json).unwrap();
+        assert_eq!(acc.envelope_type, EnvelopeType::Other);
+        assert_eq!(acc.legacy_category.as_deref(), Some("safe"));
+        assert!(!acc.needs_typing);
+        // legacy_category must never be written back
+        let out = serde_json::to_string(&acc).unwrap();
+        assert!(!out.contains("category"));
+    }
+
+    #[test]
+    fn test_envelope_category_derivation() {
+        assert_eq!(EnvelopeType::LivretA.category(), "safe");
+        assert_eq!(EnvelopeType::Ldds.category(), "safe");
+        assert_eq!(EnvelopeType::Lep.category(), "safe");
+        assert_eq!(EnvelopeType::Pea.category(), "market");
+        assert_eq!(EnvelopeType::PeaPme.category(), "market");
+        assert_eq!(EnvelopeType::Per.category(), "retirement");
+        assert_eq!(EnvelopeType::Pee.category(), "retirement");
+        assert_eq!(EnvelopeType::Other.category(), "safe");
     }
 }

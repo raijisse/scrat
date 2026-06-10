@@ -85,7 +85,7 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{Account, AppData, Entry, Property, PropertyUpdate};
+    use crate::storage::{Account, AppData, Entry, EnvelopeType, Property, PropertyUpdate};
     use chrono::NaiveDate;
     use std::collections::HashMap;
 
@@ -99,7 +99,10 @@ mod tests {
                 color: "#00d4ff".into(),
                 target_history: HashMap::new(),
                 total_deposits: None,
-                category: "market".into(),
+                envelope_type: EnvelopeType::Pea,
+                opening_date: None,
+                needs_typing: false,
+                legacy_category: None,
             }],
             entries: vec![],
             properties: vec![],
