@@ -533,6 +533,49 @@ pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> Resul
     }
 }
 
+/// Latest known cash balance for an account: most recent entry's balance,
+/// falling back to the initial balance when no entries exist.
+pub fn latest_balance(data: &AppData, account: &Account) -> f64 {
+    let mut entries: Vec<_> = data
+        .entries
+        .iter()
+        .filter(|e| e.account_id == account.id)
+        .collect();
+    entries.sort_by_key(|e| e.date);
+    entries.last().map(|e| e.balance).unwrap_or(account.initial_balance)
+}
+
+pub fn set_account_envelope_in_memory(
+    data: &mut AppData,
+    account_id: &str,
+    envelope_type: EnvelopeType,
+    opening_date: Option<NaiveDate>,
+) -> bool {
+    if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
+        account.envelope_type = envelope_type;
+        account.opening_date = opening_date;
+        account.needs_typing = false;
+        true
+    } else {
+        false
+    }
+}
+
+pub fn set_account_envelope(
+    profile: &str,
+    account_id: &str,
+    envelope_type: EnvelopeType,
+    opening_date: Option<NaiveDate>,
+) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    let updated = set_account_envelope_in_memory(&mut data, account_id, envelope_type, opening_date);
+    if updated {
+        save_data(profile, &data)?;
+    }
+    Ok(updated)
+}
+
 pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f64) -> Result<Property, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
@@ -1040,6 +1083,19 @@ mod tests {
         assert_eq!(EnvelopeType::Per.category(), "retirement");
         assert_eq!(EnvelopeType::Pee.category(), "retirement");
         assert_eq!(EnvelopeType::Other.category(), "safe");
+    }
+
+    #[test]
+    fn test_set_account_envelope_in_memory() {
+        let mut data = AppData::default_data();
+        data.accounts[0].needs_typing = true;
+        set_account_envelope_in_memory(
+            &mut data, "livret-a", EnvelopeType::Ldds,
+            Some(NaiveDate::from_ymd_opt(2020, 6, 1).unwrap()),
+        );
+        assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Ldds);
+        assert_eq!(data.accounts[0].opening_date, NaiveDate::from_ymd_opt(2020, 6, 1));
+        assert!(!data.accounts[0].needs_typing); // confirming any type clears the flag
     }
 
 }

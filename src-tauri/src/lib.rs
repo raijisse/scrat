@@ -93,6 +93,8 @@ pub fn run() {
             commands::accounts::set_yearly_targets,
             commands::accounts::get_currency,
             commands::accounts::set_currency,
+            commands::accounts::get_envelope_summaries,
+            commands::accounts::set_account_envelope,
             // properties
             commands::properties::get_properties,
             commands::properties::add_property,

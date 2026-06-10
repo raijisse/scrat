@@ -1,4 +1,4 @@
-use crate::storage::{AppData, EnvelopeType};
+use crate::storage::{self, AppData, EnvelopeType};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -64,15 +64,7 @@ pub fn compute_envelope_summaries(data: &AppData) -> Vec<EnvelopeSummary> {
             let (basis_amount, remaining, pct, near_limit) = match (rule.plafond, rule.basis) {
                 (Some(plafond), Some(basis)) => {
                     let amount = match basis {
-                        Basis::Balance => {
-                            let mut entries: Vec<_> = data
-                                .entries
-                                .iter()
-                                .filter(|e| e.account_id == account.id)
-                                .collect();
-                            entries.sort_by_key(|e| e.date);
-                            entries.last().map(|e| e.balance).unwrap_or(account.initial_balance)
-                        }
+                        Basis::Balance => storage::latest_balance(data, account),
                         Basis::Deposits => {
                             // Versements cumulés : les retraits ne les réduisent pas (règle PEA).
                             // total_deposits (entretenu par add_entry, inclut le pré-tracking)

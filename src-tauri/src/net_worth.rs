@@ -1,4 +1,4 @@
-use crate::storage::AppData;
+use crate::storage::{self, AppData};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -26,16 +26,7 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
         .accounts
         .iter()
         .map(|account| {
-            let mut account_entries: Vec<_> = data
-                .entries
-                .iter()
-                .filter(|e| e.account_id == account.id)
-                .collect();
-            account_entries.sort_by_key(|e| e.date);
-            let cash = account_entries
-                .last()
-                .map(|e| e.balance)
-                .unwrap_or(account.initial_balance);
+            let cash = storage::latest_balance(data, account);
             let portfolio = portfolio_values.get(&account.id).copied().unwrap_or(0.0);
             cash + portfolio
         })

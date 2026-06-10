@@ -1,7 +1,7 @@
 use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
-
+use crate::envelopes::{compute_envelope_summaries, EnvelopeSummary};
 use crate::projection::{compute_projection, Projection};
-use crate::storage::{self, Account, Entry, StorageError};
+use crate::storage::{self, Account, Entry, EnvelopeType, StorageError};
 use chrono::{Local, NaiveDate};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -99,4 +99,26 @@ pub fn set_currency(state: State<'_, AppState>, currency: String) -> Result<Stri
     let profile = state.current_profile.lock().unwrap().clone();
     storage::set_currency(&profile, currency.clone()).map_err(se)?;
     Ok(currency)
+}
+
+#[tauri::command]
+pub fn get_envelope_summaries(state: State<'_, AppState>) -> Result<Vec<EnvelopeSummary>, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let data = storage::load_data(&profile).map_err(se)?;
+    Ok(compute_envelope_summaries(&data))
+}
+
+#[tauri::command]
+pub fn set_account_envelope(
+    state: State<'_, AppState>,
+    account_id: String,
+    envelope_type: EnvelopeType,
+    opening_date: Option<String>,
+) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let date = match opening_date {
+        Some(s) => Some(s.parse::<NaiveDate>().map_err(|e| format!("invalid date: {e}"))?),
+        None => None,
+    };
+    storage::set_account_envelope(&profile, &account_id, envelope_type, date).map_err(se)
 }

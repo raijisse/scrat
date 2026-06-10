@@ -38,6 +38,7 @@ pub struct DashboardData {
     pub portfolios: HashMap<String, Portfolio>,
     pub property_updates: Vec<PropertyUpdate>,
     pub portfolio_snapshots: HashMap<String, f64>,
+    pub envelope_summaries: Vec<crate::envelopes::EnvelopeSummary>,
 }
 
 pub struct AppState {
@@ -157,5 +158,6 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         portfolios,
         property_updates: data.property_updates.clone(),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
+        envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
     })
 }

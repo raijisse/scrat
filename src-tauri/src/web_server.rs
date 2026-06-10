@@ -304,6 +304,7 @@ async fn get_all_data(
         portfolios,
         property_updates: data.property_updates.clone(),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
+        envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
     };
     Ok(Json(result))
 }
