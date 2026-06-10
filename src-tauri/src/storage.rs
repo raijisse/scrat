@@ -615,9 +615,158 @@ pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
     Ok(())
 }
 
+// --- Envelope type migration ---
+
+/// Lowercase + strip the accents that appear in French account labels.
+fn normalize_label(label: &str) -> String {
+    label
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'à' | 'â' => 'a',
+            'î' | 'ï' => 'i',
+            'ô' => 'o',
+            'û' | 'ù' | 'ü' => 'u',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Label heuristic for the category→envelope migration.
+/// Longest/most specific patterns first (pea-pme before pea).
+fn envelope_type_from_label(label: &str) -> Option<EnvelopeType> {
+    let n = normalize_label(label);
+    if n.contains("livret a") { return Some(EnvelopeType::LivretA); }
+    if n.contains("ldds") || n.contains("livret dd") { return Some(EnvelopeType::Ldds); }
+    if n.contains("lep") { return Some(EnvelopeType::Lep); }
+    if n.contains("pea-pme") || n.contains("pea pme") { return Some(EnvelopeType::PeaPme); }
+    if n.contains("pea") { return Some(EnvelopeType::Pea); }
+    if n.contains("per") { return Some(EnvelopeType::Per); }
+    if n.contains("pee") { return Some(EnvelopeType::Pee); }
+    None
+}
+
+/// One-shot migration from the legacy `category` field to `envelope_type`.
+/// Returns true when at least one account was migrated (caller must persist).
+pub fn migrate_envelope_types(data: &mut AppData) -> bool {
+    let mut changed = false;
+    for acc in &mut data.accounts {
+        let Some(category) = acc.legacy_category.take() else { continue };
+        changed = true;
+        // An account that already carries an explicit type (hand-edited or
+        // partially migrated file with both keys) wins: only consume the key.
+        if acc.envelope_type != EnvelopeType::Other {
+            continue;
+        }
+        match envelope_type_from_label(&acc.label) {
+            Some(t) => acc.envelope_type = t,
+            None if category == "retirement" => acc.envelope_type = EnvelopeType::Per,
+            None => {
+                // safe/market (or missing → serde default "safe"): never guess
+                // between Livret A and LDDS — flag for the user instead.
+                acc.envelope_type = EnvelopeType::Other;
+                acc.needs_typing = true;
+            }
+        }
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn legacy_account(label: &str, category: &str) -> Account {
+        Account {
+            id: "x".into(), label: label.into(), initial_balance: 0.0, target: 0.0,
+            color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
+            envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
+            legacy_category: Some(category.into()),
+        }
+    }
+
+    #[test]
+    fn test_migration_label_heuristic() {
+        // (label, expected) — case- and accent-insensitive, pea_pme before pea
+        let cases = [
+            ("Livret A", EnvelopeType::LivretA),
+            ("LIVRET A Eva", EnvelopeType::LivretA),
+            ("LDDS", EnvelopeType::Ldds),
+            ("Livret DD Solidaire", EnvelopeType::Ldds),
+            ("LEP", EnvelopeType::Lep),
+            ("PEA-PME Bourso", EnvelopeType::PeaPme),
+            ("PEA", EnvelopeType::Pea),
+            ("Mon pér", EnvelopeType::Per),
+            ("PEE Picta", EnvelopeType::Pee),
+        ];
+        for (label, expected) in cases {
+            let mut data = AppData::default_data();
+            data.accounts = vec![legacy_account(label, "safe")];
+            assert!(migrate_envelope_types(&mut data));
+            assert_eq!(data.accounts[0].envelope_type, expected, "label: {label}");
+            assert!(!data.accounts[0].needs_typing, "label: {label}");
+            assert!(data.accounts[0].legacy_category.is_none());
+        }
+    }
+
+    #[test]
+    fn test_migration_category_fallback() {
+        let mut data = AppData::default_data();
+        data.accounts = vec![
+            legacy_account("Retraite douce", "retirement"),
+            legacy_account("Compte mystère", "safe"),
+            legacy_account("Trading fou", "market"),
+        ];
+        assert!(migrate_envelope_types(&mut data));
+        assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Per);
+        assert!(!data.accounts[0].needs_typing);
+        // safe/market: never guess — Other + needs_typing
+        for acc in &data.accounts[1..] {
+            assert_eq!(acc.envelope_type, EnvelopeType::Other);
+            assert!(acc.needs_typing);
+        }
+    }
+
+    #[test]
+    fn test_migration_idempotent() {
+        let mut data = AppData::default_data();
+        data.accounts = vec![legacy_account("Livret A", "safe")];
+        assert!(migrate_envelope_types(&mut data));   // first run migrates
+        assert!(!migrate_envelope_types(&mut data));  // second run is a no-op
+    }
+
+    #[test]
+    fn test_migration_skips_already_typed() {
+        // No legacy_category anywhere → nothing to do
+        let mut data = AppData::default_data();
+        assert!(!migrate_envelope_types(&mut data));
+    }
+
+    #[test]
+    fn test_migration_never_overwrites_explicit_type() {
+        // A file carrying BOTH keys (hand-edited or partially migrated): the
+        // already-typed envelope wins; only legacy_category is cleared.
+        let mut data = AppData::default_data();
+        let mut acc = legacy_account("Livret A", "safe");
+        acc.envelope_type = EnvelopeType::Ldds; // explicitly typed
+        data.accounts = vec![acc];
+        assert!(migrate_envelope_types(&mut data)); // changed: legacy key consumed
+        assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Ldds);
+        assert!(!data.accounts[0].needs_typing);
+    }
+
+    #[test]
+    fn test_opening_date_serde_roundtrip() {
+        // Lock the wire format before the frontend depends on it (V2 clocks)
+        let mut acc = legacy_account("PEA", "market");
+        acc.legacy_category = None;
+        acc.opening_date = NaiveDate::from_ymd_opt(2020, 1, 15);
+        let json = serde_json::to_string(&acc).unwrap();
+        assert!(json.contains("\"2020-01-15\""));
+        let parsed: Account = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.opening_date, NaiveDate::from_ymd_opt(2020, 1, 15));
+    }
 
     #[test]
     fn test_default_data_has_four_accounts() {
