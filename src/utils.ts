@@ -1,3 +1,29 @@
+import type { EnvelopeType } from "./types";
+
+export const ENVELOPE_LABELS: Record<EnvelopeType, string> = {
+  livret_a: "Livret A",
+  ldds: "LDDS",
+  lep: "LEP",
+  pea: "PEA",
+  pea_pme: "PEA-PME",
+  per: "PER",
+  pee: "PEE",
+  other: "Autre",
+};
+
+export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {
+  switch (t) {
+    case "pea":
+    case "pea_pme":
+      return "market";
+    case "per":
+    case "pee":
+      return "retirement";
+    default:
+      return "safe";
+  }
+}
+
 /** Map account colors to CSS custom properties that adapt per theme */
 const COLOR_VAR_MAP: Record<string, string> = {
   "#00ff9f": "var(--c-00ff9f)",

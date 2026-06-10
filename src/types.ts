@@ -1,3 +1,25 @@
+export type EnvelopeType =
+  | "livret_a"
+  | "ldds"
+  | "lep"
+  | "pea"
+  | "pea_pme"
+  | "per"
+  | "pee"
+  | "other";
+
+export interface EnvelopeSummary {
+  account_id: string;
+  envelope_type: EnvelopeType;
+  label: string;
+  plafond: number | null;
+  basis: "balance" | "deposits" | null;
+  basis_amount: number;
+  remaining: number;
+  pct: number;
+  near_limit: boolean;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -12,7 +34,9 @@ export interface Account {
   color: string;
   target_history: Record<number, number>;
   total_deposits?: number;
-  category?: string;  // "safe" | "market" | "retirement", defaults to "safe"
+  envelope_type: EnvelopeType;
+  opening_date?: string | null;
+  needs_typing?: boolean;
 }
 
 export interface Entry {
@@ -137,4 +161,5 @@ export interface DashboardData {
   portfolios: Record<string, Portfolio>;
   property_updates: PropertyUpdate[];
   portfolio_snapshots: Record<string, number>;
+  envelope_summaries: EnvelopeSummary[];
 }

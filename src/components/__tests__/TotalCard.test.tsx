@@ -15,7 +15,7 @@ const account: Account = {
   target: 2000,
   initial_balance: 1000,
   target_history: {},
-  category: "safe",
+  envelope_type: "other",
 };
 
 const projection: Projection = {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Projection, MonthlySnapshot, Account, Position } from "../types";
 import { ProgressBar } from "./ProgressBar";
-import { computeStreak, startOfYearBalance } from "../utils";
+import { computeStreak, startOfYearBalance, categoryOf } from "../utils";
 import { useMoney } from "../utils/money";
 import { computeMonthlyGains } from "../utils/monthlyGains";
 import "./TotalCard.css";
@@ -175,7 +175,7 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
 
         const totals: Record<string, number> = {};
         for (const a of accounts) {
-          const cat = a.category || "safe";
+          const cat = categoryOf(a.envelope_type);
           const ap = projection.per_account.find((p) => p.account_id === a.id);
           totals[cat] = (totals[cat] || 0) + (ap?.current_balance ?? 0);
         }
