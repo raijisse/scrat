@@ -74,14 +74,18 @@ pub fn compute_envelope_summaries(data: &AppData) -> Vec<EnvelopeSummary> {
                             entries.last().map(|e| e.balance).unwrap_or(account.initial_balance)
                         }
                         Basis::Deposits => {
-                            // Versements cumulés : les retraits ne les réduisent pas (règle PEA)
-                            account.initial_balance
-                                + data
-                                    .entries
-                                    .iter()
-                                    .filter(|e| e.account_id == account.id && e.contribution > 0.0)
-                                    .map(|e| e.contribution)
-                                    .sum::<f64>()
+                            // Versements cumulés : les retraits ne les réduisent pas (règle PEA).
+                            // total_deposits (entretenu par add_entry, inclut le pré-tracking)
+                            // fait foi quand il est défini ; sinon reconstruction depuis les entries.
+                            account.total_deposits.unwrap_or_else(|| {
+                                account.initial_balance
+                                    + data
+                                        .entries
+                                        .iter()
+                                        .filter(|e| e.account_id == account.id && e.contribution > 0.0)
+                                        .map(|e| e.contribution)
+                                        .sum::<f64>()
+                            })
                         }
                     };
                     let raw_pct = (amount / plafond) * 100.0;
@@ -166,6 +170,22 @@ mod tests {
         let s = &compute_envelope_summaries(&data)[0];
         assert_eq!(s.basis_amount, 15000.0); // 10000 initial + 5000 versé
         assert_eq!(s.remaining, 135000.0);
+    }
+
+    #[test]
+    fn test_deposits_basis_prefers_total_deposits() {
+        // PEA ouvert avant le tracking : total_deposits capture les versements
+        // pré-tracking, la reconstruction par entries serait fausse.
+        let mut acc = account(EnvelopeType::Pea, 70000.0);
+        acc.total_deposits = Some(50000.0);
+        let data = data_with(acc, vec![
+            entry((2026, 1, 10), 1000.0, 71500.0),
+        ]);
+        let s = &compute_envelope_summaries(&data)[0];
+        // NOTE: add_entry already incremented total_deposits in real usage;
+        // here total_deposits is the source of truth as-is.
+        assert_eq!(s.basis_amount, 50000.0);
+        assert_eq!(s.remaining, 100000.0);
     }
 
     #[test]
