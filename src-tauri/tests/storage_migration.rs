@@ -40,17 +40,9 @@ fn test_load_data_migrates_with_backup() {
     assert_eq!(bak_before, bak_after, "backup must be untouched on reload");
 }
 
+#[cfg(unix)]
 #[test]
 fn test_load_data_backup_failure_returns_pristine() {
-    // Simulate a backup failure by creating a DIRECTORY where the backup file
-    // should go. bak.exists() returns true for a dir, but fs::copy into a dir
-    // path fails, so we need a different approach: make the parent dir read-only.
-    //
-    // Choice: refactored `persist_migration(bak_path, data) -> bool` with the
-    // parent dir made unwritable. This is reliable on macOS/Linux and avoids
-    // platform-specific flakiness from set_permissions readonly on the profile
-    // dir (which would also break the data.json write check).
-    //
     // Concretely: we make the profile dir read-only AFTER writing data.json but
     // BEFORE calling load_data, so fs::copy to produce the .bak fails.
     // KEY assertion: returned AppData still has legacy_category present (account
