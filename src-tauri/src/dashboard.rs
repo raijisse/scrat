@@ -225,6 +225,7 @@ pub fn refresh_dashboard(
   }}
   .detail-label {{ color: var(--text-2); }}
   .detail-value {{ font-weight: 600; color: var(--text); }}
+  .envelope-plafond {{ font-size: 11px; color: var(--text-2); margin-top: 2px; }}
   /* Ultimate target */
   .ultimate-countdown {{
     font-size: 11px;
@@ -483,6 +484,7 @@ pub fn refresh_dashboard(
         let projection = compute_projection(&data, today, portfolio_values);
         let snapshots = compute_monthly_snapshots(&data);
         let net_worth = compute_net_worth(&data, portfolio_values);
+        let envelope_summaries = crate::envelopes::compute_envelope_summaries(&data);
 
         // Profile divider (between profiles, not before the first)
         if i > 0 {
@@ -863,8 +865,6 @@ pub fn refresh_dashboard(
       <span class="detail-label">plus-value</span>
       <span class="detail-value" style="color:{gain_color}">{gain_sign}{gain}{gain_pct}</span>
     </div>
-  </div>
-</section>
 "#,
                 contrib = format_money(total_contrib, &currency_symbol),
                 gain_color = gain_color,
@@ -872,6 +872,14 @@ pub fn refresh_dashboard(
                 gain = format_money(total_gains, &currency_symbol),
                 gain_pct = gain_pct_str,
             ).unwrap();
+
+            if let Some(env_summary) = envelope_summaries.iter().find(|s| s.account_id == account.id) {
+                if let Some(plafond_line) = envelope_plafond_line(env_summary, &currency_symbol) {
+                    write!(html, "{}", plafond_line).unwrap();
+                }
+            }
+
+            write!(html, "  </div>\n</section>\n").unwrap();
         }
 
         // ─── 4. BADGES ───
@@ -1059,6 +1067,15 @@ fn format_money(n: f64, symbol: &str) -> String {
     } else {
         format!("{}\u{202f}{}", formatted, symbol)
     }
+}
+
+fn envelope_plafond_line(summary: &crate::envelopes::EnvelopeSummary, currency_symbol: &str) -> Option<String> {
+    summary.plafond?;
+    Some(format!(
+        "    <div class=\"envelope-plafond\">{} · plafond : reste {}</div>\n",
+        summary.label,
+        format_money(summary.remaining, currency_symbol),
+    ))
 }
 
 fn currency_to_symbol(code: &str) -> String {
@@ -1311,5 +1328,52 @@ mod tests {
             .expect("summary should be Some when 2+ months exist");
 
         assert!((summary.gains - (-322.0)).abs() < 0.01, "gains was {}", summary.gains);
+    }
+
+    fn livret_a_summary(remaining: f64) -> crate::envelopes::EnvelopeSummary {
+        crate::envelopes::EnvelopeSummary {
+            account_id: "la".to_string(),
+            envelope_type: crate::storage::EnvelopeType::LivretA,
+            label: "Livret A".to_string(),
+            plafond: Some(22950.0),
+            basis: Some(crate::envelopes::Basis::Balance),
+            basis_amount: 22950.0 - remaining,
+            remaining,
+            pct: ((22950.0 - remaining) / 22950.0 * 100.0).clamp(0.0, 100.0),
+            near_limit: false,
+        }
+    }
+
+    fn other_summary() -> crate::envelopes::EnvelopeSummary {
+        crate::envelopes::EnvelopeSummary {
+            account_id: "per".to_string(),
+            envelope_type: crate::storage::EnvelopeType::Per,
+            label: "PER".to_string(),
+            plafond: None,
+            basis: None,
+            basis_amount: 0.0,
+            remaining: 0.0,
+            pct: 0.0,
+            near_limit: false,
+        }
+    }
+
+    #[test]
+    fn envelope_plafond_line_livret_a_yields_plafond_text() {
+        let summary = livret_a_summary(4500.0);
+        let line = envelope_plafond_line(&summary, "€").expect("Livret A should produce a plafond line");
+        assert!(line.contains("plafond : reste"), "expected 'plafond : reste' in: {line}");
+        assert!(line.contains("Livret A"), "expected label in: {line}");
+        assert!(line.contains("4\u{202f}500"), "expected formatted amount in: {line}");
+        assert!(line.contains("envelope-plafond"), "expected CSS class in: {line}");
+    }
+
+    #[test]
+    fn envelope_plafond_line_per_yields_none() {
+        let summary = other_summary();
+        assert!(
+            envelope_plafond_line(&summary, "€").is_none(),
+            "PER (no plafond) should yield None"
+        );
     }
 }
