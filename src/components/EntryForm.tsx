@@ -21,6 +21,10 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
   const [contribution, setContribution] = useState("");
   const [balance, setBalance] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deductible, setDeductible] = useState(true);
+
+  const selectedAccount = accounts.find((a) => a.id === accountId);
+  const isPer = selectedAccount?.envelope_type === "per";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,6 +37,7 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
         date,
         contribution: parseFloat(contribution) || 0,
         balance: parseFloat(balance),
+        deductible: isPer ? deductible : false,
       });
       setContribution("");
       setBalance("");
@@ -96,6 +101,17 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
             required
           />
         </label>
+
+        {isPer && (
+          <label className="entry-form-deductible">
+            <input
+              type="checkbox"
+              checked={deductible}
+              onChange={(e) => setDeductible(e.target.checked)}
+            />
+            Versement déductible
+          </label>
+        )}
 
         <button type="submit" className="form-submit" disabled={submitting}>
           {submitting ? "..." : "ENREGISTRER"}
