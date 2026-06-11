@@ -152,10 +152,10 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
           </p>
 
           <div className="household-modal-actions">
-            <button className="envelope-modal-cancel" onClick={onClose}>
+            <button className="household-modal-cancel" onClick={onClose}>
               Annuler
             </button>
-            <button className="envelope-modal-submit" onClick={handleSave}>
+            <button className="household-modal-submit" onClick={handleSave}>
               Enregistrer
             </button>
           </div>
