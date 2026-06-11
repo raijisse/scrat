@@ -19,6 +19,8 @@ pub struct EnvelopeRule {
     pub label: String,
     pub plafond: Option<f64>,
     pub basis: Option<Basis>,
+    #[serde(default)]
+    pub maturity_years: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -216,11 +218,19 @@ mod tests {
         let raw: serde_json::Value = serde_json::from_str(RULES_JSON).unwrap();
         assert_eq!(raw["year"], 2026);
         let keys: Vec<&str> = raw["envelopes"].as_object().unwrap().keys().map(|s| s.as_str()).collect();
-        assert_eq!(keys.len(), 8);
-        for k in ["livret_a", "ldds", "lep", "pea", "pea_pme", "per", "pee", "other"] {
+        assert_eq!(keys.len(), 9);
+        for k in ["livret_a", "ldds", "lep", "pea", "pea_pme", "per", "pee", "other", "assurance_vie"] {
             assert!(keys.contains(&k), "missing key {k}");
         }
-        assert_eq!(rules().len(), 8);
+        assert_eq!(rules().len(), 9);
+    }
+
+    #[test]
+    fn test_maturity_years_in_rules() {
+        assert_eq!(rule_for(EnvelopeType::Pea).maturity_years, Some(5));
+        assert_eq!(rule_for(EnvelopeType::PeaPme).maturity_years, Some(5));
+        assert_eq!(rule_for(EnvelopeType::AssuranceVie).maturity_years, Some(8));
+        assert_eq!(rule_for(EnvelopeType::LivretA).maturity_years, None);
     }
 
     #[test]
@@ -228,7 +238,7 @@ mod tests {
         let all = [
             EnvelopeType::LivretA, EnvelopeType::Ldds, EnvelopeType::Lep,
             EnvelopeType::Pea, EnvelopeType::PeaPme, EnvelopeType::Per,
-            EnvelopeType::Pee, EnvelopeType::Other,
+            EnvelopeType::Pee, EnvelopeType::AssuranceVie, EnvelopeType::Other,
         ];
         for t in all {
             let rule = rule_for(t);

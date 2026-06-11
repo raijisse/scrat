@@ -61,6 +61,7 @@ pub enum EnvelopeType {
     PeaPme,
     Per,
     Pee,
+    AssuranceVie,
     #[default]
     #[serde(other)]
     Other,
@@ -72,7 +73,7 @@ impl EnvelopeType {
     pub fn category(&self) -> &'static str {
         match self {
             EnvelopeType::LivretA | EnvelopeType::Ldds | EnvelopeType::Lep => "safe",
-            EnvelopeType::Pea | EnvelopeType::PeaPme => "market",
+            EnvelopeType::Pea | EnvelopeType::PeaPme | EnvelopeType::AssuranceVie => "market",
             EnvelopeType::Per | EnvelopeType::Pee => "retirement",
             EnvelopeType::Other => "safe",
         }
@@ -807,6 +808,9 @@ fn has_word(n: &str, w: &str) -> bool {
 /// to avoid matching inside ordinary words ("Super livret", "perso").
 fn envelope_type_from_label(label: &str) -> Option<EnvelopeType> {
     let n = normalize_label(label);
+    if n.contains("assurance vie") || n.contains("assurance-vie") || has_word(&n, "av") {
+        return Some(EnvelopeType::AssuranceVie);
+    }
     if n.contains("livret a") { return Some(EnvelopeType::LivretA); }
     if has_word(&n, "ldds") || n.contains("livret dd") { return Some(EnvelopeType::Ldds); }
     if has_word(&n, "lep") { return Some(EnvelopeType::Lep); }
@@ -874,7 +878,8 @@ mod tests {
             ("Compte perso",        None),
             ("Livret perso",        None),
             ("Boursorama Espèces",  None),
-            ("Assurance vie",       None),
+            // assurance vie is now a positive match
+            ("Assurance vie",       Some(EnvelopeType::AssuranceVie)),
         ];
         for (label, expected_type) in cases {
             let mut data = AppData::default_data();
@@ -1123,8 +1128,8 @@ mod tests {
 
     #[test]
     fn test_envelope_type_unknown_falls_back_to_other() {
-        // Forward-compat: a V2 type opened by a V1 binary must not crash
-        let parsed: EnvelopeType = serde_json::from_str("\"assurance_vie\"").unwrap();
+        // Forward-compat: an unknown V-future type opened by this binary must not crash
+        let parsed: EnvelopeType = serde_json::from_str("\"unknown_future_type\"").unwrap();
         assert_eq!(parsed, EnvelopeType::Other);
     }
 
@@ -1195,6 +1200,7 @@ mod tests {
         assert_eq!(EnvelopeType::Lep.category(), "safe");
         assert_eq!(EnvelopeType::Pea.category(), "market");
         assert_eq!(EnvelopeType::PeaPme.category(), "market");
+        assert_eq!(EnvelopeType::AssuranceVie.category(), "market");
         assert_eq!(EnvelopeType::Per.category(), "retirement");
         assert_eq!(EnvelopeType::Pee.category(), "retirement");
         assert_eq!(EnvelopeType::Other.category(), "safe");
@@ -1275,6 +1281,24 @@ mod tests {
         assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Ldds);
         assert_eq!(data.accounts[0].opening_date, NaiveDate::from_ymd_opt(2020, 6, 1));
         assert!(!data.accounts[0].needs_typing); // confirming any type clears the flag
+    }
+
+    #[test]
+    fn test_assurance_vie_snake_case() {
+        assert_eq!(serde_json::to_string(&EnvelopeType::AssuranceVie).unwrap(), "\"assurance_vie\"");
+        let t: EnvelopeType = serde_json::from_str("\"assurance_vie\"").unwrap();
+        assert_eq!(t, EnvelopeType::AssuranceVie);
+    }
+
+    #[test]
+    fn test_assurance_vie_category_is_market() {
+        assert_eq!(EnvelopeType::AssuranceVie.category(), "market");
+    }
+
+    #[test]
+    fn test_migration_label_assurance_vie() {
+        assert_eq!(envelope_type_from_label("Mon Assurance Vie Linxea"), Some(EnvelopeType::AssuranceVie));
+        assert_eq!(envelope_type_from_label("assurance-vie"), Some(EnvelopeType::AssuranceVie));
     }
 
 }
