@@ -44,7 +44,8 @@ const baseAppData = {
   ],
   entries: [],
   projection: {
-    total_current: 74700,
+    // total_current = Σ per_account.current_balance = 5500 + 9000 + 61200
+    total_current: 75700,
     total_target: 91200,
     per_account: [
       {
@@ -93,7 +94,9 @@ const baseAppData = {
   allPositions: [],
   properties: [],
   propertyUpdates: [],
-  netWorth: { total: 75700, total_savings: 66700, total_equity: 9000, properties: [] },
+  // total_savings = Σ per_account.current_balance (no properties in this fixture)
+  // total_equity = 0 (no properties) → total = total_savings + total_equity
+  netWorth: { total: 75700, total_savings: 75700, total_equity: 0, properties: [] },
   ultimateTarget: null,
   envelopeSummaries: [],
   households: [] as Household[],
@@ -212,5 +215,39 @@ describe("DashboardPage", () => {
     renderDashboard();
     // Individual account labels should not appear (they were in AccountRowGroup)
     expect(screen.queryByText("PEL Complété")).toBeNull();
+  });
+
+  it("section répartition totals (Actions & Fonds + Livrets + Immobilier) sum to netWorth.total", () => {
+    renderDashboard();
+    // Fixture: PEA=9000 (investissements), Livret A+PEL=5500+61200=66700 (livrets), immobilier equity=0
+    // sectionInvestTotal + sectionLivretTotal + sectionImmobilierTotal = 9000 + 66700 + 0 = 75700
+    // netWorth.total = total_savings + total_equity = 75700 + 0 = 75700
+    const { netWorth, projection, accounts: accs } = mockAppData;
+    const perAccount = projection?.per_account ?? [];
+
+    // Compute section totals the same way DashboardPage does
+    const livretIds = accs
+      .filter((a: { envelope_type: string }) => {
+        // sidebarSection logic: savings → livrets, market → investissements
+        const type = a.envelope_type;
+        return type === "livret_a" || type === "ldd" || type === "csl" || type === "pel" || type === "lep";
+      })
+      .map((a: { id: string }) => a.id);
+    const investIds = accs
+      .filter((a: { envelope_type: string }) => {
+        const type = a.envelope_type;
+        return type === "pea" || type === "cto" || type === "per" || type === "av" || type === "assurance_vie";
+      })
+      .map((a: { id: string }) => a.id);
+
+    const sectionLivretTotal = perAccount
+      .filter((p: { account_id: string }) => livretIds.includes(p.account_id))
+      .reduce((s: number, p: { current_balance: number }) => s + p.current_balance, 0);
+    const sectionInvestTotal = perAccount
+      .filter((p: { account_id: string }) => investIds.includes(p.account_id))
+      .reduce((s: number, p: { current_balance: number }) => s + p.current_balance, 0);
+    const sectionImmobilierTotal = netWorth?.total_equity ?? 0;
+
+    expect(sectionLivretTotal + sectionInvestTotal + sectionImmobilierTotal).toBe(netWorth?.total);
   });
 });

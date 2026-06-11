@@ -9,9 +9,8 @@ import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
-import { buildAccountRows } from "../utils/accountRows";
+import { buildAccountRows, formatPerf } from "../utils/accountRows";
 import { usePerfUnit } from "../PerfUnitContext";
-import { formatPerf } from "../utils/accountRows";
 import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
 import type { Period } from "../components/PeriodTabs";
 import "./DashboardPage.css";
@@ -235,9 +234,7 @@ export function DashboardPage() {
                 <span className="dashboard-section-label">{s.label}</span>
                 <span className="dashboard-section-total">{money(s.total, currency)}</span>
                 <span className="dashboard-section-pct">
-                  {sectionTotal > 0
-                    ? `${((s.total / sectionTotal) * 100).toFixed(0)}%`
-                    : "—"}
+                  {`${((s.total / sectionTotal) * 100).toFixed(0)}%`}
                 </span>
               </button>
             ))}

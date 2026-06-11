@@ -4,6 +4,7 @@ import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
 import { buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
 import "./InvestissementsPage.css";
+import "./section-page.css";
 
 export function InvestissementsPage() {
   const { accounts, projection, snapshots, currency, profiles, currentProfile } = useAppData();

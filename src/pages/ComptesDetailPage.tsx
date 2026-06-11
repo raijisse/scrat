@@ -28,7 +28,7 @@ export function ComptesDetailPage() {
   const perHousehold = households.find((h) =>
     h.declarants.some((d) => d.profile_id === currentProfile)
   );
-  const perSaving: TaxSaving = perHousehold
+  const perSaving: TaxSaving | null = perHousehold
     ? (taxSavings.find((s) => s.household_id === perHousehold.id) ?? {
         household_id: perHousehold.id,
         total_deductible: 0,
@@ -37,7 +37,7 @@ export function ComptesDetailPage() {
         marginal_rate: 0,
         complete: false,
       })
-    : null!;
+    : null;
 
   // Portfolio positions for investment accounts
   const portfolio = portfolios[account.id] ?? null;
@@ -117,7 +117,7 @@ export function ComptesDetailPage() {
         </div>
       )}
 
-      {account.envelope_type === "per" && perHousehold && (
+      {account.envelope_type === "per" && perHousehold && perSaving && (
         <div className="compte-detail-foyer">
           <FoyerPanel
             household={perHousehold}
