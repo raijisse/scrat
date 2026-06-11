@@ -6,9 +6,9 @@ import "./Sidebar.css";
 
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: "◆", end: true },
-  { to: "/comptes", label: "Comptes", icon: "▣" },
-  { to: "/portfolio", label: "Portfolio", icon: "≡" },
-  { to: "/patrimoine", label: "Patrimoine", icon: "⌂" },
+  { to: "/investissements", label: "Actions & Fonds", icon: "≡" },
+  { to: "/livrets", label: "Livrets", icon: "▣" },
+  { to: "/immobilier", label: "Immobilier", icon: "⌂" },
   { to: "/badges", label: "Badges", icon: "★" },
 ];
 
@@ -23,7 +23,7 @@ interface Props {
   onSearchClick?: () => void;
 }
 
-export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, accountsCount, onRefresh, loading, onSearchClick }: Props) {
+export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, onRefresh, loading, onSearchClick }: Props) {
   return (
     <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
@@ -54,9 +54,6 @@ export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch,
           >
             <span className="sidebar-icon">{item.icon}</span>
             <span className="sidebar-label">{item.label}</span>
-            {item.label === "Comptes" && accountsCount != null && (
-              <span className="sidebar-count">{accountsCount}</span>
-            )}
           </NavLink>
         ))}
       </nav>

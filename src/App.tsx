@@ -3,9 +3,9 @@ import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { AppDataProvider, useAppData } from "./AppDataContext";
 import { DashboardPage } from "./pages/DashboardPage";
-import { ComptesPage } from "./pages/ComptesPage";
 import { ComptesDetailPage } from "./pages/ComptesDetailPage";
-import { PortfolioPage } from "./pages/PortfolioPage";
+import { InvestissementsPage } from "./pages/InvestissementsPage";
+import { LivretsPage } from "./pages/LivretsPage";
 import { ImmobilierPage } from "./pages/ImmobilierPage";
 import { BadgesPage } from "./pages/BadgesPage";
 import { CoinCelebration } from "./components/CoinCelebration";
@@ -46,11 +46,15 @@ function AppShellRoutes() {
       <Routes>
         <Route element={<AppShell onAddClick={() => setModalOpen(true)} />}>
           <Route index element={<DashboardPage />} />
-          <Route path="/comptes" element={<ComptesPage />} />
+          <Route path="/investissements" element={<InvestissementsPage />} />
+          <Route path="/livrets" element={<LivretsPage />} />
+          <Route path="/immobilier" element={<ImmobilierPage />} />
           <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
-          <Route path="/portfolio" element={<PortfolioPage />} />
-          <Route path="/patrimoine" element={<ImmobilierPage />} />
           <Route path="/badges" element={<BadgesPage />} />
+          {/* Redirects for old/stale paths */}
+          <Route path="/patrimoine" element={<Navigate to="/immobilier" replace />} />
+          <Route path="/comptes" element={<Navigate to="/investissements" replace />} />
+          <Route path="/portfolio" element={<Navigate to="/investissements" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

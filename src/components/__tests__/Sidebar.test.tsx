@@ -13,13 +13,24 @@ function renderAt(path: string, extra?: Partial<ComponentProps<typeof Sidebar>>)
 }
 
 describe("Sidebar", () => {
-  it("renders all five nav items", () => {
+  it("renders the five new nav items", () => {
     renderAt("/");
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Comptes")).toBeInTheDocument();
-    expect(screen.getByText("Portfolio")).toBeInTheDocument();
-    expect(screen.getByText("Patrimoine")).toBeInTheDocument();
+    expect(screen.getByText("Actions & Fonds")).toBeInTheDocument();
+    expect(screen.getByText("Livrets")).toBeInTheDocument();
+    expect(screen.getByText("Immobilier")).toBeInTheDocument();
     expect(screen.getByText("Badges")).toBeInTheDocument();
+  });
+
+  it("does not show Comptes or Portfolio nav items", () => {
+    renderAt("/");
+    expect(screen.queryByText("Comptes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Portfolio")).not.toBeInTheDocument();
+  });
+
+  it("does not show Patrimoine nav item", () => {
+    renderAt("/");
+    expect(screen.queryByText("Patrimoine")).not.toBeInTheDocument();
   });
 
   it("marks the Dashboard item as active on /", () => {
@@ -28,9 +39,15 @@ describe("Sidebar", () => {
     expect(link).toHaveClass("sidebar-item-active");
   });
 
-  it("marks the Portfolio item as active on /portfolio", () => {
-    renderAt("/portfolio");
-    const link = screen.getByText("Portfolio").closest("a");
+  it("marks the Actions & Fonds item as active on /investissements", () => {
+    renderAt("/investissements");
+    const link = screen.getByText("Actions & Fonds").closest("a");
+    expect(link).toHaveClass("sidebar-item-active");
+  });
+
+  it("marks the Immobilier item as active on /immobilier", () => {
+    renderAt("/immobilier");
+    const link = screen.getByText("Immobilier").closest("a");
     expect(link).toHaveClass("sidebar-item-active");
   });
 
