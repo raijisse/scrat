@@ -50,3 +50,47 @@
   letter-spacing: 1.2px;
   color: var(--text-secondary);
 }
+
+/* ── Foyer fiscal section ──────────────────────────── */
+.patrimoine-fiscal-cta {
+  width: 100%;
+  background: var(--violet-soft-bg);
+  border: 1px solid var(--violet-soft-border);
+  border-radius: 10px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-family);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--violet);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+  box-shadow: var(--shadow-card);
+}
+
+.patrimoine-fiscal-cta::before {
+  content: "⚙";
+  font-size: 14px;
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.patrimoine-fiscal-cta:hover {
+  border-color: var(--violet);
+  box-shadow: var(--shadow-card-hover);
+  background: var(--violet-soft-bg);
+}
+
+.patrimoine-foyer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.patrimoine-foyer-item {
+  position: relative;
+}
