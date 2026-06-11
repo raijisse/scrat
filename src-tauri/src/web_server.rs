@@ -305,6 +305,7 @@ async fn get_all_data(
         property_updates: data.property_updates.clone(),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
+        maturities: crate::envelopes::compute_maturities(&data, today),
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),

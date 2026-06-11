@@ -95,6 +95,7 @@ pub fn run() {
             commands::accounts::get_currency,
             commands::accounts::set_currency,
             commands::accounts::get_envelope_summaries,
+            commands::accounts::get_maturities,
             commands::accounts::set_account_envelope,
             // properties
             commands::properties::get_properties,

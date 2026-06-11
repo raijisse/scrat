@@ -1,5 +1,5 @@
 use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
-use crate::envelopes::{compute_envelope_summaries, EnvelopeSummary};
+use crate::envelopes::{compute_envelope_summaries, compute_maturities, EnvelopeSummary, MaturityStatus};
 use crate::projection::{compute_projection, Projection};
 use crate::storage::{self, Account, Entry, EnvelopeType, StorageError};
 use chrono::{Local, NaiveDate};
@@ -106,6 +106,13 @@ pub fn get_envelope_summaries(state: State<'_, AppState>) -> Result<Vec<Envelope
     let profile = state.current_profile.lock().unwrap().clone();
     let data = storage::load_data(&profile).map_err(se)?;
     Ok(compute_envelope_summaries(&data))
+}
+
+#[tauri::command]
+pub fn get_maturities(state: State<'_, AppState>) -> Result<Vec<MaturityStatus>, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let data = storage::load_data(&profile).map_err(se)?;
+    Ok(compute_maturities(&data, Local::now().date_naive()))
 }
 
 #[tauri::command]
