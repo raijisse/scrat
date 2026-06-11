@@ -53,6 +53,25 @@
 .hero-kpi.green { color: var(--green); }
 .hero-kpi.violet { color: var(--violet); }
 
+/* Perf KPI — keyboard-accessible %/€ toggle */
+.hero-perf-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+
+.hero-perf-btn:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
 @media (max-width: 700px) {
   .hero { flex-wrap: wrap; gap: 16px; padding: 14px 18px; }
   .hero-primary { border-right: none; padding-right: 0; flex-basis: 100%; }

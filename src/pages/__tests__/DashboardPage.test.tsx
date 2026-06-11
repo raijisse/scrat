@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { PerfUnitProvider } from "../../PerfUnitContext";
 import type { Household, MaturityStatus } from "../../types";
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
@@ -28,6 +29,7 @@ const baseAppData = {
       target_history: {},
       category: "market",
       envelope_type: "pea" as const,
+      total_deposits: 7000,
     },
     {
       id: "pel-1",
@@ -57,9 +59,9 @@ const baseAppData = {
       },
       {
         account_id: "pea-1",
-        current_balance: 8000,
+        current_balance: 9000,
         target: 20000,
-        progress_pct: 40,
+        progress_pct: 45,
         monthly_avg_contribution: 200,
         monthly_avg_gain: 50,
         estimated_target_date: null,
@@ -91,7 +93,7 @@ const baseAppData = {
   allPositions: [],
   properties: [],
   propertyUpdates: [],
-  netWorth: { total: 13500 },
+  netWorth: { total: 75700, total_savings: 66700, total_equity: 9000, properties: [] },
   ultimateTarget: null,
   envelopeSummaries: [],
   households: [] as Household[],
@@ -120,7 +122,9 @@ import { DashboardPage } from "../DashboardPage";
 function renderDashboard() {
   return render(
     <MemoryRouter>
-      <DashboardPage />
+      <PerfUnitProvider>
+        <DashboardPage />
+      </PerfUnitProvider>
     </MemoryRouter>
   );
 }
@@ -131,60 +135,82 @@ describe("DashboardPage", () => {
     mockAppData = { ...baseAppData };
   });
 
-  it("renders the net-worth value and a MetricToggle group", () => {
+  it("renders hero label 'Patrimoine net'", () => {
     renderDashboard();
-    // Net-worth value is rendered somewhere on the page
-    expect(screen.getByRole("group", { name: /métrique/i })).toBeTruthy();
+    expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
   });
 
-  it("renders at least one category group header (Sécurisé or Marché)", () => {
+  it("renders a perf KPI button for investment accounts", () => {
     renderDashboard();
-    // Livret A → safe → "Sécurisé", PEA → market → "Marché"
-    const safe = screen.queryByText(/Sécurisé/i);
-    const market = screen.queryByText(/Marché/i);
-    expect(safe !== null || market !== null).toBe(true);
+    // PEA has total_deposits=7000 and current_balance=9000 → gain > 0 → perf shown
+    const perfBtn = screen.getByRole("button", { name: /performance/i });
+    expect(perfBtn).toBeInTheDocument();
   });
 
-  it("does NOT render the long-term objective block", () => {
+  it("does NOT render perf KPI when no investment accounts", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [baseAppData.accounts[0], baseAppData.accounts[2]], // only livrets
+    } as unknown as typeof baseAppData;
+    renderDashboard();
+    expect(screen.queryByRole("button", { name: /performance/i })).toBeNull();
+  });
+
+  it("renders period tabs for the chart", () => {
+    renderDashboard();
+    expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
+  });
+
+  it("renders objectif long-terme and jalons when ultimateTarget exists", () => {
     mockAppData = {
       ...baseAppData,
       ultimateTarget: { amount: 500000, target_date: null },
     } as unknown as typeof baseAppData;
     renderDashboard();
+    expect(screen.getByText(/Objectif long-terme/i)).toBeInTheDocument();
+    expect(screen.getByText(/Projections au rythme actuel/i)).toBeInTheDocument();
+  });
+
+  it("does NOT render objectif long-terme when ultimateTarget is null", () => {
+    renderDashboard();
     expect(screen.queryByText(/Objectif long-terme/i)).toBeNull();
-  });
-
-  it("does NOT render FoyerPanel content", () => {
-    mockAppData = {
-      ...baseAppData,
-      households: [
-        {
-          id: "f1",
-          label: "Foyer Rauzy",
-          parts: 2,
-          mutualize_ceilings: false,
-          declarants: [{ profile_id: "regis", taxable_income: 50000 }],
-        },
-      ],
-    } as unknown as typeof baseAppData;
-    renderDashboard();
-    // FoyerPanel renders "Foyer fiscal" in its header — should be absent
-    expect(screen.queryByText(/Foyer fiscal/i)).toBeNull();
-  });
-
-  it("does NOT render YearlyCheckpoints section", () => {
-    renderDashboard();
     expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
   });
 
-  it("renders PeriodTabs for the chart", () => {
+  it("renders per-section répartition with Actions & Fonds, Livrets, Immobilier", () => {
     renderDashboard();
-    expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
+    expect(screen.getByText("Actions & Fonds")).toBeInTheDocument();
+    expect(screen.getByText("Livrets")).toBeInTheDocument();
+    expect(screen.getByText("Immobilier")).toBeInTheDocument();
   });
 
-  it("shows a completed account (progress ≥ 100%) in the dashboard groups", () => {
+  it("section répartition rows are clickable (role=button or link)", () => {
     renderDashboard();
-    // "PEL Complété" is at 100% of its target — it must still appear
-    expect(screen.getByText("PEL Complété")).toBeInTheDocument();
+    // Each section row should be a button
+    const actionsBtn = screen.getByRole("button", { name: /actions & fonds/i });
+    expect(actionsBtn).toBeInTheDocument();
+    const livretsBtn = screen.getByRole("button", { name: /livrets/i });
+    expect(livretsBtn).toBeInTheDocument();
+    const immobilierBtn = screen.getByRole("button", { name: /immobilier/i });
+    expect(immobilierBtn).toBeInTheDocument();
+  });
+
+  it("does NOT render per-account list (no AccountRowGroup category labels)", () => {
+    renderDashboard();
+    // Category labels that AccountRowGroup would render
+    expect(screen.queryByText(/^Sécurisé$/)).toBeNull();
+    expect(screen.queryByText(/^Marché$/)).toBeNull();
+    expect(screen.queryByText(/^Retraite$/)).toBeNull();
+  });
+
+  it("does NOT render MetricToggle group", () => {
+    renderDashboard();
+    expect(screen.queryByRole("group", { name: /métrique/i })).toBeNull();
+  });
+
+  it("does NOT render individual account rows like 'PEL Complété' in a list", () => {
+    renderDashboard();
+    // Individual account labels should not appear (they were in AccountRowGroup)
+    expect(screen.queryByText("PEL Complété")).toBeNull();
   });
 });

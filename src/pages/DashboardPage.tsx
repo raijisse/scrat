@@ -1,22 +1,25 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Hero } from "../components/Hero";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
-import { MetricToggle, useMetricMode } from "../components/MetricToggle";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs, slicePeriod } from "../components/PeriodTabs";
-import { AccountRowGroup } from "../components/AccountRowGroup";
+import { UltimateTargetCard } from "../components/UltimateTargetCard";
+import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
 import { useAppData } from "../AppDataContext";
-import { startOfYearBalance } from "../utils";
+import { sidebarSection, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
-import {
-  buildAccountRows,
-  groupRowsByCategory,
-} from "../utils/accountRows";
+import { buildAccountRows } from "../utils/accountRows";
+import { usePerfUnit } from "../PerfUnitContext";
+import { formatPerf } from "../utils/accountRows";
+import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
 import type { Period } from "../components/PeriodTabs";
 import "./DashboardPage.css";
 
 export function DashboardPage() {
   const money = useMoney();
+  const navigate = useNavigate();
+  const { unit, toggleUnit } = usePerfUnit();
   const {
     accounts,
     projection,
@@ -25,13 +28,15 @@ export function DashboardPage() {
     allPositions,
     currency,
     netWorth,
+    ultimateTarget,
+    properties,
+    propertyUpdates,
     profiles,
     currentProfile,
     reload,
   } = useAppData();
 
   const [period, setPeriod] = useState<Period>("1A");
-  const [metric, setMetric] = useMetricMode();
 
   // ── Net-worth value ──────────────────────────────────────────────────────────
   const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
@@ -85,22 +90,61 @@ export function DashboardPage() {
   // Chart data sliced to selected period
   const chartData = slicePeriod(fullMonthData, period);
 
-  // ── Account groups ───────────────────────────────────────────────────────────
+  // ── Investment perf KPI ──────────────────────────────────────────────────────
+  const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
   const perAccount = projection?.per_account ?? [];
 
-  const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
+  const invAccounts = accounts.filter(
+    (a) => sidebarSection(a.envelope_type) === "investissements",
+  );
+  const invRows = buildAccountRows(invAccounts, perAccount, snapshots, ownerName);
+  const invGain = invRows.reduce((s, r) => s + r.gainEur, 0);
+  const invVersed = invRows.reduce((s, r) => s + r.lifetimeVersed, 0);
+  const perfText = invVersed > 0
+    ? formatPerf(invGain, invVersed, unit, money, currency)
+    : undefined;
 
-  const rows = buildAccountRows(accounts, perAccount, snapshots, ownerName);
+  // ── Objectif long-terme + jalons ─────────────────────────────────────────────
+  const monthlyGrowth = computeUltimateMonthlyGrowth(projection, properties, propertyUpdates);
+  const ultimateCheckpoints = ultimateTarget
+    ? computeYearlyCheckpoints(netWorthValue, monthlyGrowth, ultimateTarget.amount)
+    : [];
 
-  const groups = groupRowsByCategory(rows);
+  // ── Per-section répartition ──────────────────────────────────────────────────
+  const livretAccounts = accounts.filter(
+    (a) => sidebarSection(a.envelope_type) === "livrets",
+  );
+  const livretRows = buildAccountRows(livretAccounts, perAccount, snapshots, ownerName);
 
-  // ── Répartition bar ──────────────────────────────────────────────────────────
-  const totalGrouped = groups.reduce((s, g) => s + g.subtotal, 0);
-  const COLOR_MAP: Record<string, string> = {
-    safe: "var(--cyan, var(--green))",
-    market: "var(--amber, var(--yellow))",
-    retirement: "var(--violet)",
-  };
+  const sectionInvestTotal = invRows.reduce((s, r) => s + r.currentBalance, 0);
+  const sectionLivretTotal = livretRows.reduce((s, r) => s + r.currentBalance, 0);
+  const sectionImmobilierTotal = netWorth?.total_equity ?? 0;
+
+  const sectionTotal = sectionInvestTotal + sectionLivretTotal + sectionImmobilierTotal;
+
+  const SECTIONS = [
+    {
+      key: "investissements",
+      label: "Actions & Fonds",
+      total: sectionInvestTotal,
+      color: "var(--violet)",
+      path: "/investissements",
+    },
+    {
+      key: "livrets",
+      label: "Livrets",
+      total: sectionLivretTotal,
+      color: "var(--cyan)",
+      path: "/livrets",
+    },
+    {
+      key: "immobilier",
+      label: "Immobilier",
+      total: sectionImmobilierTotal,
+      color: "var(--amber)",
+      path: "/immobilier",
+    },
+  ];
 
   return (
     <div className="dashboard-page">
@@ -110,6 +154,8 @@ export function DashboardPage() {
         currency={currency}
         annualPctText={annualPctText}
         monthDelta={monthDelta}
+        perfText={perfText}
+        onPerfClick={toggleUnit}
       />
 
       {/* ── Area chart with period tabs ── */}
@@ -120,39 +166,84 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* ── Répartition bar ── */}
-      {totalGrouped > 0 && (
-        <div className="dashboard-repartition">
-          {groups.map((g) => (
-            <div
-              key={g.key}
-              className="dashboard-repartition-segment"
-              style={{
-                flex: g.subtotal / totalGrouped,
-                background: COLOR_MAP[g.key] ?? "var(--border)",
-              }}
-              title={`${g.label} · ${money(g.subtotal, currency)}`}
-            />
-          ))}
-        </div>
+      {/* ── EnvelopeTypingBanner ── */}
+      <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />
+
+      {/* ── Objectif long-terme ── */}
+      {ultimateTarget && (
+        <section className="dashboard-section">
+          <header className="dashboard-divider">
+            <span>Objectif long-terme</span>
+          </header>
+          <UltimateTargetCard
+            ultimateTarget={ultimateTarget}
+            netWorth={netWorth}
+            projection={projection}
+            properties={properties}
+            propertyUpdates={propertyUpdates}
+            onTargetSet={() => reload()}
+            currency={currency}
+          />
+        </section>
       )}
 
-      {/* ── Account groups ── */}
-      <section className="dashboard-section">
-        <div className="dashboard-groups-header">
-          <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />
-          <MetricToggle mode={metric} onChange={setMetric} />
-        </div>
-        {groups.map((g) => (
-          <AccountRowGroup
-            key={g.key}
-            label={g.label}
-            rows={g.rows}
+      {/* ── Jalons annuels ── */}
+      {ultimateTarget && ultimateCheckpoints.length > 0 && (
+        <section className="dashboard-section">
+          <header className="dashboard-divider">
+            <span>Projections au rythme actuel</span>
+          </header>
+          <YearlyCheckpoints
+            checkpoints={ultimateCheckpoints}
             currency={currency}
-            mode={metric}
+            max={6}
           />
-        ))}
-      </section>
+        </section>
+      )}
+
+      {/* ── Per-section répartition ── */}
+      {sectionTotal > 0 && (
+        <section className="dashboard-section">
+          {/* Proportional bar */}
+          <div className="dashboard-repartition">
+            {SECTIONS.filter((s) => s.total > 0).map((s) => (
+              <div
+                key={s.key}
+                className="dashboard-repartition-segment"
+                style={{
+                  flex: s.total / sectionTotal,
+                  background: s.color,
+                }}
+                title={`${s.label} · ${money(s.total, currency)}`}
+              />
+            ))}
+          </div>
+          {/* Clickable section rows */}
+          <div className="dashboard-sections">
+            {SECTIONS.map((s) => (
+              <button
+                key={s.key}
+                className="dashboard-section-row"
+                onClick={() => navigate(s.path)}
+                aria-label={s.label}
+                type="button"
+              >
+                <span
+                  className="dashboard-section-dot"
+                  style={{ background: s.color }}
+                />
+                <span className="dashboard-section-label">{s.label}</span>
+                <span className="dashboard-section-total">{money(s.total, currency)}</span>
+                <span className="dashboard-section-pct">
+                  {sectionTotal > 0
+                    ? `${((s.total / sectionTotal) * 100).toFixed(0)}%`
+                    : "—"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

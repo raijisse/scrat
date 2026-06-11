@@ -17,6 +17,17 @@
   padding: 16px 18px;
 }
 
+/* ── Section divider header ───────────────────────── */
+.dashboard-divider {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+
 /* ── Répartition bar ──────────────────────────────── */
 .dashboard-repartition {
   display: flex;
@@ -32,11 +43,59 @@
   transition: flex 0.3s ease;
 }
 
-/* ── Account groups header row ────────────────────── */
-.dashboard-groups-header {
+/* ── Per-section clickable rows ───────────────────── */
+.dashboard-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dashboard-section-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
+  background: none;
+  border: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  color: var(--text-primary);
+  transition: background 0.15s;
+}
+
+.dashboard-section-row:hover {
+  background: var(--bg-row-hover, var(--bg-card));
+}
+
+.dashboard-section-row:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
+.dashboard-section-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dashboard-section-label {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dashboard-section-total {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.dashboard-section-pct {
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 34px;
+  text-align: right;
 }
