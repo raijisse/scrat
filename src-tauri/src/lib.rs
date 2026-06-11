@@ -2,6 +2,7 @@ pub mod aggregation;
 mod commands;
 pub mod dashboard;
 pub mod envelopes;
+pub mod tax;
 pub mod net_worth;
 pub mod projection;
 pub mod quotes;

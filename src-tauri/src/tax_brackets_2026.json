@@ -1,0 +1,11 @@
+{
+  "year": 2026,
+  "parts_per_child": [0.5, 0.5, 1.0],
+  "brackets": [
+    { "up_to": 11497,  "rate": 0.00 },
+    { "up_to": 29315,  "rate": 0.11 },
+    { "up_to": 83823,  "rate": 0.30 },
+    { "up_to": 180294, "rate": 0.41 },
+    { "up_to": null,   "rate": 0.45 }
+  ]
+}
