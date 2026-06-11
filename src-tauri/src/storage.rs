@@ -254,6 +254,54 @@ pub fn save_config(config: &WebConfig) -> Result<(), StorageError> {
     Ok(())
 }
 
+// --- Fiscal household model ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Declarant {
+    pub profile_id: String,
+    pub taxable_income: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Household {
+    pub id: String,
+    pub label: String,
+    pub parts: f64,
+    pub declarants: Vec<Declarant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Households {
+    #[serde(default)]
+    pub households: Vec<Household>,
+}
+
+fn households_file_path() -> PathBuf {
+    base_dir().join("households.json")
+}
+
+pub fn load_households() -> Result<Households, StorageError> {
+    let path = households_file_path();
+    if path.exists() {
+        let content = fs::read_to_string(&path)?;
+        Ok(serde_json::from_str(&content)?)
+    } else {
+        Ok(Households::default())
+    }
+}
+
+pub fn save_households(hh: &Households) -> Result<(), StorageError> {
+    let path = households_file_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(hh)?;
+    let tmp = path.with_extension("json.scrat-tmp");
+    fs::write(&tmp, &json)?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
 // --- Profile management ---
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1131,6 +1179,25 @@ mod tests {
         assert_eq!(EnvelopeType::Per.category(), "retirement");
         assert_eq!(EnvelopeType::Pee.category(), "retirement");
         assert_eq!(EnvelopeType::Other.category(), "safe");
+    }
+
+    #[test]
+    fn test_household_serde_roundtrip() {
+        let h = Households {
+            households: vec![Household {
+                id: "foyer-1".into(),
+                label: "Foyer".into(),
+                parts: 2.0,
+                declarants: vec![
+                    Declarant { profile_id: "regis".into(), taxable_income: 45000.0 },
+                    Declarant { profile_id: "eva".into(), taxable_income: 38000.0 },
+                ],
+            }],
+        };
+        let json = serde_json::to_string(&h).unwrap();
+        let parsed: Households = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.households[0].declarants.len(), 2);
+        assert_eq!(parsed.households[0].parts, 2.0);
     }
 
     #[test]
