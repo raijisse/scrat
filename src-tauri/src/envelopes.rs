@@ -285,11 +285,11 @@ mod tests {
         let raw: serde_json::Value = serde_json::from_str(RULES_JSON).unwrap();
         assert_eq!(raw["year"], 2026);
         let keys: Vec<&str> = raw["envelopes"].as_object().unwrap().keys().map(|s| s.as_str()).collect();
-        assert_eq!(keys.len(), 9);
-        for k in ["livret_a", "ldds", "lep", "pea", "pea_pme", "per", "pee", "other", "assurance_vie"] {
+        assert_eq!(keys.len(), 11);
+        for k in ["livret_a", "ldds", "lep", "pea", "pea_pme", "per", "pee", "other", "assurance_vie", "cto", "pel"] {
             assert!(keys.contains(&k), "missing key {k}");
         }
-        assert_eq!(rules().len(), 9);
+        assert_eq!(rules().len(), 11);
     }
 
     #[test]
@@ -370,6 +370,7 @@ mod tests {
             EnvelopeType::LivretA, EnvelopeType::Ldds, EnvelopeType::Lep,
             EnvelopeType::Pea, EnvelopeType::PeaPme, EnvelopeType::Per,
             EnvelopeType::Pee, EnvelopeType::AssuranceVie, EnvelopeType::Other,
+            EnvelopeType::Cto, EnvelopeType::Pel,
         ];
         for t in all {
             let rule = rule_for(t);
@@ -379,5 +380,13 @@ mod tests {
         }
         assert_eq!(rule_for(EnvelopeType::LivretA).plafond, Some(22950.0));
         assert_eq!(rule_for(EnvelopeType::Pea).basis, Some(Basis::Deposits));
+    }
+
+    #[test]
+    fn test_cto_pel_rules() {
+        assert_eq!(rule_for(EnvelopeType::Pel).plafond, Some(61200.0));
+        assert!(rule_for(EnvelopeType::Cto).plafond.is_none());
+        assert!(rule_for(EnvelopeType::Cto).maturity_years.is_none());
+        assert!(rule_for(EnvelopeType::Pel).maturity_years.is_none());
     }
 }

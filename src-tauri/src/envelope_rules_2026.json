@@ -9,6 +9,8 @@
     "assurance_vie": { "label": "Assurance-vie", "plafond": null, "basis": null, "maturity_years": 8 },
     "per":      { "label": "PER",      "plafond": null,   "basis": null       },
     "pee":      { "label": "PEE",      "plafond": null,   "basis": null       },
+    "cto":      { "label": "CTO",      "plafond": null,   "basis": null       },
+    "pel":      { "label": "PEL",      "plafond": 61200,  "basis": "balance"  },
     "other":    { "label": "Autre",    "plafond": null,   "basis": null       }
   }
 }

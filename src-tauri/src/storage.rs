@@ -62,6 +62,8 @@ pub enum EnvelopeType {
     Per,
     Pee,
     AssuranceVie,
+    Cto,
+    Pel,
     #[default]
     #[serde(other)]
     Other,
@@ -72,8 +74,8 @@ impl EnvelopeType {
     /// (replaces the old free-text `category` field).
     pub fn category(&self) -> &'static str {
         match self {
-            EnvelopeType::LivretA | EnvelopeType::Ldds | EnvelopeType::Lep => "safe",
-            EnvelopeType::Pea | EnvelopeType::PeaPme | EnvelopeType::AssuranceVie => "market",
+            EnvelopeType::LivretA | EnvelopeType::Ldds | EnvelopeType::Lep | EnvelopeType::Pel => "safe",
+            EnvelopeType::Pea | EnvelopeType::PeaPme | EnvelopeType::AssuranceVie | EnvelopeType::Cto => "market",
             EnvelopeType::Per | EnvelopeType::Pee => "retirement",
             EnvelopeType::Other => "safe",
         }
@@ -818,6 +820,8 @@ fn envelope_type_from_label(label: &str) -> Option<EnvelopeType> {
     if has_word(&n, "pea") { return Some(EnvelopeType::Pea); }
     if has_word(&n, "per") { return Some(EnvelopeType::Per); }
     if has_word(&n, "pee") { return Some(EnvelopeType::Pee); }
+    if n.contains("compte-titres") || has_word(&n, "cto") { return Some(EnvelopeType::Cto); }
+    if has_word(&n, "pel") { return Some(EnvelopeType::Pel); }
     None
 }
 
@@ -1299,6 +1303,21 @@ mod tests {
     fn test_migration_label_assurance_vie() {
         assert_eq!(envelope_type_from_label("Mon Assurance Vie Linxea"), Some(EnvelopeType::AssuranceVie));
         assert_eq!(envelope_type_from_label("assurance-vie"), Some(EnvelopeType::AssuranceVie));
+    }
+
+    #[test]
+    fn test_cto_pel_serde_and_category() {
+        assert_eq!(serde_json::to_string(&EnvelopeType::Cto).unwrap(), "\"cto\"");
+        assert_eq!(serde_json::to_string(&EnvelopeType::Pel).unwrap(), "\"pel\"");
+        assert_eq!(EnvelopeType::Cto.category(), "market");
+        assert_eq!(EnvelopeType::Pel.category(), "safe");
+    }
+
+    #[test]
+    fn test_cto_pel_label_heuristic() {
+        assert_eq!(envelope_type_from_label("Mon CTO Bourso"), Some(EnvelopeType::Cto));
+        assert_eq!(envelope_type_from_label("compte-titres"), Some(EnvelopeType::Cto));
+        assert_eq!(envelope_type_from_label("PEL"), Some(EnvelopeType::Pel));
     }
 
 }
