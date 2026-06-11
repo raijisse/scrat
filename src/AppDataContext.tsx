@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { invoke } from "./invoke-adapter";
 import type {
   Account, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
-  NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position,
+  NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household,
 } from "./types";
 
 interface AppData {
@@ -20,6 +20,7 @@ interface AppData {
   allPositions: Position[];
   propertyUpdates: PropertyUpdate[];
   envelopeSummaries: EnvelopeSummary[];
+  households: Household[];
   currency: string;
   loading: boolean;
   showNewYear: boolean;
@@ -60,6 +61,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [allPositions, setAllPositions] = useState<Position[]>([]);
   const [propertyUpdates, setPropertyUpdates] = useState<PropertyUpdate[]>([]);
   const [envelopeSummaries, setEnvelopeSummaries] = useState<EnvelopeSummary[]>([]);
+  const [households, setHouseholds] = useState<Household[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   const [showNewYear, setShowNewYear] = useState(false);
@@ -87,6 +89,12 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setPropertyUpdates(data.property_updates ?? []);
       setEnvelopeSummaries(data.envelope_summaries ?? []);
       setCurrency(data.currency);
+      try {
+        const hh = await invoke<Household[]>("get_households");
+        setHouseholds(hh ?? []);
+      } catch {
+        setHouseholds([]);
+      }
       const prevYear = new Date().getFullYear() - 1;
       const needsUpdate = data.accounts.length > 0
         && !data.accounts[0].target_history?.[prevYear];
@@ -158,7 +166,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, currency, loading, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, households, currency, loading, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload, deleteEntry,

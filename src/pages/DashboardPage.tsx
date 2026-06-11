@@ -1,14 +1,17 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Hero } from "../components/Hero";
 import { AccountCard } from "../components/AccountCard";
 import { CompactBarChart } from "../components/CompactBarChart";
 import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
+import { HouseholdModal } from "../components/HouseholdModal";
 import { useAppData } from "../AppDataContext";
 import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
 import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
 import { startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
+import { isTauri } from "../platform";
 import "./DashboardPage.css";
 
 const TOP_N = 3;
@@ -18,8 +21,9 @@ export function DashboardPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
     allPositions, currency, ultimateTarget, netWorth, properties, propertyUpdates,
-    envelopeSummaries, reload,
+    envelopeSummaries, households, profiles, reload,
   } = useAppData();
+  const [showHouseholdModal, setShowHouseholdModal] = useState(false);
 
   const perAccount = projection?.per_account ?? [];
   const { active } = partitionAccountsByCompletion(accounts, perAccount);
@@ -92,6 +96,17 @@ export function DashboardPage() {
         objectiveLabel={objectiveLabel}
         monthDelta={monthDelta}
       />
+
+      {isTauri && households.length === 0 && (
+        <div className="dashboard-section">
+          <button
+            className="dashboard-fiscal-cta"
+            onClick={() => setShowHouseholdModal(true)}
+          >
+            Configurer mon foyer fiscal
+          </button>
+        </div>
+      )}
 
       <section className="dashboard-section">
         <header className="section-divider">
@@ -175,6 +190,14 @@ export function DashboardPage() {
             </section>
           )}
         </>
+      )}
+      {showHouseholdModal && (
+        <HouseholdModal
+          profiles={profiles}
+          household={null}
+          onClose={() => setShowHouseholdModal(false)}
+          onSaved={() => reload()}
+        />
       )}
     </div>
   );
