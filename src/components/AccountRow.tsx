@@ -54,12 +54,9 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
         ) : (
           <span
             className={`account-row-perf ${perfClass}`}
-            role="button"
-            tabIndex={0}
             title="Cliquer pour basculer % / €"
             style={{ cursor: "pointer" }}
             onClick={(e) => { e.stopPropagation(); toggleUnit(); }}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); toggleUnit(); } }}
           >
             {perfLabel}
           </span>
