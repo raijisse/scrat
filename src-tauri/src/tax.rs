@@ -109,6 +109,8 @@ fn deductible_per_total(data: &AppData, year: i32) -> f64 {
 }
 
 /// Marginal bracket rate at a given household income (for display).
+/// Returns the pre-deduction marginal bracket rate, by design — the headline
+/// "TMI" is the rate of the last euro of income, matching impots.gouv convention.
 fn marginal_rate_at(revenu_total: f64, parts: f64) -> f64 {
     if parts <= 0.0 {
         return 0.0;
@@ -128,6 +130,10 @@ fn marginal_rate_at(revenu_total: f64, parts: f64) -> f64 {
 /// Compute the tax saving for ONE household. `per_profile` maps each declarant's
 /// profile_id to its loaded AppData. Per-declarant split is a marginal cascade in
 /// declarant order; the cascade sums exactly to IR(R) − IR(R − Σ deductible).
+///
+/// Note: the per-declarant `saving` rows are an order-dependent marginal attribution
+/// (declarant Vec order) — the TOTAL is order-invariant, but individual rows can
+/// shift across a bracket edge if declarants have unequal deductions.
 pub fn compute_tax_saving(
     household: &Household,
     per_profile: &HashMap<String, AppData>,
@@ -135,9 +141,10 @@ pub fn compute_tax_saving(
 ) -> TaxSaving {
     let parts = household.parts;
     let revenu: f64 = household.declarants.iter().map(|d| d.taxable_income).sum();
-    let complete = parts > 0.0
-        && !household.declarants.is_empty()
-        && household.declarants.iter().all(|d| d.taxable_income > 0.0);
+    // Gate at the FOYER level on total income, not per-declarant: a non-working
+    // spouse with taxable_income == 0 must not suppress the saving for the couple.
+    // A brand-new household where ALL incomes are 0 → revenu == 0 → still incomplete.
+    let complete = parts > 0.0 && !household.declarants.is_empty() && revenu > 0.0;
 
     let mut per_declarant = Vec::new();
     let mut consumed = 0.0;
@@ -175,6 +182,9 @@ pub fn compute_tax_saving(
 
 /// Simulator: saving if `extra` more deductible euros are paid by the household
 /// this year, on top of what's already recorded.
+///
+/// Uses the same completeness predicate as `compute_tax_saving` (foyer-level
+/// total income > 0) so the slider is always consistent with the headline saving.
 pub fn simulate(
     household: &Household,
     per_profile: &HashMap<String, AppData>,
@@ -183,6 +193,11 @@ pub fn simulate(
 ) -> f64 {
     let parts = household.parts;
     let revenu: f64 = household.declarants.iter().map(|d| d.taxable_income).sum();
+    // Mirror the completeness gate from compute_tax_saving.
+    let complete = parts > 0.0 && !household.declarants.is_empty() && revenu > 0.0;
+    if !complete {
+        return 0.0;
+    }
     let already: f64 = household
         .declarants
         .iter()
@@ -419,5 +434,58 @@ mod tests {
         m.insert("p".into(), data);
         let s = compute_tax_saving(&hh, &m, 2026);
         assert_eq!(s.total_deductible, 0.0);
+    }
+
+    #[test]
+    fn test_single_income_couple_has_saving() {
+        // Non-working spouse (income 0) must NOT suppress the foyer saving.
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 2.0,
+            declarants: vec![
+                Declarant { profile_id: "work".into(), taxable_income: 50_000.0 },
+                Declarant { profile_id: "home".into(), taxable_income: 0.0 },
+            ],
+        };
+        let mut data = AppData::default_data();
+        data.accounts = vec![per_account("per1")];
+        data.entries = vec![deductible_entry("per1", 2026, 4000.0)];
+        let mut m: Map<String, AppData> = Map::new();
+        m.insert("work".into(), data);
+        let s = compute_tax_saving(&hh, &m, 2026);
+        assert!(s.complete, "single-income couple must be complete");
+        let expected = impot_foyer(50_000.0, 2.0) - impot_foyer(46_000.0, 2.0);
+        assert!((s.total_saving - expected).abs() < 0.01);
+        assert!(s.total_saving > 0.0);
+    }
+
+    #[test]
+    fn test_truly_empty_household_incomplete() {
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 2.0,
+            declarants: vec![
+                Declarant { profile_id: "a".into(), taxable_income: 0.0 },
+                Declarant { profile_id: "b".into(), taxable_income: 0.0 },
+            ],
+        };
+        let m: Map<String, AppData> = Map::new();
+        let s = compute_tax_saving(&hh, &m, 2026);
+        assert!(!s.complete);
+        assert_eq!(s.total_saving, 0.0);
+    }
+
+    #[test]
+    fn test_simulate_returns_zero_when_incomplete() {
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 2.0,
+            declarants: vec![Declarant { profile_id: "a".into(), taxable_income: 0.0 }],
+        };
+        let m: Map<String, AppData> = Map::new();
+        assert_eq!(simulate(&hh, &m, 2026, 3000.0), 0.0);
     }
 }
