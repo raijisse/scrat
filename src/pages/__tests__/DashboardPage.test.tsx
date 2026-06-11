@@ -29,11 +29,21 @@ const baseAppData = {
       category: "market",
       envelope_type: "pea" as const,
     },
+    {
+      id: "pel-1",
+      label: "PEL Complété",
+      initial_balance: 61200,
+      target: 61200,
+      color: "#00ff88",
+      target_history: {},
+      category: "savings",
+      envelope_type: "pel" as const,
+    },
   ],
   entries: [],
   projection: {
-    total_current: 13500,
-    total_target: 30000,
+    total_current: 74700,
+    total_target: 91200,
     per_account: [
       {
         account_id: "livret-a",
@@ -54,6 +64,16 @@ const baseAppData = {
         monthly_avg_gain: 50,
         estimated_target_date: null,
         on_track: false,
+      },
+      {
+        account_id: "pel-1",
+        current_balance: 61200,
+        target: 61200,
+        progress_pct: 100,
+        monthly_avg_contribution: 0,
+        monthly_avg_gain: 0,
+        estimated_target_date: null,
+        on_track: true,
       },
     ],
     estimated_target_date: null,
@@ -160,5 +180,11 @@ describe("DashboardPage", () => {
   it("renders PeriodTabs for the chart", () => {
     renderDashboard();
     expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
+  });
+
+  it("shows a completed account (progress ≥ 100%) in the dashboard groups", () => {
+    renderDashboard();
+    // "PEL Complété" is at 100% of its target — it must still appear
+    expect(screen.getByText("PEL Complété")).toBeInTheDocument();
   });
 });

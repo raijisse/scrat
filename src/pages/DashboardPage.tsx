@@ -6,7 +6,6 @@ import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs, slicePeriod } from "../components/PeriodTabs";
 import { AccountRowGroup } from "../components/AccountRowGroup";
 import { useAppData } from "../AppDataContext";
-import { partitionAccountsByCompletion } from "../utils/accounts";
 import { startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
 import {
@@ -89,12 +88,10 @@ export function DashboardPage() {
 
   // ── Account groups ───────────────────────────────────────────────────────────
   const perAccount = projection?.per_account ?? [];
-  // Keep the active/completed split: show only active accounts (not yet at 100%)
-  const { active } = partitionAccountsByCompletion(accounts, perAccount);
 
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
 
-  const rows: AccountRowData[] = active.map((a) => {
+  const rows: AccountRowData[] = accounts.map((a) => {
     const proj = perAccount.find((p) => p.account_id === a.id);
     const currentBalance = proj?.current_balance ?? a.initial_balance;
     const progressPct = a.target > 0 ? (currentBalance / a.target) * 100 : 0;
@@ -127,7 +124,6 @@ export function DashboardPage() {
         netWorth={netWorthValue}
         currency={currency}
         annualPctText={annualPctText}
-        objectiveLabel="—"
         monthDelta={monthDelta}
       />
 

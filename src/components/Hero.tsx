@@ -5,7 +5,7 @@ interface Props {
   netWorth: number;
   currency: string;
   annualPctText: string;
-  objectiveLabel: string;
+  objectiveLabel?: string;
   monthDelta?: number;
 }
 
@@ -28,10 +28,12 @@ export function Hero({ netWorth, currency, annualPctText, objectiveLabel, monthD
         <div className="hero-label">Progression annuelle</div>
         <div className="hero-kpi green">{annualPctText}</div>
       </div>
-      <div className="hero-block">
-        <div className="hero-label">Objectif</div>
-        <div className="hero-kpi violet">{objectiveLabel}</div>
-      </div>
+      {objectiveLabel && (
+        <div className="hero-block">
+          <div className="hero-label">Objectif</div>
+          <div className="hero-kpi violet">{objectiveLabel}</div>
+        </div>
+      )}
     </section>
   );
 }
