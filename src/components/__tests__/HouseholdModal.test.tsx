@@ -42,4 +42,19 @@ describe("HouseholdModal", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
   });
+
+  it("shows a ceiling-mode select per picked declarant and an amount field only in exact mode", () => {
+    render(<HouseholdModal profiles={profiles} household={null} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByLabelText(/Régis/));
+    const select = screen.getByLabelText(/Suivi du plafond.*Régis/i) as HTMLSelectElement;
+    expect(select).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Plafond disponible.*Régis/i)).not.toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "exact" } });
+    expect(screen.getByLabelText(/Plafond disponible.*Régis/i)).toBeInTheDocument();
+  });
+
+  it("has a mutualisation toggle", () => {
+    render(<HouseholdModal profiles={profiles} household={null} onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.getByLabelText(/Mutualiser les plafonds/i)).toBeInTheDocument();
+  });
 });

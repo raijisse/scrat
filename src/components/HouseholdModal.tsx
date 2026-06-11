@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Household, Profile } from "../types";
+import type { CeilingMode, Household, Profile } from "../types";
 import "./EntryFormModal.css";
 import "./HouseholdModal.css";
 
@@ -21,6 +21,20 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
       (household?.declarants ?? []).map((d) => [d.profile_id, String(d.taxable_income)]),
     ),
   );
+  const [ceilingMode, setCeilingMode] = useState<Record<string, CeilingMode>>(
+    Object.fromEntries(
+      (household?.declarants ?? []).map((d) => [d.profile_id, d.ceiling_mode ?? "disabled"]),
+    ),
+  );
+  const [ceilingAmount, setCeilingAmount] = useState<Record<string, string>>(
+    Object.fromEntries(
+      (household?.declarants ?? []).map((d) => [
+        d.profile_id,
+        d.ceiling_amount != null ? String(d.ceiling_amount) : "",
+      ]),
+    ),
+  );
+  const [mutualize, setMutualize] = useState(household?.mutualize_ceilings ?? false);
   const [children, setChildren] = useState("0");
   const [partsOverride, setPartsOverride] = useState<string>(
     household ? String(household.parts) : "",
@@ -53,12 +67,18 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
     const declarants = pickedIds.map((id) => ({
       profile_id: id,
       taxable_income: parseFloat(income[id] || "0"),
+      ceiling_mode: ceilingMode[id] ?? "disabled",
+      ceiling_amount:
+        ceilingMode[id] === "exact" && ceilingAmount[id]
+          ? parseFloat(ceilingAmount[id])
+          : null,
     }));
     const payload: Household = {
       id: household?.id ?? `foyer-${pickedIds.join("-") || "1"}`,
       label,
       parts,
       declarants,
+      mutualize_ceilings: mutualize,
     };
     setError(null);
     try {
@@ -112,17 +132,54 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
                   {p.name}
                 </label>
                 {picked[p.id] && (
-                  <input
-                    className="form-input"
-                    type="number"
-                    min="0"
-                    aria-label={`Revenu imposable de ${p.name}`}
-                    placeholder="Revenu net imposable (barème)"
-                    value={income[p.id] ?? ""}
-                    onChange={(e) =>
-                      setIncome({ ...income, [p.id]: e.target.value })
-                    }
-                  />
+                  <>
+                    <input
+                      className="form-input"
+                      type="number"
+                      min="0"
+                      aria-label={`Revenu imposable de ${p.name}`}
+                      placeholder="Revenu net imposable (barème)"
+                      value={income[p.id] ?? ""}
+                      onChange={(e) =>
+                        setIncome({ ...income, [p.id]: e.target.value })
+                      }
+                    />
+                    <label htmlFor={`ceil-mode-${p.id}`}>
+                      Suivi du plafond — {p.name}
+                    </label>
+                    <select
+                      id={`ceil-mode-${p.id}`}
+                      aria-label={`Suivi du plafond ${p.name}`}
+                      className="form-input"
+                      value={ceilingMode[p.id] ?? "disabled"}
+                      onChange={(e) =>
+                        setCeilingMode({
+                          ...ceilingMode,
+                          [p.id]: e.target.value as CeilingMode,
+                        })
+                      }
+                    >
+                      <option value="disabled">Désactivé</option>
+                      <option value="exact">Exact (avis d'imposition)</option>
+                      <option value="estimated">Estimation</option>
+                    </select>
+                    {ceilingMode[p.id] === "exact" && (
+                      <input
+                        className="form-input"
+                        type="number"
+                        min="0"
+                        aria-label={`Plafond disponible ${p.name}`}
+                        placeholder="Plafond épargne retraite (avis d'imposition)"
+                        value={ceilingAmount[p.id] ?? ""}
+                        onChange={(e) =>
+                          setCeilingAmount({
+                            ...ceilingAmount,
+                            [p.id]: e.target.value,
+                          })
+                        }
+                      />
+                    )}
+                  </>
                 )}
               </div>
             ))}
@@ -155,6 +212,17 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
               value={partsOverride !== "" ? partsOverride : String(derivedParts)}
               onChange={(e) => setPartsOverride(e.target.value)}
             />
+          </div>
+
+          <div className="household-modal-field">
+            <label className="household-modal-mutualize">
+              <input
+                type="checkbox"
+                checked={mutualize}
+                onChange={(e) => setMutualize(e.target.checked)}
+              />
+              Mutualiser les plafonds (conjoints)
+            </label>
           </div>
 
           <p className="household-modal-hint">
