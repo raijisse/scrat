@@ -91,13 +91,11 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setPropertyUpdates(data.property_updates ?? []);
       setEnvelopeSummaries(data.envelope_summaries ?? []);
       setTaxSavings(data.tax_savings ?? []);
+      // households now ship via the DashboardData payload (/api/all), so they're
+      // populated on web too — driving the read-only foyer view. The standalone
+      // get_households command stays registered for direct API use.
+      setHouseholds(data.households ?? []);
       setCurrency(data.currency);
-      try {
-        const hh = await invoke<Household[]>("get_households");
-        setHouseholds(hh ?? []);
-      } catch {
-        setHouseholds([]);
-      }
       const prevYear = new Date().getFullYear() - 1;
       const needsUpdate = data.accounts.length > 0
         && !data.accounts[0].target_history?.[prevYear];

@@ -41,6 +41,7 @@ pub struct DashboardData {
     pub portfolio_snapshots: HashMap<String, f64>,
     pub envelope_summaries: Vec<crate::envelopes::EnvelopeSummary>,
     pub tax_savings: Vec<crate::tax::TaxSaving>,
+    pub households: Vec<crate::storage::Household>,
 }
 
 pub struct AppState {
@@ -162,5 +163,6 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         portfolio_snapshots: data.portfolio_snapshots.clone(),
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
         tax_savings: crate::commands::tax::dashboard_savings(),
+        households: storage::load_households().map(|h| h.households).unwrap_or_default(),
     })
 }

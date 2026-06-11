@@ -191,4 +191,5 @@ export interface DashboardData {
   portfolio_snapshots: Record<string, number>;
   envelope_summaries: EnvelopeSummary[];
   tax_savings: TaxSaving[];
+  households: Household[];
 }
