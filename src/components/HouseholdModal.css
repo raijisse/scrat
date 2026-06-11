@@ -51,6 +51,12 @@
   font-style: italic;
 }
 
+.household-modal-error {
+  font-size: 0.82rem;
+  color: var(--red, #c0392b);
+  margin: 8px 0;
+}
+
 .household-modal-actions {
   display: flex;
   justify-content: flex-end;

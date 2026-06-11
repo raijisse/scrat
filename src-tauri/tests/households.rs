@@ -1,6 +1,6 @@
 mod common;
 use scrat_lib::storage::{load_households, save_households, Households, Household, Declarant};
-use scrat_lib::commands::tax::compute_all_savings;
+use scrat_lib::commands::tax::{compute_all_savings, validate_household};
 
 #[test]
 fn test_load_households_absent_returns_empty() {
@@ -27,4 +27,41 @@ fn test_save_then_load_households() {
     let loaded = load_households().unwrap();
     assert_eq!(loaded.households.len(), 1);
     assert_eq!(loaded.households[0].id, "f1");
+}
+
+fn valid_household() -> Household {
+    Household {
+        id: "f1".into(),
+        label: "F".into(),
+        parts: 1.0,
+        declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0 }],
+    }
+}
+
+#[test]
+fn test_validate_accepts_well_formed_household() {
+    assert!(validate_household(&valid_household()).is_ok());
+}
+
+#[test]
+fn test_validate_rejects_negative_income() {
+    let mut h = valid_household();
+    h.declarants[0].taxable_income = -1.0;
+    assert_eq!(validate_household(&h), Err("revenu imposable négatif".to_string()));
+}
+
+#[test]
+fn test_validate_rejects_non_positive_parts() {
+    let mut h = valid_household();
+    h.parts = 0.0;
+    assert_eq!(validate_household(&h), Err("parts invalides".to_string()));
+    h.parts = -1.0;
+    assert_eq!(validate_household(&h), Err("parts invalides".to_string()));
+}
+
+#[test]
+fn test_validate_rejects_household_without_declarant() {
+    let mut h = valid_household();
+    h.declarants.clear();
+    assert_eq!(validate_household(&h), Err("foyer sans déclarant".to_string()));
 }

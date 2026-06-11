@@ -25,6 +25,7 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
   const [partsOverride, setPartsOverride] = useState<string>(
     household ? String(household.parts) : "",
   );
+  const [error, setError] = useState<string | null>(null);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -59,9 +60,16 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
       parts,
       declarants,
     };
-    await invoke("set_household", { household: payload });
-    onSaved();
-    onClose();
+    setError(null);
+    try {
+      await invoke("set_household", { household: payload });
+      onSaved();
+      onClose();
+    } catch (err) {
+      // Keep the modal open and surface the backend rejection (e.g. negative
+      // income, parts ≤ 0) rather than silently closing.
+      setError(typeof err === "string" ? err : "Enregistrement refusé");
+    }
   };
 
   return (
@@ -107,6 +115,7 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
                   <input
                     className="form-input"
                     type="number"
+                    min="0"
                     aria-label={`Revenu imposable de ${p.name}`}
                     placeholder="Revenu net imposable (barème)"
                     value={income[p.id] ?? ""}
@@ -141,6 +150,7 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
               id="hh-parts"
               className="form-input"
               type="number"
+              min="0.5"
               step="0.5"
               value={partsOverride !== "" ? partsOverride : String(derivedParts)}
               onChange={(e) => setPartsOverride(e.target.value)}
@@ -150,6 +160,12 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
           <p className="household-modal-hint">
             Estimation : décote, plafonnement du quotient et CEHR non pris en compte.
           </p>
+
+          {error && (
+            <p className="household-modal-error" role="alert">
+              {error}
+            </p>
+          )}
 
           <div className="household-modal-actions">
             <button className="household-modal-cancel" onClick={onClose}>

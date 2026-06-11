@@ -41,8 +41,26 @@ pub fn get_households(_state: State<'_, AppState>) -> Result<Vec<Household>, Str
     Ok(storage::load_households().map_err(se)?.households)
 }
 
+/// Validate a household before persistence. Enforces the spec error rule:
+/// taxable_income negative or parts ≤ 0 → rejected at entry, and a household
+/// must have at least one declarant. Pure (no I/O), so it is unit-testable
+/// without a Tauri runtime or storage.
+pub fn validate_household(h: &Household) -> Result<(), String> {
+    if h.declarants.is_empty() {
+        return Err("foyer sans déclarant".to_string());
+    }
+    if h.parts <= 0.0 {
+        return Err("parts invalides".to_string());
+    }
+    if h.declarants.iter().any(|d| d.taxable_income < 0.0) {
+        return Err("revenu imposable négatif".to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn set_household(_state: State<'_, AppState>, household: Household) -> Result<(), String> {
+    validate_household(&household)?;
     let mut hh = storage::load_households().map_err(se)?;
     if let Some(existing) = hh.households.iter_mut().find(|h| h.id == household.id) {
         *existing = household;
