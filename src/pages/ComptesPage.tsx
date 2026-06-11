@@ -11,21 +11,11 @@ import "./ComptesPage.css";
 export function ComptesPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
-    allPositions, entries, currency, envelopeSummaries, households, taxSavings,
+    allPositions, entries, currency,
     currentProfile, profiles, lastChangedAccountId, clearLastChanged,
   } = useAppData();
 
-  // Derive the current declarant's PER tax-saving row (per-declarant aggregate).
-  const currentHousehold = households.find((h) =>
-    h.declarants.some((d) => d.profile_id === currentProfile),
-  );
-  const currentTaxSaving = currentHousehold
-    ? taxSavings.find((ts) => ts.household_id === currentHousehold.id)
-    : undefined;
-  void currentTaxSaving; // reserved for future per-row PER display
-  void envelopeSummaries; // reserved for future envelope display
-
-  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const rowRefs = useRef<Record<string, HTMLElement | null>>({});
 
   useEffect(() => {
     if (!lastChangedAccountId) return;
@@ -74,19 +64,14 @@ export function ComptesPage() {
           <MetricToggle mode={metric} onChange={setMetric} />
         </div>
         {groups.map((g) => (
-          <div key={g.key} ref={(el) => {
-            // Store refs to each row element for highlight scrolling
-            g.rows.forEach((r) => {
-              if (!rowRefs.current[r.account.id]) rowRefs.current[r.account.id] = el;
-            });
-          }}>
-            <AccountRowGroup
-              label={g.label}
-              rows={g.rows}
-              currency={currency}
-              mode={metric}
-            />
-          </div>
+          <AccountRowGroup
+            key={g.key}
+            label={g.label}
+            rows={g.rows}
+            currency={currency}
+            mode={metric}
+            rowRef={(id, el) => { rowRefs.current[id] = el; }}
+          />
         ))}
       </section>
 

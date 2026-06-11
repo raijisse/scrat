@@ -12,9 +12,10 @@ export interface AccountRowProps {
   ownerName: string;
   currency: string;
   mode: "progression" | "perf";
+  rowRef?: (el: HTMLElement | null) => void;
 }
 
-export function AccountRow({ account, currentBalance, progressPct, perfPct, ownerName, currency, mode }: AccountRowProps) {
+export function AccountRow({ account, currentBalance, progressPct, perfPct, ownerName, currency, mode, rowRef }: AccountRowProps) {
   const navigate = useNavigate();
   const money = useMoney();
   const dotColor = themeColor(account.color);
@@ -27,6 +28,7 @@ export function AccountRow({ account, currentBalance, progressPct, perfPct, owne
 
   return (
     <div
+      ref={rowRef}
       className="account-row"
       role="button"
       tabIndex={0}

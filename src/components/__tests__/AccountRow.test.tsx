@@ -29,4 +29,16 @@ describe("AccountRow", () => {
     row("perf", { perfPct: null });
     expect(screen.getByText("—")).toBeInTheDocument();
   });
+  it("calls rowRef with the row element when mounted", () => {
+    let captured: HTMLElement | null = null;
+    render(
+      <MemoryRouter>
+        <AccountRow account={account} currentBalance={5000} progressPct={50}
+          perfPct={6.4} ownerName="Régis" currency="EUR" mode="progression"
+          rowRef={(el) => { captured = el; }} />
+      </MemoryRouter>,
+    );
+    expect(captured).not.toBeNull();
+    expect((captured! as HTMLElement).classList.contains("account-row")).toBe(true);
+  });
 });

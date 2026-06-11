@@ -9,9 +9,10 @@ interface Props {
   rows: AccountRowData[];
   currency: string;
   mode: MetricMode;
+  rowRef?: (accountId: string, el: HTMLElement | null) => void;
 }
 
-export function AccountRowGroup({ label, rows, currency, mode }: Props) {
+export function AccountRowGroup({ label, rows, currency, mode, rowRef }: Props) {
   const money = useMoney();
   const subtotal = rows.reduce((sum, r) => sum + r.currentBalance, 0);
 
@@ -27,6 +28,7 @@ export function AccountRowGroup({ label, rows, currency, mode }: Props) {
           {...r}
           currency={currency}
           mode={mode}
+          rowRef={rowRef ? (el) => rowRef(r.account.id, el) : undefined}
         />
       ))}
     </div>
