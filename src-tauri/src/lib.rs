@@ -1,5 +1,5 @@
 pub mod aggregation;
-mod commands;
+pub mod commands;
 pub mod dashboard;
 pub mod envelopes;
 pub mod tax;
@@ -114,6 +114,12 @@ pub fn run() {
             commands::portfolio::get_portfolio,
             commands::portfolio::search_ticker,
             commands::portfolio::get_quotes,
+            // tax / households
+            commands::tax::get_tax_saving,
+            commands::tax::get_households,
+            commands::tax::set_household,
+            commands::tax::delete_household,
+            commands::tax::simulate_per_contribution,
             // dashboard
             commands::get_all_data,
         ])

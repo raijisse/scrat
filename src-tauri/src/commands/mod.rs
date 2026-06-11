@@ -3,6 +3,7 @@ pub mod badges;
 pub mod portfolio;
 pub mod profiles;
 pub mod properties;
+pub mod tax;
 
 use crate::aggregation::compute_monthly_snapshots;
 use crate::dashboard;
@@ -39,6 +40,7 @@ pub struct DashboardData {
     pub property_updates: Vec<PropertyUpdate>,
     pub portfolio_snapshots: HashMap<String, f64>,
     pub envelope_summaries: Vec<crate::envelopes::EnvelopeSummary>,
+    pub tax_savings: Vec<crate::tax::TaxSaving>,
 }
 
 pub struct AppState {
@@ -159,5 +161,6 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         property_updates: data.property_updates.clone(),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
+        tax_savings: crate::commands::tax::compute_all_savings().unwrap_or_default(),
     })
 }

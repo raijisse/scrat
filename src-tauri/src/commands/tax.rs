@@ -1,0 +1,69 @@
+use crate::storage::{self, AppData, Household, StorageError};
+use crate::tax::{compute_tax_saving, simulate, TaxSaving};
+use crate::commands::AppState;
+use chrono::{Datelike, Local};
+use std::collections::HashMap;
+use tauri::State;
+
+fn se(e: StorageError) -> String { e.to_string() }
+
+/// Load each declarant's AppData once, keyed by profile_id (deduplicated across households).
+fn load_declarant_data(households: &[Household]) -> HashMap<String, AppData> {
+    let mut map = HashMap::new();
+    for h in households {
+        for d in &h.declarants {
+            if !map.contains_key(&d.profile_id) {
+                if let Ok(data) = storage::load_data(&d.profile_id) {
+                    map.insert(d.profile_id.clone(), data);
+                }
+            }
+        }
+    }
+    map
+}
+
+/// Free function (testable without a Tauri runtime): compute savings for all households.
+pub fn compute_all_savings() -> Result<Vec<TaxSaving>, StorageError> {
+    let households = storage::load_households()?.households;
+    let data = load_declarant_data(&households);
+    let year = Local::now().year();
+    Ok(households.iter().map(|h| compute_tax_saving(h, &data, year)).collect())
+}
+
+#[tauri::command]
+pub fn get_tax_saving(_state: State<'_, AppState>) -> Result<Vec<TaxSaving>, String> {
+    compute_all_savings().map_err(se)
+}
+
+#[tauri::command]
+pub fn get_households(_state: State<'_, AppState>) -> Result<Vec<Household>, String> {
+    Ok(storage::load_households().map_err(se)?.households)
+}
+
+#[tauri::command]
+pub fn set_household(_state: State<'_, AppState>, household: Household) -> Result<(), String> {
+    let mut hh = storage::load_households().map_err(se)?;
+    if let Some(existing) = hh.households.iter_mut().find(|h| h.id == household.id) {
+        *existing = household;
+    } else {
+        hh.households.push(household);
+    }
+    storage::save_households(&hh).map_err(se)
+}
+
+#[tauri::command]
+pub fn delete_household(_state: State<'_, AppState>, household_id: String) -> Result<(), String> {
+    let mut hh = storage::load_households().map_err(se)?;
+    hh.households.retain(|h| h.id != household_id);
+    storage::save_households(&hh).map_err(se)
+}
+
+#[tauri::command]
+pub fn simulate_per_contribution(_state: State<'_, AppState>, household_id: String, extra: f64) -> Result<f64, String> {
+    let households = storage::load_households().map_err(se)?.households;
+    let h = households.iter().find(|h| h.id == household_id)
+        .ok_or_else(|| "household not found".to_string())?;
+    let data = load_declarant_data(&households);
+    let year = Local::now().year();
+    Ok(simulate(h, &data, year, extra))
+}
