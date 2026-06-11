@@ -92,6 +92,77 @@ pub fn resolve_ceiling(d: &Declarant) -> Option<f64> {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DeclarantCeiling {
+    pub profile_id: String,
+    pub mode: CeilingMode,
+    pub ceiling: Option<f64>,
+    pub used: f64,
+    pub remaining: Option<f64>,
+    pub estimated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CeilingStatus {
+    pub household_id: String,
+    pub mutualized: bool,
+    pub per_declarant: Vec<DeclarantCeiling>,
+    pub pool_ceiling: Option<f64>,
+    pub pool_remaining: Option<f64>,
+}
+
+pub fn ceiling_status(h: &Household, per_profile: &HashMap<String, AppData>, year: i32) -> CeilingStatus {
+    let per_declarant: Vec<DeclarantCeiling> = h.declarants.iter().map(|d| {
+        let ceiling = resolve_ceiling(d);
+        let used = per_profile
+            .get(&d.profile_id)
+            .map(|ad| deductible_per_total(ad, year))
+            .unwrap_or(0.0);
+        let remaining = ceiling.map(|c| (c - used).max(0.0));
+        DeclarantCeiling {
+            profile_id: d.profile_id.clone(),
+            mode: d.ceiling_mode,
+            ceiling,
+            used,
+            remaining,
+            estimated: d.ceiling_mode == CeilingMode::Estimated,
+        }
+    }).collect();
+
+    let (pool_ceiling, pool_remaining) = if h.mutualize_ceilings {
+        let tracked: Vec<&DeclarantCeiling> = per_declarant.iter().filter(|d| d.ceiling.is_some()).collect();
+        if tracked.is_empty() {
+            (None, None)
+        } else {
+            let pc: f64 = tracked.iter().map(|d| d.ceiling.unwrap()).sum();
+            let pu: f64 = tracked.iter().map(|d| d.used).sum();
+            (Some(pc), Some((pc - pu).max(0.0)))
+        }
+    } else {
+        (None, None)
+    };
+
+    CeilingStatus {
+        household_id: h.id.clone(),
+        mutualized: h.mutualize_ceilings,
+        per_declarant,
+        pool_ceiling,
+        pool_remaining,
+    }
+}
+
+/// Household-level remaining deductible capacity for the simulator.
+/// mutualized → pool_remaining; else Σ remaining over tracked declarants;
+/// None when no declarant is tracked (no cap → V2a behaviour).
+pub fn deductible_capacity(h: &Household, per_profile: &HashMap<String, AppData>, year: i32) -> Option<f64> {
+    let st = ceiling_status(h, per_profile, year);
+    if st.mutualized {
+        return st.pool_remaining;
+    }
+    let tracked: Vec<f64> = st.per_declarant.iter().filter_map(|d| d.remaining).collect();
+    if tracked.is_empty() { None } else { Some(tracked.iter().sum()) }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct DeclarantSaving {
     pub profile_id: String,
     pub deductible: f64,
@@ -597,5 +668,64 @@ mod tests {
         let sim = simulate(&hh, &m, 2026, 3000.0);
         assert_eq!(sim.saving, 0.0);
         assert_eq!(sim.marginal_rate, 0.0);
+    }
+
+    // ── Task 2: ceiling_status + deductible_capacity ──────────────────────────
+
+    fn declarant(profile: &str, income: f64, mode: CeilingMode, amount: Option<f64>) -> Declarant {
+        Declarant { profile_id: profile.into(), taxable_income: income,
+            ceiling_mode: mode, ceiling_amount: amount }
+    }
+
+    #[test]
+    fn test_ceiling_status_per_declarant_remaining() {
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(8000.0))] };
+        let mut data = AppData::default_data();
+        data.accounts = vec![per_account("per1")];
+        data.entries = vec![deductible_entry("per1", 2026, 3000.0)];
+        let mut m: Map<String, AppData> = Map::new(); m.insert("p".into(), data);
+
+        let st = ceiling_status(&hh, &m, 2026);
+        let d0 = &st.per_declarant[0];
+        assert_eq!(d0.ceiling, Some(8000.0));
+        assert_eq!(d0.used, 3000.0);
+        assert_eq!(d0.remaining, Some(5000.0));
+        assert!(!st.mutualized);
+        assert!(st.pool_remaining.is_none());
+    }
+
+    #[test]
+    fn test_ceiling_status_mutualized_pool() {
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 2.0, mutualize_ceilings: true,
+            declarants: vec![
+                declarant("a", 50_000.0, CeilingMode::Exact, Some(8000.0)),
+                declarant("b", 40_000.0, CeilingMode::Exact, Some(4000.0)),
+            ] };
+        let mut da = AppData::default_data(); da.accounts = vec![per_account("pa")];
+        da.entries = vec![deductible_entry("pa", 2026, 9000.0)];
+        let mut db = AppData::default_data(); db.accounts = vec![per_account("pb")];
+        db.entries = vec![];
+        let mut m: Map<String, AppData> = Map::new(); m.insert("a".into(), da); m.insert("b".into(), db);
+
+        let st = ceiling_status(&hh, &m, 2026);
+        assert!(st.mutualized);
+        assert_eq!(st.pool_ceiling, Some(12000.0));
+        assert_eq!(st.pool_remaining, Some(3000.0));
+    }
+
+    #[test]
+    fn test_deductible_capacity_rules() {
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 2.0, mutualize_ceilings: false,
+            declarants: vec![
+                declarant("a", 50_000.0, CeilingMode::Exact, Some(8000.0)),
+                declarant("b", 40_000.0, CeilingMode::Disabled, None),
+            ] };
+        let m: Map<String, AppData> = Map::new();
+        assert_eq!(deductible_capacity(&hh, &m, 2026), Some(8000.0));
+
+        let off = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            declarants: vec![declarant("a", 50_000.0, CeilingMode::Disabled, None)] };
+        assert_eq!(deductible_capacity(&off, &m, 2026), None);
     }
 }
