@@ -13,8 +13,9 @@ fn load_declarant_data(households: &[Household]) -> HashMap<String, AppData> {
     for h in households {
         for d in &h.declarants {
             if !map.contains_key(&d.profile_id) {
-                if let Ok(data) = storage::load_data(&d.profile_id) {
-                    map.insert(d.profile_id.clone(), data);
+                match storage::load_data(&d.profile_id) {
+                    Ok(data) => { map.insert(d.profile_id.clone(), data); }
+                    Err(e) => eprintln!("[scrat] tax: failed to load profile '{}' for household '{}': {} — its deductible contributions will be omitted", d.profile_id, h.id, e),
                 }
             }
         }
@@ -63,7 +64,16 @@ pub fn simulate_per_contribution(_state: State<'_, AppState>, household_id: Stri
     let households = storage::load_households().map_err(se)?.households;
     let h = households.iter().find(|h| h.id == household_id)
         .ok_or_else(|| "household not found".to_string())?;
-    let data = load_declarant_data(&households);
+    let data = load_declarant_data(std::slice::from_ref(h));
     let year = Local::now().year();
     Ok(simulate(h, &data, year, extra))
+}
+
+/// Compute savings for the dashboard, degrading to empty (logged) on storage error
+/// so a households.json problem never takes the whole dashboard down.
+pub fn dashboard_savings() -> Vec<TaxSaving> {
+    match compute_all_savings() {
+        Ok(v) => v,
+        Err(e) => { eprintln!("[scrat] tax: could not compute household savings: {e}"); Vec::new() }
+    }
 }
