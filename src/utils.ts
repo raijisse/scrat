@@ -4,8 +4,10 @@ export const ENVELOPE_LABELS: Record<EnvelopeType, string> = {
   livret_a: "Livret A",
   ldds: "LDDS",
   lep: "LEP",
+  pel: "PEL",
   pea: "PEA",
   pea_pme: "PEA-PME",
+  cto: "CTO",
   per: "PER",
   pee: "PEE",
   assurance_vie: "Assurance-vie",
@@ -16,6 +18,7 @@ export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {
   switch (t) {
     case "pea":
     case "pea_pme":
+    case "cto":
     case "assurance_vie":
       return "market";
     case "per":
@@ -23,6 +26,20 @@ export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {
       return "retirement";
     default:
       return "safe";
+  }
+}
+
+export function sidebarSection(t: EnvelopeType): "investissements" | "livrets" {
+  switch (t) {
+    case "pea":
+    case "pea_pme":
+    case "cto":
+    case "per":
+    case "pee":
+    case "assurance_vie":
+      return "investissements";
+    default: // livret_a, ldds, lep, pel, other
+      return "livrets";
   }
 }
 

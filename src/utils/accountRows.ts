@@ -7,6 +7,8 @@ export interface AccountRowData {
   progressPct: number;
   perfPct: number | null;
   ownerName: string;
+  gainEur: number;
+  lifetimeVersed: number;
 }
 
 export const CATEGORY_LABEL: Record<"safe" | "market" | "retirement", string> = {
@@ -37,8 +39,22 @@ export function buildAccountRows(
     const lifetimeVersed = a.total_deposits ?? (a.initial_balance + snapshotContributions);
     const perfPct = accountPerfPct(currentBalance, lifetimeVersed);
 
-    return { account: a, currentBalance, progressPct, perfPct, ownerName };
+    const gainEur = currentBalance - lifetimeVersed;
+    return { account: a, currentBalance, progressPct, perfPct, ownerName, gainEur, lifetimeVersed };
   });
+}
+
+export function formatPerf(
+  gain: number,
+  versed: number,
+  unit: "pct" | "eur",
+  money: (n: number, c?: string) => string,
+  currency: string,
+): string {
+  if (versed <= 0) return "—";
+  if (unit === "eur") return `${gain >= 0 ? "+" : ""}${money(gain, currency)}`;
+  const pct = (gain / versed) * 100;
+  return `${pct >= 0 ? "+" : ""}${pct.toFixed(1).replace(".", ",")} %`;
 }
 
 export function groupRowsByCategory(rows: AccountRowData[]): { key: "safe" | "market" | "retirement"; label: string; rows: AccountRowData[]; subtotal: number }[] {
