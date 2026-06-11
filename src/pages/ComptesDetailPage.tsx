@@ -20,7 +20,7 @@ export function ComptesDetailPage() {
   const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
-  if (!account) return <Navigate to="/comptes" replace />;
+  if (!account) return <Navigate to="/" replace />;
 
   const maturity = maturities.find((m) => m.account_id === account.id);
 
@@ -66,6 +66,9 @@ export function ComptesDetailPage() {
     return `Exonération d'IR dans ${when}`;
   }
 
+  const backPath = sidebarSection(account.envelope_type) === "investissements" ? "/investissements" : "/livrets";
+  const backLabel = sidebarSection(account.envelope_type) === "investissements" ? "Actions & Fonds" : "Livrets";
+
   const proj = projection?.per_account.find((p) => p.account_id === account.id);
   const current = proj?.current_balance ?? account.initial_balance;
   const soy = startOfYearBalance(account.id, account.initial_balance, snapshots, portfolioSnapshots);
@@ -76,7 +79,7 @@ export function ComptesDetailPage() {
 
   return (
     <div className="compte-detail">
-      <Link to="/comptes" className="compte-detail-back">← Comptes</Link>
+      <Link to={backPath} className="compte-detail-back">← {backLabel}</Link>
 
       <header className="compte-detail-head">
         <span className="account-dot" style={{ background: themeColor(account.color) }} aria-hidden />

@@ -3,9 +3,9 @@ import "./Topbar.css";
 
 const CRUMB_LABELS: Record<string, string> = {
   "/": "Dashboard",
-  "/comptes": "Comptes",
-  "/portfolio": "Portfolio",
-  "/patrimoine": "Patrimoine",
+  "/investissements": "Actions & Fonds",
+  "/livrets": "Livrets",
+  "/immobilier": "Immobilier",
   "/badges": "Badges",
 };
 

@@ -18,9 +18,9 @@ interface PaletteItem {
 
 const PAGE_ITEMS: PaletteItem[] = [
   { id: "page-dashboard", icon: "◆", label: "Dashboard", kind: "page", to: "/" },
-  { id: "page-comptes", icon: "▣", label: "Comptes", kind: "page", to: "/comptes" },
-  { id: "page-portfolio", icon: "≡", label: "Portfolio", kind: "page", to: "/portfolio" },
-  { id: "page-patrimoine", icon: "⌂", label: "Patrimoine", kind: "page", to: "/patrimoine" },
+  { id: "page-investissements", icon: "≡", label: "Actions & Fonds", kind: "page", to: "/investissements" },
+  { id: "page-livrets", icon: "▣", label: "Livrets", kind: "page", to: "/livrets" },
+  { id: "page-immobilier", icon: "⌂", label: "Immobilier", kind: "page", to: "/immobilier" },
   { id: "page-badges", icon: "★", label: "Badges", kind: "page", to: "/badges" },
 ];
 
@@ -45,10 +45,10 @@ export function SearchPalette({ open, onClose }: Props) {
         id: `compte-${a.id}`, icon: "▣", label: a.label, kind: "compte", to: `/comptes/${a.id}`,
       })),
       ...allPositions.map((p): PaletteItem => ({
-        id: `position-${p.id}`, icon: "≡", label: `${p.ticker} — ${p.label}`, kind: "position", to: "/portfolio",
+        id: `position-${p.id}`, icon: "≡", label: `${p.ticker} — ${p.label}`, kind: "position", to: "/investissements",
       })),
       ...properties.map((p): PaletteItem => ({
-        id: `bien-${p.id}`, icon: "⌂", label: p.label, kind: "bien", to: "/patrimoine",
+        id: `bien-${p.id}`, icon: "⌂", label: p.label, kind: "bien", to: "/immobilier",
       })),
       ...PAGE_ITEMS,
     ];

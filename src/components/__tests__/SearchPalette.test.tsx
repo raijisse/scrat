@@ -44,9 +44,9 @@ describe("SearchPalette", () => {
   it("shows the five pages when the query is empty", () => {
     renderPalette();
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Comptes")).toBeInTheDocument();
-    expect(screen.getByText("Portfolio")).toBeInTheDocument();
-    expect(screen.getByText("Patrimoine")).toBeInTheDocument();
+    expect(screen.getByText("Actions & Fonds")).toBeInTheDocument();
+    expect(screen.getByText("Livrets")).toBeInTheDocument();
+    expect(screen.getByText("Immobilier")).toBeInTheDocument();
     expect(screen.getByText("Badges")).toBeInTheDocument();
   });
 
@@ -90,14 +90,14 @@ describe("SearchPalette", () => {
     const input = screen.getByRole("combobox");
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(navigate).toHaveBeenCalledWith("/comptes");
+    expect(navigate).toHaveBeenCalledWith("/investissements");
   });
 
   it("navigates on result click", () => {
     const onClose = vi.fn();
     renderPalette(true, onClose);
-    fireEvent.click(screen.getByText("Portfolio"));
-    expect(navigate).toHaveBeenCalledWith("/portfolio");
+    fireEvent.click(screen.getByText("Actions & Fonds"));
+    expect(navigate).toHaveBeenCalledWith("/investissements");
     expect(onClose).toHaveBeenCalled();
   });
 

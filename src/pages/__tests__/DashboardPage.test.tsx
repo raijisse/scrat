@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PerfUnitProvider } from "../../PerfUnitContext";
+import { sidebarSection } from "../../utils";
 import type { Household, MaturityStatus } from "../../types";
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
@@ -225,19 +226,16 @@ describe("DashboardPage", () => {
     const { netWorth, projection, accounts: accs } = mockAppData;
     const perAccount = projection?.per_account ?? [];
 
-    // Compute section totals the same way DashboardPage does
+    // Compute section totals using the real sidebarSection utility
     const livretIds = accs
-      .filter((a: { envelope_type: string }) => {
-        // sidebarSection logic: savings → livrets, market → investissements
-        const type = a.envelope_type;
-        return type === "livret_a" || type === "ldd" || type === "csl" || type === "pel" || type === "lep";
-      })
+      .filter((a: { envelope_type: Parameters<typeof sidebarSection>[0] }) =>
+        sidebarSection(a.envelope_type) === "livrets"
+      )
       .map((a: { id: string }) => a.id);
     const investIds = accs
-      .filter((a: { envelope_type: string }) => {
-        const type = a.envelope_type;
-        return type === "pea" || type === "cto" || type === "per" || type === "av" || type === "assurance_vie";
-      })
+      .filter((a: { envelope_type: Parameters<typeof sidebarSection>[0] }) =>
+        sidebarSection(a.envelope_type) === "investissements"
+      )
       .map((a: { id: string }) => a.id);
 
     const sectionLivretTotal = perAccount
