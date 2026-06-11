@@ -273,10 +273,13 @@ pub fn compute_tax_saving(
 
 /// Result of the deductible simulator: the saving from `extra` more euros plus
 /// the marginal bracket the last simulated euro lands in (for "reste tranche X%").
+/// `deductible_capped` is true when the requested `extra` exceeded the household's
+/// remaining deductible capacity and was silently reduced to that capacity.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct SimResult {
     pub saving: f64,
     pub marginal_rate: f64,
+    pub deductible_capped: bool,
 }
 
 /// Simulator: saving if `extra` more deductible euros are paid by the household
@@ -297,7 +300,7 @@ pub fn simulate(
     // Mirror the completeness gate from compute_tax_saving.
     let complete = parts > 0.0 && !household.declarants.is_empty() && revenu > 0.0;
     if !complete {
-        return SimResult { saving: 0.0, marginal_rate: 0.0 };
+        return SimResult { saving: 0.0, marginal_rate: 0.0, deductible_capped: false };
     }
     let already: f64 = household
         .declarants
@@ -310,11 +313,20 @@ pub fn simulate(
         })
         .sum();
     let base = revenu - already;
+
+    let capacity = deductible_capacity(household, per_profile, year);
+    let deductible = match capacity {
+        Some(r) => extra.min(r),
+        None => extra,
+    };
+    let deductible_capped = capacity.map_or(false, |r| extra > r);
+
     SimResult {
-        saving: impot_foyer(base, parts) - impot_foyer(base - extra, parts),
-        // Bracket the last simulated euro lands in: the taxable income after the
-        // full simulated deduction (base - extra).
-        marginal_rate: marginal_rate_at(base - extra, parts),
+        saving: impot_foyer(base, parts) - impot_foyer(base - deductible, parts),
+        // Bracket the last simulated euro lands in: taxable income after the
+        // effective (possibly capped) deduction.
+        marginal_rate: marginal_rate_at(base - deductible, parts),
+        deductible_capped,
     }
 }
 
@@ -727,5 +739,38 @@ mod tests {
         let off = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
             declarants: vec![declarant("a", 50_000.0, CeilingMode::Disabled, None)] };
         assert_eq!(deductible_capacity(&off, &m, 2026), None);
+    }
+
+    // ── Task 3: ceiling-capped simulator ────────────────────────────────────
+
+    #[test]
+    fn test_simulate_uncapped_when_tracking_off() {
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            declarants: vec![declarant("p", 50_000.0, CeilingMode::Disabled, None)] };
+        let m: Map<String, AppData> = Map::new();
+        let r = simulate(&hh, &m, 2026, 3000.0);
+        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(47_000.0, 1.0);
+        assert!((r.saving - expected).abs() < 0.01);
+        assert!(!r.deductible_capped);
+    }
+
+    #[test]
+    fn test_simulate_caps_deductible_at_remaining() {
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(2000.0))] };
+        let m: Map<String, AppData> = Map::new(); // nothing used -> remaining 2000
+        let r = simulate(&hh, &m, 2026, 5000.0); // ask 5000, only 2000 deductible
+        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(48_000.0, 1.0); // on 2000 only
+        assert!((r.saving - expected).abs() < 0.01);
+        assert!(r.deductible_capped);
+    }
+
+    #[test]
+    fn test_simulate_not_capped_when_within_remaining() {
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(8000.0))] };
+        let m: Map<String, AppData> = Map::new();
+        let r = simulate(&hh, &m, 2026, 3000.0);
+        assert!(!r.deductible_capped);
     }
 }
