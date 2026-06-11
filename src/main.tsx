@@ -96,7 +96,7 @@ function mountLogin(error?: string) {
   const root = document.getElementById("root") as HTMLElement;
   root.innerHTML = "";
   const container = document.createElement("div");
-  container.style.cssText = "display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:'JetBrains Mono',monospace;background:#0a0a0f;color:#c0c0d0";
+  container.style.cssText = "display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:'Space Grotesk',sans-serif;background:#0a0a0f;color:#c0c0d0";
   const card = document.createElement("div");
   card.style.cssText = "background:#0f0f1a;border:1px solid #1a1a2e;border-radius:8px;padding:24px;width:280px;text-align:center";
   card.innerHTML = `

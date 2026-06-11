@@ -119,7 +119,7 @@
 
 .col-ticker {
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-family);
   color: var(--violet) !important;
 }
 
