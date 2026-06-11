@@ -8,10 +8,10 @@ const account = {
 } as unknown as Account;
 
 describe("EnvelopeEditModal", () => {
-  it("shows the 9 envelope options", () => {
+  it("shows the 11 envelope options", () => {
     render(<EnvelopeEditModal account={account} onClose={() => {}} onSaved={() => {}} />);
     const select = screen.getByLabelText(/Type d'enveloppe/);
-    expect(select.querySelectorAll("option")).toHaveLength(9);
+    expect(select.querySelectorAll("option")).toHaveLength(11);
   });
 
   it("shows the opening date field only for dated envelopes", () => {

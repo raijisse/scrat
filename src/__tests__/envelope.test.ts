@@ -16,6 +16,6 @@ describe("envelope helpers", () => {
 
   it("has a label for every envelope type", () => {
     expect(ENVELOPE_LABELS.livret_a).toBe("Livret A");
-    expect(Object.keys(ENVELOPE_LABELS)).toHaveLength(9);
+    expect(Object.keys(ENVELOPE_LABELS)).toHaveLength(11);
   });
 });
