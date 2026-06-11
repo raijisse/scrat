@@ -196,6 +196,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
             contribution: 500.0,
             balance: 13200.0,
+            deductible: false,
         });
         let nw = compute_net_worth(&data, &HashMap::new());
         assert_eq!(nw.total_savings, 13200.0);

@@ -128,7 +128,7 @@ mod tests {
         Entry {
             id: format!("e-{}-{}", date.1, date.2), account_id: "a1".into(),
             date: NaiveDate::from_ymd_opt(date.0, date.1, date.2).unwrap(),
-            contribution, balance,
+            contribution, balance, deductible: false,
         }
     }
 

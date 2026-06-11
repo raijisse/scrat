@@ -34,11 +34,11 @@ pub fn get_entries(state: State<'_, AppState>, account_id: Option<String>) -> Re
 }
 
 #[tauri::command]
-pub fn add_entry(state: State<'_, AppState>, account_id: String, date: String, contribution: f64, balance: f64) -> Result<Entry, String> {
+pub fn add_entry(state: State<'_, AppState>, account_id: String, date: String, contribution: f64, balance: f64, deductible: Option<bool>) -> Result<Entry, String> {
     let profile = state.current_profile.lock().unwrap().clone();
     let parsed_date = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
         .map_err(|e| format!("Invalid date format: {}", e))?;
-    let entry = storage::add_entry(&profile, account_id, parsed_date, contribution, balance).map_err(se)?;
+    let entry = storage::add_entry(&profile, account_id, parsed_date, contribution, balance, deductible.unwrap_or(false)).map_err(se)?;
     // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(entry)
 }

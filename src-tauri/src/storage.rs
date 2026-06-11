@@ -118,6 +118,8 @@ pub struct Entry {
     pub date: NaiveDate,
     pub contribution: f64,
     pub balance: f64,
+    #[serde(default)]
+    pub deductible: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -521,7 +523,7 @@ pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
     Ok(())
 }
 
-pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64) -> Result<Entry, StorageError> {
+pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64, deductible: bool) -> Result<Entry, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     // Auto-increment total_deposits when contribution > 0
@@ -538,6 +540,7 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
         date,
         contribution,
         balance,
+        deductible,
     };
     data.entries.push(entry.clone());
     save_data(profile, &data)?;
@@ -972,6 +975,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
             contribution: 500.0,
             balance: 13000.0,
+            deductible: false,
         };
         let json = serde_json::to_string(&entry).unwrap();
         let parsed: Entry = serde_json::from_str(&json).unwrap();
@@ -1198,6 +1202,26 @@ mod tests {
         let parsed: Households = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.households[0].declarants.len(), 2);
         assert_eq!(parsed.households[0].parts, 2.0);
+    }
+
+    #[test]
+    fn test_entry_deductible_defaults_false_on_legacy() {
+        let old = r#"{"id":"e1","account_id":"per","date":"2026-01-10","contribution":1000.0,"balance":1000.0}"#;
+        let e: Entry = serde_json::from_str(old).unwrap();
+        assert!(!e.deductible);
+    }
+
+    #[test]
+    fn test_entry_deductible_roundtrip() {
+        let e = Entry {
+            id: "e1".into(), account_id: "per".into(),
+            date: NaiveDate::from_ymd_opt(2026, 1, 10).unwrap(),
+            contribution: 1000.0, balance: 1000.0, deductible: true,
+        };
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains("\"deductible\":true"));
+        let parsed: Entry = serde_json::from_str(&json).unwrap();
+        assert!(parsed.deductible);
     }
 
     #[test]

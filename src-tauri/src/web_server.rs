@@ -323,6 +323,7 @@ async fn post_entry(
         payload.date,
         payload.contribution,
         payload.balance,
+        false, // deductible not exposed via web API yet (desktop checkbox is Task 7)
     ).map_err(storage_err)?;
     // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(entry))

@@ -47,6 +47,7 @@ fn concurrent_add_entry_loses_no_updates() {
                     chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
                     0.0,
                     1000.0 + i as f64,
+                    false,
                 )
                 .expect("add_entry should succeed");
             })
@@ -91,6 +92,7 @@ fn save_data_backs_up_previous_version_before_overwrite() {
         date: chrono::NaiveDate::from_ymd_opt(2026, 4, 1).unwrap(),
         contribution: 1330.0,
         balance: 22950.0,
+        deductible: false,
     });
     storage::save_data("regis", &real).expect("first save should succeed");
 

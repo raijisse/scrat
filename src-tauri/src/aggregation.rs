@@ -119,6 +119,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2026, 2, 25).unwrap(),
             contribution: 500.0,
             balance: 13200.0,
+            deductible: false,
         }]);
         let snapshots = compute_monthly_snapshots(&data);
         assert_eq!(snapshots.len(), 1);
@@ -138,6 +139,7 @@ mod tests {
                 date: NaiveDate::from_ymd_opt(2026, 3, 5).unwrap(),
                 contribution: 400.0,
                 balance: 13100.0,
+                deductible: false,
             },
             Entry {
                 id: "2".into(),
@@ -145,6 +147,7 @@ mod tests {
                 date: NaiveDate::from_ymd_opt(2026, 3, 20).unwrap(),
                 contribution: 300.0,
                 balance: 13500.0,
+                deductible: false,
             },
         ]);
         let snapshots = compute_monthly_snapshots(&data);
@@ -163,6 +166,7 @@ mod tests {
                 date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
                 contribution: 500.0,
                 balance: 13200.0,
+                deductible: false,
             },
             Entry {
                 id: "2".into(),
@@ -170,6 +174,7 @@ mod tests {
                 date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
                 contribution: 600.0,
                 balance: 14000.0,
+                deductible: false,
             },
         ]);
         let snapshots = compute_monthly_snapshots(&data);
@@ -185,6 +190,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2026, 2, 25).unwrap(),
             contribution: 0.0,
             balance: 11500.0,
+            deductible: false,
         }]);
         let snapshots = compute_monthly_snapshots(&data);
         assert!((snapshots[0].progress_pct - 50.0).abs() < 0.01);

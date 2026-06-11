@@ -167,10 +167,10 @@ mod tests {
         let data = make_data(vec![
             Entry { id: "1".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
-                contribution: 800.0, balance: 13500.0 },
+                contribution: 800.0, balance: 13500.0, deductible: false },
             Entry { id: "2".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
-                contribution: 800.0, balance: 14500.0 },
+                contribution: 800.0, balance: 14500.0, deductible: false },
         ]);
         // today is in April so both Feb and Mar are complete months
         let today = NaiveDate::from_ymd_opt(2026, 4, 5).unwrap();
@@ -187,7 +187,7 @@ mod tests {
         let data = make_data(vec![Entry {
             id: "1".into(), account_id: "pea".into(),
             date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
-            contribution: 0.0, balance: 25000.0,
+            contribution: 0.0, balance: 25000.0, deductible: false,
         }]);
         let today = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
         let proj = compute_projection(&data, today, &HashMap::new());
@@ -207,22 +207,22 @@ mod tests {
         let data = make_data(vec![
             Entry { id: "1".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
-                contribution: 200.0, balance: 12900.0 },
+                contribution: 200.0, balance: 12900.0, deductible: false },
             Entry { id: "2".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
-                contribution: 200.0, balance: 13300.0 },
+                contribution: 200.0, balance: 13300.0, deductible: false },
             Entry { id: "3".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
-                contribution: 200.0, balance: 13700.0 },
+                contribution: 200.0, balance: 13700.0, deductible: false },
             Entry { id: "4".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(),
-                contribution: 800.0, balance: 14700.0 },
+                contribution: 800.0, balance: 14700.0, deductible: false },
             Entry { id: "5".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(),
-                contribution: 800.0, balance: 15700.0 },
+                contribution: 800.0, balance: 15700.0, deductible: false },
             Entry { id: "6".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
-                contribution: 800.0, balance: 16700.0 },
+                contribution: 800.0, balance: 16700.0, deductible: false },
         ]);
         // today is in July so June is the last complete month
         let today = NaiveDate::from_ymd_opt(2026, 7, 5).unwrap();
@@ -243,13 +243,13 @@ mod tests {
         let data = make_data(vec![
             Entry { id: "1".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 1, 25).unwrap(),
-                contribution: 1382.0, balance: 14000.0 },
+                contribution: 1382.0, balance: 14000.0, deductible: false },
             Entry { id: "2".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 2, 25).unwrap(),
-                contribution: 800.0, balance: 15000.0 },
+                contribution: 800.0, balance: 15000.0, deductible: false },
             Entry { id: "3".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 3, 10).unwrap(),
-                contribution: 0.0, balance: 15200.0 },
+                contribution: 0.0, balance: 15200.0, deductible: false },
         ]);
         // today is in March — March should be excluded from average
         let today = NaiveDate::from_ymd_opt(2026, 3, 15).unwrap();
