@@ -1,4 +1,5 @@
 use crate::storage::{self, AppData, EnvelopeType};
+use chrono::{Datelike, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -99,6 +100,72 @@ pub fn compute_envelope_summaries(data: &AppData) -> Vec<EnvelopeSummary> {
                 pct,
                 near_limit,
             }
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MaturityStatus {
+    pub account_id: String,
+    pub envelope_type: EnvelopeType,
+    pub maturity_years: u32,
+    pub matured: bool,
+    pub maturity_date: Option<String>,
+    pub months_remaining: Option<i64>,
+    pub opening_year: Option<i32>,
+    pub needs_opening_date: bool,
+}
+
+/// Whole months from `from` up to `to` (>= 0); a partial final month counts
+/// only once the day-of-month is reached.
+fn months_between(from: NaiveDate, to: NaiveDate) -> i64 {
+    let mut months = (to.year() - from.year()) as i64 * 12
+        + (to.month() as i64 - from.month() as i64);
+    if to.day() < from.day() {
+        months -= 1;
+    }
+    months.max(0)
+}
+
+/// One MaturityStatus per account whose envelope has a `maturity_years`.
+/// `today` is passed in (testable; the command will supply `Local::now().date_naive()`).
+pub fn compute_maturities(data: &AppData, today: NaiveDate) -> Vec<MaturityStatus> {
+    data.accounts
+        .iter()
+        .filter_map(|account| {
+            let years = rule_for(account.envelope_type).maturity_years?;
+            Some(match account.opening_date {
+                None => MaturityStatus {
+                    account_id: account.id.clone(),
+                    envelope_type: account.envelope_type,
+                    maturity_years: years,
+                    matured: false,
+                    maturity_date: None,
+                    months_remaining: None,
+                    opening_year: None,
+                    needs_opening_date: true,
+                },
+                Some(opened) => {
+                    let maturity = opened
+                        .checked_add_months(Months::new(years * 12))
+                        .unwrap_or(opened);
+                    let matured = today >= maturity;
+                    MaturityStatus {
+                        account_id: account.id.clone(),
+                        envelope_type: account.envelope_type,
+                        maturity_years: years,
+                        matured,
+                        maturity_date: Some(maturity.format("%Y-%m-%d").to_string()),
+                        months_remaining: if matured {
+                            None
+                        } else {
+                            Some(months_between(today, maturity))
+                        },
+                        opening_year: Some(opened.year()),
+                        needs_opening_date: false,
+                    }
+                }
+            })
         })
         .collect()
 }
@@ -231,6 +298,70 @@ mod tests {
         assert_eq!(rule_for(EnvelopeType::PeaPme).maturity_years, Some(5));
         assert_eq!(rule_for(EnvelopeType::AssuranceVie).maturity_years, Some(8));
         assert_eq!(rule_for(EnvelopeType::LivretA).maturity_years, None);
+    }
+
+    fn dated_account(id: &str, env: EnvelopeType, opened: Option<chrono::NaiveDate>) -> Account {
+        Account {
+            id: id.into(), label: "X".into(), initial_balance: 0.0, target: 0.0,
+            color: "#fff".into(), target_history: StdHashMap::new(),
+            total_deposits: None, envelope_type: env, opening_date: opened,
+            needs_typing: false, legacy_category: None,
+        }
+    }
+
+    fn data_with_account(acc: Account) -> AppData {
+        let mut d = AppData::default_data();
+        d.accounts = vec![acc];
+        d.entries = vec![];
+        d
+    }
+
+    #[test]
+    fn test_maturity_matured_pea() {
+        let data = data_with_account(dated_account("p", EnvelopeType::Pea, chrono::NaiveDate::from_ymd_opt(2018, 3, 1)));
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let m = &compute_maturities(&data, today)[0];
+        assert!(m.matured);
+        assert_eq!(m.maturity_date.as_deref(), Some("2023-03-01"));
+        assert_eq!(m.opening_year, Some(2018));
+        assert_eq!(m.months_remaining, None);
+        assert!(!m.needs_opening_date);
+    }
+
+    #[test]
+    fn test_maturity_pending_av() {
+        let data = data_with_account(dated_account("a", EnvelopeType::AssuranceVie, chrono::NaiveDate::from_ymd_opt(2024, 1, 1)));
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let m = &compute_maturities(&data, today)[0];
+        assert!(!m.matured);
+        assert_eq!(m.maturity_date.as_deref(), Some("2032-01-01"));
+        assert_eq!(m.months_remaining, Some(72));
+        assert_eq!(m.maturity_years, 8);
+    }
+
+    #[test]
+    fn test_maturity_exact_on_date_is_matured() {
+        let data = data_with_account(dated_account("p", EnvelopeType::Pea, chrono::NaiveDate::from_ymd_opt(2021, 6, 1)));
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let m = &compute_maturities(&data, today)[0];
+        assert!(m.matured);
+    }
+
+    #[test]
+    fn test_maturity_needs_opening_date() {
+        let data = data_with_account(dated_account("p", EnvelopeType::Pea, None));
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let m = &compute_maturities(&data, today)[0];
+        assert!(m.needs_opening_date);
+        assert!(!m.matured);
+        assert!(m.maturity_date.is_none());
+    }
+
+    #[test]
+    fn test_maturity_absent_for_non_dated_envelope() {
+        let data = data_with_account(dated_account("l", EnvelopeType::LivretA, chrono::NaiveDate::from_ymd_opt(2020, 1, 1)));
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        assert!(compute_maturities(&data, today).is_empty());
     }
 
     #[test]
