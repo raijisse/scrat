@@ -1,5 +1,6 @@
 {
   "year": 2026,
+  "pass": 47100,
   "parts_per_child": [0.5, 0.5, 1.0],
   "brackets": [
     { "up_to": 11497,  "rate": 0.00 },

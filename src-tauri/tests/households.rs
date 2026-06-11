@@ -1,5 +1,5 @@
 mod common;
-use scrat_lib::storage::{load_households, save_households, Households, Household, Declarant};
+use scrat_lib::storage::{load_households, save_households, CeilingMode, Households, Household, Declarant};
 use scrat_lib::commands::tax::{compute_all_savings, validate_household};
 
 #[test]
@@ -21,7 +21,9 @@ fn test_save_then_load_households() {
     let (_dir, _guard) = common::set_temp_data_dir("households-roundtrip");
     let hh = Households { households: vec![Household {
         id: "f1".into(), label: "F".into(), parts: 2.0,
-        declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0 }],
+        declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
+            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+        mutualize_ceilings: false,
     }]};
     save_households(&hh).unwrap();
     let loaded = load_households().unwrap();
@@ -34,7 +36,9 @@ fn valid_household() -> Household {
         id: "f1".into(),
         label: "F".into(),
         parts: 1.0,
-        declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0 }],
+        declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
+            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+        mutualize_ceilings: false,
     }
 }
 

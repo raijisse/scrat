@@ -13,6 +13,7 @@ pub struct Bracket {
 struct BracketsFile {
     #[allow(dead_code)]
     year: u16,
+    pass: f64,
     parts_per_child: Vec<f64>,
     brackets: Vec<Bracket>,
 }
@@ -24,6 +25,10 @@ fn file() -> &'static BracketsFile {
 
 pub fn brackets() -> &'static [Bracket] {
     &file().brackets
+}
+
+pub fn pass() -> f64 {
+    file().pass
 }
 
 /// Progressive tax on a per-part quotient. Sums each bracket slice × its rate.
@@ -66,10 +71,25 @@ pub fn parts_for(declarants: u32, children: u32) -> f64 {
     parts
 }
 
-use crate::storage::{AppData, Household};
+use crate::storage::{AppData, CeilingMode, Declarant, Household};
 use chrono::Datelike;
 use serde::Serialize;
 use std::collections::HashMap;
+
+/// Resolved deductibility ceiling for a declarant. None when tracking is off.
+/// `estimated` uses taxable_income as a proxy for professional income (an
+/// approximation, labelled "estimation" in the UI), clamped between 10% of PASS
+/// and 10% of 8 PASS. No 3-year carryforward (that's captured by `exact`).
+pub fn resolve_ceiling(d: &Declarant) -> Option<f64> {
+    match d.ceiling_mode {
+        CeilingMode::Disabled => None,
+        CeilingMode::Exact => d.ceiling_amount,
+        CeilingMode::Estimated => {
+            let p = pass();
+            Some((0.10 * d.taxable_income).clamp(0.10 * p, 0.10 * 8.0 * p))
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DeclarantSaving {
@@ -303,8 +323,41 @@ mod tests {
 
     // ── Task 4: cross-profile PER tax-saving computation + simulator ─────────
 
-    use crate::storage::{Account, AppData, Declarant, Entry, EnvelopeType, Household};
+    use crate::storage::{Account, AppData, CeilingMode, Declarant, Entry, EnvelopeType, Household};
     use std::collections::HashMap as Map;
+
+    #[test]
+    fn test_pass_present_and_positive() {
+        assert!(pass() > 0.0);
+    }
+
+    #[test]
+    fn test_resolve_ceiling_disabled_is_none() {
+        let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
+            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None };
+        assert!(resolve_ceiling(&d).is_none());
+    }
+
+    #[test]
+    fn test_resolve_ceiling_exact_returns_amount() {
+        let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
+            ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(8000.0) };
+        assert_eq!(resolve_ceiling(&d), Some(8000.0));
+    }
+
+    #[test]
+    fn test_resolve_ceiling_estimated_clamps() {
+        let p = pass();
+        let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
+            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None };
+        assert!((resolve_ceiling(&d).unwrap() - 5000.0).abs() < 0.01);
+        let low = Declarant { profile_id: "p".into(), taxable_income: 1000.0,
+            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None };
+        assert!((resolve_ceiling(&low).unwrap() - 0.10 * p).abs() < 0.01);
+        let high = Declarant { profile_id: "p".into(), taxable_income: 5_000_000.0,
+            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None };
+        assert!((resolve_ceiling(&high).unwrap() - 0.10 * 8.0 * p).abs() < 0.01);
+    }
 
     fn per_account(id: &str) -> Account {
         Account {
@@ -339,7 +392,9 @@ mod tests {
             id: "h".into(),
             label: "F".into(),
             parts: 1.0,
-            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 31_000.0 }],
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 31_000.0,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            mutualize_ceilings: false,
         };
         let mut data = AppData::default_data();
         data.accounts = vec![per_account("per1")];
@@ -361,9 +416,12 @@ mod tests {
             label: "F".into(),
             parts: 2.0,
             declarants: vec![
-                Declarant { profile_id: "a".into(), taxable_income: 50_000.0 },
-                Declarant { profile_id: "b".into(), taxable_income: 40_000.0 },
+                Declarant { profile_id: "a".into(), taxable_income: 50_000.0,
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                Declarant { profile_id: "b".into(), taxable_income: 40_000.0,
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
             ],
+            mutualize_ceilings: false,
         };
         let mut da = AppData::default_data();
         da.accounts = vec![per_account("pa")];
@@ -387,7 +445,9 @@ mod tests {
             id: "h".into(),
             label: "F".into(),
             parts: 1.0,
-            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            mutualize_ceilings: false,
         };
         let mut data = AppData::default_data();
         data.accounts = vec![per_account("per1")];
@@ -408,7 +468,9 @@ mod tests {
             id: "h".into(),
             label: "F".into(),
             parts: 1.0,
-            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 0.0 }],
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 0.0,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            mutualize_ceilings: false,
         };
         let m: Map<String, AppData> = Map::new();
         let s = compute_tax_saving(&hh, &m, 2026);
@@ -422,7 +484,9 @@ mod tests {
             id: "h".into(),
             label: "F".into(),
             parts: 1.0,
-            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            mutualize_ceilings: false,
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
@@ -438,7 +502,9 @@ mod tests {
             id: "h".into(),
             label: "F".into(),
             parts: 1.0,
-            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            mutualize_ceilings: false,
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
@@ -455,7 +521,9 @@ mod tests {
             id: "h".into(),
             label: "F".into(),
             parts: 1.0,
-            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            mutualize_ceilings: false,
         };
         let mut data = AppData::default_data();
         let mut livret = per_account("liv");
@@ -476,9 +544,12 @@ mod tests {
             label: "F".into(),
             parts: 2.0,
             declarants: vec![
-                Declarant { profile_id: "work".into(), taxable_income: 50_000.0 },
-                Declarant { profile_id: "home".into(), taxable_income: 0.0 },
+                Declarant { profile_id: "work".into(), taxable_income: 50_000.0,
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                Declarant { profile_id: "home".into(), taxable_income: 0.0,
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
             ],
+            mutualize_ceilings: false,
         };
         let mut data = AppData::default_data();
         data.accounts = vec![per_account("per1")];
@@ -499,9 +570,12 @@ mod tests {
             label: "F".into(),
             parts: 2.0,
             declarants: vec![
-                Declarant { profile_id: "a".into(), taxable_income: 0.0 },
-                Declarant { profile_id: "b".into(), taxable_income: 0.0 },
+                Declarant { profile_id: "a".into(), taxable_income: 0.0,
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                Declarant { profile_id: "b".into(), taxable_income: 0.0,
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
             ],
+            mutualize_ceilings: false,
         };
         let m: Map<String, AppData> = Map::new();
         let s = compute_tax_saving(&hh, &m, 2026);
@@ -515,7 +589,9 @@ mod tests {
             id: "h".into(),
             label: "F".into(),
             parts: 2.0,
-            declarants: vec![Declarant { profile_id: "a".into(), taxable_income: 0.0 }],
+            declarants: vec![Declarant { profile_id: "a".into(), taxable_income: 0.0,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            mutualize_ceilings: false,
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);

@@ -258,10 +258,23 @@ pub fn save_config(config: &WebConfig) -> Result<(), StorageError> {
 
 // --- Fiscal household model ---
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CeilingMode {
+    #[default]
+    Disabled,
+    Exact,
+    Estimated,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Declarant {
     pub profile_id: String,
     pub taxable_income: f64,
+    #[serde(default)]
+    pub ceiling_mode: CeilingMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ceiling_amount: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -270,6 +283,8 @@ pub struct Household {
     pub label: String,
     pub parts: f64,
     pub declarants: Vec<Declarant>,
+    #[serde(default)]
+    pub mutualize_ceilings: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1193,9 +1208,12 @@ mod tests {
                 label: "Foyer".into(),
                 parts: 2.0,
                 declarants: vec![
-                    Declarant { profile_id: "regis".into(), taxable_income: 45000.0 },
-                    Declarant { profile_id: "eva".into(), taxable_income: 38000.0 },
+                    Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
+                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    Declarant { profile_id: "eva".into(), taxable_income: 38000.0,
+                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
                 ],
+                mutualize_ceilings: false,
             }],
         };
         let json = serde_json::to_string(&h).unwrap();
@@ -1222,6 +1240,28 @@ mod tests {
         assert!(json.contains("\"deductible\":true"));
         let parsed: Entry = serde_json::from_str(&json).unwrap();
         assert!(parsed.deductible);
+    }
+
+    #[test]
+    fn test_declarant_ceiling_defaults_on_legacy() {
+        let old = r#"{"profile_id":"regis","taxable_income":45000.0}"#;
+        let d: Declarant = serde_json::from_str(old).unwrap();
+        assert_eq!(d.ceiling_mode, CeilingMode::Disabled);
+        assert!(d.ceiling_amount.is_none());
+    }
+
+    #[test]
+    fn test_household_mutualize_defaults_false_on_legacy() {
+        let old = r#"{"id":"f","label":"F","parts":2.0,"declarants":[]}"#;
+        let h: Household = serde_json::from_str(old).unwrap();
+        assert!(!h.mutualize_ceilings);
+    }
+
+    #[test]
+    fn test_ceiling_mode_snake_case() {
+        assert_eq!(serde_json::to_string(&CeilingMode::Exact).unwrap(), "\"exact\"");
+        let m: CeilingMode = serde_json::from_str("\"estimated\"").unwrap();
+        assert_eq!(m, CeilingMode::Estimated);
     }
 
     #[test]
