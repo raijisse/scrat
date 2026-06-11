@@ -175,6 +175,11 @@ export interface TaxSaving {
   complete: boolean;
 }
 
+export interface SimResult {
+  saving: number;
+  marginal_rate: number;
+}
+
 export interface DashboardData {
   accounts: Account[];
   entries: Entry[];

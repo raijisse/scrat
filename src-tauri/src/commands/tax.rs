@@ -1,5 +1,5 @@
 use crate::storage::{self, AppData, Household, StorageError};
-use crate::tax::{compute_tax_saving, simulate, TaxSaving};
+use crate::tax::{compute_tax_saving, simulate, SimResult, TaxSaving};
 use crate::commands::AppState;
 use chrono::{Datelike, Local};
 use std::collections::HashMap;
@@ -60,7 +60,7 @@ pub fn delete_household(_state: State<'_, AppState>, household_id: String) -> Re
 }
 
 #[tauri::command]
-pub fn simulate_per_contribution(_state: State<'_, AppState>, household_id: String, extra: f64) -> Result<f64, String> {
+pub fn simulate_per_contribution(_state: State<'_, AppState>, household_id: String, extra: f64) -> Result<SimResult, String> {
     let households = storage::load_households().map_err(se)?.households;
     let h = households.iter().find(|h| h.id == household_id)
         .ok_or_else(|| "household not found".to_string())?;

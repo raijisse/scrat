@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Household, TaxSaving, Profile } from "../types";
+import type { Household, TaxSaving, Profile, SimResult } from "../types";
 import { useMoney } from "../utils/money";
 import "./FoyerPanel.css";
 
@@ -17,7 +17,7 @@ export function FoyerPanel({ household, saving, profiles, currency }: Props) {
   const storeKey = `scrat.foyer.integrated.${household.id}`;
   const [integrated, setIntegrated] = useState(() => localStorage.getItem(storeKey) !== "false");
   const [extra, setExtra] = useState(0);
-  const [simSaving, setSimSaving] = useState<number | null>(null);
+  const [sim, setSim] = useState<SimResult | null>(null);
 
   const nameOf = (pid: string) => profiles.find((p) => p.id === pid)?.name ?? pid;
   const toggle = () => {
@@ -67,12 +67,14 @@ export function FoyerPanel({ household, saving, profiles, currency }: Props) {
           onChange={async (e) => {
             const v = parseInt(e.target.value, 10);
             setExtra(v);
-            const s = await invoke<number>("simulate_per_contribution", { householdId: household.id, extra: v });
-            setSimSaving(s);
+            const s = await invoke<SimResult>("simulate_per_contribution", { householdId: household.id, extra: v });
+            setSim(s);
           }}
         />
-        {simSaving != null && extra > 0 && (
-          <span className="foyer-sim-result">→ + {money(simSaving, currency)} d'économie</span>
+        {sim != null && extra > 0 && (
+          <span className="foyer-sim-result">
+            → + {money(sim.saving, currency)} d'économie · tranche {(sim.marginal_rate * 100).toFixed(0)}%
+          </span>
         )}
       </div>
     </section>

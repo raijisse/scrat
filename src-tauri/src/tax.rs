@@ -180,23 +180,33 @@ pub fn compute_tax_saving(
     }
 }
 
+/// Result of the deductible simulator: the saving from `extra` more euros plus
+/// the marginal bracket the last simulated euro lands in (for "reste tranche X%").
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SimResult {
+    pub saving: f64,
+    pub marginal_rate: f64,
+}
+
 /// Simulator: saving if `extra` more deductible euros are paid by the household
-/// this year, on top of what's already recorded.
+/// this year, on top of what's already recorded, along with the marginal bracket
+/// reached after the simulated deduction.
 ///
 /// Uses the same completeness predicate as `compute_tax_saving` (foyer-level
 /// total income > 0) so the slider is always consistent with the headline saving.
+/// When incomplete, returns zero saving AND zero rate.
 pub fn simulate(
     household: &Household,
     per_profile: &HashMap<String, AppData>,
     year: i32,
     extra: f64,
-) -> f64 {
+) -> SimResult {
     let parts = household.parts;
     let revenu: f64 = household.declarants.iter().map(|d| d.taxable_income).sum();
     // Mirror the completeness gate from compute_tax_saving.
     let complete = parts > 0.0 && !household.declarants.is_empty() && revenu > 0.0;
     if !complete {
-        return 0.0;
+        return SimResult { saving: 0.0, marginal_rate: 0.0 };
     }
     let already: f64 = household
         .declarants
@@ -209,7 +219,12 @@ pub fn simulate(
         })
         .sum();
     let base = revenu - already;
-    impot_foyer(base, parts) - impot_foyer(base - extra, parts)
+    SimResult {
+        saving: impot_foyer(base, parts) - impot_foyer(base - extra, parts),
+        // Bracket the last simulated euro lands in: the taxable income after the
+        // full simulated deduction (base - extra).
+        marginal_rate: marginal_rate_at(base - extra, parts),
+    }
 }
 
 #[cfg(test)]
@@ -412,7 +427,24 @@ mod tests {
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
         let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(47_000.0, 1.0);
-        assert!((sim - expected).abs() < 0.01);
+        assert!((sim.saving - expected).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_simulate_reports_reached_marginal_bracket() {
+        // 50k income / 1 part, +3000 deductible → taxable lands at 47 000,
+        // which is in the 30% band (29 315 < 47 000 < 83 823).
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 1.0,
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+        };
+        let m: Map<String, AppData> = Map::new();
+        let sim = simulate(&hh, &m, 2026, 3000.0);
+        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(47_000.0, 1.0);
+        assert!((sim.saving - expected).abs() < 0.01);
+        assert_eq!(sim.marginal_rate, 0.30, "last simulated euro lands in the 30% band");
     }
 
     #[test]
@@ -486,6 +518,8 @@ mod tests {
             declarants: vec![Declarant { profile_id: "a".into(), taxable_income: 0.0 }],
         };
         let m: Map<String, AppData> = Map::new();
-        assert_eq!(simulate(&hh, &m, 2026, 3000.0), 0.0);
+        let sim = simulate(&hh, &m, 2026, 3000.0);
+        assert_eq!(sim.saving, 0.0);
+        assert_eq!(sim.marginal_rate, 0.0);
     }
 }
