@@ -69,3 +69,18 @@ fn test_validate_rejects_household_without_declarant() {
     h.declarants.clear();
     assert_eq!(validate_household(&h), Err("foyer sans déclarant".to_string()));
 }
+
+#[test]
+fn test_validate_rejects_negative_ceiling() {
+    let mut h = valid_household();
+    h.declarants[0].ceiling_mode = scrat_lib::storage::CeilingMode::Exact;
+    h.declarants[0].ceiling_amount = Some(-100.0);
+    assert_eq!(validate_household(&h), Err("plafond négatif".to_string()));
+}
+
+#[test]
+fn test_compute_all_ceilings_empty_when_no_households() {
+    let (_dir, _guard) = common::set_temp_data_dir("ceil-empty");
+    let st = scrat_lib::commands::tax::compute_all_ceilings().unwrap();
+    assert!(st.is_empty());
+}

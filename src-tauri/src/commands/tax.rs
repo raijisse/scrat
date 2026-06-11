@@ -1,5 +1,5 @@
-use crate::storage::{self, AppData, Household, StorageError};
-use crate::tax::{compute_tax_saving, simulate, SimResult, TaxSaving};
+use crate::storage::{self, AppData, CeilingMode, Household, StorageError};
+use crate::tax::{ceiling_status, compute_tax_saving, simulate, CeilingStatus, SimResult, TaxSaving};
 use crate::commands::AppState;
 use chrono::{Datelike, Local};
 use std::collections::HashMap;
@@ -55,6 +55,15 @@ pub fn validate_household(h: &Household) -> Result<(), String> {
     if h.declarants.iter().any(|d| d.taxable_income < 0.0) {
         return Err("revenu imposable négatif".to_string());
     }
+    for d in &h.declarants {
+        if d.ceiling_mode == CeilingMode::Exact {
+            if let Some(amount) = d.ceiling_amount {
+                if amount < 0.0 {
+                    return Err("plafond négatif".to_string());
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -94,4 +103,25 @@ pub fn dashboard_savings() -> Vec<TaxSaving> {
         Ok(v) => v,
         Err(e) => { eprintln!("[scrat] tax: could not compute household savings: {e}"); Vec::new() }
     }
+}
+
+/// Free function (testable without a Tauri runtime): compute ceiling status for all households.
+pub fn compute_all_ceilings() -> Result<Vec<CeilingStatus>, StorageError> {
+    let households = storage::load_households()?.households;
+    let data = load_declarant_data(&households);
+    let year = Local::now().year();
+    Ok(households.iter().map(|h| ceiling_status(h, &data, year)).collect())
+}
+
+/// Compute ceiling status for the dashboard, degrading to empty (logged) on storage error.
+pub fn dashboard_ceilings() -> Vec<CeilingStatus> {
+    match compute_all_ceilings() {
+        Ok(v) => v,
+        Err(e) => { eprintln!("[scrat] tax: could not compute household ceilings: {e}"); Vec::new() }
+    }
+}
+
+#[tauri::command]
+pub fn get_ceiling_status(_state: State<'_, AppState>) -> Result<Vec<CeilingStatus>, String> {
+    compute_all_ceilings().map_err(se)
 }

@@ -116,6 +116,7 @@ pub fn run() {
             commands::portfolio::get_quotes,
             // tax / households
             commands::tax::get_tax_saving,
+            commands::tax::get_ceiling_status,
             commands::tax::get_households,
             commands::tax::set_household,
             commands::tax::delete_household,
