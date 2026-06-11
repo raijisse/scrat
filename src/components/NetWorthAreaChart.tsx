@@ -1,0 +1,84 @@
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+import { useMoney } from "../utils/money";
+import "./NetWorthAreaChart.css";
+
+export interface NetWorthPoint {
+  label: string;
+  value: number;
+}
+
+interface Props {
+  data: NetWorthPoint[];
+  currency: string;
+}
+
+const GRADIENT_ID = "nwchart-gradient";
+
+function NWTooltip({
+  active,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload,
+  currency,
+}: {
+  active?: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload?: any[];
+  currency: string;
+}) {
+  const money = useMoney();
+  if (!active || !payload?.length) return null;
+  const point = payload[0]?.payload as NetWorthPoint;
+  return (
+    <div className="nwchart-tooltip">
+      <span className="nwchart-tooltip-label">{point.label}</span>
+      <span className="nwchart-tooltip-value">{money(point.value, currency)}</span>
+    </div>
+  );
+}
+
+export function NetWorthAreaChart({ data, currency }: Props) {
+  if (data.length === 0) {
+    return <div className="nwchart-empty">Pas encore d'historique</div>;
+  }
+
+  return (
+    <div className="nwchart">
+      <ResponsiveContainer width="100%" height={160}>
+        <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
+          <defs>
+            <linearGradient id={GRADIENT_ID} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--violet)" stopOpacity={0.25} />
+              <stop offset="100%" stopColor="var(--violet)" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <XAxis
+            dataKey="label"
+            stroke="var(--text-secondary)"
+            fontSize={10}
+            tickLine={false}
+            axisLine={false}
+          />
+          <Tooltip
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            content={(props: any) => <NWTooltip {...props} currency={currency} />}
+          />
+          <Area
+            type="monotone"
+            dataKey="value"
+            stroke="var(--violet)"
+            strokeWidth={2}
+            fill={`url(#${GRADIENT_ID})`}
+            dot={false}
+            activeDot={{ r: 3, fill: "var(--violet)", strokeWidth: 0 }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

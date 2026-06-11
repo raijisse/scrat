@@ -1,0 +1,72 @@
+/* ── NetWorthAreaChart ── */
+
+.nwchart {
+  width: 100%;
+}
+
+.nwchart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.nwchart-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.nwchart-tooltip-label {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.nwchart-tooltip-value {
+  color: var(--violet);
+  font-weight: 600;
+}
+
+/* ── PeriodTabs ── */
+
+.period-tabs {
+  display: flex;
+  gap: 2px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px;
+  width: fit-content;
+}
+
+.period-tabs button {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.period-tabs button:hover {
+  color: var(--violet);
+  background: color-mix(in srgb, var(--violet) 8%, transparent);
+}
+
+.period-tabs button.on {
+  background: var(--violet);
+  color: var(--violet-on);
+  font-weight: 600;
+}
