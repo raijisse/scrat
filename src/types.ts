@@ -45,6 +45,7 @@ export interface Entry {
   date: string;
   contribution: number;
   balance: number;
+  deductible?: boolean;
 }
 
 export interface MonthlySnapshot {
@@ -147,6 +148,33 @@ export interface SearchResult {
   quote_type: string;
 }
 
+export interface Declarant {
+  profile_id: string;
+  taxable_income: number;
+}
+
+export interface Household {
+  id: string;
+  label: string;
+  parts: number;
+  declarants: Declarant[];
+}
+
+export interface DeclarantSaving {
+  profile_id: string;
+  deductible: number;
+  saving: number;
+}
+
+export interface TaxSaving {
+  household_id: string;
+  total_deductible: number;
+  total_saving: number;
+  per_declarant: DeclarantSaving[];
+  marginal_rate: number;
+  complete: boolean;
+}
+
 export interface DashboardData {
   accounts: Account[];
   entries: Entry[];
@@ -162,4 +190,5 @@ export interface DashboardData {
   property_updates: PropertyUpdate[];
   portfolio_snapshots: Record<string, number>;
   envelope_summaries: EnvelopeSummary[];
+  tax_savings: TaxSaving[];
 }
