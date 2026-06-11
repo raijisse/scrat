@@ -66,6 +66,137 @@ pub fn parts_for(declarants: u32, children: u32) -> f64 {
     parts
 }
 
+use crate::storage::{AppData, Household};
+use chrono::Datelike;
+use serde::Serialize;
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeclarantSaving {
+    pub profile_id: String,
+    pub deductible: f64,
+    pub saving: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TaxSaving {
+    pub household_id: String,
+    pub total_deductible: f64,
+    pub total_saving: f64,
+    pub per_declarant: Vec<DeclarantSaving>,
+    pub marginal_rate: f64,
+    pub complete: bool,
+}
+
+/// Sum of current-year deductible contributions on a declarant's PER accounts.
+fn deductible_per_total(data: &AppData, year: i32) -> f64 {
+    let per_ids: std::collections::HashSet<&str> = data
+        .accounts
+        .iter()
+        .filter(|a| a.envelope_type == crate::storage::EnvelopeType::Per)
+        .map(|a| a.id.as_str())
+        .collect();
+    data.entries
+        .iter()
+        .filter(|e| {
+            e.deductible
+                && e.contribution > 0.0
+                && e.date.year() == year
+                && per_ids.contains(e.account_id.as_str())
+        })
+        .map(|e| e.contribution)
+        .sum()
+}
+
+/// Marginal bracket rate at a given household income (for display).
+fn marginal_rate_at(revenu_total: f64, parts: f64) -> f64 {
+    if parts <= 0.0 {
+        return 0.0;
+    }
+    let q = revenu_total / parts;
+    let mut rate = 0.0;
+    let mut lower = 0.0;
+    for b in brackets() {
+        if q > lower {
+            rate = b.rate;
+        }
+        lower = b.up_to.unwrap_or(f64::INFINITY);
+    }
+    rate
+}
+
+/// Compute the tax saving for ONE household. `per_profile` maps each declarant's
+/// profile_id to its loaded AppData. Per-declarant split is a marginal cascade in
+/// declarant order; the cascade sums exactly to IR(R) − IR(R − Σ deductible).
+pub fn compute_tax_saving(
+    household: &Household,
+    per_profile: &HashMap<String, AppData>,
+    year: i32,
+) -> TaxSaving {
+    let parts = household.parts;
+    let revenu: f64 = household.declarants.iter().map(|d| d.taxable_income).sum();
+    let complete = parts > 0.0
+        && !household.declarants.is_empty()
+        && household.declarants.iter().all(|d| d.taxable_income > 0.0);
+
+    let mut per_declarant = Vec::new();
+    let mut consumed = 0.0;
+    for d in &household.declarants {
+        let ded = per_profile
+            .get(&d.profile_id)
+            .map(|ad| deductible_per_total(ad, year))
+            .unwrap_or(0.0);
+        let before = impot_foyer(revenu - consumed, parts);
+        let after = impot_foyer(revenu - consumed - ded, parts);
+        per_declarant.push(DeclarantSaving {
+            profile_id: d.profile_id.clone(),
+            deductible: ded,
+            saving: if complete { before - after } else { 0.0 },
+        });
+        consumed += ded;
+    }
+
+    let total_deductible = consumed;
+    let total_saving = if complete {
+        impot_foyer(revenu, parts) - impot_foyer(revenu - total_deductible, parts)
+    } else {
+        0.0
+    };
+
+    TaxSaving {
+        household_id: household.id.clone(),
+        total_deductible,
+        total_saving,
+        per_declarant,
+        marginal_rate: marginal_rate_at(revenu, parts),
+        complete,
+    }
+}
+
+/// Simulator: saving if `extra` more deductible euros are paid by the household
+/// this year, on top of what's already recorded.
+pub fn simulate(
+    household: &Household,
+    per_profile: &HashMap<String, AppData>,
+    year: i32,
+    extra: f64,
+) -> f64 {
+    let parts = household.parts;
+    let revenu: f64 = household.declarants.iter().map(|d| d.taxable_income).sum();
+    let already: f64 = household
+        .declarants
+        .iter()
+        .map(|d| {
+            per_profile
+                .get(&d.profile_id)
+                .map(|ad| deductible_per_total(ad, year))
+                .unwrap_or(0.0)
+        })
+        .sum();
+    let base = revenu - already;
+    impot_foyer(base, parts) - impot_foyer(base - extra, parts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +269,155 @@ mod tests {
             + 0.41 * (180_294.0 - 83_823.0)
             + 0.45 * (250_000.0 - 180_294.0);
         assert!((impot_par_part(250_000.0) - expected).abs() < 0.01);
+    }
+
+    // ── Task 4: cross-profile PER tax-saving computation + simulator ─────────
+
+    use crate::storage::{Account, AppData, Declarant, Entry, EnvelopeType, Household};
+    use std::collections::HashMap as Map;
+
+    fn per_account(id: &str) -> Account {
+        Account {
+            id: id.into(),
+            label: "PER".into(),
+            initial_balance: 0.0,
+            target: 0.0,
+            color: "#fff".into(),
+            target_history: std::collections::HashMap::new(),
+            total_deposits: None,
+            envelope_type: EnvelopeType::Per,
+            opening_date: None,
+            needs_typing: false,
+            legacy_category: None,
+        }
+    }
+
+    fn deductible_entry(account_id: &str, year: i32, amount: f64) -> Entry {
+        Entry {
+            id: format!("e-{account_id}-{amount}"),
+            account_id: account_id.into(),
+            date: chrono::NaiveDate::from_ymd_opt(year, 6, 1).unwrap(),
+            contribution: amount,
+            balance: amount,
+            deductible: true,
+        }
+    }
+
+    #[test]
+    fn test_saving_captures_bracket_crossing() {
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 1.0,
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 31_000.0 }],
+        };
+        let mut data = AppData::default_data();
+        data.accounts = vec![per_account("per1")];
+        data.entries = vec![deductible_entry("per1", 2026, 2000.0)];
+        let mut per_profile: Map<String, AppData> = Map::new();
+        per_profile.insert("p".into(), data);
+
+        let s = compute_tax_saving(&hh, &per_profile, 2026);
+        let expected = impot_foyer(31_000.0, 1.0) - impot_foyer(29_000.0, 1.0);
+        assert!((s.total_saving - expected).abs() < 0.01);
+        assert_eq!(s.total_deductible, 2000.0);
+        assert!((s.per_declarant[0].saving - s.total_saving).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_per_declarant_sums_to_total() {
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 2.0,
+            declarants: vec![
+                Declarant { profile_id: "a".into(), taxable_income: 50_000.0 },
+                Declarant { profile_id: "b".into(), taxable_income: 40_000.0 },
+            ],
+        };
+        let mut da = AppData::default_data();
+        da.accounts = vec![per_account("pa")];
+        da.entries = vec![deductible_entry("pa", 2026, 3000.0)];
+        let mut db = AppData::default_data();
+        db.accounts = vec![per_account("pb")];
+        db.entries = vec![deductible_entry("pb", 2026, 1000.0)];
+        let mut m: Map<String, AppData> = Map::new();
+        m.insert("a".into(), da);
+        m.insert("b".into(), db);
+
+        let s = compute_tax_saving(&hh, &m, 2026);
+        let sum: f64 = s.per_declarant.iter().map(|d| d.saving).sum();
+        assert!((sum - s.total_saving).abs() < 0.01);
+        assert_eq!(s.total_deductible, 4000.0);
+    }
+
+    #[test]
+    fn test_only_current_year_deductible_per_counted() {
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 1.0,
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+        };
+        let mut data = AppData::default_data();
+        data.accounts = vec![per_account("per1")];
+        data.entries = vec![
+            deductible_entry("per1", 2026, 2000.0),
+            deductible_entry("per1", 2025, 5000.0),
+            Entry { deductible: false, ..deductible_entry("per1", 2026, 9000.0) },
+        ];
+        let mut m: Map<String, AppData> = Map::new();
+        m.insert("p".into(), data);
+        let s = compute_tax_saving(&hh, &m, 2026);
+        assert_eq!(s.total_deductible, 2000.0);
+    }
+
+    #[test]
+    fn test_incomplete_household_no_saving() {
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 1.0,
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 0.0 }],
+        };
+        let m: Map<String, AppData> = Map::new();
+        let s = compute_tax_saving(&hh, &m, 2026);
+        assert!(!s.complete);
+        assert_eq!(s.total_saving, 0.0);
+    }
+
+    #[test]
+    fn test_simulate_adds_extra() {
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 1.0,
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+        };
+        let m: Map<String, AppData> = Map::new();
+        let sim = simulate(&hh, &m, 2026, 3000.0);
+        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(47_000.0, 1.0);
+        assert!((sim - expected).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_deductible_only_counts_per_envelope() {
+        // a deductible entry on a NON-per account must not count
+        use crate::storage::EnvelopeType;
+        let hh = Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts: 1.0,
+            declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0 }],
+        };
+        let mut data = AppData::default_data();
+        let mut livret = per_account("liv");
+        livret.envelope_type = EnvelopeType::LivretA;
+        data.accounts = vec![livret];
+        data.entries = vec![deductible_entry("liv", 2026, 2000.0)];
+        let mut m: Map<String, AppData> = Map::new();
+        m.insert("p".into(), data);
+        let s = compute_tax_saving(&hh, &m, 2026);
+        assert_eq!(s.total_deductible, 0.0);
     }
 }
