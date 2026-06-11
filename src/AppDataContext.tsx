@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { invoke } from "./invoke-adapter";
 import type {
   Account, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
-  NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving,
+  NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus,
 } from "./types";
 
 interface AppData {
@@ -22,6 +22,7 @@ interface AppData {
   envelopeSummaries: EnvelopeSummary[];
   households: Household[];
   taxSavings: TaxSaving[];
+  ceilingStatus: CeilingStatus[];
   currency: string;
   loading: boolean;
   showNewYear: boolean;
@@ -64,6 +65,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [envelopeSummaries, setEnvelopeSummaries] = useState<EnvelopeSummary[]>([]);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [taxSavings, setTaxSavings] = useState<TaxSaving[]>([]);
+  const [ceilingStatus, setCeilingStatus] = useState<CeilingStatus[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   const [showNewYear, setShowNewYear] = useState(false);
@@ -91,6 +93,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setPropertyUpdates(data.property_updates ?? []);
       setEnvelopeSummaries(data.envelope_summaries ?? []);
       setTaxSavings(data.tax_savings ?? []);
+      setCeilingStatus(data.ceiling_status ?? []);
       // households now ship via the DashboardData payload (/api/all), so they're
       // populated on web too — driving the read-only foyer view. The standalone
       // get_households command stays registered for direct API use.
@@ -167,7 +170,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, currency, loading, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, currency, loading, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload, deleteEntry,

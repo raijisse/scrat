@@ -148,9 +148,30 @@ export interface SearchResult {
   quote_type: string;
 }
 
+export type CeilingMode = "disabled" | "exact" | "estimated";
+
+export interface DeclarantCeiling {
+  profile_id: string;
+  mode: CeilingMode;
+  ceiling: number | null;
+  used: number;
+  remaining: number | null;
+  estimated: boolean;
+}
+
+export interface CeilingStatus {
+  household_id: string;
+  mutualized: boolean;
+  per_declarant: DeclarantCeiling[];
+  pool_ceiling: number | null;
+  pool_remaining: number | null;
+}
+
 export interface Declarant {
   profile_id: string;
   taxable_income: number;
+  ceiling_mode?: CeilingMode;
+  ceiling_amount?: number | null;
 }
 
 export interface Household {
@@ -158,6 +179,7 @@ export interface Household {
   label: string;
   parts: number;
   declarants: Declarant[];
+  mutualize_ceilings?: boolean;
 }
 
 export interface DeclarantSaving {
@@ -178,6 +200,7 @@ export interface TaxSaving {
 export interface SimResult {
   saving: number;
   marginal_rate: number;
+  deductible_capped: boolean;
 }
 
 export interface DashboardData {
@@ -197,4 +220,5 @@ export interface DashboardData {
   envelope_summaries: EnvelopeSummary[];
   tax_savings: TaxSaving[];
   households: Household[];
+  ceiling_status: CeilingStatus[];
 }

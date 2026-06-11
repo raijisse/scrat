@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { Household, TaxSaving } from "../types";
+import type { Household, TaxSaving, CeilingStatus } from "../types";
 
 describe("tax types", () => {
   it("shapes a household and a saving", () => {
@@ -14,5 +14,19 @@ describe("tax types", () => {
     };
     expect(h.declarants[0].profile_id).toBe("regis");
     expect(s.total_saving).toBe(600);
+  });
+
+  it("shapes a ceiling status and ceiling fields", () => {
+    const h: Household = {
+      id: "f1", label: "Foyer", parts: 2, mutualize_ceilings: true,
+      declarants: [{ profile_id: "regis", taxable_income: 45000, ceiling_mode: "exact", ceiling_amount: 8000 }],
+    };
+    const c: CeilingStatus = {
+      household_id: "f1", mutualized: true,
+      per_declarant: [{ profile_id: "regis", mode: "exact", ceiling: 8000, used: 3000, remaining: 5000, estimated: false }],
+      pool_ceiling: 8000, pool_remaining: 5000,
+    };
+    expect(h.declarants[0].ceiling_mode).toBe("exact");
+    expect(c.pool_remaining).toBe(5000);
   });
 });
