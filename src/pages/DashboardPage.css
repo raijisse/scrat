@@ -169,3 +169,20 @@
   box-shadow: var(--shadow-card-hover);
   background: var(--violet-soft-bg);
 }
+
+.dashboard-foyer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.dashboard-foyer-item {
+  position: relative;
+}
+
+.foyer-edit-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}

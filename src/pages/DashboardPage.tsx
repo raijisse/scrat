@@ -6,12 +6,14 @@ import { CompactBarChart } from "../components/CompactBarChart";
 import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { HouseholdModal } from "../components/HouseholdModal";
+import { FoyerPanel } from "../components/FoyerPanel";
 import { useAppData } from "../AppDataContext";
 import { sortAccountsByProgressAsc, partitionAccountsByCompletion } from "../utils/accounts";
 import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
 import { startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
 import { isTauri } from "../platform";
+import type { Household } from "../types";
 import "./DashboardPage.css";
 
 const TOP_N = 3;
@@ -21,9 +23,10 @@ export function DashboardPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
     allPositions, currency, ultimateTarget, netWorth, properties, propertyUpdates,
-    envelopeSummaries, households, profiles, reload,
+    envelopeSummaries, households, taxSavings, profiles, reload,
   } = useAppData();
   const [showHouseholdModal, setShowHouseholdModal] = useState(false);
+  const [editingHousehold, setEditingHousehold] = useState<Household | null>(null);
 
   const perAccount = projection?.per_account ?? [];
   const { active } = partitionAccountsByCompletion(accounts, perAccount);
@@ -106,6 +109,39 @@ export function DashboardPage() {
             Configurer mon foyer fiscal
           </button>
         </div>
+      )}
+
+      {households.length > 0 && (
+        <section className="dashboard-section">
+          <header className="section-divider">
+            <span>Foyer fiscal · économie d'impôt</span>
+          </header>
+          <div className="dashboard-foyer-grid">
+            {households.map((h) => {
+              const saving = taxSavings.find((s) => s.household_id === h.id);
+              if (!saving) return null;
+              return (
+                <div key={h.id} className="dashboard-foyer-item">
+                  <FoyerPanel
+                    household={h}
+                    saving={saving}
+                    profiles={profiles}
+                    currency={currency}
+                  />
+                  {isTauri && (
+                    <button
+                      className="edit-btn foyer-edit-btn"
+                      aria-label={`Modifier ${h.label}`}
+                      onClick={() => setEditingHousehold(h)}
+                    >
+                      ✎
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <section className="dashboard-section">
@@ -197,6 +233,14 @@ export function DashboardPage() {
           household={null}
           onClose={() => setShowHouseholdModal(false)}
           onSaved={() => reload()}
+        />
+      )}
+      {editingHousehold && (
+        <HouseholdModal
+          profiles={profiles}
+          household={editingHousehold}
+          onClose={() => setEditingHousehold(null)}
+          onSaved={() => { setEditingHousehold(null); reload(); }}
         />
       )}
     </div>
