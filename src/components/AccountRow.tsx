@@ -2,29 +2,31 @@ import { useNavigate } from "react-router-dom";
 import type { Account } from "../types";
 import { themeColor } from "../utils";
 import { useMoney } from "../utils/money";
+import { usePerfUnit } from "../PerfUnitContext";
+import { formatPerf } from "../utils/accountRows";
 import "./AccountRow.css";
 
 export interface AccountRowProps {
   account: Account;
   currentBalance: number;
   progressPct: number;
-  perfPct: number | null;
+  gainEur: number;
+  lifetimeVersed: number;
   ownerName: string;
   currency: string;
   mode: "progression" | "perf";
   rowRef?: (el: HTMLElement | null) => void;
 }
 
-export function AccountRow({ account, currentBalance, progressPct, perfPct, ownerName, currency, mode, rowRef }: AccountRowProps) {
+export function AccountRow({ account, currentBalance, progressPct, gainEur, lifetimeVersed, ownerName, currency, mode, rowRef }: AccountRowProps) {
   const navigate = useNavigate();
   const money = useMoney();
+  const { unit, toggleUnit } = usePerfUnit();
   const dotColor = themeColor(account.color);
 
-  const perfLabel =
-    perfPct == null
-      ? "—"
-      : (perfPct >= 0 ? "+" : "") + perfPct.toFixed(1) + "%";
-  const perfClass = perfPct == null ? "" : perfPct >= 0 ? "positive" : "negative";
+  const perfLabel = formatPerf(gainEur, lifetimeVersed, unit, money, currency);
+  const perfClass =
+    lifetimeVersed <= 0 ? "" : gainEur >= 0 ? "positive" : "negative";
 
   return (
     <div
@@ -50,7 +52,17 @@ export function AccountRow({ account, currentBalance, progressPct, perfPct, owne
             <span className="account-row-pct violet">{progressPct.toFixed(0)}%</span>
           </>
         ) : (
-          <span className={`account-row-perf ${perfClass}`}>{perfLabel}</span>
+          <span
+            className={`account-row-perf ${perfClass}`}
+            role="button"
+            tabIndex={0}
+            title="Cliquer pour basculer % / €"
+            style={{ cursor: "pointer" }}
+            onClick={(e) => { e.stopPropagation(); toggleUnit(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); toggleUnit(); } }}
+          >
+            {perfLabel}
+          </span>
         )}
       </span>
     </div>

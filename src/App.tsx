@@ -15,6 +15,7 @@ import { EntryFormModal } from "./components/EntryFormModal";
 import { TabbedForm } from "./components/TabbedForm";
 import { applyTheme, getStoredTheme } from "./utils/theme";
 import { PrivacyProvider } from "./PrivacyContext";
+import { PerfUnitProvider } from "./PerfUnitContext";
 import "./App.css";
 
 // Apply theme before first paint
@@ -80,12 +81,14 @@ function App() {
         onCoinCelebrate={() => setCoinTrigger((n) => n + 1)}
       >
         <PrivacyProvider>
-          <CoinCelebration trigger={coinTrigger} />
-          {milestoneMsg && (
-            <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
-          )}
-          <AppOverlays />
-          <AppShellRoutes />
+          <PerfUnitProvider>
+            <CoinCelebration trigger={coinTrigger} />
+            {milestoneMsg && (
+              <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
+            )}
+            <AppOverlays />
+            <AppShellRoutes />
+          </PerfUnitProvider>
         </PrivacyProvider>
       </AppDataProvider>
     </BrowserRouter>

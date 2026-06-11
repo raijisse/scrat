@@ -22,7 +22,7 @@ export function AccountRowGroup({ label, rows, currency, mode, rowRef }: Props) 
         <span>{label}</span>
         <span className="account-group-head-subtotal">{money(subtotal, currency)}</span>
       </div>
-      {rows.map((r) => (
+      {rows.map(({ perfPct: _perfPct, ...r }) => (
         <AccountRow
           key={r.account.id}
           {...r}
