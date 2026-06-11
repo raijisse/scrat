@@ -2,18 +2,19 @@ import { useState, useRef } from "react";
 import { useParams, Navigate, Link } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
-import { startOfYearBalance, themeColor } from "../utils";
+import { startOfYearBalance, themeColor, sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
 import { isTauri } from "../platform";
 import { Sparkline } from "../components/Sparkline";
 import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
-import type { MaturityStatus } from "../types";
+import { FoyerPanel } from "../components/FoyerPanel";
+import type { MaturityStatus, TaxSaving } from "../types";
 import "./ComptesDetailPage.css";
 
 export function ComptesDetailPage() {
   const money = useMoney();
   const { accountId } = useParams();
-  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload, maturities, households, currentProfile } = useAppData();
+  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const deletingRef = useRef(false);
@@ -22,6 +23,24 @@ export function ComptesDetailPage() {
   if (!account) return <Navigate to="/comptes" replace />;
 
   const maturity = maturities.find((m) => m.account_id === account.id);
+
+  // PER fiscal panel: find the household containing currentProfile
+  const perHousehold = households.find((h) =>
+    h.declarants.some((d) => d.profile_id === currentProfile)
+  );
+  const perSaving: TaxSaving = perHousehold
+    ? (taxSavings.find((s) => s.household_id === perHousehold.id) ?? {
+        household_id: perHousehold.id,
+        total_deductible: 0,
+        total_saving: 0,
+        per_declarant: [],
+        marginal_rate: 0,
+        complete: false,
+      })
+    : null!;
+
+  // Portfolio positions for investment accounts
+  const portfolio = portfolios[account.id] ?? null;
   const inCouple = households.some(
     (h) => h.declarants.length >= 2 && h.declarants.some((d) => d.profile_id === currentProfile)
   );
@@ -96,6 +115,50 @@ export function ComptesDetailPage() {
         <div className="compte-detail-chart">
           <Sparkline data={chartData} color={themeColor(account.color)} width={320} height={64} />
         </div>
+      )}
+
+      {account.envelope_type === "per" && perHousehold && (
+        <div className="compte-detail-foyer">
+          <FoyerPanel
+            household={perHousehold}
+            saving={perSaving}
+            ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
+            profiles={profiles}
+            currency={currency}
+          />
+        </div>
+      )}
+
+      {sidebarSection(account.envelope_type) === "investissements" && portfolio && portfolio.lines.length > 0 && (
+        <details className="compte-detail-portfolio">
+          <summary className="compte-detail-portfolio-toggle">
+            Positions ({portfolio.lines.length})
+            <span className={`compte-detail-portfolio-gain ${portfolio.total_gain >= 0 ? "positive" : "negative"}`}>
+              {portfolio.total_gain >= 0 ? "+" : ""}{money(portfolio.total_gain, currency)}
+              {" "}({portfolio.total_gain_pct.toFixed(1)}%)
+            </span>
+          </summary>
+          {portfolio.lines.map((line) => (
+            <div key={line.position.id} className="compte-detail-portfolio-line">
+              <span className="portfolio-ticker">{line.position.ticker}</span>
+              <span className="portfolio-shares">{line.position.shares}</span>
+              <span className="portfolio-value">{money(line.market_value ?? line.position.shares * line.position.avg_cost, currency)}</span>
+              <span className={`portfolio-gain ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
+                {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
+                {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
+              </span>
+              {line.change_pct != null && (
+                <span className={`portfolio-day ${line.change_pct >= 0 ? "positive" : "negative"}`}>
+                  {line.change_pct >= 0 ? "+" : ""}{line.change_pct.toFixed(2)}%
+                </span>
+              )}
+            </div>
+          ))}
+          <div className="compte-detail-portfolio-total">
+            <span className="cd-label">Total portefeuille</span>
+            <b>{money(portfolio.total_value, currency)}</b>
+          </div>
+        </details>
       )}
 
       <h2 className="compte-detail-ops-title">Opérations</h2>

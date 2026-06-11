@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import type { Entry, MaturityStatus, Household } from "../../types";
+import type { Entry, MaturityStatus, Household, TaxSaving, CeilingStatus, Profile, Portfolio } from "../../types";
 
 const deleteEntry = vi.fn();
 const reload = vi.fn();
@@ -30,6 +30,10 @@ const baseAppData = {
   maturities: [] as MaturityStatus[],
   households: [] as Household[],
   currentProfile: "regis",
+  taxSavings: [] as TaxSaving[],
+  ceilingStatus: [] as CeilingStatus[],
+  profiles: [] as Profile[],
+  portfolios: {} as Record<string, Portfolio>,
 };
 
 let mockAppData = { ...baseAppData };
@@ -174,5 +178,135 @@ describe("ComptesDetailPage", () => {
     };
     renderAt("av2");
     expect(screen.getByText(/Date d'ouverture/i)).toBeTruthy();
+  });
+
+  // (d) PER account + matching household → FoyerPanel renders
+  it("shows FoyerPanel (économie d'impôt) for a PER account with a matching household", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        { id: "per1", label: "PER Individuel", initial_balance: 5000, target: 20000, color: "#8b5cf6", target_history: {}, category: "retirement", envelope_type: "per" },
+      ],
+      entries: [],
+      projection: {
+        total_current: 0,
+        total_target: 0,
+        per_account: [{ account_id: "per1", current_balance: 5000, target: 20000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
+        estimated_target_date: null,
+      },
+      households: [
+        {
+          id: "foyer1",
+          label: "Mon Foyer",
+          parts: 1,
+          mutualize_ceilings: false,
+          declarants: [{ profile_id: "regis", taxable_income: 60000 }],
+        },
+      ],
+      taxSavings: [
+        {
+          household_id: "foyer1",
+          total_deductible: 4000,
+          total_saving: 1640,
+          per_declarant: [{ profile_id: "regis", deductible: 4000, saving: 1640 }],
+          marginal_rate: 0.41,
+          complete: true,
+        },
+      ],
+      ceilingStatus: [] as CeilingStatus[],
+      profiles: [{ id: "regis", name: "Régis", color: "#8b5cf6" }],
+      currentProfile: "regis",
+    };
+    renderAt("per1");
+    // FoyerPanel renders: "versés en déductible" text is in the complete-branch foyer-sub
+    expect(screen.getByText(/versés en déductible/i)).toBeTruthy();
+  });
+
+  // (e) Livret account → FoyerPanel does NOT render
+  it("does NOT show FoyerPanel for a livret account", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        { id: "liv1", label: "Livret A", initial_balance: 1000, target: 5000, color: "#22c55e", target_history: {}, category: "savings", envelope_type: "livret_a" },
+      ],
+      entries: [],
+      projection: {
+        total_current: 0,
+        total_target: 0,
+        per_account: [{ account_id: "liv1", current_balance: 1000, target: 5000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
+        estimated_target_date: null,
+      },
+      households: [
+        {
+          id: "foyer1",
+          label: "Mon Foyer",
+          parts: 1,
+          mutualize_ceilings: false,
+          declarants: [{ profile_id: "regis", taxable_income: 60000 }],
+        },
+      ],
+      taxSavings: [
+        {
+          household_id: "foyer1",
+          total_deductible: 4000,
+          total_saving: 1640,
+          per_declarant: [{ profile_id: "regis", deductible: 4000, saving: 1640 }],
+          marginal_rate: 0.41,
+          complete: true,
+        },
+      ],
+      profiles: [{ id: "regis", name: "Régis", color: "#22c55e" }],
+      currentProfile: "regis",
+    };
+    renderAt("liv1");
+    // FoyerPanel (foyer-panel section) should not appear for a livret account
+    expect(screen.queryByText(/versés en déductible/i)).toBeNull();
+  });
+
+  // (f) Investment account with portfolio lines → positions list renders
+  it("shows positions list for an investment account with portfolio lines", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        { id: "pea", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
+      ],
+      entries: [],
+      projection: {
+        total_current: 0,
+        total_target: 0,
+        per_account: [{ account_id: "pea", current_balance: 5000, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
+        estimated_target_date: null,
+      },
+      portfolios: {
+        pea: {
+          lines: [
+            {
+              position: { id: "pos1", account_id: "pea", ticker: "MSFT", label: "Microsoft", shares: 10, avg_cost: 300 },
+              current_price: 350,
+              change_pct: 1.2,
+              market_value: 3500,
+              unrealized_gain: 500,
+              unrealized_gain_pct: 16.7,
+            },
+            {
+              position: { id: "pos2", account_id: "pea", ticker: "AAPL", label: "Apple", shares: 5, avg_cost: 150 },
+              current_price: 170,
+              change_pct: -0.5,
+              market_value: 850,
+              unrealized_gain: 100,
+              unrealized_gain_pct: 13.3,
+            },
+          ],
+          total_cost: 3750,
+          total_value: 4350,
+          total_gain: 600,
+          total_gain_pct: 16.0,
+        },
+      },
+    };
+    renderAt("pea");
+    // Tickers should appear
+    expect(screen.getByText("MSFT")).toBeTruthy();
+    expect(screen.getByText("AAPL")).toBeTruthy();
   });
 });

@@ -16,3 +16,53 @@
 .op-confirm { display: inline-flex; gap: 6px; }
 .compte-detail-empty { color: var(--text-secondary); font-size: 13px; }
 .compte-detail-maturity { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+
+/* PER fiscal panel */
+.compte-detail-foyer { margin: 16px 0; }
+
+/* Portfolio positions */
+.compte-detail-portfolio {
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+  margin: 12px 0;
+}
+.compte-detail-portfolio-toggle {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  list-style: none;
+}
+.compte-detail-portfolio-toggle::-webkit-details-marker { display: none; }
+.compte-detail-portfolio-toggle::before {
+  content: "▸";
+  font-size: 9px;
+  color: var(--text-tertiary);
+  transition: transform 0.15s;
+  display: inline-block;
+}
+details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg); }
+.compte-detail-portfolio-gain {
+  margin-left: auto;
+  font-weight: 600;
+}
+.compte-detail-portfolio-gain.positive { color: var(--green); }
+.compte-detail-portfolio-gain.negative { color: var(--red); }
+.compte-detail-portfolio-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.compte-detail-portfolio-total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 4px;
+  font-size: 13px;
+}
