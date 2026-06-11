@@ -185,6 +185,12 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
             ))}
           </fieldset>
 
+          {pickedIds.some((id) => ceilingMode[id] === "exact") && (
+            <p className="household-modal-hint">
+              Le plafond exact figure sur ton avis d'imposition, case « Plafond épargne retraite » — report des 3 dernières années inclus.
+            </p>
+          )}
+
           <div className="household-modal-field">
             <label className="household-modal-label" htmlFor="hh-children">
               Enfants à charge
