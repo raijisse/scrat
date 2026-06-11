@@ -186,3 +186,27 @@
   right: 8px;
   z-index: 1;
 }
+
+/* ── Répartition bar ──────────────────────────────── */
+.dashboard-repartition {
+  display: flex;
+  height: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  gap: 2px;
+}
+
+.dashboard-repartition-segment {
+  border-radius: 3px;
+  min-width: 4px;
+  transition: flex 0.3s ease;
+}
+
+/* ── Account groups header row ────────────────────── */
+.dashboard-groups-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
