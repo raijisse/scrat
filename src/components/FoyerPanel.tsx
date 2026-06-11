@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Household, TaxSaving, Profile, SimResult } from "../types";
+import type { Household, TaxSaving, Profile, SimResult, CeilingStatus } from "../types";
 import { useMoney } from "../utils/money";
 import "./FoyerPanel.css";
 
@@ -9,9 +9,10 @@ interface Props {
   saving: TaxSaving;
   profiles: Profile[];
   currency: string;
+  ceiling?: CeilingStatus;
 }
 
-export function FoyerPanel({ household, saving, profiles, currency }: Props) {
+export function FoyerPanel({ household, saving, profiles, currency, ceiling }: Props) {
   const money = useMoney();
   const isCouple = household.declarants.length >= 2;
   const storeKey = `scrat.foyer.integrated.${household.id}`;
@@ -56,6 +57,24 @@ export function FoyerPanel({ household, saving, profiles, currency }: Props) {
           ))}
         </ul>
       )}
+      {ceiling && (ceiling.mutualized
+        ? ceiling.pool_remaining != null && (
+            <div className="foyer-ceiling">Plafond restant (foyer) : {money(ceiling.pool_remaining, currency)}</div>
+          )
+        : <>
+            {ceiling.per_declarant.filter((d) => d.remaining != null).map((d) => (
+              <div className="foyer-ceiling" key={d.profile_id}>
+                Plafond restant · {nameOf(d.profile_id)} : {money(d.remaining as number, currency)}
+                {d.estimated && <span className="foyer-ceiling-est"> (estimation)</span>}
+              </div>
+            ))}
+            {ceiling.per_declarant.filter((d) => d.mode === "exact" && d.ceiling == null).map((d) => (
+              <div className="foyer-ceiling foyer-ceiling-todo" key={`todo-${d.profile_id}`}>
+                Plafond {nameOf(d.profile_id)} : à compléter
+              </div>
+            ))}
+          </>
+      )}
       <div className="foyer-sim">
         <label>Si je verse en plus : {money(extra, currency)}</label>
         <input
@@ -74,6 +93,7 @@ export function FoyerPanel({ household, saving, profiles, currency }: Props) {
         {sim != null && extra > 0 && (
           <span className="foyer-sim-result">
             → + {money(sim.saving, currency)} d'économie · tranche {(sim.marginal_rate * 100).toFixed(0)}%
+            {sim.deductible_capped && <span className="foyer-sim-cap"> · au-delà de ton plafond, plus d'économie</span>}
           </span>
         )}
       </div>

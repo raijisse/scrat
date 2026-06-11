@@ -23,7 +23,7 @@ export function DashboardPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
     allPositions, currency, ultimateTarget, netWorth, properties, propertyUpdates,
-    envelopeSummaries, households, taxSavings, profiles, currentProfile, reload,
+    envelopeSummaries, households, taxSavings, ceilingStatus, profiles, currentProfile, reload,
   } = useAppData();
 
   // Derive the current declarant's PER tax-saving row (per-declarant aggregate).
@@ -144,6 +144,7 @@ export function DashboardPage() {
                     saving={saving}
                     profiles={profiles}
                     currency={currency}
+                    ceiling={ceilingStatus.find((c) => c.household_id === h.id)}
                   />
                   {isTauri && (
                     <button

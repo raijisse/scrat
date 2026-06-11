@@ -112,3 +112,22 @@
   font-weight: 600;
   color: var(--green);
 }
+
+.foyer-sim-cap {
+  color: var(--amber);
+  font-weight: 500;
+}
+
+.foyer-ceiling {
+  font-size: 9px;
+  color: var(--text-secondary);
+  letter-spacing: 0.5px;
+}
+
+.foyer-ceiling-est {
+  color: var(--text-tertiary);
+}
+
+.foyer-ceiling-todo {
+  color: var(--amber);
+}
