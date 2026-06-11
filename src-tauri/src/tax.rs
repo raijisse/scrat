@@ -103,4 +103,40 @@ mod tests {
         assert_eq!(parts_for(2, 2), 3.0);
         assert_eq!(parts_for(2, 3), 4.0);
     }
+
+    #[test]
+    fn test_brackets_json_invariants() {
+        // Guards the yearly-update workflow: thresholds must be strictly ascending,
+        // and exactly one bracket (the last) is open-ended. A transposed or
+        // mis-shaped row would otherwise produce silently-wrong tax numbers.
+        let b = brackets();
+        // exactly one open-ended bracket, and it is the last
+        let open_count = b.iter().filter(|x| x.up_to.is_none()).count();
+        assert_eq!(open_count, 1, "exactly one open-ended bracket expected");
+        assert!(b.last().unwrap().up_to.is_none(), "the last bracket must be open-ended");
+        // finite thresholds strictly ascending
+        let finite: Vec<f64> = b.iter().filter_map(|x| x.up_to).collect();
+        for w in finite.windows(2) {
+            assert!(w[0] < w[1], "bracket thresholds must be strictly ascending: {} !< {}", w[0], w[1]);
+        }
+        // rates in [0,1], non-decreasing (progressive scale)
+        for w in b.windows(2) {
+            assert!(w[0].rate <= w[1].rate, "rates must be non-decreasing");
+        }
+        for x in b {
+            assert!((0.0..=1.0).contains(&x.rate), "rate out of [0,1]: {}", x.rate);
+        }
+    }
+
+    #[test]
+    fn test_impot_par_part_top_brackets_golden() {
+        // Pins the 41% and 45% bands so the downstream IR(R)-IR(R-v) differential
+        // is anchored at the high end, not just the 30% band.
+        // 250 000 €: full slices of the 4 lower bands + 45% on the remainder.
+        let expected = 0.11 * (29_315.0 - 11_497.0)
+            + 0.30 * (83_823.0 - 29_315.0)
+            + 0.41 * (180_294.0 - 83_823.0)
+            + 0.45 * (250_000.0 - 180_294.0);
+        assert!((impot_par_part(250_000.0) - expected).abs() < 0.01);
+    }
 }
