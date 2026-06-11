@@ -11,9 +11,20 @@ import "./ComptesPage.css";
 export function ComptesPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
-    allPositions, entries, currency, envelopeSummaries, reload,
-    lastChangedAccountId, clearLastChanged,
+    allPositions, entries, currency, envelopeSummaries, households, taxSavings,
+    currentProfile, reload, lastChangedAccountId, clearLastChanged,
   } = useAppData();
+
+  // Derive the current declarant's PER tax-saving row (per-declarant aggregate).
+  const currentHousehold = households.find((h) =>
+    h.declarants.some((d) => d.profile_id === currentProfile),
+  );
+  const currentTaxSaving = currentHousehold
+    ? taxSavings.find((ts) => ts.household_id === currentHousehold.id)
+    : undefined;
+  const currentPerDeclarant = currentTaxSaving?.per_declarant.find(
+    (d) => d.profile_id === currentProfile,
+  );
 
   const [expandedCompleted, setExpandedCompleted] = useState(false);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -83,6 +94,13 @@ export function ComptesPage() {
                 portfolioSnapshots={portfolioSnapshots}
                 positions={allPositions}
                 envelopeSummary={envelopeSummaries.find((s) => s.account_id === account.id)}
+                perSaving={
+                  account.envelope_type === "per" &&
+                  currentPerDeclarant &&
+                  currentPerDeclarant.deductible > 0
+                    ? { deductible: currentPerDeclarant.deductible, saving: currentPerDeclarant.saving }
+                    : undefined
+                }
               />
             </div>
           );

@@ -331,6 +331,14 @@ details[open] .account-portfolio-toggle::before {
   margin-top: 6px;
 }
 
+.account-per-saving {
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin-top: 6px;
+}
+
 .account-plafond-bar {
   height: 3px;
   background: var(--border);

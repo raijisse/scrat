@@ -17,9 +17,19 @@ interface Props {
   portfolioSnapshots: Record<string, number>;
   positions: Position[];
   envelopeSummary?: EnvelopeSummary;
+  /**
+   * Per-declarant PER tax-saving data. When provided (and deductible > 0), a
+   * "Versé déductible / éco. impôt" line is shown on the card.
+   *
+   * NOTE: This is a *per-declarant* aggregate across ALL of the declarant's PER
+   * accounts. If the declarant holds multiple PERs the same figures will appear
+   * on each card — acceptable V1 limitation; per-account attribution is left for
+   * a future iteration.
+   */
+  perSaving?: { deductible: number; saving: number };
 }
 
-export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots, envelopeSummary }: Props) {
+export function AccountCard({ account, projection, snapshots, portfolio, currency, onTargetChanged, portfolioSnapshots, envelopeSummary, perSaving }: Props) {
   const navigate = useNavigate();
   const money = useMoney();
   const [editing, setEditing] = useState(false);
@@ -157,6 +167,12 @@ export function AccountCard({ account, projection, snapshots, portfolio, currenc
             : "objectif atteint"}
         </span>
       </div>
+
+      {perSaving && perSaving.deductible > 0 && (
+        <div className="account-per-saving">
+          Versé déductible : {money(perSaving.deductible, currency)} · éco. impôt − {money(perSaving.saving, currency)}
+        </div>
+      )}
 
       {hasPortfolio && (
         <div className="account-meta account-meta-secondary">

@@ -23,8 +23,19 @@ export function DashboardPage() {
   const {
     accounts, projection, snapshots, portfolios, portfolioSnapshots,
     allPositions, currency, ultimateTarget, netWorth, properties, propertyUpdates,
-    envelopeSummaries, households, taxSavings, profiles, reload,
+    envelopeSummaries, households, taxSavings, profiles, currentProfile, reload,
   } = useAppData();
+
+  // Derive the current declarant's PER tax-saving row (per-declarant aggregate).
+  const dashCurrentHousehold = households.find((h) =>
+    h.declarants.some((d) => d.profile_id === currentProfile),
+  );
+  const dashCurrentTaxSaving = dashCurrentHousehold
+    ? taxSavings.find((ts) => ts.household_id === dashCurrentHousehold.id)
+    : undefined;
+  const dashCurrentPerDeclarant = dashCurrentTaxSaving?.per_declarant.find(
+    (d) => d.profile_id === currentProfile,
+  );
   const [showHouseholdModal, setShowHouseholdModal] = useState(false);
   const [editingHousehold, setEditingHousehold] = useState<Household | null>(null);
 
@@ -172,6 +183,13 @@ export function DashboardPage() {
                 portfolioSnapshots={portfolioSnapshots}
                 positions={allPositions}
                 envelopeSummary={envelopeSummaries.find((s) => s.account_id === account.id)}
+                perSaving={
+                  account.envelope_type === "per" &&
+                  dashCurrentPerDeclarant &&
+                  dashCurrentPerDeclarant.deductible > 0
+                    ? { deductible: dashCurrentPerDeclarant.deductible, saving: dashCurrentPerDeclarant.saving }
+                    : undefined
+                }
               />
             );
           })}

@@ -174,4 +174,25 @@ describe("AccountCard", () => {
     );
     expect(screen.queryByText("Autre")).not.toBeInTheDocument();
   });
+
+  it("shows the deductible tax-saving line on a PER card", () => {
+    const perAccount = { ...account, envelope_type: "per" } as unknown as Account;
+    render(
+      <MemoryRouter>
+        <AccountCard
+          account={perAccount}
+          projection={projection}
+          snapshots={[]}
+          portfolio={null}
+          currency="EUR"
+          onTargetChanged={() => {}}
+          portfolioSnapshots={{}}
+          positions={[]}
+          perSaving={{ deductible: 1800, saving: 540 }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/déductible/i)).toBeInTheDocument();
+    expect(screen.getByText(/540/)).toBeInTheDocument();
+  });
 });
