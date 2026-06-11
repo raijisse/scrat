@@ -10,7 +10,7 @@
 }
 
 .account-row:hover {
-  background: var(--bg-hover, rgba(255,255,255,0.04));
+  background: var(--bg-soft);
 }
 
 .account-row:last-child {
@@ -114,7 +114,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-secondary, #888);
-  background: var(--bg-subtle, rgba(255,255,255,0.02));
+  background: var(--bg-soft);
   border-bottom: 1px solid var(--border);
 }
 
