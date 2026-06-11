@@ -15,3 +15,4 @@
 .op-confirm-yes { color: var(--red, #ff5555); font-weight: 600; }
 .op-confirm { display: inline-flex; gap: 6px; }
 .compte-detail-empty { color: var(--text-secondary); font-size: 13px; }
+.compte-detail-maturity { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }

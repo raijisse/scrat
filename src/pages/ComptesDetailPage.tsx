@@ -7,18 +7,45 @@ import { useMoney } from "../utils/money";
 import { isTauri } from "../platform";
 import { Sparkline } from "../components/Sparkline";
 import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
+import type { MaturityStatus } from "../types";
 import "./ComptesDetailPage.css";
 
 export function ComptesDetailPage() {
   const money = useMoney();
   const { accountId } = useParams();
-  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload } = useAppData();
+  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload, maturities, households, currentProfile } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
   if (!account) return <Navigate to="/comptes" replace />;
+
+  const maturity = maturities.find((m) => m.account_id === account.id);
+  const inCouple = households.some(
+    (h) => h.declarants.length >= 2 && h.declarants.some((d) => d.profile_id === currentProfile)
+  );
+
+  function maturityLine(m: MaturityStatus): string {
+    const isAv = m.envelope_type === "assurance_vie";
+    if (m.needs_opening_date) return "Date d'ouverture à renseigner";
+    if (m.matured) {
+      return isAv
+        ? `Abattement actif ✓${m.opening_year ? ` (depuis ${m.opening_year})` : ""}`
+        : `Exonéré d'IR ✓${m.opening_year ? ` depuis ${m.opening_year}` : ""}`;
+    }
+    const total = m.months_remaining ?? 0;
+    const y = Math.floor(total / 12);
+    const mo = total % 12;
+    const when =
+      [y > 0 ? `${y} an${y > 1 ? "s" : ""}` : "", mo > 0 ? `${mo} mois` : ""].filter(Boolean).join(" ") ||
+      "moins d'un mois";
+    if (isAv) {
+      const ab = inCouple ? "9 200 € (couple)" : "4 600 €";
+      return `Abattement ${ab} dans ${when}`;
+    }
+    return `Exonération d'IR dans ${when}`;
+  }
 
   const proj = projection?.per_account.find((p) => p.account_id === account.id);
   const current = proj?.current_balance ?? account.initial_balance;
@@ -46,6 +73,18 @@ export function ComptesDetailPage() {
           </button>
         )}
       </header>
+
+      {maturity && (
+        <div className="compte-detail-maturity">
+          {maturity.needs_opening_date && isTauri ? (
+            <button className="edit-btn" onClick={() => setEnvelopeEditing(true)}>
+              {maturityLine(maturity)}
+            </button>
+          ) : (
+            <span>{maturityLine(maturity)}</span>
+          )}
+        </div>
+      )}
 
       <div className="compte-detail-summary">
         <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
