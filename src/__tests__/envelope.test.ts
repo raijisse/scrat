@@ -8,6 +8,7 @@ describe("envelope helpers", () => {
     expect(categoryOf("lep")).toBe("safe");
     expect(categoryOf("pea")).toBe("market");
     expect(categoryOf("pea_pme")).toBe("market");
+    expect(categoryOf("assurance_vie")).toBe("market");
     expect(categoryOf("per")).toBe("retirement");
     expect(categoryOf("pee")).toBe("retirement");
     expect(categoryOf("other")).toBe("safe");
@@ -15,6 +16,6 @@ describe("envelope helpers", () => {
 
   it("has a label for every envelope type", () => {
     expect(ENVELOPE_LABELS.livret_a).toBe("Livret A");
-    expect(Object.keys(ENVELOPE_LABELS)).toHaveLength(8);
+    expect(Object.keys(ENVELOPE_LABELS)).toHaveLength(9);
   });
 });

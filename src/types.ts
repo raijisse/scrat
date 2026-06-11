@@ -6,6 +6,7 @@ export type EnvelopeType =
   | "pea_pme"
   | "per"
   | "pee"
+  | "assurance_vie"
   | "other";
 
 export interface EnvelopeSummary {
@@ -167,6 +168,17 @@ export interface CeilingStatus {
   pool_remaining: number | null;
 }
 
+export interface MaturityStatus {
+  account_id: string;
+  envelope_type: EnvelopeType;
+  maturity_years: number;
+  matured: boolean;
+  maturity_date: string | null;
+  months_remaining: number | null;
+  opening_year: number | null;
+  needs_opening_date: boolean;
+}
+
 export interface Declarant {
   profile_id: string;
   taxable_income: number;
@@ -221,4 +233,5 @@ export interface DashboardData {
   tax_savings: TaxSaving[];
   households: Household[];
   ceiling_status: CeilingStatus[];
+  maturities: MaturityStatus[];
 }

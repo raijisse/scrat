@@ -8,6 +8,7 @@ export const ENVELOPE_LABELS: Record<EnvelopeType, string> = {
   pea_pme: "PEA-PME",
   per: "PER",
   pee: "PEE",
+  assurance_vie: "Assurance-vie",
   other: "Autre",
 };
 
@@ -15,6 +16,7 @@ export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {
   switch (t) {
     case "pea":
     case "pea_pme":
+    case "assurance_vie":
       return "market";
     case "per":
     case "pee":

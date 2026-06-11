@@ -5,7 +5,7 @@ import { ENVELOPE_LABELS } from "../utils";
 import "./EntryFormModal.css";
 import "./EnvelopeEditModal.css";
 
-const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee"];
+const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 
 interface Props {
   account: Account;

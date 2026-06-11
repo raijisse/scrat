@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import type { Household, TaxSaving, CeilingStatus } from "../types";
+import type { Household, TaxSaving, CeilingStatus, MaturityStatus } from "../types";
+import { ENVELOPE_LABELS } from "../utils";
 
 describe("tax types", () => {
   it("shapes a household and a saving", () => {
@@ -28,5 +29,15 @@ describe("tax types", () => {
     };
     expect(h.declarants[0].ceiling_mode).toBe("exact");
     expect(c.pool_remaining).toBe(5000);
+  });
+
+  it("has the assurance_vie label and a MaturityStatus shape", () => {
+    expect(ENVELOPE_LABELS.assurance_vie).toBe("Assurance-vie");
+    const m: MaturityStatus = {
+      account_id: "a", envelope_type: "assurance_vie", maturity_years: 8,
+      matured: false, maturity_date: "2032-01-01", months_remaining: 72,
+      opening_year: 2024, needs_opening_date: false,
+    };
+    expect(m.maturity_years).toBe(8);
   });
 });
