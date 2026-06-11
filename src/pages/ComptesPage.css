@@ -4,10 +4,17 @@
   gap: 20px;
 }
 
-.comptes-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
+.comptes-groups-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.comptes-groups-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 10px;
 }
 
 .comptes-chart-wrap {
@@ -40,15 +47,3 @@
   margin-left: 10px;
   vertical-align: middle;
 }
-
-.comptes-page .section-sort {
-  padding: 3px 8px;
-  background: var(--bg-soft);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font-size: 9px;
-  letter-spacing: 0.5px;
-  flex-shrink: 0;
-}
-
-.comptes-page .section-sort b { color: var(--violet); }

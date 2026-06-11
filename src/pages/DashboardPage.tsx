@@ -9,9 +9,8 @@ import { useAppData } from "../AppDataContext";
 import { startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
 import {
-  accountPerfPct,
+  buildAccountRows,
   groupRowsByCategory,
-  type AccountRowData,
 } from "../utils/accountRows";
 import type { Period } from "../components/PeriodTabs";
 import "./DashboardPage.css";
@@ -91,21 +90,7 @@ export function DashboardPage() {
 
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
 
-  const rows: AccountRowData[] = accounts.map((a) => {
-    const proj = perAccount.find((p) => p.account_id === a.id);
-    const currentBalance = proj?.current_balance ?? a.initial_balance;
-    const progressPct = a.target > 0 ? (currentBalance / a.target) * 100 : 0;
-
-    // Lifetime versed: user-curated total_deposits if available, otherwise
-    // initial_balance + sum of all snapshot contributions (mirrors AccountCard logic).
-    const snapshotContributions = snapshots
-      .filter((s) => s.account_id === a.id)
-      .reduce((sum, s) => sum + s.total_contributions, 0);
-    const lifetimeVersed = a.total_deposits ?? (a.initial_balance + snapshotContributions);
-    const perfPct = accountPerfPct(currentBalance, lifetimeVersed);
-
-    return { account: a, currentBalance, progressPct, perfPct, ownerName };
-  });
+  const rows = buildAccountRows(accounts, perAccount, snapshots, ownerName);
 
   const groups = groupRowsByCategory(rows);
 
