@@ -118,8 +118,14 @@ export function DashboardPage() {
           </header>
           <div className="dashboard-foyer-grid">
             {households.map((h) => {
-              const saving = taxSavings.find((s) => s.household_id === h.id);
-              if (!saving) return null;
+              const saving = taxSavings.find((s) => s.household_id === h.id) ?? {
+                household_id: h.id,
+                total_deductible: 0,
+                total_saving: 0,
+                per_declarant: [],
+                marginal_rate: 0,
+                complete: false,
+              };
               return (
                 <div key={h.id} className="dashboard-foyer-item">
                   <FoyerPanel

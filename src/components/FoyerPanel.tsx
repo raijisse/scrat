@@ -65,7 +65,7 @@ export function FoyerPanel({ household, saving, profiles, currency }: Props) {
           step={500}
           value={extra}
           onChange={async (e) => {
-            const v = parseInt(e.target.value);
+            const v = parseInt(e.target.value, 10);
             setExtra(v);
             const s = await invoke<number>("simulate_per_contribution", { householdId: household.id, extra: v });
             setSimSaving(s);
