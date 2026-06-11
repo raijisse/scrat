@@ -22,7 +22,22 @@ const baseAppData = {
   allPositions: [],
   properties: [],
   propertyUpdates: [],
-  netWorth: { total: 74700, total_savings: 70000, total_equity: 4700, properties: [] },
+  netWorth: {
+    total: 74700,
+    total_savings: 70000,
+    total_equity: 4700,
+    properties: [
+      {
+        property_id: "prop-1",
+        label: "Appartement Paris",
+        current_value: 250000,
+        outstanding_loan: 150000,
+        equity: 100000,
+        acquisition_price: 200000,
+        gain_pct: 25,
+      },
+    ],
+  },
   ultimateTarget: null,
   envelopeSummaries: [],
   households: [] as Household[],
@@ -46,29 +61,34 @@ vi.mock("../../AppDataContext", () => ({
   useAppData: () => mockAppData,
 }));
 
-import { PatrimoinePage } from "../PatrimoinePage";
+import { ImmobilierPage } from "../ImmobilierPage";
 
-function renderPatrimoine() {
+function renderImmobilier() {
   return render(
     <MemoryRouter>
-      <PatrimoinePage />
+      <ImmobilierPage />
     </MemoryRouter>
   );
 }
 
-describe("PatrimoinePage", () => {
+describe("ImmobilierPage", () => {
   beforeEach(() => {
     reload.mockClear();
     mockAppData = { ...baseAppData };
   });
 
-  it("renders the long-term objective section", () => {
-    renderPatrimoine();
-    // Use getAllByText since the text may appear in the section header and inside UltimateTargetCard
-    expect(screen.getAllByText(/Objectif long terme/i).length).toBeGreaterThan(0);
+  it("renders property cards when properties exist", () => {
+    renderImmobilier();
+    expect(screen.getByText("Appartement Paris")).toBeDefined();
   });
 
-  it("renders a FoyerPanel / économie d'impôt section when a household exists with a taxSaving", () => {
+  it("renders NetWorthCard when netWorth is present", () => {
+    renderImmobilier();
+    // NetWorthCard shows "Patrimoine net" as section header
+    expect(screen.getByText(/Patrimoine net/i)).toBeDefined();
+  });
+
+  it("does NOT render the FoyerPanel / économie d'impôt section even when households exist", () => {
     mockAppData = {
       ...baseAppData,
       households: [
@@ -92,23 +112,23 @@ describe("PatrimoinePage", () => {
       ],
       ceilingStatus: [],
     } as unknown as typeof baseAppData;
-    renderPatrimoine();
-    // The section header should contain "Foyer fiscal" or "économie d'impôt"
-    expect(
-      screen.queryByText(/Foyer fiscal/i) !== null ||
-        screen.queryByText(/économie d'impôt/i) !== null,
-    ).toBe(true);
+    renderImmobilier();
+    expect(screen.queryByText(/Foyer fiscal/i)).toBeNull();
+    expect(screen.queryByText(/économie d'impôt/i)).toBeNull();
   });
 
-  it("renders the YearlyCheckpoints / jalons section when ultimateTarget + projection are provided", () => {
+  it("does NOT render the UltimateTargetCard / objectif long terme section", () => {
+    renderImmobilier();
+    expect(screen.queryByText(/Objectif long terme/i)).toBeNull();
+  });
+
+  it("does NOT render the YearlyCheckpoints / projections section even when ultimateTarget is set", () => {
     mockAppData = {
       ...baseAppData,
       ultimateTarget: { amount: 500000, target_date: null },
       projection: {
         total_current: 74700,
         total_target: 91200,
-        // per_account with non-zero monthly_avg_contribution + monthly_avg_gain
-        // so that computeUltimateMonthlyGrowth returns > 0
         per_account: [
           {
             account_id: "livret-a",
@@ -125,8 +145,7 @@ describe("PatrimoinePage", () => {
       },
       netWorth: { total: 74700, total_savings: 70000, total_equity: 4700, properties: [] },
     } as unknown as typeof baseAppData;
-    renderPatrimoine();
-    // YearlyCheckpoints renders "Projections au rythme actuel" header
-    expect(screen.queryByText(/Projections au rythme actuel/i)).not.toBeNull();
+    renderImmobilier();
+    expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
   });
 });

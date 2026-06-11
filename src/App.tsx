@@ -6,7 +6,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { ComptesPage } from "./pages/ComptesPage";
 import { ComptesDetailPage } from "./pages/ComptesDetailPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
-import { PatrimoinePage } from "./pages/PatrimoinePage";
+import { ImmobilierPage } from "./pages/ImmobilierPage";
 import { BadgesPage } from "./pages/BadgesPage";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
@@ -49,7 +49,7 @@ function AppShellRoutes() {
           <Route path="/comptes" element={<ComptesPage />} />
           <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
           <Route path="/portfolio" element={<PortfolioPage />} />
-          <Route path="/patrimoine" element={<PatrimoinePage />} />
+          <Route path="/patrimoine" element={<ImmobilierPage />} />
           <Route path="/badges" element={<BadgesPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
