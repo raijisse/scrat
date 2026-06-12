@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
+import { useAppData } from "../AppDataContext";
 import type { Account, Portfolio, SearchResult } from "../types";
 import "./PositionForm.css";
 
@@ -9,7 +10,10 @@ interface Props {
   onPositionAdded: () => void;
 }
 
+type Funding = "versement" | "cash" | "rien";
+
 export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
+  const { entries } = useAppData();
   const [mode, setMode] = useState<"add" | "delete">("add");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [query, setQuery] = useState("");
@@ -20,6 +24,9 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [showResults, setShowResults] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [step, setStep] = useState<"form" | "funding">("form");
+  const [funding, setFunding] = useState<Funding>("versement");
+  const [fundingAmount, setFundingAmount] = useState("");
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -62,9 +69,23 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     setShowResults(false);
   };
 
+  const lastCash = (acctId: string): number => {
+    const accountEntries = entries
+      .filter((e) => e.account_id === acctId)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (accountEntries.length > 0) return accountEntries[accountEntries.length - 1].balance;
+    return accounts.find((a) => a.id === acctId)?.initial_balance ?? 0;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ticker || !shares || !avgCost) return;
+    const cost = parseFloat(shares) * parseFloat(avgCost);
+    setFundingAmount(cost.toFixed(2));
+    setStep("funding");
+  };
+
+  const confirmAdd = async () => {
     await invoke("add_position", {
       accountId,
       ticker,
@@ -72,11 +93,32 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
       shares: parseFloat(shares),
       avgCost: parseFloat(avgCost),
     });
+    const amount = parseFloat(fundingAmount) || 0;
+    const today = new Date().toISOString().slice(0, 10);
+    if (funding === "versement" && amount > 0) {
+      await invoke("add_entry", {
+        accountId,
+        date: today,
+        contribution: amount,
+        balance: lastCash(accountId),
+        deductible: false,
+      });
+    } else if (funding === "cash" && amount > 0) {
+      await invoke("add_entry", {
+        accountId,
+        date: today,
+        contribution: 0,
+        balance: lastCash(accountId) - amount,
+        deductible: false,
+      });
+    }
     setQuery("");
     setTicker("");
     setLabel("");
     setShares("");
     setAvgCost("");
+    setStep("form");
+    setFunding("versement");
     onPositionAdded();
   };
 
@@ -115,7 +157,59 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
         )}
       </div>
 
-      {mode === "add" ? (
+      {mode === "add" && step === "funding" ? (
+        <div className="pf-funding">
+          <p className="pf-funding-title">
+            {shares} parts de {ticker} (~{fundingAmount} €). Financé comment ?
+          </p>
+          <label className="pf-funding-option">
+            <input
+              type="radio"
+              name="funding"
+              checked={funding === "versement"}
+              onChange={() => setFunding("versement")}
+            />
+            Nouveau versement — crée le versement automatiquement
+          </label>
+          <label className="pf-funding-option">
+            <input
+              type="radio"
+              name="funding"
+              checked={funding === "cash"}
+              onChange={() => setFunding("cash")}
+            />
+            Cash déjà sur le compte — ajuste le solde (−{fundingAmount} €)
+          </label>
+          <label className="pf-funding-option">
+            <input
+              type="radio"
+              name="funding"
+              checked={funding === "rien"}
+              onChange={() => setFunding("rien")}
+            />
+            Dividendes réinvestis / rien à faire
+          </label>
+          <div className="pf-funding-amount">
+            <label className="form-label">Montant</label>
+            <input
+              className="form-input"
+              type="number"
+              step="any"
+              value={fundingAmount}
+              onChange={(e) => setFundingAmount(e.target.value)}
+              disabled={funding === "rien"}
+            />
+          </div>
+          <div className="pf-funding-actions">
+            <button type="button" className="form-submit" onClick={confirmAdd}>
+              CONFIRMER
+            </button>
+            <button type="button" className="form-cancel" onClick={() => setStep("form")}>
+              Retour
+            </button>
+          </div>
+        </div>
+      ) : mode === "add" ? (
         <form onSubmit={handleSubmit}>
           <div className="form-field">
             <label className="form-label">Compte</label>

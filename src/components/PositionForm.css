@@ -80,3 +80,27 @@
 .form-submit-danger:hover {
   background: #e74c3c !important;
 }
+
+.pf-funding {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pf-funding-title {
+  font-size: 13px;
+  margin: 0;
+}
+
+.pf-funding-option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pf-funding-actions {
+  display: flex;
+  gap: 8px;
+}
