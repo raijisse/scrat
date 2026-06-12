@@ -18,7 +18,7 @@ export function InvestissementsPage() {
   // never part of valuation or perf (spec §Décisions 7).
   const cutoff = new Date();
   cutoff.setFullYear(cutoff.getFullYear() - 1);
-  const iso = cutoff.toISOString().slice(0, 10);
+  const iso = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, "0")}-${String(cutoff.getDate()).padStart(2, "0")}`;
   const divs12m = dividendsReceived.filter((dv) => dv.date >= iso).reduce((s, dv) => s + dv.amount, 0);
 
   const sectionAccounts = accounts.filter(

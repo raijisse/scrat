@@ -173,6 +173,8 @@ pub struct DividendReceived {
 
 /// Estimated dividends: shares held at the ex-date × gross amount per share.
 /// Skips dates the shares_history doesn't cover (no invented quantities).
+/// NOTE: dividends of deleted positions are not included — their Position rows
+/// are gone, so the sum understates for positions sold during the window.
 pub fn compute_dividends(data: &AppData, prices: &PriceHistory) -> Vec<DividendReceived> {
     let mut out = Vec::new();
     for position in &data.positions {
