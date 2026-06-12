@@ -18,9 +18,9 @@ pub(crate) struct DatedSeries {
 impl DatedSeries {
     pub(crate) fn from_points(mut points: Vec<(NaiveDate, f64)>) -> Self {
         points.sort_by_key(|(d, _)| *d);
-        points.dedup_by(|b, a| {
-            if a.0 == b.0 {
-                a.1 = b.1; // keep the later value for duplicate dates
+        points.dedup_by(|removed, kept| {
+            if kept.0 == removed.0 {
+                kept.1 = removed.1; // duplicate dates: the later (removed) value wins
                 true
             } else {
                 false
@@ -51,6 +51,9 @@ impl DatedSeries {
 
 /// Cash series for one account: initial_balance anchored at the global series
 /// start, then the account's dated Entry balances.
+/// INVARIANT: for accounts holding positions, Entry.balance is the CASH part
+/// only — the position market value is added separately. This mirrors the
+/// long-standing dashboard/net_worth semantics (latest_balance + portfolio).
 pub(crate) fn cash_series(account: &Account, data: &AppData, series_start: NaiveDate) -> DatedSeries {
     let mut points: Vec<(NaiveDate, f64)> = vec![(series_start, account.initial_balance)];
     for e in data.entries.iter().filter(|e| e.account_id == account.id) {
@@ -205,6 +208,9 @@ fn month_end(prefix: &str) -> Option<NaiveDate> {
 
 /// Anchors for one account's invest part: month-end portfolio snapshots
 /// (strictly before today), plus the live value as final anchor. Sorted.
+/// Snapshot values are month-end by construction: they are lazily created by
+/// get_all_data using the close of the month's last day (never user-entered),
+/// so dating them at month_end() is exact.
 fn invest_anchors(
     account_id: &str,
     data: &AppData,
@@ -277,6 +283,9 @@ pub fn compute_history(
             };
             let value = cash + invest;
             total += value;
+            // Perf basis = full value (cash + positions) of investment-envelope
+            // accounts. Accounts without positions (fonds euros, opaque pockets)
+            // are tracked by balance — their gains legitimately count as perf.
             if ctx.account.envelope_type.is_investment() {
                 invest_total += value;
             }
@@ -284,6 +293,8 @@ pub fn compute_history(
         for eq in &equity_seriess {
             total += eq.value_at(date).unwrap_or(0.0);
         }
+        // total includes property equity; invest_by_date deliberately does NOT
+        // (perf covers Actions & Fonds only, per spec).
         invest_by_date.insert(date, invest_total);
         points.push(DailyPoint { date, total });
         date += chrono::Duration::days(1);
@@ -314,11 +325,12 @@ pub fn compute_history(
     };
 
     let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
+    let lifetime = lifetime_only_perf(data, portfolio_values);
     let perf = PeriodPerf {
         m1: has_investments.then(|| window_perf(1)).flatten(),
         m3: has_investments.then(|| window_perf(3)).flatten(),
         y1: has_investments.then(|| window_perf(12)).flatten(),
-        all: lifetime_only_perf(data, portfolio_values).all,
+        all: lifetime.all,
     };
     (points, perf)
 }
