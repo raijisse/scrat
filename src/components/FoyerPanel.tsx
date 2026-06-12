@@ -84,7 +84,7 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling }: P
           </>
       )}
       <div className="foyer-sim">
-        <label>Si je verse en plus : {money(extra, currency)}</label>
+        <label>Si je verse en plus : <span className="foyer-sim-amount">{money(extra, currency)}</span></label>
         <input
           type="range"
           min={0}

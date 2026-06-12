@@ -93,18 +93,22 @@
 }
 
 .foyer-sim {
-  border-top: 1px dashed var(--border);
-  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
 }
 
 .foyer-sim label {
-  font-size: 9px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.foyer-sim-amount {
+  color: var(--violet);
+  font-weight: 600;
 }
 
 .foyer-sim input[type="range"] {
@@ -114,9 +118,14 @@
 }
 
 .foyer-sim-result {
+  display: inline-block;
+  background: var(--violet-soft-bg);
+  border-radius: 6px;
+  padding: 3px 10px;
+  margin-top: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--green);
+  color: var(--violet);
 }
 
 .foyer-sim-cap {
