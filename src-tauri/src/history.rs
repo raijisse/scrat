@@ -316,7 +316,12 @@ pub fn compute_history(
         .accounts
         .iter()
         .zip(&anchors_list)
-        .map(|(account, anchors)| grounded_from(account, data, anchors))
+        .map(|(account, anchors)| {
+            // The live (today) anchor must not count as history: a brand-new
+            // account would otherwise ground to today instead of its first entry.
+            let past: Vec<_> = anchors.iter().copied().filter(|(d, _)| *d < today).collect();
+            grounded_from(account, data, &past)
+        })
         .collect();
     let grounded_start = grounded_list.iter().flatten().copied().min();
     // Fallback: no grounded account → legacy start (flat initial_balance
@@ -1048,5 +1053,23 @@ mod tests {
         let (points, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         assert!(points.is_empty());
         assert!(perf.m1.is_none());
+    }
+
+    #[test]
+    fn brand_new_position_account_grounds_to_first_entry_not_today() {
+        let mut data = invest_data();
+        data.entries.push(crate::storage::Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
+            contribution: 0.0, balance: 500.0, deductible: false,
+        });
+        data.positions = vec![pos("BNP.PA", 10.0, vec![(d("2026-06-01"), 10.0)])];
+        // no past month-end snapshot; only a live value for today
+        let mut live = HashMap::new();
+        live.insert("pea".to_string(), 800.0);
+        let prices = prices_with("BNP.PA", &[("2026-06-01", 80.0), ("2026-06-11", 80.0)]);
+        let (points, _) = compute_history(&data, &prices, &live, d("2026-06-12"));
+        // grounded to the first entry, not collapsed to a single today point
+        assert_eq!(points.first().unwrap().date, d("2026-06-01"));
+        assert!(points.len() > 1);
     }
 }
