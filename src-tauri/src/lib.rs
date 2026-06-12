@@ -4,6 +4,7 @@ pub mod dashboard;
 pub mod envelopes;
 pub mod tax;
 pub mod net_worth;
+pub mod price_history;
 pub mod projection;
 pub mod quotes;
 pub mod storage;
