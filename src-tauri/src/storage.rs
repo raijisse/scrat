@@ -165,13 +165,20 @@ pub struct Position {
 }
 
 impl Position {
-    /// Shares held at `date`: last event at or before that date.
+    /// Shares held at `date`: latest event at or before that date.
     /// None when the history doesn't cover the date (pre-feature past).
+    /// Robust to unsorted histories (e.g. hand-edited JSON).
     pub fn shares_at(&self, date: NaiveDate) -> Option<f64> {
-        self.shares_history.iter().rev().find(|s| s.date <= date).map(|s| s.shares)
+        self.shares_history
+            .iter()
+            .filter(|s| s.date <= date)
+            .max_by_key(|s| s.date)
+            .map(|s| s.shares)
     }
 
     /// Record a quantity change. Same-day events collapse to the latest value.
+    /// Assumes events are recorded chronologically (always "today" in practice);
+    /// `shares_at` does not rely on this ordering.
     pub fn record_shares_event(&mut self, date: NaiveDate, shares: f64) {
         if let Some(last) = self.shares_history.last_mut() {
             if last.date == date {
@@ -748,7 +755,7 @@ pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: 
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     if let Some(pos) = data.positions.iter_mut().find(|p| p.id == position_id) {
-        if pos.shares != shares {
+        if (pos.shares - shares).abs() > 1e-9 {
             pos.record_shares_event(chrono::Local::now().date_naive(), shares);
         }
         pos.shares = shares;
@@ -1411,6 +1418,20 @@ mod tests {
         pos.record_shares_event(d2, 42.0); // same-day edit replaces, no duplicate
         assert_eq!(pos.shares_history.len(), 2);
         assert_eq!(pos.shares_at(d2), Some(42.0));
+    }
+
+    #[test]
+    fn shares_at_is_robust_to_unsorted_history() {
+        let pos = Position {
+            id: "p1".into(), account_id: "pea".into(), ticker: "BNP.PA".into(),
+            label: "BNP".into(), shares: 42.0, avg_cost: 60.0,
+            shares_history: vec![
+                SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
+                SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
+            ],
+        };
+        assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()), Some(35.0));
+        assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()), Some(42.0));
     }
 
 }
