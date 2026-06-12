@@ -44,6 +44,8 @@ pub struct DashboardData {
     pub tax_savings: Vec<crate::tax::TaxSaving>,
     pub ceiling_status: Vec<crate::tax::CeilingStatus>,
     pub households: Vec<crate::storage::Household>,
+    pub history: Vec<crate::history::DailyPoint>,
+    pub period_perf: crate::history::PeriodPerf,
 }
 
 pub struct AppState {
@@ -144,6 +146,28 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         data
     };
 
+    // Seed shares_history for legacy positions (one-shot, cheap no-op after)
+    let data = if data.positions.iter().any(|p| p.shares_history.is_empty()) {
+        let _ = storage::seed_shares_history(&profile);
+        storage::load_data(&profile).unwrap_or(data)
+    } else {
+        data
+    };
+
+    // Daily history: fill the price cache's missing tail, then compute
+    let (history, period_perf) = {
+        let mut price_hist = crate::price_history::load();
+        if let Some(earliest) = crate::history::earliest_date(&data) {
+            let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+            hist_tickers.sort();
+            hist_tickers.dedup();
+            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await {
+                crate::price_history::save(&price_hist);
+            }
+        }
+        crate::history::compute_history(&data, &price_hist, &portfolio_values, today)
+    };
+
     // Refresh HTML dashboard with real portfolio values
     let mut all_pv = HashMap::new();
     all_pv.insert(profile.clone(), portfolio_values.clone());
@@ -168,5 +192,6 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),
+        history, period_perf,
     })
 }

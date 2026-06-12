@@ -281,6 +281,28 @@ async fn get_all_data(
         data
     };
 
+    // Seed shares_history for legacy positions (one-shot, cheap no-op after)
+    let data = if data.positions.iter().any(|p| p.shares_history.is_empty()) {
+        let _ = storage::seed_shares_history(&profile);
+        storage::load_data(&profile).unwrap_or(data)
+    } else {
+        data
+    };
+
+    // Daily history: fill the price cache's missing tail, then compute
+    let (history, period_perf) = {
+        let mut price_hist = crate::price_history::load();
+        if let Some(earliest) = crate::history::earliest_date(&data) {
+            let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+            hist_tickers.sort();
+            hist_tickers.dedup();
+            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await {
+                crate::price_history::save(&price_hist);
+            }
+        }
+        crate::history::compute_history(&data, &price_hist, &portfolio_values, today)
+    };
+
     // Refresh HTML dashboard with real portfolio values
     {
         let profile_clone = profile.clone();
@@ -309,6 +331,7 @@ async fn get_all_data(
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),
+        history, period_perf,
     };
     Ok(Json(result))
 }
