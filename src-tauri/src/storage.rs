@@ -80,6 +80,15 @@ impl EnvelopeType {
             EnvelopeType::Other => "safe",
         }
     }
+
+    /// Mirrors the frontend sidebarSection(): accounts whose perf is tracked.
+    pub fn is_investment(&self) -> bool {
+        matches!(
+            self,
+            EnvelopeType::Pea | EnvelopeType::PeaPme | EnvelopeType::Cto
+                | EnvelopeType::AssuranceVie | EnvelopeType::Per | EnvelopeType::Pee
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

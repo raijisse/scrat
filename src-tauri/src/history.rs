@@ -3,7 +3,8 @@
 //! Pure functions in the same family as compute_projection / compute_maturities:
 //! computed inside get_all_data, consumed identically by Tauri and the web server.
 
-use crate::storage::{Account, AppData};
+use crate::price_history::PriceHistory;
+use crate::storage::{Account, AppData, Position};
 use chrono::NaiveDate;
 
 /// Piecewise-linear series over dated points: clamped flat outside the
@@ -74,6 +75,81 @@ pub(crate) fn equity_series(property_id: &str, data: &AppData) -> DatedSeries {
     DatedSeries::from_points(points)
 }
 
+/// Direct valuation: Σ shares_at(d) × close(d). None when any position's
+/// shares_history doesn't cover `d` (pre-feature past → use anchoring).
+/// A position without price data values at shares × avg_cost (same fallback
+/// as build_portfolio_from_cache).
+pub(crate) fn direct_invest_value(positions: &[Position], prices: &PriceHistory, date: NaiveDate) -> Option<f64> {
+    let mut total = 0.0;
+    for p in positions {
+        let shares = p.shares_at(date)?;
+        let unit = prices.close_on(&p.ticker, date).unwrap_or(p.avg_cost);
+        total += shares * unit;
+    }
+    Some(total)
+}
+
+/// Price index shaped by CURRENT shares (the only quantities we know for the
+/// pre-feature past). None when no position has any price data.
+fn price_index(positions: &[Position], prices: &PriceHistory, date: NaiveDate) -> Option<f64> {
+    let mut sum = 0.0;
+    let mut any = false;
+    for p in positions {
+        if let Some(close) = prices.close_on(&p.ticker, date) {
+            sum += p.shares * close;
+            any = true;
+        }
+    }
+    any.then_some(sum)
+}
+
+/// Anchored past valuation: between two anchors the curve follows the price
+/// index, affinely rescaled to pass EXACTLY through both anchors. Degenerate
+/// cases (flat/missing index) fall back to linear interpolation. Before the
+/// first anchor, scale by index ratio; flat without index.
+pub(crate) fn anchored_invest_value(
+    positions: &[Position],
+    prices: &PriceHistory,
+    anchors: &[(NaiveDate, f64)],
+    date: NaiveDate,
+) -> Option<f64> {
+    if anchors.is_empty() {
+        return None;
+    }
+    let (d_first, v_first) = anchors[0];
+    let (d_last, v_last) = anchors[anchors.len() - 1];
+
+    if date <= d_first {
+        if let (Some(i_d), Some(i_first)) = (price_index(positions, prices, date), price_index(positions, prices, d_first)) {
+            if i_first > 0.0 {
+                return Some(v_first * i_d / i_first);
+            }
+        }
+        return Some(v_first);
+    }
+    if date >= d_last {
+        return Some(v_last);
+    }
+
+    let idx = anchors.partition_point(|(d, _)| *d <= date);
+    let (d1, v1) = anchors[idx - 1];
+    let (d2, v2) = anchors[idx];
+
+    if let (Some(i_d), Some(i1), Some(i2)) = (
+        price_index(positions, prices, date),
+        price_index(positions, prices, d1),
+        price_index(positions, prices, d2),
+    ) {
+        if (i2 - i1).abs() > 1e-9 {
+            return Some(v1 + (i_d - i1) * (v2 - v1) / (i2 - i1));
+        }
+    }
+    // Linear fallback — exactly what we'd have drawn without Yahoo.
+    let span = (d2 - d1).num_days() as f64;
+    let pos = (date - d1).num_days() as f64;
+    Some(v1 + (v2 - v1) * (pos / span))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +158,20 @@ mod tests {
     use std::collections::HashMap;
 
     fn d(s: &str) -> NaiveDate { NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap() }
+
+    fn pos(ticker: &str, shares: f64, history: Vec<(NaiveDate, f64)>) -> Position {
+        Position {
+            id: format!("pos-{ticker}"), account_id: "pea".into(), ticker: ticker.into(),
+            label: ticker.into(), shares, avg_cost: 10.0,
+            shares_history: history.into_iter().map(|(date, shares)| crate::storage::SharesAt { date, shares }).collect(),
+        }
+    }
+
+    fn prices_with(ticker: &str, points: &[(&str, f64)]) -> PriceHistory {
+        let mut h = PriceHistory::default();
+        h.merge_prices(ticker, points.iter().map(|(s, v)| (d(s), *v)).collect());
+        h
+    }
 
     fn make_account(id: &str, initial_balance: f64) -> Account {
         Account {
@@ -343,5 +433,64 @@ mod tests {
         // flat before and after (single effective point)
         assert_eq!(s.value_at(d("2026-01-01")), Some(15000.0));
         assert_eq!(s.value_at(d("2026-12-31")), Some(15000.0));
+    }
+
+    // --- direct_invest_value tests ---
+
+    #[test]
+    fn direct_value_uses_dated_shares_times_close() {
+        let prices = prices_with("BNP.PA", &[("2026-06-10", 70.0), ("2026-06-11", 72.0)]);
+        let positions = vec![pos("BNP.PA", 42.0, vec![(d("2026-06-01"), 35.0), (d("2026-06-11"), 42.0)])];
+        assert_eq!(direct_invest_value(&positions, &prices, d("2026-06-10")), Some(35.0 * 70.0));
+        assert_eq!(direct_invest_value(&positions, &prices, d("2026-06-11")), Some(42.0 * 72.0));
+    }
+
+    #[test]
+    fn direct_value_none_when_history_does_not_cover_date() {
+        let prices = prices_with("BNP.PA", &[("2026-05-01", 70.0)]);
+        let positions = vec![pos("BNP.PA", 35.0, vec![(d("2026-06-01"), 35.0)])];
+        assert_eq!(direct_invest_value(&positions, &prices, d("2026-05-01")), None);
+    }
+
+    #[test]
+    fn direct_value_falls_back_to_avg_cost_without_price() {
+        let prices = PriceHistory::default();
+        let positions = vec![pos("UNKNOWN", 10.0, vec![(d("2026-06-01"), 10.0)])];
+        // 10 shares × avg_cost 10.0 (same fallback as build_portfolio_from_cache)
+        assert_eq!(direct_invest_value(&positions, &prices, d("2026-06-05")), Some(100.0));
+    }
+
+    // --- anchored_invest_value tests ---
+
+    #[test]
+    fn anchored_value_passes_exactly_through_anchors() {
+        let prices = prices_with("BNP.PA", &[("2026-01-31", 50.0), ("2026-02-15", 60.0), ("2026-02-28", 55.0)]);
+        let positions = vec![pos("BNP.PA", 35.0, vec![])];
+        let anchors = vec![(d("2026-01-31"), 1000.0), (d("2026-02-28"), 1200.0)];
+        let v = |day: &str| anchored_invest_value(&positions, &prices, &anchors, d(day)).unwrap();
+        assert!((v("2026-01-31") - 1000.0).abs() < 1e-9);
+        assert!((v("2026-02-28") - 1200.0).abs() < 1e-9);
+        // index: I(31/01)=1750, I(15/02)=2100, I(28/02)=1925
+        // affine: 1000 + (2100-1750) × (1200-1000)/(1925-1750) = 1400
+        assert!((v("2026-02-15") - 1400.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn anchored_value_degrades_to_linear_without_prices() {
+        let prices = PriceHistory::default();
+        let positions = vec![pos("BNP.PA", 35.0, vec![])];
+        let anchors = vec![(d("2026-01-01"), 1000.0), (d("2026-01-11"), 2000.0)];
+        let v = anchored_invest_value(&positions, &prices, &anchors, d("2026-01-06")).unwrap();
+        assert!((v - 1500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn anchored_value_scales_by_index_before_first_anchor() {
+        let prices = prices_with("BNP.PA", &[("2026-01-10", 50.0), ("2026-01-31", 100.0)]);
+        let positions = vec![pos("BNP.PA", 35.0, vec![])];
+        let anchors = vec![(d("2026-01-31"), 1000.0)];
+        // before the only anchor: scale by price index ratio 50/100
+        let v = anchored_invest_value(&positions, &prices, &anchors, d("2026-01-10")).unwrap();
+        assert!((v - 500.0).abs() < 1e-9);
     }
 }
