@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import type { Household, MaturityStatus } from "../../types";
+import type { DividendReceived, Household, MaturityStatus } from "../../types";
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
 
@@ -75,6 +75,7 @@ const baseAppData = {
   ultimateTarget: null,
   history: [],
   periodPerf: null,
+  dividendsReceived: [] as DividendReceived[],
   envelopeSummaries: [],
   households: [] as Household[],
   taxSavings: [],
@@ -140,5 +141,23 @@ describe("InvestissementsPage", () => {
     };
     renderInvestissements();
     expect(screen.getByText(/Aucun compte dans Actions & Fonds/i)).toBeTruthy();
+  });
+
+  it("shows estimated dividends over the trailing 12 months", () => {
+    const recent = new Date();
+    recent.setMonth(recent.getMonth() - 2);
+    mockAppData = {
+      ...baseAppData,
+      dividendsReceived: [
+        { account_id: "pea-1", ticker: "BNP.PA", date: recent.toISOString().slice(0, 10), amount: 161 },
+      ],
+    };
+    renderInvestissements();
+    expect(screen.getByText(/Dividendes reçus \(est\., 12 mois\)/i)).toBeTruthy();
+  });
+
+  it("hides the dividends line when there are none", () => {
+    renderInvestissements();
+    expect(screen.queryByText(/Dividendes reçus/i)).toBeNull();
   });
 });

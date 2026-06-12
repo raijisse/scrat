@@ -3,14 +3,23 @@ import { AccountRowGroup } from "../components/AccountRowGroup";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
 import { buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
+import { useMoney } from "../utils/money";
 import "./InvestissementsPage.css";
 import "./section-page.css";
 
 export function InvestissementsPage() {
-  const { accounts, projection, snapshots, currency, profiles, currentProfile } = useAppData();
+  const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived } = useAppData();
   const [metric, setMetric] = useMetricMode();
+  const money = useMoney();
 
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
+
+  // Estimated dividends over the trailing 12 months — informational only,
+  // never part of valuation or perf (spec §Décisions 7).
+  const cutoff = new Date();
+  cutoff.setFullYear(cutoff.getFullYear() - 1);
+  const iso = cutoff.toISOString().slice(0, 10);
+  const divs12m = dividendsReceived.filter((dv) => dv.date >= iso).reduce((s, dv) => s + dv.amount, 0);
 
   const sectionAccounts = accounts.filter(
     (a) => sidebarSection(a.envelope_type) === "investissements",
@@ -25,6 +34,12 @@ export function InvestissementsPage() {
         <h1>Actions & Fonds</h1>
         <MetricToggle mode={metric} onChange={setMetric} />
       </div>
+
+      {divs12m > 0 && (
+        <p className="section-page-dividends">
+          Dividendes reçus (est., 12 mois) : <b>{money(divs12m, currency)}</b>
+        </p>
+      )}
 
       {sectionAccounts.length === 0 ? (
         <p className="section-page-empty">Aucun compte dans Actions & Fonds</p>

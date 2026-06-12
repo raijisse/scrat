@@ -19,3 +19,9 @@
   padding: 24px 0;
   text-align: center;
 }
+
+.section-page-dividends {
+  color: var(--text-muted, #888);
+  font-size: 13px;
+  margin: 0 0 8px;
+}

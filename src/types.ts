@@ -240,6 +240,13 @@ export interface PeriodPerf {
   all: PerfStat | null;
 }
 
+export interface DividendReceived {
+  account_id: string;
+  ticker: string;
+  date: string; // ex-dividend date, YYYY-MM-DD — gross estimate, display only
+  amount: number;
+}
+
 export interface DashboardData {
   accounts: Account[];
   entries: Entry[];
@@ -261,4 +268,5 @@ export interface DashboardData {
   maturities: MaturityStatus[];
   history: DailyPoint[];
   period_perf: PeriodPerf;
+  dividends_received: DividendReceived[];
 }

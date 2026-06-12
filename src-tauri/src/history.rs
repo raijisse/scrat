@@ -163,6 +163,38 @@ pub(crate) fn anchored_invest_value(
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DividendReceived {
+    pub account_id: String,
+    pub ticker: String,
+    /// Ex-dividend date (gross estimate — display only, never fed into valuation/perf).
+    pub date: NaiveDate,
+    pub amount: f64,
+}
+
+/// Estimated dividends: shares held at the ex-date × gross amount per share.
+/// Skips dates the shares_history doesn't cover (no invented quantities).
+pub fn compute_dividends(data: &AppData, prices: &PriceHistory) -> Vec<DividendReceived> {
+    let mut out = Vec::new();
+    for position in &data.positions {
+        let Some(events) = prices.dividends.get(&position.ticker) else { continue };
+        for ev in events {
+            if let Some(shares) = position.shares_at(ev.date) {
+                if shares > 0.0 {
+                    out.push(DividendReceived {
+                        account_id: position.account_id.clone(),
+                        ticker: position.ticker.clone(),
+                        date: ev.date,
+                        amount: shares * ev.amount,
+                    });
+                }
+            }
+        }
+    }
+    out.sort_by_key(|r| r.date);
+    out
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct DailyPoint {
     pub date: NaiveDate,
     pub total: f64,
@@ -807,6 +839,23 @@ mod tests {
         assert!(perf.m1.is_none());
         assert!(perf.m3.is_none());
         assert!(perf.y1.is_none());
+    }
+
+    // --- compute_dividends tests ---
+
+    #[test]
+    fn dividends_received_uses_shares_at_ex_date() {
+        let mut data = invest_data();
+        data.positions = vec![pos("BNP.PA", 42.0, vec![(d("2026-01-01"), 35.0), (d("2026-06-01"), 42.0)])];
+        let mut prices = PriceHistory::default();
+        prices.merge_dividends("BNP.PA", vec![
+            crate::price_history::DividendEvent { date: d("2026-05-20"), amount: 4.6 },  // 35 shares held
+            crate::price_history::DividendEvent { date: d("2025-05-20"), amount: 4.0 },  // history doesn't cover → skipped
+        ]);
+        let received = compute_dividends(&data, &prices);
+        assert_eq!(received.len(), 1);
+        assert!((received[0].amount - 35.0 * 4.6).abs() < 1e-9);
+        assert_eq!(received[0].account_id, "pea");
     }
 
     #[test]

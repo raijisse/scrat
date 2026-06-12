@@ -292,7 +292,7 @@ async fn get_all_data(
     };
 
     // Daily history: fill the price cache's missing tail, then compute
-    let (history, period_perf) = {
+    let (history, period_perf, dividends_received) = {
         let mut price_hist = crate::price_history::load();
         if let Some(earliest) = crate::history::earliest_date(&data) {
             let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
@@ -302,7 +302,9 @@ async fn get_all_data(
                 crate::price_history::save(&price_hist);
             }
         }
-        crate::history::compute_history(&data, &price_hist, &portfolio_values, today)
+        let (history, period_perf) = crate::history::compute_history(&data, &price_hist, &portfolio_values, today);
+        let dividends_received = crate::history::compute_dividends(&data, &price_hist);
+        (history, period_perf, dividends_received)
     };
 
     // Refresh HTML dashboard with real portfolio values
@@ -333,7 +335,7 @@ async fn get_all_data(
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),
-        history, period_perf,
+        history, period_perf, dividends_received,
     };
     Ok(Json(result))
 }
