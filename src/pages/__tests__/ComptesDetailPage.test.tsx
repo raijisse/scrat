@@ -333,6 +333,21 @@ describe("ComptesDetailPage", () => {
     expect(container.querySelector(".compte-detail-progress")).toBeNull();
   });
 
+  it("shows « objectif atteint » in violet (.cd-done) when the target is reached", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        // aFaire = max(target − startOfYearBalance, 0); soy falls back to
+        // initial_balance (no snapshots in fixture) → 500 − 800 ≤ 0 → atteint
+        { id: "pea", label: "PEA", initial_balance: 800, target: 500, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
+      ],
+    };
+    const { container } = renderAt("pea");
+    const done = container.querySelector(".cd-done");
+    expect(done).toBeTruthy();
+    expect(done?.textContent).toMatch(/objectif atteint/);
+  });
+
   // Task 4 — pencil-only edit button
   it("renders the envelope edit button as a bare pencil with the full accessible name", () => {
     renderAt("pea");
