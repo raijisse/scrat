@@ -42,6 +42,9 @@ vi.mock("../../AppDataContext", () => ({
   useAppData: () => mockAppData,
 }));
 
+// The envelope edit pencil is Tauri-only; force the desktop path in tests.
+vi.mock("../../platform", () => ({ isTauri: true }));
+
 import { ComptesDetailPage } from "../ComptesDetailPage";
 
 function renderAt(id: string) {
@@ -308,5 +311,79 @@ describe("ComptesDetailPage", () => {
     // Tickers should appear
     expect(screen.getByText("MSFT")).toBeTruthy();
     expect(screen.getByText("AAPL")).toBeTruthy();
+  });
+
+  // Task 4 — objective progress bar
+  it("shows the objective progress bar when the account has a target", () => {
+    const { container } = renderAt("pea"); // current 1500 / target 2000
+    expect(container.querySelector(".compte-detail-progress")).toBeTruthy();
+    expect(screen.getByText("75% de l'objectif")).toBeTruthy();
+  });
+
+  it("does NOT show the progress bar when target is 0", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        { id: "pea", label: "PEA", initial_balance: 800, target: 0, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
+      ],
+    };
+    const { container } = renderAt("pea");
+    expect(container.querySelector(".compte-detail-progress")).toBeNull();
+  });
+
+  // Task 4 — pencil-only edit button
+  it("renders the envelope edit button as a bare pencil with the full accessible name", () => {
+    renderAt("pea");
+    const btn = screen.getByRole("button", { name: "Modifier l'enveloppe fiscale" });
+    expect(btn.textContent?.trim()).toBe("✎");
+  });
+
+  // Task 4 — positions expanded by default + weight column
+  it("renders the positions details open by default with a weight per line", () => {
+    mockAppData = {
+      ...baseAppData,
+      entries: [],
+      projection: {
+        total_current: 0,
+        total_target: 0,
+        per_account: [{ account_id: "pea", current_balance: 5000, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
+        estimated_target_date: null,
+      },
+      portfolios: {
+        pea: {
+          lines: [
+            {
+              position: { id: "pos1", account_id: "pea", ticker: "MSFT", label: "Microsoft", shares: 10, avg_cost: 300, shares_history: [] },
+              current_price: 350,
+              change_pct: 1.2,
+              market_value: 3500,
+              unrealized_gain: 500,
+              unrealized_gain_pct: 16.7,
+            },
+            {
+              position: { id: "pos2", account_id: "pea", ticker: "AAPL", label: "Apple", shares: 5, avg_cost: 150, shares_history: [] },
+              current_price: 170,
+              change_pct: -0.5,
+              market_value: 850,
+              unrealized_gain: 100,
+              unrealized_gain_pct: 13.3,
+            },
+          ],
+          total_cost: 3750,
+          total_value: 4350,
+          total_gain: 600,
+          total_gain_pct: 16.0,
+        },
+      },
+    };
+    const { container } = renderAt("pea");
+    const details = container.querySelector("details.compte-detail-portfolio");
+    expect(details?.hasAttribute("open")).toBe(true);
+    // Weights: 3500/4350 ≈ 80 %, 850/4350 ≈ 20 %
+    expect(screen.getByText("80 %")).toBeTruthy();
+    expect(screen.getByText("20 %")).toBeTruthy();
+    // Position labels shown under the ticker
+    expect(screen.getByText("Microsoft")).toBeTruthy();
+    expect(screen.getByText("Apple")).toBeTruthy();
   });
 });

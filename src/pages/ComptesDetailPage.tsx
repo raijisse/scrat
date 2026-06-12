@@ -6,6 +6,7 @@ import { startOfYearBalance, themeColor, sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
 import { isTauri } from "../platform";
 import { Sparkline } from "../components/Sparkline";
+import { ProgressBar } from "../components/ProgressBar";
 import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
 import { FoyerPanel } from "../components/FoyerPanel";
 import type { MaturityStatus, TaxSaving } from "../types";
@@ -91,7 +92,7 @@ export function ComptesDetailPage() {
             aria-label="Modifier l'enveloppe fiscale"
             onClick={() => setEnvelopeEditing(true)}
           >
-            ✎ enveloppe
+            ✎
           </button>
         )}
       </header>
@@ -114,6 +115,15 @@ export function ComptesDetailPage() {
         <div><span className="cd-label">À faire</span><b>{aFaire > 0 ? money(aFaire, currency) : "objectif atteint"}</b></div>
       </div>
 
+      {account.target > 0 && (
+        <div className="compte-detail-progress">
+          <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
+          <span className="compte-detail-progress-pct">
+            {Math.min(100, Math.round((current / account.target) * 100))}% de l'objectif
+          </span>
+        </div>
+      )}
+
       {chartData.length >= 2 && (
         <div className="compte-detail-chart">
           <Sparkline data={chartData} color={themeColor(account.color)} width={320} height={64} />
@@ -133,7 +143,7 @@ export function ComptesDetailPage() {
       )}
 
       {sidebarSection(account.envelope_type) === "investissements" && portfolio && portfolio.lines.length > 0 && (
-        <details className="compte-detail-portfolio">
+        <details className="compte-detail-portfolio" open>
           <summary className="compte-detail-portfolio-toggle">
             Positions ({portfolio.lines.length})
             <span className={`compte-detail-portfolio-gain ${portfolio.total_gain >= 0 ? "positive" : "negative"}`}>
@@ -141,22 +151,43 @@ export function ComptesDetailPage() {
               {" "}({portfolio.total_gain_pct.toFixed(1)}%)
             </span>
           </summary>
-          {portfolio.lines.map((line) => (
-            <div key={line.position.id} className="compte-detail-portfolio-line">
-              <span className="portfolio-ticker">{line.position.ticker}</span>
-              <span className="portfolio-shares">{line.position.shares}</span>
-              <span className="portfolio-value">{money(line.market_value ?? line.position.shares * line.position.avg_cost, currency)}</span>
-              <span className={`portfolio-gain ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
-                {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
-                {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
-              </span>
-              {line.change_pct != null && (
-                <span className={`portfolio-day ${line.change_pct >= 0 ? "positive" : "negative"}`}>
-                  {line.change_pct >= 0 ? "+" : ""}{line.change_pct.toFixed(2)}%
+          <div className="compte-detail-portfolio-header" aria-hidden>
+            <span>Ligne</span>
+            <span className="pf-num">Parts</span>
+            <span>Poids</span>
+            <span className="pf-num">Valeur</span>
+            <span className="pf-num">+/−</span>
+            <span className="pf-num">Jour</span>
+          </div>
+          {portfolio.lines.map((line) => {
+            const value = line.market_value ?? line.position.shares * line.position.avg_cost;
+            const weightPct = portfolio.total_value > 0 ? (value / portfolio.total_value) * 100 : 0;
+            return (
+              <div key={line.position.id} className="compte-detail-portfolio-line">
+                <span className="portfolio-name">
+                  <span className="portfolio-ticker">{line.position.ticker}</span>
+                  <span className="portfolio-label">{line.position.label}</span>
                 </span>
-              )}
-            </div>
-          ))}
+                <span className="portfolio-shares pf-num">{line.position.shares}</span>
+                <span className="portfolio-weight">
+                  <span className="pf-weight-pct">{weightPct.toFixed(0)} %</span>
+                  <span className="pf-weight-bar"><span style={{ width: `${Math.min(100, weightPct)}%` }} /></span>
+                </span>
+                <span className="portfolio-value pf-num">{money(value, currency)}</span>
+                <span className={`portfolio-gain pf-num ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
+                  {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
+                  {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
+                </span>
+                {line.change_pct != null ? (
+                  <span className={`portfolio-day pf-num ${line.change_pct >= 0 ? "positive" : "negative"}`}>
+                    {line.change_pct >= 0 ? "+" : ""}{line.change_pct.toFixed(2)}%
+                  </span>
+                ) : (
+                  <span className="portfolio-day pf-num">—</span>
+                )}
+              </div>
+            );
+          })}
           <div className="compte-detail-portfolio-total">
             <span className="cd-label">Total portefeuille</span>
             <b>{money(portfolio.total_value, currency)}</b>
