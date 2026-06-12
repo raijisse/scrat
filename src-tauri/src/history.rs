@@ -286,8 +286,12 @@ fn grounded_from(account: &Account, data: &AppData, anchors: &[(NaiveDate, f64)]
         let first_anchor = anchors.first().map(|(d, _)| *d);
         match (first_entry, first_anchor) {
             (Some(e), Some(a)) => Some(e.max(a)),
-            (None, Some(a)) => Some(a), // pure brokerage: cash treated as 0
-            _ => None,
+            (None, Some(a)) => Some(a),  // pure brokerage: cash treated as 0
+            // Positions but no anchor yet (first weeks of use): ground to the
+            // first entry — cash is real from there, invest contributes 0
+            // until the first anchor/shares_history coverage exists.
+            (Some(e), None) => Some(e),
+            (None, None) => None,
         }
     } else {
         first_entry
@@ -425,6 +429,9 @@ pub fn compute_history(
             if entered.is_some() {
                 versements += value_at_grounded[i];
             }
+            // entered.is_some() → floor = g: contributions on/before g are
+            // already inside value_at_grounded[i], counting them would double.
+            // entered.is_none() → floor = w_start: standard window filter.
             let flow_floor = entered.unwrap_or(w_start);
             versements += data
                 .entries
@@ -999,6 +1006,23 @@ mod tests {
         // appears mid-window but is offset as a tracking-entry versement → gain ≈ 0.
         let m1 = perf.m1.unwrap();
         assert!(m1.gain_eur.abs() < 1e-6, "tracking entry counted as gain: {:?}", m1);
+    }
+
+    #[test]
+    fn positions_without_any_anchor_ground_to_first_entry() {
+        let mut data = invest_data();
+        data.accounts[0].initial_balance = 12_500.0;
+        data.entries.push(crate::storage::Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-05-30"),
+            contribution: 0.0, balance: 1_606.0, deductible: false,
+        });
+        data.positions = vec![pos("BNP.PA", 10.0, vec![(d("2026-06-12"), 10.0)])];
+        // no snapshots, no live value
+        let (points, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-12"));
+        assert_eq!(points.first().unwrap().date, d("2026-05-30"));
+        // cash is the real 1_606 from the entry, not the stale 12_500 total;
+        // invest contributes 0 (shares_history doesn't cover 05-30, no anchors)
+        assert!((points.first().unwrap().total - 1_606.0).abs() < 1e-9);
     }
 
     // --- compute_dividends tests ---
