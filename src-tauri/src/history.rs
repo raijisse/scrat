@@ -5,7 +5,9 @@
 
 use crate::price_history::PriceHistory;
 use crate::storage::{Account, AppData, Position};
-use chrono::NaiveDate;
+use chrono::{Datelike, Months, NaiveDate};
+use serde::Serialize;
+use std::collections::HashMap;
 
 /// Piecewise-linear series over dated points: clamped flat outside the
 /// observed range, linear between points, same-date duplicates keep the last.
@@ -155,6 +157,197 @@ pub(crate) fn anchored_invest_value(
     let span = (d2 - d1).num_days() as f64;
     let pos = (date - d1).num_days() as f64;
     Some(v1 + (v2 - v1) * (pos / span))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DailyPoint {
+    pub date: NaiveDate,
+    pub total: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PerfStat {
+    pub gain_eur: f64,
+    /// Percentage points (e.g. 5.2 = +5,2 %). None when the basis is ≤ 0.
+    pub gain_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct PeriodPerf {
+    pub m1: Option<PerfStat>,
+    pub m3: Option<PerfStat>,
+    pub y1: Option<PerfStat>,
+    pub all: Option<PerfStat>,
+}
+
+/// Earliest date with any user data (entries, portfolio snapshots, property updates).
+pub fn earliest_date(data: &AppData) -> Option<NaiveDate> {
+    let entry_min = data.entries.iter().map(|e| e.date).min();
+    let snap_min = data
+        .portfolio_snapshots
+        .keys()
+        .filter_map(|k| NaiveDate::parse_from_str(&format!("{}-01", &k[..7.min(k.len())]), "%Y-%m-%d").ok())
+        .min();
+    let prop_min = data.property_updates.iter().map(|u| u.date).min();
+    [entry_min, snap_min, prop_min].into_iter().flatten().min()
+}
+
+/// Last day of the month encoded in a portfolio_snapshots key prefix "YYYY-MM".
+fn month_end(prefix: &str) -> Option<NaiveDate> {
+    let first = NaiveDate::parse_from_str(&format!("{prefix}-01"), "%Y-%m-%d").ok()?;
+    let next = if first.month() == 12 {
+        NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)?
+    } else {
+        NaiveDate::from_ymd_opt(first.year(), first.month() + 1, 1)?
+    };
+    Some(next - chrono::Duration::days(1))
+}
+
+/// Anchors for one account's invest part: month-end portfolio snapshots
+/// (strictly before today), plus the live value as final anchor. Sorted.
+fn invest_anchors(
+    account_id: &str,
+    data: &AppData,
+    portfolio_values: &HashMap<String, f64>,
+    today: NaiveDate,
+) -> Vec<(NaiveDate, f64)> {
+    let suffix = format!("_{account_id}");
+    let mut anchors: Vec<(NaiveDate, f64)> = data
+        .portfolio_snapshots
+        .iter()
+        .filter(|(k, _)| k.ends_with(&suffix) && k.len() > 7)
+        .filter_map(|(k, v)| month_end(&k[..7]).map(|d| (d, *v)))
+        .filter(|(d, _)| *d < today)
+        .collect();
+    if let Some(live) = portfolio_values.get(account_id) {
+        anchors.push((today, *live));
+    }
+    anchors.sort_by_key(|(d, _)| *d);
+    anchors
+}
+
+pub fn compute_history(
+    data: &AppData,
+    prices: &PriceHistory,
+    portfolio_values: &HashMap<String, f64>,
+    today: NaiveDate,
+) -> (Vec<DailyPoint>, PeriodPerf) {
+    let Some(start) = earliest_date(data) else {
+        return (vec![], lifetime_only_perf(data, portfolio_values));
+    };
+
+    struct AccountCtx<'a> {
+        account: &'a Account,
+        cash: DatedSeries,
+        positions: Vec<Position>,
+        anchors: Vec<(NaiveDate, f64)>,
+    }
+    let contexts: Vec<AccountCtx> = data
+        .accounts
+        .iter()
+        .map(|account| AccountCtx {
+            account,
+            cash: cash_series(account, data, start),
+            positions: data.positions.iter().filter(|p| p.account_id == account.id).cloned().collect(),
+            anchors: invest_anchors(&account.id, data, portfolio_values, today),
+        })
+        .collect();
+    let equity_seriess: Vec<DatedSeries> =
+        data.properties.iter().map(|p| equity_series(&p.id, data)).collect();
+
+    let mut points = Vec::new();
+    let mut invest_by_date: HashMap<NaiveDate, f64> = HashMap::new();
+    let mut date = start;
+    while date <= today {
+        let mut total = 0.0;
+        let mut invest_total = 0.0;
+        for ctx in &contexts {
+            let cash = ctx.cash.value_at(date).unwrap_or(ctx.account.initial_balance);
+            let invest = if ctx.positions.is_empty() {
+                0.0
+            } else if date == today {
+                // Today always uses the live value when available.
+                portfolio_values.get(&ctx.account.id).copied().unwrap_or_else(|| {
+                    direct_invest_value(&ctx.positions, prices, date).unwrap_or(0.0)
+                })
+            } else {
+                direct_invest_value(&ctx.positions, prices, date)
+                    .or_else(|| anchored_invest_value(&ctx.positions, prices, &ctx.anchors, date))
+                    .unwrap_or(0.0)
+            };
+            let value = cash + invest;
+            total += value;
+            if ctx.account.envelope_type.is_investment() {
+                invest_total += value;
+            }
+        }
+        for eq in &equity_seriess {
+            total += eq.value_at(date).unwrap_or(0.0);
+        }
+        invest_by_date.insert(date, invest_total);
+        points.push(DailyPoint { date, total });
+        date += chrono::Duration::days(1);
+    }
+
+    // Per-window perf: gain = V_end − V_start − versements(fenêtre).
+    let window_perf = |months: u32| -> Option<PerfStat> {
+        let raw_start = today.checked_sub_months(Months::new(months))?;
+        let w_start = raw_start.max(start); // clamp: window can't predate the data
+        let v_start = *invest_by_date.get(&w_start)?;
+        let v_end = *invest_by_date.get(&today)?;
+        let versements: f64 = data
+            .entries
+            .iter()
+            .filter(|e| {
+                e.date > w_start
+                    && e.date <= today
+                    && data
+                        .accounts
+                        .iter()
+                        .any(|a| a.id == e.account_id && a.envelope_type.is_investment())
+            })
+            .map(|e| e.contribution)
+            .sum();
+        let gain_eur = v_end - v_start - versements;
+        let gain_pct = (v_start > 0.0).then(|| gain_eur / v_start * 100.0);
+        Some(PerfStat { gain_eur, gain_pct })
+    };
+
+    let perf = PeriodPerf {
+        m1: window_perf(1),
+        m3: window_perf(3),
+        y1: window_perf(12),
+        all: lifetime_only_perf(data, portfolio_values).all,
+    };
+    (points, perf)
+}
+
+/// « Tout » replicates the existing lifetime perf EXACTLY (accountRows.ts):
+/// per investment account, versed = total_deposits ?? initial_balance + Σ contributions,
+/// current = latest cash balance + live portfolio value.
+fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -> PeriodPerf {
+    let mut gain = 0.0;
+    let mut versed_total = 0.0;
+    let mut any = false;
+    for account in data.accounts.iter().filter(|a| a.envelope_type.is_investment()) {
+        any = true;
+        let contributions: f64 = data
+            .entries
+            .iter()
+            .filter(|e| e.account_id == account.id)
+            .map(|e| e.contribution)
+            .sum();
+        let versed = account.total_deposits.unwrap_or(account.initial_balance + contributions);
+        let cash = crate::storage::latest_balance(data, account);
+        let current = cash + portfolio_values.get(&account.id).copied().unwrap_or(0.0);
+        gain += current - versed;
+        versed_total += versed;
+    }
+    let all = (any && versed_total > 0.0).then(|| PerfStat {
+        gain_eur: gain,
+        gain_pct: Some(gain / versed_total * 100.0),
+    });
+    PeriodPerf { m1: None, m3: None, y1: None, all }
 }
 
 #[cfg(test)]
@@ -522,5 +715,89 @@ mod tests {
         let anchors = vec![(d("2026-01-01"), 1000.0), (d("2026-01-11"), 2000.0)];
         let v = anchored_invest_value(&[], &prices, &anchors, d("2026-01-06")).unwrap();
         assert!((v - 1500.0).abs() < 1e-9);
+    }
+
+    // --- compute_history tests ---
+
+    /// base_data() + one PEA (investment) account with initial_balance 1000.
+    fn invest_data() -> AppData {
+        let mut data = base_data();
+        let mut acc = make_account("pea", 1000.0);
+        acc.envelope_type = EnvelopeType::Pea;
+        data.accounts.push(acc);
+        data
+    }
+
+    #[test]
+    fn history_spans_first_entry_to_today_and_ends_on_live_total() {
+        let mut data = invest_data();
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
+            contribution: 0.0, balance: 1100.0, deductible: false,
+        });
+        let today = d("2026-06-11");
+        let (points, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        assert_eq!(points.first().unwrap().date, d("2026-06-01"));
+        assert_eq!(points.last().unwrap().date, today);
+        assert!((points.last().unwrap().total - 1100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn period_perf_subtracts_window_contributions() {
+        let mut data = invest_data();
+        // start: balance 1000 on 2026-05-01; versement 200 on 2026-06-01, balance 1300
+        data.entries.push(Entry {
+            id: "e0".into(), account_id: "pea".into(), date: d("2026-05-01"),
+            contribution: 0.0, balance: 1000.0, deductible: false,
+        });
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
+            contribution: 200.0, balance: 1300.0, deductible: false,
+        });
+        let today = d("2026-06-11");
+        let (_, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let m1 = perf.m1.unwrap();
+        // V_start at 2026-05-11: linear between (05-01, 1000) and (06-01, 1300): 1000 + 300×(10/31)
+        let v_start = 1000.0 + 300.0 * (10.0 / 31.0);
+        assert!((m1.gain_eur - (1300.0 - v_start - 200.0)).abs() < 1e-6);
+        assert!((m1.gain_pct.unwrap() - (m1.gain_eur / v_start * 100.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn period_perf_all_matches_lifetime_formula() {
+        // INVARIANT: « Tout » = exactly the existing lifetime perf
+        // (gain / lifetimeVersed, with lifetimeVersed = total_deposits
+        //  ?? initial_balance + Σ contributions) — mirrors accountRows.ts.
+        let mut data = invest_data();
+        data.accounts[0].total_deposits = Some(1200.0);
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
+            contribution: 200.0, balance: 1500.0, deductible: false,
+        });
+        let (_, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        let all = perf.all.unwrap();
+        assert!((all.gain_eur - (1500.0 - 1200.0)).abs() < 1e-9);
+        assert!((all.gain_pct.unwrap() - (300.0 / 1200.0 * 100.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn livret_accounts_are_in_total_but_not_in_perf() {
+        let mut data = invest_data();
+        data.accounts[0].envelope_type = EnvelopeType::LivretA;
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
+            contribution: 500.0, balance: 1500.0, deductible: false,
+        });
+        let (points, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        assert!((points.last().unwrap().total - 1500.0).abs() < 1e-9);
+        assert!(perf.all.is_none()); // no investment account → no perf
+    }
+
+    #[test]
+    fn empty_data_yields_empty_history() {
+        let data = invest_data();
+        let (points, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        assert!(points.is_empty());
+        assert!(perf.m1.is_none());
     }
 }
