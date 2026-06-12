@@ -68,6 +68,7 @@ pub(crate) fn equity_series(property_id: &str, data: &AppData) -> DatedSeries {
         .map(|u| (u.date, (u.estimated_value - u.crd) * prop.share))
         .collect();
     if points.is_empty() {
+        // Single-point series: value_at always clamps, so no date arithmetic ever touches the MIN sentinel.
         points.push((NaiveDate::MIN, prop.purchase_price * prop.share));
     }
     DatedSeries::from_points(points)
@@ -179,7 +180,7 @@ mod tests {
         // Before the entry: anchored to initial_balance at series_start
         assert_eq!(s.value_at(d("2025-12-01")), Some(18700.0)); // clamp before
         assert_eq!(s.value_at(d("2026-01-01")), Some(18700.0)); // at series_start
-        assert_eq!(s.value_at(d("2026-02-01")), Some(18700.0 + (500.0 * 31.0 / 59.0))); // linear between Jan-1 and Mar-1
+        assert_eq!(s.value_at(d("2026-02-01")), Some(18700.0 + 500.0 * (31.0 / 59.0))); // linear between Jan-1 and Mar-1
     }
 
     #[test]
@@ -318,5 +319,29 @@ mod tests {
         let s = equity_series("prop-1", &data);
         // flat at purchase_price * share = 200000 * 0.5 = 100000 (exact in f64)
         assert_eq!(s.value_at(d("2026-01-01")), Some(100000.0));
+    }
+
+    #[test]
+    fn cash_series_series_start_same_as_entry_date_uses_entry_balance() {
+        // build an account with initial_balance 12500 and one entry at the same
+        // date as series_start with balance 15000; value_at(that date) == 15000
+        let acc = make_account("livret-a", 12500.0);
+        let mut data = base_data();
+        data.accounts.push(acc.clone());
+        let series_start = d("2026-03-01");
+        data.entries.push(Entry {
+            id: "e1".into(),
+            account_id: "livret-a".into(),
+            date: series_start,
+            contribution: 2500.0,
+            balance: 15000.0,
+            deductible: false,
+        });
+        let s = cash_series(&acc, &data, series_start);
+        // dedup keeps the last value for duplicate dates: entry (15000) wins over initial_balance (12500)
+        assert_eq!(s.value_at(series_start), Some(15000.0));
+        // flat before and after (single effective point)
+        assert_eq!(s.value_at(d("2026-01-01")), Some(15000.0));
+        assert_eq!(s.value_at(d("2026-12-31")), Some(15000.0));
     }
 }
