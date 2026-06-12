@@ -117,10 +117,8 @@ export function ComptesDetailPage() {
 
       {account.target > 0 && (
         <div className="compte-detail-progress">
+          {/* ProgressBar renders its own % label — no extra caption needed */}
           <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
-          <span className="compte-detail-progress-pct">
-            {Math.min(100, Math.round((current / account.target) * 100))}% de l'objectif
-          </span>
         </div>
       )}
 

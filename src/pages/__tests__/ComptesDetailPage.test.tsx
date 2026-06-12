@@ -317,7 +317,8 @@ describe("ComptesDetailPage", () => {
   it("shows the objective progress bar when the account has a target", () => {
     const { container } = renderAt("pea"); // current 1500 / target 2000
     expect(container.querySelector(".compte-detail-progress")).toBeTruthy();
-    expect(screen.getByText("75% de l'objectif")).toBeTruthy();
+    // ProgressBar renders its own internal % label
+    expect(screen.getByText("75.0%")).toBeTruthy();
   });
 
   it("does NOT show the progress bar when target is 0", () => {
