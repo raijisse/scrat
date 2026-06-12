@@ -28,6 +28,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   const [step, setStep] = useState<"form" | "funding">("form");
   const [funding, setFunding] = useState<Funding>("versement");
   const [fundingAmount, setFundingAmount] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -73,6 +74,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   const lastCash = (acctId: string): number => {
     const accountEntries = entries
       .filter((e) => e.account_id === acctId)
+      // Same-date entries keep backend insertion order (stable sort) — acceptable: entries carry no intra-day timestamp.
       .sort((a, b) => a.date.localeCompare(b.date));
     if (accountEntries.length > 0) return accountEntries[accountEntries.length - 1].balance;
     return accounts.find((a) => a.id === acctId)?.initial_balance ?? 0;
@@ -90,39 +92,62 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     if (confirming) return;
     setConfirming(true);
     try {
-      await invoke("add_position", {
-        accountId,
-        ticker,
-        label,
-        shares: parseFloat(shares),
-        avgCost: parseFloat(avgCost),
-      });
-      const amount = parseFloat(fundingAmount) || 0;
-      const today = new Date().toISOString().slice(0, 10);
-      if (funding === "versement" && amount > 0) {
-        await invoke("add_entry", {
+      try {
+        await invoke("add_position", {
           accountId,
-          date: today,
-          contribution: amount,
-          balance: lastCash(accountId),
-          deductible: false,
+          ticker,
+          label,
+          shares: parseFloat(shares),
+          avgCost: parseFloat(avgCost),
         });
-      } else if (funding === "cash" && amount > 0) {
-        await invoke("add_entry", {
-          accountId,
-          date: today,
-          contribution: 0,
-          balance: lastCash(accountId) - amount,
-          deductible: false,
-        });
+      } catch {
+        setError("Erreur lors de l'ajout de la position.");
+        return;
       }
+
+      const parsedAmount = parseFloat(fundingAmount);
+      const today = new Date().toISOString().slice(0, 10);
+      try {
+        if (funding === "versement" && parsedAmount > 0) {
+          await invoke("add_entry", {
+            accountId,
+            date: today,
+            contribution: parsedAmount,
+            balance: lastCash(accountId),
+            deductible: false,
+          });
+        } else if (funding === "cash" && parsedAmount > 0) {
+          await invoke("add_entry", {
+            accountId,
+            date: today,
+            contribution: 0,
+            balance: lastCash(accountId) - parsedAmount,
+            deductible: false,
+          });
+        }
+      } catch {
+        setError("Position créée, mais l'écriture de financement a échoué — saisis le versement manuellement.");
+        onPositionAdded();
+        setQuery("");
+        setTicker("");
+        setLabel("");
+        setShares("");
+        setAvgCost("");
+        setFundingAmount("");
+        setStep("form");
+        setFunding("versement");
+        return;
+      }
+
       setQuery("");
       setTicker("");
       setLabel("");
       setShares("");
       setAvgCost("");
+      setFundingAmount("");
       setStep("form");
       setFunding("versement");
+      setError(null);
       onPositionAdded();
     } finally {
       setConfirming(false);
@@ -145,6 +170,9 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     }
   };
 
+  const parsedAmount = parseFloat(fundingAmount);
+  const amountInvalid = funding !== "rien" && (!Number.isFinite(parsedAmount) || parsedAmount <= 0);
+
   return (
     <div className="position-form">
       <div className="pf-mode-toggle">
@@ -163,6 +191,8 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
           </button>
         )}
       </div>
+
+      {error && <p className="pf-funding-error">{error}</p>}
 
       {mode === "add" && step === "funding" ? (
         <div className="pf-funding">
@@ -206,9 +236,12 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
               onChange={(e) => setFundingAmount(e.target.value)}
               disabled={funding === "rien"}
             />
+            {funding === "cash" && Number.isFinite(parsedAmount) && parsedAmount > lastCash(accountId) && (
+              <p className="pf-funding-warning">Attention : le solde du compte deviendrait négatif.</p>
+            )}
           </div>
           <div className="pf-funding-actions">
-            <button type="button" className="form-submit" onClick={confirmAdd} disabled={confirming}>
+            <button type="button" className="form-submit" onClick={confirmAdd} disabled={confirming || amountInvalid}>
               CONFIRMER
             </button>
             <button type="button" className="form-cancel" onClick={() => setStep("form")}>

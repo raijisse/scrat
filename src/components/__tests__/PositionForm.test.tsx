@@ -99,4 +99,46 @@ describe("PositionForm funding nudge", () => {
     expect(invokeMock).toHaveBeenCalledWith("add_position", expect.objectContaining({ ticker: "CW8.PA" }));
     expect(invokeMock).not.toHaveBeenCalledWith("add_entry", expect.anything());
   });
+
+  it("double-submit: clicking CONFIRMER twice calls add_position exactly once", async () => {
+    let resolve!: (value: unknown) => void;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "search_ticker") {
+        return [{ symbol: "CW8.PA", name: "Amundi MSCI World", exchange: "PAR" }];
+      }
+      if (cmd === "add_position") {
+        return new Promise((r) => { resolve = r; });
+      }
+      return undefined;
+    });
+    render(<PositionForm accounts={accounts} portfolios={{}} onPositionAdded={() => {}} />);
+    await fillAndSubmitAddForm();
+    const confirmer = screen.getByText("CONFIRMER");
+    fireEvent.click(confirmer);
+    fireEvent.click(confirmer);
+    expect(invokeMock).toHaveBeenCalledTimes(2); // search_ticker + 1 add_position
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "add_position", expect.anything());
+    // Resolve the pending add_position promise to clean up
+    resolve(undefined);
+    await waitFor(() => expect(screen.queryByText(/Financé comment/)).not.toBeInTheDocument());
+  });
+
+  it("C1 branch 2: add_entry failure shows partial error and still calls onPositionAdded", async () => {
+    const onPositionAdded = vi.fn();
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "search_ticker") {
+        return [{ symbol: "CW8.PA", name: "Amundi MSCI World", exchange: "PAR" }];
+      }
+      if (cmd === "add_position") return undefined;
+      if (cmd === "add_entry") throw new Error("DB error");
+      return undefined;
+    });
+    render(<PositionForm accounts={accounts} portfolios={{}} onPositionAdded={onPositionAdded} />);
+    await fillAndSubmitAddForm();
+    fireEvent.click(screen.getByText("CONFIRMER"));
+    await waitFor(() =>
+      expect(screen.getByText(/Position créée, mais l'écriture de financement a échoué/)).toBeInTheDocument()
+    );
+    expect(onPositionAdded).toHaveBeenCalledTimes(1);
+  });
 });

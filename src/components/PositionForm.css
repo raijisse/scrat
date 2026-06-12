@@ -104,3 +104,15 @@
   display: flex;
   gap: 8px;
 }
+
+.pf-funding-error {
+  color: var(--red, #ff6b6b);
+  font-size: 12px;
+  margin: 0;
+}
+
+.pf-funding-warning {
+  color: var(--amber, #ffb300);
+  font-size: 12px;
+  margin: 0;
+}
