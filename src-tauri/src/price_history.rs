@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DividendEvent {
@@ -60,6 +61,67 @@ pub fn save(history: &PriceHistory) {
     if fs::write(&tmp, json).is_ok() {
         let _ = fs::rename(&tmp, &path);
     }
+}
+
+// ---------------------------------------------------------------------------
+// In-process attempt registry — prevents re-fetching the same (ticker, until)
+// pair more than once per process run (e.g. empty results on weekends/holidays).
+// ---------------------------------------------------------------------------
+
+fn attempts() -> &'static Mutex<HashMap<String, NaiveDate>> {
+    static ATTEMPTS: OnceLock<Mutex<HashMap<String, NaiveDate>>> = OnceLock::new();
+    ATTEMPTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn already_attempted(ticker: &str, until: NaiveDate) -> bool {
+    attempts()
+        .lock()
+        .map(|m| m.get(ticker) == Some(&until))
+        .unwrap_or(false)
+}
+
+fn mark_attempted(ticker: &str, until: NaiveDate) {
+    if let Ok(mut m) = attempts().lock() {
+        m.insert(ticker.to_string(), until);
+    }
+}
+
+/// Fetch only the missing tail of each ticker's history, up to YESTERDAY
+/// (today's price comes from the live quote cache). Returns true if the
+/// cache changed (caller should persist).
+///
+/// Weekend/holiday guard: a (ticker, until) pair is attempted at most once
+/// per process run when the fetch yields nothing — otherwise a Sunday would
+/// re-trigger the same empty fetch on every 60s dashboard reload.
+pub async fn ensure_price_history(
+    history: &mut PriceHistory,
+    tickers: &[String],
+    earliest: NaiveDate,
+    today: NaiveDate,
+) -> bool {
+    let until = today - chrono::Duration::days(1);
+    let mut changed = false;
+    for ticker in tickers {
+        let Some(from) = history.missing_from(ticker, earliest, until) else { continue };
+        if from > until {
+            continue;
+        }
+        if already_attempted(ticker, until) {
+            continue;
+        }
+        if let Some((prices, dividends)) = crate::quotes::fetch_daily_history(ticker, from, until).await {
+            if !prices.is_empty() {
+                history.merge_prices(ticker, prices);
+                changed = true;
+            }
+            if !dividends.is_empty() {
+                history.merge_dividends(ticker, dividends);
+                changed = true;
+            }
+        }
+        mark_attempted(ticker, until);
+    }
+    changed
 }
 
 impl PriceHistory {
@@ -209,5 +271,15 @@ mod tests {
         let loaded = load();
         assert_eq!(loaded.close_on("BNP.PA", d("2026-06-05")), Some(71.0));
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn attempt_registry_throttles_same_until_only() {
+        let until1 = d("2026-06-07");
+        let until2 = d("2026-06-08");
+        mark_attempted("TEST.REG", until1);
+        assert!(already_attempted("TEST.REG", until1));
+        assert!(!already_attempted("TEST.REG", until2)); // new day → retry allowed
+        assert!(!already_attempted("OTHER.REG", until1));
     }
 }

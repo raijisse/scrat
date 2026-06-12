@@ -210,6 +210,49 @@ pub async fn fetch_historical_quotes(tickers: &[String], date: chrono::NaiveDate
     results
 }
 
+/// Fetch daily closes + dividend events for one ticker over [from, to] inclusive.
+/// Returns None on network/provider failure (caller degrades gracefully).
+pub async fn fetch_daily_history(
+    ticker: &str,
+    from: chrono::NaiveDate,
+    to: chrono::NaiveDate,
+) -> Option<(std::collections::BTreeMap<chrono::NaiveDate, f64>, Vec<crate::price_history::DividendEvent>)> {
+    let provider = yahoo::YahooConnector::new().ok()?;
+    let to_offset_dt = |d: chrono::NaiveDate| -> time::OffsetDateTime {
+        let ts = d.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        time::OffsetDateTime::from_unix_timestamp(ts).unwrap()
+    };
+    let start = to_offset_dt(from);
+    let end = to_offset_dt(to + chrono::Duration::days(1));
+
+    let response = match provider.get_quote_history(ticker, start, end).await {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Failed to fetch daily history for {}: {}", ticker, e);
+            return None;
+        }
+    };
+
+    let mut prices = std::collections::BTreeMap::new();
+    if let Ok(quotes) = response.quotes() {
+        for q in quotes {
+            if let Some(dt) = chrono::DateTime::<chrono::Utc>::from_timestamp(q.timestamp as i64, 0) {
+                prices.insert(dt.date_naive(), q.close);
+            }
+        }
+    }
+    let dividends = response
+        .dividends()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|d| {
+            let date = chrono::DateTime::<chrono::Utc>::from_timestamp(d.date as i64, 0)?.date_naive();
+            Some(crate::price_history::DividendEvent { date, amount: d.amount })
+        })
+        .collect();
+    Some((prices, dividends))
+}
+
 /// Fetch quotes into cache if the cache doesn't have them yet.
 pub async fn ensure_loaded(cache: &QuoteCache, tickers: &[String]) {
     if tickers.is_empty() {
