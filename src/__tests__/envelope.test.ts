@@ -10,7 +10,8 @@ describe("envelope helpers", () => {
     expect(categoryOf("pea_pme")).toBe("market");
     expect(categoryOf("assurance_vie")).toBe("market");
     expect(categoryOf("per")).toBe("retirement");
-    expect(categoryOf("pee")).toBe("retirement");
+    // PEE = épargne salariale investie en fonds → marché (Régis 2026-06-12)
+    expect(categoryOf("pee")).toBe("market");
     expect(categoryOf("other")).toBe("safe");
   });
 

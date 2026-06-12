@@ -25,6 +25,11 @@
   --violet-soft-border: #e9d5ff;
   --violet-on: #ffffff;
 
+  /* Section palette — violet monochrome (Régis 2026-06-12) */
+  --section-invest: #B388FF;   /* Actions & Fonds — violet clair */
+  --section-livrets: #7C6FD8;  /* Livrets — violet moyen */
+  --section-immo: #5347A8;     /* Immobilier — violet profond */
+
   --green: #10b981;
   --amber: #f59e0b;
   --red: #ef4444;
@@ -67,6 +72,11 @@
   --violet-soft-bg: rgba(167, 139, 250, 0.08);
   --violet-soft-border: rgba(167, 139, 250, 0.25);
   --violet-on: #ffffff;
+
+  /* Section palette — violet monochrome (Régis 2026-06-12) */
+  --section-invest: #B388FF;   /* Actions & Fonds — violet clair */
+  --section-livrets: #7C6FD8;  /* Livrets — violet moyen */
+  --section-immo: #5347A8;     /* Immobilier — violet profond */
 
   --green: #4ade80;
   --amber: #fbbf24;

@@ -72,11 +72,12 @@ pub enum EnvelopeType {
 impl EnvelopeType {
     /// Derived grouping kept for TotalCard / dashboard répartition
     /// (replaces the old free-text `category` field).
+    /// PEE = épargne salariale investie en fonds → marché (Régis 2026-06-12).
     pub fn category(&self) -> &'static str {
         match self {
             EnvelopeType::LivretA | EnvelopeType::Ldds | EnvelopeType::Lep | EnvelopeType::Pel => "safe",
-            EnvelopeType::Pea | EnvelopeType::PeaPme | EnvelopeType::AssuranceVie | EnvelopeType::Cto => "market",
-            EnvelopeType::Per | EnvelopeType::Pee => "retirement",
+            EnvelopeType::Pea | EnvelopeType::PeaPme | EnvelopeType::AssuranceVie | EnvelopeType::Cto | EnvelopeType::Pee => "market",
+            EnvelopeType::Per => "retirement",
             EnvelopeType::Other => "safe",
         }
     }
@@ -1277,7 +1278,8 @@ mod tests {
         assert_eq!(EnvelopeType::PeaPme.category(), "market");
         assert_eq!(EnvelopeType::AssuranceVie.category(), "market");
         assert_eq!(EnvelopeType::Per.category(), "retirement");
-        assert_eq!(EnvelopeType::Pee.category(), "retirement");
+        // PEE = épargne salariale investie en fonds → marché (Régis 2026-06-12)
+        assert_eq!(EnvelopeType::Pee.category(), "market");
         assert_eq!(EnvelopeType::Other.category(), "safe");
     }
 

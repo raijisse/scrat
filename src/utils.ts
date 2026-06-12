@@ -20,9 +20,10 @@ export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {
     case "pea_pme":
     case "cto":
     case "assurance_vie":
+    // PEE = épargne salariale investie en fonds → marché (Régis 2026-06-12)
+    case "pee":
       return "market";
     case "per":
-    case "pee":
       return "retirement";
     default:
       return "safe";
