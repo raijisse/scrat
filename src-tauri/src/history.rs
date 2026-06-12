@@ -79,6 +79,11 @@ pub(crate) fn equity_series(property_id: &str, data: &AppData) -> DatedSeries {
 /// shares_history doesn't cover `d` (pre-feature past → use anchoring).
 /// A position without price data values at shares × avg_cost (same fallback
 /// as build_portfolio_from_cache).
+///
+/// NOTE for callers chaining `.or_else(anchored_invest_value)`: an unpriced
+/// ticker still yields Some(avg_cost basis) in the covered zone, so the
+/// anchored path is never consulted there — a step can appear at the zone
+/// boundary if the boundary anchor differs from shares × avg_cost.
 pub(crate) fn direct_invest_value(positions: &[Position], prices: &PriceHistory, date: NaiveDate) -> Option<f64> {
     let mut total = 0.0;
     for p in positions {
@@ -140,7 +145,9 @@ pub(crate) fn anchored_invest_value(
         price_index(positions, prices, d1),
         price_index(positions, prices, d2),
     ) {
-        if (i2 - i1).abs() > 1e-9 {
+        // Relative epsilon: treat the index as flat when it moved < 1 ppm of
+        // its level (magnitudes are ~10^3-10^6, an absolute guard misbehaves).
+        if i1.abs() > 0.0 && ((i2 - i1) / i1).abs() > 1e-6 {
             return Some(v1 + (i_d - i1) * (v2 - v1) / (i2 - i1));
         }
     }
@@ -492,5 +499,28 @@ mod tests {
         // before the only anchor: scale by price index ratio 50/100
         let v = anchored_invest_value(&positions, &prices, &anchors, d("2026-01-10")).unwrap();
         assert!((v - 500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn anchored_value_affine_path_continuous_at_anchor_edges() {
+        // closes on every day of the window so the affine path is exercised
+        let prices = prices_with("BNP.PA", &[
+            ("2026-01-31", 50.0), ("2026-02-01", 50.0), ("2026-02-27", 55.0), ("2026-02-28", 55.0),
+        ]);
+        let positions = vec![pos("BNP.PA", 35.0, vec![])];
+        let anchors = vec![(d("2026-01-31"), 1000.0), (d("2026-02-28"), 1200.0)];
+        let v = |day: &str| anchored_invest_value(&positions, &prices, &anchors, d(day)).unwrap();
+        // I(01/02)=I(31/01)=1750 → affine gives exactly v1
+        assert!((v("2026-02-01") - 1000.0).abs() < 1e-9);
+        // I(27/02)=I(28/02)=1925 → affine gives exactly v2
+        assert!((v("2026-02-27") - 1200.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn anchored_value_empty_positions_falls_back_to_linear() {
+        let prices = PriceHistory::default();
+        let anchors = vec![(d("2026-01-01"), 1000.0), (d("2026-01-11"), 2000.0)];
+        let v = anchored_invest_value(&[], &prices, &anchors, d("2026-01-06")).unwrap();
+        assert!((v - 1500.0).abs() < 1e-9);
     }
 }
