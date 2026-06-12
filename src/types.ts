@@ -267,6 +267,7 @@ export interface DashboardData {
   ceiling_status: CeilingStatus[];
   maturities: MaturityStatus[];
   history: DailyPoint[];
+  account_history: Record<string, DailyPoint[]>;
   period_perf: PeriodPerf;
   dividends_received: DividendReceived[];
 }

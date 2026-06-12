@@ -5,7 +5,8 @@ import { accountEntriesNewestFirst } from "../utils/accountHistory";
 import { startOfYearBalance, themeColor, sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
 import { isTauri } from "../platform";
-import { Sparkline } from "../components/Sparkline";
+import { buildChartPoints } from "../utils/chartSeries";
+import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
 import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
 import { FoyerPanel } from "../components/FoyerPanel";
@@ -21,7 +22,7 @@ import "./ComptesDetailPage.css";
 export function ComptesDetailPage() {
   const money = useMoney();
   const { accountId } = useParams();
-  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios } = useAppData();
+  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
@@ -103,57 +104,60 @@ export function ComptesDetailPage() {
   const aFaire = Math.max(account.target - soy, 0);
 
   const ops = accountEntriesNewestFirst(entries, account.id);
-  const chartData = ops.map((e) => e.balance).reverse();
+  const accountChartPoints = buildChartPoints(accountHistory[account.id] ?? []);
+  const hasHeroChart = accountChartPoints.length >= 2;
 
   return (
     <div className="compte-detail">
       <Link to={backPath} className="compte-detail-back">← {backLabel}</Link>
 
-      <header className="compte-detail-head">
-        <span className="account-dot" style={{ background: themeColor(account.color) }} aria-hidden />
-        <h1>{account.label}</h1>
-        {isTauri && (
-          <button
-            className="edit-btn"
-            title="Modifier l'enveloppe fiscale"
-            aria-label="Modifier l'enveloppe fiscale"
-            onClick={() => setEnvelopeEditing(true)}
-          >
-            ✎
-          </button>
+      <div className={hasHeroChart ? "compte-detail-hero compte-detail-hero--with-chart" : "compte-detail-hero"}>
+        {hasHeroChart && (
+          <div className="compte-detail-hero-chart">
+            <NetWorthAreaChart data={accountChartPoints} currency={currency} background />
+          </div>
         )}
-      </header>
 
-      {maturity && (
-        <div className="compte-detail-maturity">
-          {maturity.needs_opening_date && isTauri ? (
-            <button className="edit-btn" onClick={() => setEnvelopeEditing(true)}>
-              {maturityLine(maturity)}
+        <header className="compte-detail-head">
+          <span className="account-dot" style={{ background: themeColor(account.color) }} aria-hidden />
+          <h1>{account.label}</h1>
+          {isTauri && (
+            <button
+              className="edit-btn"
+              title="Modifier l'enveloppe fiscale"
+              aria-label="Modifier l'enveloppe fiscale"
+              onClick={() => setEnvelopeEditing(true)}
+            >
+              ✎
             </button>
-          ) : (
-            <span>{maturityLine(maturity)}</span>
           )}
-        </div>
-      )}
+        </header>
 
-      <div className="compte-detail-summary">
-        <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
-        <div><span className="cd-label">Objectif</span><b>{money(account.target, currency)}</b></div>
-        <div><span className="cd-label">À faire</span><b>{aFaire > 0 ? money(aFaire, currency) : "objectif atteint"}</b></div>
+        {maturity && (
+          <div className="compte-detail-maturity">
+            {maturity.needs_opening_date && isTauri ? (
+              <button className="edit-btn" onClick={() => setEnvelopeEditing(true)}>
+                {maturityLine(maturity)}
+              </button>
+            ) : (
+              <span>{maturityLine(maturity)}</span>
+            )}
+          </div>
+        )}
+
+        <div className="compte-detail-summary">
+          <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
+          <div><span className="cd-label">Objectif</span><b>{money(account.target, currency)}</b></div>
+          <div><span className="cd-label">À faire</span><b>{aFaire > 0 ? money(aFaire, currency) : "objectif atteint"}</b></div>
+        </div>
+
+        {account.target > 0 && (
+          <div className="compte-detail-progress">
+            {/* ProgressBar renders its own % label — no extra caption needed */}
+            <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
+          </div>
+        )}
       </div>
-
-      {account.target > 0 && (
-        <div className="compte-detail-progress">
-          {/* ProgressBar renders its own % label — no extra caption needed */}
-          <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
-        </div>
-      )}
-
-      {chartData.length >= 2 && (
-        <div className="compte-detail-chart">
-          <Sparkline data={chartData} color={themeColor(account.color)} width={320} height={64} />
-        </div>
-      )}
 
       {account.envelope_type === "per" && perHousehold && perSaving && (
         <div className="compte-detail-foyer">

@@ -26,6 +26,7 @@ interface AppData {
   ceilingStatus: CeilingStatus[];
   maturities: MaturityStatus[];
   history: DailyPoint[];
+  accountHistory: Record<string, DailyPoint[]>;
   periodPerf: PeriodPerf | null;
   dividendsReceived: DividendReceived[];
   currency: string;
@@ -73,6 +74,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [ceilingStatus, setCeilingStatus] = useState<CeilingStatus[]>([]);
   const [maturities, setMaturities] = useState<MaturityStatus[]>([]);
   const [history, setHistory] = useState<DailyPoint[]>([]);
+  const [accountHistory, setAccountHistory] = useState<Record<string, DailyPoint[]>>({});
   const [periodPerf, setPeriodPerf] = useState<PeriodPerf | null>(null);
   const [dividendsReceived, setDividendsReceived] = useState<DividendReceived[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
@@ -105,6 +107,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setCeilingStatus(data.ceiling_status ?? []);
       setMaturities(data.maturities ?? []);
       setHistory(data.history ?? []);
+      setAccountHistory(data.account_history ?? {});
       setPeriodPerf(data.period_perf ?? null);
       setDividendsReceived(data.dividends_received ?? []);
       // households now ship via the DashboardData payload (/api/all), so they're
@@ -183,7 +186,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, maturities, history, periodPerf, dividendsReceived, currency, loading, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, maturities, history, accountHistory, periodPerf, dividendsReceived, currency, loading, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload, deleteEntry,

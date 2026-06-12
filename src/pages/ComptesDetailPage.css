@@ -6,7 +6,31 @@
 .compte-detail-summary .cd-label { display: block; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; }
 .compte-detail-summary b { font-size: 16px; }
 .compte-detail-progress { margin: 4px 0 12px; max-width: 360px; }
-.compte-detail-chart { margin: 12px 0; }
+
+/* Mini-hero: the account's daily curve as a background layer behind the
+   header + summary, mirroring the dashboard hero (Hero.css). */
+.compte-detail-hero { position: relative; }
+.compte-detail-hero--with-chart { min-height: 200px; }
+.compte-detail-hero-chart {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 58%;
+  opacity: 0.9;
+  /* top fade so the header/summary text stays readable above the chart */
+  -webkit-mask-image: linear-gradient(to top, black 70%, transparent 100%);
+  mask-image: linear-gradient(to top, black 70%, transparent 100%);
+}
+.compte-detail-hero-chart .nwchart-bg { height: 100%; }
+/* Text content above the chart; let hover-tooltips pass through, but keep
+   the interactive children (✎ + maturity buttons) clickable. */
+.compte-detail-hero > :not(.compte-detail-hero-chart) {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.compte-detail-hero .edit-btn { pointer-events: auto; }
 .compte-detail-ops-title { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-secondary); margin: 16px 0 8px; }
 .compte-detail-ops { list-style: none; margin: 0; padding: 0; }
 .compte-detail-op { display: grid; grid-template-columns: 1fr 1fr 1fr auto; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border, #1a1a2e); font-size: 13px; }

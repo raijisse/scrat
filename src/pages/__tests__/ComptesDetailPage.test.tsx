@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import type { Entry, MaturityStatus, Household, TaxSaving, CeilingStatus, Profile, Portfolio } from "../../types";
+import type { Entry, MaturityStatus, Household, TaxSaving, CeilingStatus, Profile, Portfolio, DailyPoint } from "../../types";
 
 const deleteEntry = vi.fn();
 const reload = vi.fn();
@@ -34,6 +34,7 @@ const baseAppData = {
   ceilingStatus: [] as CeilingStatus[],
   profiles: [] as Profile[],
   portfolios: {} as Record<string, Portfolio>,
+  accountHistory: {} as Record<string, DailyPoint[]>,
 };
 
 let mockAppData = { ...baseAppData };
@@ -421,6 +422,31 @@ describe("ComptesDetailPage", () => {
   it("does NOT show the Répartition géographique section for an account without positions", () => {
     renderAt("pea"); // baseAppData has no portfolios entry for pea
     expect(screen.queryByText(/Répartition géographique/i)).toBeNull();
+  });
+
+  // Detail polish 2 — account daily curve as header background
+  it("renders the hero chart layer when the account has ≥ 2 daily points", () => {
+    mockAppData = {
+      ...baseAppData,
+      accountHistory: {
+        pea: [
+          { date: "2026-06-10", total: 1400 },
+          { date: "2026-06-11", total: 1450 },
+          { date: "2026-06-12", total: 1500 },
+        ],
+      },
+    };
+    const { container } = renderAt("pea");
+    expect(container.querySelector(".compte-detail-hero-chart")).toBeTruthy();
+    expect(container.querySelector(".compte-detail-hero--with-chart")).toBeTruthy();
+  });
+
+  it("renders no chart layer without history, and the header still shows", () => {
+    const { container } = renderAt("pea"); // baseAppData has empty accountHistory
+    expect(container.querySelector(".compte-detail-hero-chart")).toBeNull();
+    expect(container.querySelector(".compte-detail-hero--with-chart")).toBeNull();
+    expect(screen.getByRole("heading", { name: "PEA" })).toBeTruthy();
+    expect(screen.getByText("Solde")).toBeTruthy();
   });
 
   it("opens the GeoZoneEditor when clicking a ticker badge", () => {
