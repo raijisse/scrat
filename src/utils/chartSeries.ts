@@ -8,11 +8,14 @@ export interface ChartPoint {
 }
 
 export function buildChartPoints(history: DailyPoint[]): ChartPoint[] {
-  return history.map((p) => ({
-    date: p.date,
-    label: new Date(p.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }),
-    value: p.total,
-  }));
+  return history.map((p) => {
+    const [y, m, day] = p.date.split("-").map(Number);
+    return {
+      date: p.date,
+      label: new Date(y, m - 1, day).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }),
+      value: p.total,
+    };
+  });
 }
 
 const WINDOW_MONTHS: Record<Period, number | null> = { "1M": 1, "3M": 3, "1A": 12, Tout: null };
@@ -20,9 +23,14 @@ const WINDOW_MONTHS: Record<Period, number | null> = { "1M": 1, "3M": 3, "1A": 1
 export function sliceByDate(points: ChartPoint[], period: Period, today = new Date()): ChartPoint[] {
   const months = WINDOW_MONTHS[period];
   if (months == null) return points;
-  const cutoff = new Date(today);
-  cutoff.setMonth(cutoff.getMonth() - months);
-  const iso = cutoff.toISOString().slice(0, 10);
+  // Pure local calendar arithmetic: no setMonth overflow (Jan 31 − 1M must be
+  // Dec 31, not Jan 1) and no toISOString UTC drift on the cutoff string.
+  let cy = today.getFullYear();
+  let cm = today.getMonth() - months;
+  while (cm < 0) { cm += 12; cy--; }
+  const daysInMonth = new Date(cy, cm + 1, 0).getDate();
+  const cd = Math.min(today.getDate(), daysInMonth);
+  const iso = `${cy}-${String(cm + 1).padStart(2, "0")}-${String(cd).padStart(2, "0")}`;
   return points.filter((p) => p.date >= iso);
 }
 

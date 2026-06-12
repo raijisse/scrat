@@ -53,4 +53,16 @@ describe("chartSeries", () => {
   it("PERIOD_DELTA_LABEL covers every period", () => {
     expect(Object.keys(PERIOD_DELTA_LABEL)).toEqual(["1M", "3M", "1A", "Tout"]);
   });
+
+  it("buildChartPoints labels use the calendar date regardless of timezone", () => {
+    const pts = buildChartPoints([{ date: "2026-06-12", total: 1 }]);
+    expect(pts[0].label).toMatch(/12/); // would be "11 juin" west of UTC with UTC parsing
+  });
+
+  it("sliceByDate handles month-end overflow (Jan 31 − 1M → Dec 31)", () => {
+    const pts = buildChartPoints(mkHistory(120, "2026-10-01"));
+    const today = new Date(2027, 0, 31); // Jan 31 local
+    const sliced = sliceByDate(pts, "1M", today);
+    expect(sliced[0].date).toBe("2026-12-31");
+  });
 });
