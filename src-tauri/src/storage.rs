@@ -144,6 +144,12 @@ pub struct PropertyUpdate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SharesAt {
+    pub date: NaiveDate,
+    pub shares: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Position {
     pub id: String,
     pub account_id: String,
@@ -151,6 +157,30 @@ pub struct Position {
     pub label: String,
     pub shares: f64,
     pub avg_cost: f64,
+    /// Dated quantity events. Only what Yahoo can't know is historized:
+    /// quantities change only when the user records an order. Past prices
+    /// are refetched from Yahoo on demand.
+    #[serde(default)]
+    pub shares_history: Vec<SharesAt>,
+}
+
+impl Position {
+    /// Shares held at `date`: last event at or before that date.
+    /// None when the history doesn't cover the date (pre-feature past).
+    pub fn shares_at(&self, date: NaiveDate) -> Option<f64> {
+        self.shares_history.iter().rev().find(|s| s.date <= date).map(|s| s.shares)
+    }
+
+    /// Record a quantity change. Same-day events collapse to the latest value.
+    pub fn record_shares_event(&mut self, date: NaiveDate, shares: f64) {
+        if let Some(last) = self.shares_history.last_mut() {
+            if last.date == date {
+                last.shares = shares;
+                return;
+            }
+        }
+        self.shares_history.push(SharesAt { date, shares });
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -699,6 +729,7 @@ pub fn add_property_update(
 pub fn add_position(profile: &str, account_id: String, ticker: String, label: String, shares: f64, avg_cost: f64) -> Result<Position, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
+    let today = chrono::Local::now().date_naive();
     let position = Position {
         id: Uuid::new_v4().to_string(),
         account_id,
@@ -706,6 +737,7 @@ pub fn add_position(profile: &str, account_id: String, ticker: String, label: St
         label,
         shares,
         avg_cost,
+        shares_history: vec![SharesAt { date: today, shares }],
     };
     data.positions.push(position.clone());
     save_data(profile, &data)?;
@@ -716,6 +748,9 @@ pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: 
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     if let Some(pos) = data.positions.iter_mut().find(|p| p.id == position_id) {
+        if pos.shares != shares {
+            pos.record_shares_event(chrono::Local::now().date_naive(), shares);
+        }
         pos.shares = shares;
         pos.avg_cost = avg_cost;
         save_data(profile, &data)?;
@@ -753,6 +788,25 @@ pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>
     }
     save_data(profile, &data)?;
     Ok(())
+}
+
+/// Seed an initial shares event for legacy positions (created before
+/// shares_history existed). One-shot: no-op once every position has history.
+pub fn seed_shares_history(profile: &str) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    let today = chrono::Local::now().date_naive();
+    let mut changed = false;
+    for pos in &mut data.positions {
+        if pos.shares_history.is_empty() {
+            pos.record_shares_event(today, pos.shares);
+            changed = true;
+        }
+    }
+    if changed {
+        save_data(profile, &data)?;
+    }
+    Ok(changed)
 }
 
 pub fn set_currency(profile: &str, currency: String) -> Result<(), StorageError> {
@@ -1104,6 +1158,7 @@ mod tests {
             label: "Amundi MSCI World".into(),
             shares: 12.0,
             avg_cost: 450.0,
+            shares_history: vec![],
         };
         let json = serde_json::to_string(&pos).unwrap();
         let parsed: Position = serde_json::from_str(&json).unwrap();
@@ -1318,6 +1373,44 @@ mod tests {
         assert_eq!(envelope_type_from_label("Mon CTO Bourso"), Some(EnvelopeType::Cto));
         assert_eq!(envelope_type_from_label("compte-titres"), Some(EnvelopeType::Cto));
         assert_eq!(envelope_type_from_label("PEL"), Some(EnvelopeType::Pel));
+    }
+
+    #[test]
+    fn position_without_shares_history_deserializes_with_empty_vec() {
+        let json = r#"{"id":"p1","account_id":"pea","ticker":"BNP.PA","label":"BNP","shares":35.0,"avg_cost":60.0}"#;
+        let pos: Position = serde_json::from_str(json).unwrap();
+        assert!(pos.shares_history.is_empty());
+    }
+
+    #[test]
+    fn shares_at_returns_last_event_at_or_before_date() {
+        let pos = Position {
+            id: "p1".into(), account_id: "pea".into(), ticker: "BNP.PA".into(),
+            label: "BNP".into(), shares: 42.0, avg_cost: 60.0,
+            shares_history: vec![
+                SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
+                SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
+            ],
+        };
+        assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 2, 1).unwrap()), None);
+        assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()), Some(35.0));
+        assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 5, 30).unwrap()), Some(35.0));
+        assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()), Some(42.0));
+    }
+
+    #[test]
+    fn record_shares_event_appends_and_replaces_same_day() {
+        let mut pos = Position {
+            id: "p1".into(), account_id: "pea".into(), ticker: "BNP.PA".into(),
+            label: "BNP".into(), shares: 35.0, avg_cost: 60.0, shares_history: vec![],
+        };
+        let d1 = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 6, 12).unwrap();
+        pos.record_shares_event(d1, 35.0);
+        pos.record_shares_event(d2, 40.0);
+        pos.record_shares_event(d2, 42.0); // same-day edit replaces, no duplicate
+        assert_eq!(pos.shares_history.len(), 2);
+        assert_eq!(pos.shares_at(d2), Some(42.0));
     }
 
 }
