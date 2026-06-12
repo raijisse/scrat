@@ -47,6 +47,8 @@ pub struct DashboardData {
     pub history: Vec<crate::history::DailyPoint>,
     pub period_perf: crate::history::PeriodPerf,
     pub dividends_received: Vec<crate::history::DividendReceived>,
+    /// Daily value per account, from each account's grounded date onwards.
+    pub account_history: HashMap<String, Vec<crate::history::DailyPoint>>,
 }
 
 pub struct AppState {
@@ -158,7 +160,7 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
     };
 
     // Daily history: fill the price cache's missing tail, then compute
-    let (history, period_perf, dividends_received) = {
+    let (history, period_perf, account_history, dividends_received) = {
         let mut price_hist = crate::price_history::load();
         if let Some(earliest) = crate::history::earliest_date(&data) {
             let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
@@ -168,9 +170,9 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
                 crate::price_history::save(&price_hist);
             }
         }
-        let (history, period_perf) = crate::history::compute_history(&data, &price_hist, &portfolio_values, today);
+        let (history, period_perf, account_history) = crate::history::compute_history(&data, &price_hist, &portfolio_values, today);
         let dividends_received = crate::history::compute_dividends(&data, &price_hist);
-        (history, period_perf, dividends_received)
+        (history, period_perf, account_history, dividends_received)
     };
 
     // Refresh HTML dashboard with real portfolio values
@@ -197,6 +199,6 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),
-        history, period_perf, dividends_received,
+        history, period_perf, dividends_received, account_history,
     })
 }

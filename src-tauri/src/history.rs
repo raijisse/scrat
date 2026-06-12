@@ -303,7 +303,7 @@ pub fn compute_history(
     prices: &PriceHistory,
     portfolio_values: &HashMap<String, f64>,
     today: NaiveDate,
-) -> (Vec<DailyPoint>, PeriodPerf) {
+) -> (Vec<DailyPoint>, PeriodPerf, HashMap<String, Vec<DailyPoint>>) {
     // Anchors and grounded dates come first: the series start is the earliest
     // grounded date (an account contributes 0 before its grounded date — no
     // invented values), and the cash series need that start.
@@ -327,7 +327,7 @@ pub fn compute_history(
     // Fallback: no grounded account → legacy start (flat initial_balance
     // accounts and property updates can still draw a curve).
     let Some(start) = grounded_start.or_else(|| earliest_date(data)) else {
-        return (vec![], lifetime_only_perf(data, portfolio_values));
+        return (vec![], lifetime_only_perf(data, portfolio_values), HashMap::new());
     };
 
     struct AccountCtx<'a> {
@@ -362,6 +362,10 @@ pub fn compute_history(
         data.properties.iter().map(|p| equity_series(&p.id, data)).collect();
 
     let mut points = Vec::new();
+    // Per-account daily values, published only from each account's grounded
+    // date (the `continue` below skips pre-grounded days). Undatable accounts
+    // (grounded None) publish their flat value every day — real, just static.
+    let mut account_history: HashMap<String, Vec<DailyPoint>> = HashMap::new();
     let mut invest_by_date: HashMap<NaiveDate, f64> = HashMap::new();
     // First observed value of each account, captured when the loop crosses its
     // grounded date — the window perf treats it as an external flow when the
@@ -396,6 +400,10 @@ pub fn compute_history(
             if ctx.grounded == Some(date) {
                 value_at_grounded[i] = value;
             }
+            account_history
+                .entry(ctx.account.id.clone())
+                .or_default()
+                .push(DailyPoint { date, total: value });
             total += value;
             // Perf basis = full value (cash + positions) of investment-envelope
             // accounts. Accounts without positions (fonds euros, opaque pockets)
@@ -458,7 +466,7 @@ pub fn compute_history(
         y1: has_investments.then(|| window_perf(12)).flatten(),
         all: lifetime.all,
     };
-    (points, perf)
+    (points, perf, account_history)
 }
 
 /// « Tout » replicates the existing lifetime perf EXACTLY (accountRows.ts):
@@ -875,7 +883,7 @@ mod tests {
             contribution: 0.0, balance: 1100.0, deductible: false,
         });
         let today = d("2026-06-11");
-        let (points, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let (points, _, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
         assert_eq!(points.first().unwrap().date, d("2026-06-01"));
         assert_eq!(points.last().unwrap().date, today);
         assert!((points.last().unwrap().total - 1100.0).abs() < 1e-9);
@@ -894,7 +902,7 @@ mod tests {
             contribution: 200.0, balance: 1300.0, deductible: false,
         });
         let today = d("2026-06-11");
-        let (_, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
         let m1 = perf.m1.unwrap();
         // V_start at 2026-05-11: linear between (05-01, 1000) and (06-01, 1300): 1000 + 300×(10/31)
         let v_start = 1000.0 + 300.0 * (10.0 / 31.0);
@@ -913,7 +921,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
             contribution: 200.0, balance: 1500.0, deductible: false,
         });
-        let (_, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         let all = perf.all.unwrap();
         assert!((all.gain_eur - (1500.0 - 1200.0)).abs() < 1e-9);
         assert!((all.gain_pct.unwrap() - (300.0 / 1200.0 * 100.0)).abs() < 1e-9);
@@ -927,7 +935,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
             contribution: 500.0, balance: 1500.0, deductible: false,
         });
-        let (points, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        let (points, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         assert!((points.last().unwrap().total - 1500.0).abs() < 1e-9);
         assert!(perf.all.is_none()); // no investment account → no perf
         assert!(perf.m1.is_none());
@@ -955,7 +963,7 @@ mod tests {
         live.insert("pea".to_string(), 15_200.0);
         let today = d("2026-06-12");
 
-        let (points, perf) = compute_history(&data, &prices, &live, today);
+        let (points, perf, _) = compute_history(&data, &prices, &live, today);
 
         // Series starts at the account's grounded date (max(first entry, first anchor) = 2026-05-30),
         // NOT at the snapshot month start (2026-04-01).
@@ -983,7 +991,7 @@ mod tests {
         data.portfolio_snapshots.insert("2026-04_pea".into(), 5_000.0);
         let mut live = HashMap::new();
         live.insert("pea".to_string(), 5_100.0);
-        let (points, _) = compute_history(&data, &PriceHistory::default(), &live, d("2026-06-12"));
+        let (points, _, _) = compute_history(&data, &PriceHistory::default(), &live, d("2026-06-12"));
         assert_eq!(points.first().unwrap().date, d("2026-04-30"));
         // cash at grounded = the real January balance clamped (1_000), not 12_500
         assert!((points.first().unwrap().total - (1_000.0 + 5_000.0)).abs() < 1e-9);
@@ -1006,7 +1014,7 @@ mod tests {
             contribution: 0.0, balance: 5_000.0, deductible: false,
         });
         let today = d("2026-06-12");
-        let (_, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
         // 1M window (since 05-12): pea flat 1_000 contributes nothing; the CTO's 5_000
         // appears mid-window but is offset as a tracking-entry versement → gain ≈ 0.
         let m1 = perf.m1.unwrap();
@@ -1023,11 +1031,52 @@ mod tests {
         });
         data.positions = vec![pos("BNP.PA", 10.0, vec![(d("2026-06-12"), 10.0)])];
         // no snapshots, no live value
-        let (points, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-12"));
+        let (points, _, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-12"));
         assert_eq!(points.first().unwrap().date, d("2026-05-30"));
         // cash is the real 1_606 from the entry, not the stale 12_500 total;
         // invest contributes 0 (shares_history doesn't cover 05-30, no anchors)
         assert!((points.first().unwrap().total - 1_606.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn account_history_starts_at_each_accounts_grounded_date() {
+        let mut data = invest_data(); // pea, initial 1000
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-05-01"),
+            contribution: 0.0, balance: 1_000.0, deductible: false,
+        });
+        let mut cto = make_account("cto", 0.0);
+        cto.envelope_type = EnvelopeType::Cto;
+        data.accounts.push(cto);
+        data.entries.push(Entry {
+            id: "e2".into(), account_id: "cto".into(), date: d("2026-06-01"),
+            contribution: 0.0, balance: 5_000.0, deductible: false,
+        });
+        let (out, _, accounts_hist) =
+            compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-12"));
+        let _ = out;
+        let pea = accounts_hist.get("pea").unwrap();
+        let cto = accounts_hist.get("cto").unwrap();
+        assert_eq!(pea.first().unwrap().date, d("2026-05-01"));
+        assert_eq!(cto.first().unwrap().date, d("2026-06-01")); // nothing before grounding
+        assert!((cto.first().unwrap().total - 5_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn account_history_undatable_account_publishes_flat_value_every_day() {
+        // Account with no entries/anchors (grounded = None) is real but static:
+        // it must publish its flat initial_balance on every day of the series.
+        let mut data = invest_data();
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
+            contribution: 0.0, balance: 1_100.0, deductible: false,
+        });
+        data.accounts.push(make_account("vieux-livret", 2_000.0)); // no entries
+        let (points, _, accounts_hist) =
+            compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        let flat = accounts_hist.get("vieux-livret").unwrap();
+        assert_eq!(flat.len(), points.len()); // every day of the series
+        assert!(flat.iter().all(|p| (p.total - 2_000.0).abs() < 1e-9));
     }
 
     // --- compute_dividends tests ---
@@ -1050,7 +1099,7 @@ mod tests {
     #[test]
     fn empty_data_yields_empty_history() {
         let data = invest_data();
-        let (points, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        let (points, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         assert!(points.is_empty());
         assert!(perf.m1.is_none());
     }
@@ -1067,7 +1116,7 @@ mod tests {
         let mut live = HashMap::new();
         live.insert("pea".to_string(), 800.0);
         let prices = prices_with("BNP.PA", &[("2026-06-01", 80.0), ("2026-06-11", 80.0)]);
-        let (points, _) = compute_history(&data, &prices, &live, d("2026-06-12"));
+        let (points, _, _) = compute_history(&data, &prices, &live, d("2026-06-12"));
         // grounded to the first entry, not collapsed to a single today point
         assert_eq!(points.first().unwrap().date, d("2026-06-01"));
         assert!(points.len() > 1);
