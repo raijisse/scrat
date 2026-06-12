@@ -5,7 +5,8 @@
 .compte-detail-summary { display: flex; gap: 24px; margin: 12px 0; flex-wrap: wrap; }
 .compte-detail-summary .cd-label { display: block; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; }
 .compte-detail-summary b { font-size: 16px; }
-.compte-detail-progress { margin: 4px 0 12px; max-width: 360px; }
+.compte-detail-progress { margin: 4px 0 12px; }
+.cd-done { color: var(--violet); font-weight: 600; }
 
 /* Mini-hero: the account's daily curve as a background layer behind the
    header + summary, mirroring the dashboard hero (Hero.css). */

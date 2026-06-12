@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import type { Account } from "../types";
-import { themeColor } from "../utils";
+import { sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
 import { usePerfUnit } from "../PerfUnitContext";
 import { formatPerf } from "../utils/accountRows";
@@ -22,7 +22,9 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
   const navigate = useNavigate();
   const money = useMoney();
   const { unit, toggleUnit } = usePerfUnit();
-  const dotColor = themeColor(account.color);
+  const dotColor = sidebarSection(account.envelope_type) === "investissements"
+    ? "var(--section-invest)"
+    : "var(--section-livrets)";
 
   const perfLabel = formatPerf(gainEur, lifetimeVersed, unit, money, currency);
   const perfClass =

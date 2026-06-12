@@ -2,7 +2,7 @@ import { useState, useRef } from "react";
 import { useParams, Navigate, Link } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
-import { startOfYearBalance, themeColor, sidebarSection } from "../utils";
+import { startOfYearBalance, sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
 import { isTauri } from "../platform";
 import { buildChartPoints } from "../utils/chartSeries";
@@ -119,7 +119,7 @@ export function ComptesDetailPage() {
         )}
 
         <header className="compte-detail-head">
-          <span className="account-dot" style={{ background: themeColor(account.color) }} aria-hidden />
+          <span className="account-dot" style={{ background: sidebarSection(account.envelope_type) === "investissements" ? "var(--section-invest)" : "var(--section-livrets)" }} aria-hidden />
           <h1>{account.label}</h1>
           {isTauri && (
             <button
@@ -148,7 +148,7 @@ export function ComptesDetailPage() {
         <div className="compte-detail-summary">
           <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
           <div><span className="cd-label">Objectif</span><b>{money(account.target, currency)}</b></div>
-          <div><span className="cd-label">À faire</span><b>{aFaire > 0 ? money(aFaire, currency) : "objectif atteint"}</b></div>
+          <div><span className="cd-label">Reste à faire</span><b>{aFaire > 0 ? money(aFaire, currency) : <span className="cd-done">objectif atteint</span>}</b></div>
         </div>
 
         {account.target > 0 && (
