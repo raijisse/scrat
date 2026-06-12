@@ -183,6 +183,20 @@ describe("DashboardPage", () => {
     renderDashboard();
     // 1A window keeps all 3 fixture points: 75700 − 70000 = +5700
     expect(screen.getByText(/\+5\s*700/)).toBeInTheDocument();
+    // History (40 days) is shorter than the 1A window → honest label
+    expect(screen.getByText(/depuis le/)).toBeInTheDocument();
+    expect(screen.queryByText(/sur 1 an/)).toBeNull();
+  });
+
+  it("keeps the standard period label when daily history covers the window", () => {
+    mockAppData = {
+      ...baseAppData,
+      history: Array.from({ length: 400 }, (_, i) => ({
+        date: daysAgo(399 - i),
+        total: 70000 + i,
+      })),
+    } as unknown as typeof baseAppData;
+    renderDashboard();
     expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
   });
 

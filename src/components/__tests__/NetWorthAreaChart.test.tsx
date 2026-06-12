@@ -13,6 +13,14 @@ describe("NetWorthAreaChart", () => {
     expect(screen.getByText("Pas encore d'historique")).toBeInTheDocument();
   });
 
+  it("keeps the fitted Y axis hidden in both modes", () => {
+    const data = [{ label: "1 juin", value: 1000 }, { label: "2 juin", value: 1030 }];
+    const card = render(<NetWorthAreaChart data={data} currency="EUR" />);
+    expect(card.container.querySelector(".recharts-yAxis")).toBeNull();
+    const bg = render(<NetWorthAreaChart data={data} currency="EUR" background />);
+    expect(bg.container.querySelector(".recharts-yAxis")).toBeNull();
+  });
+
   describe("background mode", () => {
     it("returns null on empty data", () => {
       const { container } = render(<NetWorthAreaChart data={[]} currency="EUR" background />);

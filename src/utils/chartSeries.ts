@@ -20,9 +20,10 @@ export function buildChartPoints(history: DailyPoint[]): ChartPoint[] {
 
 const WINDOW_MONTHS: Record<Period, number | null> = { "1M": 1, "3M": 3, "1A": 12, Tout: null };
 
-export function sliceByDate(points: ChartPoint[], period: Period, today = new Date()): ChartPoint[] {
+/** ISO cutoff date for a period window (null for "Tout" — no cutoff). */
+export function periodCutoffIso(period: Period, today = new Date()): string | null {
   const months = WINDOW_MONTHS[period];
-  if (months == null) return points;
+  if (months == null) return null;
   // Pure local calendar arithmetic: no setMonth overflow (Jan 31 − 1M must be
   // Dec 31, not Jan 1) and no toISOString UTC drift on the cutoff string.
   let cy = today.getFullYear();
@@ -30,7 +31,12 @@ export function sliceByDate(points: ChartPoint[], period: Period, today = new Da
   while (cm < 0) { cm += 12; cy--; }
   const daysInMonth = new Date(cy, cm + 1, 0).getDate();
   const cd = Math.min(today.getDate(), daysInMonth);
-  const iso = `${cy}-${String(cm + 1).padStart(2, "0")}-${String(cd).padStart(2, "0")}`;
+  return `${cy}-${String(cm + 1).padStart(2, "0")}-${String(cd).padStart(2, "0")}`;
+}
+
+export function sliceByDate(points: ChartPoint[], period: Period, today = new Date()): ChartPoint[] {
+  const iso = periodCutoffIso(period, today);
+  if (iso == null) return points;
   return points.filter((p) => p.date >= iso);
 }
 
@@ -58,6 +64,15 @@ export const PERIOD_DELTA_LABEL: Record<Period, string> = {
   "1A": "sur 1 an",
   Tout: "depuis le début",
 };
+
+/** Delta label for the selected period; « depuis le D mmm » when the data
+ *  is shorter than the window (the backend clamps the perf the same way). */
+export function periodDeltaLabel(period: Period, points: ChartPoint[], today = new Date()): string {
+  const cutoff = periodCutoffIso(period, today);
+  if (cutoff == null || points.length === 0) return PERIOD_DELTA_LABEL[period];
+  if (points[0].date > cutoff) return `depuis le ${points[0].label}`;
+  return PERIOD_DELTA_LABEL[period];
+}
 
 export function formatPerfStat(
   stat: PerfStat | null | undefined,

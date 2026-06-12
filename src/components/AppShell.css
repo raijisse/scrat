@@ -18,9 +18,13 @@
 }
 
 .appshell-content {
+  /* Exposed as vars so full-bleed children (hero) can cancel the padding
+     with matching negative margins. */
+  --content-pad-x: 28px;
+  --content-pad-y: 22px;
   flex: 1;
   overflow-y: auto;
-  padding: 22px 28px;
+  padding: var(--content-pad-y) var(--content-pad-x);
 }
 
 .appshell-backdrop {
@@ -36,11 +40,15 @@
 }
 
 .tauri .appshell-content {
-  padding-top: 38px;
+  --content-pad-y: 38px;
 }
 
 @media (max-width: 599px) {
-  .appshell-content { padding: 14px 14px env(safe-area-inset-bottom); }
+  .appshell-content {
+    --content-pad-x: 14px;
+    --content-pad-y: 14px;
+    padding: var(--content-pad-y) var(--content-pad-x) env(safe-area-inset-bottom);
+  }
   .appshell-backdrop {
     display: block;
     position: fixed;

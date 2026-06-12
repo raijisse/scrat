@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildChartPoints, downsample, formatPerfStat, PERIOD_DELTA_LABEL, periodKey, sliceByDate } from "../chartSeries";
+import {
+  buildChartPoints,
+  downsample,
+  formatPerfStat,
+  PERIOD_DELTA_LABEL,
+  periodCutoffIso,
+  periodDeltaLabel,
+  periodKey,
+  sliceByDate,
+} from "../chartSeries";
 import type { DailyPoint, PerfStat } from "../../types";
 
 const mkHistory = (n: number, start = "2026-01-01"): DailyPoint[] => {
@@ -64,5 +73,32 @@ describe("chartSeries", () => {
     const today = new Date(2027, 0, 31); // Jan 31 local
     const sliced = sliceByDate(pts, "1M", today);
     expect(sliced[0].date).toBe("2026-12-31");
+  });
+
+  it("periodCutoffIso preserves month-end overflow behavior and is null for Tout", () => {
+    expect(periodCutoffIso("1M", new Date(2027, 0, 31))).toBe("2026-12-31"); // not Jan 1
+    expect(periodCutoffIso("3M", new Date(2026, 4, 31))).toBe("2026-02-28"); // May 31 − 3M
+    expect(periodCutoffIso("1A", new Date(2026, 5, 12))).toBe("2025-06-12");
+    expect(periodCutoffIso("Tout", new Date(2026, 5, 12))).toBeNull();
+  });
+
+  it("periodDeltaLabel says « depuis le … » when history is shorter than the window", () => {
+    const today = new Date(2026, 5, 12); // 2026-06-12
+    const pts = buildChartPoints(mkHistory(14, "2026-05-30")); // first point 30 mai
+    expect(periodDeltaLabel("1A", pts, today)).toBe(`depuis le ${pts[0].label}`);
+    expect(periodDeltaLabel("1A", pts, today)).toMatch(/^depuis le 30/);
+    expect(periodDeltaLabel("3M", pts, today)).toMatch(/^depuis le 30/);
+  });
+
+  it("periodDeltaLabel keeps the standard labels when history covers the window", () => {
+    const today = new Date(2026, 5, 12);
+    const pts = buildChartPoints(mkHistory(400, "2025-05-01"));
+    expect(periodDeltaLabel("1M", sliceByDate(pts, "1M", today), today)).toBe("sur 1 mois");
+    expect(periodDeltaLabel("1A", sliceByDate(pts, "1A", today), today)).toBe("sur 1 an");
+    expect(periodDeltaLabel("Tout", pts, today)).toBe("depuis le début");
+  });
+
+  it("periodDeltaLabel falls back to the standard label on empty data", () => {
+    expect(periodDeltaLabel("1A", [], new Date(2026, 5, 12))).toBe("sur 1 an");
   });
 });

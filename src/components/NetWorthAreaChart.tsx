@@ -3,6 +3,7 @@ import {
   AreaChart,
   Area,
   XAxis,
+  YAxis,
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
@@ -60,6 +61,12 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
               <stop offset="100%" stopColor="var(--violet)" stopOpacity={0} />
             </linearGradient>
           </defs>
+          {/* Fitted Y domain (hidden axis): a net worth varying ±3 % must use
+              the full vertical space, not look flat against [0, max]. */}
+          <YAxis
+            hide
+            domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
+          />
           {!background && (
             <XAxis
               dataKey="label"

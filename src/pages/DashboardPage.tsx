@@ -14,7 +14,7 @@ import {
   buildChartPoints,
   downsample,
   formatPerfStat,
-  PERIOD_DELTA_LABEL,
+  periodDeltaLabel,
   periodKey,
   sliceByDate,
 } from "../utils/chartSeries";
@@ -129,7 +129,7 @@ export function DashboardPage() {
         currency={currency}
         annualPctText={annualPctText}
         periodDelta={periodDelta}
-        periodDeltaLabel={PERIOD_DELTA_LABEL[period]}
+        periodDeltaLabel={periodDeltaLabel(period, chartData)}
         perfText={perfText}
         onPerfClick={toggleUnit}
         chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
