@@ -9,6 +9,12 @@ import { Sparkline } from "../components/Sparkline";
 import { ProgressBar } from "../components/ProgressBar";
 import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
 import { FoyerPanel } from "../components/FoyerPanel";
+import { GeoDonut } from "../components/GeoDonut";
+import { GeoMap } from "../components/GeoMap";
+import { GeoZoneEditor } from "../components/GeoZoneEditor";
+import { computeGeoBreakdown } from "../utils/geo";
+import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
+import { loadOverrides, saveOverride, clearOverride, type Overrides } from "../utils/geoOverrides";
 import type { MaturityStatus, TaxSaving } from "../types";
 import "./ComptesDetailPage.css";
 
@@ -18,6 +24,8 @@ export function ComptesDetailPage() {
   const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
+  const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
+  const [editingTicker, setEditingTicker] = useState<string | null>(null);
   const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
@@ -42,6 +50,25 @@ export function ComptesDetailPage() {
 
   // Portfolio positions for investment accounts
   const portfolio = portfolios[account.id] ?? null;
+  const hasPositions =
+    sidebarSection(account.envelope_type) === "investissements" && portfolio !== null && portfolio.lines.length > 0;
+
+  // Geographic repartition, scoped to this account's lines
+  const resolve = (t: string) => resolveZones(t, overrides);
+  const geo = hasPositions
+    ? computeGeoBreakdown(
+        portfolio.lines.map((l) => ({
+          ticker: l.position.ticker,
+          marketValue: l.market_value,
+          shares: l.position.shares,
+          avgCost: l.position.avg_cost,
+        })),
+        resolve,
+      )
+    : null;
+  const uniqueTickers = hasPositions ? [...new Set(portfolio.lines.map((l) => l.position.ticker))] : [];
+  const handleGeoSave = (ticker: string, weights: ZoneWeight[]) => setOverrides(saveOverride(ticker, weights));
+  const handleGeoReset = (ticker: string) => setOverrides(clearOverride(ticker));
   const inCouple = households.some(
     (h) => h.declarants.length >= 2 && h.declarants.some((d) => d.profile_id === currentProfile)
   );
@@ -140,7 +167,7 @@ export function ComptesDetailPage() {
         </div>
       )}
 
-      {sidebarSection(account.envelope_type) === "investissements" && portfolio && portfolio.lines.length > 0 && (
+      {hasPositions && (
         <details className="compte-detail-portfolio" open>
           <summary className="compte-detail-portfolio-toggle">
             Positions ({portfolio.lines.length})
@@ -191,6 +218,39 @@ export function ComptesDetailPage() {
             <b>{money(portfolio.total_value, currency)}</b>
           </div>
         </details>
+      )}
+
+      {hasPositions && geo && (
+        <section className="compte-detail-geo">
+          <h2 className="compte-detail-geo-title">Répartition géographique</h2>
+          <div className="compte-detail-geo-grid">
+            <GeoDonut breakdown={geo} currency={currency} />
+            <GeoMap breakdown={geo} />
+          </div>
+          <ul className="geo-assets">
+            {uniqueTickers.map((ticker) => {
+              const zones = resolve(ticker);
+              const label = zones.length === 1 ? zones[0].zone : `${zones.length} zones`;
+              return (
+                <li key={ticker} className="geo-asset-row">
+                  <span className="geo-asset-ticker">{ticker}</span>
+                  <button className="geo-asset-badge" onClick={() => setEditingTicker(ticker)}>
+                    {label} ✎
+                  </button>
+                  {editingTicker === ticker && (
+                    <GeoZoneEditor
+                      ticker={ticker}
+                      current={zones}
+                      onSave={handleGeoSave}
+                      onReset={handleGeoReset}
+                      onClose={() => setEditingTicker(null)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       <h2 className="compte-detail-ops-title">Opérations</h2>

@@ -308,9 +308,9 @@ describe("ComptesDetailPage", () => {
       },
     };
     renderAt("pea");
-    // Tickers should appear
-    expect(screen.getByText("MSFT")).toBeTruthy();
-    expect(screen.getByText("AAPL")).toBeTruthy();
+    // Tickers should appear (positions list + geo assets row)
+    expect(screen.getAllByText("MSFT").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("AAPL").length).toBeGreaterThan(0);
   });
 
   // Task 4 — objective progress bar
@@ -386,5 +386,68 @@ describe("ComptesDetailPage", () => {
     // Position labels shown under the ticker
     expect(screen.getByText("Microsoft")).toBeTruthy();
     expect(screen.getByText("Apple")).toBeTruthy();
+  });
+
+  // Task 5 — geographic repartition, scoped per account
+  it("shows the Répartition géographique section for an account with positions", () => {
+    mockAppData = {
+      ...baseAppData,
+      entries: [],
+      portfolios: {
+        pea: {
+          lines: [
+            {
+              position: { id: "pos1", account_id: "pea", ticker: "ESE.PA", label: "BNPP S&P 500", shares: 10, avg_cost: 20, shares_history: [] },
+              current_price: 25,
+              change_pct: 0.4,
+              market_value: 250,
+              unrealized_gain: 50,
+              unrealized_gain_pct: 25,
+            },
+          ],
+          total_cost: 200,
+          total_value: 250,
+          total_gain: 50,
+          total_gain_pct: 25,
+        },
+      },
+    };
+    renderAt("pea");
+    expect(screen.getByRole("heading", { name: /Répartition géographique/i })).toBeTruthy();
+    // ESE.PA defaults to Amérique du Nord → editor badge shows the resolved zone
+    expect(screen.getByRole("button", { name: /Amérique du Nord/ })).toBeTruthy();
+  });
+
+  it("does NOT show the Répartition géographique section for an account without positions", () => {
+    renderAt("pea"); // baseAppData has no portfolios entry for pea
+    expect(screen.queryByText(/Répartition géographique/i)).toBeNull();
+  });
+
+  it("opens the GeoZoneEditor when clicking a ticker badge", () => {
+    mockAppData = {
+      ...baseAppData,
+      entries: [],
+      portfolios: {
+        pea: {
+          lines: [
+            {
+              position: { id: "pos1", account_id: "pea", ticker: "ESE.PA", label: "BNPP S&P 500", shares: 10, avg_cost: 20, shares_history: [] },
+              current_price: 25,
+              change_pct: 0.4,
+              market_value: 250,
+              unrealized_gain: 50,
+              unrealized_gain_pct: 25,
+            },
+          ],
+          total_cost: 200,
+          total_value: 250,
+          total_gain: 50,
+          total_gain_pct: 25,
+        },
+      },
+    };
+    renderAt("pea");
+    act(() => { fireEvent.click(screen.getByRole("button", { name: /Amérique du Nord/ })); });
+    expect(screen.getByRole("dialog", { name: "Zones pour ESE.PA" })).toBeTruthy();
   });
 });
