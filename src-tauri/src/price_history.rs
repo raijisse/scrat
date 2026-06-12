@@ -86,6 +86,13 @@ fn mark_attempted(ticker: &str, until: NaiveDate) {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn clear_attempts() {
+    if let Ok(mut m) = attempts().lock() {
+        m.clear();
+    }
+}
+
 /// Fetch only the missing tail of each ticker's history, up to YESTERDAY
 /// (today's price comes from the live quote cache). Returns true if the
 /// cache changed (caller should persist).
@@ -93,6 +100,8 @@ fn mark_attempted(ticker: &str, until: NaiveDate) {
 /// Weekend/holiday guard: a (ticker, until) pair is attempted at most once
 /// per process run when the fetch yields nothing — otherwise a Sunday would
 /// re-trigger the same empty fetch on every 60s dashboard reload.
+/// Only successful fetches are registered; network failures retry on the
+/// next reload.
 pub async fn ensure_price_history(
     history: &mut PriceHistory,
     tickers: &[String],
@@ -118,8 +127,8 @@ pub async fn ensure_price_history(
                 history.merge_dividends(ticker, dividends);
                 changed = true;
             }
+            mark_attempted(ticker, until);
         }
-        mark_attempted(ticker, until);
     }
     changed
 }
@@ -275,6 +284,7 @@ mod tests {
 
     #[test]
     fn attempt_registry_throttles_same_until_only() {
+        clear_attempts();
         let until1 = d("2026-06-07");
         let until2 = d("2026-06-08");
         mark_attempted("TEST.REG", until1);

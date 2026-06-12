@@ -236,6 +236,9 @@ pub async fn fetch_daily_history(
     let mut prices = std::collections::BTreeMap::new();
     if let Ok(quotes) = response.quotes() {
         for q in quotes {
+            if q.timestamp == 0 {
+                continue;
+            }
             if let Some(dt) = chrono::DateTime::<chrono::Utc>::from_timestamp(q.timestamp as i64, 0) {
                 prices.insert(dt.date_naive(), q.close);
             }
