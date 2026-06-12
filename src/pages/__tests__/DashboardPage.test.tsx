@@ -99,6 +99,8 @@ const baseAppData = {
   // total_equity = 0 (no properties) → total = total_savings + total_equity
   netWorth: { total: 75700, total_savings: 75700, total_equity: 0, properties: [] },
   ultimateTarget: null,
+  history: [],
+  periodPerf: null,
   envelopeSummaries: [],
   households: [] as Household[],
   taxSavings: [],

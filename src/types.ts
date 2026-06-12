@@ -260,5 +260,5 @@ export interface DashboardData {
   ceiling_status: CeilingStatus[];
   maturities: MaturityStatus[];
   history: DailyPoint[];
-  period_perf: PeriodPerf | null;
+  period_perf: PeriodPerf;
 }

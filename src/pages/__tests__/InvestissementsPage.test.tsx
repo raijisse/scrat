@@ -73,6 +73,8 @@ const baseAppData = {
   propertyUpdates: [],
   netWorth: { total: 13500 },
   ultimateTarget: null,
+  history: [],
+  periodPerf: null,
   envelopeSummaries: [],
   households: [] as Household[],
   taxSavings: [],
