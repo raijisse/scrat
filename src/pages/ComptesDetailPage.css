@@ -147,3 +147,9 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
 .geo-editor-actions { display: flex; justify-content: space-between; gap: 0.5rem; margin-top: 0.5rem; }
 .geo-editor-actions button { padding: 0.35rem 0.7rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-soft); cursor: pointer; font-size: 0.8rem; }
 .geo-editor-primary { background: var(--violet) !important; color: var(--violet-on) !important; border-color: var(--violet) !important; }
+
+/* Component-internal geo classes (were never styled, even in PortfolioPage.css) */
+.geo-donut { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.geo-donut-chart { width: 100%; min-height: 180px; }
+.geo-legend-zone { color: var(--text-primary); font-size: 0.85rem; }
+.geo-editor-rows { display: flex; flex-direction: column; gap: 0.5rem; }
