@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { buildChartPoints, downsample, formatPerfStat, PERIOD_DELTA_LABEL, periodKey, sliceByDate } from "../chartSeries";
+import type { DailyPoint, PerfStat } from "../../types";
+
+const mkHistory = (n: number, start = "2026-01-01"): DailyPoint[] => {
+  const out: DailyPoint[] = [];
+  const d = new Date(start);
+  for (let i = 0; i < n; i++) {
+    out.push({ date: d.toISOString().slice(0, 10), total: 1000 + i });
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+};
+
+describe("chartSeries", () => {
+  it("buildChartPoints maps date → fr label", () => {
+    const pts = buildChartPoints([{ date: "2026-06-12", total: 50000 }]);
+    expect(pts[0].value).toBe(50000);
+    expect(pts[0].label).toMatch(/12/);
+  });
+
+  it("sliceByDate keeps only the period window", () => {
+    const pts = buildChartPoints(mkHistory(400));
+    const today = new Date("2027-02-04");
+    expect(sliceByDate(pts, "1M", today).length).toBeLessThanOrEqual(32);
+    expect(sliceByDate(pts, "1A", today).length).toBeLessThanOrEqual(367);
+    expect(sliceByDate(pts, "Tout", today).length).toBe(400);
+  });
+
+  it("downsample caps point count and keeps last point", () => {
+    const pts = buildChartPoints(mkHistory(3000));
+    const ds = downsample(pts, 1500);
+    expect(ds.length).toBeLessThanOrEqual(1500);
+    expect(ds[ds.length - 1]).toEqual(pts[pts.length - 1]);
+  });
+
+  it("periodKey maps tabs to PeriodPerf keys", () => {
+    expect(periodKey("1M")).toBe("m1");
+    expect(periodKey("3M")).toBe("m3");
+    expect(periodKey("1A")).toBe("y1");
+    expect(periodKey("Tout")).toBe("all");
+  });
+
+  it("formatPerfStat renders both units and handles null", () => {
+    const money = (n: number) => `${n.toFixed(0)} €`;
+    const stat: PerfStat = { gain_eur: 250, gain_pct: 5.25 };
+    expect(formatPerfStat(stat, "eur", money, "EUR")).toBe("+250 €");
+    expect(formatPerfStat(stat, "pct", money, "EUR")).toBe("+5,3 %");
+    expect(formatPerfStat(null, "pct", money, "EUR")).toBeUndefined();
+    expect(formatPerfStat({ gain_eur: 250, gain_pct: null }, "pct", money, "EUR")).toBe("+250 €");
+  });
+
+  it("PERIOD_DELTA_LABEL covers every period", () => {
+    expect(Object.keys(PERIOD_DELTA_LABEL)).toEqual(["1M", "3M", "1A", "Tout"]);
+  });
+});
