@@ -24,6 +24,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [showResults, setShowResults] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [step, setStep] = useState<"form" | "funding">("form");
   const [funding, setFunding] = useState<Funding>("versement");
   const [fundingAmount, setFundingAmount] = useState("");
@@ -86,40 +87,46 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   };
 
   const confirmAdd = async () => {
-    await invoke("add_position", {
-      accountId,
-      ticker,
-      label,
-      shares: parseFloat(shares),
-      avgCost: parseFloat(avgCost),
-    });
-    const amount = parseFloat(fundingAmount) || 0;
-    const today = new Date().toISOString().slice(0, 10);
-    if (funding === "versement" && amount > 0) {
-      await invoke("add_entry", {
+    if (confirming) return;
+    setConfirming(true);
+    try {
+      await invoke("add_position", {
         accountId,
-        date: today,
-        contribution: amount,
-        balance: lastCash(accountId),
-        deductible: false,
+        ticker,
+        label,
+        shares: parseFloat(shares),
+        avgCost: parseFloat(avgCost),
       });
-    } else if (funding === "cash" && amount > 0) {
-      await invoke("add_entry", {
-        accountId,
-        date: today,
-        contribution: 0,
-        balance: lastCash(accountId) - amount,
-        deductible: false,
-      });
+      const amount = parseFloat(fundingAmount) || 0;
+      const today = new Date().toISOString().slice(0, 10);
+      if (funding === "versement" && amount > 0) {
+        await invoke("add_entry", {
+          accountId,
+          date: today,
+          contribution: amount,
+          balance: lastCash(accountId),
+          deductible: false,
+        });
+      } else if (funding === "cash" && amount > 0) {
+        await invoke("add_entry", {
+          accountId,
+          date: today,
+          contribution: 0,
+          balance: lastCash(accountId) - amount,
+          deductible: false,
+        });
+      }
+      setQuery("");
+      setTicker("");
+      setLabel("");
+      setShares("");
+      setAvgCost("");
+      setStep("form");
+      setFunding("versement");
+      onPositionAdded();
+    } finally {
+      setConfirming(false);
     }
-    setQuery("");
-    setTicker("");
-    setLabel("");
-    setShares("");
-    setAvgCost("");
-    setStep("form");
-    setFunding("versement");
-    onPositionAdded();
   };
 
   const [deletePositionId, setDeletePositionId] = useState(allPositions[0]?.id ?? "");
@@ -201,7 +208,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
             />
           </div>
           <div className="pf-funding-actions">
-            <button type="button" className="form-submit" onClick={confirmAdd}>
+            <button type="button" className="form-submit" onClick={confirmAdd} disabled={confirming}>
               CONFIRMER
             </button>
             <button type="button" className="form-cancel" onClick={() => setStep("form")}>
