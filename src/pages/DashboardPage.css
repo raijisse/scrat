@@ -10,13 +10,6 @@
   gap: 10px;
 }
 
-.dashboard-chart-wrap {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 16px 18px;
-}
-
 /* ── Section divider header ───────────────────────── */
 .dashboard-divider {
   font-size: 9px;

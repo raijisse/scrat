@@ -7,6 +7,13 @@ import type { Household, MaturityStatus } from "../../types";
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
 
+/** ISO date `offsetDays` days before today (history fixtures stay inside period windows). */
+function daysAgo(offsetDays: number): string {
+  const t = new Date();
+  t.setDate(t.getDate() - offsetDays);
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+}
+
 const baseAppData = {
   profiles: [{ id: "regis", name: "Régis" }],
   currentProfile: "regis",
@@ -99,8 +106,17 @@ const baseAppData = {
   // total_equity = 0 (no properties) → total = total_savings + total_equity
   netWorth: { total: 75700, total_savings: 75700, total_equity: 0, properties: [] },
   ultimateTarget: null,
-  history: [],
-  periodPerf: null,
+  history: [
+    { date: daysAgo(40), total: 70000 },
+    { date: daysAgo(10), total: 75000 },
+    { date: daysAgo(0), total: 75700 },
+  ],
+  periodPerf: {
+    m1: { gain_eur: 700, gain_pct: 0.9 },
+    m3: { gain_eur: 2000, gain_pct: 2.7 },
+    y1: { gain_eur: 5700, gain_pct: 8.1 },
+    all: { gain_eur: 15700, gain_pct: 26.2 },
+  },
   envelopeSummaries: [],
   households: [] as Household[],
   taxSavings: [],
@@ -146,20 +162,28 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
   });
 
-  it("renders a perf KPI button for investment accounts", () => {
+  it("renders a perf KPI button driven by period_perf (default period 1A → y1)", () => {
     renderDashboard();
-    // PEA has total_deposits=7000 and current_balance=9000 → gain > 0 → perf shown
     const perfBtn = screen.getByRole("button", { name: /performance/i });
     expect(perfBtn).toBeInTheDocument();
+    // y1.gain_pct = 8.1 → "+8,1 %"
+    expect(perfBtn.textContent).toMatch(/\+8,1\s*%/);
   });
 
-  it("does NOT render perf KPI when no investment accounts", () => {
+  it("does NOT render perf KPI when periodPerf is null", () => {
     mockAppData = {
       ...baseAppData,
-      accounts: [baseAppData.accounts[0], baseAppData.accounts[2]], // only livrets
+      periodPerf: null,
     } as unknown as typeof baseAppData;
     renderDashboard();
     expect(screen.queryByRole("button", { name: /performance/i })).toBeNull();
+  });
+
+  it("shows the period delta from the daily history (last − first point of slice)", () => {
+    renderDashboard();
+    // 1A window keeps all 3 fixture points: 75700 − 70000 = +5700
+    expect(screen.getByText(/\+5\s*700/)).toBeInTheDocument();
+    expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
   });
 
   it("renders period tabs for the chart", () => {
@@ -167,14 +191,31 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
   });
 
-  it("renders objectif long-terme and jalons when ultimateTarget exists", () => {
+  it("renders objectif long-terme when ultimateTarget exists, without the standalone projections section", () => {
     mockAppData = {
       ...baseAppData,
       ultimateTarget: { amount: 500000, target_date: null },
     } as unknown as typeof baseAppData;
     renderDashboard();
     expect(screen.getByText(/Objectif long-terme/i)).toBeInTheDocument();
-    expect(screen.getByText(/Projections au rythme actuel/i)).toBeInTheDocument();
+    // The standalone « Projections au rythme actuel » section was a doublon and is gone
+    expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
+  });
+
+  it("renders yearly checkpoints only ONCE (doublon fix)", () => {
+    mockAppData = {
+      ...baseAppData,
+      ultimateTarget: { amount: 500000, target_date: null },
+    } as unknown as typeof baseAppData;
+    const { container } = renderDashboard();
+    // UltimateTargetCard renders the checkpoints internally; the page must not add a second copy
+    expect(container.querySelectorAll(".yearly-checkpoints")).toHaveLength(1);
+    // First checkpoint year (current year) must appear exactly once on the page
+    const currentYear = String(new Date().getFullYear());
+    const yearNodes = container.querySelectorAll(".checkpoint-year");
+    const occurrences = [...yearNodes].filter((n) => n.textContent === currentYear);
+    expect(yearNodes.length).toBeGreaterThan(0);
+    expect(occurrences).toHaveLength(1);
   });
 
   it("does NOT render objectif long-terme when ultimateTarget is null", () => {

@@ -1,17 +1,23 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Hero } from "../components/Hero";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
-import { PeriodTabs, slicePeriod } from "../components/PeriodTabs";
+import { PeriodTabs } from "../components/PeriodTabs";
 import { UltimateTargetCard } from "../components/UltimateTargetCard";
-import { YearlyCheckpoints } from "../components/YearlyCheckpoints";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
-import { buildAccountRows, formatPerf } from "../utils/accountRows";
+import { buildAccountRows } from "../utils/accountRows";
 import { usePerfUnit } from "../PerfUnitContext";
-import { computeUltimateMonthlyGrowth, computeYearlyCheckpoints } from "../utils/projections";
+import {
+  buildChartPoints,
+  downsample,
+  formatPerfStat,
+  PERIOD_DELTA_LABEL,
+  periodKey,
+  sliceByDate,
+} from "../utils/chartSeries";
 import type { Period } from "../components/PeriodTabs";
 import "./DashboardPage.css";
 
@@ -32,6 +38,8 @@ export function DashboardPage() {
     propertyUpdates,
     profiles,
     currentProfile,
+    history,
+    periodPerf,
     reload,
   } = useAppData();
 
@@ -54,42 +62,22 @@ export function DashboardPage() {
       : "100%"
     : "—";
 
-  // ── Monthly chart series (full history, no 12-month cap) ─────────────────────
-  const MONTH_FR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aoû", "Sep", "Oct", "Nov", "Déc"];
-  const fullMonthData: { label: string; value: number }[] = (() => {
-    const months = [...new Set(snapshots.map((s) => s.month))].sort();
-    if (months.length === 0) return [];
-    const lastMonth = months[months.length - 1];
-    return months.map((m) => {
-      const [, mm] = m.split("-");
-      const idx = parseInt(mm, 10) - 1;
-      let value: number;
-      if (m === lastMonth && projection) {
-        value = projection.total_current;
-      } else {
-        value = accounts.reduce((sum, a) => {
-          const snap = snapshots.find((s) => s.month === m && s.account_id === a.id);
-          const cash = snap?.balance ?? 0;
-          const portfolioValue = portfolioSnapshots[`${m}_${a.id}`] ?? 0;
-          return sum + cash + portfolioValue;
-        }, 0);
-      }
-      return { label: MONTH_FR[idx] ?? m, value };
-    });
-  })();
+  // ── Daily chart series (period-driven) ───────────────────────────────────────
+  // useMemo: buildChartPoints runs toLocaleDateString over up to ~3650 points.
+  const chartData = useMemo(() => {
+    const pts = sliceByDate(buildChartPoints(history), period);
+    return period === "Tout" ? downsample(pts) : pts;
+  }, [history, period]);
 
-  // Delta this month: last two points of the full series
-  let monthDelta: number | undefined;
-  if (fullMonthData.length >= 2) {
-    monthDelta =
-      fullMonthData[fullMonthData.length - 1].value -
-      fullMonthData[fullMonthData.length - 2].value;
-  }
+  // Delta over the selected period: last vs first point of the sliced series
+  const periodDelta = chartData.length >= 2
+    ? chartData[chartData.length - 1].value - chartData[0].value
+    : undefined;
 
-  // Chart data sliced to selected period
-  const chartData = slicePeriod(fullMonthData, period);
+  // ── Perf KPI (period-driven, backend period_perf) ────────────────────────────
+  const perfText = formatPerfStat(periodPerf?.[periodKey(period)], unit, money, currency);
 
-  // ── Investment perf KPI ──────────────────────────────────────────────────────
+  // ── Per-section répartition ──────────────────────────────────────────────────
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
   const perAccount = projection?.per_account ?? [];
 
@@ -97,19 +85,7 @@ export function DashboardPage() {
     (a) => sidebarSection(a.envelope_type) === "investissements",
   );
   const invRows = buildAccountRows(invAccounts, perAccount, snapshots, ownerName);
-  const invGain = invRows.reduce((s, r) => s + r.gainEur, 0);
-  const invVersed = invRows.reduce((s, r) => s + r.lifetimeVersed, 0);
-  const perfText = invVersed > 0
-    ? formatPerf(invGain, invVersed, unit, money, currency)
-    : undefined;
 
-  // ── Objectif long-terme + jalons ─────────────────────────────────────────────
-  const monthlyGrowth = computeUltimateMonthlyGrowth(projection, properties, propertyUpdates);
-  const ultimateCheckpoints = ultimateTarget
-    ? computeYearlyCheckpoints(netWorthValue, monthlyGrowth, ultimateTarget.amount)
-    : [];
-
-  // ── Per-section répartition ──────────────────────────────────────────────────
   const livretAccounts = accounts.filter(
     (a) => sidebarSection(a.envelope_type) === "livrets",
   );
@@ -147,23 +123,18 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-page">
-      {/* ── Hero ── */}
+      {/* ── Hero (chart as background layer, one period selector) ── */}
       <Hero
         netWorth={netWorthValue}
         currency={currency}
         annualPctText={annualPctText}
-        monthDelta={monthDelta}
+        periodDelta={periodDelta}
+        periodDeltaLabel={PERIOD_DELTA_LABEL[period]}
         perfText={perfText}
         onPerfClick={toggleUnit}
+        chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
+        periodTabs={<PeriodTabs value={period} onChange={setPeriod} />}
       />
-
-      {/* ── Area chart with period tabs ── */}
-      <section className="dashboard-section">
-        <PeriodTabs value={period} onChange={setPeriod} />
-        <div className="dashboard-chart-wrap">
-          <NetWorthAreaChart data={chartData} currency={currency} />
-        </div>
-      </section>
 
       {/* ── EnvelopeTypingBanner ── */}
       <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />
@@ -182,20 +153,6 @@ export function DashboardPage() {
             propertyUpdates={propertyUpdates}
             onTargetSet={() => reload()}
             currency={currency}
-          />
-        </section>
-      )}
-
-      {/* ── Jalons annuels ── */}
-      {ultimateTarget && ultimateCheckpoints.length > 0 && (
-        <section className="dashboard-section">
-          <header className="dashboard-divider">
-            <span>Projections au rythme actuel</span>
-          </header>
-          <YearlyCheckpoints
-            checkpoints={ultimateCheckpoints}
-            currency={currency}
-            max={6}
           />
         </section>
       )}

@@ -16,6 +16,9 @@ export interface NetWorthPoint {
 interface Props {
   data: NetWorthPoint[];
   currency: string;
+  height?: number;
+  /** Background mode: no axis, fills its container (hero usage). */
+  background?: boolean;
 }
 
 const GRADIENT_ID = "nwchart-gradient";
@@ -42,14 +45,14 @@ function NWTooltip({
   );
 }
 
-export function NetWorthAreaChart({ data, currency }: Props) {
+export function NetWorthAreaChart({ data, currency, height = 160, background = false }: Props) {
   if (data.length === 0) {
-    return <div className="nwchart-empty">Pas encore d'historique</div>;
+    return background ? null : <div className="nwchart-empty">Pas encore d'historique</div>;
   }
 
   return (
-    <div className="nwchart">
-      <ResponsiveContainer width="100%" height={160}>
+    <div className={background ? "nwchart nwchart-bg" : "nwchart"}>
+      <ResponsiveContainer width="100%" height={background ? "100%" : height}>
         <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
           <defs>
             <linearGradient id={GRADIENT_ID} x1="0" y1="0" x2="0" y2="1">
@@ -57,13 +60,15 @@ export function NetWorthAreaChart({ data, currency }: Props) {
               <stop offset="100%" stopColor="var(--violet)" stopOpacity={0} />
             </linearGradient>
           </defs>
-          <XAxis
-            dataKey="label"
-            stroke="var(--text-secondary)"
-            fontSize={10}
-            tickLine={false}
-            axisLine={false}
-          />
+          {!background && (
+            <XAxis
+              dataKey="label"
+              stroke="var(--text-secondary)"
+              fontSize={10}
+              tickLine={false}
+              axisLine={false}
+            />
+          )}
           <Tooltip
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             content={(props: any) => <NWTooltip {...props} currency={currency} />}

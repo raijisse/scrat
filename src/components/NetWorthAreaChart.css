@@ -4,6 +4,11 @@
   width: 100%;
 }
 
+/* Background mode: fills its container (hero usage) */
+.nwchart-bg {
+  height: 100%;
+}
+
 .nwchart-empty {
   display: flex;
   align-items: center;

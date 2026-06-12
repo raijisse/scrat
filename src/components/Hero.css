@@ -3,11 +3,22 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 20px 24px;
+  box-shadow: var(--shadow-card);
+}
+
+/* KPI blocks layout lives on .hero-content so the chart background layer
+   can sit behind it in the with-chart variant. */
+.hero-content {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 28px;
-  box-shadow: var(--shadow-card);
+  /* let chart hover-tooltips work under the KPIs */
+  pointer-events: none;
 }
+
+.hero-content .hero-perf-btn { pointer-events: auto; }
 
 .hero-block {
   display: flex;
@@ -72,8 +83,41 @@
   border-radius: 4px;
 }
 
+/* ── With-chart variant: area chart as background layer ───────────── */
+.hero-with-chart {
+  position: relative;
+  min-height: 280px;
+  overflow: hidden;
+}
+
+.hero-with-chart .hero-content {
+  align-items: flex-start;
+}
+
+.hero-chart-bg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62%;
+  opacity: 0.9;
+  /* top fade so the KPI numbers stay readable above the chart */
+  -webkit-mask-image: linear-gradient(to top, black 70%, transparent 100%);
+  mask-image: linear-gradient(to top, black 70%, transparent 100%);
+}
+
+.hero-chart-bg .nwchart-bg { height: 100%; }
+
+.hero-period-tabs {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+}
+
 @media (max-width: 700px) {
-  .hero { flex-wrap: wrap; gap: 16px; padding: 14px 18px; }
+  .hero { padding: 14px 18px; }
+  .hero-content { flex-wrap: wrap; gap: 16px; }
   .hero-primary { border-right: none; padding-right: 0; flex-basis: 100%; }
   .hero-num { font-size: 24px; }
 }
