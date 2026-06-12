@@ -34,7 +34,10 @@ fn cache_file_path() -> Option<PathBuf> {
 }
 
 pub fn load() -> PriceHistory {
-    let Some(path) = cache_file_path() else { return PriceHistory::default() };
+    let Some(path) = cache_file_path() else {
+        eprintln!("[scrat] price_history: cannot determine cache dir");
+        return PriceHistory::default();
+    };
     match fs::read_to_string(&path) {
         Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
         Err(_) => PriceHistory::default(),
@@ -43,10 +46,15 @@ pub fn load() -> PriceHistory {
 
 /// Best-effort persist; a cache write failure must never break the dashboard.
 pub fn save(history: &PriceHistory) {
-    let Some(path) = cache_file_path() else { return };
+    let Some(path) = cache_file_path() else {
+        eprintln!("[scrat] price_history: cannot determine cache dir");
+        return;
+    };
     if let Some(parent) = path.parent() {
         if fs::create_dir_all(parent).is_err() { return; }
     }
+    // Compact on purpose (unlike storage.rs pretty-prints): this file can hold
+    // tens of thousands of price points and is never edited by hand.
     let Ok(json) = serde_json::to_string(history) else { return };
     let tmp = path.with_extension("json.scrat-tmp");
     if fs::write(&tmp, json).is_ok() {
@@ -55,13 +63,20 @@ pub fn save(history: &PriceHistory) {
 }
 
 impl PriceHistory {
-    /// First date still needing a fetch for `ticker` to cover up to `until`.
-    /// None when the cache already covers the range.
+    /// First date still needing a fetch for `ticker` to cover [earliest, until].
+    /// None when the cache already covers the range. A cache whose first key is
+    /// after `earliest` has a head gap → refetch from `earliest`.
     pub fn missing_from(&self, ticker: &str, earliest: NaiveDate, until: NaiveDate) -> Option<NaiveDate> {
-        match self.prices.get(ticker).and_then(|m| m.keys().next_back()) {
-            Some(&last) if last >= until => None,
-            Some(&last) => Some(last + chrono::Duration::days(1)),
-            None => Some(earliest),
+        let map = match self.prices.get(ticker) {
+            Some(m) if !m.is_empty() => m,
+            _ => return Some(earliest),
+        };
+        if *map.keys().next().expect("non-empty map") > earliest {
+            return Some(earliest);
+        }
+        match *map.keys().next_back().expect("non-empty map") {
+            last if last >= until => None,
+            last => Some(last + chrono::Duration::days(1)),
         }
     }
 
@@ -72,7 +87,9 @@ impl PriceHistory {
     pub fn merge_dividends(&mut self, ticker: &str, events: Vec<DividendEvent>) {
         let existing = self.dividends.entry(ticker.to_string()).or_default();
         for ev in events {
-            if !existing.iter().any(|e| e.date == ev.date) {
+            if let Some(prev) = existing.iter_mut().find(|e| e.date == ev.date) {
+                *prev = ev; // Yahoo corrected the amount for this ex-date
+            } else {
                 existing.push(ev);
             }
         }
@@ -89,20 +106,36 @@ impl PriceHistory {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::Mutex;
 
     fn d(s: &str) -> NaiveDate { NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap() }
 
     /// Process-wide lock for env-mutating tests (env::set_var is not thread-safe).
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-    fn set_temp_cache_dir(tag: &str) -> (std::path::PathBuf, MutexGuard<'static, ()>) {
-        let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    /// RAII guard: holds the ENV_LOCK and restores SCRAT_CACHE_DIR to its prior
+    /// value (or removes it) when dropped.
+    struct EnvGuard {
+        prior: Option<String>,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.prior {
+                Some(v) => std::env::set_var("SCRAT_CACHE_DIR", v),
+                None => std::env::remove_var("SCRAT_CACHE_DIR"),
+            }
+        }
+    }
+
+    fn set_temp_cache_dir(tag: &str) -> (std::path::PathBuf, EnvGuard) {
+        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prior = std::env::var("SCRAT_CACHE_DIR").ok();
         let dir = std::env::temp_dir().join(format!("scrat-cache-test-{}-{}", tag, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("SCRAT_CACHE_DIR", &dir);
-        (dir, guard)
+        (dir, EnvGuard { prior, _lock: lock })
     }
 
     #[test]
@@ -113,16 +146,26 @@ mod tests {
 
     #[test]
     fn missing_from_partial_is_day_after_last_cached() {
+        // Cache starts exactly at earliest (no head gap) but ends before until → tail fetch.
         let mut h = PriceHistory::default();
-        h.merge_prices("BNP.PA", [(d("2026-06-01"), 70.0)].into_iter().collect());
-        assert_eq!(h.missing_from("BNP.PA", d("2026-01-01"), d("2026-06-11")), Some(d("2026-06-02")));
+        h.merge_prices("BNP.PA", [(d("2026-01-01"), 70.0)].into_iter().collect());
+        assert_eq!(h.missing_from("BNP.PA", d("2026-01-01"), d("2026-06-11")), Some(d("2026-01-02")));
     }
 
     #[test]
     fn missing_from_complete_is_none() {
+        // Cache starts at earliest and its last key covers until → nothing to fetch.
         let mut h = PriceHistory::default();
-        h.merge_prices("BNP.PA", [(d("2026-06-11"), 70.0)].into_iter().collect());
+        h.merge_prices("BNP.PA", [(d("2026-01-01"), 68.0), (d("2026-06-11"), 70.0)].into_iter().collect());
         assert_eq!(h.missing_from("BNP.PA", d("2026-01-01"), d("2026-06-11")), None);
+    }
+
+    #[test]
+    fn missing_from_detects_head_gap() {
+        let mut h = PriceHistory::default();
+        h.merge_prices("BNP.PA", [(d("2026-06-10"), 70.0)].into_iter().collect());
+        // earliest is months before the only cached point → head gap → refetch all
+        assert_eq!(h.missing_from("BNP.PA", d("2026-01-01"), d("2026-06-11")), Some(d("2026-01-01")));
     }
 
     #[test]
@@ -145,6 +188,16 @@ mod tests {
         let divs = h.dividends.get("BNP.PA").unwrap();
         assert_eq!(divs.len(), 2);
         assert_eq!(divs[0].date, d("2025-05-21"));
+    }
+
+    #[test]
+    fn merge_dividends_updates_corrected_amount() {
+        let mut h = PriceHistory::default();
+        h.merge_dividends("BNP.PA", vec![DividendEvent { date: d("2026-05-20"), amount: 4.6 }]);
+        h.merge_dividends("BNP.PA", vec![DividendEvent { date: d("2026-05-20"), amount: 4.8 }]);
+        let divs = h.dividends.get("BNP.PA").unwrap();
+        assert_eq!(divs.len(), 1);
+        assert!((divs[0].amount - 4.8).abs() < 1e-9);
     }
 
     #[test]
