@@ -2,6 +2,7 @@ pub mod aggregation;
 pub mod commands;
 pub mod dashboard;
 pub mod envelopes;
+pub mod history;
 pub mod tax;
 pub mod net_worth;
 pub mod price_history;
