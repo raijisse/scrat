@@ -148,7 +148,9 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
 
     // Seed shares_history for legacy positions (one-shot, cheap no-op after)
     let data = if data.positions.iter().any(|p| p.shares_history.is_empty()) {
-        let _ = storage::seed_shares_history(&profile);
+        if let Err(e) = storage::seed_shares_history(&profile) {
+            eprintln!("[scrat] seed_shares_history failed: {}", e);
+        }
         storage::load_data(&profile).unwrap_or(data)
     } else {
         data

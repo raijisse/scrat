@@ -34,6 +34,8 @@ fn cache_file_path() -> Option<PathBuf> {
     dirs::cache_dir().map(|d| d.join("scrat").join("price_history.json"))
 }
 
+/// TODO: consider an in-process cache (OnceLock, like attempts()) to avoid
+/// re-parsing the JSON on every 60s dashboard reload once the file grows.
 pub fn load() -> PriceHistory {
     let Some(path) = cache_file_path() else {
         eprintln!("[scrat] price_history: cannot determine cache dir");
@@ -102,6 +104,11 @@ pub(crate) fn clear_attempts() {
 /// re-trigger the same empty fetch on every 60s dashboard reload.
 /// Only successful fetches are registered; network failures retry on the
 /// next reload.
+///
+/// Concurrency note: Tauri and the web server can race load→ensure→save on
+/// the same file. The race is benign — both fetch identical immutable data,
+/// save() is atomic (tmp+rename), and missing_from() heals any lost update
+/// on the next call. Worst case: one redundant Yahoo fetch.
 pub async fn ensure_price_history(
     history: &mut PriceHistory,
     tickers: &[String],
