@@ -281,7 +281,7 @@ describe("ComptesDetailPage", () => {
         pea: {
           lines: [
             {
-              position: { id: "pos1", account_id: "pea", ticker: "MSFT", label: "Microsoft", shares: 10, avg_cost: 300 },
+              position: { id: "pos1", account_id: "pea", ticker: "MSFT", label: "Microsoft", shares: 10, avg_cost: 300, shares_history: [] },
               current_price: 350,
               change_pct: 1.2,
               market_value: 3500,
@@ -289,7 +289,7 @@ describe("ComptesDetailPage", () => {
               unrealized_gain_pct: 16.7,
             },
             {
-              position: { id: "pos2", account_id: "pea", ticker: "AAPL", label: "Apple", shares: 5, avg_cost: 150 },
+              position: { id: "pos2", account_id: "pea", ticker: "AAPL", label: "Apple", shares: 5, avg_cost: 150, shares_history: [] },
               current_price: 170,
               change_pct: -0.5,
               market_value: 850,

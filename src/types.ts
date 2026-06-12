@@ -118,6 +118,11 @@ export interface UltimateTarget {
   target_date: string | null;
 }
 
+export interface SharesAt {
+  date: string;
+  shares: number;
+}
+
 export interface Position {
   id: string;
   account_id: string;
@@ -125,6 +130,7 @@ export interface Position {
   label: string;
   shares: number;
   avg_cost: number;
+  shares_history: SharesAt[];
 }
 
 export interface PortfolioLine {
@@ -217,6 +223,23 @@ export interface SimResult {
   deductible_capped: boolean;
 }
 
+export interface DailyPoint {
+  date: string; // YYYY-MM-DD
+  total: number;
+}
+
+export interface PerfStat {
+  gain_eur: number;
+  gain_pct: number | null;
+}
+
+export interface PeriodPerf {
+  m1: PerfStat | null;
+  m3: PerfStat | null;
+  y1: PerfStat | null;
+  all: PerfStat | null;
+}
+
 export interface DashboardData {
   accounts: Account[];
   entries: Entry[];
@@ -236,4 +259,6 @@ export interface DashboardData {
   households: Household[];
   ceiling_status: CeilingStatus[];
   maturities: MaturityStatus[];
+  history: DailyPoint[];
+  period_perf: PeriodPerf;
 }

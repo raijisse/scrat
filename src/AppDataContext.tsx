@@ -3,6 +3,7 @@ import { invoke } from "./invoke-adapter";
 import type {
   Account, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
+  DailyPoint, PeriodPerf,
 } from "./types";
 
 interface AppData {
@@ -24,6 +25,8 @@ interface AppData {
   taxSavings: TaxSaving[];
   ceilingStatus: CeilingStatus[];
   maturities: MaturityStatus[];
+  history: DailyPoint[];
+  periodPerf: PeriodPerf | null;
   currency: string;
   loading: boolean;
   showNewYear: boolean;
@@ -68,6 +71,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [taxSavings, setTaxSavings] = useState<TaxSaving[]>([]);
   const [ceilingStatus, setCeilingStatus] = useState<CeilingStatus[]>([]);
   const [maturities, setMaturities] = useState<MaturityStatus[]>([]);
+  const [history, setHistory] = useState<DailyPoint[]>([]);
+  const [periodPerf, setPeriodPerf] = useState<PeriodPerf | null>(null);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   const [showNewYear, setShowNewYear] = useState(false);
@@ -97,6 +102,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setTaxSavings(data.tax_savings ?? []);
       setCeilingStatus(data.ceiling_status ?? []);
       setMaturities(data.maturities ?? []);
+      setHistory(data.history ?? []);
+      setPeriodPerf(data.period_perf ?? null);
       // households now ship via the DashboardData payload (/api/all), so they're
       // populated on web too — driving the read-only foyer view. The standalone
       // get_households command stays registered for direct API use.
@@ -173,7 +180,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, maturities, currency, loading, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, maturities, history, periodPerf, currency, loading, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload, deleteEntry,

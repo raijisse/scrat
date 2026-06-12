@@ -15,7 +15,7 @@ vi.mock("../../AppDataContext", () => ({
       { id: "el", label: "Épargne logement", initial_balance: 0, target: 0, color: "#fff", target_history: {} },
     ],
     allPositions: [
-      { id: "p1", account_id: "pea", ticker: "CW8.PA", label: "Amundi MSCI World", shares: 10, avg_cost: 400 },
+      { id: "p1", account_id: "pea", ticker: "CW8.PA", label: "Amundi MSCI World", shares: 10, avg_cost: 400, shares_history: [] },
     ],
     properties: [
       { id: "b1", label: "Appartement", purchase_price: 200000, share: 0.5 },
