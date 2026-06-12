@@ -44,4 +44,18 @@ describe("FoyerPanel", () => {
     render(<FoyerPanel household={couple} saving={coupleSaving} profiles={profiles} currency="EUR" ceiling={off} />);
     expect(screen.queryByText(/Plafond restant/i)).not.toBeInTheDocument();
   });
+
+  it("zero-state: shows hint text and no '− 0' when total_deductible is 0", () => {
+    const zeroSaving: TaxSaving = { ...coupleSaving, total_deductible: 0, total_saving: 0 };
+    render(<FoyerPanel household={couple} saving={zeroSaving} profiles={profiles} currency="EUR" />);
+    expect(screen.getByText(/Aucun versement déductible/i)).toBeInTheDocument();
+    expect(screen.queryByText(/−\s*0/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/versés en déductible/i)).not.toBeInTheDocument();
+  });
+
+  it("zero-state: simulator block is still rendered when total_deductible is 0", () => {
+    const zeroSaving: TaxSaving = { ...coupleSaving, total_deductible: 0, total_saving: 0 };
+    const { container } = render(<FoyerPanel household={couple} saving={zeroSaving} profiles={profiles} currency="EUR" />);
+    expect(container.querySelector(".foyer-sim")).toBeTruthy();
+  });
 });

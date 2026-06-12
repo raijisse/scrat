@@ -72,6 +72,12 @@
   color: var(--text-secondary);
 }
 
+.foyer-zero {
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin: 0;
+}
+
 .foyer-breakdown {
   list-style: none;
   display: flex;

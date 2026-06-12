@@ -46,10 +46,18 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling }: P
           </button>
         )}
       </header>
-      <div className="foyer-saving">− {money(saving.total_saving, currency)}</div>
-      <div className="foyer-sub">
-        via {money(saving.total_deductible, currency)} versés en déductible · TMI {(saving.marginal_rate * 100).toFixed(0)}%
-      </div>
+      {saving.total_deductible === 0 ? (
+        <p className="foyer-zero">
+          Aucun versement déductible enregistré cette année — coche « déductible » en saisissant tes versements PER.
+        </p>
+      ) : (
+        <>
+          <div className="foyer-saving">− {money(saving.total_saving, currency)}</div>
+          <div className="foyer-sub">
+            via {money(saving.total_deductible, currency)} versés en déductible · TMI {(saving.marginal_rate * 100).toFixed(0)}%
+          </div>
+        </>
+      )}
       {isCouple && integrated && (
         <ul className="foyer-breakdown">
           {saving.per_declarant.map((d) => (
