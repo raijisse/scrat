@@ -186,6 +186,15 @@ describe("DashboardPage", () => {
     expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
   });
 
+  it("does NOT render period delta when history has a single point", () => {
+    mockAppData = {
+      ...baseAppData,
+      history: [{ date: daysAgo(10), total: 75000 }],
+    } as unknown as typeof baseAppData;
+    renderDashboard();
+    expect(screen.queryByText(/sur 1 an/)).toBeNull();
+  });
+
   it("renders period tabs for the chart", () => {
     renderDashboard();
     expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();

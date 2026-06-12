@@ -1,3 +1,4 @@
+import { useId } from "react";
 import {
   AreaChart,
   Area,
@@ -20,8 +21,6 @@ interface Props {
   /** Background mode: no axis, fills its container (hero usage). */
   background?: boolean;
 }
-
-const GRADIENT_ID = "nwchart-gradient";
 
 function NWTooltip({
   active,
@@ -46,6 +45,7 @@ function NWTooltip({
 }
 
 export function NetWorthAreaChart({ data, currency, height = 160, background = false }: Props) {
+  const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
   if (data.length === 0) {
     return background ? null : <div className="nwchart-empty">Pas encore d'historique</div>;
   }
@@ -55,7 +55,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
       <ResponsiveContainer width="100%" height={background ? "100%" : height}>
         <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
           <defs>
-            <linearGradient id={GRADIENT_ID} x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--violet)" stopOpacity={0.25} />
               <stop offset="100%" stopColor="var(--violet)" stopOpacity={0} />
             </linearGradient>
@@ -78,7 +78,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             dataKey="value"
             stroke="var(--violet)"
             strokeWidth={2}
-            fill={`url(#${GRADIENT_ID})`}
+            fill={`url(#${gradientId})`}
             dot={false}
             activeDot={{ r: 3, fill: "var(--violet)", strokeWidth: 0 }}
           />
