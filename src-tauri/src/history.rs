@@ -215,7 +215,7 @@ fn invest_anchors(
     let mut anchors: Vec<(NaiveDate, f64)> = data
         .portfolio_snapshots
         .iter()
-        .filter(|(k, _)| k.ends_with(&suffix) && k.len() > 7)
+        .filter(|(k, _)| k.len() == 8 + account_id.len() && k.as_bytes().get(7) == Some(&b'_') && k.ends_with(&suffix))
         .filter_map(|(k, v)| month_end(&k[..7]).map(|d| (d, *v)))
         .filter(|(d, _)| *d < today)
         .collect();
@@ -313,10 +313,11 @@ pub fn compute_history(
         Some(PerfStat { gain_eur, gain_pct })
     };
 
+    let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
     let perf = PeriodPerf {
-        m1: window_perf(1),
-        m3: window_perf(3),
-        y1: window_perf(12),
+        m1: has_investments.then(|| window_perf(1)).flatten(),
+        m3: has_investments.then(|| window_perf(3)).flatten(),
+        y1: has_investments.then(|| window_perf(12)).flatten(),
         all: lifetime_only_perf(data, portfolio_values).all,
     };
     (points, perf)
@@ -791,6 +792,9 @@ mod tests {
         let (points, perf) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         assert!((points.last().unwrap().total - 1500.0).abs() < 1e-9);
         assert!(perf.all.is_none()); // no investment account → no perf
+        assert!(perf.m1.is_none());
+        assert!(perf.m3.is_none());
+        assert!(perf.y1.is_none());
     }
 
     #[test]
