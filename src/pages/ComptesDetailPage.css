@@ -150,7 +150,8 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
 .portfolio-actions button { font-size: 11px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
 .portfolio-actions button:hover { color: var(--violet); border-color: var(--violet); }
 .compte-detail-add-btn { margin-top: 8px; font-size: 13px; color: var(--violet); background: transparent; border: 1px dashed var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; width: 100%; }
-.compte-detail-add-position { margin-top: 8px; }
+.compte-detail-add-position { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.compte-detail-add-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--text-secondary); }
 
 /* --- Répartition géographique (restored from deleted PortfolioPage.css) --- */
 .compte-detail-geo { margin: 1.5rem 0; }

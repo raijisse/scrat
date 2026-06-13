@@ -563,4 +563,26 @@ describe("ComptesDetailPage", () => {
     renderAt("pea");
     expect(screen.getByText(/Acheter une position/i)).toBeTruthy();
   });
+
+  it("closes the add-position encart via the close button", () => {
+    mockAppData = { ...baseAppData, portfolios: {} };
+    renderAt("pea");
+    fireEvent.click(screen.getByText(/Acheter une position/i)); // open
+    expect(screen.getByLabelText("Fermer")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Fermer")); // close
+    expect(screen.queryByLabelText("Fermer")).toBeNull();
+    expect(screen.getByText(/Acheter une position/i)).toBeTruthy(); // toggle is back
+  });
+
+  it("shows the total versé (total_deposits override)", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        { id: "pea", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea", total_deposits: 1200 } as (typeof baseAppData.accounts)[number],
+      ],
+    };
+    renderAt("pea");
+    expect(screen.getByText("Total versé")).toBeTruthy();
+    expect(screen.getByText(/1\s?200/)).toBeTruthy();
+  });
 });

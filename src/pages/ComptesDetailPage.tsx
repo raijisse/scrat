@@ -26,7 +26,7 @@ import "./ComptesDetailPage.css";
 export function ComptesDetailPage() {
   const money = useMoney();
   const { accountId } = useParams();
-  const { accounts, entries, projection, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory } = useAppData();
+  const { accounts, entries, snapshots, projection, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
@@ -112,6 +112,13 @@ export function ComptesDetailPage() {
   const current = proj?.current_balance ?? account.initial_balance;
   const aFaire = Math.max(account.target - current, 0);
 
+  // Total versé = total_deposits override, else initial + Σ monthly contributions
+  // (same formula as buildAccountRows, kept consistent across the app).
+  const versed =
+    account.total_deposits ??
+    account.initial_balance +
+      snapshots.filter((s) => s.account_id === account.id).reduce((sum, s) => sum + s.total_contributions, 0);
+
   const ops = accountEntriesNewestFirst(entries, account.id);
   const accountChartPoints = buildChartPoints(accountHistory[account.id] ?? []);
   const hasHeroChart = accountChartPoints.length >= 2;
@@ -146,6 +153,7 @@ export function ComptesDetailPage() {
 
         <div className="compte-detail-summary">
           <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
+          <div><span className="cd-label">Total versé</span><b>{money(versed, currency)}</b></div>
           <div><span className="cd-label">Objectif</span><b>{money(account.target, currency)}</b></div>
           <div><span className="cd-label">Reste à faire</span><b>{aFaire > 0 ? money(aFaire, currency) : <span className="cd-done">objectif atteint</span>}</b></div>
         </div>
@@ -271,6 +279,10 @@ export function ComptesDetailPage() {
       {isInvestmentAccount && isTauri && (
         addingPosition ? (
           <div className="compte-detail-add-position">
+            <div className="compte-detail-add-head">
+              <span>Acheter une position</span>
+              <button className="edit-btn" aria-label="Fermer" onClick={() => setAddingPosition(false)}>✕</button>
+            </div>
             <PositionForm accounts={[account]} portfolios={portfolio ? { [account.id]: portfolio } : {}} onPositionAdded={() => { setAddingPosition(false); reload(); }} />
           </div>
         ) : (
