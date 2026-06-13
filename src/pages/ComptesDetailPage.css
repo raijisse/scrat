@@ -196,3 +196,9 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
 .geo-donut-chart { width: 100%; min-height: 180px; }
 .geo-legend-zone { color: var(--text-primary); font-size: 0.85rem; }
 .geo-editor-rows { display: flex; flex-direction: column; gap: 0.5rem; }
+
+/* Danger zone — account deletion */
+.compte-detail-danger { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--border); }
+.compte-detail-delete-btn { background: none; border: none; color: var(--red); font-size: 12px; cursor: pointer; padding: 4px 0; }
+.compte-detail-delete-btn:hover { text-decoration: underline; }
+.compte-detail-danger-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }

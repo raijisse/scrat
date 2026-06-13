@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, fireEvent, act } from "@testing-library/react";
+import { render, screen, within, fireEvent, act, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import type { Entry, MaturityStatus, Household, TaxSaving, CeilingStatus, Profile, Portfolio, DailyPoint } from "../../types";
 
@@ -46,6 +46,9 @@ vi.mock("../../AppDataContext", () => ({
 // The envelope edit pencil is Tauri-only; force the desktop path in tests.
 vi.mock("../../platform", () => ({ isTauri: true }));
 
+const invokeMock = vi.fn();
+vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+
 import { ComptesDetailPage } from "../ComptesDetailPage";
 
 function renderAt(id: string) {
@@ -60,6 +63,7 @@ describe("ComptesDetailPage", () => {
   beforeEach(() => {
     deleteEntry.mockClear();
     reload.mockClear();
+    invokeMock.mockReset();
     mockAppData = { ...baseAppData };
   });
 
@@ -590,5 +594,22 @@ describe("ComptesDetailPage", () => {
     renderAt("pea");
     expect(screen.getByText("Total versé")).toBeTruthy();
     expect(screen.getByText(/1\s?200/)).toBeTruthy();
+  });
+
+  it("asks for confirmation before deleting the account", () => {
+    invokeMock.mockReset();
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("button", { name: /Supprimer ce compte/i }));
+    expect(screen.getByText(/et tout son historique/i)).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith("delete_account", expect.anything());
+  });
+
+  it("deletes the account on confirm", async () => {
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(true);
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("button", { name: /Supprimer ce compte/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Confirmer$/i }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("delete_account", { accountId: "pea" }));
   });
 });

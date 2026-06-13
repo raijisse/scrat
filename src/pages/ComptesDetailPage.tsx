@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { useParams, Navigate, Link } from "react-router-dom";
+import { useParams, Navigate, Link, useNavigate } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { invoke } from "../invoke-adapter";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
@@ -25,9 +25,11 @@ import "./ComptesDetailPage.css";
 
 export function ComptesDetailPage() {
   const money = useMoney();
+  const navigate = useNavigate();
   const { accountId } = useParams();
   const { accounts, entries, snapshots, projection, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
@@ -376,6 +378,24 @@ export function ComptesDetailPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {isTauri && (
+        <div className="compte-detail-danger">
+          {confirmingDelete ? (
+            <span className="compte-detail-danger-confirm">
+              Supprimer {account.label} et tout son historique ? Irréversible.
+              <button className="op-confirm-yes" onClick={async () => {
+                await invoke("delete_account", { accountId: account.id });
+                await reload();
+                navigate(backPath);
+              }}>Confirmer</button>
+              <button className="op-confirm-no" aria-label="Annuler" onClick={() => setConfirmingDelete(false)}>✕</button>
+            </span>
+          ) : (
+            <button className="compte-detail-delete-btn" onClick={() => setConfirmingDelete(true)}>Supprimer ce compte</button>
+          )}
+        </div>
       )}
 
       {envelopeEditing && (
