@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
 import type { Account, Portfolio, SearchResult } from "../types";
+import { lastCash } from "../utils/cash";
 import "./PositionForm.css";
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
 type Funding = "versement" | "cash" | "rien";
 
 export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
-  const { entries } = useAppData();
+  const { entries, accounts: allAccounts = [] } = useAppData();
   const [mode, setMode] = useState<"add" | "delete">("add");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [query, setQuery] = useState("");
@@ -71,15 +72,6 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     setShowResults(false);
   };
 
-  const lastCash = (acctId: string): number => {
-    const accountEntries = entries
-      .filter((e) => e.account_id === acctId)
-      // Same-date entries keep backend insertion order (stable sort) — acceptable: entries carry no intra-day timestamp.
-      .sort((a, b) => a.date.localeCompare(b.date));
-    if (accountEntries.length > 0) return accountEntries[accountEntries.length - 1].balance;
-    return accounts.find((a) => a.id === acctId)?.initial_balance ?? 0;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ticker || !shares || !avgCost) return;
@@ -113,7 +105,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
             accountId,
             date: today,
             contribution: parsedAmount,
-            balance: lastCash(accountId),
+            balance: lastCash(accountId, entries, allAccounts),
             deductible: false,
           });
         } else if (funding === "cash" && parsedAmount > 0) {
@@ -121,7 +113,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
             accountId,
             date: today,
             contribution: 0,
-            balance: lastCash(accountId) - parsedAmount,
+            balance: lastCash(accountId, entries, allAccounts) - parsedAmount,
             deductible: false,
           });
         }
@@ -236,7 +228,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
               onChange={(e) => setFundingAmount(e.target.value)}
               disabled={funding === "rien"}
             />
-            {funding === "cash" && Number.isFinite(parsedAmount) && parsedAmount > lastCash(accountId) && (
+            {funding === "cash" && Number.isFinite(parsedAmount) && parsedAmount > lastCash(accountId, entries, allAccounts) && (
               <p className="pf-funding-warning">Attention : le solde du compte deviendrait négatif.</p>
             )}
           </div>
