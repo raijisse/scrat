@@ -151,21 +151,29 @@ pub(crate) fn anchored_invest_value(
     let (d1, v1) = anchors[idx - 1];
     let (d2, v2) = anchors[idx];
 
+    let span = (d2 - d1).num_days() as f64;
+    let frac = (date - d1).num_days() as f64 / span;
+    let lin_v = v1 + (v2 - v1) * frac; // LEVEL: linear between the anchor values
+
     if let (Some(i_d), Some(i1), Some(i2)) = (
         price_index(positions, prices, date),
         price_index(positions, prices, d1),
         price_index(positions, prices, d2),
     ) {
-        // Relative epsilon: treat the index as flat when it moved < 1 ppm of
-        // its level (magnitudes are ~10^3-10^6, an absolute guard misbehaves).
-        if i1.abs() > 0.0 && ((i2 - i1) / i1).abs() > 1e-6 {
-            return Some(v1 + (i_d - i1) * (v2 - v1) / (i2 - i1));
+        // SHAPE from the price index, as a BOUNDED ratio: modulate the linear
+        // value path by how far the index sits above/below ITS OWN linear path.
+        // The old affine rescaled by (v2-v1)/(i2-i1), which amplifies wildly
+        // (here ~20×) when share counts changed between the snapshot and now —
+        // the anchor values (past shares) and the current-shares index diverge,
+        // shrinking (i2-i1) while (v2-v1) stays large. A ratio can't amplify:
+        // a 2% index dip moves the value ~2%, never thousands of €.
+        let lin_i = i1 + (i2 - i1) * frac;
+        if lin_i > 0.0 {
+            return Some(lin_v * (i_d / lin_i));
         }
     }
-    // Linear fallback — exactly what we'd have drawn without Yahoo.
-    let span = (d2 - d1).num_days() as f64;
-    let pos = (date - d1).num_days() as f64;
-    Some(v1 + (v2 - v1) * (pos / span))
+    // No usable index → pure linear between the anchor values.
+    Some(lin_v)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -817,9 +825,10 @@ mod tests {
         let v = |day: &str| anchored_invest_value(&positions, &prices, &anchors, d(day)).unwrap();
         assert!((v("2026-01-31") - 1000.0).abs() < 1e-9);
         assert!((v("2026-02-28") - 1200.0).abs() < 1e-9);
-        // index: I(31/01)=1750, I(15/02)=2100, I(28/02)=1925
-        // affine: 1000 + (2100-1750) × (1200-1000)/(1925-1750) = 1400
-        assert!((v("2026-02-15") - 1400.0).abs() < 1e-9);
+        // Ratio-modulation: lin_v(15/02)=1000+200·15/28=1107.14, lin_i=1843.75,
+        // I(15/02)=2100 → 1107.14 × 2100/1843.75 ≈ 1261 (bounded, NOT the old
+        // amplified affine 1400).
+        assert!((v("2026-02-15") - 1261.0).abs() < 1.0);
     }
 
     #[test]
@@ -842,18 +851,20 @@ mod tests {
     }
 
     #[test]
-    fn anchored_value_affine_path_continuous_at_anchor_edges() {
-        // closes on every day of the window so the affine path is exercised
+    fn anchored_value_hugs_the_anchors_near_the_edges() {
+        // With a near-flat index at the edges, the curve stays close to each
+        // anchor one day in (smooth, no jump) — and exactly equals the anchor
+        // values at the anchor dates themselves.
         let prices = prices_with("BNP.PA", &[
             ("2026-01-31", 50.0), ("2026-02-01", 50.0), ("2026-02-27", 55.0), ("2026-02-28", 55.0),
         ]);
         let positions = vec![pos("BNP.PA", 35.0, vec![])];
         let anchors = vec![(d("2026-01-31"), 1000.0), (d("2026-02-28"), 1200.0)];
         let v = |day: &str| anchored_invest_value(&positions, &prices, &anchors, d(day)).unwrap();
-        // I(01/02)=I(31/01)=1750 → affine gives exactly v1
-        assert!((v("2026-02-01") - 1000.0).abs() < 1e-9);
-        // I(27/02)=I(28/02)=1925 → affine gives exactly v2
-        assert!((v("2026-02-27") - 1200.0).abs() < 1e-9);
+        assert!((v("2026-01-31") - 1000.0).abs() < 1e-9); // exact at the anchor
+        assert!((v("2026-02-28") - 1200.0).abs() < 1e-9); // exact at the anchor
+        assert!((v("2026-02-01") - 1000.0).abs() < 10.0); // one day in → near v1
+        assert!((v("2026-02-27") - 1200.0).abs() < 10.0); // one day before → near v2
     }
 
     #[test]
@@ -1120,5 +1131,22 @@ mod tests {
         // grounded to the first entry, not collapsed to a single today point
         assert_eq!(points.first().unwrap().date, d("2026-06-01"));
         assert!(points.len() > 1);
+    }
+
+    #[test]
+    fn anchored_value_does_not_amplify_when_shares_changed() {
+        // Régis 2026-06-13 shape: the snapshot anchor value (May shares) and the
+        // current-shares index diverge, so (v2-v1) is large while the index is
+        // nearly flat between anchors. The OLD affine amplified this ~100× into a
+        // wild (even negative) plunge mid-window. The ratio-modulation keeps the
+        // value bounded near the anchor band.
+        let prices = prices_with("X", &[("2026-01-01", 10.0), ("2026-01-06", 9.5), ("2026-01-11", 10.1)]);
+        let positions = vec![pos("X", 100.0, vec![])];
+        let anchors = vec![(d("2026-01-01"), 1000.0), (d("2026-01-11"), 2000.0)];
+        let v = anchored_invest_value(&positions, &prices, &anchors, d("2026-01-06")).unwrap();
+        // Old affine: 1000 + (950-1000)*(2000-1000)/(1010-1000) = -4000 (absurd).
+        assert!(v > 1000.0 && v < 2000.0, "amplified out of the anchor band: {v}");
+        // ~ linear path (1500) modulated by the ~5.5% index deviation below its line.
+        assert!((v - 1418.0).abs() < 30.0, "unexpected value: {v}");
     }
 }
