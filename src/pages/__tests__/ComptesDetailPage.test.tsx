@@ -491,4 +491,35 @@ describe("ComptesDetailPage", () => {
     act(() => { fireEvent.click(screen.getByRole("button", { name: /Amérique du Nord/ })); });
     expect(screen.getByRole("dialog", { name: "Zones pour ESE.PA" })).toBeTruthy();
   });
+
+  it("computes reste à faire from the current balance, not start-of-year", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        { id: "pea", label: "PEA", initial_balance: 800, target: 1000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
+      ],
+    };
+    const { container } = renderAt("pea"); // current 1500 ≥ target 1000 → objectif atteint
+    expect(container.querySelector(".cd-done")).toBeTruthy();
+  });
+
+  it("renders the progress bar OUTSIDE the hero (below the chart)", () => {
+    const { container } = renderAt("pea");
+    const hero = container.querySelector(".compte-detail-hero");
+    expect(hero?.querySelector(".compte-detail-progress")).toBeNull();
+    expect(container.querySelector(".compte-detail-progress")).toBeTruthy();
+  });
+
+  it("renders the maturity comment inside the title header (beside the title)", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        { id: "pea1", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
+      ],
+      projection: { total_current: 0, total_target: 0, per_account: [{ account_id: "pea1", current_balance: 1500, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }], estimated_target_date: null },
+      maturities: [{ account_id: "pea1", envelope_type: "pea" as const, maturity_years: 5, matured: true, maturity_date: "2023-03-01", months_remaining: null, opening_year: 2018, needs_opening_date: false }],
+    };
+    const { container } = renderAt("pea1");
+    expect(container.querySelector(".compte-detail-head .compte-detail-maturity")).toBeTruthy();
+  });
 });

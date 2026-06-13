@@ -2,7 +2,7 @@ import { useState, useRef } from "react";
 import { useParams, Navigate, Link } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
-import { startOfYearBalance, sidebarSection } from "../utils";
+import { sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
 import { isTauri } from "../platform";
 import { buildChartPoints } from "../utils/chartSeries";
@@ -22,7 +22,7 @@ import "./ComptesDetailPage.css";
 export function ComptesDetailPage() {
   const money = useMoney();
   const { accountId } = useParams();
-  const { accounts, entries, projection, snapshots, portfolioSnapshots, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory } = useAppData();
+  const { accounts, entries, projection, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
@@ -100,8 +100,7 @@ export function ComptesDetailPage() {
 
   const proj = projection?.per_account.find((p) => p.account_id === account.id);
   const current = proj?.current_balance ?? account.initial_balance;
-  const soy = startOfYearBalance(account.id, account.initial_balance, snapshots, portfolioSnapshots);
-  const aFaire = Math.max(account.target - soy, 0);
+  const aFaire = Math.max(account.target - current, 0);
 
   const ops = accountEntriesNewestFirst(entries, account.id);
   const accountChartPoints = buildChartPoints(accountHistory[account.id] ?? []);
@@ -121,43 +120,33 @@ export function ComptesDetailPage() {
         <header className="compte-detail-head">
           <span className="account-dot" style={{ background: sidebarSection(account.envelope_type) === "investissements" ? "var(--section-invest)" : "var(--section-livrets)" }} aria-hidden />
           <h1>{account.label}</h1>
+          {maturity && (
+            <div className="compte-detail-maturity">
+              {maturity.needs_opening_date && isTauri ? (
+                <button className="edit-btn" onClick={() => setEnvelopeEditing(true)}>{maturityLine(maturity)}</button>
+              ) : (
+                <span>{maturityLine(maturity)}</span>
+              )}
+            </div>
+          )}
           {isTauri && (
-            <button
-              className="edit-btn"
-              title="Modifier l'enveloppe fiscale"
-              aria-label="Modifier l'enveloppe fiscale"
-              onClick={() => setEnvelopeEditing(true)}
-            >
-              ✎
-            </button>
+            <button className="edit-btn compte-detail-envelope-btn" title="Modifier l'enveloppe fiscale" aria-label="Modifier l'enveloppe fiscale" onClick={() => setEnvelopeEditing(true)}>✎</button>
           )}
         </header>
-
-        {maturity && (
-          <div className="compte-detail-maturity">
-            {maturity.needs_opening_date && isTauri ? (
-              <button className="edit-btn" onClick={() => setEnvelopeEditing(true)}>
-                {maturityLine(maturity)}
-              </button>
-            ) : (
-              <span>{maturityLine(maturity)}</span>
-            )}
-          </div>
-        )}
 
         <div className="compte-detail-summary">
           <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
           <div><span className="cd-label">Objectif</span><b>{money(account.target, currency)}</b></div>
           <div><span className="cd-label">Reste à faire</span><b>{aFaire > 0 ? money(aFaire, currency) : <span className="cd-done">objectif atteint</span>}</b></div>
         </div>
-
-        {account.target > 0 && (
-          <div className="compte-detail-progress">
-            {/* ProgressBar renders its own % label — no extra caption needed */}
-            <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
-          </div>
-        )}
       </div>
+
+      {account.target > 0 && (
+        <div className="compte-detail-progress">
+          {/* ProgressBar renders its own % label — no extra caption needed */}
+          <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
+        </div>
+      )}
 
       {account.envelope_type === "per" && perHousehold && perSaving && (
         <div className="compte-detail-foyer">

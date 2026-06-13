@@ -1,11 +1,13 @@
 .compte-detail { padding: 16px; max-width: 720px; margin: 0 auto; }
 .compte-detail-back { display: inline-block; margin-bottom: 12px; color: var(--text-secondary); text-decoration: none; font-size: 13px; }
-.compte-detail-head { display: flex; align-items: center; gap: 8px; }
+.compte-detail-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .compte-detail-head h1 { font-size: 20px; margin: 0; }
+.compte-detail-head .compte-detail-maturity { font-size: 12px; color: var(--text-secondary); margin: 0; }
+.compte-detail-envelope-btn { margin-left: auto; }
 .compte-detail-summary { display: flex; gap: 24px; margin: 12px 0; flex-wrap: wrap; }
 .compte-detail-summary .cd-label { display: block; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; }
 .compte-detail-summary b { font-size: 16px; }
-.compte-detail-progress { margin: 4px 0 12px; }
+.compte-detail-progress { margin: 12px 0 16px; }
 .cd-done { color: var(--violet); font-weight: 600; }
 
 /* Mini-hero: the account's daily curve as a background layer behind the
@@ -41,7 +43,7 @@
 .op-confirm-yes { color: var(--red, #ff5555); font-weight: 600; }
 .op-confirm { display: inline-flex; gap: 6px; }
 .compte-detail-empty { color: var(--text-secondary); font-size: 13px; }
-.compte-detail-maturity { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.compte-detail-maturity { font-size: 12px; color: var(--text-secondary); }
 
 /* PER fiscal panel */
 .compte-detail-foyer { margin: 16px 0; }
@@ -76,6 +78,8 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
 }
 .compte-detail-portfolio-gain.positive { color: var(--green); }
 .compte-detail-portfolio-gain.negative { color: var(--red); }
+.portfolio-gain.positive, .portfolio-day.positive { color: var(--green); }
+.portfolio-gain.negative, .portfolio-day.negative { color: var(--red); }
 .compte-detail-portfolio-header,
 .compte-detail-portfolio-line {
   display: grid;
