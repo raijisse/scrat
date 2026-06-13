@@ -6,7 +6,7 @@ const CRUMB_LABELS: Record<string, string> = {
   "/investissements": "Actions & Fonds",
   "/livrets": "Livrets",
   "/immobilier": "Immobilier",
-  "/badges": "Badges",
+  "/objectifs": "Objectifs",
 };
 
 interface Props {

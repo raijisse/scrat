@@ -7,7 +7,7 @@ import { ComptesDetailPage } from "./pages/ComptesDetailPage";
 import { InvestissementsPage } from "./pages/InvestissementsPage";
 import { LivretsPage } from "./pages/LivretsPage";
 import { ImmobilierPage } from "./pages/ImmobilierPage";
-import { BadgesPage } from "./pages/BadgesPage";
+import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
@@ -50,8 +50,9 @@ function AppShellRoutes() {
           <Route path="/livrets" element={<LivretsPage />} />
           <Route path="/immobilier" element={<ImmobilierPage />} />
           <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
-          <Route path="/badges" element={<BadgesPage />} />
+          <Route path="/objectifs" element={<ObjectifsPage />} />
           {/* Redirects for old/stale paths */}
+          <Route path="/badges" element={<Navigate to="/objectifs" replace />} />
           <Route path="/patrimoine" element={<Navigate to="/immobilier" replace />} />
           <Route path="/comptes" element={<Navigate to="/investissements" replace />} />
           <Route path="/portfolio" element={<Navigate to="/investissements" replace />} />

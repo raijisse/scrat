@@ -19,7 +19,7 @@ describe("Sidebar", () => {
     expect(screen.getByText("Actions & Fonds")).toBeInTheDocument();
     expect(screen.getByText("Livrets")).toBeInTheDocument();
     expect(screen.getByText("Immobilier")).toBeInTheDocument();
-    expect(screen.getByText("Badges")).toBeInTheDocument();
+    expect(screen.getByText("Objectifs")).toBeInTheDocument();
   });
 
   it("does not show Comptes or Portfolio nav items", () => {
