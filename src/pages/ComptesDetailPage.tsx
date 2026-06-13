@@ -388,8 +388,12 @@ export function ComptesDetailPage() {
               <button className="op-confirm-yes" onClick={async () => {
                 try {
                   await invoke("delete_account", { accountId: account.id });
-                  await reload();
+                  // Navigate BEFORE reload: reload() drops the deleted account from
+                  // state, and this page's `if (!account) return <Navigate to="/">`
+                  // guard would fire first, landing on the dashboard instead of the
+                  // section. Leaving the page first avoids that stale-account render.
                   navigate(backPath);
+                  reload();
                 } catch {
                   setConfirmingDelete(false); // backend failed — don't leave the confirm UI stuck
                 }

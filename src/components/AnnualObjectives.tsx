@@ -12,8 +12,8 @@ interface Props {
   onChanged: () => void;
 }
 
-/** Dashboard recap of every account's annual objective (account.target),
- *  editable inline. Restores the objective-entry UI lost in the UI redesign. */
+/** Recap of every account's annual objective (account.target), editable inline.
+ *  Lives on the Objectifs page (restores the objective-entry UI lost in the redesign). */
 export function AnnualObjectives({ accounts, currency, onChanged }: Props) {
   const money = useMoney();
   const [editingId, setEditingId] = useState<string | null>(null);
