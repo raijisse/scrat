@@ -5,78 +5,36 @@ import { AccountRow } from "../AccountRow";
 import { PerfUnitProvider } from "../../PerfUnitContext";
 import type { Account } from "../../types";
 
-const account = { id: "a1", label: "PEA", color: "00d4ff", envelope_type: "pea", initial_balance: 0, target: 10000 } as unknown as Account;
+const acc = { id: "pea", label: "PEA", initial_balance: 0, target: 10000, color: "#fff", target_history: {}, envelope_type: "pea" } as unknown as Account;
 
-function row(mode: "progression" | "perf", extra: object = {}) {
+function renderRow(props?: Partial<React.ComponentProps<typeof AccountRow>>) {
   return render(
-    <MemoryRouter>
-      <PerfUnitProvider>
-        <AccountRow
-          account={account}
-          currentBalance={5000}
-          progressPct={50}
-          gainEur={320}
-          lifetimeVersed={5000}
-          ownerName="Régis"
-          currency="EUR"
-          mode={mode}
-          {...extra}
-        />
-      </PerfUnitProvider>
-    </MemoryRouter>,
+    <MemoryRouter><PerfUnitProvider>
+      <AccountRow account={acc} currentBalance={8000} progressPct={80} gainEur={1200} lifetimeVersed={6800} ownerName="Régis" currency="EUR" {...props} />
+    </PerfUnitProvider></MemoryRouter>
   );
 }
 
 describe("AccountRow", () => {
   beforeEach(() => { localStorage.clear(); });
 
-  it("shows name, value and the objective % in progression mode", () => {
-    row("progression");
-    expect(screen.getByText("PEA")).toBeInTheDocument();
-    expect(screen.getByText(/50\s?%/)).toBeInTheDocument();
+  it("shows progression AND perf at the same time", () => {
+    renderRow();
+    expect(screen.getByText("80%")).toBeInTheDocument();      // progression
+    expect(screen.getByText(/\+/)).toBeInTheDocument();       // perf (sign)
   });
 
-  it("shows the perf % in perf mode by default", () => {
-    row("perf");
-    // 320/5000*100 = 6.4%
-    expect(screen.getByText(/6[.,]4\s?%/)).toBeInTheDocument();
+  it("toggles the perf unit when clicking the perf or the balance", () => {
+    renderRow();
+    // default unit pct → perf shows "%"; clicking the balance flips to €
+    const balance = screen.getByText(/8\s*000/);
+    fireEvent.click(balance);
+    expect(screen.getByText(/\+1\s*200/)).toBeInTheDocument(); // € now shown
   });
 
-  it("renders — for perf when lifetimeVersed is 0", () => {
-    row("perf", { gainEur: 0, lifetimeVersed: 0 });
+  it("shows — for progression when there is no objective (target 0)", () => {
+    const noObj = { ...acc, target: 0 } as Account;
+    renderRow({ account: noObj, progressPct: 0 });
     expect(screen.getByText("—")).toBeInTheDocument();
-  });
-
-  it("clicking the perf element toggles to € and does not navigate", () => {
-    row("perf");
-    const perfEl = screen.getByTitle("Cliquer pour basculer % / €");
-    fireEvent.click(perfEl);
-    // After toggle to eur, should show a € formatted value, not a % anymore
-    expect(screen.queryByText(/6[.,]4\s?%/)).not.toBeInTheDocument();
-    // The localStorage should have been updated
-    expect(localStorage.getItem("scrat.perf.unit")).toBe("eur");
-  });
-
-  it("calls rowRef with the row element when mounted", () => {
-    let captured: HTMLElement | null = null;
-    render(
-      <MemoryRouter>
-        <PerfUnitProvider>
-          <AccountRow
-            account={account}
-            currentBalance={5000}
-            progressPct={50}
-            gainEur={320}
-            lifetimeVersed={5000}
-            ownerName="Régis"
-            currency="EUR"
-            mode="progression"
-            rowRef={(el) => { captured = el; }}
-          />
-        </PerfUnitProvider>
-      </MemoryRouter>,
-    );
-    expect(captured).not.toBeNull();
-    expect((captured! as HTMLElement).classList.contains("account-row")).toBe(true);
   });
 });

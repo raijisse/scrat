@@ -13,7 +13,7 @@ describe("AccountRowGroup", () => {
         <AccountRowGroup label="Sécurisé"
           rows={[{ account: a("Livret A", 18450), currentBalance: 18450, progressPct: 80, perfPct: 2, ownerName: "R", gainEur: 450, lifetimeVersed: 18000 },
                  { account: a("LDDS", 11550), currentBalance: 11550, progressPct: 96, perfPct: 1, ownerName: "E", gainEur: 150, lifetimeVersed: 11400 }]}
-          currency="EUR" mode="progression" />
+          currency="EUR" />
       </MemoryRouter>,
     );
     expect(screen.getByText("Sécurisé")).toBeInTheDocument();

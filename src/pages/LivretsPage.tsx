@@ -1,4 +1,3 @@
-import { MetricToggle, useMetricMode } from "../components/MetricToggle";
 import { AccountRowGroup } from "../components/AccountRowGroup";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
@@ -8,7 +7,6 @@ import "./section-page.css";
 
 export function LivretsPage() {
   const { accounts, projection, snapshots, currency, profiles, currentProfile } = useAppData();
-  const [metric, setMetric] = useMetricMode();
 
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
 
@@ -23,7 +21,6 @@ export function LivretsPage() {
     <div className="livrets-page">
       <div className="section-page-header">
         <h1>Livrets</h1>
-        <MetricToggle mode={metric} onChange={setMetric} />
       </div>
 
       {sectionAccounts.length === 0 ? (
@@ -35,7 +32,6 @@ export function LivretsPage() {
             label={g.label}
             rows={g.rows}
             currency={currency}
-            mode={metric}
           />
         ))
       )}

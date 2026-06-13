@@ -1,18 +1,16 @@
 import type { AccountRowData } from "../utils/accountRows";
 import { AccountRow } from "./AccountRow";
 import { useMoney } from "../utils/money";
-import type { MetricMode } from "./MetricToggle";
 import "./AccountRow.css";
 
 interface Props {
   label: string;
   rows: AccountRowData[];
   currency: string;
-  mode: MetricMode;
   rowRef?: (accountId: string, el: HTMLElement | null) => void;
 }
 
-export function AccountRowGroup({ label, rows, currency, mode, rowRef }: Props) {
+export function AccountRowGroup({ label, rows, currency, rowRef }: Props) {
   const money = useMoney();
   const subtotal = rows.reduce((sum, r) => sum + r.currentBalance, 0);
 
@@ -27,7 +25,6 @@ export function AccountRowGroup({ label, rows, currency, mode, rowRef }: Props) 
           key={r.account.id}
           {...r}
           currency={currency}
-          mode={mode}
           rowRef={rowRef ? (el) => rowRef(r.account.id, el) : undefined}
         />
       ))}

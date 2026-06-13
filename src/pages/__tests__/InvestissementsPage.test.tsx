@@ -119,9 +119,9 @@ describe("InvestissementsPage", () => {
     expect(screen.getByRole("heading", { name: /Actions & Fonds/i })).toBeTruthy();
   });
 
-  it("renders a MetricToggle", () => {
+  it("no longer renders a MetricToggle (progression + perf shown together)", () => {
     renderInvestissements();
-    expect(screen.getByRole("group", { name: /métrique/i })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /métrique/i })).toBeNull();
   });
 
   it("lists the PEA investment account", () => {

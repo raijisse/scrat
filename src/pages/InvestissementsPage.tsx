@@ -1,4 +1,3 @@
-import { MetricToggle, useMetricMode } from "../components/MetricToggle";
 import { AccountRowGroup } from "../components/AccountRowGroup";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
@@ -9,7 +8,6 @@ import "./section-page.css";
 
 export function InvestissementsPage() {
   const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived } = useAppData();
-  const [metric, setMetric] = useMetricMode();
   const money = useMoney();
 
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
@@ -32,7 +30,6 @@ export function InvestissementsPage() {
     <div className="investissements-page">
       <div className="section-page-header">
         <h1>Actions & Fonds</h1>
-        <MetricToggle mode={metric} onChange={setMetric} />
       </div>
 
       {divs12m > 0 && (
@@ -50,7 +47,6 @@ export function InvestissementsPage() {
             label={g.label}
             rows={g.rows}
             currency={currency}
-            mode={metric}
           />
         ))
       )}
