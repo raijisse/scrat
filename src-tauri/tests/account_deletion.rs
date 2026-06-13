@@ -1,11 +1,14 @@
+mod common;
+
 use scrat_lib::storage::{self, Account, AppData, Entry, EnvelopeType, Position};
 use chrono::NaiveDate;
 use std::collections::HashMap;
 
 #[test]
 fn delete_account_cascades_and_leaves_others_intact() {
-    let tmp = std::env::temp_dir().join(format!("scrat-del-acct-{}", std::process::id()));
-    std::env::set_var("SCRAT_DATA_DIR", &tmp);
+    // Use the shared env-lock helper (consistent with households.rs) so any
+    // future test added here cannot race on the non-thread-safe env::set_var.
+    let (tmp, _guard) = common::set_temp_data_dir("del-acct");
     let profile = "test";
 
     let mut data = AppData::default_data();
