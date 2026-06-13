@@ -4,8 +4,6 @@ import { Hero } from "../components/Hero";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
-import { UltimateTargetCard } from "../components/UltimateTargetCard";
-import { AnnualObjectives } from "../components/AnnualObjectives";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
@@ -31,9 +29,6 @@ export function DashboardPage() {
     allPositions,
     currency,
     netWorth,
-    ultimateTarget,
-    properties,
-    propertyUpdates,
     profiles,
     currentProfile,
     history,
@@ -132,24 +127,6 @@ export function DashboardPage() {
       {/* ── EnvelopeTypingBanner ── */}
       <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />
 
-      {/* ── Objectif long-terme ── */}
-      {ultimateTarget && (
-        <section className="dashboard-section">
-          <header className="dashboard-divider">
-            <span>Objectif long-terme</span>
-          </header>
-          <UltimateTargetCard
-            ultimateTarget={ultimateTarget}
-            netWorth={netWorth}
-            projection={projection}
-            properties={properties}
-            propertyUpdates={propertyUpdates}
-            onTargetSet={() => reload()}
-            currency={currency}
-          />
-        </section>
-      )}
-
       {/* ── Per-section répartition ── */}
       {sectionTotal > 0 && (
         <section className="dashboard-section">
@@ -192,8 +169,6 @@ export function DashboardPage() {
         </section>
       )}
 
-      {/* ── Objectifs annuels par compte (éditables), sous la répartition ── */}
-      <AnnualObjectives accounts={accounts} currency={currency} onChanged={() => reload()} />
     </div>
   );
 }

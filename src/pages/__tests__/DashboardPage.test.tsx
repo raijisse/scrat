@@ -215,31 +215,11 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
   });
 
-  it("renders objectif long-terme when ultimateTarget exists, without the standalone projections section", () => {
-    mockAppData = {
-      ...baseAppData,
-      ultimateTarget: { amount: 500000, target_date: null },
-    } as unknown as typeof baseAppData;
+  it("no longer shows the long-term objective or the annual-objectives recap (moved to /objectifs)", () => {
+    mockAppData = { ...baseAppData, ultimateTarget: { amount: 500000, target_date: null } } as unknown as typeof baseAppData;
     renderDashboard();
-    expect(screen.getByText(/Objectif long-terme/i)).toBeInTheDocument();
-    // The standalone « Projections au rythme actuel » section was a doublon and is gone
-    expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
-  });
-
-  it("renders yearly checkpoints only ONCE (doublon fix)", () => {
-    mockAppData = {
-      ...baseAppData,
-      ultimateTarget: { amount: 500000, target_date: null },
-    } as unknown as typeof baseAppData;
-    const { container } = renderDashboard();
-    // UltimateTargetCard renders the checkpoints internally; the page must not add a second copy
-    expect(container.querySelectorAll(".yearly-checkpoints")).toHaveLength(1);
-    // First checkpoint year (current year) must appear exactly once on the page
-    const currentYear = String(new Date().getFullYear());
-    const yearNodes = container.querySelectorAll(".checkpoint-year");
-    const occurrences = [...yearNodes].filter((n) => n.textContent === currentYear);
-    expect(yearNodes.length).toBeGreaterThan(0);
-    expect(occurrences).toHaveLength(1);
+    expect(screen.queryByText(/Objectif long-terme/i)).toBeNull();
+    expect(screen.queryByText("Mes objectifs annuels")).toBeNull();
   });
 
   it("does NOT render objectif long-terme when ultimateTarget is null", () => {
@@ -279,13 +259,11 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("group", { name: /métrique/i })).toBeNull();
   });
 
-  it("does not render a balance list, but lists accounts in the annual-objectives recap", () => {
+  it("does not render a balance list, and no longer shows the annual-objectives recap (moved to /objectifs)", () => {
     renderDashboard();
-    // The de-mixed dashboard has no AccountRowGroup balance list, but the
-    // restored "Mes objectifs annuels" section does list each account (target,
-    // not balance) so the user can set objectives again.
-    expect(screen.getByText("Mes objectifs annuels")).toBeInTheDocument();
-    expect(screen.getByText("PEL Complété")).toBeInTheDocument();
+    // The objectives section was moved to /objectifs
+    expect(screen.queryByText("Mes objectifs annuels")).toBeNull();
+    expect(screen.queryByText("PEL Complété")).toBeNull();
   });
 
   it("section répartition totals (Actions & Fonds + Livrets + Immobilier) sum to netWorth.total", () => {
