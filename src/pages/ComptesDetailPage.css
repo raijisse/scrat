@@ -141,6 +141,16 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
   font-size: 13px;
 }
 
+/* Cash line + per-line buy/sell/correct gestures + add-position */
+.compte-detail-cash { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.compte-detail-cash b { margin-left: auto; }
+.compte-detail-cash-edit { display: flex; gap: 6px; margin-left: auto; }
+.portfolio-actions { display: flex; gap: 6px; padding: 4px 0 8px; }
+.portfolio-actions button { font-size: 11px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.portfolio-actions button:hover { color: var(--violet); border-color: var(--violet); }
+.compte-detail-add-btn { margin-top: 8px; font-size: 13px; color: var(--violet); background: transparent; border: 1px dashed var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; width: 100%; }
+.compte-detail-add-position { margin-top: 8px; }
+
 /* --- Répartition géographique (restored from deleted PortfolioPage.css) --- */
 .compte-detail-geo { margin: 1.5rem 0; }
 .compte-detail-geo-title { font-size: 1rem; color: var(--text-secondary); margin: 0 0 0.75rem; }

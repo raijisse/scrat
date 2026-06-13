@@ -522,4 +522,37 @@ describe("ComptesDetailPage", () => {
     const { container } = renderAt("pea1");
     expect(container.querySelector(".compte-detail-head .compte-detail-maturity")).toBeTruthy();
   });
+
+  // Task 5 — inline editing
+  const onePricedLine = {
+    pea: {
+      lines: [
+        {
+          position: { id: "p1", account_id: "pea", ticker: "BNP.PA", label: "BNP", shares: 4, avg_cost: 80, shares_history: [] },
+          current_price: 100,
+          change_pct: 1,
+          market_value: 400,
+          unrealized_gain: 80,
+          unrealized_gain_pct: 25,
+        },
+      ],
+      total_cost: 320,
+      total_value: 400,
+      total_gain: 80,
+      total_gain_pct: 25,
+    },
+  } as Record<string, Portfolio>;
+
+  it("opens the PositionEditor in buy mode from a position line", () => {
+    mockAppData = { ...baseAppData, portfolios: onePricedLine };
+    const { container } = renderAt("pea");
+    fireEvent.click(screen.getByRole("button", { name: /acheter BNP\.PA/i }));
+    expect(container.querySelector(".position-editor")).toBeTruthy();
+  });
+
+  it("shows an editable cash line for accounts with positions", () => {
+    mockAppData = { ...baseAppData, portfolios: onePricedLine };
+    renderAt("pea");
+    expect(screen.getByText(/Cash disponible/i)).toBeTruthy();
+  });
 });

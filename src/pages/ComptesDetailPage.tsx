@@ -1,10 +1,14 @@
 import { useState, useRef } from "react";
 import { useParams, Navigate, Link } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
+import { invoke } from "../invoke-adapter";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
 import { sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
+import { lastCash } from "../utils/cash";
 import { isTauri } from "../platform";
+import { PositionEditor } from "../components/PositionEditor";
+import { PositionForm } from "../components/PositionForm";
 import { buildChartPoints } from "../utils/chartSeries";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
@@ -27,10 +31,16 @@ export function ComptesDetailPage() {
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
   const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
+  const [editor, setEditor] = useState<{ mode: "buy" | "sell" | "correct"; positionId: string } | null>(null);
+  const [addingPosition, setAddingPosition] = useState(false);
+  const [cashEditing, setCashEditing] = useState(false);
+  const [cashDraft, setCashDraft] = useState("");
   const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
   if (!account) return <Navigate to="/" replace />;
+
+  const currentCash = lastCash(account.id, entries, accounts);
 
   const maturity = maturities.find((m) => m.account_id === account.id);
 
@@ -161,6 +171,30 @@ export function ComptesDetailPage() {
       )}
 
       {hasPositions && (
+        <div className="compte-detail-cash">
+          <span className="cd-label">Cash disponible</span>
+          {cashEditing ? (
+            <span className="compte-detail-cash-edit">
+              <input className="form-input" type="number" step="any" aria-label="Cash disponible" value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} />
+              <button className="form-submit" onClick={async () => {
+                const v = parseFloat(cashDraft);
+                if (Number.isFinite(v)) {
+                  await invoke("add_entry", { accountId: account.id, date: new Date().toISOString().slice(0, 10), contribution: 0, balance: v, deductible: false });
+                  await reload();
+                }
+                setCashEditing(false);
+              }}>OK</button>
+            </span>
+          ) : (
+            <>
+              <b>{money(currentCash, currency)}</b>
+              {isTauri && <button className="edit-btn" aria-label="Modifier le cash" onClick={() => { setCashDraft(String(currentCash)); setCashEditing(true); }}>✎</button>}
+            </>
+          )}
+        </div>
+      )}
+
+      {hasPositions && (
         <details className="compte-detail-portfolio" open>
           <summary className="compte-detail-portfolio-toggle">
             Positions ({portfolio.lines.length})
@@ -181,27 +215,47 @@ export function ComptesDetailPage() {
             const value = line.market_value ?? line.position.shares * line.position.avg_cost;
             const weightPct = portfolio.total_value > 0 ? (value / portfolio.total_value) * 100 : 0;
             return (
-              <div key={line.position.id} className="compte-detail-portfolio-line">
-                <span className="portfolio-name">
-                  <span className="portfolio-ticker">{line.position.ticker}</span>
-                  <span className="portfolio-label">{line.position.label}</span>
-                </span>
-                <span className="portfolio-shares pf-num">{line.position.shares}</span>
-                <span className="portfolio-weight">
-                  <span className="pf-weight-pct">{weightPct.toFixed(0)} %</span>
-                  <span className="pf-weight-bar"><span style={{ width: `${Math.min(100, weightPct)}%` }} /></span>
-                </span>
-                <span className="portfolio-value pf-num">{money(value, currency)}</span>
-                <span className={`portfolio-gain pf-num ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
-                  {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
-                  {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
-                </span>
-                {line.change_pct != null ? (
-                  <span className={`portfolio-day pf-num ${line.change_pct >= 0 ? "positive" : "negative"}`}>
-                    {line.change_pct >= 0 ? "+" : ""}{line.change_pct.toFixed(2)}%
+              <div key={line.position.id} className="compte-detail-portfolio-row">
+                <div className="compte-detail-portfolio-line">
+                  <span className="portfolio-name">
+                    <span className="portfolio-ticker">{line.position.ticker}</span>
+                    <span className="portfolio-label">{line.position.label}</span>
                   </span>
-                ) : (
-                  <span className="portfolio-day pf-num">—</span>
+                  <span className="portfolio-shares pf-num">{line.position.shares}</span>
+                  <span className="portfolio-weight">
+                    <span className="pf-weight-pct">{weightPct.toFixed(0)} %</span>
+                    <span className="pf-weight-bar"><span style={{ width: `${Math.min(100, weightPct)}%` }} /></span>
+                  </span>
+                  <span className="portfolio-value pf-num">{money(value, currency)}</span>
+                  <span className={`portfolio-gain pf-num ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
+                    {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
+                    {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
+                  </span>
+                  {line.change_pct != null ? (
+                    <span className={`portfolio-day pf-num ${line.change_pct >= 0 ? "positive" : "negative"}`}>
+                      {line.change_pct >= 0 ? "+" : ""}{line.change_pct.toFixed(2)}%
+                    </span>
+                  ) : (
+                    <span className="portfolio-day pf-num">—</span>
+                  )}
+                </div>
+                {isTauri && (
+                  <span className="portfolio-actions">
+                    <button aria-label={`Acheter ${line.position.ticker}`} onClick={() => setEditor({ mode: "buy", positionId: line.position.id })}>Acheter</button>
+                    <button aria-label={`Vendre ${line.position.ticker}`} onClick={() => setEditor({ mode: "sell", positionId: line.position.id })}>Vendre</button>
+                    <button aria-label={`Corriger ${line.position.ticker}`} onClick={() => setEditor({ mode: "correct", positionId: line.position.id })}>⋯</button>
+                  </span>
+                )}
+                {editor?.positionId === line.position.id && (
+                  <PositionEditor
+                    accountId={account.id}
+                    mode={editor.mode}
+                    position={line.position}
+                    livePrice={line.current_price}
+                    currentCash={currentCash}
+                    onDone={() => reload()}
+                    onClose={() => setEditor(null)}
+                  />
                 )}
               </div>
             );
@@ -210,6 +264,15 @@ export function ComptesDetailPage() {
             <span className="cd-label">Total portefeuille</span>
             <b>{money(portfolio.total_value, currency)}</b>
           </div>
+          {isTauri && (
+            addingPosition ? (
+              <div className="compte-detail-add-position">
+                <PositionForm accounts={[account]} portfolios={portfolios} onPositionAdded={() => { setAddingPosition(false); reload(); }} />
+              </div>
+            ) : (
+              <button className="compte-detail-add-btn" onClick={() => setAddingPosition(true)}>+ Acheter une position</button>
+            )
+          )}
         </details>
       )}
 

@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Account, Portfolio, Property } from "../types";
+import type { Account, Property } from "../types";
 import { EntryForm } from "./EntryForm";
 import { PropertyForm } from "./PropertyForm";
-import { PositionForm } from "./PositionForm";
 import "./TabbedForm.css";
 
 const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"];
@@ -11,13 +10,12 @@ const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"];
 interface Props {
   accounts: Account[];
   properties: Property[];
-  portfolios: Record<string, Portfolio>;
   currency: string;
   onDataChanged: (accountId?: string) => void;
 }
 
-export function TabbedForm({ accounts, properties, portfolios, currency, onDataChanged }: Props) {
-  const [tab, setTab] = useState<"savings" | "portfolio" | "property" | "settings">("savings");
+export function TabbedForm({ accounts, properties, currency, onDataChanged }: Props) {
+  const [tab, setTab] = useState<"savings" | "property" | "settings">("savings");
 
   const handleCurrencyChange = async (newCurrency: string) => {
     await invoke("set_currency", { currency: newCurrency });
@@ -32,12 +30,6 @@ export function TabbedForm({ accounts, properties, portfolios, currency, onDataC
           onClick={() => setTab("savings")}
         >
           Épargne
-        </button>
-        <button
-          className={`tab ${tab === "portfolio" ? "tab-active" : ""}`}
-          onClick={() => setTab("portfolio")}
-        >
-          Portefeuille
         </button>
         <button
           className={`tab ${tab === "property" ? "tab-active" : ""}`}
@@ -55,9 +47,6 @@ export function TabbedForm({ accounts, properties, portfolios, currency, onDataC
       <div className="tab-content">
         {tab === "savings" && (
           <EntryForm accounts={accounts} onEntryAdded={onDataChanged} />
-        )}
-        {tab === "portfolio" && (
-          <PositionForm accounts={accounts} portfolios={portfolios} onPositionAdded={onDataChanged} />
         )}
         {tab === "property" && (
           <PropertyForm properties={properties} onUpdated={onDataChanged} />

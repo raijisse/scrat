@@ -39,7 +39,7 @@ function AppOverlays() {
 
 function AppShellRoutes() {
   const [modalOpen, setModalOpen] = useState(false);
-  const { accounts, properties, portfolios, currency, reload } = useAppData();
+  const { accounts, properties, currency, reload } = useAppData();
 
   return (
     <>
@@ -62,7 +62,6 @@ function AppShellRoutes() {
         <TabbedForm
           accounts={accounts}
           properties={properties}
-          portfolios={portfolios}
           currency={currency}
           onDataChanged={async (accountId) => {
             await reload(accountId);
