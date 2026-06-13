@@ -45,7 +45,7 @@ export function Hero({
           )}
         </div>
         <div className="hero-block">
-          <div className="hero-label">Progression annuelle</div>
+          <div className="hero-label">Vers l'objectif annuel</div>
           <div className="hero-kpi green">{annualPctText}</div>
         </div>
         {objectiveLabel && (

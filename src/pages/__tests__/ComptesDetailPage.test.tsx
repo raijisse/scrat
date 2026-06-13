@@ -556,6 +556,12 @@ describe("ComptesDetailPage", () => {
     expect(screen.getByText(/Cash disponible/i)).toBeTruthy();
   });
 
+  it("opens an editable input for the account objective", () => {
+    renderAt("pea");
+    fireEvent.click(screen.getByLabelText("Modifier l'objectif"));
+    expect(screen.getByLabelText("Objectif")).toBeTruthy();
+  });
+
   it("shows the add-position affordance for an investment account with no positions yet", () => {
     // pea is envelope_type "pea" (investissements) with no portfolio lines —
     // the first-position add path must stay reachable (portfolio tab was removed).

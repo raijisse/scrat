@@ -35,6 +35,8 @@ export function ComptesDetailPage() {
   const [addingPosition, setAddingPosition] = useState(false);
   const [cashEditing, setCashEditing] = useState(false);
   const [cashDraft, setCashDraft] = useState("");
+  const [objEditing, setObjEditing] = useState(false);
+  const [objDraft, setObjDraft] = useState("");
   const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
@@ -154,7 +156,26 @@ export function ComptesDetailPage() {
         <div className="compte-detail-summary">
           <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
           <div><span className="cd-label">Total versé</span><b>{money(versed, currency)}</b></div>
-          <div><span className="cd-label">Objectif</span><b>{money(account.target, currency)}</b></div>
+          <div>
+            <span className="cd-label">Objectif</span>
+            {objEditing ? (
+              <span className="cd-obj-edit">
+                <input className="form-input" type="number" step="any" aria-label="Objectif" value={objDraft} onChange={(e) => setObjDraft(e.target.value)} />
+                <button className="form-submit" onClick={async () => {
+                  const v = parseFloat(objDraft);
+                  if (!Number.isFinite(v) || v < 0) { setObjDraft(String(account.target)); return; }
+                  await invoke("set_account_target", { accountId: account.id, target: v });
+                  await reload();
+                  setObjEditing(false);
+                }}>OK</button>
+              </span>
+            ) : (
+              <b>
+                {money(account.target, currency)}
+                {isTauri && <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}>✎</button>}
+              </b>
+            )}
+          </div>
           <div><span className="cd-label">Reste à faire</span><b>{aFaire > 0 ? money(aFaire, currency) : <span className="cd-done">objectif atteint</span>}</b></div>
         </div>
       </div>

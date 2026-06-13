@@ -5,6 +5,7 @@ import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
 import { UltimateTargetCard } from "../components/UltimateTargetCard";
+import { AnnualObjectives } from "../components/AnnualObjectives";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
@@ -148,6 +149,9 @@ export function DashboardPage() {
           />
         </section>
       )}
+
+      {/* ── Objectifs annuels par compte (éditables) ── */}
+      <AnnualObjectives accounts={accounts} currency={currency} onChanged={() => reload()} />
 
       {/* ── Per-section répartition ── */}
       {sectionTotal > 0 && (

@@ -279,10 +279,13 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("group", { name: /métrique/i })).toBeNull();
   });
 
-  it("does NOT render individual account rows like 'PEL Complété' in a list", () => {
+  it("does not render a balance list, but lists accounts in the annual-objectives recap", () => {
     renderDashboard();
-    // Individual account labels should not appear (they were in AccountRowGroup)
-    expect(screen.queryByText("PEL Complété")).toBeNull();
+    // The de-mixed dashboard has no AccountRowGroup balance list, but the
+    // restored "Mes objectifs annuels" section does list each account (target,
+    // not balance) so the user can set objectives again.
+    expect(screen.getByText("Mes objectifs annuels")).toBeInTheDocument();
+    expect(screen.getByText("PEL Complété")).toBeInTheDocument();
   });
 
   it("section répartition totals (Actions & Fonds + Livrets + Immobilier) sum to netWorth.total", () => {
