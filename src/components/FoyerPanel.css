@@ -2,10 +2,10 @@
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 16px 18px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   box-shadow: var(--shadow-card);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -54,7 +54,7 @@
 }
 
 .foyer-saving {
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
   color: var(--green);
   letter-spacing: -0.5px;
@@ -94,15 +94,15 @@
 
 .foyer-sim {
   border-top: 1px solid var(--border);
-  padding-top: 12px;
-  margin-top: 12px;
+  padding-top: 10px;
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .foyer-sim label {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text-primary);
 }
 
@@ -113,6 +113,7 @@
 
 .foyer-sim input[type="range"] {
   width: 100%;
+  height: 4px;
   accent-color: var(--violet);
   cursor: pointer;
 }
