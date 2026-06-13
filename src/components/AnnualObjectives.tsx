@@ -32,6 +32,12 @@ export function AnnualObjectives({ accounts, currency, onChanged }: Props) {
     setEditingId(null);
   };
 
+  // Delete an objective = clear the target to 0 (reversible by re-entering one).
+  const clear = async (id: string) => {
+    await invoke("set_account_target", { accountId: id, target: 0 });
+    onChanged();
+  };
+
   return (
     <section className="dashboard-section">
       <header className="dashboard-divider"><span>Mes objectifs annuels</span></header>
@@ -62,6 +68,15 @@ export function AnnualObjectives({ accounts, currency, onChanged }: Props) {
                     onClick={() => { setDraft(String(a.target)); setEditingId(a.id); }}
                   >
                     ✎
+                  </button>
+                )}
+                {isTauri && a.target > 0 && (
+                  <button
+                    className="edit-btn"
+                    aria-label={`Supprimer l'objectif ${a.label}`}
+                    onClick={() => clear(a.id)}
+                  >
+                    ✕
                   </button>
                 )}
               </span>

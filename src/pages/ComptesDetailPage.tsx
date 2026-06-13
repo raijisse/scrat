@@ -173,6 +173,12 @@ export function ComptesDetailPage() {
               <b>
                 {money(account.target, currency)}
                 {isTauri && <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}>✎</button>}
+                {isTauri && account.target > 0 && (
+                  <button className="edit-btn" aria-label="Supprimer l'objectif" onClick={async () => {
+                    await invoke("set_account_target", { accountId: account.id, target: 0 });
+                    await reload();
+                  }}>✕</button>
+                )}
               </b>
             )}
           </div>

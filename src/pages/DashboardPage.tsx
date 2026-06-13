@@ -150,9 +150,6 @@ export function DashboardPage() {
         </section>
       )}
 
-      {/* ── Objectifs annuels par compte (éditables) ── */}
-      <AnnualObjectives accounts={accounts} currency={currency} onChanged={() => reload()} />
-
       {/* ── Per-section répartition ── */}
       {sectionTotal > 0 && (
         <section className="dashboard-section">
@@ -194,6 +191,9 @@ export function DashboardPage() {
           </div>
         </section>
       )}
+
+      {/* ── Objectifs annuels par compte (éditables), sous la répartition ── */}
+      <AnnualObjectives accounts={accounts} currency={currency} onChanged={() => reload()} />
     </div>
   );
 }
