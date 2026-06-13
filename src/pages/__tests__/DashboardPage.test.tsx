@@ -215,16 +215,16 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
   });
 
-  it("no longer shows the long-term objective or the annual-objectives recap (moved to /objectifs)", () => {
+  it("shows the long-term objective projection, but not the per-account recap (recap moved to /objectifs)", () => {
     mockAppData = { ...baseAppData, ultimateTarget: { amount: 500000, target_date: null } } as unknown as typeof baseAppData;
     renderDashboard();
-    expect(screen.queryByText(/Objectif long-terme/i)).toBeNull();
+    expect(screen.getByText(/Objectif long.terme/i)).toBeInTheDocument();
     expect(screen.queryByText("Mes objectifs annuels")).toBeNull();
   });
 
-  it("does NOT render objectif long-terme when ultimateTarget is null", () => {
+  it("does NOT render objectif long terme when ultimateTarget is null", () => {
     renderDashboard();
-    expect(screen.queryByText(/Objectif long-terme/i)).toBeNull();
+    expect(screen.queryByText(/Objectif long.terme/i)).toBeNull();
     expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
   });
 

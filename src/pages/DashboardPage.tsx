@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Hero } from "../components/Hero";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
+import { UltimateTargetCard } from "../components/UltimateTargetCard";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
 import { useAppData } from "../AppDataContext";
@@ -29,6 +30,9 @@ export function DashboardPage() {
     allPositions,
     currency,
     netWorth,
+    ultimateTarget,
+    properties,
+    propertyUpdates,
     profiles,
     currentProfile,
     history,
@@ -126,6 +130,22 @@ export function DashboardPage() {
 
       {/* ── EnvelopeTypingBanner ── */}
       <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />
+
+      {/* ── Projection de l'objectif long terme (édition centralisée sur /objectifs) ── */}
+      {ultimateTarget && (
+        <section className="dashboard-section">
+          <header className="dashboard-divider"><span>Objectif long terme</span></header>
+          <UltimateTargetCard
+            ultimateTarget={ultimateTarget}
+            netWorth={netWorth}
+            projection={projection}
+            properties={properties}
+            propertyUpdates={propertyUpdates}
+            onTargetSet={() => reload()}
+            currency={currency}
+          />
+        </section>
+      )}
 
       {/* ── Per-section répartition ── */}
       {sectionTotal > 0 && (

@@ -21,7 +21,7 @@ const PAGE_ITEMS: PaletteItem[] = [
   { id: "page-investissements", icon: "≡", label: "Actions & Fonds", kind: "page", to: "/investissements" },
   { id: "page-livrets", icon: "▣", label: "Livrets", kind: "page", to: "/livrets" },
   { id: "page-immobilier", icon: "⌂", label: "Immobilier", kind: "page", to: "/immobilier" },
-  { id: "page-objectifs", icon: "🎯", label: "Objectifs", kind: "page", to: "/objectifs" },
+  { id: "page-objectifs", icon: "◎", label: "Objectifs", kind: "page", to: "/objectifs" },
 ];
 
 const MAX_RESULTS = 8;

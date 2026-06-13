@@ -9,7 +9,7 @@ const NAV_ITEMS = [
   { to: "/investissements", label: "Actions & Fonds", icon: "≡" },
   { to: "/livrets", label: "Livrets", icon: "▣" },
   { to: "/immobilier", label: "Immobilier", icon: "⌂" },
-  { to: "/objectifs", label: "Objectifs", icon: "🎯" },
+  { to: "/objectifs", label: "Objectifs", icon: "◎" },
 ];
 
 interface Props {
