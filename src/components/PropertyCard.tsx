@@ -3,7 +3,7 @@ import { useMoney } from "../utils/money";
 import type { PropertySummary } from "../types";
 import "./PropertyCard.css";
 
-const PROPERTY_COLOR = "var(--cyan)";
+const PROPERTY_COLOR = "var(--section-immo)";
 
 interface Props {
   property: PropertySummary;

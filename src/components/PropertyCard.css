@@ -20,11 +20,11 @@
 }
 
 .property-negative {
-  color: var(--orange);
+  color: var(--red);
 }
 
 .property-equity {
-  color: var(--cyan);
+  color: var(--section-immo);
   font-size: 14px;
 }
 
