@@ -386,9 +386,13 @@ export function ComptesDetailPage() {
             <span className="compte-detail-danger-confirm">
               Supprimer {account.label} et tout son historique ? Irréversible.
               <button className="op-confirm-yes" onClick={async () => {
-                await invoke("delete_account", { accountId: account.id });
-                await reload();
-                navigate(backPath);
+                try {
+                  await invoke("delete_account", { accountId: account.id });
+                  await reload();
+                  navigate(backPath);
+                } catch {
+                  setConfirmingDelete(false); // backend failed — don't leave the confirm UI stuck
+                }
               }}>Confirmer</button>
               <button className="op-confirm-no" aria-label="Annuler" onClick={() => setConfirmingDelete(false)}>✕</button>
             </span>

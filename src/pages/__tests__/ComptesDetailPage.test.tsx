@@ -611,5 +611,6 @@ describe("ComptesDetailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Supprimer ce compte/i }));
     fireEvent.click(screen.getByRole("button", { name: /^Confirmer$/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("delete_account", { accountId: "pea" }));
+    await waitFor(() => expect(reload).toHaveBeenCalled()); // post-delete refresh fired
   });
 });
