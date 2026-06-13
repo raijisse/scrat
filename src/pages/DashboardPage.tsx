@@ -9,11 +9,9 @@ import { useAppData } from "../AppDataContext";
 import { sidebarSection, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
 import { buildAccountRows } from "../utils/accountRows";
-import { usePerfUnit } from "../PerfUnitContext";
 import {
   buildChartPoints,
   downsample,
-  formatPerfStat,
   periodDeltaLabel,
   periodKey,
   sliceByDate,
@@ -24,7 +22,6 @@ import "./DashboardPage.css";
 export function DashboardPage() {
   const money = useMoney();
   const navigate = useNavigate();
-  const { unit, toggleUnit } = usePerfUnit();
   const {
     accounts,
     projection,
@@ -69,13 +66,10 @@ export function DashboardPage() {
     return period === "Tout" ? downsample(pts) : pts;
   }, [history, period]);
 
-  // Delta over the selected period: last vs first point of the sliced series
-  const periodDelta = chartData.length >= 2
-    ? chartData[chartData.length - 1].value - chartData[0].value
-    : undefined;
-
-  // ── Perf KPI (period-driven, backend period_perf) ────────────────────────────
-  const perfText = formatPerfStat(periodPerf?.[periodKey(period)], unit, money, currency);
+  // ── Performance over the selected period (backend period_perf) ───────────────
+  // The € + % headline come from the SAME source so they never contradict
+  // (replaces the old net-worth-curve delta, which mixed scopes/horizons).
+  const perf = periodPerf?.[periodKey(period)] ?? null;
 
   // ── Per-section répartition ──────────────────────────────────────────────────
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
@@ -128,10 +122,8 @@ export function DashboardPage() {
         netWorth={netWorthValue}
         currency={currency}
         annualPctText={annualPctText}
-        periodDelta={periodDelta}
-        periodDeltaLabel={periodDeltaLabel(period, chartData)}
-        perfText={perfText}
-        onPerfClick={toggleUnit}
+        perf={perf}
+        perfLabel={periodDeltaLabel(period, chartData)}
         chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} />}
       />

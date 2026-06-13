@@ -162,28 +162,27 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
   });
 
-  it("renders a perf KPI button driven by period_perf (default period 1A → y1)", () => {
+  it("renders the unified perf line (€ · %) from period_perf (default 1A → y1)", () => {
     renderDashboard();
-    const perfBtn = screen.getByRole("button", { name: /performance/i });
-    expect(perfBtn).toBeInTheDocument();
-    // y1.gain_pct = 8.1 → "+8,1 %"
-    expect(perfBtn.textContent).toMatch(/\+8,1\s*%/);
+    // y1 = { gain_eur: 5700, gain_pct: 8.1 } → "+5 700 € · +8,1 %"
+    expect(screen.getByText(/\+5\s*700/)).toBeInTheDocument();
+    expect(screen.getByText(/\+8,1\s*%/)).toBeInTheDocument();
   });
 
-  it("does NOT render perf KPI when periodPerf is null", () => {
+  it("does NOT render the perf line when periodPerf is null", () => {
     mockAppData = {
       ...baseAppData,
       periodPerf: null,
     } as unknown as typeof baseAppData;
     renderDashboard();
-    expect(screen.queryByRole("button", { name: /performance/i })).toBeNull();
+    // the perf line is the only place a middot separator appears
+    expect(screen.queryByText(/·/)).toBeNull();
+    expect(screen.queryByText(/\+8,1\s*%/)).toBeNull();
   });
 
-  it("shows the period delta from the daily history (last − first point of slice)", () => {
+  it("uses an honest 'depuis le …' label when daily history is shorter than the window", () => {
     renderDashboard();
-    // 1A window keeps all 3 fixture points: 75700 − 70000 = +5700
-    expect(screen.getByText(/\+5\s*700/)).toBeInTheDocument();
-    // History (40 days) is shorter than the 1A window → honest label
+    // history spans 40 days < 1A window → label falls back to the curve start
     expect(screen.getByText(/depuis le/)).toBeInTheDocument();
     expect(screen.queryByText(/sur 1 an/)).toBeNull();
   });
@@ -200,12 +199,14 @@ describe("DashboardPage", () => {
     expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
   });
 
-  it("does NOT render period delta when history has a single point", () => {
+  it("still renders the perf line (from period_perf) even with a single history point", () => {
+    // The perf no longer depends on the curve length — it comes from period_perf.
     mockAppData = {
       ...baseAppData,
       history: [{ date: daysAgo(10), total: 75000 }],
     } as unknown as typeof baseAppData;
     renderDashboard();
+    expect(screen.getByText(/\+8,1\s*%/)).toBeInTheDocument();
     expect(screen.queryByText(/sur 1 an/)).toBeNull();
   });
 

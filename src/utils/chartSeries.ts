@@ -62,7 +62,7 @@ export const PERIOD_DELTA_LABEL: Record<Period, string> = {
   "1M": "sur 1 mois",
   "3M": "sur 3 mois",
   "1A": "sur 1 an",
-  Tout: "depuis le début",
+  Tout: "depuis l'origine",
 };
 
 /** Delta label for the selected period; « depuis le D mmm » when the data

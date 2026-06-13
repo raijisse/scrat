@@ -95,7 +95,7 @@ describe("chartSeries", () => {
     const pts = buildChartPoints(mkHistory(400, "2025-05-01"));
     expect(periodDeltaLabel("1M", sliceByDate(pts, "1M", today), today)).toBe("sur 1 mois");
     expect(periodDeltaLabel("1A", sliceByDate(pts, "1A", today), today)).toBe("sur 1 an");
-    expect(periodDeltaLabel("Tout", pts, today)).toBe("depuis le début");
+    expect(periodDeltaLabel("Tout", pts, today)).toBe("depuis l'origine");
   });
 
   it("periodDeltaLabel falls back to the standard label on empty data", () => {
