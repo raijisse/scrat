@@ -54,4 +54,22 @@ describe("PositionEditor", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("update_position", { positionId: "p1", shares: 5, avgCost: 81 }));
     expect(invokeMock).not.toHaveBeenCalledWith("add_entry", expect.anything());
   });
+
+  it("buy: position-update success but add_entry failure shows recovery message and reloads", async () => {
+    const onDone = vi.fn();
+    invokeMock.mockImplementation((cmd: string) => cmd === "add_entry" ? Promise.reject(new Error("x")) : Promise.resolve(undefined));
+    render(<PositionEditor accountId="pea" mode="buy" position={pos} livePrice={100} currentCash={2000} onDone={onDone} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } });
+    fireEvent.click(screen.getByLabelText(/cash du compte/i));
+    fireEvent.click(screen.getByText(/confirmer/i));
+    await waitFor(() => expect(screen.getByText(/financement a échoué/i)).toBeTruthy());
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it("sell: disables confirm and warns when selling more than held", () => {
+    render(<PositionEditor accountId="pea" mode="sell" position={pos} livePrice={100} currentCash={2000} onDone={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "10" } }); // holds 4
+    expect(screen.getByText(/ne détiens que 4 parts/i)).toBeTruthy();
+    expect((screen.getByText(/confirmer/i) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

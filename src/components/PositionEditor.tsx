@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Position } from "../types";
 import "./PositionEditor.css";
@@ -25,63 +25,104 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
   const [proceeds, setProceeds] = useState<SellProceeds>("cash");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
 
   const n = parseFloat(shares);
   const p = parseFloat(price);
   const amount = Number.isFinite(n) && Number.isFinite(p) ? n * p : NaN;
-  const today = new Date().toISOString().slice(0, 10);
 
   const sharesInvalid = !Number.isFinite(n) || n <= 0;
   const priceInvalid = mode !== "correct" && (!Number.isFinite(p) || p <= 0);
   const pruInvalid = mode === "correct" && (!Number.isFinite(parseFloat(pru)) || parseFloat(pru) < 0);
-  const invalid = busy || sharesInvalid || priceInvalid || pruInvalid;
+  const oversell = mode === "sell" && position != null && Number.isFinite(n) && n > position.shares;
+  const invalid = busy || sharesInvalid || priceInvalid || pruInvalid || oversell;
 
   const run = async () => {
-    if (invalid) return;
+    if (invalid || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
-    try {
-      if (mode === "correct") {
+
+    const today = new Date().toISOString().slice(0, 10);
+
+    if (mode === "correct") {
+      try {
         await invoke("update_position", { positionId: position!.id, shares: n, avgCost: parseFloat(pru) });
-        onDone();
-        onClose();
+      } catch {
+        setError("La mise à jour de la position a échoué.");
+        busyRef.current = false;
+        setBusy(false);
         return;
       }
-      if (mode === "buy") {
-        if (position) {
-          const newShares = position.shares + n;
-          const newPru = (position.shares * position.avg_cost + n * p) / newShares;
-          await invoke("update_position", { positionId: position.id, shares: newShares, avgCost: round2(newPru) });
-        } else {
-          // buy-new handled by the ComptesDetailPage variant (ticker provided via a wrapper);
-          // this component requires a position for buy. New-position add stays in the page.
-          throw new Error("buy requires a position");
-        }
-        if (funding === "versement") {
-          await invoke("add_entry", { accountId, date: today, contribution: amount, balance: currentCash, deductible: false });
-        } else if (funding === "cash") {
-          await invoke("add_entry", { accountId, date: today, contribution: 0, balance: currentCash - amount, deductible: false });
-        }
-        onDone();
-        onClose();
+      onDone();
+      onClose();
+      return;
+    }
+
+    if (mode === "buy") {
+      if (!position) {
+        // buy-new handled by the ComptesDetailPage variant (ticker provided via a wrapper);
+        // this component requires a position for buy. New-position add stays in the page.
+        setError("La mise à jour de la position a échoué.");
+        busyRef.current = false;
+        setBusy(false);
         return;
       }
-      // sell
+      try {
+        const newShares = position.shares + n;
+        const newPru = (position.shares * position.avg_cost + n * p) / newShares;
+        await invoke("update_position", { positionId: position.id, shares: newShares, avgCost: round2(newPru) });
+      } catch {
+        setError("La mise à jour de la position a échoué.");
+        busyRef.current = false;
+        setBusy(false);
+        return;
+      }
+      if (funding !== "rien") {
+        try {
+          if (funding === "versement") {
+            await invoke("add_entry", { accountId, date: today, contribution: amount, balance: currentCash, deductible: false });
+          } else {
+            await invoke("add_entry", { accountId, date: today, contribution: 0, balance: currentCash - amount, deductible: false });
+          }
+        } catch {
+          setError("Position mise à jour, mais l'écriture de financement a échoué — saisis le versement manuellement.");
+          onDone();
+          onClose();
+          return;
+        }
+      }
+      onDone();
+      onClose();
+      return;
+    }
+
+    // sell
+    try {
       const remaining = position!.shares - n;
       if (remaining <= 0) {
         await invoke("delete_position", { positionId: position!.id });
       } else {
         await invoke("update_position", { positionId: position!.id, shares: remaining, avgCost: position!.avg_cost });
       }
-      if (proceeds === "cash") {
-        await invoke("add_entry", { accountId, date: today, contribution: 0, balance: currentCash + amount, deductible: false });
-      }
-      onDone();
-      onClose();
     } catch {
-      setError("L'opération a échoué.");
+      setError("La vente a échoué.");
+      busyRef.current = false;
       setBusy(false);
+      return;
     }
+    if (proceeds === "cash") {
+      try {
+        await invoke("add_entry", { accountId, date: today, contribution: 0, balance: currentCash + amount, deductible: false });
+      } catch {
+        setError("Position vendue, mais le produit n'a pas été ajouté au cash — saisis l'opération manuellement.");
+        onDone();
+        onClose();
+        return;
+      }
+    }
+    onDone();
+    onClose();
   };
 
   return (
@@ -121,6 +162,7 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
         </div>
       )}
 
+      {oversell && <p className="pe-error">Tu ne détiens que {position!.shares} parts.</p>}
       {error && <p className="pe-error">{error}</p>}
       <div className="pe-actions">
         <button type="button" className="form-submit" onClick={run} disabled={invalid}>{mode === "correct" ? "ENREGISTRER" : "CONFIRMER"}</button>
