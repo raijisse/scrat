@@ -145,6 +145,7 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
 .compte-detail-cash { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .compte-detail-cash b { margin-left: auto; }
 .compte-detail-cash-edit { display: flex; gap: 6px; margin-left: auto; }
+.compte-detail-portfolio-row { display: block; }
 .portfolio-actions { display: flex; gap: 6px; padding: 4px 0 8px; }
 .portfolio-actions button { font-size: 11px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
 .portfolio-actions button:hover { color: var(--violet); border-color: var(--violet); }

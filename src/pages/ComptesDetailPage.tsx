@@ -61,8 +61,8 @@ export function ComptesDetailPage() {
 
   // Portfolio positions for investment accounts
   const portfolio = portfolios[account.id] ?? null;
-  const hasPositions =
-    sidebarSection(account.envelope_type) === "investissements" && portfolio !== null && portfolio.lines.length > 0;
+  const isInvestmentAccount = sidebarSection(account.envelope_type) === "investissements";
+  const hasPositions = isInvestmentAccount && portfolio !== null && portfolio.lines.length > 0;
 
   // Geographic repartition, scoped to this account's lines
   const resolve = (t: string) => resolveZones(t, overrides);
@@ -170,7 +170,7 @@ export function ComptesDetailPage() {
         </div>
       )}
 
-      {hasPositions && (
+      {isInvestmentAccount && (
         <div className="compte-detail-cash">
           <span className="cd-label">Cash disponible</span>
           {cashEditing ? (
@@ -178,10 +178,9 @@ export function ComptesDetailPage() {
               <input className="form-input" type="number" step="any" aria-label="Cash disponible" value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} />
               <button className="form-submit" onClick={async () => {
                 const v = parseFloat(cashDraft);
-                if (Number.isFinite(v)) {
-                  await invoke("add_entry", { accountId: account.id, date: new Date().toISOString().slice(0, 10), contribution: 0, balance: v, deductible: false });
-                  await reload();
-                }
+                if (!Number.isFinite(v)) { setCashDraft(String(currentCash)); return; }
+                await invoke("add_entry", { accountId: account.id, date: new Date().toISOString().slice(0, 10), contribution: 0, balance: v, deductible: false });
+                await reload();
                 setCashEditing(false);
               }}>OK</button>
             </span>
@@ -264,16 +263,19 @@ export function ComptesDetailPage() {
             <span className="cd-label">Total portefeuille</span>
             <b>{money(portfolio.total_value, currency)}</b>
           </div>
-          {isTauri && (
-            addingPosition ? (
-              <div className="compte-detail-add-position">
-                <PositionForm accounts={[account]} portfolios={portfolios} onPositionAdded={() => { setAddingPosition(false); reload(); }} />
-              </div>
-            ) : (
-              <button className="compte-detail-add-btn" onClick={() => setAddingPosition(true)}>+ Acheter une position</button>
-            )
-          )}
         </details>
+      )}
+
+      {/* Add-position affordance: available for any investment account, even
+          one with no positions yet (the global portfolio tab was removed). */}
+      {isInvestmentAccount && isTauri && (
+        addingPosition ? (
+          <div className="compte-detail-add-position">
+            <PositionForm accounts={[account]} portfolios={portfolio ? { [account.id]: portfolio } : {}} onPositionAdded={() => { setAddingPosition(false); reload(); }} />
+          </div>
+        ) : (
+          <button className="compte-detail-add-btn" onClick={() => setAddingPosition(true)}>+ Acheter une position</button>
+        )
       )}
 
       {hasPositions && geo && (
