@@ -90,6 +90,7 @@ pub fn run() {
             commands::accounts::get_entries,
             commands::accounts::add_entry,
             commands::accounts::delete_entry,
+            commands::accounts::delete_account,
             commands::accounts::get_monthly_snapshots,
             commands::accounts::get_projection,
             commands::accounts::set_account_target,

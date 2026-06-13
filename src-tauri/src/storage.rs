@@ -789,6 +789,26 @@ pub fn delete_position(profile: &str, position_id: &str) -> Result<bool, Storage
     Ok(deleted)
 }
 
+pub fn delete_account(profile: &str, account_id: &str) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    let len_before = data.accounts.len();
+    data.accounts.retain(|a| a.id != account_id);
+    let removed = data.accounts.len() < len_before;
+    if removed {
+        // Cascade: drop the account's entries, positions, and month-end
+        // portfolio snapshots (keys "YYYY-MM_<id>") so nothing orphans.
+        data.entries.retain(|e| e.account_id != account_id);
+        data.positions.retain(|p| p.account_id != account_id);
+        let suffix = format!("_{account_id}");
+        data.portfolio_snapshots.retain(|k, _| {
+            !(k.len() == 8 + account_id.len() && k.as_bytes().get(7) == Some(&b'_') && k.ends_with(&suffix))
+        });
+        save_data(profile, &data)?;
+    }
+    Ok(removed)
+}
+
 pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<NaiveDate>) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;

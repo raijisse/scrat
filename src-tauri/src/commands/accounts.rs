@@ -54,6 +54,12 @@ pub fn delete_entry(state: State<'_, AppState>, entry_id: String) -> Result<bool
 }
 
 #[tauri::command]
+pub fn delete_account(state: State<'_, AppState>, account_id: String) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    storage::delete_account(&profile, &account_id).map_err(se)
+}
+
+#[tauri::command]
 pub fn get_monthly_snapshots(state: State<'_, AppState>) -> Result<Vec<MonthlySnapshot>, String> {
     let profile = state.current_profile.lock().unwrap();
     let data = storage::load_data(&profile).map_err(se)?;

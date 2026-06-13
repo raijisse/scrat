@@ -206,6 +206,10 @@ export function deleteEntry(
   return fetch(`${API}/api/entry/${profile}/${entryId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
 
+export function deleteAccount(profile: string, accountId: string): Promise<boolean> {
+  return fetch(`${API}/api/account/${profile}/${accountId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
+}
+
 export function getPortfolio(
   profile: string,
   accountId: string,

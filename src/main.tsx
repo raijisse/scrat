@@ -69,6 +69,8 @@ if (isTauri) {
           return api.deletePosition(_currentProfile, args!.positionId);
         case "delete_entry":
           return api.deleteEntry(_currentProfile, args!.entryId);
+        case "delete_account":
+          return api.deleteAccount(_currentProfile, args!.accountId);
         case "get_portfolio":
           return api.getPortfolio(_currentProfile, args!.accountId);
         case "search_ticker":
