@@ -11,7 +11,7 @@ interface Props {
   onPositionAdded: () => void;
 }
 
-type Funding = "versement" | "cash" | "rien";
+const round2 = (x: number) => Math.round(x * 100) / 100;
 
 export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   const { entries, accounts: allAccounts = [] } = useAppData();
@@ -27,8 +27,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   const [deleting, setDeleting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [step, setStep] = useState<"form" | "funding">("form");
-  const [funding, setFunding] = useState<Funding>("versement");
-  const [fundingAmount, setFundingAmount] = useState("");
+  const [deposit, setDeposit] = useState("");        // "versement préalable" (when cash is short)
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -72,16 +71,34 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     setShowResults(false);
   };
 
+  // Wallet model: adding a new position is a buy that spends cash.
+  const cost = round2(parseFloat(shares) * parseFloat(avgCost));
+  const currentCash = lastCash(accountId, entries, allAccounts);
+  const shortfall = Math.max(0, round2(cost - currentCash));
+  const needsDeposit = shortfall > 0;
+  // Default the deposit field to the shortfall the first time it's needed.
+  const depositValue = deposit === "" && needsDeposit ? String(shortfall) : deposit;
+  const depositNum = parseFloat(depositValue);
+  const depositInvalid = needsDeposit && (!Number.isFinite(depositNum) || depositNum < shortfall);
+
+  const resetForm = () => {
+    setQuery("");
+    setTicker("");
+    setLabel("");
+    setShares("");
+    setAvgCost("");
+    setDeposit("");
+    setStep("form");
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ticker || !shares || !avgCost) return;
-    const cost = parseFloat(shares) * parseFloat(avgCost);
-    setFundingAmount(cost.toFixed(2));
     setStep("funding");
   };
 
   const confirmAdd = async () => {
-    if (confirming) return;
+    if (confirming || depositInvalid) return;
     setConfirming(true);
     try {
       try {
@@ -97,48 +114,25 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
         return;
       }
 
-      const parsedAmount = parseFloat(fundingAmount);
       const today = new Date().toISOString().slice(0, 10);
       try {
-        if (funding === "versement" && parsedAmount > 0) {
-          await invoke("add_entry", {
-            accountId,
-            date: today,
-            contribution: parsedAmount,
-            balance: lastCash(accountId, entries, allAccounts),
-            deductible: false,
-          });
-        } else if (funding === "cash" && parsedAmount > 0) {
-          await invoke("add_entry", {
-            accountId,
-            date: today,
-            contribution: 0,
-            balance: lastCash(accountId, entries, allAccounts) - parsedAmount,
-            deductible: false,
-          });
+        let cash = currentCash;
+        if (needsDeposit) {
+          const dep = depositNum; // ≥ shortfall (validated)
+          cash = round2(cash + dep);
+          // Versement préalable (counts as versé)
+          await invoke("add_entry", { accountId, date: today, contribution: dep, balance: cash, deductible: false });
         }
+        // Buy spends cash
+        await invoke("add_entry", { accountId, date: today, contribution: 0, balance: round2(cash - cost), deductible: false });
       } catch {
         setError("Position créée, mais l'écriture de financement a échoué — saisis le versement manuellement.");
         onPositionAdded();
-        setQuery("");
-        setTicker("");
-        setLabel("");
-        setShares("");
-        setAvgCost("");
-        setFundingAmount("");
-        setStep("form");
-        setFunding("versement");
+        resetForm();
         return;
       }
 
-      setQuery("");
-      setTicker("");
-      setLabel("");
-      setShares("");
-      setAvgCost("");
-      setFundingAmount("");
-      setStep("form");
-      setFunding("versement");
+      resetForm();
       setError(null);
       onPositionAdded();
     } finally {
@@ -161,9 +155,6 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
       setDeleting(false);
     }
   };
-
-  const parsedAmount = parseFloat(fundingAmount);
-  const amountInvalid = funding !== "rien" && (!Number.isFinite(parsedAmount) || parsedAmount <= 0);
 
   return (
     <div className="position-form">
@@ -189,51 +180,27 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
       {mode === "add" && step === "funding" ? (
         <div className="pf-funding">
           <p className="pf-funding-title">
-            {shares} parts de {ticker} (~{fundingAmount} €). Financé comment ?
+            {shares} parts de {ticker} (~{cost.toFixed(2)} €) — achat depuis le cash.
           </p>
-          <label className="pf-funding-option">
-            <input
-              type="radio"
-              name="funding"
-              checked={funding === "versement"}
-              onChange={() => setFunding("versement")}
-            />
-            Nouveau versement — crée le versement automatiquement
-          </label>
-          <label className="pf-funding-option">
-            <input
-              type="radio"
-              name="funding"
-              checked={funding === "cash"}
-              onChange={() => setFunding("cash")}
-            />
-            Cash déjà sur le compte — ajuste le solde (−{fundingAmount} €)
-          </label>
-          <label className="pf-funding-option">
-            <input
-              type="radio"
-              name="funding"
-              checked={funding === "rien"}
-              onChange={() => setFunding("rien")}
-            />
-            Dividendes réinvestis / rien à faire
-          </label>
-          <div className="pf-funding-amount">
-            <label className="form-label">Montant</label>
-            <input
-              className="form-input"
-              type="number"
-              step="any"
-              value={fundingAmount}
-              onChange={(e) => setFundingAmount(e.target.value)}
-              disabled={funding === "rien"}
-            />
-            {funding === "cash" && Number.isFinite(parsedAmount) && parsedAmount > lastCash(accountId, entries, allAccounts) && (
-              <p className="pf-funding-warning">Attention : le solde du compte deviendrait négatif.</p>
-            )}
-          </div>
+          {needsDeposit && (
+            <div className="pf-funding-amount">
+              <label className="form-label" htmlFor="pf-deposit">Versement préalable</label>
+              <input
+                id="pf-deposit"
+                className="form-input"
+                type="number"
+                step="any"
+                aria-label="Versement préalable"
+                value={depositValue}
+                onChange={(e) => setDeposit(e.target.value)}
+              />
+              <p className="pf-funding-warning">
+                Cash insuffisant ({currentCash.toFixed(0)} €). Dépose au moins {shortfall.toFixed(0)} € ; le surplus reste en cash.
+              </p>
+            </div>
+          )}
           <div className="pf-funding-actions">
-            <button type="button" className="form-submit" onClick={confirmAdd} disabled={confirming || amountInvalid}>
+            <button type="button" className="form-submit" onClick={confirmAdd} disabled={confirming || depositInvalid}>
               CONFIRMER
             </button>
             <button type="button" className="form-cancel" onClick={() => setStep("form")}>
