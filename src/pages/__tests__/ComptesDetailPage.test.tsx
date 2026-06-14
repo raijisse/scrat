@@ -557,7 +557,7 @@ describe("ComptesDetailPage", () => {
   it("shows an editable cash line for accounts with positions", () => {
     mockAppData = { ...baseAppData, portfolios: onePricedLine };
     renderAt("pea");
-    expect(screen.getByText(/Cash disponible/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Versement$/i })).toBeTruthy();
   });
 
   it("opens an editable input for the account objective", () => {

@@ -9,6 +9,7 @@ import { lastCash } from "../utils/cash";
 import { isTauri } from "../platform";
 import { PositionEditor } from "../components/PositionEditor";
 import { PositionForm } from "../components/PositionForm";
+import { CashEditor } from "../components/CashEditor";
 import { buildChartPoints } from "../utils/chartSeries";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
@@ -35,8 +36,6 @@ export function ComptesDetailPage() {
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ mode: "buy" | "sell" | "correct"; positionId: string } | null>(null);
   const [addingPosition, setAddingPosition] = useState(false);
-  const [cashEditing, setCashEditing] = useState(false);
-  const [cashDraft, setCashDraft] = useState("");
   const [objEditing, setObjEditing] = useState(false);
   const [objDraft, setObjDraft] = useState("");
   const deletingRef = useRef(false);
@@ -208,26 +207,13 @@ export function ComptesDetailPage() {
       )}
 
       {isInvestmentAccount && (
-        <div className="compte-detail-cash">
-          <span className="cd-label">Cash disponible</span>
-          {cashEditing ? (
-            <span className="compte-detail-cash-edit">
-              <input className="form-input" type="number" step="any" aria-label="Cash disponible" value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} />
-              <button className="form-submit" onClick={async () => {
-                const v = parseFloat(cashDraft);
-                if (!Number.isFinite(v)) { setCashDraft(String(currentCash)); return; }
-                await invoke("add_entry", { accountId: account.id, date: new Date().toISOString().slice(0, 10), contribution: 0, balance: v, deductible: false });
-                await reload();
-                setCashEditing(false);
-              }}>OK</button>
-            </span>
-          ) : (
-            <>
-              <b>{money(currentCash, currency)}</b>
-              {isTauri && <button className="edit-btn" aria-label="Modifier le cash" onClick={() => { setCashDraft(String(currentCash)); setCashEditing(true); }}>✎</button>}
-            </>
-          )}
-        </div>
+        <CashEditor
+          accountId={account.id}
+          currentCash={currentCash}
+          currency={currency}
+          positions={(portfolio?.lines ?? []).map((l) => ({ id: l.position.id, ticker: l.position.ticker, label: l.position.label, shares: l.position.shares, avgCost: l.position.avg_cost, currentPrice: l.current_price }))}
+          onDone={() => reload()}
+        />
       )}
 
       {hasPositions && (
