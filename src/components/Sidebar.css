@@ -206,15 +206,6 @@
   background: var(--violet-deep);
 }
 
-.sidebar-foot-row {
-  display: flex;
-  gap: 6px;
-}
-
-.sidebar-foot-row .theme-toggle {
-  flex: 1;
-}
-
 .sidebar-refresh {
   background: transparent;
   border: 1px solid var(--border);
@@ -258,7 +249,6 @@
     width: 56px;
     padding: 14px 6px;
   }
-  .sidebar-brandname,
   .sidebar-label,
   .sidebar-count,
   .sidebar-section-label,
@@ -267,7 +257,8 @@
     display: none;
   }
   .sidebar-add { justify-content: center; }
-  .sidebar-foot-row { flex-direction: column; }
+  /* Icon rail: stack the brand controls (logo + theme + privacy) vertically. */
+  .sidebar-brand { flex-direction: column; align-items: center; gap: 6px; }
   .sidebar-loupe { display: none; }
 }
 
@@ -281,7 +272,6 @@
     width: 220px;
     padding: 14px 8px;
   }
-  .sidebar-brandname,
   .sidebar-label,
   .sidebar-count,
   .sidebar-section-label,
@@ -289,7 +279,8 @@
   .sidebar-add span:last-child {
     display: inline;
   }
-  .sidebar-foot-row { flex-direction: row; }
+  /* Full slide-in panel (220px): brand controls back on one row. */
+  .sidebar-brand { flex-direction: row; align-items: center; }
   .sidebar-refresh { display: none; }
   .sidebar-loupe { display: inline-flex; }
 }
