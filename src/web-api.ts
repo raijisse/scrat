@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household } from "./types";
 
 const API = "";
 
@@ -289,4 +289,12 @@ export function addProperty(
     purchase_price: purchasePrice,
     share,
   });
+}
+
+export function setHousehold(household: Household): Promise<boolean> {
+  return postJson(`/api/household`, { household });
+}
+
+export function deleteHousehold(householdId: string): Promise<boolean> {
+  return fetch(`${API}/api/household/${householdId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }

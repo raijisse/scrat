@@ -108,6 +108,11 @@ struct SearchQuery {
     q: String,
 }
 
+#[derive(Deserialize)]
+struct SetHouseholdPayload {
+    household: storage::Household,
+}
+
 // ---------------------------------------------------------------------------
 // Auth middleware
 // ---------------------------------------------------------------------------
@@ -525,6 +530,29 @@ async fn delete_account_handler(
     Ok(Json(deleted))
 }
 
+async fn post_household(
+    Json(payload): Json<SetHouseholdPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    crate::commands::tax::validate_household(&payload.household).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let mut hh = storage::load_households().map_err(storage_err)?;
+    if let Some(existing) = hh.households.iter_mut().find(|h| h.id == payload.household.id) {
+        *existing = payload.household;
+    } else {
+        hh.households.push(payload.household);
+    }
+    storage::save_households(&hh).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+async fn delete_household_handler(
+    Path(id): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let mut hh = storage::load_households().map_err(storage_err)?;
+    hh.households.retain(|h| h.id != id);
+    storage::save_households(&hh).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn get_portfolio_handler(
     Path((profile, account_id)): Path<(String, String)>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
@@ -617,6 +645,8 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/position/{profile}", post(post_position))
         .route("/api/position/{profile}/{id}", axum::routing::delete(delete_position_handler).put(put_position_handler))
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
+        .route("/api/household", post(post_household))
+        .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/quotes", get(get_quotes_handler))
         .with_state(quote_cache)

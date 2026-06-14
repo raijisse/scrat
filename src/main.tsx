@@ -85,6 +85,10 @@ if (isTauri) {
           return api.searchTicker(args!.query);
         case "set_currency":
           return args!.currency;
+        case "set_household":
+          return api.setHousehold(args!.household);
+        case "delete_household":
+          return api.deleteHousehold(args!.householdId);
         default:
           console.warn(`Unknown invoke command on web: ${cmd}`);
           return null;
