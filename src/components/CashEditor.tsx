@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import { isTauri } from "../platform";
 import { useMoney } from "../utils/money";
 import "./CashEditor.css";
 
@@ -65,14 +64,12 @@ export function CashEditor({ accountId, currentCash, currency = "EUR", positions
         <span className="cd-label">Cash</span>
         <b className="cash-editor-value">{money(currentCash, currency)}</b>
       </div>
-      {isTauri && (
-        <div className="cash-editor-actions">
-          <button onClick={() => setAction("versement")}>Versement</button>
-          <button onClick={() => setAction("retrait")}>Retrait</button>
-          <button onClick={() => setAction("dividende")}>Dividende</button>
-          <button className="cash-editor-correct" onClick={() => setAction("corriger")}>⋯ Corriger</button>
-        </div>
-      )}
+      <div className="cash-editor-actions">
+        <button onClick={() => setAction("versement")}>Versement</button>
+        <button onClick={() => setAction("retrait")}>Retrait</button>
+        <button onClick={() => setAction("dividende")}>Dividende</button>
+        <button className="cash-editor-correct" onClick={() => setAction("corriger")}>⋯ Corriger</button>
+      </div>
       {action && (
         <div className="cash-editor-form">
           {action === "dividende" && (

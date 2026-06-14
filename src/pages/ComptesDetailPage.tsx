@@ -6,7 +6,6 @@ import { accountEntriesNewestFirst } from "../utils/accountHistory";
 import { sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
 import { lastCash } from "../utils/cash";
-import { isTauri } from "../platform";
 import { PositionEditor } from "../components/PositionEditor";
 import { PositionForm } from "../components/PositionForm";
 import { CashEditor } from "../components/CashEditor";
@@ -143,16 +142,14 @@ export function ComptesDetailPage() {
           <h1>{account.label}</h1>
           {maturity && (
             <div className="compte-detail-maturity">
-              {maturity.needs_opening_date && isTauri ? (
+              {maturity.needs_opening_date ? (
                 <button className="edit-btn" onClick={() => setEnvelopeEditing(true)}>{maturityLine(maturity)}</button>
               ) : (
                 <span>{maturityLine(maturity)}</span>
               )}
             </div>
           )}
-          {isTauri && (
-            <button className="edit-btn compte-detail-envelope-btn" title="Modifier l'enveloppe fiscale" aria-label="Modifier l'enveloppe fiscale" onClick={() => setEnvelopeEditing(true)}>✎</button>
-          )}
+          <button className="edit-btn compte-detail-envelope-btn" title="Modifier l'enveloppe fiscale" aria-label="Modifier l'enveloppe fiscale" onClick={() => setEnvelopeEditing(true)}>✎</button>
         </header>
 
         <div className="compte-detail-summary">
@@ -174,8 +171,8 @@ export function ComptesDetailPage() {
             ) : (
               <b>
                 {money(account.target, currency)}
-                {isTauri && <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}>✎</button>}
-                {isTauri && account.target > 0 && (
+                <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}>✎</button>
+                {account.target > 0 && (
                   <button className="edit-btn" aria-label="Supprimer l'objectif" onClick={async () => {
                     await invoke("set_account_target", { accountId: account.id, target: 0 });
                     await reload();
@@ -262,13 +259,11 @@ export function ComptesDetailPage() {
                     <span className="portfolio-day pf-num">—</span>
                   )}
                 </div>
-                {isTauri && (
-                  <span className="portfolio-actions">
-                    <button aria-label={`Acheter ${line.position.ticker}`} onClick={() => setEditor({ mode: "buy", positionId: line.position.id })}>Acheter</button>
-                    <button aria-label={`Vendre ${line.position.ticker}`} onClick={() => setEditor({ mode: "sell", positionId: line.position.id })}>Vendre</button>
-                    <button aria-label={`Corriger ${line.position.ticker}`} onClick={() => setEditor({ mode: "correct", positionId: line.position.id })}>⋯</button>
-                  </span>
-                )}
+                <span className="portfolio-actions">
+                  <button aria-label={`Acheter ${line.position.ticker}`} onClick={() => setEditor({ mode: "buy", positionId: line.position.id })}>Acheter</button>
+                  <button aria-label={`Vendre ${line.position.ticker}`} onClick={() => setEditor({ mode: "sell", positionId: line.position.id })}>Vendre</button>
+                  <button aria-label={`Corriger ${line.position.ticker}`} onClick={() => setEditor({ mode: "correct", positionId: line.position.id })}>⋯</button>
+                </span>
                 {editor?.positionId === line.position.id && (
                   <PositionEditor
                     accountId={account.id}
@@ -292,7 +287,7 @@ export function ComptesDetailPage() {
 
       {/* Add-position affordance: available for any investment account, even
           one with no positions yet (the global portfolio tab was removed). */}
-      {isInvestmentAccount && isTauri && (
+      {isInvestmentAccount && (
         addingPosition ? (
           <div className="compte-detail-add-position">
             <div className="compte-detail-add-head">
@@ -367,11 +362,9 @@ export function ComptesDetailPage() {
         </ul>
       )}
 
-      {isTauri && (
-        <div className="compte-detail-danger">
-          <button className="compte-detail-delete-btn" onClick={() => setConfirmingDelete(true)}>Supprimer ce compte</button>
-        </div>
-      )}
+      <div className="compte-detail-danger">
+        <button className="compte-detail-delete-btn" onClick={() => setConfirmingDelete(true)}>Supprimer ce compte</button>
+      </div>
 
       {confirmingDelete && (
         <DeleteAccountModal

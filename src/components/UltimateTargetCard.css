@@ -10,7 +10,7 @@
 }
 
 .ultimate-current {
-  color: var(--gold);
+  color: var(--violet);
 }
 
 .ultimate-sep {
@@ -39,8 +39,8 @@
 }
 
 .ultimate-set-btn:hover {
-  color: var(--gold);
-  border-color: var(--gold);
+  color: var(--violet);
+  border-color: var(--violet);
 }
 
 .ultimate-form {
@@ -123,7 +123,7 @@
 .ultimate-countdown {
   font-size: 12px;
   font-weight: 500;
-  color: var(--gold);
+  color: var(--violet);
 }
 
 .ultimate-deadline-date {

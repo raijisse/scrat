@@ -1,17 +1,16 @@
 import { useState } from "react";
 import type { Account } from "../types";
-import { isTauri } from "../platform";
 import { EnvelopeEditModal } from "./EnvelopeEditModal";
 import "./EnvelopeTypingBanner.css";
 
 interface Props {
   accounts: Account[];
   onChanged: () => void;
-  /** Whether envelope editing is available. Defaults to `isTauri` (desktop only). */
+  /** Whether envelope editing is available. Defaults to `true` (desktop + mobile). */
   canEdit?: boolean;
 }
 
-export function EnvelopeTypingBanner({ accounts, onChanged, canEdit = isTauri }: Props) {
+export function EnvelopeTypingBanner({ accounts, onChanged, canEdit = true }: Props) {
   const [editing, setEditing] = useState<Account | null>(null);
   const untyped = accounts.filter((a) => a.needs_typing);
 

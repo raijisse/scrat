@@ -61,6 +61,8 @@ if (isTauri) {
           return api.clearUltimateTarget(_currentProfile);
         case "set_account_target":
           return api.setAccountTarget(_currentProfile, args!.accountId, args!.target);
+        case "set_account_envelope":
+          return api.setAccountEnvelope(_currentProfile, args!.accountId, args!.envelopeType, args!.openingDate ?? null);
         case "set_yearly_targets":
           return api.setYearlyTargets(_currentProfile, args!.archiveYear, args!.targets);
         case "add_position":

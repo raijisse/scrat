@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
-import { isTauri } from "../platform";
 import { useMoney } from "../utils/money";
 import { sidebarSection } from "../utils";
 import type { Account } from "../types";
@@ -61,16 +60,14 @@ export function AnnualObjectives({ accounts, currency, onChanged }: Props) {
             ) : (
               <span className="annual-objective-value">
                 {money(a.target, currency)}
-                {isTauri && (
-                  <button
-                    className="edit-btn"
-                    aria-label={`Modifier l'objectif ${a.label}`}
-                    onClick={() => { setDraft(String(a.target)); setEditingId(a.id); }}
-                  >
-                    ✎
-                  </button>
-                )}
-                {isTauri && a.target > 0 && (
+                <button
+                  className="edit-btn"
+                  aria-label={`Modifier l'objectif ${a.label}`}
+                  onClick={() => { setDraft(String(a.target)); setEditingId(a.id); }}
+                >
+                  ✎
+                </button>
+                {a.target > 0 && (
                   <button
                     className="edit-btn"
                     aria-label={`Supprimer l'objectif ${a.label}`}
