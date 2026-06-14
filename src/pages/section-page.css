@@ -25,3 +25,17 @@
   font-size: 13px;
   margin: 0 0 8px;
 }
+
+.section-page-add {
+  margin-top: 16px;
+  background: transparent;
+  border: 1px dashed var(--border-highlight, var(--border));
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: 12px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.section-page-add:hover { color: var(--violet); border-color: var(--violet); }

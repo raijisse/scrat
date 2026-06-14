@@ -1,0 +1,48 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { AccountForm } from "../AccountForm";
+
+const invokeMock = vi.fn();
+vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+const reload = vi.fn();
+vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ reload }) }));
+const navigate = vi.fn();
+vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }));
+
+beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue({ id: "new-id" }); reload.mockReset(); navigate.mockReset(); });
+
+describe("AccountForm", () => {
+  it("investment: no balance field, creates with initialBalance 0 then navigates", async () => {
+    render(<AccountForm section="investissements" onClose={vi.fn()} />);
+    expect(screen.queryByLabelText("Solde actuel")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "Mon PEA" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ label: "Mon PEA", initialBalance: 0 })));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/comptes/new-id"));
+  });
+
+  it("livret: shows a Solde actuel field and sends it", async () => {
+    render(<AccountForm section="livrets" onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "Mon Livret" } });
+    fireEvent.change(screen.getByLabelText("Solde actuel"), { target: { value: "5000" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ label: "Mon Livret", initialBalance: 5000 })));
+  });
+
+  it("livret type list excludes PEA; investment type list includes PEA", () => {
+    const { unmount } = render(<AccountForm section="livrets" onClose={vi.fn()} />);
+    expect(screen.queryByRole("option", { name: "PEA" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Livret A" })).toBeInTheDocument();
+    unmount();
+    render(<AccountForm section="investissements" onClose={vi.fn()} />);
+    expect(screen.getByRole("option", { name: "PEA" })).toBeInTheDocument();
+  });
+
+  it("Créer is disabled until a label is entered", () => {
+    render(<AccountForm section="livrets" onClose={vi.fn()} />);
+    const btn = screen.getByRole("button", { name: /^Créer$/i }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "X" } });
+    expect(btn.disabled).toBe(false);
+  });
+});

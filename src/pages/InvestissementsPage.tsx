@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { AccountRowGroup } from "../components/AccountRowGroup";
+import { AccountForm } from "../components/AccountForm";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
 import { buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
@@ -7,8 +9,9 @@ import "./InvestissementsPage.css";
 import "./section-page.css";
 
 export function InvestissementsPage() {
-  const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived } = useAppData();
+  const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived, reload } = useAppData();
   const money = useMoney();
+  const [adding, setAdding] = useState(false);
 
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
 
@@ -50,6 +53,9 @@ export function InvestissementsPage() {
           />
         ))
       )}
+
+      <button className="section-page-add" onClick={() => setAdding(true)}>+ Nouveau compte</button>
+      {adding && <AccountForm section="investissements" onClose={() => { setAdding(false); reload(); }} />}
     </div>
   );
 }

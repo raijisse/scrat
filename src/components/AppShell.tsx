@@ -9,11 +9,7 @@ import "./AppShell.css";
 const isTouchDevice = typeof window !== "undefined"
   && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
-interface Props {
-  onAddClick: () => void;
-}
-
-export function AppShell({ onAddClick }: Props) {
+export function AppShell() {
   const { profiles, currentProfile, switchProfile, accounts, loading, reload } = useAppData();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
@@ -79,7 +75,6 @@ export function AppShell({ onAddClick }: Props) {
       />
       <div className={`appshell-sidebar-wrap${sidebarOpen ? " sidebar-open" : ""}`}>
         <Sidebar
-          onAddClick={() => { onAddClick(); setSidebarOpen(false); }}
           profiles={profiles}
           currentProfile={currentProfile}
           onProfileSwitch={(id) => { switchProfile(id); setSidebarOpen(false); }}

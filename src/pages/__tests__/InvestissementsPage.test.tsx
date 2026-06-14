@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { DividendReceived, Household, MaturityStatus } from "../../types";
 
@@ -159,5 +159,13 @@ describe("InvestissementsPage", () => {
   it("hides the dividends line when there are none", () => {
     renderInvestissements();
     expect(screen.queryByText(/Dividendes reçus/i)).toBeNull();
+  });
+
+  it("shows a '+ Nouveau compte' button that opens the account form", () => {
+    renderInvestissements();
+    const btn = screen.getByRole("button", { name: /Nouveau compte/i });
+    expect(btn).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Nouveau compte/i })).toBeInTheDocument();
   });
 });

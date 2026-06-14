@@ -7,7 +7,7 @@ import type { ComponentProps } from "react";
 function renderAt(path: string, extra?: Partial<ComponentProps<typeof Sidebar>>) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Sidebar onAddClick={() => {}} profiles={[]} currentProfile="" onProfileSwitch={() => {}} {...extra} />
+      <Sidebar profiles={[]} currentProfile="" onProfileSwitch={() => {}} {...extra} />
     </MemoryRouter>,
   );
 }
@@ -51,9 +51,9 @@ describe("Sidebar", () => {
     expect(link).toHaveClass("sidebar-item-active");
   });
 
-  it("exposes an Add button", () => {
+  it("no longer renders an Ajouter button", () => {
     renderAt("/");
-    expect(screen.getByRole("button", { name: /Ajouter/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ajouter/i })).toBeNull();
   });
 
   describe("refresh button", () => {

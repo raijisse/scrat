@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { Household, MaturityStatus } from "../../types";
 
@@ -60,6 +60,8 @@ let mockAppData = { ...baseAppData };
 vi.mock("../../AppDataContext", () => ({
   useAppData: () => mockAppData,
 }));
+
+vi.mock("../../invoke-adapter", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 
 import { ImmobilierPage } from "../ImmobilierPage";
 
@@ -147,5 +149,14 @@ describe("ImmobilierPage", () => {
     } as unknown as typeof baseAppData;
     renderImmobilier();
     expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
+  });
+
+  it("shows a '+ Ajouter un bien' button that reveals the property form", () => {
+    renderImmobilier();
+    const btn = screen.getByRole("button", { name: /Ajouter un bien/i });
+    expect(btn).toBeInTheDocument();
+    fireEvent.click(btn);
+    // PropertyForm renders a labelled field; assert the form appeared
+    expect(screen.getByText(/Nom du bien/i)).toBeInTheDocument();
   });
 });

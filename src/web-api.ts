@@ -230,6 +230,43 @@ export function deleteAccount(profile: string, accountId: string): Promise<boole
   return fetch(`${API}/api/account/${profile}/${accountId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
 
+export function addAccount(
+  profile: string,
+  label: string,
+  envelopeType: string,
+  initialBalance: number,
+  target: number,
+  openingDate: string | null,
+): Promise<Account> {
+  return postJson(`/api/account/${profile}`, {
+    label,
+    envelope_type: envelopeType,
+    initial_balance: initialBalance,
+    target,
+    opening_date: openingDate,
+  });
+}
+
+export function updateAccount(
+  profile: string,
+  accountId: string,
+  label: string,
+  envelopeType: string,
+  openingDate: string | null,
+  initialBalance: number,
+): Promise<boolean> {
+  return fetch(`${API}/api/account/${profile}/${accountId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({
+      label,
+      envelope_type: envelopeType,
+      opening_date: openingDate,
+      initial_balance: initialBalance,
+    }),
+  }).then(r => handleResponse(r));
+}
+
 export function getPortfolio(
   profile: string,
   accountId: string,

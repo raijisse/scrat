@@ -9,10 +9,11 @@ import { lastCash } from "../utils/cash";
 import { PositionEditor } from "../components/PositionEditor";
 import { PositionForm } from "../components/PositionForm";
 import { CashEditor } from "../components/CashEditor";
+import { EntryForm } from "../components/EntryForm";
 import { buildChartPoints } from "../utils/chartSeries";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
-import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
+import { AccountEditModal } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { FoyerPanel } from "../components/FoyerPanel";
 import { GeoDonut } from "../components/GeoDonut";
@@ -23,6 +24,7 @@ import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
 import { loadOverrides, saveOverride, clearOverride, type Overrides } from "../utils/geoOverrides";
 import type { MaturityStatus, TaxSaving } from "../types";
 import "./ComptesDetailPage.css";
+import "./section-page.css";
 
 export function ComptesDetailPage() {
   const money = useMoney();
@@ -36,6 +38,7 @@ export function ComptesDetailPage() {
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ mode: "buy" | "sell" | "correct"; positionId: string } | null>(null);
   const [addingPosition, setAddingPosition] = useState(false);
+  const [addingEntry, setAddingEntry] = useState(false);
   const [objEditing, setObjEditing] = useState(false);
   const [objDraft, setObjDraft] = useState("");
   const deletingRef = useRef(false);
@@ -149,7 +152,7 @@ export function ComptesDetailPage() {
               )}
             </div>
           )}
-          <button className="edit-btn compte-detail-envelope-btn" title="Modifier l'enveloppe fiscale" aria-label="Modifier l'enveloppe fiscale" onClick={() => setEnvelopeEditing(true)}>✎</button>
+          <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}>✎</button>
         </header>
 
         <div className="compte-detail-summary">
@@ -362,6 +365,16 @@ export function ComptesDetailPage() {
         </ul>
       )}
 
+      {!isInvestmentAccount && (
+        <div className="compte-detail-add-entry">
+          {addingEntry ? (
+            <EntryForm accounts={[account]} onEntryAdded={() => { setAddingEntry(false); reload(); }} />
+          ) : (
+            <button className="section-page-add" onClick={() => setAddingEntry(true)}>+ Opération</button>
+          )}
+        </div>
+      )}
+
       <div className="compte-detail-danger">
         <button className="compte-detail-delete-btn" onClick={() => setConfirmingDelete(true)}>Supprimer ce compte</button>
       </div>
@@ -387,7 +400,7 @@ export function ComptesDetailPage() {
       )}
 
       {envelopeEditing && (
-        <EnvelopeEditModal
+        <AccountEditModal
           account={account}
           onClose={() => setEnvelopeEditing(false)}
           onSaved={() => reload()}
