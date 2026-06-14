@@ -197,27 +197,6 @@
   gap: 6px;
 }
 
-.sidebar-add {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--violet);
-  color: var(--violet-on);
-  border: none;
-  cursor: pointer;
-  font-family: var(--font-family);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  transition: background 0.15s;
-}
-
-.sidebar-add:hover {
-  background: var(--violet-deep);
-}
-
 .sidebar-refresh {
   background: transparent;
   border: 1px solid var(--border);
@@ -264,11 +243,9 @@
   .sidebar-label,
   .sidebar-count,
   .sidebar-section-label,
-  .sidebar-profile span:last-child,
-  .sidebar-add span:last-child {
+  .sidebar-profile span:last-child {
     display: none;
   }
-  .sidebar-add { justify-content: center; }
   /* Icon rail: stack the brand controls (logo + theme + privacy) vertically. */
   .sidebar-brand { flex-direction: column; align-items: center; gap: 6px; }
   .sidebar-loupe { display: none; }
@@ -287,8 +264,7 @@
   .sidebar-label,
   .sidebar-count,
   .sidebar-section-label,
-  .sidebar-profile span:last-child,
-  .sidebar-add span:last-child {
+  .sidebar-profile span:last-child {
     display: inline;
   }
   /* Full slide-in panel (220px): brand controls back on one row. */
