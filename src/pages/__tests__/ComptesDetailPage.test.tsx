@@ -566,6 +566,16 @@ describe("ComptesDetailPage", () => {
     expect(screen.getByLabelText("Objectif")).toBeTruthy();
   });
 
+  it("saves a new objective via OK (set_account_target + reload)", async () => {
+    invokeMock.mockResolvedValue(true);
+    renderAt("pea");
+    fireEvent.click(screen.getByLabelText("Modifier l'objectif"));
+    fireEvent.change(screen.getByLabelText("Objectif"), { target: { value: "3000" } });
+    fireEvent.click(screen.getByRole("button", { name: /^OK$/i }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_account_target", { accountId: "pea", target: 3000 }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
   it("shows the add-position affordance for an investment account with no positions yet", () => {
     // pea is envelope_type "pea" (investissements) with no portfolio lines —
     // the first-position add path must stay reachable (portfolio tab was removed).

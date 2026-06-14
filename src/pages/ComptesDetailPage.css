@@ -34,6 +34,12 @@
   z-index: 1;
   pointer-events: none;
 }
+/* Re-enable every interactive control above the chart (✎/✕, the objective
+   input + its OK button, …). Text spans stay pass-through so the chart's
+   hover tooltip still works behind the labels. Whitelisting by element type
+   keeps new controls clickable without per-class additions. */
+.compte-detail-hero button,
+.compte-detail-hero input,
 .compte-detail-hero .edit-btn { pointer-events: auto; }
 .compte-detail-ops-title { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-secondary); margin: 16px 0 8px; }
 .compte-detail-ops { list-style: none; margin: 0; padding: 0; }
