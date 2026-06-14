@@ -16,6 +16,7 @@ import { applyTheme, getStoredTheme } from "./utils/theme";
 import { applyFont, getStoredFont, applyScale, getStoredScale } from "./utils/appearance";
 import { PrivacyProvider } from "./PrivacyContext";
 import { PerfUnitProvider } from "./PerfUnitContext";
+import { OnboardingGate } from "./components/OnboardingGate";
 import "./App.css";
 
 // Apply theme + appearance before first paint
@@ -78,6 +79,7 @@ function App() {
               <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
             )}
             <AppOverlays />
+            <OnboardingGate />
             <AppShellRoutes />
           </PerfUnitProvider>
         </PrivacyProvider>
