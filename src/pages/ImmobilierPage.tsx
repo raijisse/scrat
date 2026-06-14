@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { useAppData } from "../AppDataContext";
 import { PropertyCard } from "../components/PropertyCard";
+import { PropertyForm } from "../components/PropertyForm";
 import { NetWorthCard } from "../components/NetWorthCard";
 import "./ImmobilierPage.css";
+import "./section-page.css";
 
 export function ImmobilierPage() {
-  const { netWorth, currency } = useAppData();
+  const { netWorth, currency, properties, reload } = useAppData();
+  const [adding, setAdding] = useState(false);
 
   return (
     <div className="patrimoine-page">
@@ -24,6 +28,15 @@ export function ImmobilierPage() {
           </div>
         </section>
       )}
+
+      {/* ── Ajouter un bien ── */}
+      <section className="patrimoine-section">
+        {adding ? (
+          <PropertyForm properties={properties} onUpdated={() => { setAdding(false); reload(); }} />
+        ) : (
+          <button className="section-page-add" onClick={() => setAdding(true)}>+ Ajouter un bien</button>
+        )}
+      </section>
 
       {/* ── Patrimoine net ── */}
       {netWorth && (
