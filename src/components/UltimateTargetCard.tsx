@@ -140,7 +140,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
         }}>✕</button>
       </div>
 
-      <ProgressBar value={progressPct} color="var(--gold)" showMilestones />
+      <ProgressBar value={progressPct} color="var(--violet)" showMilestones />
 
       {deadlineMonths !== null && deadlineMonths > 0 && (
         <div className="ultimate-countdown">
