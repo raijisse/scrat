@@ -9,10 +9,12 @@ describe("ThemeToggle", () => {
     document.documentElement.removeAttribute("data-theme");
   });
 
-  it("renders the current theme label", () => {
+  it("renders the current theme icon and exposes it via aria-label", () => {
     localStorage.setItem(STORAGE_KEY, "halo");
     render(<ThemeToggle />);
-    expect(screen.getByRole("button")).toHaveTextContent(/Halo/);
+    const btn = screen.getByRole("button");
+    expect(btn).toHaveTextContent("☀");
+    expect(btn).toHaveAttribute("aria-label", expect.stringContaining("halo"));
   });
 
   it("clicking toggles between halo and geek", () => {
@@ -20,23 +22,24 @@ describe("ThemeToggle", () => {
     render(<ThemeToggle />);
     const btn = screen.getByRole("button");
     fireEvent.click(btn);
-    expect(btn).toHaveTextContent(/Geek/);
+    expect(btn).toHaveTextContent("☾");
     expect(localStorage.getItem(STORAGE_KEY)).toBe("geek");
     fireEvent.click(btn);
-    expect(btn).toHaveTextContent(/Halo/);
+    expect(btn).toHaveTextContent("☀");
     expect(localStorage.getItem(STORAGE_KEY)).toBe("halo");
   });
 
   it("migrates legacy 'charcoal' to 'geek' on mount", () => {
     localStorage.setItem(STORAGE_KEY, "charcoal");
     render(<ThemeToggle />);
-    expect(screen.getByRole("button")).toHaveTextContent(/Geek/);
+    expect(screen.getByRole("button")).toHaveTextContent("☾");
     expect(localStorage.getItem(STORAGE_KEY)).toBe("geek");
   });
 
-  it("applies data-theme attribute on document root", () => {
+  it("applies data-theme attribute on document root when toggled", () => {
     localStorage.setItem(STORAGE_KEY, "halo");
     render(<ThemeToggle />);
-    expect(document.documentElement.getAttribute("data-theme")).toBe("halo");
+    fireEvent.click(screen.getByRole("button"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("geek");
   });
 });

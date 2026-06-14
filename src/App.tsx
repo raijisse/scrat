@@ -8,18 +8,22 @@ import { InvestissementsPage } from "./pages/InvestissementsPage";
 import { LivretsPage } from "./pages/LivretsPage";
 import { ImmobilierPage } from "./pages/ImmobilierPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
 import { EntryFormModal } from "./components/EntryFormModal";
 import { TabbedForm } from "./components/TabbedForm";
 import { applyTheme, getStoredTheme } from "./utils/theme";
+import { applyFont, getStoredFont, applyScale, getStoredScale } from "./utils/appearance";
 import { PrivacyProvider } from "./PrivacyContext";
 import { PerfUnitProvider } from "./PerfUnitContext";
 import "./App.css";
 
-// Apply theme before first paint
+// Apply theme + appearance before first paint
 applyTheme(getStoredTheme());
+applyFont(getStoredFont());
+applyScale(getStoredScale());
 
 function AppOverlays() {
   const { accounts, currency, showNewYear, setShowNewYear, reload } = useAppData();
@@ -51,6 +55,7 @@ function AppShellRoutes() {
           <Route path="/immobilier" element={<ImmobilierPage />} />
           <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
           <Route path="/objectifs" element={<ObjectifsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           {/* Redirects for old/stale paths */}
           <Route path="/badges" element={<Navigate to="/objectifs" replace />} />
           <Route path="/patrimoine" element={<Navigate to="/immobilier" replace />} />

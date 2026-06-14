@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { migrateLegacyTheme, getStoredTheme, setStoredTheme, STORAGE_KEY, type Theme } from "../theme";
+import { setTheme, getTheme } from "../theme";
 
 describe("migrateLegacyTheme", () => {
   it("maps midnight/charcoal/glacier to geek", () => {
@@ -68,5 +69,19 @@ describe("setStoredTheme", () => {
   it("does NOT touch the document data-theme attribute", () => {
     setStoredTheme("geek");
     expect(document.documentElement.getAttribute("data-theme")).toBeNull();
+  });
+});
+
+describe("theme store", () => {
+  beforeEach(() => { localStorage.clear(); document.documentElement.removeAttribute("data-theme"); });
+
+  it("setTheme persists, applies data-theme, and getTheme reflects it", () => {
+    setTheme("geek");
+    expect(getTheme()).toBe("geek");
+    expect(localStorage.getItem(STORAGE_KEY)).toBe("geek");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("geek");
+    setTheme("halo");
+    expect(getTheme()).toBe("halo");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("halo");
   });
 });

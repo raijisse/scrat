@@ -88,4 +88,20 @@ describe("Sidebar", () => {
       expect(onSearchClick).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("shows the Réglages nav item", () => {
+    renderAt("/");
+    expect(screen.getByText("Réglages")).toBeInTheDocument();
+  });
+
+  it("no longer renders the SCRAT brandname text", () => {
+    renderAt("/");
+    expect(screen.queryByText("SCRAT")).not.toBeInTheDocument();
+  });
+
+  it("renders the theme and privacy toggles in the header", () => {
+    renderAt("/", { onSearchClick: () => {} });
+    expect(screen.getByRole("button", { name: /Thème/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /masquer les montants|afficher les montants/i })).toBeInTheDocument();
+  });
 });
