@@ -151,6 +151,19 @@ export function setAccountTarget(
   });
 }
 
+export function setAccountEnvelope(
+  profile: string,
+  accountId: string,
+  envelopeType: string,
+  openingDate: string | null,
+): Promise<boolean> {
+  return postJson(`/api/account-envelope/${profile}`, {
+    account_id: accountId,
+    envelope_type: envelopeType,
+    opening_date: openingDate,
+  });
+}
+
 export function setUltimateTarget(
   profile: string,
   amount: number,
