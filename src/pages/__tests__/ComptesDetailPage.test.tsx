@@ -355,7 +355,7 @@ describe("ComptesDetailPage", () => {
   // Task 4 — pencil-only edit button
   it("renders the envelope edit button as a bare pencil with the full accessible name", () => {
     renderAt("pea");
-    const btn = screen.getByRole("button", { name: "Modifier l'enveloppe fiscale" });
+    const btn = screen.getByRole("button", { name: "Éditer le compte" });
     expect(btn.textContent?.trim()).toBe("✎");
   });
 

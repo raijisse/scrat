@@ -12,7 +12,7 @@ import { CashEditor } from "../components/CashEditor";
 import { buildChartPoints } from "../utils/chartSeries";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
-import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
+import { AccountEditModal } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { FoyerPanel } from "../components/FoyerPanel";
 import { GeoDonut } from "../components/GeoDonut";
@@ -149,7 +149,7 @@ export function ComptesDetailPage() {
               )}
             </div>
           )}
-          <button className="edit-btn compte-detail-envelope-btn" title="Modifier l'enveloppe fiscale" aria-label="Modifier l'enveloppe fiscale" onClick={() => setEnvelopeEditing(true)}>✎</button>
+          <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}>✎</button>
         </header>
 
         <div className="compte-detail-summary">
@@ -387,7 +387,7 @@ export function ComptesDetailPage() {
       )}
 
       {envelopeEditing && (
-        <EnvelopeEditModal
+        <AccountEditModal
           account={account}
           onClose={() => setEnvelopeEditing(false)}
           onSaved={() => reload()}

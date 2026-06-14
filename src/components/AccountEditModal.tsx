@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "../invoke-adapter";
+import type { Account, EnvelopeType } from "../types";
+import { ENVELOPE_LABELS, sidebarSection } from "../utils";
+import "./EntryFormModal.css";
+import "./EnvelopeEditModal.css";
+
+const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
+
+interface Props {
+  account: Account;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export function AccountEditModal({ account, onClose, onSaved }: Props) {
+  const [label, setLabel] = useState(account.label);
+  const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(account.envelope_type);
+  const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
+  const [balance, setBalance] = useState(String(account.initial_balance));
+  const [busy, setBusy] = useState(false);
+
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  const isLivret = sidebarSection(envelopeType) === "livrets";
+  const dated = DATED_TYPES.includes(envelopeType);
+  const labelInvalid = label.trim() === "";
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || labelInvalid) return;
+    setBusy(true);
+    try {
+      await invoke("update_account", {
+        accountId: account.id,
+        label: label.trim(),
+        envelopeType,
+        openingDate: dated && openingDate ? openingDate : null,
+        // Livrets edit their balance; investments keep theirs (cash via CashEditor).
+        initialBalance: isLivret ? (parseFloat(balance) || 0) : account.initial_balance,
+      });
+      onSaved();
+      onClose();
+    } catch (err) {
+      console.error("[scrat] update_account failed", err);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} />
+      <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Éditer le compte">
+        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}>✕</button></div>
+        <div className="modal-body">
+          <form onSubmit={submit}>
+            <h2 className="envelope-modal-title">Éditer le compte</h2>
+            <div className="envelope-modal-field">
+              <label className="envelope-modal-label" htmlFor="edit-account-label">Libellé</label>
+              <input id="edit-account-label" className="form-input" type="text" autoComplete="off" value={label} onChange={(e) => setLabel(e.target.value)} />
+            </div>
+            <div className="envelope-modal-field">
+              <label className="envelope-modal-label" htmlFor="edit-account-type">Type d'enveloppe</label>
+              <select id="edit-account-type" className="form-input" value={envelopeType} onChange={(e) => setEnvelopeType(e.target.value as EnvelopeType)}>
+                {(Object.keys(ENVELOPE_LABELS) as EnvelopeType[]).map((t) => <option key={t} value={t}>{ENVELOPE_LABELS[t]}</option>)}
+              </select>
+            </div>
+            {dated && (
+              <div className="envelope-modal-field">
+                <label className="envelope-modal-label" htmlFor="edit-account-opening">Date d'ouverture</label>
+                <input id="edit-account-opening" className="form-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
+              </div>
+            )}
+            {isLivret && (
+              <div className="envelope-modal-field">
+                <label className="envelope-modal-label" htmlFor="edit-account-balance">Solde actuel</label>
+                <input id="edit-account-balance" className="form-input" type="number" step="any" value={balance} onChange={(e) => setBalance(e.target.value)} />
+              </div>
+            )}
+            <div className="envelope-modal-actions">
+              <button type="button" className="envelope-modal-cancel" onClick={onClose}>Annuler</button>
+              <button type="submit" className="envelope-modal-submit" disabled={busy || labelInvalid}>{busy ? "..." : "Enregistrer"}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </>
+  );
+}
