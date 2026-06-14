@@ -809,6 +809,37 @@ pub fn delete_account(profile: &str, account_id: &str) -> Result<bool, StorageEr
     Ok(removed)
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn add_account(
+    profile: &str,
+    label: String,
+    envelope_type: EnvelopeType,
+    initial_balance: f64,
+    target: f64,
+    opening_date: Option<NaiveDate>,
+) -> Result<Account, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    // color is display-inert post-palette-refactor; default to the section hue.
+    let color = if envelope_type.is_investment() { "#b388ff" } else { "#7c6fd8" };
+    let account = Account {
+        id: Uuid::new_v4().to_string(),
+        label,
+        initial_balance,
+        target,
+        color: color.to_string(),
+        target_history: HashMap::new(),
+        total_deposits: None,
+        envelope_type,
+        opening_date,
+        needs_typing: false,
+        legacy_category: None,
+    };
+    data.accounts.push(account.clone());
+    save_data(profile, &data)?;
+    Ok(account)
+}
+
 pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<NaiveDate>) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;

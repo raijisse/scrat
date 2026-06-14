@@ -60,6 +60,23 @@ pub fn delete_account(state: State<'_, AppState>, account_id: String) -> Result<
 }
 
 #[tauri::command]
+pub fn add_account(
+    state: State<'_, AppState>,
+    label: String,
+    envelope_type: EnvelopeType,
+    initial_balance: f64,
+    target: f64,
+    opening_date: Option<String>,
+) -> Result<Account, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    let date = match opening_date {
+        Some(s) => Some(s.parse::<NaiveDate>().map_err(|e| format!("invalid date: {e}"))?),
+        None => None,
+    };
+    storage::add_account(&profile, label, envelope_type, initial_balance, target, date).map_err(se)
+}
+
+#[tauri::command]
 pub fn get_monthly_snapshots(state: State<'_, AppState>) -> Result<Vec<MonthlySnapshot>, String> {
     let profile = state.current_profile.lock().unwrap();
     let data = storage::load_data(&profile).map_err(se)?;
