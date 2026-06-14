@@ -14,7 +14,6 @@ const NAV_ITEMS = [
 ];
 
 interface Props {
-  onAddClick: () => void;
   profiles: Profile[];
   currentProfile: string;
   onProfileSwitch: (id: string) => void;
@@ -24,7 +23,7 @@ interface Props {
   onSearchClick?: () => void;
 }
 
-export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch, onRefresh, loading, onSearchClick }: Props) {
+export function Sidebar({ profiles, currentProfile, onProfileSwitch, onRefresh, loading, onSearchClick }: Props) {
   return (
     <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
@@ -98,10 +97,6 @@ export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch,
       )}
 
       <div className="sidebar-foot">
-        <button className="sidebar-add" onClick={onAddClick}>
-          <span className="sidebar-icon">+</span>
-          <span>Ajouter</span>
-        </button>
         {onRefresh && (
           <button
             type="button"
