@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { Household, MaturityStatus } from "../../types";
 
@@ -138,5 +138,12 @@ describe("LivretsPage", () => {
     };
     renderLivrets();
     expect(screen.getByText(/Aucun livret/i)).toBeTruthy();
+  });
+
+  it("shows a '+ Nouveau compte' button that opens the account form", () => {
+    renderLivrets();
+    const btn = screen.getByRole("button", { name: /Nouveau compte/i });
+    fireEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Nouveau compte/i })).toBeInTheDocument();
   });
 });
