@@ -10,9 +10,10 @@ interface Props {
   profiles: Profile[];
   currency: string;
   ceiling?: CeilingStatus;
+  onEdit?: () => void;
 }
 
-export function FoyerPanel({ household, saving, profiles, currency, ceiling }: Props) {
+export function FoyerPanel({ household, saving, profiles, currency, ceiling, onEdit }: Props) {
   const money = useMoney();
   const isCouple = household.declarants.length >= 2;
   const storeKey = `scrat.foyer.integrated.${household.id}`;
@@ -30,7 +31,10 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling }: P
   if (!saving.complete) {
     return (
       <section className="foyer-panel foyer-incomplete">
-        <span className="foyer-title">{household.label} — économie d'impôt</span>
+        <header className="foyer-head">
+          <span className="foyer-title">{household.label} — économie d'impôt</span>
+          {onEdit && <button className="edit-btn" aria-label="Éditer le foyer" onClick={onEdit}>✎</button>}
+        </header>
         <p className="foyer-hint">À compléter : renseigne le revenu et les parts du foyer.</p>
       </section>
     );
@@ -45,6 +49,7 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling }: P
             {integrated ? "Vue intégrée" : "Vue cloisonnée"}
           </button>
         )}
+        {onEdit && <button className="edit-btn" aria-label="Éditer le foyer" onClick={onEdit}>✎</button>}
       </header>
       {saving.total_deductible === 0 ? (
         <p className="foyer-zero">

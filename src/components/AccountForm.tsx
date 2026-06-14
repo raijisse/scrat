@@ -15,9 +15,10 @@ const LIVRET_TYPES: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "other"]
 interface Props {
   section: "investissements" | "livrets";
   onClose: () => void;
+  onCreated?: (account: Account) => void;
 }
 
-export function AccountForm({ section, onClose }: Props) {
+export function AccountForm({ section, onClose, onCreated }: Props) {
   const navigate = useNavigate();
   const { reload } = useAppData();
   const isLivret = section === "livrets";
@@ -54,6 +55,13 @@ export function AccountForm({ section, onClose }: Props) {
         openingDate: dated && openingDate ? openingDate : null,
       });
       await reload();
+      if (onCreated) {
+        onCreated(created);
+        // reset so the user can add another without leaving the wizard
+        setLabel(""); setBalance(""); setTarget(""); setOpeningDate("");
+        setBusy(false);
+        return;
+      }
       onClose();
       navigate(`/comptes/${created.id}`);
     } catch (err) {

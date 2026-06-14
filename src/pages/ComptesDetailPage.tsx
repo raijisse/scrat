@@ -16,6 +16,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { AccountEditModal } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { FoyerPanel } from "../components/FoyerPanel";
+import { HouseholdModal } from "../components/HouseholdModal";
 import { GeoDonut } from "../components/GeoDonut";
 import { GeoMap } from "../components/GeoMap";
 import { GeoZoneEditor } from "../components/GeoZoneEditor";
@@ -41,6 +42,7 @@ export function ComptesDetailPage() {
   const [addingEntry, setAddingEntry] = useState(false);
   const [objEditing, setObjEditing] = useState(false);
   const [objDraft, setObjDraft] = useState("");
+  const [foyerEditing, setFoyerEditing] = useState(false);
   const deletingRef = useRef(false);
 
   const account = accounts.find((a) => a.id === accountId);
@@ -195,16 +197,30 @@ export function ComptesDetailPage() {
         </div>
       )}
 
-      {account.envelope_type === "per" && perHousehold && perSaving && (
+      {account.envelope_type === "per" && (
         <div className="compte-detail-foyer">
-          <FoyerPanel
-            household={perHousehold}
-            saving={perSaving}
-            ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
-            profiles={profiles}
-            currency={currency}
-          />
+          {perHousehold && perSaving ? (
+            <FoyerPanel
+              household={perHousehold}
+              saving={perSaving}
+              ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
+              profiles={profiles}
+              currency={currency}
+              onEdit={() => setFoyerEditing(true)}
+            />
+          ) : (
+            <button className="section-page-add" onClick={() => setFoyerEditing(true)}>+ Configurer mon foyer fiscal</button>
+          )}
         </div>
+      )}
+
+      {foyerEditing && (
+        <HouseholdModal
+          profiles={profiles}
+          household={perHousehold ?? null}
+          onClose={() => setFoyerEditing(false)}
+          onSaved={() => { setFoyerEditing(false); reload(); }}
+        />
       )}
 
       {isInvestmentAccount && (

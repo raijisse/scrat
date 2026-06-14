@@ -15,6 +15,7 @@ const baseAppData = {
   accounts: [
     { id: "pea", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
     { id: "livret-a", label: "Livret A", initial_balance: 500, target: 1000, color: "#fff", target_history: {}, category: "savings", envelope_type: "livret_a" },
+    { id: "per", label: "PER", initial_balance: 0, target: 6000, color: "#fff", target_history: {}, category: "retirement", envelope_type: "per" },
   ],
   entries,
   projection: {
@@ -23,6 +24,7 @@ const baseAppData = {
     per_account: [
       { account_id: "pea", current_balance: 1500, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
       { account_id: "livret-a", current_balance: 500, target: 1000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
+      { account_id: "per", current_balance: 0, target: 6000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
     ],
     estimated_target_date: null,
   },
@@ -32,11 +34,28 @@ const baseAppData = {
   deleteEntry,
   reload,
   maturities: [] as MaturityStatus[],
-  households: [] as Household[],
+  households: [
+    {
+      id: "h1",
+      label: "Mon foyer",
+      parts: 2,
+      mutualize_ceilings: false,
+      declarants: [{ profile_id: "regis", taxable_income: 40000 }],
+    },
+  ] as Household[],
   currentProfile: "regis",
-  taxSavings: [] as TaxSaving[],
+  taxSavings: [
+    {
+      household_id: "h1",
+      total_deductible: 0,
+      total_saving: 0,
+      per_declarant: [],
+      marginal_rate: 0,
+      complete: true,
+    },
+  ] as TaxSaving[],
   ceilingStatus: [] as CeilingStatus[],
-  profiles: [] as Profile[],
+  profiles: [{ id: "regis", name: "Régis", color: "#8b5cf6" }] as Profile[],
   portfolios: {} as Record<string, Portfolio>,
   accountHistory: {} as Record<string, DailyPoint[]>,
 };
@@ -642,5 +661,17 @@ describe("ComptesDetailPage", () => {
   it("does not show '+ Opération' on an investment account (cash/positions cover it)", () => {
     renderAt("pea");
     expect(screen.queryByRole("button", { name: /\+ Opération/i })).toBeNull();
+  });
+
+  it("shows an Éditer le foyer affordance on a PER account that has a household", () => {
+    // baseAppData must include a PER account "per" + a household whose declarant is currentProfile.
+    renderAt("per");
+    expect(screen.getByRole("button", { name: /Éditer le foyer/i })).toBeInTheDocument();
+  });
+
+  it("shows a Configurer mon foyer button on a PER account with no household", () => {
+    mockAppData = { ...baseAppData, households: [] } as unknown as typeof baseAppData;
+    renderAt("per");
+    expect(screen.getByRole("button", { name: /Configurer mon foyer/i })).toBeInTheDocument();
   });
 });
