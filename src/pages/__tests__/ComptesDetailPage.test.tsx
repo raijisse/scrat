@@ -596,20 +596,26 @@ describe("ComptesDetailPage", () => {
     expect(screen.getByText(/1\s?200/)).toBeTruthy();
   });
 
-  it("asks for confirmation before deleting the account", () => {
+  it("opens a typed-confirm modal before deleting the account", () => {
     invokeMock.mockReset();
     renderAt("pea");
     fireEvent.click(screen.getByRole("button", { name: /Supprimer ce compte/i }));
-    expect(screen.getByText(/et tout son historique/i)).toBeTruthy();
+    // modal opened: warning + the "type supprimer" affordance, no invoke yet
+    expect(screen.getByText(/irréversible et efface tout l'historique/i)).toBeTruthy();
+    expect(screen.getByLabelText(/tape/i)).toBeTruthy();
     expect(invokeMock).not.toHaveBeenCalledWith("delete_account", expect.anything());
   });
 
-  it("deletes the account on confirm", async () => {
+  it("deletes the account only after typing 'supprimer' in the modal", async () => {
     invokeMock.mockReset();
     invokeMock.mockResolvedValue(true);
     renderAt("pea");
     fireEvent.click(screen.getByRole("button", { name: /Supprimer ce compte/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^Confirmer$/i }));
+    const confirmBtn = screen.getByRole("button", { name: /^Supprimer$/i }) as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(true); // disabled until the word is typed
+    fireEvent.change(screen.getByLabelText(/tape/i), { target: { value: "supprimer" } });
+    expect(confirmBtn.disabled).toBe(false);
+    fireEvent.click(confirmBtn);
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("delete_account", { accountId: "pea" }));
     await waitFor(() => expect(reload).toHaveBeenCalled()); // post-delete refresh fired
   });

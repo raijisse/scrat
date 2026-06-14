@@ -14,6 +14,7 @@ import { buildChartPoints } from "../utils/chartSeries";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
 import { EnvelopeEditModal } from "../components/EnvelopeEditModal";
+import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { FoyerPanel } from "../components/FoyerPanel";
 import { GeoDonut } from "../components/GeoDonut";
 import { GeoMap } from "../components/GeoMap";
@@ -368,28 +369,28 @@ export function ComptesDetailPage() {
 
       {isTauri && (
         <div className="compte-detail-danger">
-          {confirmingDelete ? (
-            <span className="compte-detail-danger-confirm">
-              Supprimer {account.label} et tout son historique ? Irréversible.
-              <button className="op-confirm-yes" onClick={async () => {
-                try {
-                  await invoke("delete_account", { accountId: account.id });
-                  // Navigate BEFORE reload: reload() drops the deleted account from
-                  // state, and this page's `if (!account) return <Navigate to="/">`
-                  // guard would fire first, landing on the dashboard instead of the
-                  // section. Leaving the page first avoids that stale-account render.
-                  navigate(backPath);
-                  reload();
-                } catch {
-                  setConfirmingDelete(false); // backend failed — don't leave the confirm UI stuck
-                }
-              }}>Confirmer</button>
-              <button className="op-confirm-no" aria-label="Annuler" onClick={() => setConfirmingDelete(false)}>✕</button>
-            </span>
-          ) : (
-            <button className="compte-detail-delete-btn" onClick={() => setConfirmingDelete(true)}>Supprimer ce compte</button>
-          )}
+          <button className="compte-detail-delete-btn" onClick={() => setConfirmingDelete(true)}>Supprimer ce compte</button>
         </div>
+      )}
+
+      {confirmingDelete && (
+        <DeleteAccountModal
+          accountLabel={account.label}
+          onClose={() => setConfirmingDelete(false)}
+          onConfirm={async () => {
+            try {
+              await invoke("delete_account", { accountId: account.id });
+              // Navigate BEFORE reload: reload() drops the deleted account from
+              // state, and this page's `if (!account) return <Navigate to="/">`
+              // guard would fire first, landing on the dashboard instead of the
+              // section. Leaving the page first avoids that stale-account render.
+              navigate(backPath);
+              reload();
+            } catch {
+              setConfirmingDelete(false); // backend failed — don't leave the confirm UI stuck
+            }
+          }}
+        />
       )}
 
       {envelopeEditing && (
