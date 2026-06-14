@@ -34,3 +34,29 @@ export function setStoredTheme(theme: Theme): void {
 export function applyTheme(theme: Theme): void {
   document.documentElement.setAttribute("data-theme", theme);
 }
+
+import { useSyncExternalStore } from "react";
+
+const listeners = new Set<() => void>();
+
+/** Current theme (reads localStorage; stable primitive so useSyncExternalStore is happy). */
+export function getTheme(): Theme {
+  return getStoredTheme();
+}
+
+export function setTheme(next: Theme): void {
+  setStoredTheme(next);
+  applyTheme(next);
+  listeners.forEach((l) => l());
+}
+
+function subscribeTheme(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Shared theme state — every consumer re-renders when the theme changes anywhere. */
+export function useTheme(): [Theme, (t: Theme) => void] {
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, getTheme);
+  return [theme, setTheme];
+}

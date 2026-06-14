@@ -1,32 +1,24 @@
-import { useEffect, useState } from "react";
-import { applyTheme, getStoredTheme, setStoredTheme, type Theme } from "../utils/theme";
+import { useTheme, getStoredTheme, type Theme } from "../utils/theme";
 import "./ThemeToggle.css";
 
-const LABELS: Record<Theme, string> = {
-  halo: "☀ Halo",
-  geek: "▲ Geek",
+// Icon-only in the compact sidebar header slot; the labelled control lives in Settings.
+const ICONS: Record<Theme, string> = {
+  halo: "☀",
+  geek: "☾",
 };
 
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>(() => getStoredTheme());
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
-
-  const toggle = () => {
-    const next: Theme = theme === "halo" ? "geek" : "halo";
-    setStoredTheme(next);
-    setTheme(next);
-  };
+  const [theme, setTheme] = useTheme();
+  const toggle = () => setTheme(theme === "halo" ? "geek" : "halo");
 
   return (
     <button
       className="theme-toggle"
       onClick={toggle}
+      aria-label={`Thème : ${theme}. Cliquer pour basculer.`}
       title={`Thème actuel : ${theme}. Clique pour basculer.`}
     >
-      {LABELS[theme]}
+      {ICONS[theme]}
     </button>
   );
 }
