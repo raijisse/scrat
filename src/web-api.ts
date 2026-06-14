@@ -247,6 +247,26 @@ export function addAccount(
   });
 }
 
+export function updateAccount(
+  profile: string,
+  accountId: string,
+  label: string,
+  envelopeType: string,
+  openingDate: string | null,
+  initialBalance: number,
+): Promise<boolean> {
+  return fetch(`${API}/api/account/${profile}/${accountId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({
+      label,
+      envelope_type: envelopeType,
+      opening_date: openingDate,
+      initial_balance: initialBalance,
+    }),
+  }).then(r => handleResponse(r));
+}
+
 export function getPortfolio(
   profile: string,
   accountId: string,

@@ -840,6 +840,30 @@ pub fn add_account(
     Ok(account)
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn update_account(
+    profile: &str,
+    account_id: &str,
+    label: String,
+    envelope_type: EnvelopeType,
+    opening_date: Option<NaiveDate>,
+    initial_balance: f64,
+) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
+        account.label = label;
+        account.envelope_type = envelope_type;
+        account.opening_date = opening_date;
+        account.initial_balance = initial_balance;
+        account.needs_typing = false;
+        save_data(profile, &data)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<NaiveDate>) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;

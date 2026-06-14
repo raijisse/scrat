@@ -17,3 +17,19 @@ fn add_account_creates_with_uuid_and_defaults() {
     let after = storage::load_data(profile).unwrap();
     assert!(after.accounts.iter().any(|a| a.id == acc.id && a.label == "Mon PEA"));
 }
+
+#[test]
+fn update_account_changes_fields_and_clears_needs_typing() {
+    let (_tmp, _guard) = common::set_temp_data_dir("upd-acct");
+    let profile = "test";
+    let acc = storage::add_account(profile, "Old".into(), EnvelopeType::LivretA, 100.0, 0.0, None).unwrap();
+    let ok = storage::update_account(profile, &acc.id, "New".into(), EnvelopeType::Lep, None, 250.0).unwrap();
+    assert!(ok);
+    let after = storage::load_data(profile).unwrap();
+    let a = after.accounts.iter().find(|a| a.id == acc.id).unwrap();
+    assert_eq!(a.label, "New");
+    assert_eq!(a.envelope_type, EnvelopeType::Lep);
+    assert_eq!(a.initial_balance, 250.0);
+    assert!(!a.needs_typing);
+    assert!(!storage::update_account(profile, "nope", "X".into(), EnvelopeType::Other, None, 0.0).unwrap());
+}

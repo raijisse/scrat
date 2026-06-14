@@ -63,6 +63,14 @@ struct AddAccountPayload {
 }
 
 #[derive(Deserialize)]
+struct UpdateAccountPayload {
+    label: String,
+    envelope_type: storage::EnvelopeType,
+    opening_date: Option<NaiveDate>,
+    initial_balance: f64,
+}
+
+#[derive(Deserialize)]
 struct SetUltimateTargetPayload {
     amount: f64,
     target_date: Option<NaiveDate>,
@@ -436,6 +444,17 @@ async fn post_account(
     Ok(Json(account))
 }
 
+async fn put_account(
+    Path((profile, id)): Path<(String, String)>,
+    Json(payload): Json<UpdateAccountPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::update_account(
+        &profile, &id, payload.label, payload.envelope_type,
+        payload.opening_date, payload.initial_balance,
+    ).map_err(storage_err)?;
+    Ok(Json(updated))
+}
+
 async fn post_ultimate_target(
     Path(profile): Path<String>,
     Json(payload): Json<SetUltimateTargetPayload>,
@@ -586,6 +605,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/entry/{profile}", post(post_entry))
         .route("/api/entry/{profile}/{id}", axum::routing::delete(delete_entry_handler))
         .route("/api/account/{profile}/{id}", axum::routing::delete(delete_account_handler))
+        .route("/api/account/{profile}/{id}", axum::routing::put(put_account))
         .route("/api/account/{profile}", post(post_account))
         .route("/api/property-update/{profile}", post(post_property_update))
         .route("/api/property/{profile}", post(post_property))

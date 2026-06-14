@@ -77,6 +77,8 @@ if (isTauri) {
           return api.deleteAccount(_currentProfile, args!.accountId);
         case "add_account":
           return api.addAccount(_currentProfile, args!.label, args!.envelopeType, args!.initialBalance, args!.target, args!.openingDate ?? null);
+        case "update_account":
+          return api.updateAccount(_currentProfile, args!.accountId, args!.label, args!.envelopeType, args!.openingDate ?? null, args!.initialBalance);
         case "get_portfolio":
           return api.getPortfolio(_currentProfile, args!.accountId);
         case "search_ticker":
