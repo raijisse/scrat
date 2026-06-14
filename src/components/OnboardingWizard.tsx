@@ -1,0 +1,157 @@
+import { useState } from "react";
+import { invoke } from "../invoke-adapter";
+import { useAppData } from "../AppDataContext";
+import type { Account } from "../types";
+import { AccountForm } from "./AccountForm";
+import { AccountEditModal } from "./AccountEditModal";
+import { DeleteAccountModal } from "./DeleteAccountModal";
+import { HouseholdModal } from "./HouseholdModal";
+import "./OnboardingWizard.css";
+
+type Step = "welcome" | "accounts" | "foyer" | "objective";
+
+interface Props {
+  onDone: () => void;
+}
+
+export function OnboardingWizard({ onDone }: Props) {
+  const { accounts, profiles, reload } = useAppData();
+  const [step, setStep] = useState<Step>("welcome");
+  const [mode, setMode] = useState<null | "fresh" | "examples">(null);
+  const [addingSection, setAddingSection] = useState<null | "investissements" | "livrets">(null);
+  const [editing, setEditing] = useState<Account | null>(null);
+  const [deleting, setDeleting] = useState<Account | null>(null);
+  const [foyerOpen, setFoyerOpen] = useState(false);
+  const [objAmount, setObjAmount] = useState("");
+  const [objDate, setObjDate] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const clearDemo = async () => {
+    setBusy(true);
+    try {
+      for (const a of accounts) await invoke("delete_account", { accountId: a.id });
+      await reload();
+      setMode("fresh");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishObjective = async () => {
+    const amount = parseFloat(objAmount);
+    if (Number.isFinite(amount) && amount > 0) {
+      await invoke("set_ultimate_target", { amount, targetDate: objDate || null });
+      await reload();
+    }
+    onDone();
+  };
+
+  return (
+    <>
+      <div className="onboarding-overlay">
+        <div className="onboarding-card" role="dialog" aria-modal="true" aria-label="Mise en place">
+          {step === "welcome" && (
+            <div className="onboarding-step">
+              <h1 className="onboarding-title">Bienvenue dans Scrat</h1>
+              <p className="onboarding-lead">
+                Scrat suit la <b>performance</b> de ton épargne et la <b>progression vers tes objectifs</b> —
+                de quoi rester motivé. Configurons tes comptes en deux minutes.
+              </p>
+              <div className="onboarding-actions">
+                <button className="onboarding-primary" onClick={() => setStep("accounts")}>C'est parti</button>
+              </div>
+            </div>
+          )}
+
+          {step === "accounts" && (
+            <div className="onboarding-step">
+              <h2 className="onboarding-step-title">Tes comptes</h2>
+              {mode === null ? (
+                <>
+                  <p className="onboarding-lead">Les comptes affichés sont des exemples. Comment démarrer ?</p>
+                  <div className="onboarding-actions">
+                    <button className="onboarding-primary" disabled={busy} onClick={clearDemo}>Repartir de zéro</button>
+                    <button className="onboarding-secondary" onClick={() => setMode("examples")}>Partir des exemples et adapter</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <ul className="onboarding-account-list">
+                    {accounts.map((a) => (
+                      <li key={a.id} className="onboarding-account-row">
+                        <span>{a.label}</span>
+                        <span className="onboarding-account-actions">
+                          <button className="edit-btn" aria-label={`Éditer ${a.label}`} onClick={() => setEditing(a)}>✎</button>
+                          <button className="edit-btn" aria-label={`Supprimer ${a.label}`} onClick={() => setDeleting(a)}>✕</button>
+                        </span>
+                      </li>
+                    ))}
+                    {accounts.length === 0 && <li className="onboarding-empty">Aucun compte — ajoute les tiens.</li>}
+                  </ul>
+                  <div className="onboarding-add-row">
+                    <button className="onboarding-secondary" onClick={() => setAddingSection("investissements")}>+ Compte d'investissement</button>
+                    <button className="onboarding-secondary" onClick={() => setAddingSection("livrets")}>+ Livret</button>
+                  </div>
+                  <div className="onboarding-actions">
+                    <button className="onboarding-primary" onClick={() => setStep("foyer")}>Continuer</button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {step === "foyer" && (
+            <div className="onboarding-step">
+              <h2 className="onboarding-step-title">Foyer fiscal</h2>
+              <p className="onboarding-lead">Optionnel — pour estimer l'économie d'impôt de tes versements PER.</p>
+              <div className="onboarding-actions">
+                <button className="onboarding-secondary" onClick={() => setFoyerOpen(true)}>Configurer mon foyer</button>
+                <button className="onboarding-primary" onClick={() => setStep("objective")}>Passer</button>
+              </div>
+            </div>
+          )}
+
+          {step === "objective" && (
+            <div className="onboarding-step">
+              <h2 className="onboarding-step-title">Objectif long terme</h2>
+              <p className="onboarding-lead">Optionnel — un cap qui motive (ex. ton patrimoine cible).</p>
+              <label className="onboarding-field">
+                <span>Montant</span>
+                <input className="form-input" type="number" step="any" value={objAmount} onChange={(e) => setObjAmount(e.target.value)} />
+              </label>
+              <label className="onboarding-field">
+                <span>Date cible (optionnel)</span>
+                <input className="form-input" type="date" value={objDate} onChange={(e) => setObjDate(e.target.value)} />
+              </label>
+              <div className="onboarding-actions">
+                <button className="onboarding-secondary" onClick={onDone}>Passer</button>
+                <button className="onboarding-primary" onClick={finishObjective}>Terminer</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {addingSection && (
+        <AccountForm
+          section={addingSection}
+          onClose={() => setAddingSection(null)}
+          onCreated={() => reload()}
+        />
+      )}
+      {editing && (
+        <AccountEditModal account={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />
+      )}
+      {deleting && (
+        <DeleteAccountModal
+          accountLabel={deleting.label}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => { await invoke("delete_account", { accountId: deleting.id }); setDeleting(null); reload(); }}
+        />
+      )}
+      {foyerOpen && (
+        <HouseholdModal profiles={profiles} household={null} onClose={() => setFoyerOpen(false)} onSaved={() => { setFoyerOpen(false); reload(); }} />
+      )}
+    </>
+  );
+}
