@@ -210,6 +210,12 @@ describe("DashboardPage", () => {
     expect(screen.queryByText(/sur 1 an/)).toBeNull();
   });
 
+  it("shows the annual objective amount under the progress %", () => {
+    renderDashboard();
+    // projection.total_target = 91200 → "91 200 €" rendered under the KPI
+    expect(screen.getByText(/91\s*200/)).toBeInTheDocument();
+  });
+
   it("renders period tabs for the chart", () => {
     renderDashboard();
     expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
