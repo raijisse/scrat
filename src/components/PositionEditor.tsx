@@ -4,8 +4,6 @@ import type { Position } from "../types";
 import "./PositionEditor.css";
 
 type Mode = "buy" | "sell" | "correct";
-type BuyFunding = "versement" | "cash" | "rien";
-type SellProceeds = "cash" | "retire";
 
 interface Props {
   accountId: string;
@@ -21,8 +19,7 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
   const [shares, setShares] = useState(mode === "correct" ? String(position?.shares ?? "") : "");
   const [pru, setPru] = useState(mode === "correct" ? String(position?.avg_cost ?? "") : "");
   const [price, setPrice] = useState(livePrice != null ? String(livePrice) : "");
-  const [funding, setFunding] = useState<BuyFunding>("versement");
-  const [proceeds, setProceeds] = useState<SellProceeds>("cash");
+  const [deposit, setDeposit] = useState("");        // "versement préalable" (buy, when short)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -31,11 +28,19 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
   const p = parseFloat(price);
   const amount = Number.isFinite(n) && Number.isFinite(p) ? n * p : NaN;
 
+  const cost = mode !== "correct" && Number.isFinite(amount) ? amount : 0;
+  const shortfall = mode === "buy" ? Math.max(0, round2(cost - currentCash)) : 0;
+  const needsDeposit = shortfall > 0;
+  // default the deposit field to the shortfall the first time it's needed:
+  const depositValue = deposit === "" && needsDeposit ? String(shortfall) : deposit;
+  const depositNum = parseFloat(depositValue);
+  const depositInvalid = needsDeposit && (!Number.isFinite(depositNum) || depositNum < shortfall);
+
   const sharesInvalid = !Number.isFinite(n) || n <= 0;
   const priceInvalid = mode !== "correct" && (!Number.isFinite(p) || p <= 0);
   const pruInvalid = mode === "correct" && (!Number.isFinite(parseFloat(pru)) || parseFloat(pru) < 0);
   const oversell = mode === "sell" && position != null && Number.isFinite(n) && n > position.shares;
-  const invalid = busy || sharesInvalid || priceInvalid || pruInvalid || oversell;
+  const invalid = busy || sharesInvalid || priceInvalid || pruInvalid || oversell || depositInvalid;
 
   const run = async () => {
     if (invalid || busyRef.current) return;
@@ -60,69 +65,34 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
     }
 
     if (mode === "buy") {
-      if (!position) {
-        // buy-new handled by the ComptesDetailPage variant (ticker provided via a wrapper);
-        // this component requires a position for buy. New-position add stays in the page.
-        setError("La mise à jour de la position a échoué.");
-        busyRef.current = false;
-        setBusy(false);
-        return;
-      }
+      if (!position) { setError("La mise à jour de la position a échoué."); busyRef.current = false; setBusy(false); return; }
       try {
         const newShares = position.shares + n;
         const newPru = (position.shares * position.avg_cost + n * p) / newShares;
         await invoke("update_position", { positionId: position.id, shares: newShares, avgCost: round2(newPru) });
-      } catch {
-        setError("La mise à jour de la position a échoué.");
-        busyRef.current = false;
-        setBusy(false);
-        return;
-      }
-      if (funding !== "rien") {
-        try {
-          if (funding === "versement") {
-            await invoke("add_entry", { accountId, date: today, contribution: amount, balance: currentCash, deductible: false });
-          } else {
-            await invoke("add_entry", { accountId, date: today, contribution: 0, balance: currentCash - amount, deductible: false });
-          }
-        } catch {
-          setError("Position mise à jour, mais l'écriture de financement a échoué — saisis le versement manuellement.");
-          onDone();
-          onClose();
-          return;
+      } catch { setError("La mise à jour de la position a échoué."); busyRef.current = false; setBusy(false); return; }
+      try {
+        let cash = currentCash;
+        if (needsDeposit) {
+          const dep = depositNum;                 // ≥ shortfall (validated)
+          cash = round2(cash + dep);
+          await invoke("add_entry", { accountId, date: today, contribution: dep, balance: cash, deductible: false }); // Versement (counts as versed)
         }
-      }
-      onDone();
-      onClose();
-      return;
+        await invoke("add_entry", { accountId, date: today, contribution: 0, balance: round2(cash - cost), deductible: false }); // buy spends cash
+      } catch { setError("Position mise à jour, mais l'écriture du cash a échoué — corrige manuellement."); onDone(); onClose(); return; }
+      onDone(); onClose(); return;
     }
 
     // sell
     try {
       const remaining = position!.shares - n;
-      if (remaining <= 0) {
-        await invoke("delete_position", { positionId: position!.id });
-      } else {
-        await invoke("update_position", { positionId: position!.id, shares: remaining, avgCost: position!.avg_cost });
-      }
-    } catch {
-      setError("La vente a échoué.");
-      busyRef.current = false;
-      setBusy(false);
-      return;
-    }
-    if (proceeds === "cash") {
-      try {
-        await invoke("add_entry", { accountId, date: today, contribution: 0, balance: currentCash + amount, deductible: false });
-      } catch {
-        setError("Position vendue, mais le produit n'a pas été ajouté au cash — saisis l'opération manuellement.");
-        onDone();
-        onClose();
-        return;
-      }
-    }
-    onDone();
-    onClose();
+      if (remaining <= 0) await invoke("delete_position", { positionId: position!.id });
+      else await invoke("update_position", { positionId: position!.id, shares: remaining, avgCost: position!.avg_cost });
+    } catch { setError("La vente a échoué."); busyRef.current = false; setBusy(false); return; }
+    try {
+      await invoke("add_entry", { accountId, date: today, contribution: 0, balance: round2(currentCash + amount), deductible: false });
+    } catch { setError("Position vendue, mais le produit n'a pas été ajouté au cash — corrige manuellement."); onDone(); onClose(); return; }
+    onDone(); onClose();
   };
 
   return (
@@ -139,18 +109,11 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
         <p className="pe-amount">{mode === "buy" ? "Coût" : "Produit"} : {amount.toFixed(2)} €</p>
       )}
 
-      {mode === "buy" && (
-        <div className="pe-funding">
-          <label><input type="radio" name="pe-fund" checked={funding === "versement"} onChange={() => setFunding("versement")} aria-label="Nouveau versement" /> Nouveau versement</label>
-          <label><input type="radio" name="pe-fund" checked={funding === "cash"} onChange={() => setFunding("cash")} aria-label="Cash du compte" /> Cash du compte (−{Number.isFinite(amount) ? amount.toFixed(0) : "0"} €)</label>
-          <label><input type="radio" name="pe-fund" checked={funding === "rien"} onChange={() => setFunding("rien")} aria-label="Dividendes / rien" /> Dividendes / rien</label>
-        </div>
-      )}
-      {mode === "sell" && (
-        <div className="pe-funding">
-          <label><input type="radio" name="pe-proc" checked={proceeds === "cash"} onChange={() => setProceeds("cash")} aria-label="Vers le cash" /> Vers le cash (+{Number.isFinite(amount) ? amount.toFixed(0) : "0"} €)</label>
-          <label><input type="radio" name="pe-proc" checked={proceeds === "retire"} onChange={() => setProceeds("retire")} aria-label="Retiré du compte" /> Retiré du compte</label>
-        </div>
+      {mode === "buy" && needsDeposit && (
+        <label className="form-field"><span className="form-label">Versement préalable</span>
+          <input className="form-input" type="number" step="any" aria-label="Versement préalable" value={depositValue} onChange={(e) => setDeposit(e.target.value)} />
+          <span className="pe-hint">Cash insuffisant ({currentCash.toFixed(0)} €). Dépose au moins {shortfall.toFixed(0)} € ; le surplus reste en cash.</span>
+        </label>
       )}
 
       {mode === "correct" && (

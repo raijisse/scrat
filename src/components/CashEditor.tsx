@@ -1,0 +1,99 @@
+import { useState } from "react";
+import { invoke } from "../invoke-adapter";
+import { isTauri } from "../platform";
+import { useMoney } from "../utils/money";
+import "./CashEditor.css";
+
+export interface CashPosition { id: string; ticker: string; label: string; shares: number; avgCost: number; currentPrice: number | null; }
+
+interface Props {
+  accountId: string;
+  currentCash: number;
+  currency?: string;
+  positions: CashPosition[];
+  onDone: () => void;
+}
+
+type Action = null | "versement" | "retrait" | "dividende" | "corriger";
+type DivMode = "cash" | "reinvest";
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
+export function CashEditor({ accountId, currentCash, currency = "EUR", positions, onDone }: Props) {
+  const money = useMoney();
+  const [action, setAction] = useState<Action>(null);
+  const [amount, setAmount] = useState("");
+  const [divMode, setDivMode] = useState<DivMode>("cash");
+  const [posId, setPosId] = useState(positions[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+
+  const today = () => new Date().toISOString().slice(0, 10);
+  const x = parseFloat(amount);
+  const amountInvalid = !Number.isFinite(x) || x <= 0;
+  const reset = () => { setAction(null); setAmount(""); setDivMode("cash"); };
+
+  const run = async () => {
+    if (busy || amountInvalid) return;
+    setBusy(true);
+    try {
+      if (action === "versement")
+        await invoke("add_entry", { accountId, date: today(), contribution: x, balance: round2(currentCash + x), deductible: false });
+      else if (action === "retrait")
+        await invoke("add_entry", { accountId, date: today(), contribution: -x, balance: round2(currentCash - x), deductible: false });
+      else if (action === "corriger")
+        await invoke("add_entry", { accountId, date: today(), contribution: 0, balance: round2(x), deductible: false });
+      else if (action === "dividende" && divMode === "cash")
+        await invoke("add_entry", { accountId, date: today(), contribution: 0, balance: round2(currentCash + x), deductible: false });
+      else if (action === "dividende" && divMode === "reinvest") {
+        const pos = positions.find((p) => p.id === posId);
+        if (pos) {
+          const price = pos.currentPrice ?? pos.avgCost;
+          const newShares = pos.shares + x / price;
+          const newPru = round2((pos.shares * pos.avgCost + x) / newShares);
+          await invoke("update_position", { positionId: pos.id, shares: round2(newShares), avgCost: newPru });
+        }
+      }
+      onDone();
+      reset();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="cash-editor">
+      <div className="cash-editor-head">
+        <span className="cd-label">Cash</span>
+        <b className="cash-editor-value">{money(currentCash, currency)}</b>
+      </div>
+      {isTauri && (
+        <div className="cash-editor-actions">
+          <button onClick={() => setAction("versement")}>Versement</button>
+          <button onClick={() => setAction("retrait")}>Retrait</button>
+          <button onClick={() => setAction("dividende")}>Dividende</button>
+          <button className="cash-editor-correct" onClick={() => setAction("corriger")}>⋯ Corriger</button>
+        </div>
+      )}
+      {action && (
+        <div className="cash-editor-form">
+          {action === "dividende" && (
+            <div className="cash-editor-divmode">
+              <label><input type="radio" name="divmode" checked={divMode === "cash"} onChange={() => setDivMode("cash")} aria-label="Reçu en cash" /> Reçu en cash</label>
+              <label><input type="radio" name="divmode" checked={divMode === "reinvest"} onChange={() => setDivMode("reinvest")} aria-label="Réinvesti" /> Réinvesti</label>
+              {divMode === "reinvest" && positions.length > 0 && (
+                <select className="form-input" aria-label="Position" value={posId} onChange={(e) => setPosId(e.target.value)}>
+                  {positions.map((p) => <option key={p.id} value={p.id}>{p.ticker} — {p.label}</option>)}
+                </select>
+              )}
+            </div>
+          )}
+          <label className="form-field"><span className="form-label">{action === "corriger" ? "Nouveau solde" : "Montant"}</span>
+            <input className="form-input" type="number" step="any" aria-label="Montant" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+          <div className="cash-editor-buttons">
+            <button className="form-submit" onClick={run} disabled={busy || amountInvalid}>OK</button>
+            <button className="form-cancel" onClick={reset}>Annuler</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

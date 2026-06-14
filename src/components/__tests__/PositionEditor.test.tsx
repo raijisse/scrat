@@ -11,42 +11,46 @@ const pos: Position = { id: "p1", account_id: "pea", ticker: "BNP.PA", label: "B
 beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(undefined); });
 
 describe("PositionEditor", () => {
-  it("buy: weighted-average PRU + cash funding lowers the balance", async () => {
+  it("buy with enough cash spends cash, no versement", async () => {
     render(<PositionEditor accountId="pea" mode="buy" position={pos} livePrice={100} currentCash={2000} onDone={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } });
-    // cours pre-filled to 100 (livePrice); cost = 600
-    fireEvent.click(screen.getByLabelText(/cash du compte/i));
+    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } }); // cost 600 ≤ 2000
     fireEvent.click(screen.getByText(/confirmer/i));
-    // new shares = 10; new PRU = (4*80 + 6*100)/10 = 92
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("update_position", { positionId: "p1", shares: 10, avgCost: 92 }));
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ accountId: "pea", contribution: 0, balance: 1400 }));
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 0, balance: 1400 })); // 2000 − 600
+    // exactly one add_entry (the buy), no separate versement
+    expect(invokeMock.mock.calls.filter((c) => c[0] === "add_entry").length).toBe(1);
   });
 
-  it("buy: versement funding creates a contribution entry at unchanged cash", async () => {
-    render(<PositionEditor accountId="pea" mode="buy" position={pos} livePrice={100} currentCash={2000} onDone={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } });
-    fireEvent.click(screen.getByLabelText(/versement/i));
+  it("buy short on cash shows a versement préalable field and deposits first, residual to cash", async () => {
+    render(<PositionEditor accountId="pea" mode="buy" position={pos} livePrice={100} currentCash={100} onDone={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } }); // cost 600 > cash 100
+    const dep = screen.getByLabelText(/versement préalable/i);
+    expect((dep as HTMLInputElement).value).toBe("500"); // default = shortfall 600 − 100
+    fireEvent.change(dep, { target: { value: "1000" } }); // deposit a round amount
     fireEvent.click(screen.getByText(/confirmer/i));
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 600, balance: 2000 })));
+    // versement first: contribution 1000, balance 1100 (100 + 1000)
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 1000, balance: 1100 })));
+    // then buy: contribution 0, balance 500 (1100 − 600) → residual 500
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 0, balance: 500 }));
   });
 
-  it("sell: reduces shares, keeps PRU, proceeds to cash", async () => {
+  it("sell credits the cash", async () => {
     render(<PositionEditor accountId="pea" mode="sell" position={pos} livePrice={100} currentCash={2000} onDone={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "1" } });
-    fireEvent.click(screen.getByLabelText(/vers le cash/i));
     fireEvent.click(screen.getByText(/confirmer/i));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("update_position", { positionId: "p1", shares: 3, avgCost: 80 }));
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 0, balance: 2100 })); // 2000 + 1*100
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 0, balance: 2100 })); // 2000 + 100
   });
 
-  it("sell all: deletes the position", async () => {
+  it("sell all deletes the position and still credits cash", async () => {
     render(<PositionEditor accountId="pea" mode="sell" position={pos} livePrice={100} currentCash={2000} onDone={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "4" } });
     fireEvent.click(screen.getByText(/confirmer/i));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("delete_position", { positionId: "p1" }));
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 0, balance: 2400 }));
   });
 
-  it("correct: updates shares + PRU, never touches cash", async () => {
+  it("correct updates shares + PRU, never an add_entry", async () => {
     render(<PositionEditor accountId="pea" mode="correct" position={pos} livePrice={100} currentCash={2000} onDone={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText(/pru/i), { target: { value: "81" } });
@@ -60,9 +64,8 @@ describe("PositionEditor", () => {
     invokeMock.mockImplementation((cmd: string) => cmd === "add_entry" ? Promise.reject(new Error("x")) : Promise.resolve(undefined));
     render(<PositionEditor accountId="pea" mode="buy" position={pos} livePrice={100} currentCash={2000} onDone={onDone} onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } });
-    fireEvent.click(screen.getByLabelText(/cash du compte/i));
     fireEvent.click(screen.getByText(/confirmer/i));
-    await waitFor(() => expect(screen.getByText(/financement a échoué/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/écriture du cash a échoué/i)).toBeTruthy());
     expect(onDone).toHaveBeenCalled();
   });
 

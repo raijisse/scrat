@@ -92,14 +92,6 @@
   margin: 0;
 }
 
-.pf-funding-option {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
-  cursor: pointer;
-}
-
 .pf-funding-actions {
   display: flex;
   gap: 8px;

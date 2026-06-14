@@ -1,0 +1,11 @@
+.cash-editor { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.cash-editor-head { display: flex; align-items: center; gap: 8px; }
+.cash-editor-value { margin-left: auto; }
+.cash-editor-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.cash-editor-actions button { font-size: 11px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.cash-editor-actions button:hover { color: var(--violet); border-color: var(--violet); }
+.cash-editor-correct { margin-left: auto; }
+.cash-editor-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.cash-editor-divmode { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 13px; }
+.cash-editor-divmode input[type="radio"] { accent-color: var(--violet); }
+.cash-editor-buttons { display: flex; gap: 8px; }

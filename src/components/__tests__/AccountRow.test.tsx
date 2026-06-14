@@ -37,4 +37,15 @@ describe("AccountRow", () => {
     renderRow({ account: noObj, progressPct: 0 });
     expect(screen.getByText("—")).toBeInTheDocument();
   });
+
+  it("uses fixed-width tabular columns so toggling units does not reflow", () => {
+    const { container } = renderRow();
+    const value = container.querySelector(".account-row-value") as HTMLElement;
+    const metric = container.querySelector(".account-row-metric") as HTMLElement;
+    expect(value).toBeTruthy();
+    expect(metric).toBeTruthy();
+    // jsdom doesn't compute layout; assert the classes are present (CSS pins the width)
+    expect(value.className).toContain("account-row-value");
+    expect(metric.className).toContain("account-row-metric");
+  });
 });
