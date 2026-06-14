@@ -45,4 +45,15 @@ describe("AccountForm", () => {
     fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "X" } });
     expect(btn.disabled).toBe(false);
   });
+
+  it("when onCreated is provided, calls it and does NOT navigate (stays put)", async () => {
+    const onCreated = vi.fn();
+    render(<AccountForm section="livrets" onClose={vi.fn()} onCreated={onCreated} />);
+    fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "Mon Livret" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: "new-id" })));
+    expect(navigate).not.toHaveBeenCalled();
+    // form reset so the user can add another
+    expect((screen.getByLabelText("Libellé") as HTMLInputElement).value).toBe("");
+  });
 });
