@@ -1,0 +1,47 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { FONT_KEY } from "../../utils/appearance";
+
+const invokeMock = vi.fn();
+vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+
+const reload = vi.fn();
+let hidden = false;
+const toggle = vi.fn(() => { hidden = !hidden; });
+vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload }) }));
+vi.mock("../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden, toggle }) }));
+
+import { SettingsPage } from "../SettingsPage";
+
+beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(true); reload.mockReset(); localStorage.clear(); hidden = false; toggle.mockClear(); });
+
+describe("SettingsPage", () => {
+  it("renders the three rubriques", () => {
+    render(<SettingsPage />);
+    expect(screen.getByText("Apparence")).toBeInTheDocument();
+    expect(screen.getByText("Confidentialité")).toBeInTheDocument();
+    expect(screen.getByText("Régional")).toBeInTheDocument();
+  });
+
+  it("changing the font persists it and applies --font-family", () => {
+    render(<SettingsPage />);
+    fireEvent.change(screen.getByLabelText("Police"), { target: { value: "inter" } });
+    expect(localStorage.getItem(FONT_KEY)).toBe("inter");
+    expect(document.documentElement.style.getPropertyValue("--font-family")).toContain("Inter");
+  });
+
+  it("changing the currency invokes set_currency then reloads", async () => {
+    render(<SettingsPage />);
+    fireEvent.change(screen.getByLabelText("Devise"), { target: { value: "USD" } });
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_currency", { currency: "USD" }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
+  it("the privacy switch reflects and toggles the context", () => {
+    render(<SettingsPage />);
+    const sw = screen.getByRole("switch", { name: /masquer les montants/i });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(sw);
+    expect(toggle).toHaveBeenCalled();
+  });
+});
