@@ -122,6 +122,7 @@ export function DashboardPage() {
         netWorth={netWorthValue}
         currency={currency}
         annualPctText={annualPctText}
+        annualTargetText={projection ? money(projection.total_target, currency) : undefined}
         perf={perf}
         perfLabel={periodDeltaLabel(period, chartData)}
         chart={<NetWorthAreaChart data={chartData} currency={currency} background />}

@@ -409,6 +409,13 @@ async fn post_ultimate_target(
     Ok(Json(true))
 }
 
+async fn delete_ultimate_target(
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    storage::clear_ultimate_target(&profile).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn post_yearly_targets(
     Path(profile): Path<String>,
     Json(payload): Json<SetYearlyTargetsPayload>,
@@ -547,6 +554,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/property/{profile}", post(post_property))
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
+        .route("/api/ultimate-target/{profile}", axum::routing::delete(delete_ultimate_target))
         .route("/api/yearly-targets/{profile}", post(post_yearly_targets))
         .route("/api/position/{profile}", post(post_position))
         .route("/api/position/{profile}/{id}", axum::routing::delete(delete_position_handler).put(put_position_handler))

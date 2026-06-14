@@ -7,6 +7,8 @@ interface Props {
   netWorth: number;
   currency: string;
   annualPctText: string;
+  /** Annual objective amount (e.g. "91 200 €"), shown under the progress %. */
+  annualTargetText?: string;
   objectiveLabel?: string;
   /** Investment performance over the selected period (€ + %), shown under the
    *  net worth. € and % come from the same source so they never contradict. */
@@ -20,6 +22,7 @@ export function Hero({
   netWorth,
   currency,
   annualPctText,
+  annualTargetText,
   objectiveLabel,
   perf,
   perfLabel,
@@ -47,6 +50,7 @@ export function Hero({
         <div className="hero-block">
           <div className="hero-label">Vers l'objectif annuel</div>
           <div className="hero-kpi green">{annualPctText}</div>
+          {annualTargetText && <div className="hero-kpi-sub">{annualTargetText}</div>}
         </div>
         {objectiveLabel && (
           <div className="hero-block">

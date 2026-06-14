@@ -38,3 +38,10 @@ pub fn set_ultimate_target(state: State<'_, AppState>, amount: f64, target_date:
     storage::set_ultimate_target(&profile, ut.amount, ut.target_date).map_err(se)?;
     Ok(ut)
 }
+
+#[tauri::command]
+pub fn clear_ultimate_target(state: State<'_, AppState>) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    storage::clear_ultimate_target(&profile).map_err(se)?;
+    Ok(true)
+}

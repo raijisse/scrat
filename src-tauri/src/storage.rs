@@ -817,6 +817,15 @@ pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<Naive
     Ok(())
 }
 
+/// Remove the long-term objective entirely (back to "no target set").
+pub fn clear_ultimate_target(profile: &str) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    data.ultimate_target = None;
+    save_data(profile, &data)?;
+    Ok(())
+}
+
 pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;

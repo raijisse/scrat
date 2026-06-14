@@ -134,6 +134,10 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
           setTargetDate(ultimateTarget.target_date ?? "");
           setEditing(true);
         }}>✎</button>
+        <button className="edit-btn" aria-label="Supprimer l'objectif long terme" onClick={async () => {
+          await invoke("clear_ultimate_target");
+          onTargetSet();
+        }}>✕</button>
       </div>
 
       <ProgressBar value={progressPct} color="var(--gold)" showMilestones />

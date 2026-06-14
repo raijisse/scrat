@@ -62,6 +62,15 @@
 .hero-kpi.green { color: var(--green); }
 .hero-kpi.violet { color: var(--violet); }
 
+/* Amount of the annual objective, under the progress %. */
+.hero-kpi-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── With-chart variant: area chart as background layer ───────────── */
 /* Full-bleed: the hero is the background of the main panel (Finary/Revolut
    style), not an inset card. Negative margins cancel the .appshell-content
