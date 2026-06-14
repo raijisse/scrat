@@ -28,7 +28,23 @@ export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch,
   return (
     <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
-        <div className="sidebar-mark">▲</div>
+        <div className="sidebar-mark" aria-hidden="true">
+          <svg viewBox="0 0 96 96" width="100%" height="100%">
+            <defs>
+              <linearGradient id="sidebarMarkGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#a78bfa" />
+                <stop offset="0.5" stopColor="#8b5cf6" />
+                <stop offset="1" stopColor="#6d28d9" />
+              </linearGradient>
+            </defs>
+            <rect width="96" height="96" rx="22" fill="url(#sidebarMarkGrad)" />
+            <g fill="none" stroke="#ffffff" strokeLinejoin="round">
+              <path d="M48 26 L70 70 L26 70 Z" strokeWidth="6.5" />
+              <path d="M48 41 L61 67 L35 67 Z" strokeWidth="6" />
+            </g>
+            <path d="M48 54 L55 65 L41 65 Z" fill="#ffffff" stroke="#ffffff" strokeWidth="4" strokeLinejoin="round" />
+          </svg>
+        </div>
         <ThemeToggle />
         <PrivacyToggle />
         {onSearchClick && (
