@@ -14,12 +14,16 @@ const entries: Entry[] = [
 const baseAppData = {
   accounts: [
     { id: "pea", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
+    { id: "livret-a", label: "Livret A", initial_balance: 500, target: 1000, color: "#fff", target_history: {}, category: "savings", envelope_type: "livret_a" },
   ],
   entries,
   projection: {
     total_current: 0,
     total_target: 0,
-    per_account: [{ account_id: "pea", current_balance: 1500, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
+    per_account: [
+      { account_id: "pea", current_balance: 1500, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
+      { account_id: "livret-a", current_balance: 500, target: 1000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
+    ],
     estimated_target_date: null,
   },
   snapshots: [],
@@ -628,5 +632,15 @@ describe("ComptesDetailPage", () => {
     fireEvent.click(confirmBtn);
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("delete_account", { accountId: "pea" }));
     await waitFor(() => expect(reload).toHaveBeenCalled()); // post-delete refresh fired
+  });
+
+  it("shows '+ Opération' on a livret and not on an investment account", () => {
+    renderAt("livret-a");
+    expect(screen.getByRole("button", { name: /\+ Opération/i })).toBeInTheDocument();
+  });
+
+  it("does not show '+ Opération' on an investment account (cash/positions cover it)", () => {
+    renderAt("pea");
+    expect(screen.queryByRole("button", { name: /\+ Opération/i })).toBeNull();
   });
 });
