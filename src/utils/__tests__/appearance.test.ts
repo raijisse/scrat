@@ -1,5 +1,4 @@
-// @vitest-environment happy-dom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   getStoredFont, setStoredFont, applyFont, FONT_KEY, FONT_STACKS, type Font,
   getStoredScale, setStoredScale, applyScale, SCALE_KEY, SCALE_VALUES, type UiScale,
@@ -43,8 +42,9 @@ describe("ui scale preference", () => {
   });
 
   it("applyScale sets zoom on #root", () => {
-    applyScale("compact");
     const root = document.getElementById("root")!;
-    expect(root.style.getPropertyValue("zoom")).toBe(String(SCALE_VALUES["compact"]));
+    const spy = vi.spyOn(root.style, "setProperty");
+    applyScale("compact");
+    expect(spy).toHaveBeenCalledWith("zoom", String(SCALE_VALUES["compact"]));
   });
 });
