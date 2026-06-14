@@ -111,6 +111,7 @@ pub fn run() {
             commands::badges::unlock_badge,
             commands::badges::get_ultimate_target,
             commands::badges::set_ultimate_target,
+            commands::badges::clear_ultimate_target,
             // portfolio
             commands::portfolio::add_position,
             commands::portfolio::update_position,

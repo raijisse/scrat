@@ -162,6 +162,13 @@ export function setUltimateTarget(
   });
 }
 
+export function clearUltimateTarget(profile: string): Promise<boolean> {
+  return fetch(`${API}/api/ultimate-target/${profile}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  }).then(r => handleResponse(r));
+}
+
 export function addPosition(
   profile: string,
   accountId: string,

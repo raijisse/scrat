@@ -57,6 +57,8 @@ if (isTauri) {
           return false;
         case "set_ultimate_target":
           return api.setUltimateTarget(_currentProfile, args!.amount, args!.targetDate ?? null);
+        case "clear_ultimate_target":
+          return api.clearUltimateTarget(_currentProfile);
         case "set_account_target":
           return api.setAccountTarget(_currentProfile, args!.accountId, args!.target);
         case "set_yearly_targets":
