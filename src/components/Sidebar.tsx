@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { to: "/livrets", label: "Livrets", icon: "▣" },
   { to: "/immobilier", label: "Immobilier", icon: "⌂" },
   { to: "/objectifs", label: "Objectifs", icon: "◎" },
+  { to: "/settings", label: "Réglages", icon: "⚙" },
 ];
 
 interface Props {
@@ -28,7 +29,8 @@ export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch,
     <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
         <div className="sidebar-mark">▲</div>
-        <span className="sidebar-brandname">SCRAT</span>
+        <ThemeToggle />
+        <PrivacyToggle />
         {onSearchClick && (
           <button
             type="button"
@@ -84,22 +86,18 @@ export function Sidebar({ onAddClick, profiles, currentProfile, onProfileSwitch,
           <span className="sidebar-icon">+</span>
           <span>Ajouter</span>
         </button>
-        <div className="sidebar-foot-row">
-          <ThemeToggle />
-          <PrivacyToggle />
-          {onRefresh && (
-            <button
-              type="button"
-              className={`sidebar-refresh${loading ? " sidebar-refresh-spinning" : ""}`}
-              onClick={onRefresh}
-              disabled={loading}
-              aria-label="Rafraîchir les données"
-              title="Rafraîchir les données"
-            >
-              ↻
-            </button>
-          )}
-        </div>
+        {onRefresh && (
+          <button
+            type="button"
+            className={`sidebar-refresh${loading ? " sidebar-refresh-spinning" : ""}`}
+            onClick={onRefresh}
+            disabled={loading}
+            aria-label="Rafraîchir les données"
+            title="Rafraîchir les données"
+          >
+            ↻
+          </button>
+        )}
       </div>
     </aside>
   );
