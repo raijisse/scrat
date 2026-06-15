@@ -41,3 +41,12 @@
 .onboarding-empty { color: var(--text-secondary); font-size: 13px; padding: 8px 0; }
 .onboarding-add-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .onboarding-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; margin-bottom: 12px; color: var(--text-secondary); }
+
+.onboarding-progress { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.onboarding-back { background: transparent; border: none; color: var(--text-secondary); font-family: var(--font-family); font-size: 12px; cursor: pointer; padding: 0; }
+.onboarding-back:hover { color: var(--violet); }
+.onboarding-back-spacer { flex: 0 0 auto; }
+.onboarding-dots { display: inline-flex; gap: 6px; margin-left: auto; }
+.onboarding-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+.onboarding-dot-on { background: var(--violet); }
+.onboarding-progress-label { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }

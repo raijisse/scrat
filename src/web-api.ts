@@ -95,6 +95,10 @@ export function getCurrency(profile: string): Promise<string> {
   return get(`/api/currency/${profile}`);
 }
 
+export function setCurrency(profile: string, currency: string): Promise<string> {
+  return postJson(`/api/currency/${profile}`, { currency });
+}
+
 export function getAllData(profile: string): Promise<DashboardData> {
   return get(`/api/all/${profile}`);
 }

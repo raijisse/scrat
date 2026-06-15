@@ -47,6 +47,11 @@ struct SetAccountTargetPayload {
 }
 
 #[derive(Deserialize)]
+struct SetCurrencyPayload {
+    currency: String,
+}
+
+#[derive(Deserialize)]
 struct SetAccountEnvelopePayload {
     account_id: String,
     envelope_type: storage::EnvelopeType,
@@ -214,6 +219,14 @@ async fn get_currency(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let data = storage::load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.currency))
+}
+
+async fn post_currency(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetCurrencyPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    storage::set_currency(&profile, payload.currency.clone()).map_err(storage_err)?;
+    Ok(Json(payload.currency))
 }
 
 async fn get_all_data(
@@ -629,6 +642,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/badges/{profile}", get(get_badges))
         .route("/api/ultimate-target/{profile}", get(get_ultimate_target))
         .route("/api/currency/{profile}", get(get_currency))
+        .route("/api/currency/{profile}", post(post_currency))
         .route("/api/all/{profile}", get(get_all_data))
         .route("/api/entry/{profile}", post(post_entry))
         .route("/api/entry/{profile}/{id}", axum::routing::delete(delete_entry_handler))
