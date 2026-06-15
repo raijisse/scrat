@@ -9,6 +9,7 @@ import { HouseholdModal } from "./HouseholdModal";
 import "./OnboardingWizard.css";
 
 type Step = "welcome" | "accounts" | "foyer" | "objective";
+const STEPS: Step[] = ["welcome", "accounts", "foyer", "objective"];
 
 interface Props {
   onDone: () => void;
@@ -25,6 +26,9 @@ export function OnboardingWizard({ onDone }: Props) {
   const [objAmount, setObjAmount] = useState("");
   const [objDate, setObjDate] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const index = STEPS.indexOf(step);
+  const back = () => { if (index > 0) setStep(STEPS[index - 1]); };
 
   const clearDemo = async () => {
     setBusy(true);
@@ -50,6 +54,15 @@ export function OnboardingWizard({ onDone }: Props) {
     <>
       <div className="onboarding-overlay">
         <div className="onboarding-card" role="dialog" aria-modal="true" aria-label="Mise en place">
+          <div className="onboarding-progress">
+            {index > 0
+              ? <button type="button" className="onboarding-back" onClick={back}>← Précédent</button>
+              : <span className="onboarding-back-spacer" />}
+            <span className="onboarding-dots" aria-hidden>
+              {STEPS.map((s, i) => <span key={s} className={`onboarding-dot${i === index ? " onboarding-dot-on" : ""}`} />)}
+            </span>
+            <span className="onboarding-progress-label">{index + 1} / {STEPS.length}</span>
+          </div>
           {step === "welcome" && (
             <div className="onboarding-step">
               <h1 className="onboarding-title">Bienvenue dans Scrat</h1>

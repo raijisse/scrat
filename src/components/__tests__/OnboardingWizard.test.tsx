@@ -28,6 +28,18 @@ describe("OnboardingWizard", () => {
     expect(screen.getByText(/Comment démarrer/i)).toBeInTheDocument();
   });
 
+  it("shows a step indicator and a Précédent button that goes back", () => {
+    renderWizard();
+    // welcome = step 1/4, no Précédent
+    expect(screen.getByText("1 / 4")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Précédent/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    expect(screen.getByText("2 / 4")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Précédent/i }));
+    expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
+    expect(screen.getByText("1 / 4")).toBeInTheDocument();
+  });
+
   it("'Repartir de zéro' deletes the 4 demo accounts", async () => {
     renderWizard();
     fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
