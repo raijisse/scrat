@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { FONT_KEY } from "../../utils/appearance";
+import { TourProvider } from "../../components/tour/TourProvider";
+import { TourPanel } from "../../components/tour/TourPanel";
 
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -8,7 +11,7 @@ vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock
 const reload = vi.fn();
 let hidden = false;
 const toggle = vi.fn(() => { hidden = !hidden; });
-vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload }) }));
+vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload, currentProfile: "regis" }) }));
 vi.mock("../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden, toggle }) }));
 
 import { SettingsPage } from "../SettingsPage";
@@ -43,5 +46,13 @@ describe("SettingsPage", () => {
     expect(sw).toHaveAttribute("aria-checked", "false");
     fireEvent.click(sw);
     expect(toggle).toHaveBeenCalled();
+  });
+
+  it("renders a 'Revoir le tour' button that starts the tour", () => {
+    render(<MemoryRouter><TourProvider><SettingsPage /><TourPanel /></TourProvider></MemoryRouter>);
+    const btn = screen.getByText("Revoir le tour");
+    expect(btn).toHaveAttribute("data-tour", "settings-replay");
+    fireEvent.click(btn);
+    expect(screen.getByText("Ta vue d'ensemble")).toBeInTheDocument();
   });
 });
