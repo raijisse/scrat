@@ -28,3 +28,14 @@ export function isOnboardingDone(profile: string): boolean {
 export function markOnboardingDone(profile: string): void {
   localStorage.setItem(onboardingKey(profile), "true");
 }
+
+export function tourKey(profile: string): string {
+  return `scrat-tour-done.${profile}`;
+}
+export function isTourDone(profile: string): boolean {
+  if (typeof localStorage === "undefined") return false;
+  return localStorage.getItem(tourKey(profile)) === "true";
+}
+export function markTourDone(profile: string): void {
+  localStorage.setItem(tourKey(profile), "true");
+}

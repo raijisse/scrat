@@ -7,6 +7,7 @@ export function PrivacyToggle() {
     <button
       type="button"
       className="privacy-toggle"
+      data-tour="privacy-toggle"
       onClick={toggle}
       aria-pressed={hidden}
       aria-label={hidden ? "Afficher les montants" : "Masquer les montants"}

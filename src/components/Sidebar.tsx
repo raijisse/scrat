@@ -59,7 +59,7 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onRefresh, 
         )}
       </div>
 
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav" data-tour="nav-sections">
         {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.to}

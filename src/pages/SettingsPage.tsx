@@ -3,6 +3,7 @@ import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
 import { usePrivacy } from "../PrivacyContext";
 import { ThemeSwitch } from "../components/ThemeSwitch";
+import { useTour } from "../components/tour/TourProvider";
 import {
   getStoredFont, setStoredFont, applyFont, FONT_LABELS, type Font,
   getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale,
@@ -14,8 +15,9 @@ const FONT_ORDER: Font[] = ["space-grotesk", "inter", "manrope", "dm-sans", "ibm
 const SCALE_ORDER: UiScale[] = ["compact", "normal", "grand"];
 
 export function SettingsPage() {
-  const { currency, reload } = useAppData();
+  const { currency, reload, currentProfile } = useAppData();
   const { hidden, toggle } = usePrivacy();
+  const tour = useTour();
   const [font, setFont] = useState<Font>(() => getStoredFont());
   const [scale, setScale] = useState<UiScale>(() => getStoredScale());
 
@@ -83,6 +85,21 @@ export function SettingsPage() {
           </select>
         </div>
         <p className="settings-hint">Affichage seul — les montants ne sont pas convertis.</p>
+      </section>
+
+      <section className="settings-card">
+        <h2 className="settings-section-title">Aide</h2>
+        <div className="settings-row">
+          <span className="settings-label">Visite guidée</span>
+          <button
+            type="button"
+            className="settings-seg"
+            data-tour="settings-replay"
+            onClick={() => tour.start(currentProfile)}
+          >
+            Revoir le tour
+          </button>
+        </div>
       </section>
     </div>
   );

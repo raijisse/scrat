@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { isUntouchedDemo, isOnboardingDone, markOnboardingDone, onboardingKey } from "../onboarding";
+import { isUntouchedDemo, isOnboardingDone, markOnboardingDone, onboardingKey, tourKey, isTourDone, markTourDone } from "../onboarding";
 import type { Account } from "../../types";
 
 const demo = (id: string): Account => ({ id, label: id, initial_balance: 0, target: 0, color: "#fff", target_history: {}, envelope_type: "other" } as unknown as Account);
@@ -32,5 +32,24 @@ describe("onboarding done flag", () => {
     expect(isOnboardingDone("regis")).toBe(true);
     expect(isOnboardingDone("eva")).toBe(false);
     expect(onboardingKey("regis")).toBe("scrat-onboarding-done.regis");
+  });
+});
+
+describe("tour flag", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("tourKey is namespaced per profile", () => {
+    expect(tourKey("regis")).toBe("scrat-tour-done.regis");
+  });
+
+  it("isTourDone is false until markTourDone sets it", () => {
+    expect(isTourDone("regis")).toBe(false);
+    markTourDone("regis");
+    expect(isTourDone("regis")).toBe(true);
+  });
+
+  it("the tour flag is independent from the onboarding flag", () => {
+    markTourDone("regis");
+    expect(localStorage.getItem(onboardingKey("regis"))).toBeNull();
   });
 });

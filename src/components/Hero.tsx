@@ -40,7 +40,7 @@ export function Hero({
       {chart && <div className="hero-chart-bg">{chart}</div>}
       {periodTabs && <div className="hero-period-tabs">{periodTabs}</div>}
       <div className="hero-content">
-        <div className="hero-block hero-primary">
+        <div className="hero-block hero-primary" data-tour="dashboard-perf">
           <div className="hero-label">Patrimoine net</div>
           <div className="hero-num">{money(netWorth, currency)}</div>
           {perf && (
