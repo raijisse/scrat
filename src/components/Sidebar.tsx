@@ -10,7 +10,7 @@ const NAV_ITEMS = [
   { to: "/livrets", label: "Livrets", icon: "▣" },
   { to: "/immobilier", label: "Immobilier", icon: "⌂" },
   { to: "/objectifs", label: "Objectifs", icon: "◎" },
-  { to: "/settings", label: "Réglages", icon: "⚙" },
+  { to: "/settings", label: "Réglages", icon: "⚙︎" }, // U+FE0E forces monochrome (text) presentation, matching the other glyphs
 ];
 
 interface Props {
