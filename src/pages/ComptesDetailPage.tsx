@@ -229,6 +229,7 @@ export function ComptesDetailPage() {
           currentCash={currentCash}
           currency={currency}
           positions={(portfolio?.lines ?? []).map((l) => ({ id: l.position.id, ticker: l.position.ticker, label: l.position.label, shares: l.position.shares, avgCost: l.position.avg_cost, currentPrice: l.current_price }))}
+          isPer={account.envelope_type === "per"}
           onDone={() => reload()}
         />
       )}

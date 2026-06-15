@@ -52,4 +52,31 @@ describe("CashEditor", () => {
     fireEvent.click(screen.getByText(/^OK$/i));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 0, balance: 750 })));
   });
+
+  it("versement on a non-PER account is never deductible (no checkbox)", async () => {
+    open(/^Versement$/i);
+    expect(screen.queryByLabelText(/déductible/i)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/montant/i), { target: { value: "1000" } });
+    fireEvent.click(screen.getByText(/^OK$/i));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 1000, deductible: false })));
+  });
+
+  it("versement on a PER shows a déductible checkbox (default on) and sends deductible: true", async () => {
+    render(<CashEditor accountId="per" currentCash={500} positions={[]} isPer onDone={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Versement$/i }));
+    const cb = screen.getByLabelText(/déductible/i) as HTMLInputElement;
+    expect(cb.checked).toBe(true);
+    fireEvent.change(screen.getByLabelText(/montant/i), { target: { value: "1000" } });
+    fireEvent.click(screen.getByText(/^OK$/i));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 1000, deductible: true })));
+  });
+
+  it("versement on a PER can be marked non-deductible", async () => {
+    render(<CashEditor accountId="per" currentCash={500} positions={[]} isPer onDone={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Versement$/i }));
+    fireEvent.click(screen.getByLabelText(/déductible/i)); // uncheck
+    fireEvent.change(screen.getByLabelText(/montant/i), { target: { value: "1000" } });
+    fireEvent.click(screen.getByText(/^OK$/i));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 1000, deductible: false })));
+  });
 });

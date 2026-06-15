@@ -10,6 +10,8 @@ interface Props {
   currentCash: number;
   currency?: string;
   positions: CashPosition[];
+  /** PER accounts: a versement can be income-tax deductible. */
+  isPer?: boolean;
   onDone: () => void;
 }
 
@@ -17,25 +19,26 @@ type Action = null | "versement" | "retrait" | "dividende" | "corriger";
 type DivMode = "cash" | "reinvest";
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
-export function CashEditor({ accountId, currentCash, currency = "EUR", positions, onDone }: Props) {
+export function CashEditor({ accountId, currentCash, currency = "EUR", positions, isPer = false, onDone }: Props) {
   const money = useMoney();
   const [action, setAction] = useState<Action>(null);
   const [amount, setAmount] = useState("");
   const [divMode, setDivMode] = useState<DivMode>("cash");
   const [posId, setPosId] = useState(positions[0]?.id ?? "");
+  const [deductible, setDeductible] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const today = () => new Date().toISOString().slice(0, 10);
   const x = parseFloat(amount);
   const amountInvalid = !Number.isFinite(x) || x <= 0;
-  const reset = () => { setAction(null); setAmount(""); setDivMode("cash"); };
+  const reset = () => { setAction(null); setAmount(""); setDivMode("cash"); setDeductible(true); };
 
   const run = async () => {
     if (busy || amountInvalid) return;
     setBusy(true);
     try {
       if (action === "versement")
-        await invoke("add_entry", { accountId, date: today(), contribution: x, balance: round2(currentCash + x), deductible: false });
+        await invoke("add_entry", { accountId, date: today(), contribution: x, balance: round2(currentCash + x), deductible: isPer && deductible });
       else if (action === "retrait")
         await invoke("add_entry", { accountId, date: today(), contribution: -x, balance: round2(currentCash - x), deductible: false });
       else if (action === "corriger")
@@ -85,6 +88,11 @@ export function CashEditor({ accountId, currentCash, currency = "EUR", positions
           )}
           <label className="form-field"><span className="form-label">{action === "corriger" ? "Nouveau solde" : "Montant"}</span>
             <input className="form-input" type="number" step="any" aria-label="Montant" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+          {action === "versement" && isPer && (
+            <label className="cash-editor-deductible">
+              <input type="checkbox" checked={deductible} onChange={(e) => setDeductible(e.target.checked)} aria-label="Versement déductible" /> Versement déductible
+            </label>
+          )}
           <div className="cash-editor-buttons">
             <button className="form-submit" onClick={run} disabled={busy || amountInvalid}>OK</button>
             <button className="form-cancel" onClick={reset}>Annuler</button>
