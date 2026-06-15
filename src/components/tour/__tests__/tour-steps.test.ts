@@ -19,4 +19,11 @@ describe("TOUR_STEPS", () => {
     const foyer = TOUR_STEPS.find((s) => s.anchor === "foyer-per");
     expect(foyer?.route).toBe("/comptes/per");
   });
+
+  it("the add-entry step targets a cash account (livret-a) so '+ Opération' is shown", () => {
+    // PER/PEE/PEA are investment accounts (they show '+ Acheter une position',
+    // not '+ Opération'), so the add-entry step must point at a livret.
+    const add = TOUR_STEPS.find((s) => s.anchor === "add-entry");
+    expect(add?.route).toBe("/comptes/livret-a");
+  });
 });

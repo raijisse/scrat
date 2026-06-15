@@ -198,7 +198,7 @@ export function ComptesDetailPage() {
       )}
 
       {account.envelope_type === "per" && (
-        <div className="compte-detail-foyer">
+        <div className="compte-detail-foyer" data-tour="foyer-per">
           {perHousehold && perSaving ? (
             <FoyerPanel
               household={perHousehold}
@@ -387,7 +387,7 @@ export function ComptesDetailPage() {
           {addingEntry ? (
             <EntryForm accounts={[account]} onEntryAdded={() => { setAddingEntry(false); reload(); }} />
           ) : (
-            <button className="section-page-add" onClick={() => setAddingEntry(true)}>+ Opération</button>
+            <button className="section-page-add" data-tour="add-entry" onClick={() => setAddingEntry(true)}>+ Opération</button>
           )}
         </div>
       )}

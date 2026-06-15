@@ -12,7 +12,7 @@ export interface TourStep {
 export const TOUR_STEPS: TourStep[] = [
   { key: "perf",     route: "/",            anchor: "dashboard-perf",  title: "Ta vue d'ensemble",       body: "Ton patrimoine total, ce que tu as épargné cette année et la perf depuis janvier." },
   { key: "nav",      route: "/",            anchor: "nav-sections",    title: "Rangé par enveloppe",     body: "Tes comptes sont groupés par type : Investissements, Livrets, Immobilier." },
-  { key: "add",      route: "/comptes/per", anchor: "add-entry",       title: "Alimenter le suivi",      body: "Ajoute une opération sur un compte — c'est ce qui nourrit la perf." },
+  { key: "add",      route: "/comptes/livret-a", anchor: "add-entry",  title: "Alimenter le suivi",      body: "Ajoute une opération sur un compte — c'est ce qui nourrit la perf." },
   { key: "foyer",    route: "/comptes/per", anchor: "foyer-per",       title: "Ton foyer fiscal compte", body: "Sur un PER, ton foyer (parts, TMI) détermine l'économie d'impôt de tes versements." },
   { key: "objectif", route: "/objectifs",   anchor: "objectif-lt",     title: "Le cap qui motive",       body: "Ta cible long terme : ce qui donne du sens au suivi au quotidien." },
   { key: "privacy",  route: "",             anchor: "privacy-toggle",  title: "Masquer les montants",    body: "L'œil masque tous les montants — pour montrer Scrat sans dévoiler tes chiffres." },

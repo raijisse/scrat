@@ -36,7 +36,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
 
   if (!ultimateTarget) {
     return (
-      <div className="ultimate-target-empty">
+      <div className="ultimate-target-empty" data-tour="objectif-lt">
         {editing ? (
           <form className="ultimate-form" onSubmit={async (e) => {
             e.preventDefault();
@@ -92,7 +92,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
 
   if (editing) {
     return (
-      <div className="ultimate-target-content">
+      <div className="ultimate-target-content" data-tour="objectif-lt">
         <form className="ultimate-form" onSubmit={async (e) => {
           e.preventDefault();
           const parsedAmount = parseFloat(amount);

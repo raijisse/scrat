@@ -44,7 +44,7 @@ Le wizard (lot C) fait *entrer des données* ; il n'explique rien. Le tour, lui,
 |---|-------|---------------------|-------|------------------|
 | 1 | `/` | `dashboard-perf` (bloc `.hero-primary` du `Hero`) | Ta vue d'ensemble | Ton patrimoine total, ce que tu as épargné cette année et la perf depuis janvier. |
 | 2 | `/` | `nav-sections` (`<nav className="sidebar-nav">`, `Sidebar`) | Rangé par enveloppe | Tes comptes sont groupés par type : Investissements, Livrets, Immobilier. |
-| 3 | `/comptes/per` | `add-entry` (bouton « + Opération » sur `ComptesDetailPage`) | Alimenter le suivi | Ajoute une opération sur un compte — c'est ce qui nourrit la perf. |
+| 3 | `/comptes/livret-a` | `add-entry` (bouton « + Opération » sur `ComptesDetailPage`) | Alimenter le suivi | Ajoute une opération sur un compte — c'est ce qui nourrit la perf. |
 | 4 ★ | `/comptes/per` | `foyer-per` (bloc `.compte-detail-foyer` sur `ComptesDetailPage`) | Ton foyer fiscal compte | Sur un PER, ton foyer (parts, TMI) détermine l'économie d'impôt de tes versements. |
 | 5 | `/objectifs` | `objectif-lt` (`UltimateTargetCard`) | Le cap qui motive | Ta cible long terme : ce qui donne du sens au suivi au quotidien. |
 | 6 | (route courante) | `privacy-toggle` (`PrivacyToggle`) | Masquer les montants | L'œil masque tous les montants — pour montrer Scrat sans dévoiler tes chiffres. |
@@ -52,7 +52,7 @@ Le wizard (lot C) fait *entrer des données* ; il n'explique rien. Le tour, lui,
 
 ★ = étape à plus forte valeur (le différenciant fiscal de Scrat).
 
-- Les étapes **3 et 4 partagent `/comptes/per`** (le compte PER seedé, id `per`) : une seule navigation, deux stops (le bouton « + Opération » puis le bloc foyer). Si l'utilisateur a « reparti de zéro » sans recréer de PER → les ancres sont absentes → **étapes sautées** (skip gracieux).
+- L'étape 3 cible **`/comptes/livret-a`** (un livret = compte *cash* → affiche bien « + Opération »). Les comptes PER/PEE/PEA sont des comptes *investissement* (`sidebarSection` → `investissements`) : ils affichent « + Acheter une position », pas « + Opération » — d'où le choix d'un livret pour l'étape « alimenter ». L'étape 4 (foyer) cible **`/comptes/per`** (id seedé `per`). Si l'utilisateur a « reparti de zéro » sans ces comptes seedés → les ancres sont absentes → **étapes sautées** (skip gracieux).
 - L'étape 6 ne navigue pas (le `PrivacyToggle` vit dans la `Sidebar`, visible partout) : `route` = la route courante (ne pas forcer de navigation pour cette étape).
 
 ## Volet 4 — UI / format C
