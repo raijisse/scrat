@@ -138,6 +138,20 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
   /* Drop the Parts column on narrow screens; the label cell shrinks/truncates. */
   .compte-detail-portfolio-header span:nth-child(2),
   .compte-detail-portfolio-line .portfolio-shares { display: none; }
+
+  /* Mini-hero on mobile: the 4-item summary wraps to several rows and would
+     overlap the absolutely-positioned chart band. Drop the overlay — lay the
+     hero out as a column and render the curve as its own block BELOW the text
+     (order:1), so nothing overlaps while keeping the chart on mobile. */
+  .compte-detail-hero--with-chart { min-height: 0; display: flex; flex-direction: column; }
+  .compte-detail-hero-chart {
+    position: static;
+    order: 1;
+    height: 96px;
+    margin-top: 10px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }
 .compte-detail-portfolio-total {
   display: flex;
