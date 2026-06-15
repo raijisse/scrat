@@ -228,6 +228,7 @@ pub struct PeriodPerf {
     pub m1: Option<PerfStat>,
     pub m3: Option<PerfStat>,
     pub y1: Option<PerfStat>,
+    pub ytd: Option<PerfStat>,
     pub all: Option<PerfStat>,
 }
 
@@ -431,8 +432,7 @@ pub fn compute_history(
     }
 
     // Per-window perf: gain = V_end − V_start − versements(fenêtre).
-    let window_perf = |months: u32| -> Option<PerfStat> {
-        let raw_start = today.checked_sub_months(Months::new(months))?;
+    let window_perf = |raw_start: NaiveDate| -> Option<PerfStat> {
         let w_start = raw_start.max(start); // clamp: window can't predate the data
         let v_start = *invest_by_date.get(&w_start)?;
         let v_end = *invest_by_date.get(&today)?;
@@ -469,9 +469,10 @@ pub fn compute_history(
     let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
     let lifetime = lifetime_only_perf(data, portfolio_values);
     let perf = PeriodPerf {
-        m1: has_investments.then(|| window_perf(1)).flatten(),
-        m3: has_investments.then(|| window_perf(3)).flatten(),
-        y1: has_investments.then(|| window_perf(12)).flatten(),
+        m1: has_investments.then(|| today.checked_sub_months(Months::new(1)).and_then(|d| window_perf(d))).flatten(),
+        m3: has_investments.then(|| today.checked_sub_months(Months::new(3)).and_then(|d| window_perf(d))).flatten(),
+        y1: has_investments.then(|| today.checked_sub_months(Months::new(12)).and_then(|d| window_perf(d))).flatten(),
+        ytd: has_investments.then(|| NaiveDate::from_ymd_opt(today.year(), 1, 1).and_then(|d| window_perf(d))).flatten(),
         all: lifetime.all,
     };
     (points, perf, account_history)
@@ -502,7 +503,7 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
         gain_eur: gain,
         gain_pct: Some(gain / versed_total * 100.0),
     });
-    PeriodPerf { m1: None, m3: None, y1: None, all }
+    PeriodPerf { m1: None, m3: None, y1: None, ytd: None, all }
 }
 
 #[cfg(test)]
@@ -1131,6 +1132,47 @@ mod tests {
         // grounded to the first entry, not collapsed to a single today point
         assert_eq!(points.first().unwrap().date, d("2026-06-01"));
         assert!(points.len() > 1);
+    }
+
+    #[test]
+    fn period_perf_exposes_ytd_window() {
+        // YTD must be a Some(PerfStat) with the same shape as the month windows
+        // when there is investment history within the current calendar year, and
+        // None without any investment account (parallels y1).
+        let year = chrono::Local::now().year();
+        let today = NaiveDate::from_ymd_opt(year, 6, 15).unwrap();
+
+        // Investment account: a balance anchor earlier this year + a contribution
+        // during the year + a live value today.
+        let mut data = invest_data();
+        data.entries.push(Entry {
+            id: "e0".into(), account_id: "pea".into(),
+            date: NaiveDate::from_ymd_opt(year, 2, 1).unwrap(),
+            contribution: 0.0, balance: 1_000.0, deductible: false,
+        });
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(),
+            date: NaiveDate::from_ymd_opt(year, 4, 1).unwrap(),
+            contribution: 200.0, balance: 1_300.0, deductible: false,
+        });
+        let (_pts, perf, _ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        assert!(perf.ytd.is_some(), "ytd should be computed when there is investment history");
+        let ytd = perf.ytd.unwrap();
+        // gain = V_end − V_start(Jan 1, clamped to data start) − versements(window)
+        assert!(ytd.gain_eur.is_finite());
+
+        // No investment accounts → ytd is None (parallels y1).
+        let mut no_invest = base_data();
+        let mut livret = make_account("livret-a", 5_000.0);
+        livret.envelope_type = EnvelopeType::LivretA;
+        no_invest.accounts.push(livret);
+        no_invest.entries.push(Entry {
+            id: "l1".into(), account_id: "livret-a".into(),
+            date: NaiveDate::from_ymd_opt(year, 3, 1).unwrap(),
+            contribution: 500.0, balance: 5_500.0, deductible: false,
+        });
+        let (_a, perf2, _b) = compute_history(&no_invest, &PriceHistory::default(), &HashMap::new(), today);
+        assert!(perf2.ytd.is_none());
     }
 
     #[test]
