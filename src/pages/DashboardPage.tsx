@@ -24,6 +24,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const {
     accounts,
+    entries,
     projection,
     snapshots,
     portfolioSnapshots,
@@ -70,6 +71,12 @@ export function DashboardPage() {
   // The € + % headline come from the SAME source so they never contradict
   // (replaces the old net-worth-curve delta, which mixed scopes/horizons).
   const perf = periodPerf?.[periodKey(period)] ?? null;
+
+  // ── YTD savings (net contributions this calendar year, all accounts) ─────────
+  const ytdStart = `${new Date().getFullYear()}-01-01`;
+  const ytdSavings = entries
+    .filter((e) => e.date >= ytdStart)
+    .reduce((sum, e) => sum + e.contribution, 0);
 
   // ── Per-section répartition ──────────────────────────────────────────────────
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
@@ -125,6 +132,8 @@ export function DashboardPage() {
         annualTargetText={projection ? money(projection.total_target, currency) : undefined}
         perf={perf}
         perfLabel={periodDeltaLabel(period, chartData)}
+        ytdSavings={ytdSavings}
+        ytdPerf={periodPerf?.ytd ?? null}
         chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} />}
       />

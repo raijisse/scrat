@@ -14,6 +14,9 @@ interface Props {
    *  net worth. € and % come from the same source so they never contradict. */
   perf?: PerfStat | null;
   perfLabel?: string;
+  /** Year-to-date: net savings (€, all accounts) + investment perf (PerfStat). */
+  ytdSavings?: number;
+  ytdPerf?: PerfStat | null;
   chart?: ReactNode;
   periodTabs?: ReactNode;
 }
@@ -26,6 +29,8 @@ export function Hero({
   objectiveLabel,
   perf,
   perfLabel,
+  ytdSavings,
+  ytdPerf,
   chart,
   periodTabs,
 }: Props) {
@@ -46,6 +51,29 @@ export function Hero({
               </b>{perfLabel ? ` ${perfLabel}` : ""}
             </div>
           )}
+          {(() => {
+            const hasSavings = ytdSavings != null && ytdSavings !== 0;
+            const hasPerf = !!ytdPerf;
+            if (!hasSavings && !hasPerf) return null;
+            return (
+              <div className="hero-ytd">
+                Cette année :{" "}
+                {hasSavings && (
+                  <span className={ytdSavings! >= 0 ? "positive" : "negative"}>
+                    {ytdSavings! >= 0 ? "+" : ""}{money(ytdSavings!, currency)} épargnés
+                  </span>
+                )}
+                {hasSavings && hasPerf ? " · " : ""}
+                {hasPerf && (
+                  <span className={ytdPerf!.gain_eur >= 0 ? "positive" : "negative"}>
+                    {ytdPerf!.gain_pct != null
+                      ? `${ytdPerf!.gain_pct >= 0 ? "+" : ""}${ytdPerf!.gain_pct.toFixed(1).replace(".", ",")} %`
+                      : `${ytdPerf!.gain_eur >= 0 ? "+" : ""}${money(ytdPerf!.gain_eur, currency)}`} de perf
+                  </span>
+                )}
+              </div>
+            );
+          })()}
         </div>
         <div className="hero-block">
           <div className="hero-label">Vers l'objectif annuel</div>
