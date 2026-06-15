@@ -84,7 +84,7 @@ if (isTauri) {
         case "search_ticker":
           return api.searchTicker(args!.query);
         case "set_currency":
-          return args!.currency;
+          return api.setCurrency(_currentProfile, args!.currency);
         case "set_household":
           return api.setHousehold(args!.household);
         case "delete_household":
