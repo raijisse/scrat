@@ -53,6 +53,10 @@
 .hero-sub b.positive { color: var(--green); font-weight: 700; }
 .hero-sub b.negative { color: var(--red); font-weight: 700; }
 
+.hero-ytd { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.hero-ytd .positive { color: var(--green); }
+.hero-ytd .negative { color: var(--red); }
+
 .hero-kpi {
   font-size: 18px;
   font-weight: 700;

@@ -7,6 +7,8 @@ import type { Household, MaturityStatus } from "../../types";
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
 
+const YEAR = new Date().getFullYear();
+
 /** ISO date `offsetDays` days before today (history fixtures stay inside period windows). */
 function daysAgo(offsetDays: number): string {
   const t = new Date();
@@ -50,7 +52,10 @@ const baseAppData = {
       envelope_type: "pel" as const,
     },
   ],
-  entries: [],
+  entries: [
+    { id: "y1", account_id: "pea-1", date: `${YEAR}-03-15`, contribution: 8400, balance: 9000 },
+    { id: "y0", account_id: "pea-1", date: `${YEAR - 1}-11-01`, contribution: 500, balance: 600 },
+  ],
   projection: {
     // total_current = Σ per_account.current_balance = 5500 + 9000 + 61200
     total_current: 75700,
@@ -115,6 +120,7 @@ const baseAppData = {
     m1: { gain_eur: 700, gain_pct: 0.9 },
     m3: { gain_eur: 2000, gain_pct: 2.7 },
     y1: { gain_eur: 5700, gain_pct: 8.1 },
+    ytd: { gain_eur: 1250, gain_pct: 3.2 },
     all: { gain_eur: 15700, gain_pct: 26.2 },
   },
   envelopeSummaries: [],
@@ -301,5 +307,33 @@ describe("DashboardPage", () => {
     const sectionImmobilierTotal = netWorth?.total_equity ?? 0;
 
     expect(sectionLivretTotal + sectionInvestTotal + sectionImmobilierTotal).toBe(netWorth?.total);
+  });
+
+  it("shows a 'Cette année' line with savings YTD (Σ contributions this year) and perf YTD", () => {
+    renderDashboard();
+    // only the YEAR-03-15 entry (8400) is this year; YEAR-1 entry excluded
+    expect(screen.getByText(/Cette année/i)).toBeInTheDocument();
+    expect(screen.getByText(/\+8\s*400/)).toBeInTheDocument();   // épargné
+    expect(screen.getByText(/\+3,2\s*%/)).toBeInTheDocument();   // perf YTD
+  });
+
+  it("shows savings-only on the 'Cette année' line when perf YTD is null", () => {
+    mockAppData = {
+      ...baseAppData,
+      periodPerf: { ...baseAppData.periodPerf, ytd: null },
+    } as unknown as typeof baseAppData;
+    renderDashboard();
+    expect(screen.getByText(/Cette année/i)).toBeInTheDocument();
+    expect(screen.getByText(/\+8\s*400/)).toBeInTheDocument();
+  });
+
+  it("hides the 'Cette année' line when there are no contributions this year and no perf YTD", () => {
+    mockAppData = {
+      ...baseAppData,
+      entries: [],
+      periodPerf: { ...baseAppData.periodPerf, ytd: null },
+    } as unknown as typeof baseAppData;
+    renderDashboard();
+    expect(screen.queryByText(/Cette année/i)).toBeNull();
   });
 });

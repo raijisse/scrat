@@ -237,6 +237,7 @@ export interface PeriodPerf {
   m1: PerfStat | null;
   m3: PerfStat | null;
   y1: PerfStat | null;
+  ytd: PerfStat | null;
   all: PerfStat | null;
 }
 
