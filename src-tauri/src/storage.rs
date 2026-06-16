@@ -428,7 +428,16 @@ pub fn resolve_base_dir() -> Result<PathBuf, String> {
         }
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    // iOS (Phase 1): the app's own sandbox — `<container>/Library/Application Support/scrat`,
+    // since on iOS `$HOME` (and thus dirs::data_dir) resolves inside the per-app container.
+    // Deliberately NOT the general iCloud Drive folder used on macOS: the iOS sandbox cannot
+    // reach it. The shared app iCloud container + Mac↔iPhone sync is Phase 2.
+    #[cfg(target_os = "ios")]
+    {
+        Ok(dirs::data_dir().ok_or("Could not find data directory")?.join("scrat"))
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
     {
         Ok(dirs::data_dir().ok_or("Could not find data directory")?.join("scrat"))
     }
