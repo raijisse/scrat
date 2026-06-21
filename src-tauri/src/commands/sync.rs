@@ -32,9 +32,11 @@ pub async fn sync_now(peer_url: String, token: String) -> Result<SyncResult, Str
         .await
         .map_err(|e| format!("bad response: {e}"))?;
     // Did the peer contribute anything? Compare the merged store against the one
-    // we sent. Both Stores serialize deterministically (merge output is id-sorted),
-    // so a string comparison is a reliable "did anything change" signal.
-    let changed = serde_json::to_string(&merged).ok() != serde_json::to_string(&local).ok();
+    // we sent. serde_json::Value uses BTreeMap for objects (preserve_order is off),
+    // so key order is canonical regardless of the source HashMap's iteration order.
+    // The merge's Vec fields are id-sorted, so to_value comparison is fully
+    // order-independent — unlike to_string, which reflects raw HashMap iteration.
+    let changed = serde_json::to_value(&merged).ok() != serde_json::to_value(&local).ok();
     storage::save_store(&merged).map_err(|e| e.to_string())?;
     Ok(SyncResult {
         ok: true,

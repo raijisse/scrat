@@ -314,4 +314,38 @@ mod tests {
         Store { profiles: ProfilesConfig { profiles: vec![] }, households: Households::default(),
                 data: std::collections::HashMap::from([("regis".to_string(), d)]) }
     }
+
+    #[test]
+    fn resync_of_a_merged_store_is_value_equal_noop() {
+        // Build a store whose AppData has the nondeterministic HashMap fields populated
+        // (badges + portfolio_snapshots) — these are what made a to_string() comparison
+        // false-positive on every sync.
+        let mut d = AppData::default_data();
+        d.currency = "EUR".into();
+        d.modified_at = ts(100);
+        d.badges.insert("b1".into(), crate::storage::BadgeUnlock { unlocked_at: chrono::NaiveDate::from_ymd_opt(2026,1,1).unwrap() });
+        d.badges.insert("b2".into(), crate::storage::BadgeUnlock { unlocked_at: chrono::NaiveDate::from_ymd_opt(2026,2,1).unwrap() });
+        d.portfolio_snapshots.insert("2026-05_pea".into(), 15000.0);
+        d.portfolio_snapshots.insert("2026-04_pea".into(), 5000.0);
+        let store = Store {
+            profiles: ProfilesConfig { profiles: vec![] },
+            households: Households::default(),
+            data: std::collections::HashMap::from([("regis".to_string(), d)]),
+        };
+        // The first sync canonicalises (Vec fields become id-sorted) — this is what
+        // lands on disk. (A pre-sync store may legitimately reorder once here.)
+        let merged0 = merge_store(store.clone(), store.clone());
+        // A SUBSEQUENT sync must be a no-op: `local` = merged0 from disk; a JSON
+        // round-trip stands in for the HTTP response (fresh HashMap seed). The
+        // change-detection comparison sync_now uses (serde_json::to_value) must report
+        // "no change", independent of HashMap iteration order.
+        let roundtripped: Store = serde_json::from_str(&serde_json::to_string(&merged0).unwrap()).unwrap();
+        let merged1 = merge_store(merged0.clone(), roundtripped);
+        assert_eq!(
+            serde_json::to_value(&merged1).unwrap(),
+            serde_json::to_value(&merged0).unwrap(),
+            "re-syncing an already-merged store must be value-equal (changed=false), \
+             independent of HashMap iteration order"
+        );
+    }
 }
