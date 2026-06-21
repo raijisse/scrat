@@ -3,6 +3,7 @@ pub mod badges;
 pub mod portfolio;
 pub mod profiles;
 pub mod properties;
+pub mod shares;
 pub mod sync;
 pub mod tax;
 

@@ -633,6 +633,49 @@ async fn get_quotes_handler(
 }
 
 // ---------------------------------------------------------------------------
+// Share endpoints (owner-only)
+// ---------------------------------------------------------------------------
+
+fn require_owner(scope: Scope) -> Result<(), (StatusCode, String)> {
+    if scope == Scope::Owner { Ok(()) } else { Err((StatusCode::FORBIDDEN, "owner only".into())) }
+}
+
+/// `expires_at` must be RFC 3339, e.g. "2026-12-31T23:59:59Z". Omit for no expiry.
+#[derive(serde::Deserialize)]
+struct CreateShareReq {
+    label: String,
+    #[serde(default)]
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+async fn post_shares(
+    Extension(scope): Extension<Scope>,
+    Json(body): Json<CreateShareReq>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let share = storage::add_share(body.label, body.expires_at).map_err(storage_err)?;
+    Ok(Json(share))
+}
+
+async fn get_shares(
+    Extension(scope): Extension<Scope>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let shares = storage::load_shares().map_err(storage_err)?;
+    Ok(Json(shares.tokens))
+}
+
+async fn delete_share(
+    Extension(scope): Extension<Scope>,
+    Path(id): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let removed = storage::remove_share(&id).map_err(storage_err)?;
+    if !removed { return Err((StatusCode::NOT_FOUND, "share not found".into())); }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
 // Static file serving helpers
 // ---------------------------------------------------------------------------
 
@@ -705,6 +748,8 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/sync", post(post_sync))
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/quotes", get(get_quotes_handler))
+        .route("/api/shares", post(post_shares).get(get_shares))
+        .route("/api/shares/{id}", axum::routing::delete(delete_share))
         .with_state(quote_cache)
         .route_layer(middleware::from_fn_with_state(token, auth_middleware));
 
@@ -905,5 +950,61 @@ mod tests {
             .body(Body::empty()).unwrap();
         assert_eq!(router.oneshot(get).await.unwrap().status(), StatusCode::OK,
                    "read-only token → GET /api/all OK (réponse calculée, sans écriture)");
+    }
+
+    #[tokio::test]
+    async fn owner_can_create_and_list_shares() {
+        let (_dir, _guard) = set_temp_data_dir("shares-owner-crud");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let create = Request::builder()
+            .method("POST").uri("/api/shares")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::from(r#"{"label":"Marie"}"#)).unwrap();
+        assert_eq!(router.clone().oneshot(create).await.unwrap().status(), StatusCode::OK);
+
+        let list = Request::builder()
+            .method("GET").uri("/api/shares")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        let resp = router.oneshot(list).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("Marie"));
+    }
+
+    #[tokio::test]
+    async fn readonly_token_cannot_list_shares() {
+        let (_dir, _guard) = set_temp_data_dir("shares-ro-denied");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let list = Request::builder()
+            .method("GET").uri("/api/shares")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(list).await.unwrap().status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn delete_share_204_then_404() {
+        let (_dir, _guard) = set_temp_data_dir("shares-delete");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let del = Request::builder()
+            .method("DELETE").uri(&format!("/api/shares/{}", share.id))
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.clone().oneshot(del).await.unwrap().status(), StatusCode::NO_CONTENT,
+                   "delete existant → 204");
+
+        let del_missing = Request::builder()
+            .method("DELETE").uri("/api/shares/does-not-exist")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(del_missing).await.unwrap().status(), StatusCode::NOT_FOUND,
+                   "delete inexistant → 404");
     }
 }
