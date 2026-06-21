@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
+import { useTour } from "./tour/TourProvider";
 import type { Account } from "../types";
 import { AccountForm } from "./AccountForm";
 import { AccountEditModal } from "./AccountEditModal";
@@ -16,7 +17,8 @@ interface Props {
 }
 
 export function OnboardingWizard({ onDone }: Props) {
-  const { accounts, profiles, reload } = useAppData();
+  const { accounts, profiles, reload, currentProfile } = useAppData();
+  const tour = useTour();
   const [step, setStep] = useState<Step>("welcome");
   const [mode, setMode] = useState<null | "fresh" | "examples">(null);
   const [addingSection, setAddingSection] = useState<null | "investissements" | "livrets">(null);
@@ -50,6 +52,11 @@ export function OnboardingWizard({ onDone }: Props) {
     onDone();
   };
 
+  // Pendant la visite guidée, on masque le wizard pour laisser voir l'app + le tour.
+  // Quand le tour se termine (tour.active repasse à false), le wizard réapparaît à
+  // l'étape "accounts" (déjà sélectionnée au lancement du tour) : le choix vient après.
+  if (tour.active) return null;
+
   return (
     <>
       <div className="onboarding-overlay">
@@ -71,7 +78,7 @@ export function OnboardingWizard({ onDone }: Props) {
                 de quoi rester motivé. Configurons tes comptes en deux minutes.
               </p>
               <div className="onboarding-actions">
-                <button className="onboarding-primary" onClick={() => setStep("accounts")}>C'est parti</button>
+                <button className="onboarding-primary" onClick={() => { tour.start(currentProfile); setStep("accounts"); }}>C'est parti</button>
               </div>
             </div>
           )}
