@@ -131,4 +131,20 @@
   .hero-content { flex-wrap: wrap; gap: 16px; }
   .hero-primary { border-right: none; padding-right: 0; flex-basis: 100%; }
   .hero-num { font-size: 24px; }
+
+  /* With-chart variant: the curve is an absolute band anchored to the bottom,
+     sized for a single-row header. On narrow screens .hero-content wraps (the
+     "objectif annuel" block drops to a 2nd row) and grows down onto the curve.
+     Drop the overlay — lay the hero out as a column and let the curve flow as
+     its own block BELOW the KPIs (same fix as the account-detail hero), so
+     nothing overlaps while keeping the chart on mobile. */
+  .hero-with-chart { display: flex; flex-direction: column; min-height: 0; }
+  .hero-with-chart .hero-chart-bg {
+    position: static;
+    order: 1;
+    height: 140px;
+    margin-top: 12px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }

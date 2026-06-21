@@ -30,6 +30,9 @@ tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["fs"] }
 yahoo_finance_api = "2"
 time = "0.3"
-reqwest = { version = "0.12", features = ["json"] }
+# default-features off → drop reqwest's `default-tls` (native-tls/OpenSSL), which is
+# painful to cross-compile for iOS. rustls-tls is pure-Rust and is the TLS backend
+# yahoo_finance_api already selects, so the feature graph stays unified.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 urlencoding = "2"
 

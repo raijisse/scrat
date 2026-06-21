@@ -21,7 +21,10 @@ pub fn run() {
     // misconfigured run fails loudly rather than clobbering the user's real data.
     std::env::set_var("SCRAT_ALLOW_DEFAULT_DIR", "1");
 
-    // Refresh static dashboard on startup with real portfolio values (non-blocking)
+    // Refresh static dashboard on startup with real portfolio values (non-blocking).
+    // Desktop-only: this rebuilds the static HTML the local web server serves to the
+    // iPhone. On iOS the React app renders directly and background execution is limited.
+    #[cfg(desktop)]
     std::thread::spawn(|| {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create startup tokio runtime");
         let profiles_config = match storage::load_profiles() {
@@ -70,7 +73,9 @@ pub fn run() {
     // Create a shared quote cache for both Tauri and web server
     let shared_cache = quotes::new_cache();
 
-    // Start the web server on a background thread (accessible from iPhone)
+    // Start the web server on a background thread (desktop only — this is the local
+    // server the iPhone currently browses over the LAN; the native iOS app replaces it).
+    #[cfg(desktop)]
     web_server::start(shared_cache.clone());
 
     tauri::Builder::default()
