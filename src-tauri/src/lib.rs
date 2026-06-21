@@ -134,6 +134,8 @@ pub fn run() {
             commands::tax::set_household,
             commands::tax::delete_household,
             commands::tax::simulate_per_contribution,
+            // sync
+            commands::sync::sync_now,
             // dashboard
             commands::get_all_data,
         ])
