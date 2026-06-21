@@ -24,7 +24,8 @@ fn test_save_then_load_households() {
         declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
             ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
         mutualize_ceilings: false,
-    }]};
+        modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+    }], tombstones: vec![]};
     save_households(&hh).unwrap();
     let loaded = load_households().unwrap();
     assert_eq!(loaded.households.len(), 1);
@@ -39,6 +40,7 @@ fn valid_household() -> Household {
         declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
             ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
         mutualize_ceilings: false,
+        modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
     }
 }
 

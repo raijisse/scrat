@@ -260,6 +260,9 @@
     z-index: 100;
     width: 220px;
     padding: 14px 8px;
+    /* Panneau plein écran : dégager aussi la barre d'accueil iOS en bas
+       (env vaut 0 sur web/desktop → comportement inchangé ailleurs). */
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
   }
   .sidebar-label,
   .sidebar-count,

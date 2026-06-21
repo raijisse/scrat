@@ -12,6 +12,10 @@ settingGroups:
     base:
       PRODUCT_NAME: Scrat
       PRODUCT_BUNDLE_IDENTIFIER: com.regisrauzy.scrat
+      # Team PERSO "Régis RAUZY" (Apple ID regis_rauzy@live.com), gratuite.
+      # PAS Pictarine Inc. (7XBGRFP286). NB : les () dans les noms de certifs ne sont PAS des Team ID.
+      DEVELOPMENT_TEAM: B8B75S8243
+      CODE_SIGN_STYLE: Automatic
 targetTemplates:
   app:
     type: application

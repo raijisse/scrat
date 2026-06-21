@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { AppDataProvider, useAppData } from "./AppDataContext";
@@ -19,6 +19,8 @@ import { PerfUnitProvider } from "./PerfUnitContext";
 import { OnboardingGate } from "./components/OnboardingGate";
 import { TourProvider } from "./components/tour/TourProvider";
 import { TourPanel } from "./components/tour/TourPanel";
+import { getPeer } from "./utils/peer";
+import { syncNow } from "./utils/sync";
 import "./App.css";
 
 // Apply theme + appearance before first paint
@@ -67,6 +69,23 @@ function AppShellRoutes() {
 function App() {
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const [coinTrigger, setCoinTrigger] = useState(0);
+
+  // Foreground sync: when the window becomes visible again, pull the latest
+  // data from the configured peer (desktop only — no-op on web). Reload only
+  // when the store actually changed so the UI reflects the synced data without
+  // churning on every foreground; stay on cache if offline.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const peer = getPeer();
+      if (!peer) return;
+      syncNow(peer)
+        .then((res) => { if (res.changed) location.reload(); })
+        .catch(() => {/* offline: keep cache */});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   return (
     <BrowserRouter>

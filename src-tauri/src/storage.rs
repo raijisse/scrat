@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -15,6 +15,15 @@ fn write_lock() -> MutexGuard<'static, ()> {
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Public handle on the process-global write lock, for callers outside this
+/// module that need to serialize a whole load→mutate→save critical section
+/// against the mutating functions (e.g. the /api/sync handler's
+/// load_store → merge → save_store round-trip). Same non-reentrancy rule:
+/// never hold this across a call into load_data/save_data.
+pub fn write_lock_public() -> MutexGuard<'static, ()> {
+    write_lock()
 }
 
 /// Serializes the one-shot envelope migration (backup + persist) across
@@ -122,6 +131,8 @@ pub struct Account {
     /// `legacy_category` is `None` and the key is omitted from the next save.
     #[serde(default, rename = "category", skip_serializing_if = "Option::is_none")]
     pub legacy_category: Option<String>,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,6 +144,8 @@ pub struct Entry {
     pub balance: f64,
     #[serde(default)]
     pub deductible: bool,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +155,8 @@ pub struct Property {
     pub purchase_price: f64,
     #[serde(default = "default_property_share")]
     pub share: f64,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,12 +166,20 @@ pub struct PropertyUpdate {
     pub date: NaiveDate,
     pub estimated_value: f64,
     pub crd: f64,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SharesAt {
     pub date: NaiveDate,
     pub shares: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tombstone {
+    pub id: String,
+    pub deleted_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -172,6 +195,8 @@ pub struct Position {
     /// are refetched from Yahoo on demand.
     #[serde(default)]
     pub shares_history: Vec<SharesAt>,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 impl Position {
@@ -230,6 +255,11 @@ pub struct AppData {
     pub positions: Vec<Position>,
     #[serde(default)]
     pub portfolio_snapshots: HashMap<String, f64>,
+    #[serde(default)]
+    pub tombstones: Vec<Tombstone>,
+    /// Stamp for scalar fields (currency, objective_deadline, ultimate_target).
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 fn default_property_share() -> f64 {
@@ -240,14 +270,20 @@ fn default_currency() -> String {
     "EUR".into()
 }
 
+/// Default stamp for records loaded from pre-sync JSON. UNIX_EPOCH so any record
+/// edited after migration always wins LWW against an untouched legacy record.
+fn epoch() -> DateTime<Utc> {
+    DateTime::<Utc>::from_timestamp(0, 0).unwrap()
+}
+
 impl AppData {
     pub fn default_data() -> Self {
         AppData {
             accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None },
+                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
+                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
+                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
+                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
             ],
             entries: vec![],
             properties: vec![],
@@ -258,6 +294,8 @@ impl AppData {
             currency: "EUR".into(),
             positions: vec![],
             portfolio_snapshots: HashMap::new(),
+            tombstones: vec![],
+            modified_at: epoch(),
         }
     }
 }
@@ -335,12 +373,16 @@ pub struct Household {
     pub declarants: Vec<Declarant>,
     #[serde(default)]
     pub mutualize_ceilings: bool,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Households {
     #[serde(default)]
     pub households: Vec<Household>,
+    #[serde(default)]
+    pub tombstones: Vec<Tombstone>,
 }
 
 fn households_file_path() -> PathBuf {
@@ -367,6 +409,32 @@ pub fn save_households(hh: &Households) -> Result<(), StorageError> {
     fs::write(&tmp, &json)?;
     fs::rename(&tmp, &path)?;
     Ok(())
+}
+
+/// Upsert a household, stamping `modified_at` so the write wins LWW during sync.
+/// Validation stays at the command layer; this owns persistence + stamping.
+pub fn set_household(mut household: Household) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    household.modified_at = Utc::now();
+    let mut hh = load_households()?;
+    if let Some(existing) = hh.households.iter_mut().find(|h| h.id == household.id) {
+        *existing = household;
+    } else {
+        hh.households.push(household);
+    }
+    save_households(&hh)
+}
+
+/// Remove a household, leaving a tombstone so the deletion propagates on sync.
+pub fn delete_household(household_id: &str) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut hh = load_households()?;
+    let len_before = hh.households.len();
+    hh.households.retain(|h| h.id != household_id);
+    if hh.households.len() < len_before {
+        hh.tombstones.push(Tombstone { id: household_id.to_string(), deleted_at: Utc::now() });
+    }
+    save_households(&hh)
 }
 
 // --- Profile management ---
@@ -615,6 +683,7 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
         contribution,
         balance,
         deductible,
+        modified_at: Utc::now(),
     };
     data.entries.push(entry.clone());
     save_data(profile, &data)?;
@@ -628,6 +697,7 @@ pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError>
     data.entries.retain(|e| e.id != entry_id);
     let deleted = data.entries.len() < len_before;
     if deleted {
+        data.tombstones.push(Tombstone { id: entry_id.to_string(), deleted_at: Utc::now() });
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -639,6 +709,8 @@ pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_t
         if let Some((_, new_target)) = new_targets.iter().find(|(id, _)| *id == account.id) {
             account.target = *new_target;
         }
+        // Every account is touched (target_history rolled forward), so stamp all.
+        account.modified_at = Utc::now();
     }
 }
 
@@ -654,6 +726,7 @@ pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> Resul
     let mut data = load_data(profile)?;
     if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
         account.target = target;
+        account.modified_at = Utc::now();
         save_data(profile, &data)?;
         Ok(true)
     } else {
@@ -683,6 +756,7 @@ pub fn set_account_envelope_in_memory(
         account.envelope_type = envelope_type;
         account.opening_date = opening_date;
         account.needs_typing = false;
+        account.modified_at = Utc::now();
         true
     } else {
         false
@@ -712,6 +786,7 @@ pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f6
         label,
         purchase_price,
         share,
+        modified_at: Utc::now(),
     };
     data.properties.push(property.clone());
     save_data(profile, &data)?;
@@ -725,7 +800,20 @@ pub fn delete_property(profile: &str, property_id: &str) -> Result<bool, Storage
     data.properties.retain(|p| p.id != property_id);
     let deleted = data.properties.len() < len_before;
     if deleted {
+        // Cascade the property's value updates, tombstoning each so the deletion
+        // propagates rather than resurrecting orphaned updates on the next sync.
+        let removed_update_ids: Vec<String> = data
+            .property_updates
+            .iter()
+            .filter(|u| u.property_id == property_id)
+            .map(|u| u.id.clone())
+            .collect();
         data.property_updates.retain(|u| u.property_id != property_id);
+        let now = Utc::now();
+        data.tombstones.push(Tombstone { id: property_id.to_string(), deleted_at: now });
+        for uid in removed_update_ids {
+            data.tombstones.push(Tombstone { id: uid, deleted_at: now });
+        }
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -746,6 +834,7 @@ pub fn add_property_update(
         date,
         estimated_value,
         crd,
+        modified_at: Utc::now(),
     };
     data.property_updates.push(update.clone());
     save_data(profile, &data)?;
@@ -764,6 +853,7 @@ pub fn add_position(profile: &str, account_id: String, ticker: String, label: St
         shares,
         avg_cost,
         shares_history: vec![SharesAt { date: today, shares }],
+        modified_at: Utc::now(),
     };
     data.positions.push(position.clone());
     save_data(profile, &data)?;
@@ -779,6 +869,7 @@ pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: 
         }
         pos.shares = shares;
         pos.avg_cost = avg_cost;
+        pos.modified_at = Utc::now();
         save_data(profile, &data)?;
         Ok(true)
     } else {
@@ -793,6 +884,7 @@ pub fn delete_position(profile: &str, position_id: &str) -> Result<bool, Storage
     data.positions.retain(|p| p.id != position_id);
     let deleted = data.positions.len() < len_before;
     if deleted {
+        data.tombstones.push(Tombstone { id: position_id.to_string(), deleted_at: Utc::now() });
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -807,6 +899,16 @@ pub fn delete_account(profile: &str, account_id: &str) -> Result<bool, StorageEr
     if removed {
         // Cascade: drop the account's entries, positions, and month-end
         // portfolio snapshots (keys "YYYY-MM_<id>") so nothing orphans.
+        // Tombstone the account AND every cascaded entry/position id so the
+        // deletion propagates during sync instead of resurrecting orphans.
+        let now = Utc::now();
+        data.tombstones.push(Tombstone { id: account_id.to_string(), deleted_at: now });
+        for e in data.entries.iter().filter(|e| e.account_id == account_id) {
+            data.tombstones.push(Tombstone { id: e.id.clone(), deleted_at: now });
+        }
+        for p in data.positions.iter().filter(|p| p.account_id == account_id) {
+            data.tombstones.push(Tombstone { id: p.id.clone(), deleted_at: now });
+        }
         data.entries.retain(|e| e.account_id != account_id);
         data.positions.retain(|p| p.account_id != account_id);
         let suffix = format!("_{account_id}");
@@ -843,6 +945,7 @@ pub fn add_account(
         opening_date,
         needs_typing: false,
         legacy_category: None,
+        modified_at: Utc::now(),
     };
     data.accounts.push(account.clone());
     save_data(profile, &data)?;
@@ -866,6 +969,7 @@ pub fn update_account(
         account.opening_date = opening_date;
         account.initial_balance = initial_balance;
         account.needs_typing = false;
+        account.modified_at = Utc::now();
         save_data(profile, &data)?;
         Ok(true)
     } else {
@@ -877,6 +981,7 @@ pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<Naive
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     data.ultimate_target = Some(UltimateTarget { amount, target_date });
+    data.modified_at = Utc::now();
     save_data(profile, &data)?;
     Ok(())
 }
@@ -886,11 +991,14 @@ pub fn clear_ultimate_target(profile: &str) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     data.ultimate_target = None;
+    data.modified_at = Utc::now();
     save_data(profile, &data)?;
     Ok(())
 }
 
 pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>) -> Result<(), StorageError> {
+    // not synced via LWW: snapshots are derived/recomputable from positions+quotes,
+    // so they don't stamp modified_at and merge by union (older ∪ newer) instead.
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     for (key, value) in snapshots {
@@ -903,6 +1011,8 @@ pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>
 /// Seed an initial shares event for legacy positions (created before
 /// shares_history existed). One-shot: no-op once every position has history.
 pub fn seed_shares_history(profile: &str) -> Result<bool, StorageError> {
+    // not synced via LWW: one-shot migration that backfills missing history; it
+    // deliberately does not bump modified_at so it never wins a sync clash.
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     let today = chrono::Local::now().date_naive();
@@ -923,12 +1033,16 @@ pub fn set_currency(profile: &str, currency: String) -> Result<(), StorageError>
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     data.currency = currency;
+    data.modified_at = Utc::now();
     save_data(profile, &data)?;
     Ok(())
 }
 
 /// Unlocks a badge if not already present. Returns true if newly unlocked.
 pub fn unlock_badge(profile: &str, badge_id: String, date: NaiveDate) -> Result<bool, StorageError> {
+    // not synced via LWW: badges are a union-merged map (older ∪ newer in
+    // merge_app_data), so an unlock never needs to win a per-record clash and
+    // doesn't stamp modified_at.
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     if data.badges.contains_key(&badge_id) {
@@ -944,6 +1058,39 @@ pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
     let mut config = load_profiles()?;
     config.profiles.push(profile);
     save_profiles(&config)?;
+    Ok(())
+}
+
+// --- Sync store (whole-device snapshot) ---
+
+/// Assemble the full per-device snapshot exchanged in one sync round-trip:
+/// profiles + households + every profile's AppData.
+///
+/// Does NOT take write_lock: it calls load_data, which must not run under the
+/// non-reentrant write lock. The sync handler holds write_lock_public() around
+/// the whole load_store → merge → save_store sequence instead.
+pub fn load_store() -> Result<crate::sync::Store, StorageError> {
+    let profiles = load_profiles()?;
+    let households = load_households()?;
+    let mut data = HashMap::new();
+    for p in &profiles.profiles {
+        data.insert(p.id.clone(), load_data(&p.id)?);
+    }
+    Ok(crate::sync::Store { profiles, households, data })
+}
+
+/// Persist a full snapshot. Mirror of load_store; same non-reentrancy note:
+/// it calls save_data, so it must not be invoked while holding write_lock.
+///
+/// Writes are per-file, not a single transaction: each profile/household/profiles
+/// file is written independently (each individually atomic via temp+rename). A
+/// crash mid-loop can leave some files updated and others not.
+pub fn save_store(store: &crate::sync::Store) -> Result<(), StorageError> {
+    save_profiles(&store.profiles)?;
+    save_households(&store.households)?;
+    for (id, d) in &store.data {
+        save_data(id, d)?;
+    }
     Ok(())
 }
 
@@ -1015,6 +1162,27 @@ pub fn migrate_envelope_types(data: &mut AppData) -> bool {
 }
 
 #[cfg(test)]
+mod sync_schema_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_entry_json_gets_epoch_modified_at() {
+        // No `modified_at` key (pre-sync data) must deserialize to UNIX_EPOCH.
+        let json = r#"{"id":"e1","account_id":"a1","date":"2026-01-01","contribution":100.0,"balance":100.0}"#;
+        let e: Entry = serde_json::from_str(json).unwrap();
+        assert_eq!(e.modified_at, DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+    }
+
+    #[test]
+    fn appdata_defaults_tombstones_and_modified_at() {
+        let json = r#"{"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let d: AppData = serde_json::from_str(json).unwrap();
+        assert!(d.tombstones.is_empty());
+        assert_eq!(d.modified_at, DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1023,7 +1191,7 @@ mod tests {
             id: "x".into(), label: label.into(), initial_balance: 0.0, target: 0.0,
             color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
             envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
-            legacy_category: Some(category.into()),
+            legacy_category: Some(category.into()), modified_at: epoch(),
         }
     }
 
@@ -1164,6 +1332,7 @@ mod tests {
             contribution: 500.0,
             balance: 13000.0,
             deductible: false,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&entry).unwrap();
         let parsed: Entry = serde_json::from_str(&json).unwrap();
@@ -1179,6 +1348,7 @@ mod tests {
             label: "Résidence principale".into(),
             purchase_price: 290000.0,
             share: 0.55,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&prop).unwrap();
         let parsed: Property = serde_json::from_str(&json).unwrap();
@@ -1195,6 +1365,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
             estimated_value: 320000.0,
             crd: 245000.0,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&update).unwrap();
         let parsed: PropertyUpdate = serde_json::from_str(&json).unwrap();
@@ -1269,6 +1440,7 @@ mod tests {
             shares: 12.0,
             avg_cost: 450.0,
             shares_history: vec![],
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&pos).unwrap();
         let parsed: Position = serde_json::from_str(&json).unwrap();
@@ -1335,7 +1507,7 @@ mod tests {
             target: 0.0, color: "#fff".into(), target_history: HashMap::new(),
             total_deposits: None, envelope_type: EnvelopeType::Other,
             opening_date: None, needs_typing: false,
-            legacy_category: Some("safe".into()),
+            legacy_category: Some("safe".into()), modified_at: epoch(),
         };
 
         // Step 1: serialize as save_data would (intermediate save, no migration).
@@ -1390,7 +1562,9 @@ mod tests {
                         ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
                 ],
                 mutualize_ceilings: false,
+                modified_at: epoch(),
             }],
+            tombstones: vec![],
         };
         let json = serde_json::to_string(&h).unwrap();
         let parsed: Households = serde_json::from_str(&json).unwrap();
@@ -1411,6 +1585,7 @@ mod tests {
             id: "e1".into(), account_id: "per".into(),
             date: NaiveDate::from_ymd_opt(2026, 1, 10).unwrap(),
             contribution: 1000.0, balance: 1000.0, deductible: true,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&e).unwrap();
         assert!(json.contains("\"deductible\":true"));
@@ -1502,6 +1677,7 @@ mod tests {
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
             ],
+            modified_at: epoch(),
         };
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 2, 1).unwrap()), None);
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()), Some(35.0));
@@ -1514,6 +1690,7 @@ mod tests {
         let mut pos = Position {
             id: "p1".into(), account_id: "pea".into(), ticker: "BNP.PA".into(),
             label: "BNP".into(), shares: 35.0, avg_cost: 60.0, shares_history: vec![],
+            modified_at: epoch(),
         };
         let d1 = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
         let d2 = NaiveDate::from_ymd_opt(2026, 6, 12).unwrap();
@@ -1533,6 +1710,7 @@ mod tests {
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
             ],
+            modified_at: epoch(),
         };
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()), Some(35.0));
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()), Some(42.0));

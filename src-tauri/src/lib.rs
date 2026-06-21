@@ -9,6 +9,7 @@ pub mod price_history;
 pub mod projection;
 pub mod quotes;
 pub mod storage;
+pub mod sync;
 pub mod web_server;
 
 use commands::AppState;
@@ -133,6 +134,8 @@ pub fn run() {
             commands::tax::set_household,
             commands::tax::delete_household,
             commands::tax::simulate_per_contribution,
+            // sync
+            commands::sync::sync_now,
             // dashboard
             commands::get_all_data,
         ])

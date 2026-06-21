@@ -35,8 +35,11 @@
    tricolores flottent en haut à gauche au-dessus de la sidebar, et la bande
    du haut sert de zone de drag native. On décale le contenu pour ne rien
    glisser dessous. Ne s'applique pas à la version web (pas de classe .tauri). */
+/* macOS : 36px pour les feux tricolores en overlay. iOS : l'encoche / Dynamic
+   Island (env safe-area, ~62px) dépasse 36px → max() couvre les deux sans
+   toucher au desktop (env vaut 0 hors iOS). */
 .tauri .sidebar {
-  padding-top: 36px;
+  padding-top: max(36px, env(safe-area-inset-top));
 }
 
 .tauri .appshell-content {

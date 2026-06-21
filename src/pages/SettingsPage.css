@@ -26,6 +26,8 @@
 .settings-label { font-size: 13px; color: var(--text-primary); }
 .settings-page .form-input { width: 180px; }
 .settings-hint { font-size: 11px; color: var(--text-secondary); margin: 6px 0 0; }
+.settings-hint-error { color: var(--red, #ff5555); }
+.settings-hint-ok { color: var(--green, var(--violet)); }
 
 .settings-segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .settings-seg {

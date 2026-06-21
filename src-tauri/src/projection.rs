@@ -139,6 +139,7 @@ mod tests {
                 id: "pea".into(), label: "PEA".into(),
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
                 target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             }],
             entries,
             properties: vec![],
@@ -149,6 +150,8 @@ mod tests {
             currency: "EUR".into(),
             positions: vec![],
             portfolio_snapshots: HashMap::new(),
+            tombstones: vec![],
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 
@@ -167,10 +170,12 @@ mod tests {
         let data = make_data(vec![
             Entry { id: "1".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
-                contribution: 800.0, balance: 13500.0, deductible: false },
+                contribution: 800.0, balance: 13500.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "2".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
-                contribution: 800.0, balance: 14500.0, deductible: false },
+                contribution: 800.0, balance: 14500.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
         ]);
         // today is in April so both Feb and Mar are complete months
         let today = NaiveDate::from_ymd_opt(2026, 4, 5).unwrap();
@@ -188,6 +193,7 @@ mod tests {
             id: "1".into(), account_id: "pea".into(),
             date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
             contribution: 0.0, balance: 25000.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }]);
         let today = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
         let proj = compute_projection(&data, today, &HashMap::new());
@@ -207,22 +213,28 @@ mod tests {
         let data = make_data(vec![
             Entry { id: "1".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
-                contribution: 200.0, balance: 12900.0, deductible: false },
+                contribution: 200.0, balance: 12900.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "2".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
-                contribution: 200.0, balance: 13300.0, deductible: false },
+                contribution: 200.0, balance: 13300.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "3".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
-                contribution: 200.0, balance: 13700.0, deductible: false },
+                contribution: 200.0, balance: 13700.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "4".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(),
-                contribution: 800.0, balance: 14700.0, deductible: false },
+                contribution: 800.0, balance: 14700.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "5".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(),
-                contribution: 800.0, balance: 15700.0, deductible: false },
+                contribution: 800.0, balance: 15700.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "6".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
-                contribution: 800.0, balance: 16700.0, deductible: false },
+                contribution: 800.0, balance: 16700.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
         ]);
         // today is in July so June is the last complete month
         let today = NaiveDate::from_ymd_opt(2026, 7, 5).unwrap();
@@ -243,13 +255,16 @@ mod tests {
         let data = make_data(vec![
             Entry { id: "1".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 1, 25).unwrap(),
-                contribution: 1382.0, balance: 14000.0, deductible: false },
+                contribution: 1382.0, balance: 14000.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "2".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 2, 25).unwrap(),
-                contribution: 800.0, balance: 15000.0, deductible: false },
+                contribution: 800.0, balance: 15000.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
             Entry { id: "3".into(), account_id: "pea".into(),
                 date: NaiveDate::from_ymd_opt(2026, 3, 10).unwrap(),
-                contribution: 0.0, balance: 15200.0, deductible: false },
+                contribution: 0.0, balance: 15200.0, deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
         ]);
         // today is in March — March should be excluded from average
         let today = NaiveDate::from_ymd_opt(2026, 3, 15).unwrap();

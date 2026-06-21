@@ -36,3 +36,8 @@ time = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 urlencoding = "2"
 
+[dev-dependencies]
+# tower::ServiceExt::oneshot drives build_router() in tests without binding a socket.
+# Already a transitive dep (axum 0.8 → tower 0.5.3); pin the same major.
+tower = { version = "0.5", features = ["util"] }
+

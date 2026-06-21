@@ -543,26 +543,34 @@ async fn delete_account_handler(
     Ok(Json(deleted))
 }
 
+/// Receive a peer's full Store, merge it with this device's own store
+/// (load → merge → save), and return the merged result. The whole critical
+/// section runs under the process-global write lock so a concurrent mutating
+/// command cannot lose updates. The lock is taken here (not inside
+/// load_store/save_store) because those call load_data/save_data, which must
+/// not run under the non-reentrant write lock.
+async fn post_sync(
+    Json(incoming): Json<crate::sync::Store>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let _lock = storage::write_lock_public();
+    let local = storage::load_store().map_err(storage_err)?;
+    let merged = crate::sync::merge_store(local, incoming);
+    storage::save_store(&merged).map_err(storage_err)?;
+    Ok(Json(merged))
+}
+
 async fn post_household(
     Json(payload): Json<SetHouseholdPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     crate::commands::tax::validate_household(&payload.household).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let mut hh = storage::load_households().map_err(storage_err)?;
-    if let Some(existing) = hh.households.iter_mut().find(|h| h.id == payload.household.id) {
-        *existing = payload.household;
-    } else {
-        hh.households.push(payload.household);
-    }
-    storage::save_households(&hh).map_err(storage_err)?;
+    storage::set_household(payload.household).map_err(storage_err)?;
     Ok(Json(true))
 }
 
 async fn delete_household_handler(
     Path(id): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let mut hh = storage::load_households().map_err(storage_err)?;
-    hh.households.retain(|h| h.id != id);
-    storage::save_households(&hh).map_err(storage_err)?;
+    storage::delete_household(&id).map_err(storage_err)?;
     Ok(Json(true))
 }
 
@@ -661,6 +669,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
+        .route("/api/sync", post(post_sync))
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/quotes", get(get_quotes_handler))
         .with_state(quote_cache)
@@ -736,4 +745,82 @@ pub fn start(quote_cache: quotes::QuoteCache) {
             }
         });
     });
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use std::sync::Mutex;
+    use tower::ServiceExt; // for `oneshot`
+
+    /// Process-wide lock for env-mutating tests (env::set_var is not thread-safe).
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    /// RAII guard: holds ENV_LOCK and restores SCRAT_DATA_DIR to its prior value
+    /// (or removes it) on drop. SCRAT_ALLOW_DEFAULT_DIR is left set, harmlessly.
+    struct EnvGuard {
+        prior: Option<String>,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.prior {
+                Some(v) => std::env::set_var("SCRAT_DATA_DIR", v),
+                None => std::env::remove_var("SCRAT_DATA_DIR"),
+            }
+        }
+    }
+
+    fn set_temp_data_dir(tag: &str) -> (std::path::PathBuf, EnvGuard) {
+        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prior = std::env::var("SCRAT_DATA_DIR").ok();
+        let dir = std::env::temp_dir().join(format!("scrat-websrv-test-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("SCRAT_DATA_DIR", &dir);
+        (dir, EnvGuard { prior, _lock: lock })
+    }
+
+    /// Serialize a valid (empty) Store as the POST body for /api/sync.
+    fn store_body() -> Body {
+        let store = storage::load_store().expect("load_store should yield a default store");
+        Body::from(serde_json::to_vec(&store).unwrap())
+    }
+
+    #[tokio::test]
+    async fn api_sync_rejects_missing_auth() {
+        let (_dir, _guard) = set_temp_data_dir("sync-auth-missing");
+        let router = build_router("secret-token".to_string(), quotes::new_cache(), None);
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/sync")
+            .header("content-type", "application/json")
+            .body(store_body())
+            .unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "no Authorization header → 401");
+    }
+
+    #[tokio::test]
+    async fn api_sync_accepts_valid_bearer() {
+        let (_dir, _guard) = set_temp_data_dir("sync-auth-valid");
+        let router = build_router("secret-token".to_string(), quotes::new_cache(), None);
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/sync")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer secret-token")
+            .body(store_body())
+            .unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "valid Bearer token → 200");
+    }
 }
