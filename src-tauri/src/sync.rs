@@ -1,5 +1,5 @@
-use crate::storage::{Account, Entry, Property, PropertyUpdate, Household, Position, SharesAt, Tombstone};
-use chrono::{DateTime, Utc};
+use crate::storage::{Account, Entry, Property, PropertyUpdate, Household, Position, SharesAt, Tombstone, AppData, Households, Profile, ProfilesConfig};
+use chrono::{DateTime, Utc, Duration};
 use std::collections::HashMap;
 
 pub trait Record {
@@ -62,6 +62,87 @@ fn union_shares(l: &Position, r: &Position) -> Vec<SharesAt> {
     let mut events: Vec<SharesAt> = by_date.into_iter().map(|(date, shares)| SharesAt { date, shares }).collect();
     events.sort_by_key(|s| s.date);
     events
+}
+
+/// The full per-device snapshot exchanged in one sync round-trip.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Store {
+    pub profiles: ProfilesConfig,
+    pub households: Households,
+    pub data: HashMap<String, AppData>, // profile id -> data
+}
+
+const TOMBSTONE_TTL_DAYS: i64 = 90;
+
+pub fn purge_tombstones(tombstones: Vec<Tombstone>, now: DateTime<Utc>) -> Vec<Tombstone> {
+    let cutoff = now - Duration::days(TOMBSTONE_TTL_DAYS);
+    tombstones.into_iter().filter(|t| t.deleted_at >= cutoff).collect()
+}
+
+fn merge_tombstones(a: &[Tombstone], b: &[Tombstone]) -> Vec<Tombstone> {
+    let mut by_id: HashMap<String, DateTime<Utc>> = HashMap::new();
+    for t in a.iter().chain(b.iter()) {
+        let e = by_id.entry(t.id.clone()).or_insert(t.deleted_at);
+        if t.deleted_at > *e { *e = t.deleted_at; }
+    }
+    by_id.into_iter().map(|(id, deleted_at)| Tombstone { id, deleted_at }).collect()
+}
+
+pub fn merge_app_data(local: &AppData, remote: &AppData) -> AppData {
+    let tombstones: Vec<Tombstone> = merge_tombstones(&local.tombstones, &remote.tombstones);
+    let (newer, older) = if remote.modified_at >= local.modified_at { (remote, local) } else { (local, remote) };
+    let mut out = AppData {
+        accounts: merge_by_id(local.accounts.clone(), remote.accounts.clone(), &tombstones),
+        entries: merge_by_id(local.entries.clone(), remote.entries.clone(), &tombstones),
+        properties: merge_by_id(local.properties.clone(), remote.properties.clone(), &tombstones),
+        property_updates: merge_by_id(local.property_updates.clone(), remote.property_updates.clone(), &tombstones),
+        positions: merge_positions(local.positions.clone(), remote.positions.clone(), &tombstones),
+        objective_deadline: newer.objective_deadline,
+        ultimate_target: newer.ultimate_target.clone(),
+        currency: newer.currency.clone(),
+        badges: { let mut m = older.badges.clone(); m.extend(newer.badges.clone()); m },
+        portfolio_snapshots: { let mut m = older.portfolio_snapshots.clone(); m.extend(newer.portfolio_snapshots.clone()); m },
+        tombstones: purge_tombstones(tombstones, Utc::now()),
+        modified_at: newer.modified_at,
+    };
+    out.tombstones.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+pub fn merge_households(local: &Households, remote: &Households) -> Households {
+    let tombstones = merge_tombstones(&local.tombstones, &remote.tombstones);
+    Households {
+        households: merge_by_id(local.households.clone(), remote.households.clone(), &tombstones),
+        tombstones: purge_tombstones(tombstones, Utc::now()),
+    }
+}
+
+/// Profiles have no modified_at (rarely edited); union by id, local wins clashes.
+pub fn merge_profiles(local: &ProfilesConfig, remote: &ProfilesConfig) -> ProfilesConfig {
+    let mut by_id: HashMap<String, Profile> = remote.profiles.iter().cloned().map(|p| (p.id.clone(), p)).collect();
+    for p in &local.profiles { by_id.insert(p.id.clone(), p.clone()); }
+    let mut profiles: Vec<Profile> = by_id.into_values().collect();
+    profiles.sort_by(|a, b| a.id.cmp(&b.id));
+    ProfilesConfig { profiles }
+}
+
+pub fn merge_store(local: Store, remote: Store) -> Store {
+    let mut data: HashMap<String, AppData> = HashMap::new();
+    let ids: std::collections::BTreeSet<String> =
+        local.data.keys().chain(remote.data.keys()).cloned().collect();
+    for id in ids {
+        match (local.data.get(&id), remote.data.get(&id)) {
+            (Some(l), Some(r)) => { data.insert(id, merge_app_data(l, r)); }
+            (Some(l), None) => { data.insert(id, l.clone()); }
+            (None, Some(r)) => { data.insert(id, r.clone()); }
+            (None, None) => {}
+        }
+    }
+    Store {
+        profiles: merge_profiles(&local.profiles, &remote.profiles),
+        households: merge_households(&local.households, &remote.households),
+        data,
+    }
 }
 
 #[cfg(test)]
@@ -136,4 +217,39 @@ mod tests {
 
     fn sorted(mut v: Vec<Entry>) -> Vec<Entry> { v.sort_by(|x,y| x.id.cmp(&y.id)); v }
     fn ids_bals(v: &[Entry]) -> Vec<(String,f64)> { v.iter().map(|e|(e.id.clone(), e.balance)).collect() }
+
+    #[test]
+    fn appdata_scalars_follow_store_lww() {
+        let mut a = AppData::default_data(); a.currency = "EUR".into(); a.modified_at = ts(10);
+        let mut b = AppData::default_data(); b.currency = "USD".into(); b.modified_at = ts(20);
+        let merged = merge_app_data(&a, &b);
+        assert_eq!(merged.currency, "USD");
+    }
+
+    #[test]
+    fn merge_store_is_commutative_on_currency() {
+        let a = test_store("EUR", 10);
+        let b = test_store("USD", 20);
+        let ab = merge_store(a.clone(), b.clone());
+        let ba = merge_store(b, a);
+        assert_eq!(ab.data["regis"].currency, ba.data["regis"].currency);
+        assert_eq!(ab.data["regis"].currency, "USD");
+    }
+
+    #[test]
+    fn old_tombstones_are_purged() {
+        let t = vec![
+            Tombstone { id: "old".into(), deleted_at: ts(0) },
+            Tombstone { id: "recent".into(), deleted_at: Utc::now() },
+        ];
+        let kept = purge_tombstones(t, Utc::now());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "recent");
+    }
+
+    fn test_store(cur: &str, at: i64) -> Store {
+        let mut d = AppData::default_data(); d.currency = cur.into(); d.modified_at = ts(at);
+        Store { profiles: ProfilesConfig { profiles: vec![] }, households: Households::default(),
+                data: std::collections::HashMap::from([("regis".to_string(), d)]) }
+    }
 }
