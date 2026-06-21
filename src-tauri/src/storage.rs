@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -122,6 +122,8 @@ pub struct Account {
     /// `legacy_category` is `None` and the key is omitted from the next save.
     #[serde(default, rename = "category", skip_serializing_if = "Option::is_none")]
     pub legacy_category: Option<String>,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,6 +135,8 @@ pub struct Entry {
     pub balance: f64,
     #[serde(default)]
     pub deductible: bool,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +146,8 @@ pub struct Property {
     pub purchase_price: f64,
     #[serde(default = "default_property_share")]
     pub share: f64,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,12 +157,20 @@ pub struct PropertyUpdate {
     pub date: NaiveDate,
     pub estimated_value: f64,
     pub crd: f64,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SharesAt {
     pub date: NaiveDate,
     pub shares: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tombstone {
+    pub id: String,
+    pub deleted_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -172,6 +186,8 @@ pub struct Position {
     /// are refetched from Yahoo on demand.
     #[serde(default)]
     pub shares_history: Vec<SharesAt>,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 impl Position {
@@ -230,6 +246,11 @@ pub struct AppData {
     pub positions: Vec<Position>,
     #[serde(default)]
     pub portfolio_snapshots: HashMap<String, f64>,
+    #[serde(default)]
+    pub tombstones: Vec<Tombstone>,
+    /// Stamp for scalar fields (currency, objective_deadline, ultimate_target).
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 fn default_property_share() -> f64 {
@@ -240,14 +261,20 @@ fn default_currency() -> String {
     "EUR".into()
 }
 
+/// Default stamp for records loaded from pre-sync JSON. UNIX_EPOCH so any record
+/// edited after migration always wins LWW against an untouched legacy record.
+fn epoch() -> DateTime<Utc> {
+    DateTime::<Utc>::from_timestamp(0, 0).unwrap()
+}
+
 impl AppData {
     pub fn default_data() -> Self {
         AppData {
             accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None },
+                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
+                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
+                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
+                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
             ],
             entries: vec![],
             properties: vec![],
@@ -258,6 +285,8 @@ impl AppData {
             currency: "EUR".into(),
             positions: vec![],
             portfolio_snapshots: HashMap::new(),
+            tombstones: vec![],
+            modified_at: epoch(),
         }
     }
 }
@@ -335,12 +364,16 @@ pub struct Household {
     pub declarants: Vec<Declarant>,
     #[serde(default)]
     pub mutualize_ceilings: bool,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Households {
     #[serde(default)]
     pub households: Vec<Household>,
+    #[serde(default)]
+    pub tombstones: Vec<Tombstone>,
 }
 
 fn households_file_path() -> PathBuf {
@@ -615,6 +648,7 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
         contribution,
         balance,
         deductible,
+        modified_at: epoch(),
     };
     data.entries.push(entry.clone());
     save_data(profile, &data)?;
@@ -712,6 +746,7 @@ pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f6
         label,
         purchase_price,
         share,
+        modified_at: epoch(),
     };
     data.properties.push(property.clone());
     save_data(profile, &data)?;
@@ -746,6 +781,7 @@ pub fn add_property_update(
         date,
         estimated_value,
         crd,
+        modified_at: epoch(),
     };
     data.property_updates.push(update.clone());
     save_data(profile, &data)?;
@@ -764,6 +800,7 @@ pub fn add_position(profile: &str, account_id: String, ticker: String, label: St
         shares,
         avg_cost,
         shares_history: vec![SharesAt { date: today, shares }],
+        modified_at: epoch(),
     };
     data.positions.push(position.clone());
     save_data(profile, &data)?;
@@ -843,6 +880,7 @@ pub fn add_account(
         opening_date,
         needs_typing: false,
         legacy_category: None,
+        modified_at: epoch(),
     };
     data.accounts.push(account.clone());
     save_data(profile, &data)?;
@@ -1015,6 +1053,27 @@ pub fn migrate_envelope_types(data: &mut AppData) -> bool {
 }
 
 #[cfg(test)]
+mod sync_schema_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_entry_json_gets_epoch_modified_at() {
+        // No `modified_at` key (pre-sync data) must deserialize to UNIX_EPOCH.
+        let json = r#"{"id":"e1","account_id":"a1","date":"2026-01-01","contribution":100.0,"balance":100.0}"#;
+        let e: Entry = serde_json::from_str(json).unwrap();
+        assert_eq!(e.modified_at, DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+    }
+
+    #[test]
+    fn appdata_defaults_tombstones_and_modified_at() {
+        let json = r#"{"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let d: AppData = serde_json::from_str(json).unwrap();
+        assert!(d.tombstones.is_empty());
+        assert_eq!(d.modified_at, DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1023,7 +1082,7 @@ mod tests {
             id: "x".into(), label: label.into(), initial_balance: 0.0, target: 0.0,
             color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
             envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
-            legacy_category: Some(category.into()),
+            legacy_category: Some(category.into()), modified_at: epoch(),
         }
     }
 
@@ -1164,6 +1223,7 @@ mod tests {
             contribution: 500.0,
             balance: 13000.0,
             deductible: false,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&entry).unwrap();
         let parsed: Entry = serde_json::from_str(&json).unwrap();
@@ -1179,6 +1239,7 @@ mod tests {
             label: "Résidence principale".into(),
             purchase_price: 290000.0,
             share: 0.55,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&prop).unwrap();
         let parsed: Property = serde_json::from_str(&json).unwrap();
@@ -1195,6 +1256,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
             estimated_value: 320000.0,
             crd: 245000.0,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&update).unwrap();
         let parsed: PropertyUpdate = serde_json::from_str(&json).unwrap();
@@ -1269,6 +1331,7 @@ mod tests {
             shares: 12.0,
             avg_cost: 450.0,
             shares_history: vec![],
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&pos).unwrap();
         let parsed: Position = serde_json::from_str(&json).unwrap();
@@ -1335,7 +1398,7 @@ mod tests {
             target: 0.0, color: "#fff".into(), target_history: HashMap::new(),
             total_deposits: None, envelope_type: EnvelopeType::Other,
             opening_date: None, needs_typing: false,
-            legacy_category: Some("safe".into()),
+            legacy_category: Some("safe".into()), modified_at: epoch(),
         };
 
         // Step 1: serialize as save_data would (intermediate save, no migration).
@@ -1390,7 +1453,9 @@ mod tests {
                         ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
                 ],
                 mutualize_ceilings: false,
+                modified_at: epoch(),
             }],
+            tombstones: vec![],
         };
         let json = serde_json::to_string(&h).unwrap();
         let parsed: Households = serde_json::from_str(&json).unwrap();
@@ -1411,6 +1476,7 @@ mod tests {
             id: "e1".into(), account_id: "per".into(),
             date: NaiveDate::from_ymd_opt(2026, 1, 10).unwrap(),
             contribution: 1000.0, balance: 1000.0, deductible: true,
+            modified_at: epoch(),
         };
         let json = serde_json::to_string(&e).unwrap();
         assert!(json.contains("\"deductible\":true"));
@@ -1502,6 +1568,7 @@ mod tests {
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
             ],
+            modified_at: epoch(),
         };
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 2, 1).unwrap()), None);
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()), Some(35.0));
@@ -1514,6 +1581,7 @@ mod tests {
         let mut pos = Position {
             id: "p1".into(), account_id: "pea".into(), ticker: "BNP.PA".into(),
             label: "BNP".into(), shares: 35.0, avg_cost: 60.0, shares_history: vec![],
+            modified_at: epoch(),
         };
         let d1 = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
         let d2 = NaiveDate::from_ymd_opt(2026, 6, 12).unwrap();
@@ -1533,6 +1601,7 @@ mod tests {
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
             ],
+            modified_at: epoch(),
         };
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()), Some(35.0));
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()), Some(42.0));

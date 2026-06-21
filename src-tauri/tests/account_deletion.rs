@@ -16,16 +16,19 @@ fn delete_account_cascades_and_leaves_others_intact() {
         id: id.into(), label: id.into(), initial_balance: 0.0, target: 0.0, color: "#fff".into(),
         target_history: HashMap::new(), total_deposits: None, envelope_type: env,
         opening_date: None, needs_typing: false, legacy_category: None,
+        modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
     };
     data.accounts = vec![mk("a", EnvelopeType::Pea), mk("b", EnvelopeType::LivretA)];
     let e = |id: &str, acc: &str, bal: f64| Entry {
         id: id.into(), account_id: acc.into(), date: NaiveDate::from_ymd_opt(2026, 5, 1).unwrap(),
         contribution: 0.0, balance: bal, deductible: false,
+        modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
     };
     data.entries = vec![e("e1", "a", 100.0), e("e2", "b", 200.0)];
     data.positions = vec![Position {
         id: "p1".into(), account_id: "a".into(), ticker: "X".into(), label: "X".into(),
         shares: 1.0, avg_cost: 1.0, shares_history: vec![],
+        modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
     }];
     data.portfolio_snapshots.insert("2026-05_a".into(), 50.0);
     data.portfolio_snapshots.insert("2026-05_b".into(), 60.0);

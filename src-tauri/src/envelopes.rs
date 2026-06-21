@@ -183,6 +183,7 @@ mod tests {
             target: 0.0, color: "#fff".into(), target_history: StdHashMap::new(),
             total_deposits: None, envelope_type: envelope, opening_date: None,
             needs_typing: false, legacy_category: None,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 
@@ -198,6 +199,7 @@ mod tests {
             id: format!("e-{}-{}", date.1, date.2), account_id: "a1".into(),
             date: NaiveDate::from_ymd_opt(date.0, date.1, date.2).unwrap(),
             contribution, balance, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 
@@ -306,6 +308,7 @@ mod tests {
             color: "#fff".into(), target_history: StdHashMap::new(),
             total_deposits: None, envelope_type: env, opening_date: opened,
             needs_typing: false, legacy_category: None,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 

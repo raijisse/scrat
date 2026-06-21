@@ -86,6 +86,7 @@ mod tests {
             opening_date: None,
             needs_typing: false,
             legacy_category: None,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 
@@ -101,6 +102,8 @@ mod tests {
             currency: "EUR".into(),
             positions: vec![],
             portfolio_snapshots: std::collections::HashMap::new(),
+            tombstones: vec![],
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 
@@ -120,6 +123,7 @@ mod tests {
             contribution: 500.0,
             balance: 13200.0,
             deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }]);
         let snapshots = compute_monthly_snapshots(&data);
         assert_eq!(snapshots.len(), 1);
@@ -140,6 +144,7 @@ mod tests {
                 contribution: 400.0,
                 balance: 13100.0,
                 deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             },
             Entry {
                 id: "2".into(),
@@ -148,6 +153,7 @@ mod tests {
                 contribution: 300.0,
                 balance: 13500.0,
                 deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             },
         ]);
         let snapshots = compute_monthly_snapshots(&data);
@@ -167,6 +173,7 @@ mod tests {
                 contribution: 500.0,
                 balance: 13200.0,
                 deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             },
             Entry {
                 id: "2".into(),
@@ -175,6 +182,7 @@ mod tests {
                 contribution: 600.0,
                 balance: 14000.0,
                 deductible: false,
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             },
         ]);
         let snapshots = compute_monthly_snapshots(&data);
@@ -191,6 +199,7 @@ mod tests {
             contribution: 0.0,
             balance: 11500.0,
             deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }]);
         let snapshots = compute_monthly_snapshots(&data);
         assert!((snapshots[0].progress_pct - 50.0).abs() < 0.01);

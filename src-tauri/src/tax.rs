@@ -455,6 +455,7 @@ mod tests {
             opening_date: None,
             needs_typing: false,
             legacy_category: None,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 
@@ -466,6 +467,7 @@ mod tests {
             contribution: amount,
             balance: amount,
             deductible: true,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
 
@@ -478,6 +480,7 @@ mod tests {
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 31_000.0,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let mut data = AppData::default_data();
         data.accounts = vec![per_account("per1")];
@@ -505,6 +508,7 @@ mod tests {
                     ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
             ],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let mut da = AppData::default_data();
         da.accounts = vec![per_account("pa")];
@@ -531,6 +535,7 @@ mod tests {
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let mut data = AppData::default_data();
         data.accounts = vec![per_account("per1")];
@@ -554,6 +559,7 @@ mod tests {
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 0.0,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let m: Map<String, AppData> = Map::new();
         let s = compute_tax_saving(&hh, &m, 2026);
@@ -570,6 +576,7 @@ mod tests {
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
@@ -588,6 +595,7 @@ mod tests {
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
@@ -607,6 +615,7 @@ mod tests {
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let mut data = AppData::default_data();
         let mut livret = per_account("liv");
@@ -633,6 +642,7 @@ mod tests {
                     ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
             ],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let mut data = AppData::default_data();
         data.accounts = vec![per_account("per1")];
@@ -659,6 +669,7 @@ mod tests {
                     ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
             ],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let m: Map<String, AppData> = Map::new();
         let s = compute_tax_saving(&hh, &m, 2026);
@@ -675,6 +686,7 @@ mod tests {
             declarants: vec![Declarant { profile_id: "a".into(), taxable_income: 0.0,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
             mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
@@ -692,6 +704,7 @@ mod tests {
     #[test]
     fn test_ceiling_status_per_declarant_remaining() {
         let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(8000.0))] };
         let mut data = AppData::default_data();
         data.accounts = vec![per_account("per1")];
@@ -710,6 +723,7 @@ mod tests {
     #[test]
     fn test_ceiling_status_mutualized_pool() {
         let hh = Household { id: "h".into(), label: "F".into(), parts: 2.0, mutualize_ceilings: true,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![
                 declarant("a", 50_000.0, CeilingMode::Exact, Some(8000.0)),
                 declarant("b", 40_000.0, CeilingMode::Exact, Some(4000.0)),
@@ -729,6 +743,7 @@ mod tests {
     #[test]
     fn test_deductible_capacity_rules() {
         let hh = Household { id: "h".into(), label: "F".into(), parts: 2.0, mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![
                 declarant("a", 50_000.0, CeilingMode::Exact, Some(8000.0)),
                 declarant("b", 40_000.0, CeilingMode::Disabled, None),
@@ -737,6 +752,7 @@ mod tests {
         assert_eq!(deductible_capacity(&hh, &m, 2026), Some(8000.0));
 
         let off = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![declarant("a", 50_000.0, CeilingMode::Disabled, None)] };
         assert_eq!(deductible_capacity(&off, &m, 2026), None);
     }
@@ -746,6 +762,7 @@ mod tests {
     #[test]
     fn test_simulate_uncapped_when_tracking_off() {
         let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![declarant("p", 50_000.0, CeilingMode::Disabled, None)] };
         let m: Map<String, AppData> = Map::new();
         let r = simulate(&hh, &m, 2026, 3000.0);
@@ -757,6 +774,7 @@ mod tests {
     #[test]
     fn test_simulate_caps_deductible_at_remaining() {
         let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(2000.0))] };
         let m: Map<String, AppData> = Map::new(); // nothing used -> remaining 2000
         let r = simulate(&hh, &m, 2026, 5000.0); // ask 5000, only 2000 deductible
@@ -768,6 +786,7 @@ mod tests {
     #[test]
     fn test_simulate_not_capped_when_within_remaining() {
         let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(8000.0))] };
         let m: Map<String, AppData> = Map::new();
         let r = simulate(&hh, &m, 2026, 3000.0);

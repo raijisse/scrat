@@ -93,6 +93,7 @@ fn save_data_backs_up_previous_version_before_overwrite() {
         contribution: 1330.0,
         balance: 22950.0,
         deductible: false,
+        modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
     });
     storage::save_data("regis", &real).expect("first save should succeed");
 
