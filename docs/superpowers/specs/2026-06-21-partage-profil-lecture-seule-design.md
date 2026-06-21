@@ -205,6 +205,12 @@ Révocation :
 
 ## 10. Évolutions futures (hors v1)
 
+- **Durcissement read-only "zéro écriture" (résidus Ph1)** : deux écritures *one-shot* d'infra restent
+  atteignables par un GET read-only sur un data-dir non encore initialisé — la migration d'enveloppes
+  dans `load_data()` et la création par défaut de `profiles.json` dans `load_profiles()`. Sans impact
+  sur un serveur peuplé (déjà migré/initialisé par l'owner) et **aucune donnée financière** concernée ;
+  à rendre scope-aware (variante de lecture non-persistante) si on veut une garantie stricte. *(Les
+  écritures de `get_all_data` — snapshots, seed, cache prix, dashboard HTML — sont déjà gardées `Owner`.)*
 - **Mint d'un lien depuis l'app iOS** (via appel au serveur hôte).
 - **Copie locale persistée pull-only** (option 2b) en alternative/complément au live.
 - **Hachage des tokens au repos**.
