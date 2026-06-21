@@ -13,9 +13,17 @@ let appData = { accounts: demoAccounts, profiles: [{ id: "regis", name: "Régis"
 vi.mock("../../AppDataContext", () => ({ useAppData: () => appData }));
 
 import { OnboardingWizard } from "../OnboardingWizard";
+import { TourProvider } from "../tour/TourProvider";
+import { TourPanel } from "../tour/TourPanel";
 
 function renderWizard(onDone = vi.fn()) {
   return render(<MemoryRouter><OnboardingWizard onDone={onDone} /></MemoryRouter>);
+}
+
+function renderWizardWithTour(onDone = vi.fn()) {
+  return render(
+    <MemoryRouter><TourProvider><OnboardingWizard onDone={onDone} /><TourPanel /></TourProvider></MemoryRouter>,
+  );
 }
 
 beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(true); reload.mockReset(); });
@@ -26,6 +34,19 @@ describe("OnboardingWizard", () => {
     expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
     expect(screen.getByText(/Comment démarrer/i)).toBeInTheDocument();
+  });
+
+  it("lance la visite guidée depuis l'accueil et ne montre le choix qu'après le tour", () => {
+    renderWizardWithTour();
+    expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
+    // La CTA d'accueil démarre le tour (et masque le wizard) — pas le choix tout de suite.
+    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    expect(screen.getByText("Ta vue d'ensemble")).toBeInTheDocument();   // tour, étape 1
+    expect(screen.queryByText(/Repartir de zéro/i)).toBeNull();          // choix différé
+    expect(screen.queryByText(/Bienvenue/i)).toBeNull();                 // wizard masqué pendant le tour
+    // Fin du tour (Échap) → le wizard réapparaît à l'étape du choix.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByText(/Repartir de zéro/i)).toBeInTheDocument();
   });
 
   it("shows a step indicator and a Précédent button that goes back", () => {
