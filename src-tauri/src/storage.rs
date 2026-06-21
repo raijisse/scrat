@@ -17,6 +17,15 @@ fn write_lock() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Public handle on the process-global write lock, for callers outside this
+/// module that need to serialize a whole load→mutate→save critical section
+/// against the mutating functions (e.g. the /api/sync handler's
+/// load_store → merge → save_store round-trip). Same non-reentrancy rule:
+/// never hold this across a call into load_data/save_data.
+pub fn write_lock_public() -> MutexGuard<'static, ()> {
+    write_lock()
+}
+
 /// Serializes the one-shot envelope migration (backup + persist) across
 /// concurrent unlocked readers. Separate from write_lock(): mutating
 /// commands already hold write_lock when load_data runs, and std Mutex
@@ -1042,6 +1051,35 @@ pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
     let mut config = load_profiles()?;
     config.profiles.push(profile);
     save_profiles(&config)?;
+    Ok(())
+}
+
+// --- Sync store (whole-device snapshot) ---
+
+/// Assemble the full per-device snapshot exchanged in one sync round-trip:
+/// profiles + households + every profile's AppData.
+///
+/// Does NOT take write_lock: it calls load_data, which must not run under the
+/// non-reentrant write lock. The sync handler holds write_lock_public() around
+/// the whole load_store → merge → save_store sequence instead.
+pub fn load_store() -> Result<crate::sync::Store, StorageError> {
+    let profiles = load_profiles()?;
+    let households = load_households()?;
+    let mut data = HashMap::new();
+    for p in &profiles.profiles {
+        data.insert(p.id.clone(), load_data(&p.id)?);
+    }
+    Ok(crate::sync::Store { profiles, households, data })
+}
+
+/// Persist a full snapshot. Mirror of load_store; same non-reentrancy note:
+/// it calls save_data, so it must not be invoked while holding write_lock.
+pub fn save_store(store: &crate::sync::Store) -> Result<(), StorageError> {
+    save_profiles(&store.profiles)?;
+    save_households(&store.households)?;
+    for (id, d) in &store.data {
+        save_data(id, d)?;
+    }
     Ok(())
 }
 

@@ -543,6 +543,22 @@ async fn delete_account_handler(
     Ok(Json(deleted))
 }
 
+/// Receive a peer's full Store, merge it with this device's own store
+/// (load → merge → save), and return the merged result. The whole critical
+/// section runs under the process-global write lock so a concurrent mutating
+/// command cannot lose updates. The lock is taken here (not inside
+/// load_store/save_store) because those call load_data/save_data, which must
+/// not run under the non-reentrant write lock.
+async fn post_sync(
+    Json(incoming): Json<crate::sync::Store>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let _lock = storage::write_lock_public();
+    let local = storage::load_store().map_err(storage_err)?;
+    let merged = crate::sync::merge_store(local, incoming);
+    storage::save_store(&merged).map_err(storage_err)?;
+    Ok(Json(merged))
+}
+
 async fn post_household(
     Json(payload): Json<SetHouseholdPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
@@ -653,6 +669,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
+        .route("/api/sync", post(post_sync))
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/quotes", get(get_quotes_handler))
         .with_state(quote_cache)
