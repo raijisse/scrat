@@ -1,6 +1,6 @@
 use crate::{aggregation, dashboard, net_worth, projection, quotes, storage};
 use axum::{
-    extract::{Path, Query, Request, State as AxumState},
+    extract::{Extension, Path, Query, Request, State as AxumState},
     http::StatusCode,
     middleware::{self, Next},
     response::Response,
@@ -122,6 +122,12 @@ struct SetHouseholdPayload {
 // Auth middleware
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Owner,
+    ReadOnly,
+}
+
 #[derive(Deserialize)]
 struct TokenQuery {
     token: Option<String>,
@@ -130,7 +136,7 @@ struct TokenQuery {
 async fn auth_middleware(
     AxumState(expected_token): AxumState<Arc<String>>,
     Query(query): Query<TokenQuery>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
     // Check query param first, then Authorization header
@@ -141,11 +147,32 @@ async fn auth_middleware(
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(|s| s.to_owned())
     });
+    let provided = provided.ok_or(StatusCode::UNAUTHORIZED)?;
 
-    match provided {
-        Some(t) if t == *expected_token => Ok(next.run(req).await),
-        _ => Err(StatusCode::UNAUTHORIZED),
+    let scope = if provided == *expected_token {
+        Scope::Owner
+    } else {
+        let shares = storage::load_shares().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        match shares.find_valid(&provided, chrono::Utc::now()) {
+            Some(_) => Scope::ReadOnly,
+            None => return Err(StatusCode::UNAUTHORIZED),
+        }
+    };
+
+    if scope == Scope::ReadOnly
+        && matches!(
+            *req.method(),
+            axum::http::Method::POST
+                | axum::http::Method::PUT
+                | axum::http::Method::DELETE
+                | axum::http::Method::PATCH
+        )
+    {
+        return Err(StatusCode::FORBIDDEN);
     }
+
+    req.extensions_mut().insert(scope);
+    Ok(next.run(req).await)
 }
 
 fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
@@ -230,6 +257,7 @@ async fn post_currency(
 }
 
 async fn get_all_data(
+    Extension(scope): Extension<Scope>,
     Path(profile): Path<String>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
@@ -310,8 +338,10 @@ async fn get_all_data(
                         let key = format!("{}_{}", prev_month, account_id);
                         new_snapshots.insert(key, value);
                     }
-                    let _ = storage::insert_portfolio_snapshots(&profile, new_snapshots);
-                    snapshot_created = true;
+                    if scope == Scope::Owner {
+                        let _ = storage::insert_portfolio_snapshots(&profile, new_snapshots);
+                        snapshot_created = true;
+                    }
                 }
             }
         }
@@ -324,7 +354,8 @@ async fn get_all_data(
     };
 
     // Seed shares_history for legacy positions (one-shot, cheap no-op after)
-    let data = if data.positions.iter().any(|p| p.shares_history.is_empty()) {
+    // For read-only tokens we skip the write (and the reload) — computation is unaffected.
+    let data = if scope == Scope::Owner && data.positions.iter().any(|p| p.shares_history.is_empty()) {
         if let Err(e) = storage::seed_shares_history(&profile) {
             eprintln!("[scrat] seed_shares_history failed: {}", e);
         }
@@ -340,7 +371,9 @@ async fn get_all_data(
             let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
             hist_tickers.sort();
             hist_tickers.dedup();
-            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await {
+            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await
+                && scope == Scope::Owner
+            {
                 crate::price_history::save(&price_hist);
             }
         }
@@ -349,8 +382,8 @@ async fn get_all_data(
         (history, period_perf, account_history, dividends_received)
     };
 
-    // Refresh HTML dashboard with real portfolio values
-    {
+    // Refresh HTML dashboard with real portfolio values — owner only
+    if scope == Scope::Owner {
         let profile_clone = profile.clone();
         let pv_clone = portfolio_values.clone();
         let mut all_pv = std::collections::HashMap::new();
@@ -600,6 +633,49 @@ async fn get_quotes_handler(
 }
 
 // ---------------------------------------------------------------------------
+// Share endpoints (owner-only)
+// ---------------------------------------------------------------------------
+
+fn require_owner(scope: Scope) -> Result<(), (StatusCode, String)> {
+    if scope == Scope::Owner { Ok(()) } else { Err((StatusCode::FORBIDDEN, "owner only".into())) }
+}
+
+/// `expires_at` must be RFC 3339, e.g. "2026-12-31T23:59:59Z". Omit for no expiry.
+#[derive(serde::Deserialize)]
+struct CreateShareReq {
+    label: String,
+    #[serde(default)]
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+async fn post_shares(
+    Extension(scope): Extension<Scope>,
+    Json(body): Json<CreateShareReq>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let share = storage::add_share(body.label, body.expires_at).map_err(storage_err)?;
+    Ok(Json(share))
+}
+
+async fn get_shares(
+    Extension(scope): Extension<Scope>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let shares = storage::load_shares().map_err(storage_err)?;
+    Ok(Json(shares.tokens))
+}
+
+async fn delete_share(
+    Extension(scope): Extension<Scope>,
+    Path(id): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let removed = storage::remove_share(&id).map_err(storage_err)?;
+    if !removed { return Err((StatusCode::NOT_FOUND, "share not found".into())); }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
 // Static file serving helpers
 // ---------------------------------------------------------------------------
 
@@ -672,6 +748,8 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/sync", post(post_sync))
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/quotes", get(get_quotes_handler))
+        .route("/api/shares", post(post_shares).get(get_shares))
+        .route("/api/shares/{id}", axum::routing::delete(delete_share))
         .with_state(quote_cache)
         .route_layer(middleware::from_fn_with_state(token, auth_middleware));
 
@@ -822,5 +900,111 @@ mod tests {
             .unwrap();
         let resp = router.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK, "valid Bearer token → 200");
+    }
+
+    #[tokio::test]
+    async fn readonly_token_can_read_but_not_write() {
+        let (_dir, _guard) = set_temp_data_dir("ro-read-write");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let get = Request::builder()
+            .method("GET").uri("/api/profiles")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.clone().oneshot(get).await.unwrap().status(), StatusCode::OK,
+                   "token read-only → lecture OK");
+
+        let post = Request::builder()
+            .method("POST").uri("/api/sync")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(store_body()).unwrap();
+        assert_eq!(router.oneshot(post).await.unwrap().status(), StatusCode::FORBIDDEN,
+                   "token read-only → écriture interdite (403)");
+    }
+
+    #[tokio::test]
+    async fn expired_share_token_is_unauthorized() {
+        let (_dir, _guard) = set_temp_data_dir("ro-expired");
+        let expired = Some(chrono::Utc::now() - chrono::Duration::hours(1));
+        let share = storage::add_share("Old".to_string(), expired).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let get = Request::builder()
+            .method("GET").uri("/api/profiles")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(get).await.unwrap().status(), StatusCode::UNAUTHORIZED,
+                   "token capability expiré → 401");
+    }
+
+    #[tokio::test]
+    async fn readonly_token_can_read_all_data() {
+        let (_dir, _guard) = set_temp_data_dir("ro-all-data");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let get = Request::builder()
+            .method("GET").uri("/api/all/regis")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(get).await.unwrap().status(), StatusCode::OK,
+                   "read-only token → GET /api/all OK (réponse calculée, sans écriture)");
+    }
+
+    #[tokio::test]
+    async fn owner_can_create_and_list_shares() {
+        let (_dir, _guard) = set_temp_data_dir("shares-owner-crud");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let create = Request::builder()
+            .method("POST").uri("/api/shares")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::from(r#"{"label":"Marie"}"#)).unwrap();
+        assert_eq!(router.clone().oneshot(create).await.unwrap().status(), StatusCode::OK);
+
+        let list = Request::builder()
+            .method("GET").uri("/api/shares")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        let resp = router.oneshot(list).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("Marie"));
+    }
+
+    #[tokio::test]
+    async fn readonly_token_cannot_list_shares() {
+        let (_dir, _guard) = set_temp_data_dir("shares-ro-denied");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let list = Request::builder()
+            .method("GET").uri("/api/shares")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(list).await.unwrap().status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn delete_share_204_then_404() {
+        let (_dir, _guard) = set_temp_data_dir("shares-delete");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let del = Request::builder()
+            .method("DELETE").uri(&format!("/api/shares/{}", share.id))
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.clone().oneshot(del).await.unwrap().status(), StatusCode::NO_CONTENT,
+                   "delete existant → 204");
+
+        let del_missing = Request::builder()
+            .method("DELETE").uri("/api/shares/does-not-exist")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(del_missing).await.unwrap().status(), StatusCode::NOT_FOUND,
+                   "delete inexistant → 404");
     }
 }

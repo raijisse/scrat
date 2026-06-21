@@ -136,6 +136,10 @@ pub fn run() {
             commands::tax::simulate_per_contribution,
             // sync
             commands::sync::sync_now,
+            // shares
+            commands::shares::create_share,
+            commands::shares::list_shares,
+            commands::shares::revoke_share,
             // dashboard
             commands::get_all_data,
         ])
