@@ -592,6 +592,60 @@ pub fn save_profiles(config: &ProfilesConfig) -> Result<(), StorageError> {
     Ok(())
 }
 
+fn shares_file_path() -> PathBuf {
+    base_dir().join("shares.json")
+}
+
+pub fn load_shares() -> Result<ShareTokens, StorageError> {
+    let path = shares_file_path();
+    if !path.exists() {
+        return Ok(ShareTokens::default());
+    }
+    let content = fs::read_to_string(&path)?;
+    Ok(serde_json::from_str(&content)?)
+}
+
+pub fn save_shares(shares: &ShareTokens) -> Result<(), StorageError> {
+    let path = shares_file_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(shares)?;
+    let tmp = path.with_extension("json.scrat-tmp");
+    fs::write(&tmp, &json)?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+/// Génère un token capability et le persiste. id + token = UUID v4 (hex).
+pub fn add_share(label: String, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> Result<ShareToken, StorageError> {
+    let _guard = write_lock();
+    let mut shares = load_shares()?;
+    let token = ShareToken {
+        id: Uuid::new_v4().simple().to_string(),
+        token: Uuid::new_v4().simple().to_string(),
+        label,
+        created_at: chrono::Utc::now(),
+        expires_at,
+    };
+    shares.tokens.push(token.clone());
+    save_shares(&shares)?;
+    Ok(token)
+}
+
+/// Supprime par id. `true` si un partage a été retiré.
+pub fn remove_share(id: &str) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut shares = load_shares()?;
+    let before = shares.tokens.len();
+    shares.tokens.retain(|s| s.id != id);
+    let removed = shares.tokens.len() != before;
+    if removed {
+        save_shares(&shares)?;
+    }
+    Ok(removed)
+}
+
 /// Migrate from flat layout (data.json at root) to profile layout (regis/data.json).
 fn migrate_to_profiles_if_needed() {
     let old_data = base_dir().join("data.json");
@@ -1778,6 +1832,46 @@ mod tests {
         assert_eq!(shares.find_valid("good", now).map(|s| s.id.clone()), Some("1".into()));
         assert!(shares.find_valid("stale", now).is_none(), "token expiré → None");
         assert!(shares.find_valid("nope", now).is_none(), "token inconnu → None");
+    }
+
+    fn with_temp_data_dir<T>(f: impl FnOnce() -> T) -> T {
+        use std::sync::{Mutex, OnceLock};
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        let _g = LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("scrat-shares-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("SCRAT_DATA_DIR", &dir);
+
+        struct DataDirGuard(std::path::PathBuf);
+        impl Drop for DataDirGuard {
+            fn drop(&mut self) {
+                std::env::remove_var("SCRAT_DATA_DIR");
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = DataDirGuard(dir);
+        f()
+    }
+
+    #[test]
+    fn shares_persist_add_and_remove() {
+        with_temp_data_dir(|| {
+            assert!(load_shares().unwrap().tokens.is_empty());
+
+            let created = add_share("Marie".into(), None).unwrap();
+            assert_eq!(created.label, "Marie");
+            assert!(!created.token.is_empty() && !created.id.is_empty());
+
+            let loaded = load_shares().unwrap();
+            assert_eq!(loaded.tokens.len(), 1);
+            assert_eq!(loaded.find_valid(&created.token, chrono::Utc::now()).map(|s| s.id.clone()),
+                       Some(created.id.clone()));
+
+            assert!(remove_share(&created.id).unwrap(), "remove existant → true");
+            assert!(load_shares().unwrap().tokens.is_empty());
+            assert!(!remove_share(&created.id).unwrap(), "remove inexistant → false");
+        });
     }
 
 }
