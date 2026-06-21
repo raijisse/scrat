@@ -382,8 +382,8 @@ async fn get_all_data(
         (history, period_perf, account_history, dividends_received)
     };
 
-    // Refresh HTML dashboard with real portfolio values
-    {
+    // Refresh HTML dashboard with real portfolio values — owner only
+    if scope == Scope::Owner {
         let profile_clone = profile.clone();
         let pv_clone = portfolio_values.clone();
         let mut all_pv = std::collections::HashMap::new();
