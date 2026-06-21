@@ -402,6 +402,32 @@ pub fn save_households(hh: &Households) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// Upsert a household, stamping `modified_at` so the write wins LWW during sync.
+/// Validation stays at the command layer; this owns persistence + stamping.
+pub fn set_household(mut household: Household) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    household.modified_at = Utc::now();
+    let mut hh = load_households()?;
+    if let Some(existing) = hh.households.iter_mut().find(|h| h.id == household.id) {
+        *existing = household;
+    } else {
+        hh.households.push(household);
+    }
+    save_households(&hh)
+}
+
+/// Remove a household, leaving a tombstone so the deletion propagates on sync.
+pub fn delete_household(household_id: &str) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut hh = load_households()?;
+    let len_before = hh.households.len();
+    hh.households.retain(|h| h.id != household_id);
+    if hh.households.len() < len_before {
+        hh.tombstones.push(Tombstone { id: household_id.to_string(), deleted_at: Utc::now() });
+    }
+    save_households(&hh)
+}
+
 // --- Profile management ---
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -648,7 +674,7 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
         contribution,
         balance,
         deductible,
-        modified_at: epoch(),
+        modified_at: Utc::now(),
     };
     data.entries.push(entry.clone());
     save_data(profile, &data)?;
@@ -662,6 +688,7 @@ pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError>
     data.entries.retain(|e| e.id != entry_id);
     let deleted = data.entries.len() < len_before;
     if deleted {
+        data.tombstones.push(Tombstone { id: entry_id.to_string(), deleted_at: Utc::now() });
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -673,6 +700,8 @@ pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_t
         if let Some((_, new_target)) = new_targets.iter().find(|(id, _)| *id == account.id) {
             account.target = *new_target;
         }
+        // Every account is touched (target_history rolled forward), so stamp all.
+        account.modified_at = Utc::now();
     }
 }
 
@@ -688,6 +717,7 @@ pub fn set_account_target(profile: &str, account_id: &str, target: f64) -> Resul
     let mut data = load_data(profile)?;
     if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
         account.target = target;
+        account.modified_at = Utc::now();
         save_data(profile, &data)?;
         Ok(true)
     } else {
@@ -717,6 +747,7 @@ pub fn set_account_envelope_in_memory(
         account.envelope_type = envelope_type;
         account.opening_date = opening_date;
         account.needs_typing = false;
+        account.modified_at = Utc::now();
         true
     } else {
         false
@@ -746,7 +777,7 @@ pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f6
         label,
         purchase_price,
         share,
-        modified_at: epoch(),
+        modified_at: Utc::now(),
     };
     data.properties.push(property.clone());
     save_data(profile, &data)?;
@@ -760,7 +791,20 @@ pub fn delete_property(profile: &str, property_id: &str) -> Result<bool, Storage
     data.properties.retain(|p| p.id != property_id);
     let deleted = data.properties.len() < len_before;
     if deleted {
+        // Cascade the property's value updates, tombstoning each so the deletion
+        // propagates rather than resurrecting orphaned updates on the next sync.
+        let removed_update_ids: Vec<String> = data
+            .property_updates
+            .iter()
+            .filter(|u| u.property_id == property_id)
+            .map(|u| u.id.clone())
+            .collect();
         data.property_updates.retain(|u| u.property_id != property_id);
+        let now = Utc::now();
+        data.tombstones.push(Tombstone { id: property_id.to_string(), deleted_at: now });
+        for uid in removed_update_ids {
+            data.tombstones.push(Tombstone { id: uid, deleted_at: now });
+        }
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -781,7 +825,7 @@ pub fn add_property_update(
         date,
         estimated_value,
         crd,
-        modified_at: epoch(),
+        modified_at: Utc::now(),
     };
     data.property_updates.push(update.clone());
     save_data(profile, &data)?;
@@ -800,7 +844,7 @@ pub fn add_position(profile: &str, account_id: String, ticker: String, label: St
         shares,
         avg_cost,
         shares_history: vec![SharesAt { date: today, shares }],
-        modified_at: epoch(),
+        modified_at: Utc::now(),
     };
     data.positions.push(position.clone());
     save_data(profile, &data)?;
@@ -816,6 +860,7 @@ pub fn update_position(profile: &str, position_id: &str, shares: f64, avg_cost: 
         }
         pos.shares = shares;
         pos.avg_cost = avg_cost;
+        pos.modified_at = Utc::now();
         save_data(profile, &data)?;
         Ok(true)
     } else {
@@ -830,6 +875,7 @@ pub fn delete_position(profile: &str, position_id: &str) -> Result<bool, Storage
     data.positions.retain(|p| p.id != position_id);
     let deleted = data.positions.len() < len_before;
     if deleted {
+        data.tombstones.push(Tombstone { id: position_id.to_string(), deleted_at: Utc::now() });
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -844,6 +890,16 @@ pub fn delete_account(profile: &str, account_id: &str) -> Result<bool, StorageEr
     if removed {
         // Cascade: drop the account's entries, positions, and month-end
         // portfolio snapshots (keys "YYYY-MM_<id>") so nothing orphans.
+        // Tombstone the account AND every cascaded entry/position id so the
+        // deletion propagates during sync instead of resurrecting orphans.
+        let now = Utc::now();
+        data.tombstones.push(Tombstone { id: account_id.to_string(), deleted_at: now });
+        for e in data.entries.iter().filter(|e| e.account_id == account_id) {
+            data.tombstones.push(Tombstone { id: e.id.clone(), deleted_at: now });
+        }
+        for p in data.positions.iter().filter(|p| p.account_id == account_id) {
+            data.tombstones.push(Tombstone { id: p.id.clone(), deleted_at: now });
+        }
         data.entries.retain(|e| e.account_id != account_id);
         data.positions.retain(|p| p.account_id != account_id);
         let suffix = format!("_{account_id}");
@@ -880,7 +936,7 @@ pub fn add_account(
         opening_date,
         needs_typing: false,
         legacy_category: None,
-        modified_at: epoch(),
+        modified_at: Utc::now(),
     };
     data.accounts.push(account.clone());
     save_data(profile, &data)?;
@@ -904,6 +960,7 @@ pub fn update_account(
         account.opening_date = opening_date;
         account.initial_balance = initial_balance;
         account.needs_typing = false;
+        account.modified_at = Utc::now();
         save_data(profile, &data)?;
         Ok(true)
     } else {
@@ -915,6 +972,7 @@ pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<Naive
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     data.ultimate_target = Some(UltimateTarget { amount, target_date });
+    data.modified_at = Utc::now();
     save_data(profile, &data)?;
     Ok(())
 }
@@ -924,6 +982,7 @@ pub fn clear_ultimate_target(profile: &str) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     data.ultimate_target = None;
+    data.modified_at = Utc::now();
     save_data(profile, &data)?;
     Ok(())
 }
@@ -961,6 +1020,7 @@ pub fn set_currency(profile: &str, currency: String) -> Result<(), StorageError>
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     data.currency = currency;
+    data.modified_at = Utc::now();
     save_data(profile, &data)?;
     Ok(())
 }

@@ -70,20 +70,12 @@ pub fn validate_household(h: &Household) -> Result<(), String> {
 #[tauri::command]
 pub fn set_household(_state: State<'_, AppState>, household: Household) -> Result<(), String> {
     validate_household(&household)?;
-    let mut hh = storage::load_households().map_err(se)?;
-    if let Some(existing) = hh.households.iter_mut().find(|h| h.id == household.id) {
-        *existing = household;
-    } else {
-        hh.households.push(household);
-    }
-    storage::save_households(&hh).map_err(se)
+    storage::set_household(household).map_err(se)
 }
 
 #[tauri::command]
 pub fn delete_household(_state: State<'_, AppState>, household_id: String) -> Result<(), String> {
-    let mut hh = storage::load_households().map_err(se)?;
-    hh.households.retain(|h| h.id != household_id);
-    storage::save_households(&hh).map_err(se)
+    storage::delete_household(&household_id).map_err(se)
 }
 
 #[tauri::command]

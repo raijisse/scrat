@@ -547,22 +547,14 @@ async fn post_household(
     Json(payload): Json<SetHouseholdPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     crate::commands::tax::validate_household(&payload.household).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let mut hh = storage::load_households().map_err(storage_err)?;
-    if let Some(existing) = hh.households.iter_mut().find(|h| h.id == payload.household.id) {
-        *existing = payload.household;
-    } else {
-        hh.households.push(payload.household);
-    }
-    storage::save_households(&hh).map_err(storage_err)?;
+    storage::set_household(payload.household).map_err(storage_err)?;
     Ok(Json(true))
 }
 
 async fn delete_household_handler(
     Path(id): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let mut hh = storage::load_households().map_err(storage_err)?;
-    hh.households.retain(|h| h.id != id);
-    storage::save_households(&hh).map_err(storage_err)?;
+    storage::delete_household(&id).map_err(storage_err)?;
     Ok(Json(true))
 }
 
