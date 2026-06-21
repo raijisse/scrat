@@ -1,24 +1,6 @@
 import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household } from "./types";
-import { isTauri } from "./platform";
 
 const API = "";
-
-/**
- * Peer sync trigger.
- * - Desktop (Tauri): calls the `sync_now` Rust command, which pulls the peer's
- *   data over the network. Note the camelCase `peerUrl` → Rust `peer_url` mapping.
- * - Web: no-op. The web client already talks to a live server, so there is no
- *   local cache to refresh against a peer.
- * Rejects with the error string the command produces on failure (peer
- * unreachable, bad token, etc.) so callers can surface it inline.
- */
-export async function syncNow(peer: { url: string; token: string }): Promise<void> {
-  if (isTauri) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("sync_now", { peerUrl: peer.url, token: peer.token });
-  }
-  // plain browser: no-op (the web client already talks to a live server)
-}
 
 /** Pure, testable token resolution. Returns the token and whether the URL
  *  should be cleaned (i.e. the token came from the query string). */

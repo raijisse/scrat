@@ -5,7 +5,7 @@ import { usePrivacy } from "../PrivacyContext";
 import { ThemeSwitch } from "../components/ThemeSwitch";
 import { useTour } from "../components/tour/TourProvider";
 import { getPeer, setPeer, clearPeer } from "../utils/peer";
-import { syncNow } from "../web-api";
+import { syncNow } from "../utils/sync";
 import {
   getStoredFont, setStoredFont, applyFont, FONT_LABELS, type Font,
   getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale,
@@ -54,8 +54,13 @@ export function SettingsPage() {
     setSyncing(true);
     setSyncStatus(null);
     try {
-      await syncNow(peer);
-      location.reload();
+      const res = await syncNow(peer);
+      if (res.changed) {
+        location.reload();
+      } else {
+        setSyncStatus({ kind: "ok", msg: "Déjà à jour ✓" });
+        setSyncing(false);
+      }
     } catch (e) {
       setSyncStatus({ kind: "error", msg: String(e) });
       setSyncing(false);
