@@ -25,21 +25,31 @@ pub fn merge_by_id<T: Record + Clone>(local: Vec<T>, remote: Vec<T>, tombstones:
     }
     let ts: HashMap<&str, DateTime<Utc>> =
         tombstones.iter().map(|t| (t.id.as_str(), t.deleted_at)).collect();
-    by_id
+    let mut out: Vec<T> = by_id
         .into_values()
         .filter(|r| ts.get(r.id()).map_or(true, |&d| d < r.modified_at()))
-        .collect()
+        .collect();
+    // Sort by id so the output order is deterministic (independent of input order
+    // / HashMap iteration), which lets callers compare merge results byte-for-byte.
+    out.sort_by(|a, b| a.id().cmp(b.id()));
+    out
 }
 
 /// Like merge_by_id for positions, but unions the append-only shares_history of
 /// records present on both sides (scalar fields follow LWW).
+///
+/// The output is sorted by id; its order is insignificant (deterministic only so
+/// callers can compare merge results byte-for-byte).
 pub fn merge_positions(local: Vec<Position>, remote: Vec<Position>, tombstones: &[Tombstone]) -> Vec<Position> {
     let mut remote_by_id: HashMap<String, Position> = remote.into_iter().map(|p| (p.id.clone(), p)).collect();
     let mut out: Vec<Position> = Vec::new();
     for l in local {
         if let Some(r) = remote_by_id.remove(&l.id) {
-            let mut winner = if r.modified_at >= l.modified_at { r.clone() } else { l.clone() };
-            winner.shares_history = union_shares(&l, &r);
+            // Compute the unioned history first (needs both sides), then move the
+            // LWW winner by value and overwrite its history — no full clone.
+            let history = union_shares(&l, &r);
+            let mut winner = if r.modified_at >= l.modified_at { r } else { l };
+            winner.shares_history = history;
             out.push(winner);
         } else {
             out.push(l);
@@ -47,9 +57,12 @@ pub fn merge_positions(local: Vec<Position>, remote: Vec<Position>, tombstones: 
     }
     out.extend(remote_by_id.into_values());
     let ts: HashMap<&str, DateTime<Utc>> = tombstones.iter().map(|t| (t.id.as_str(), t.deleted_at)).collect();
-    out.into_iter()
+    let mut out: Vec<Position> = out
+        .into_iter()
         .filter(|p| ts.get(p.id.as_str()).map_or(true, |&d| d < p.modified_at))
-        .collect()
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
 }
 
 /// Union shares events by date; on a same-date clash keep the value from the
@@ -171,6 +184,24 @@ mod tests {
     }
 
     #[test]
+    fn union_shares_same_date_clash_newer_position_wins() {
+        // Same position id, same shares_history date, different shares values.
+        // The position with the newer modified_at must win the clash for that date.
+        let local = vec![pos("p1", &[(1, 10.0)], 10)]; // older
+        let remote = vec![pos("p1", &[(1, 20.0)], 20)]; // newer
+        let merged = merge_positions(local, remote, &[]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].shares_history.len(), 1, "single date kept");
+        assert_eq!(merged[0].shares_history[0].shares, 20.0, "newer position's value survives");
+
+        // Order-independent: swapping sides keeps the same winner.
+        let local = vec![pos("p1", &[(1, 20.0)], 20)]; // newer
+        let remote = vec![pos("p1", &[(1, 10.0)], 10)]; // older
+        let merged = merge_positions(local, remote, &[]);
+        assert_eq!(merged[0].shares_history[0].shares, 20.0, "newer wins regardless of arg order");
+    }
+
+    #[test]
     fn tombstone_newer_than_record_prevents_resurrection() {
         let local: Vec<Entry> = vec![];
         let remote = vec![entry("e1", 1.0, 10)];
@@ -208,22 +239,53 @@ mod tests {
     fn merge_is_commutative_and_idempotent() {
         let a = vec![entry("e1", 1.0, 10), entry("e2", 2.0, 30)];
         let b = vec![entry("e1", 9.0, 20), entry("e3", 3.0, 5)];
-        let ab = sorted(merge_by_id(a.clone(), b.clone(), &[]));
-        let ba = sorted(merge_by_id(b, a, &[]));
-        assert_eq!(ids_bals(&ab), ids_bals(&ba));
-        let again = sorted(merge_by_id(ab.clone(), ab.clone(), &[]));
+        // merge_by_id now sorts its output by id, so a∪b and b∪a are identical
+        // Vecs — full order equality holds, not just set equality.
+        let ab = merge_by_id(a.clone(), b.clone(), &[]);
+        let ba = merge_by_id(b, a, &[]);
+        assert_eq!(ids_bals(&ab), ids_bals(&ba), "output Vec order is identical for a∪b and b∪a");
+        let again = merge_by_id(ab.clone(), ab.clone(), &[]);
         assert_eq!(ids_bals(&ab), ids_bals(&again));
     }
 
-    fn sorted(mut v: Vec<Entry>) -> Vec<Entry> { v.sort_by(|x,y| x.id.cmp(&y.id)); v }
     fn ids_bals(v: &[Entry]) -> Vec<(String,f64)> { v.iter().map(|e|(e.id.clone(), e.balance)).collect() }
 
     #[test]
     fn appdata_scalars_follow_store_lww() {
-        let mut a = AppData::default_data(); a.currency = "EUR".into(); a.modified_at = ts(10);
-        let mut b = AppData::default_data(); b.currency = "USD".into(); b.modified_at = ts(20);
+        // Remote newer (b): all scalar fields follow the newer store.
+        let mut a = AppData::default_data();
+        a.currency = "EUR".into();
+        a.objective_deadline = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        a.ultimate_target = Some(crate::storage::UltimateTarget { amount: 100.0, target_date: None });
+        a.modified_at = ts(10);
+        let mut b = AppData::default_data();
+        b.currency = "USD".into();
+        b.objective_deadline = chrono::NaiveDate::from_ymd_opt(2027, 12, 31).unwrap();
+        b.ultimate_target = Some(crate::storage::UltimateTarget { amount: 999.0, target_date: None });
+        b.modified_at = ts(20);
         let merged = merge_app_data(&a, &b);
         assert_eq!(merged.currency, "USD");
+        assert_eq!(merged.objective_deadline, chrono::NaiveDate::from_ymd_opt(2027, 12, 31).unwrap());
+        assert_eq!(merged.ultimate_target.as_ref().unwrap().amount, 999.0);
+    }
+
+    #[test]
+    fn appdata_scalars_local_newer_wins() {
+        // Local newer (a): scalar fields follow local — the inverse LWW case.
+        let mut a = AppData::default_data();
+        a.currency = "GBP".into();
+        a.objective_deadline = chrono::NaiveDate::from_ymd_opt(2028, 6, 30).unwrap();
+        a.ultimate_target = Some(crate::storage::UltimateTarget { amount: 42.0, target_date: None });
+        a.modified_at = ts(30);
+        let mut b = AppData::default_data();
+        b.currency = "USD".into();
+        b.objective_deadline = chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        b.ultimate_target = Some(crate::storage::UltimateTarget { amount: 999.0, target_date: None });
+        b.modified_at = ts(20);
+        let merged = merge_app_data(&a, &b);
+        assert_eq!(merged.currency, "GBP");
+        assert_eq!(merged.objective_deadline, chrono::NaiveDate::from_ymd_opt(2028, 6, 30).unwrap());
+        assert_eq!(merged.ultimate_target.as_ref().unwrap().amount, 42.0);
     }
 
     #[test]
