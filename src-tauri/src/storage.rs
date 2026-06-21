@@ -446,6 +446,39 @@ pub struct Profile {
     pub color: String,
 }
 
+// --- Read-only profile sharing ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareToken {
+    pub id: String,
+    pub token: String,
+    pub label: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(default)]
+    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl ShareToken {
+    /// Valide tant que `expires_at` est nul ou strictement après `now` ;
+    /// à `now == expires_at` → invalide (borne exclusive).
+    pub fn is_valid(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        self.expires_at.map_or(true, |e| e > now)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ShareTokens {
+    #[serde(default)]
+    pub tokens: Vec<ShareToken>,
+}
+
+impl ShareTokens {
+    /// Le ShareToken correspondant au secret `token` s'il existe ET n'est pas expiré.
+    pub fn find_valid(&self, token: &str, now: chrono::DateTime<chrono::Utc>) -> Option<&ShareToken> {
+        self.tokens.iter().find(|s| s.token == token && s.is_valid(now))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfilesConfig {
     pub profiles: Vec<Profile>,
@@ -1714,6 +1747,37 @@ mod tests {
         };
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()), Some(35.0));
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()), Some(42.0));
+    }
+
+    #[test]
+    fn share_token_is_valid_until_expiry() {
+        use chrono::{Utc, Duration};
+        let now = Utc::now();
+        let no_expiry = ShareToken {
+            id: "a".into(), token: "t".into(), label: "Marie".into(),
+            created_at: now, expires_at: None,
+        };
+        let future = ShareToken { expires_at: Some(now + Duration::hours(1)), ..no_expiry.clone() };
+        let past   = ShareToken { expires_at: Some(now - Duration::hours(1)), ..no_expiry.clone() };
+        let exact  = ShareToken { expires_at: Some(now), ..no_expiry.clone() };
+        assert!(no_expiry.is_valid(now), "pas d'expiration → toujours valide");
+        assert!(future.is_valid(now), "expiration future → valide");
+        assert!(!past.is_valid(now), "expiration passée → invalide");
+        assert!(!exact.is_valid(now), "expiration exactement now → invalide");
+    }
+
+    #[test]
+    fn shares_find_valid_matches_token_and_skips_expired() {
+        use chrono::{Utc, Duration};
+        let now = Utc::now();
+        let mk = |id: &str, tok: &str, exp: Option<i64>| ShareToken {
+            id: id.into(), token: tok.into(), label: "x".into(), created_at: now,
+            expires_at: exp.map(|h| now + Duration::hours(h)),
+        };
+        let shares = ShareTokens { tokens: vec![mk("1", "good", None), mk("2", "stale", Some(-1))] };
+        assert_eq!(shares.find_valid("good", now).map(|s| s.id.clone()), Some("1".into()));
+        assert!(shares.find_valid("stale", now).is_none(), "token expiré → None");
+        assert!(shares.find_valid("nope", now).is_none(), "token inconnu → None");
     }
 
 }
