@@ -1,6 +1,6 @@
 use crate::{aggregation, dashboard, net_worth, projection, quotes, storage};
 use axum::{
-    extract::{Path, Query, Request, State as AxumState},
+    extract::{Extension, Path, Query, Request, State as AxumState},
     http::StatusCode,
     middleware::{self, Next},
     response::Response,
@@ -122,6 +122,12 @@ struct SetHouseholdPayload {
 // Auth middleware
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Owner,
+    ReadOnly,
+}
+
 #[derive(Deserialize)]
 struct TokenQuery {
     token: Option<String>,
@@ -130,7 +136,7 @@ struct TokenQuery {
 async fn auth_middleware(
     AxumState(expected_token): AxumState<Arc<String>>,
     Query(query): Query<TokenQuery>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
     // Check query param first, then Authorization header
@@ -141,11 +147,32 @@ async fn auth_middleware(
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(|s| s.to_owned())
     });
+    let provided = provided.ok_or(StatusCode::UNAUTHORIZED)?;
 
-    match provided {
-        Some(t) if t == *expected_token => Ok(next.run(req).await),
-        _ => Err(StatusCode::UNAUTHORIZED),
+    let scope = if provided == *expected_token {
+        Scope::Owner
+    } else {
+        let shares = storage::load_shares().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        match shares.find_valid(&provided, chrono::Utc::now()) {
+            Some(_) => Scope::ReadOnly,
+            None => return Err(StatusCode::UNAUTHORIZED),
+        }
+    };
+
+    if scope == Scope::ReadOnly
+        && matches!(
+            *req.method(),
+            axum::http::Method::POST
+                | axum::http::Method::PUT
+                | axum::http::Method::DELETE
+                | axum::http::Method::PATCH
+        )
+    {
+        return Err(StatusCode::FORBIDDEN);
     }
+
+    req.extensions_mut().insert(scope);
+    Ok(next.run(req).await)
 }
 
 fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
@@ -230,6 +257,7 @@ async fn post_currency(
 }
 
 async fn get_all_data(
+    Extension(scope): Extension<Scope>,
     Path(profile): Path<String>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
@@ -310,8 +338,10 @@ async fn get_all_data(
                         let key = format!("{}_{}", prev_month, account_id);
                         new_snapshots.insert(key, value);
                     }
-                    let _ = storage::insert_portfolio_snapshots(&profile, new_snapshots);
-                    snapshot_created = true;
+                    if scope == Scope::Owner {
+                        let _ = storage::insert_portfolio_snapshots(&profile, new_snapshots);
+                        snapshot_created = true;
+                    }
                 }
             }
         }
@@ -324,7 +354,8 @@ async fn get_all_data(
     };
 
     // Seed shares_history for legacy positions (one-shot, cheap no-op after)
-    let data = if data.positions.iter().any(|p| p.shares_history.is_empty()) {
+    // For read-only tokens we skip the write (and the reload) — computation is unaffected.
+    let data = if scope == Scope::Owner && data.positions.iter().any(|p| p.shares_history.is_empty()) {
         if let Err(e) = storage::seed_shares_history(&profile) {
             eprintln!("[scrat] seed_shares_history failed: {}", e);
         }
@@ -340,7 +371,9 @@ async fn get_all_data(
             let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
             hist_tickers.sort();
             hist_tickers.dedup();
-            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await {
+            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await
+                && scope == Scope::Owner
+            {
                 crate::price_history::save(&price_hist);
             }
         }
@@ -822,5 +855,55 @@ mod tests {
             .unwrap();
         let resp = router.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK, "valid Bearer token → 200");
+    }
+
+    #[tokio::test]
+    async fn readonly_token_can_read_but_not_write() {
+        let (_dir, _guard) = set_temp_data_dir("ro-read-write");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let get = Request::builder()
+            .method("GET").uri("/api/profiles")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.clone().oneshot(get).await.unwrap().status(), StatusCode::OK,
+                   "token read-only → lecture OK");
+
+        let post = Request::builder()
+            .method("POST").uri("/api/sync")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(store_body()).unwrap();
+        assert_eq!(router.oneshot(post).await.unwrap().status(), StatusCode::FORBIDDEN,
+                   "token read-only → écriture interdite (403)");
+    }
+
+    #[tokio::test]
+    async fn expired_share_token_is_unauthorized() {
+        let (_dir, _guard) = set_temp_data_dir("ro-expired");
+        let expired = Some(chrono::Utc::now() - chrono::Duration::hours(1));
+        let share = storage::add_share("Old".to_string(), expired).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let get = Request::builder()
+            .method("GET").uri("/api/profiles")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(get).await.unwrap().status(), StatusCode::UNAUTHORIZED,
+                   "token capability expiré → 401");
+    }
+
+    #[tokio::test]
+    async fn readonly_token_can_read_all_data() {
+        let (_dir, _guard) = set_temp_data_dir("ro-all-data");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let get = Request::builder()
+            .method("GET").uri("/api/all/regis")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(get).await.unwrap().status(), StatusCode::OK,
+                   "read-only token → GET /api/all OK (réponse calculée, sans écriture)");
     }
 }
