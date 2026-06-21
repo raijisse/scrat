@@ -9,6 +9,7 @@ pub mod price_history;
 pub mod projection;
 pub mod quotes;
 pub mod storage;
+pub mod sync;
 pub mod web_server;
 
 use commands::AppState;
