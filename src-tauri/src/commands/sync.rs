@@ -3,6 +3,9 @@ use crate::{storage, sync::Store};
 #[derive(serde::Serialize)]
 pub struct SyncResult {
     pub ok: bool,
+    /// True if the merged store differs from what this device sent — i.e. the
+    /// peer contributed changes the UI should reload to reflect.
+    pub changed: bool,
     pub message: String,
 }
 
@@ -28,9 +31,14 @@ pub async fn sync_now(peer_url: String, token: String) -> Result<SyncResult, Str
         .json()
         .await
         .map_err(|e| format!("bad response: {e}"))?;
+    // Did the peer contribute anything? Compare the merged store against the one
+    // we sent. Both Stores serialize deterministically (merge output is id-sorted),
+    // so a string comparison is a reliable "did anything change" signal.
+    let changed = serde_json::to_string(&merged).ok() != serde_json::to_string(&local).ok();
     storage::save_store(&merged).map_err(|e| e.to_string())?;
     Ok(SyncResult {
         ok: true,
+        changed,
         message: "synced".into(),
     })
 }
