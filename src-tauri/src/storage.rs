@@ -997,6 +997,8 @@ pub fn clear_ultimate_target(profile: &str) -> Result<(), StorageError> {
 }
 
 pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>) -> Result<(), StorageError> {
+    // not synced via LWW: snapshots are derived/recomputable from positions+quotes,
+    // so they don't stamp modified_at and merge by union (older ∪ newer) instead.
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     for (key, value) in snapshots {
@@ -1009,6 +1011,8 @@ pub fn insert_portfolio_snapshots(profile: &str, snapshots: HashMap<String, f64>
 /// Seed an initial shares event for legacy positions (created before
 /// shares_history existed). One-shot: no-op once every position has history.
 pub fn seed_shares_history(profile: &str) -> Result<bool, StorageError> {
+    // not synced via LWW: one-shot migration that backfills missing history; it
+    // deliberately does not bump modified_at so it never wins a sync clash.
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     let today = chrono::Local::now().date_naive();
@@ -1036,6 +1040,9 @@ pub fn set_currency(profile: &str, currency: String) -> Result<(), StorageError>
 
 /// Unlocks a badge if not already present. Returns true if newly unlocked.
 pub fn unlock_badge(profile: &str, badge_id: String, date: NaiveDate) -> Result<bool, StorageError> {
+    // not synced via LWW: badges are a union-merged map (older ∪ newer in
+    // merge_app_data), so an unlock never needs to win a per-record clash and
+    // doesn't stamp modified_at.
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     if data.badges.contains_key(&badge_id) {
@@ -1074,6 +1081,10 @@ pub fn load_store() -> Result<crate::sync::Store, StorageError> {
 
 /// Persist a full snapshot. Mirror of load_store; same non-reentrancy note:
 /// it calls save_data, so it must not be invoked while holding write_lock.
+///
+/// Writes are per-file, not a single transaction: each profile/household/profiles
+/// file is written independently (each individually atomic via temp+rename). A
+/// crash mid-loop can leave some files updated and others not.
 pub fn save_store(store: &crate::sync::Store) -> Result<(), StorageError> {
     save_profiles(&store.profiles)?;
     save_households(&store.households)?;

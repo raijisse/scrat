@@ -138,6 +138,25 @@ fn delete_property_leaves_tombstone() {
 }
 
 #[test]
+fn delete_property_cascades_tombstone_to_property_update() {
+    let (_tmp, _guard) = common::set_temp_data_dir("stamp-del-property-cascade");
+    let p = storage::add_property("regis", "Maison".into(), 250000.0, 0.5).unwrap();
+    let u = storage::add_property_update(
+        "regis",
+        p.id.clone(),
+        NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+        260000.0,
+        100000.0,
+    )
+    .unwrap();
+    storage::delete_property("regis", &p.id).unwrap();
+    let data = storage::load_data("regis").unwrap();
+    assert!(data.tombstones.iter().any(|t| t.id == p.id), "tombstone for deleted property");
+    assert!(data.tombstones.iter().any(|t| t.id == u.id), "tombstone cascaded to the property_update");
+    assert!(!data.property_updates.iter().any(|x| x.id == u.id), "property_update removed");
+}
+
+#[test]
 fn delete_position_leaves_tombstone() {
     let (_tmp, _guard) = common::set_temp_data_dir("stamp-del-position");
     let pos = storage::add_position("regis", "pea".into(), "CW8".into(), "World".into(), 10.0, 100.0).unwrap();

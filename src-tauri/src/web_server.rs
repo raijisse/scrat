@@ -746,3 +746,81 @@ pub fn start(quote_cache: quotes::QuoteCache) {
         });
     });
 }
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use std::sync::Mutex;
+    use tower::ServiceExt; // for `oneshot`
+
+    /// Process-wide lock for env-mutating tests (env::set_var is not thread-safe).
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    /// RAII guard: holds ENV_LOCK and restores SCRAT_DATA_DIR to its prior value
+    /// (or removes it) on drop. SCRAT_ALLOW_DEFAULT_DIR is left set, harmlessly.
+    struct EnvGuard {
+        prior: Option<String>,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.prior {
+                Some(v) => std::env::set_var("SCRAT_DATA_DIR", v),
+                None => std::env::remove_var("SCRAT_DATA_DIR"),
+            }
+        }
+    }
+
+    fn set_temp_data_dir(tag: &str) -> (std::path::PathBuf, EnvGuard) {
+        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prior = std::env::var("SCRAT_DATA_DIR").ok();
+        let dir = std::env::temp_dir().join(format!("scrat-websrv-test-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("SCRAT_DATA_DIR", &dir);
+        (dir, EnvGuard { prior, _lock: lock })
+    }
+
+    /// Serialize a valid (empty) Store as the POST body for /api/sync.
+    fn store_body() -> Body {
+        let store = storage::load_store().expect("load_store should yield a default store");
+        Body::from(serde_json::to_vec(&store).unwrap())
+    }
+
+    #[tokio::test]
+    async fn api_sync_rejects_missing_auth() {
+        let (_dir, _guard) = set_temp_data_dir("sync-auth-missing");
+        let router = build_router("secret-token".to_string(), quotes::new_cache(), None);
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/sync")
+            .header("content-type", "application/json")
+            .body(store_body())
+            .unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "no Authorization header → 401");
+    }
+
+    #[tokio::test]
+    async fn api_sync_accepts_valid_bearer() {
+        let (_dir, _guard) = set_temp_data_dir("sync-auth-valid");
+        let router = build_router("secret-token".to_string(), quotes::new_cache(), None);
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/sync")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer secret-token")
+            .body(store_body())
+            .unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "valid Bearer token → 200");
+    }
+}
