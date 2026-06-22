@@ -1,6 +1,12 @@
 import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household } from "./types";
 
-const API = "";
+let _apiBase = "";
+
+/** Configure the API base URL. Web: stays "" (same-origin). iOS thin-client:
+ *  set to the Mac server origin (cross-origin, see CORS layer Ph1). */
+export function setApiBase(base: string): void {
+  _apiBase = base;
+}
 
 /** Pure, testable token resolution. Returns the token and whether the URL
  *  should be cleaned (i.e. the token came from the query string). */
@@ -31,6 +37,12 @@ export function clearToken(): void {
   localStorage.removeItem("scrat_token");
 }
 
+/** Set the bearer token at runtime (iOS thin-client injects the server token
+ *  from the saved config; web resolves it from the URL/localStorage at import). */
+export function setToken(token: string): void {
+  _token = token;
+}
+
 function authHeaders(): Record<string, string> {
   return _token ? { "Authorization": `Bearer ${_token}` } : {};
 }
@@ -46,12 +58,12 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${API}${path}`, { headers: authHeaders() });
+  const res = await fetch(`${_apiBase}${path}`, { headers: authHeaders() });
   return handleResponse(res);
 }
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${API}${path}`, {
+  const res = await fetch(`${_apiBase}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
@@ -180,7 +192,7 @@ export function setUltimateTarget(
 }
 
 export function clearUltimateTarget(profile: string): Promise<boolean> {
-  return fetch(`${API}/api/ultimate-target/${profile}`, {
+  return fetch(`${_apiBase}/api/ultimate-target/${profile}`, {
     method: "DELETE",
     headers: authHeaders(),
   }).then(r => handleResponse(r));
@@ -209,7 +221,7 @@ export function updatePosition(
   shares: number,
   avgCost: number,
 ): Promise<boolean> {
-  return fetch(`${API}/api/position/${profile}/${positionId}`, {
+  return fetch(`${_apiBase}/api/position/${profile}/${positionId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ shares, avg_cost: avgCost }),
@@ -220,18 +232,18 @@ export function deletePosition(
   profile: string,
   positionId: string,
 ): Promise<boolean> {
-  return fetch(`${API}/api/position/${profile}/${positionId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
+  return fetch(`${_apiBase}/api/position/${profile}/${positionId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
 
 export function deleteEntry(
   profile: string,
   entryId: string,
 ): Promise<boolean> {
-  return fetch(`${API}/api/entry/${profile}/${entryId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
+  return fetch(`${_apiBase}/api/entry/${profile}/${entryId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
 
 export function deleteAccount(profile: string, accountId: string): Promise<boolean> {
-  return fetch(`${API}/api/account/${profile}/${accountId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
+  return fetch(`${_apiBase}/api/account/${profile}/${accountId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
 
 export function addAccount(
@@ -259,7 +271,7 @@ export function updateAccount(
   openingDate: string | null,
   initialBalance: number,
 ): Promise<boolean> {
-  return fetch(`${API}/api/account/${profile}/${accountId}`, {
+  return fetch(`${_apiBase}/api/account/${profile}/${accountId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({
@@ -300,5 +312,5 @@ export function setHousehold(household: Household): Promise<boolean> {
 }
 
 export function deleteHousehold(householdId: string): Promise<boolean> {
-  return fetch(`${API}/api/household/${householdId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
+  return fetch(`${_apiBase}/api/household/${householdId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
 }
