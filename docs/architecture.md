@@ -3,6 +3,13 @@
 > Référence du modèle de données et de synchronisation de Scrat. Écrite pour figer le
 > design (v1) après que plusieurs bugs aient révélé des ambiguïtés. À tenir à jour.
 
+> **⚠️ MÀJ 2026-06-22 — la sync multi-maître iOS est en cours de REMPLACEMENT.** Elle a corrompu
+> des données (comptes supprimés via tombstones propagés, doublons, reverts). Décision : **l'app iOS
+> devient un client léger du Mac** (online : lit/écrit directement le serveur Mac ; offline : cache
+> lecture seule). **Le Mac devient la source de vérité unique** ; plus de store local iOS ni de merge.
+> Détail : `docs/superpowers/specs/2026-06-22-ios-thin-client-design.md`. La section
+> « Appareils & synchronisation » ci-dessous décrit le modèle **en voie de retrait**.
+
 ## Modèle v1 : foyer partagé unique
 
 Scrat v1 = **un foyer, géré par un utilisateur (Régis), sur plusieurs de ses appareils**.
