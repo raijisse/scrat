@@ -11,7 +11,9 @@ use chrono::{Datelike, Local, NaiveDate};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 
 // ---------------------------------------------------------------------------
 // Request body types
@@ -760,7 +762,13 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         }
         None => api,
     };
-    app
+    // Outermost layer: preflight OPTIONS is answered here, before auth (no token on preflight).
+    // API is token-gated + Tailscale-only → origin Any is acceptable.
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
+    app.layer(cors)
 }
 
 // ---------------------------------------------------------------------------
@@ -1006,5 +1014,36 @@ mod tests {
             .body(Body::empty()).unwrap();
         assert_eq!(router.oneshot(del_missing).await.unwrap().status(), StatusCode::NOT_FOUND,
                    "delete inexistant → 404");
+    }
+
+    #[tokio::test]
+    async fn cors_preflight_allowed_without_auth() {
+        let (_dir, _guard) = set_temp_data_dir("cors-preflight");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let req = Request::builder()
+            .method("OPTIONS").uri("/api/profiles")
+            .header("origin", "http://tauri.localhost")
+            .header("access-control-request-method", "GET")
+            .header("access-control-request-headers", "authorization")
+            .body(Body::empty()).unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert!(resp.status().is_success(), "préflight OPTIONS → succès (pas 401/405)");
+        assert!(resp.headers().contains_key("access-control-allow-origin"),
+                "Access-Control-Allow-Origin présent sur le préflight");
+    }
+
+    #[tokio::test]
+    async fn cors_header_on_authenticated_get() {
+        let (_dir, _guard) = set_temp_data_dir("cors-get");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let req = Request::builder()
+            .method("GET").uri("/api/profiles")
+            .header("origin", "http://tauri.localhost")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(resp.headers().contains_key("access-control-allow-origin"),
+                "en-tête CORS sur les réponses authentifiées");
     }
 }

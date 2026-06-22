@@ -27,7 +27,7 @@ uuid = { version = "1", features = ["v4"] }
 dirs = "6"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.6", features = ["fs"] }
+tower-http = { version = "0.6", features = ["fs", "cors"] }
 yahoo_finance_api = "2"
 time = "0.3"
 # default-features off → drop reqwest's `default-tls` (native-tls/OpenSSL), which is
