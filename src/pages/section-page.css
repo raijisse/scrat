@@ -39,3 +39,7 @@
   transition: all 0.15s;
 }
 .section-page-add:hover { color: var(--violet); border-color: var(--violet); }
+.section-page-add:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

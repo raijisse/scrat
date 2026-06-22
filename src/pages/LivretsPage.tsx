@@ -4,12 +4,14 @@ import { AccountForm } from "../components/AccountForm";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
 import { buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
+import { useReadOnly } from "../utils/offline";
 import "./LivretsPage.css";
 import "./section-page.css";
 
 export function LivretsPage() {
   const { accounts, projection, snapshots, currency, profiles, currentProfile, reload } = useAppData();
   const [adding, setAdding] = useState(false);
+  const readOnly = useReadOnly();
 
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
 
@@ -39,7 +41,7 @@ export function LivretsPage() {
         ))
       )}
 
-      <button className="section-page-add" onClick={() => setAdding(true)}>+ Nouveau compte</button>
+      <button className="section-page-add" disabled={readOnly} onClick={() => setAdding(true)}>+ Nouveau compte</button>
       {adding && <AccountForm section="livrets" onClose={() => { setAdding(false); reload(); }} />}
     </div>
   );

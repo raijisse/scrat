@@ -3,12 +3,14 @@ import { useAppData } from "../AppDataContext";
 import { PropertyCard } from "../components/PropertyCard";
 import { PropertyForm } from "../components/PropertyForm";
 import { NetWorthCard } from "../components/NetWorthCard";
+import { useReadOnly } from "../utils/offline";
 import "./ImmobilierPage.css";
 import "./section-page.css";
 
 export function ImmobilierPage() {
   const { netWorth, currency, properties, reload } = useAppData();
   const [adding, setAdding] = useState(false);
+  const readOnly = useReadOnly();
 
   return (
     <div className="patrimoine-page">
@@ -34,7 +36,7 @@ export function ImmobilierPage() {
         {adding ? (
           <PropertyForm properties={properties} onUpdated={() => { setAdding(false); reload(); }} />
         ) : (
-          <button className="section-page-add" onClick={() => setAdding(true)}>+ Ajouter un bien</button>
+          <button className="section-page-add" disabled={readOnly} onClick={() => setAdding(true)}>+ Ajouter un bien</button>
         )}
       </section>
 

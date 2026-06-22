@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account } from "../types";
+import { useReadOnly } from "../utils/offline";
 import "./EntryForm.css";
 
 interface Props {
@@ -25,6 +26,7 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
 
   const selectedAccount = accounts.find((a) => a.id === accountId);
   const isPer = selectedAccount?.envelope_type === "per";
+  const readOnly = useReadOnly();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +115,7 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
           </label>
         )}
 
-        <button type="submit" className="form-submit" disabled={submitting}>
+        <button type="submit" className="form-submit" disabled={submitting || readOnly}>
           {submitting ? "..." : "ENREGISTRER"}
         </button>
       </div>
