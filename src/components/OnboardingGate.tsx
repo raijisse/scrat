@@ -4,6 +4,7 @@ import { SyncPrompt } from "./SyncPrompt";
 import { isUntouchedDemo, isOnboardingDone, markOnboardingDone, isTourDone } from "../utils/onboarding";
 import { useTour } from "./tour/TourProvider";
 import { getPeer } from "../utils/peer";
+import { isIOS } from "../platform";
 
 /** First-run gate.
  *  - Device configured for sync (a peer is set) with no real data → SyncPrompt
@@ -14,6 +15,9 @@ import { getPeer } from "../utils/peer";
 export function OnboardingGate() {
   const { accounts, entries, allPositions, ultimateTarget, currentProfile, reload } = useAppData();
   const tour = useTour();
+  // iOS thin-client : les données viennent du Mac. Pas d'onboarding démo ni de
+  // SyncPrompt (la sync disparaît en Ph3 ; voir docs/architecture.md).
+  if (isIOS) return null;
   if (isOnboardingDone(currentProfile)) return null;
 
   const untouchedDemo = isUntouchedDemo(accounts, entries, allPositions, ultimateTarget);
