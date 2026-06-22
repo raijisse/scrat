@@ -21,7 +21,8 @@ describe("web-api base URL + token configurables", () => {
     api.setApiBase("https://mac.tail.ts.net");
     api.setToken("tok123");
     await api.getProfiles();
-    const [, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)!;
+    const calls = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls;
+    const [, init] = calls[calls.length - 1];
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok123");
   });
 });
