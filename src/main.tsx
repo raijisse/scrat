@@ -1,21 +1,26 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { setInvokeImpl } from "./invoke-adapter";
-import { isTauri } from "./platform";
+import { isTauri, isIOS } from "./platform";
 import { createWebApiInvoke } from "./web-invoke";
+import { createIosInvoke } from "./ios-invoke";
+import { getPeer, clearPeer } from "./utils/peer";
+import { ServerSetup } from "./components/ServerSetup";
 import App from "./App";
 import "./styles.css";
 
 if (isTauri) {
-  // Marque l'app desktop : la barre de titre macOS est en mode Overlay
-  // (feux tricolores flottants), donc on décale le haut du contenu. La
-  // version web (Safari/Tailscale) n'a pas cette classe et reste inchangée.
+  // Marque l'app desktop/iOS : décalage de la barre de titre macOS + safe-area iOS.
   document.documentElement.classList.add("tauri");
-  // Dynamic import so the Tauri SDK is not bundled when running as web
-  import("@tauri-apps/api/core").then(({ invoke }) => {
-    setInvokeImpl(invoke);
-    mount();
-  });
+  if (isIOS) {
+    bootIos();
+  } else {
+    // Desktop : backend Rust local (la base vit sur le Mac).
+    import("@tauri-apps/api/core").then(({ invoke }) => {
+      setInvokeImpl(invoke);
+      mount();
+    });
+  }
 } else {
   import("./web-api").then((api) => {
     // Check if we have a token — if not, show login
@@ -34,6 +39,32 @@ if (isTauri) {
     setInvokeImpl(invoke);
     mount();
   });
+}
+
+async function bootIos() {
+  const server = getPeer();
+  if (!server) {
+    mountServerSetup();
+    return;
+  }
+  const api = await import("./web-api");
+  api.setApiBase(server.url);
+  api.setToken(server.token);
+  // 401 (token changé/invalide) → on oublie la config et on repart sur le setup.
+  window.addEventListener("scrat-unauthorized", () => {
+    clearPeer();
+    location.reload();
+  });
+  setInvokeImpl(createIosInvoke(api));
+  mount();
+}
+
+function mountServerSetup() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <ServerSetup onSaved={() => location.reload()} />
+    </React.StrictMode>,
+  );
 }
 
 function mount() {
