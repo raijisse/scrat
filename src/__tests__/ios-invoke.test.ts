@@ -1,0 +1,71 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createIosInvoke, OfflineError } from "../ios-invoke";
+import { getOffline, setOffline } from "../utils/offline";
+import { readCache } from "../utils/offlineCache";
+
+function fakeApi(overrides: Record<string, any> = {}) {
+  return {
+    getProfiles: vi.fn().mockResolvedValue([{ id: "regis" }]),
+    getAllData: vi.fn().mockResolvedValue({ accounts: [{ id: "pea" }] }),
+    addEntry: vi.fn().mockResolvedValue({ id: "e1" }),
+    ...overrides,
+  } as any;
+}
+
+beforeEach(() => { localStorage.clear(); setOffline(false); });
+
+describe("createIosInvoke", () => {
+  it("lecture OK → met en cache + offline reste false", async () => {
+    const invoke = createIosInvoke(fakeApi());
+    const data = await invoke("get_all_data");
+    expect(data).toEqual({ accounts: [{ id: "pea" }] });
+    expect(getOffline()).toBe(false);
+    expect(readCache("regis", "get_all_data")).toEqual({ accounts: [{ id: "pea" }] });
+  });
+
+  it("lecture échec réseau → offline=true + renvoie le cache", async () => {
+    const ok = createIosInvoke(fakeApi());
+    await ok("get_all_data"); // amorce le cache
+
+    const failing = createIosInvoke(fakeApi({
+      getAllData: vi.fn().mockRejectedValue(new TypeError("Load failed")),
+    }));
+    const data = await failing("get_all_data");
+    expect(getOffline()).toBe(true);
+    expect(data).toEqual({ accounts: [{ id: "pea" }] }); // depuis le cache
+  });
+
+  it("lecture échec réseau SANS cache → relève l'erreur", async () => {
+    const failing = createIosInvoke(fakeApi({
+      getAllData: vi.fn().mockRejectedValue(new TypeError("Load failed")),
+    }));
+    await expect(failing("get_all_data")).rejects.toBeInstanceOf(TypeError);
+    expect(getOffline()).toBe(true);
+  });
+
+  it("écriture quand offline déjà connu → OfflineError sans tentative", async () => {
+    setOffline(true);
+    const api = fakeApi();
+    const invoke = createIosInvoke(api);
+    await expect(invoke("add_entry", { accountId: "pea", date: "2026-01-01", contribution: 0, balance: 1 }))
+      .rejects.toBeInstanceOf(OfflineError);
+    expect(api.addEntry).not.toHaveBeenCalled();
+  });
+
+  it("écriture qui échoue réseau → offline=true + OfflineError", async () => {
+    const invoke = createIosInvoke(fakeApi({
+      addEntry: vi.fn().mockRejectedValue(new TypeError("Load failed")),
+    }));
+    await expect(invoke("add_entry", { accountId: "pea", date: "2026-01-01", contribution: 0, balance: 1 }))
+      .rejects.toBeInstanceOf(OfflineError);
+    expect(getOffline()).toBe(true);
+  });
+
+  it("erreur HTTP non réseau (401) → propagée, offline reste false", async () => {
+    const invoke = createIosInvoke(fakeApi({
+      getAllData: vi.fn().mockRejectedValue(new Error("Unauthorized")),
+    }));
+    await expect(invoke("get_all_data")).rejects.toThrow("Unauthorized");
+    expect(getOffline()).toBe(false);
+  });
+});

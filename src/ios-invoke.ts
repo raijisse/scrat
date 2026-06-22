@@ -1,0 +1,64 @@
+import type * as WebApi from "./web-api";
+import { createWebApiInvoke } from "./web-invoke";
+import { getOffline, setOffline } from "./utils/offline";
+import { readCache, writeCache } from "./utils/offlineCache";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type InvokeFn = (cmd: string, args?: Record<string, any>) => Promise<any>;
+
+/** Thrown when an edit is attempted while the Mac is unreachable. The UI is
+ *  already read-only (banner + disabled controls), so callers can ignore it. */
+export class OfflineError extends Error {
+  constructor() {
+    super("offline");
+    this.name = "OfflineError";
+  }
+}
+
+/** Reads we persist for offline rendering. Keyed "_global" for get_profiles. */
+const CACHEABLE = new Set(["get_all_data", "get_profiles"]);
+
+/** Commands that mutate the Mac's store → blocked while offline. */
+const WRITES = new Set([
+  "add_entry", "add_property_update", "add_property", "set_ultimate_target",
+  "clear_ultimate_target", "set_account_target", "set_account_envelope",
+  "set_yearly_targets", "add_position", "update_position", "delete_position",
+  "delete_entry", "delete_account", "add_account", "update_account",
+  "set_currency", "set_household", "delete_household",
+]);
+
+/** Purely local commands (no network) → must never touch the offline flag. */
+const LOCAL = new Set(["get_current_profile", "set_current_profile"]);
+
+function scopeFor(cmd: string, profile: string): string {
+  return cmd === "get_profiles" ? "_global" : profile;
+}
+
+/** iOS thin-client invoke: same command→HTTP mapping as web, wrapped with an
+ *  offline cache. `fetch` rejects with a TypeError on network failure, whereas
+ *  HTTP errors (401/5xx) surface as ordinary Errors from web-api's
+ *  handleResponse — so `e instanceof TypeError` cleanly means "Mac unreachable". */
+export function createIosInvoke(api: typeof WebApi): InvokeFn {
+  const { invoke: base, currentProfile } = createWebApiInvoke(api);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return async (cmd: string, args?: Record<string, any>) => {
+    const isWrite = WRITES.has(cmd);
+    if (isWrite && getOffline()) throw new OfflineError();
+
+    try {
+      const res = await base(cmd, args);
+      if (!LOCAL.has(cmd)) setOffline(false);
+      if (CACHEABLE.has(cmd)) writeCache(scopeFor(cmd, currentProfile()), cmd, res);
+      return res;
+    } catch (e) {
+      if (e instanceof TypeError) {
+        setOffline(true);
+        if (isWrite) throw new OfflineError();
+        const cached = readCache(scopeFor(cmd, currentProfile()), cmd);
+        if (cached !== undefined) return cached;
+      }
+      throw e;
+    }
+  };
+}
