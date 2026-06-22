@@ -1,4 +1,4 @@
-import { isTauri } from "../platform";
+import { isTauri, isIOS } from "../platform";
 
 /**
  * Result of a peer sync attempt, mirroring the Rust `SyncResult`.
@@ -24,7 +24,11 @@ export interface SyncOutcome {
  * bad token, etc.) so callers can surface it inline.
  */
 export async function syncNow(peer: { url: string; token: string }): Promise<SyncOutcome> {
-  if (!isTauri) return { ok: true, changed: false, message: "" }; // browser: web client is already live
+  // Web : le client web est déjà live. iOS thin-client : la sync multi-maître
+  // est RETIRÉE — l'iOS lit/écrit le Mac en direct (createIosInvoke). Déclencher
+  // sync_now ici pousserait le store Rust LOCAL de l'iPhone (comptes démo à ids
+  // colisionnants) vers le Mac → corruption. No-op sur iOS et sur le web.
+  if (!isTauri || isIOS) return { ok: true, changed: false, message: "" };
   const { invoke } = await import("@tauri-apps/api/core");
   return await invoke<SyncOutcome>("sync_now", { peerUrl: peer.url, token: peer.token });
 }
