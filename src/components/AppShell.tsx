@@ -4,6 +4,7 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { SearchPalette } from "./SearchPalette";
 import { useAppData } from "../AppDataContext";
+import { OfflineBanner } from "./OfflineBanner";
 import "./AppShell.css";
 
 const isTouchDevice = typeof window !== "undefined"
@@ -110,6 +111,7 @@ export function AppShell() {
           onTouchMove={isTouchDevice ? onTouchMove : undefined}
           onTouchEnd={isTouchDevice ? onTouchEnd : undefined}
         >
+          <OfflineBanner />
           <Outlet />
         </main>
       </div>
