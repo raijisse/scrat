@@ -49,6 +49,10 @@ export interface Entry {
   contribution: number;
   balance: number;
   deductible?: boolean;
+  /** RFC3339, estampillé par le backend (default epoch sur les anciennes entrées).
+   *  Départage de récence à date égale — l'ordre du tableau n'est PAS fiable après
+   *  une sync (le merge trie par id, cf. src-tauri/src/sync.rs). */
+  modified_at?: string;
 }
 
 export interface MonthlySnapshot {
