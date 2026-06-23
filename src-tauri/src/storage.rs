@@ -416,15 +416,11 @@ pub fn set_household(mut household: Household) -> Result<(), StorageError> {
     save_households(&hh)
 }
 
-/// Remove a household, leaving a tombstone so the deletion propagates on sync.
+/// Remove a household.
 pub fn delete_household(household_id: &str) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut hh = load_households()?;
-    let len_before = hh.households.len();
     hh.households.retain(|h| h.id != household_id);
-    if hh.households.len() < len_before {
-        hh.tombstones.push(Tombstone { id: household_id.to_string(), deleted_at: Utc::now() });
-    }
     save_households(&hh)
 }
 
@@ -775,7 +771,6 @@ pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError>
     data.entries.retain(|e| e.id != entry_id);
     let deleted = data.entries.len() < len_before;
     if deleted {
-        data.tombstones.push(Tombstone { id: entry_id.to_string(), deleted_at: Utc::now() });
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -878,20 +873,8 @@ pub fn delete_property(profile: &str, property_id: &str) -> Result<bool, Storage
     data.properties.retain(|p| p.id != property_id);
     let deleted = data.properties.len() < len_before;
     if deleted {
-        // Cascade the property's value updates, tombstoning each so the deletion
-        // propagates rather than resurrecting orphaned updates on the next sync.
-        let removed_update_ids: Vec<String> = data
-            .property_updates
-            .iter()
-            .filter(|u| u.property_id == property_id)
-            .map(|u| u.id.clone())
-            .collect();
+        // Cascade: drop the property's value updates so nothing orphans.
         data.property_updates.retain(|u| u.property_id != property_id);
-        let now = Utc::now();
-        data.tombstones.push(Tombstone { id: property_id.to_string(), deleted_at: now });
-        for uid in removed_update_ids {
-            data.tombstones.push(Tombstone { id: uid, deleted_at: now });
-        }
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -962,7 +945,6 @@ pub fn delete_position(profile: &str, position_id: &str) -> Result<bool, Storage
     data.positions.retain(|p| p.id != position_id);
     let deleted = data.positions.len() < len_before;
     if deleted {
-        data.tombstones.push(Tombstone { id: position_id.to_string(), deleted_at: Utc::now() });
         save_data(profile, &data)?;
     }
     Ok(deleted)
@@ -977,16 +959,6 @@ pub fn delete_account(profile: &str, account_id: &str) -> Result<bool, StorageEr
     if removed {
         // Cascade: drop the account's entries, positions, and month-end
         // portfolio snapshots (keys "YYYY-MM_<id>") so nothing orphans.
-        // Tombstone the account AND every cascaded entry/position id so the
-        // deletion propagates during sync instead of resurrecting orphans.
-        let now = Utc::now();
-        data.tombstones.push(Tombstone { id: account_id.to_string(), deleted_at: now });
-        for e in data.entries.iter().filter(|e| e.account_id == account_id) {
-            data.tombstones.push(Tombstone { id: e.id.clone(), deleted_at: now });
-        }
-        for p in data.positions.iter().filter(|p| p.account_id == account_id) {
-            data.tombstones.push(Tombstone { id: p.id.clone(), deleted_at: now });
-        }
         data.entries.retain(|e| e.account_id != account_id);
         data.positions.retain(|p| p.account_id != account_id);
         let suffix = format!("_{account_id}");
