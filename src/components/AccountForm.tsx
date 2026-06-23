@@ -29,6 +29,7 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
   const [target, setTarget] = useState("");
   const [openingDate, setOpeningDate] = useState("");
   const [balance, setBalance] = useState("");
+  const [totalDeposits, setTotalDeposits] = useState("");
   const [busy, setBusy] = useState(false);
 
   const onCloseRef = useRef(onClose);
@@ -53,12 +54,13 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
         initialBalance: isLivret ? (parseFloat(balance) || 0) : 0,
         target: parseFloat(target) || 0,
         openingDate: dated && openingDate ? openingDate : null,
+        totalDeposits: totalDeposits.trim() ? parseFloat(totalDeposits) : null,
       });
       await reload();
       if (onCreated) {
         onCreated(created);
         // reset so the user can add another without leaving the wizard
-        setLabel(""); setBalance(""); setTarget(""); setOpeningDate("");
+        setLabel(""); setBalance(""); setTarget(""); setOpeningDate(""); setTotalDeposits("");
         setBusy(false);
         return;
       }
@@ -98,6 +100,14 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
               <label className="envelope-modal-label" htmlFor="account-target">Objectif (optionnel)</label>
               <input id="account-target" className="form-input" type="number" step="any" value={target} onChange={(e) => setTarget(e.target.value)} />
             </div>
+            {!isLivret && (
+              <div className="envelope-modal-field">
+                <label className="envelope-modal-label" htmlFor="account-total-deposits">Total versé (optionnel)</label>
+                <input id="account-total-deposits" className="form-input" type="number" step="any"
+                  placeholder="Versements cumulés, hors gains"
+                  value={totalDeposits} onChange={(e) => setTotalDeposits(e.target.value)} />
+              </div>
+            )}
             {dated && (
               <div className="envelope-modal-field">
                 <label className="envelope-modal-label" htmlFor="account-opening">Date d'ouverture</label>
