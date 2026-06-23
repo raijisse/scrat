@@ -1,10 +1,12 @@
 import { useCallback, useRef, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { SearchPalette } from "../SearchPalette";
 import { OfflineBanner } from "../OfflineBanner";
 import { MobileTopBar } from "./MobileTopBar";
 import { MobileTabBar } from "./MobileTabBar";
+import { PageTransition } from "./PageTransition";
+import { isBackSwipe } from "./gestures";
 import "./MobileShell.css";
 
 const isTouch = typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
@@ -13,10 +15,13 @@ const isTouch = typeof window !== "undefined" && ("ontouchstart" in window || na
  *  + barre d'onglets. Remplace l'AppShell desktop quand isIOS (cf. App.tsx). */
 export function MobileShell() {
   const { reload } = useAppData();
+  const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
 
   // Pull-to-refresh — répliqué de l'AppShell pour ne pas toucher au desktop.
   const contentRef = useRef<HTMLElement>(null);
+  const startX = useRef(0);
+  const lastX = useRef(0);
   const startY = useRef(0);
   const pulling = useRef(false);
   const [pull, setPull] = useState(0);
@@ -24,19 +29,29 @@ export function MobileShell() {
 
   const onStart = useCallback((e: React.TouchEvent) => {
     const el = contentRef.current;
+    startX.current = e.touches[0].clientX;
+    lastX.current = e.touches[0].clientX;
     if (el && el.scrollTop <= 0) { startY.current = e.touches[0].clientY; pulling.current = true; }
   }, []);
   const onMove = useCallback((e: React.TouchEvent) => {
+    lastX.current = e.touches[0].clientX;
     if (!pulling.current) return;
-    const d = e.touches[0].clientY - startY.current;
-    if (d > 0) setPull(Math.min(d * 0.4, 80));
+    const dy = e.touches[0].clientY - startY.current;
+    const dx = e.touches[0].clientX - startX.current;
+    if (Math.abs(dx) > Math.abs(dy)) { setPull(0); return; }
+    if (dy > 0) setPull(Math.min(dy * 0.4, 80));
   }, []);
   const onEnd = useCallback(async () => {
+    if (isBackSwipe(startX.current, lastX.current - startX.current)) {
+      pulling.current = false; setPull(0);
+      navigate(-1);
+      return;
+    }
     if (!pulling.current) return;
     pulling.current = false;
     if (pull > 50) { setRefreshing(true); setPull(40); await reload(); setRefreshing(false); }
     setPull(0);
-  }, [pull, reload]);
+  }, [pull, reload, navigate]);
 
   return (
     <div className="mobile-shell">
@@ -54,7 +69,7 @@ export function MobileShell() {
           </div>
         )}
         <OfflineBanner />
-        <Outlet />
+        <PageTransition />
       </main>
       <MobileTabBar />
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
