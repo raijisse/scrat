@@ -1,18 +1,11 @@
 .mobile-topbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 10;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
   padding-top: max(10px, env(safe-area-inset-top));
-  /* Liquid glass : surface du thème translucide + flou de l'arrière-plan. */
-  background: color-mix(in srgb, var(--bg-card, #14141c) 72%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
+  background: var(--bg-card, #14141c);
   border-bottom: 1px solid var(--border, #1c1c28);
 }
 .mobile-topbar-title { margin: 0; font-size: 18px; font-weight: 800; color: var(--text-primary, #f0f0f7); }
