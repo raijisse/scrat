@@ -5,7 +5,7 @@ import { usePrivacy } from "../PrivacyContext";
 import { ThemeSwitch } from "../components/ThemeSwitch";
 import { useTour } from "../components/tour/TourProvider";
 import { getPeer, setPeer, clearPeer } from "../utils/peer";
-import { syncNow } from "../utils/sync";
+import { isIOS } from "../platform";
 import {
   getStoredFont, setStoredFont, applyFont, FONT_LABELS, type Font,
   getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale,
@@ -22,50 +22,18 @@ export function SettingsPage() {
   const tour = useTour();
   const [font, setFont] = useState<Font>(() => getStoredFont());
   const [scale, setScale] = useState<UiScale>(() => getStoredScale());
-  const [peerUrl, setPeerUrl] = useState<string>(() => getPeer()?.url ?? "");
-  const [peerToken, setPeerToken] = useState<string>(() => getPeer()?.token ?? "");
-  const [syncStatus, setSyncStatus] = useState<{ kind: "ok" | "error" | "hint"; msg: string } | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const [srvUrl, setSrvUrl] = useState<string>(() => getPeer()?.url ?? "");
+  const [srvToken, setSrvToken] = useState<string>(() => getPeer()?.token ?? "");
+  const [srvSaved, setSrvSaved] = useState(false);
+  const saveServer = () => {
+    const url = srvUrl.trim(); const token = srvToken.trim();
+    if (url && token) { setPeer({ url, token }); setSrvSaved(true); }
+  };
+  const forgetServer = () => { clearPeer(); setSrvUrl(""); setSrvToken(""); setSrvSaved(false); };
 
   const onFont = (f: Font) => { setFont(f); setStoredFont(f); applyFont(f); };
   const onScale = (s: UiScale) => { setScale(s); setStoredScale(s); applyScale(s); };
   const onCurrency = async (c: string) => { await invoke("set_currency", { currency: c }); await reload(); };
-
-  const savePeer = () => {
-    const url = peerUrl.trim();
-    const token = peerToken.trim();
-    if (url && token) setPeer({ url, token });
-  };
-
-  const onForgetPeer = () => {
-    clearPeer();
-    setPeerUrl("");
-    setPeerToken("");
-    setSyncStatus(null);
-  };
-
-  const onSyncNow = async () => {
-    savePeer();
-    const peer = getPeer();
-    if (!peer) {
-      setSyncStatus({ kind: "hint", msg: "Renseignez l'URL et le token du pair avant de synchroniser." });
-      return;
-    }
-    setSyncing(true);
-    setSyncStatus(null);
-    try {
-      const res = await syncNow(peer);
-      if (res.changed) {
-        location.reload();
-      } else {
-        setSyncStatus({ kind: "ok", msg: "Déjà à jour ✓" });
-        setSyncing(false);
-      }
-    } catch (e) {
-      setSyncStatus({ kind: "error", msg: String(e) });
-      setSyncing(false);
-    }
-  };
 
   return (
     <div className="settings-page">
@@ -129,55 +97,31 @@ export function SettingsPage() {
         <p className="settings-hint">Affichage seul — les montants ne sont pas convertis.</p>
       </section>
 
-      <section className="settings-card">
-        <h2 className="settings-section-title">Synchronisation</h2>
-        <div className="settings-row">
-          <label className="settings-label" htmlFor="settings-peer-url">URL du pair</label>
-          <input
-            id="settings-peer-url"
-            type="text"
-            className="form-input"
-            placeholder="https://mac.tail.ts.net"
-            value={peerUrl}
-            onChange={(e) => setPeerUrl(e.target.value)}
-            onBlur={savePeer}
-          />
-        </div>
-        <div className="settings-row">
-          <label className="settings-label" htmlFor="settings-peer-token">Token</label>
-          <input
-            id="settings-peer-token"
-            type="password"
-            className="form-input"
-            autoComplete="off"
-            value={peerToken}
-            onChange={(e) => setPeerToken(e.target.value)}
-            onBlur={savePeer}
-          />
-        </div>
-        <div className="settings-row">
-          <button
-            type="button"
-            className="settings-seg"
-            disabled={syncing}
-            onClick={onSyncNow}
-          >
-            {syncing ? "Synchronisation…" : "Synchroniser maintenant"}
-          </button>
-          <button
-            type="button"
-            className="settings-seg"
-            onClick={onForgetPeer}
-          >
-            Oublier
-          </button>
-        </div>
-        {syncStatus && (
-          <p className={`settings-hint${syncStatus.kind === "error" ? " settings-hint-error" : syncStatus.kind === "ok" ? " settings-hint-ok" : ""}`}>
-            {syncStatus.msg}
-          </p>
-        )}
-      </section>
+      {isIOS && (
+        <section className="settings-card">
+          <h2 className="settings-section-title">Serveur</h2>
+          <div className="settings-row">
+            <label className="settings-label" htmlFor="settings-server-url">URL du Mac</label>
+            <input
+              id="settings-server-url" type="text" className="form-input"
+              placeholder="https://mac.tail.ts.net"
+              value={srvUrl} onChange={(e) => setSrvUrl(e.target.value)} onBlur={saveServer}
+            />
+          </div>
+          <div className="settings-row">
+            <label className="settings-label" htmlFor="settings-server-token">Token</label>
+            <input
+              id="settings-server-token" type="password" className="form-input" autoComplete="off"
+              value={srvToken} onChange={(e) => setSrvToken(e.target.value)} onBlur={saveServer}
+            />
+          </div>
+          <div className="settings-row">
+            <button type="button" className="settings-seg" onClick={saveServer}>Enregistrer</button>
+            <button type="button" className="settings-seg" onClick={forgetServer}>Oublier</button>
+          </div>
+          {srvSaved && <p className="settings-hint settings-hint-ok">Enregistré ✓ — relance l'app pour recharger.</p>}
+        </section>
+      )}
 
       <section className="settings-card">
         <h2 className="settings-section-title">Aide</h2>
