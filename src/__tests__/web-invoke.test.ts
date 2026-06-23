@@ -40,4 +40,15 @@ describe("createWebApiInvoke", () => {
     await invoke("add_entry", { accountId: "pea", date: "2026-01-01", contribution: 10, balance: 100 });
     expect(api.addEntry).toHaveBeenCalledWith("regis", "pea", "2026-01-01", 10, 100);
   });
+
+  it("route add_account/update_account avec totalDeposits", async () => {
+    const api = fakeApi();
+    api.addAccount = vi.fn().mockResolvedValue({ id: "a1" });
+    api.updateAccount = vi.fn().mockResolvedValue(true);
+    const { invoke } = createWebApiInvoke(api);
+    await invoke("add_account", { label: "PER", envelopeType: "per", initialBalance: 0, target: 0, totalDeposits: 3405 });
+    expect(api.addAccount).toHaveBeenCalledWith("regis", "PER", "per", 0, 0, null, 3405);
+    await invoke("update_account", { accountId: "a1", label: "PER", envelopeType: "per", initialBalance: 3750, totalDeposits: 3905 });
+    expect(api.updateAccount).toHaveBeenCalledWith("regis", "a1", "PER", "per", null, 3750, 3905);
+  });
 });

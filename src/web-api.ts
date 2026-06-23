@@ -253,6 +253,7 @@ export function addAccount(
   initialBalance: number,
   target: number,
   openingDate: string | null,
+  totalDeposits: number | null,
 ): Promise<Account> {
   return postJson(`/api/account/${profile}`, {
     label,
@@ -260,6 +261,7 @@ export function addAccount(
     initial_balance: initialBalance,
     target,
     opening_date: openingDate,
+    total_deposits: totalDeposits,
   });
 }
 
@@ -270,6 +272,7 @@ export function updateAccount(
   envelopeType: string,
   openingDate: string | null,
   initialBalance: number,
+  totalDeposits: number | null,
 ): Promise<boolean> {
   return fetch(`${_apiBase}/api/account/${profile}/${accountId}`, {
     method: "PUT",
@@ -279,6 +282,7 @@ export function updateAccount(
       envelope_type: envelopeType,
       opening_date: openingDate,
       initial_balance: initialBalance,
+      total_deposits: totalDeposits,
     }),
   }).then(r => handleResponse(r));
 }
