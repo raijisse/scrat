@@ -18,6 +18,7 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
   const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(account.envelope_type);
   const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
   const [balance, setBalance] = useState(String(account.initial_balance));
+  const [totalDeposits, setTotalDeposits] = useState(account.total_deposits != null ? String(account.total_deposits) : "");
   const [busy, setBusy] = useState(false);
 
   const onCloseRef = useRef(onClose);
@@ -44,6 +45,7 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
         openingDate: dated && openingDate ? openingDate : null,
         // Livrets edit their balance; investments keep theirs (cash via CashEditor).
         initialBalance: isLivret ? (parseFloat(balance) || 0) : account.initial_balance,
+        totalDeposits: totalDeposits.trim() ? parseFloat(totalDeposits) : null,
       });
       onSaved();
       onClose();
@@ -81,6 +83,14 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
               <div className="envelope-modal-field">
                 <label className="envelope-modal-label" htmlFor="edit-account-balance">Solde actuel</label>
                 <input id="edit-account-balance" className="form-input" type="number" step="any" value={balance} onChange={(e) => setBalance(e.target.value)} />
+              </div>
+            )}
+            {!isLivret && (
+              <div className="envelope-modal-field">
+                <label className="envelope-modal-label" htmlFor="edit-account-total-deposits">Total versé (optionnel)</label>
+                <input id="edit-account-total-deposits" className="form-input" type="number" step="any"
+                  placeholder="Versements cumulés, hors gains"
+                  value={totalDeposits} onChange={(e) => setTotalDeposits(e.target.value)} />
               </div>
             )}
             <div className="envelope-modal-actions">
