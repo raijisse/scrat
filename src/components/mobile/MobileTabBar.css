@@ -1,0 +1,22 @@
+.mobile-tabbar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  background: var(--bg-card, #0b0b12);
+  border-top: 1px solid var(--border, #1c1c28);
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.mobile-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 0 6px;
+  text-decoration: none;
+  color: var(--text-secondary, #6b6b82);
+  font-size: 10px;
+}
+.mobile-tab-icon { font-size: 20px; line-height: 1; }
+.mobile-tab-active { color: var(--violet, #a78bfa); }
+.mobile-tab-active .mobile-tab-icon { text-shadow: 0 0 12px rgba(167, 139, 250, 0.5); }
