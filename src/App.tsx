@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
+import { MobileShell } from "./components/mobile/MobileShell";
+import { isIOS } from "./platform";
 import { AppDataProvider, useAppData } from "./AppDataContext";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ComptesDetailPage } from "./pages/ComptesDetailPage";
@@ -45,7 +47,7 @@ function AppOverlays() {
 function AppShellRoutes() {
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route element={isIOS ? <MobileShell /> : <AppShell />}>
         <Route index element={<DashboardPage />} />
         <Route path="/investissements" element={<InvestissementsPage />} />
         <Route path="/livrets" element={<LivretsPage />} />
