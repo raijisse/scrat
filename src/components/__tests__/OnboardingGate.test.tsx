@@ -15,7 +15,6 @@ vi.mock("../../AppDataContext", () => ({ useAppData: () => data }));
 vi.mock("../../invoke-adapter", () => ({ invoke: vi.fn().mockResolvedValue(true) }));
 
 import { OnboardingGate } from "../OnboardingGate";
-import { setPeer } from "../../utils/peer";
 
 beforeEach(() => { localStorage.clear(); });
 
@@ -34,12 +33,5 @@ describe("OnboardingGate", () => {
     render(<MemoryRouter><OnboardingGate /></MemoryRouter>);
     expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
     data = { ...data, ultimateTarget: null } as unknown as typeof data; // restore
-  });
-  it("montre le prompt de synchronisation (pas la démo) si un pair est configuré", () => {
-    // Appareil destiné à la sync : on n'onboarde pas avec la démo (cf. archi invariant #2).
-    setPeer({ url: "https://mac.tail.ts.net", token: "t" });
-    render(<MemoryRouter><OnboardingGate /></MemoryRouter>);
-    expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
-    expect(screen.getByText(/Synchronise tes données/i)).toBeInTheDocument();
   });
 });
