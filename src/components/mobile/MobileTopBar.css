@@ -1,0 +1,40 @@
+.mobile-topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  background: var(--bg-card, #0b0b12);
+  border-bottom: 1px solid var(--border, #1c1c28);
+}
+.mobile-topbar-title { margin: 0; font-size: 18px; font-weight: 800; color: var(--text-primary, #f0f0f7); }
+.mobile-topbar-actions { display: flex; align-items: center; gap: 8px; }
+.mobile-topbar-btn {
+  width: 30px; height: 30px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-input, #15151f); border: 1px solid var(--border, #22222e);
+  color: var(--text-secondary, #9aa); font-size: 14px; cursor: pointer;
+}
+.mobile-topbar-avatar {
+  width: 30px; height: 30px; border-radius: 50%; border: none;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.mobile-profile-menu {
+  position: absolute; top: calc(100% + 6px); right: 12px; z-index: 30;
+  background: var(--bg-card, #14141c); border: 1px solid var(--border, #22222e);
+  border-radius: 12px; padding: 6px; min-width: 160px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.mobile-profile-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 10px; border: none; background: transparent; border-radius: 8px;
+  color: var(--text-primary, #e6e6f0); font-size: 13px; cursor: pointer; text-align: left;
+}
+.mobile-profile-item-active { background: var(--bg-input, #1a1a26); }
+.mobile-profile-dot {
+  width: 24px; height: 24px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 11px; font-weight: 700;
+}
