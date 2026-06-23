@@ -578,22 +578,6 @@ async fn delete_account_handler(
     Ok(Json(deleted))
 }
 
-/// Receive a peer's full Store, merge it with this device's own store
-/// (load → merge → save), and return the merged result. The whole critical
-/// section runs under the process-global write lock so a concurrent mutating
-/// command cannot lose updates. The lock is taken here (not inside
-/// load_store/save_store) because those call load_data/save_data, which must
-/// not run under the non-reentrant write lock.
-async fn post_sync(
-    Json(incoming): Json<crate::sync::Store>,
-) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let _lock = storage::write_lock_public();
-    let local = storage::load_store().map_err(storage_err)?;
-    let merged = crate::sync::merge_store(local, incoming);
-    storage::save_store(&merged).map_err(storage_err)?;
-    Ok(Json(merged))
-}
-
 async fn post_household(
     Json(payload): Json<SetHouseholdPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
@@ -747,7 +731,6 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
-        .route("/api/sync", post(post_sync))
         .route("/api/search-ticker", get(search_ticker_handler))
         .route("/api/quotes", get(get_quotes_handler))
         .route("/api/shares", post(post_shares).get(get_shares))
@@ -873,41 +856,16 @@ mod tests {
         (dir, EnvGuard { prior, _lock: lock })
     }
 
-    /// Serialize a valid (empty) Store as the POST body for /api/sync.
-    fn store_body() -> Body {
-        let store = storage::load_store().expect("load_store should yield a default store");
-        Body::from(serde_json::to_vec(&store).unwrap())
-    }
-
     #[tokio::test]
-    async fn api_sync_rejects_missing_auth() {
-        let (_dir, _guard) = set_temp_data_dir("sync-auth-missing");
+    async fn write_rejects_missing_auth() {
+        let (_dir, _guard) = set_temp_data_dir("write-auth-missing");
         let router = build_router("secret-token".to_string(), quotes::new_cache(), None);
-
         let req = Request::builder()
-            .method("POST")
-            .uri("/api/sync")
+            .method("POST").uri("/api/household")
             .header("content-type", "application/json")
-            .body(store_body())
-            .unwrap();
+            .body(Body::from("{}")).unwrap();
         let resp = router.oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "no Authorization header → 401");
-    }
-
-    #[tokio::test]
-    async fn api_sync_accepts_valid_bearer() {
-        let (_dir, _guard) = set_temp_data_dir("sync-auth-valid");
-        let router = build_router("secret-token".to_string(), quotes::new_cache(), None);
-
-        let req = Request::builder()
-            .method("POST")
-            .uri("/api/sync")
-            .header("content-type", "application/json")
-            .header("authorization", "Bearer secret-token")
-            .body(store_body())
-            .unwrap();
-        let resp = router.oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK, "valid Bearer token → 200");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "POST sans Authorization → 401");
     }
 
     #[tokio::test]
@@ -924,10 +882,10 @@ mod tests {
                    "token read-only → lecture OK");
 
         let post = Request::builder()
-            .method("POST").uri("/api/sync")
+            .method("POST").uri("/api/household")
             .header("content-type", "application/json")
             .header("authorization", format!("Bearer {}", share.token))
-            .body(store_body()).unwrap();
+            .body(Body::from("{}")).unwrap();
         assert_eq!(router.oneshot(post).await.unwrap().status(), StatusCode::FORBIDDEN,
                    "token read-only → écriture interdite (403)");
     }
