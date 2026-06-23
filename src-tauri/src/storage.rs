@@ -978,6 +978,7 @@ pub fn add_account(
     initial_balance: f64,
     target: f64,
     opening_date: Option<NaiveDate>,
+    total_deposits: Option<f64>,
 ) -> Result<Account, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
@@ -990,7 +991,7 @@ pub fn add_account(
         target,
         color: color.to_string(),
         target_history: HashMap::new(),
-        total_deposits: None,
+        total_deposits,
         envelope_type,
         opening_date,
         needs_typing: false,
@@ -1010,6 +1011,7 @@ pub fn update_account(
     envelope_type: EnvelopeType,
     opening_date: Option<NaiveDate>,
     initial_balance: f64,
+    total_deposits: Option<f64>,
 ) -> Result<bool, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
@@ -1018,6 +1020,7 @@ pub fn update_account(
         account.envelope_type = envelope_type;
         account.opening_date = opening_date;
         account.initial_balance = initial_balance;
+        account.total_deposits = total_deposits;
         account.needs_typing = false;
         account.modified_at = Utc::now();
         save_data(profile, &data)?;
@@ -1762,6 +1765,22 @@ mod tests {
         assert_eq!(shares.find_valid("good", now).map(|s| s.id.clone()), Some("1".into()));
         assert!(shares.find_valid("stale", now).is_none(), "token expiré → None");
         assert!(shares.find_valid("nope", now).is_none(), "token inconnu → None");
+    }
+
+    #[test]
+    fn add_and_update_account_persist_total_deposits() {
+        with_temp_data_dir(|| {
+            let a = add_account("regis", "PER".into(), EnvelopeType::Per, 3750.0, 6000.0, None, Some(3405.0)).unwrap();
+            assert_eq!(a.total_deposits, Some(3405.0));
+
+            update_account("regis", &a.id, "PER".into(), EnvelopeType::Per, None, 3750.0, Some(3905.0)).unwrap();
+            let data = load_data("regis").unwrap();
+            assert_eq!(data.accounts.iter().find(|x| x.id == a.id).unwrap().total_deposits, Some(3905.0));
+
+            update_account("regis", &a.id, "PER".into(), EnvelopeType::Per, None, 3750.0, None).unwrap();
+            let data = load_data("regis").unwrap();
+            assert_eq!(data.accounts.iter().find(|x| x.id == a.id).unwrap().total_deposits, None);
+        });
     }
 
     fn with_temp_data_dir<T>(f: impl FnOnce() -> T) -> T {

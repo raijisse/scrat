@@ -67,6 +67,8 @@ struct AddAccountPayload {
     initial_balance: f64,
     target: f64,
     opening_date: Option<NaiveDate>,
+    #[serde(default)]
+    total_deposits: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +77,8 @@ struct UpdateAccountPayload {
     envelope_type: storage::EnvelopeType,
     opening_date: Option<NaiveDate>,
     initial_balance: f64,
+    #[serde(default)]
+    total_deposits: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -492,7 +496,7 @@ async fn post_account(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let account = storage::add_account(
         &profile, payload.label, payload.envelope_type,
-        payload.initial_balance, payload.target, payload.opening_date,
+        payload.initial_balance, payload.target, payload.opening_date, payload.total_deposits,
     ).map_err(storage_err)?;
     Ok(Json(account))
 }
@@ -503,7 +507,7 @@ async fn put_account(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let updated = storage::update_account(
         &profile, &id, payload.label, payload.envelope_type,
-        payload.opening_date, payload.initial_balance,
+        payload.opening_date, payload.initial_balance, payload.total_deposits,
     ).map_err(storage_err)?;
     Ok(Json(updated))
 }

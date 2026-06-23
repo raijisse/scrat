@@ -67,13 +67,14 @@ pub fn add_account(
     initial_balance: f64,
     target: f64,
     opening_date: Option<String>,
+    total_deposits: Option<f64>,
 ) -> Result<Account, String> {
     let profile = state.current_profile.lock().unwrap().clone();
     let date = match opening_date {
         Some(s) => Some(s.parse::<NaiveDate>().map_err(|e| format!("invalid date: {e}"))?),
         None => None,
     };
-    storage::add_account(&profile, label, envelope_type, initial_balance, target, date).map_err(se)
+    storage::add_account(&profile, label, envelope_type, initial_balance, target, date, total_deposits).map_err(se)
 }
 
 #[tauri::command]
@@ -84,13 +85,14 @@ pub fn update_account(
     envelope_type: EnvelopeType,
     opening_date: Option<String>,
     initial_balance: f64,
+    total_deposits: Option<f64>,
 ) -> Result<bool, String> {
     let profile = state.current_profile.lock().unwrap().clone();
     let date = match opening_date {
         Some(s) => Some(s.parse::<NaiveDate>().map_err(|e| format!("invalid date: {e}"))?),
         None => None,
     };
-    storage::update_account(&profile, &account_id, label, envelope_type, date, initial_balance).map_err(se)
+    storage::update_account(&profile, &account_id, label, envelope_type, date, initial_balance, total_deposits).map_err(se)
 }
 
 #[tauri::command]
