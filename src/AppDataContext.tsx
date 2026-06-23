@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "./invoke-adapter";
+import { isIOS } from "./platform";
 import type {
   Account, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
@@ -163,18 +164,36 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     await reload();
   }, [reload]);
 
-  // Initial load
-  useEffect(() => {
-    (async () => {
+  const loadAll = useCallback(async () => {
+    try {
       const [profs, current] = await Promise.all([
         invoke<Profile[]>("get_profiles"),
         invoke<string>("get_current_profile"),
       ]);
       setProfiles(profs);
       setCurrentProfile(current);
-      await reload();
-    })();
+    } catch (e) {
+      // Offline au démarrage à froid + profils non cachés : ne pas bloquer.
+      // reload() ci-dessous tente quand même get_all_data (repli sur le cache).
+      console.error("[scrat] profils indisponibles (offline ?)", e);
+    }
+    await reload();
   }, [reload]);
+
+  // Initial load
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  // iOS thin-client : au retour au premier plan, re-charger profils + données.
+  // Sort de l'état "collé en offline" quand le Mac redevient joignable
+  // (le pull-to-refresh ne recharge que get_all_data, pas les profils).
+  useEffect(() => {
+    if (!isIOS) return;
+    const onVisible = () => { if (document.visibilityState === "visible") loadAll(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [loadAll]);
 
   // Refresh data every 60s while we have portfolios
   useEffect(() => {
