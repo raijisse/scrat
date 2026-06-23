@@ -163,21 +163,29 @@ git add -A && git commit -m "feat(ios): Réglages — remplacer Synchronisation 
 
 ---
 
-## Task 4 : récupération auto — re-fetch au premier plan (iOS)
+## Task 4 : robustesse offline — re-fetch au premier plan + résilience au démarrage à froid (iOS)
 
 **Files:** Modify `src/AppDataContext.tsx` ; Test `src/__tests__/appdata-foreground.test.tsx` (créer).
 
-**But :** corriger le « collé en offline ». Quand le Mac redevient joignable, l'iOS doit re-charger **profils + données** au retour au premier plan (le pull-to-refresh ne recharge que `get_all_data`, pas les profils).
+**But (DOUBLE) :**
+1. **Résilience démarrage à froid** : si `get_profiles` rejette (offline + non caché), NE PAS bloquer — appeler quand même `reload()` (qui sait lire le cache `get_all_data`) pour afficher les dernières données connues au lieu d'un écran vide.
+2. **Récupération** : au retour au premier plan, re-charger **profils + données** (le pull-to-refresh ne recharge que `get_all_data`, pas les profils) → sort de l'état « collé en offline » quand le Mac revient.
 
-- [ ] **Step 1 : Extraire un chargement complet réutilisable.** Dans `AppDataContext.tsx`, le `useEffect` d'init fait `Promise.all([get_profiles, get_current_profile])` puis `reload()`. Extraire ce corps dans un `useCallback` `loadAll` :
+- [ ] **Step 1 : Extraire un chargement complet RÉSILIENT.** Dans `AppDataContext.tsx`, remplacer le corps du `useEffect` d'init par un `useCallback` `loadAll` avec `try/catch` sur le chargement des profils (le `reload()` final, qui a déjà son propre try/catch + repli cache, s'exécute TOUJOURS) :
 ```tsx
   const loadAll = useCallback(async () => {
-    const [profs, current] = await Promise.all([
-      invoke<Profile[]>("get_profiles"),
-      invoke<string>("get_current_profile"),
-    ]);
-    setProfiles(profs);
-    setCurrentProfile(current);
+    try {
+      const [profs, current] = await Promise.all([
+        invoke<Profile[]>("get_profiles"),
+        invoke<string>("get_current_profile"),
+      ]);
+      setProfiles(profs);
+      setCurrentProfile(current);
+    } catch (e) {
+      // Offline au démarrage à froid + profils non cachés : ne pas bloquer.
+      // reload() ci-dessous tente quand même get_all_data (repli sur le cache).
+      console.error("[scrat] profils indisponibles (offline ?)", e);
+    }
     await reload();
   }, [reload]);
 ```
@@ -205,7 +213,7 @@ beforeEach(() => {
   });
 });
 
-describe("AppDataProvider — re-fetch au premier plan (iOS)", () => {
+describe("AppDataProvider — robustesse offline (iOS)", () => {
   it("recharge get_profiles quand l'app revient au premier plan", async () => {
     await act(async () => { render(<AppDataProvider><div /></AppDataProvider>); });
     const initialProfiles = invoke.mock.calls.filter((c) => c[0] === "get_profiles").length;
@@ -216,6 +224,18 @@ describe("AppDataProvider — re-fetch au premier plan (iOS)", () => {
     });
     const afterProfiles = invoke.mock.calls.filter((c) => c[0] === "get_profiles").length;
     expect(afterProfiles).toBeGreaterThan(initialProfiles); // a re-fetché les profils
+  });
+
+  it("démarrage à froid : get_profiles qui rejette n'empêche PAS get_all_data (repli cache)", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "get_profiles") return Promise.reject(new TypeError("Load failed")); // offline, non caché
+      if (cmd === "get_current_profile") return Promise.resolve("regis");
+      if (cmd === "get_all_data") return Promise.resolve({ accounts: [], entries: [], projection: null, snapshots: [], properties: [], net_worth: null, ultimate_target: null, currency: "EUR" });
+      return Promise.resolve(null);
+    });
+    await act(async () => { render(<AppDataProvider><div /></AppDataProvider>); });
+    // Malgré le rejet de get_profiles, get_all_data DOIT avoir été appelé (résilience).
+    expect(invoke.mock.calls.some((c) => c[0] === "get_all_data")).toBe(true);
   });
 });
 ```
