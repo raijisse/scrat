@@ -24,7 +24,8 @@ describe("MobileTopBar", () => {
     fireEvent.click(screen.getByRole("button", { name: /masquer les montants/i }));
     expect(toggle).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /changer de profil/i }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /eva/i }));
+    // la feuille profil s'ouvre ; on choisit Eva (bouton, pas menuitem)
+    fireEvent.click(screen.getByRole("button", { name: /eva/i }));
     expect(switchProfile).toHaveBeenCalledWith("eva");
   });
 });

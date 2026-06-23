@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { usePrivacy } from "../../PrivacyContext";
 import { useAppData } from "../../AppDataContext";
 import { titleForPath } from "./nav";
+import { ProfileSheet } from "./ProfileSheet";
 import "./MobileTopBar.css";
 
 interface Props {
@@ -15,7 +16,7 @@ export function MobileTopBar({ onSearch }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { hidden, toggle } = usePrivacy();
-  const { profiles, currentProfile, switchProfile } = useAppData();
+  const { profiles, currentProfile } = useAppData();
   const [menuOpen, setMenuOpen] = useState(false);
   const me = profiles.find((p) => p.id === currentProfile);
   const initial = me?.name?.[0]?.toUpperCase() ?? "?";
@@ -48,21 +49,8 @@ export function MobileTopBar({ onSearch }: Props) {
         ) : (
           <span className="mobile-topbar-avatar" aria-hidden="true" style={{ background: me?.color }}>{initial}</span>
         )}
-        {menuOpen && profiles.length > 1 && (
-          <div className="mobile-profile-menu" role="menu">
-            {profiles.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="menuitem"
-                className={`mobile-profile-item${p.id === currentProfile ? " mobile-profile-item-active" : ""}`}
-                onClick={() => { switchProfile(p.id); setMenuOpen(false); }}
-              >
-                <span className="mobile-profile-dot" style={{ background: p.color }}>{p.name[0]?.toUpperCase() ?? "?"}</span>
-                {p.name}
-              </button>
-            ))}
-          </div>
+        {profiles.length > 1 && (
+          <ProfileSheet open={menuOpen} onClose={() => setMenuOpen(false)} />
         )}
       </div>
     </header>
