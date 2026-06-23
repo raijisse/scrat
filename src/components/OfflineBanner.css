@@ -1,37 +1,24 @@
 .offline-banner {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 9; /* sous les barres mobiles (z-index 10) */
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  /* Le bandeau s'affiche sous la top bar/header (jamais au ras de l'encoche),
-     donc PAS de safe-area-inset-top ici (sinon ~47px → bandeau épais sur iPhone). */
-  padding: 4px 16px;
-  font-size: 10.5px;
+  padding: 5px 16px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  /* --text-secondary: muted text (#6b7280 halo / #9090a8 geek) */
-  color: var(--text-secondary, #9090a8);
-  /* --bg-card: surface panel (#ffffff halo / #22222e geek) */
-  background: var(--bg-card, #22222e);
-  /* --border: separator (#e5e7eb halo / #2e2e3e geek) with amber tint */
-  border-bottom: 1px solid rgba(255, 196, 0, 0.35);
+  letter-spacing: 0.03em;
+  /* Sobre : même fond que l'app, texte orange (pas de carte ni de bordure). */
+  color: var(--amber, #f59e0b);
+  background: var(--bg, #0a0a0f);
 }
 
 .offline-banner-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  /* --amber: #f59e0b halo / #fbbf24 geek */
-  background: var(--amber, #fbbf24);
-  box-shadow: 0 0 6px rgba(255, 179, 0, 0.7);
-  animation: offline-pulse 1.6s ease-in-out infinite;
+  background: var(--amber, #f59e0b);
   flex-shrink: 0;
-}
-
-@keyframes offline-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
 }

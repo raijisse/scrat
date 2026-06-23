@@ -139,9 +139,17 @@
      its own block BELOW the KPIs (same fix as the account-detail hero), so
      nothing overlaps while keeping the chart on mobile. */
   .hero-with-chart { display: flex; flex-direction: column; min-height: 0; }
-  .hero-with-chart .hero-chart-bg {
+  /* Sélecteur de période : sortir du positionnement absolu (il chevauchait le
+     total patrimoine) et le placer dans le flux, juste au-dessus de la courbe. */
+  .hero-with-chart .hero-period-tabs {
     position: static;
     order: 1;
+    align-self: flex-start;
+    margin-top: 12px;
+  }
+  .hero-with-chart .hero-chart-bg {
+    position: static;
+    order: 2;
     height: 140px;
     margin-top: 12px;
     -webkit-mask-image: none;
