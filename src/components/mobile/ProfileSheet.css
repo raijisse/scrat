@@ -1,0 +1,10 @@
+.profile-sheet-title { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--text-secondary, #9090a8); }
+.profile-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 10px; border: none; background: transparent; border-radius: 10px;
+  color: var(--text-primary, #e6e6f0); font-size: 15px; cursor: pointer; text-align: left;
+}
+.profile-row-active { background: var(--bg-input, #1a1a26); }
+.profile-row-avatar { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 13px; }
+.profile-row-name { flex: 1; }
+.profile-row-check { color: var(--violet, #a78bfa); font-weight: 700; }
