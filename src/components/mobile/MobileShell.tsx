@@ -8,6 +8,7 @@ import { MobileTabBar } from "./MobileTabBar";
 import { PageTransition } from "./PageTransition";
 import { isBackSwipe } from "./gestures";
 import "./MobileShell.css";
+import "./mobile-modals.css";
 
 const isTouch = typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
