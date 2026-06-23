@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import "./BottomSheet.css";
 
@@ -10,10 +11,12 @@ interface Props {
 }
 
 /** Feuille montant du bas (iOS) : fond assombri (tap = fermer), poignée,
- *  et glissé vers le bas (drag) au-delà d'un seuil = fermer. framer-motion. */
+ *  et glissé vers le bas (drag) au-delà d'un seuil = fermer. framer-motion.
+ *  Rendue via un portail sur document.body pour que le `position: fixed`
+ *  s'ancre toujours à l'écran (immunisé contre un ancêtre transformé/filtré). */
 export function BottomSheet({ open, onClose, children, label }: Props) {
   const reduce = useReducedMotion();
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <>
@@ -44,6 +47,7 @@ export function BottomSheet({ open, onClose, children, label }: Props) {
           </motion.div>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

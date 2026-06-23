@@ -2,7 +2,8 @@
   display: flex;
   align-items: stretch;
   justify-content: space-around;
-  background: var(--bg-card, #14141c);
+  /* Même fond que le reste de l'app (pas la couleur "carte"). */
+  background: var(--bg, #0a0a0f);
   border-top: 1px solid var(--border, #1c1c28);
   padding-bottom: max(8px, env(safe-area-inset-bottom));
 }
