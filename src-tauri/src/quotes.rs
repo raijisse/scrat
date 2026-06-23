@@ -1,6 +1,7 @@
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use urlencoding::encode;
 use yahoo_finance_api as yahoo;
@@ -13,10 +14,37 @@ pub struct QuoteData {
     pub updated_at: String,
 }
 
-pub type QuoteCache = Arc<RwLock<HashMap<String, QuoteData>>>;
+/// Cache des cours : la map de cours + l'instant de dernier fetch par ticker
+/// (pour la péremption / TTL — un cours en cache mais périmé est re-fetché).
+#[derive(Default)]
+pub struct CacheInner {
+    pub quotes: HashMap<String, QuoteData>,
+    pub fetched: HashMap<String, Instant>,
+}
+pub type QuoteCache = Arc<RwLock<CacheInner>>;
 
 pub fn new_cache() -> QuoteCache {
-    Arc::new(RwLock::new(HashMap::new()))
+    Arc::new(RwLock::new(CacheInner::default()))
+}
+
+/// Durée de validité d'un cours en cache. Au-delà, ensure_loaded le re-fetch.
+const QUOTE_TTL: Duration = Duration::from_secs(60);
+
+/// PUR/TESTABLE : parmi `tickers`, ceux à (re)fetcher = absents OU périmés (> ttl).
+pub(crate) fn stale_or_missing(
+    fetched: &HashMap<String, Instant>,
+    tickers: &[String],
+    now: Instant,
+    ttl: Duration,
+) -> Vec<String> {
+    tickers
+        .iter()
+        .filter(|t| match fetched.get(*t) {
+            None => true,
+            Some(&at) => now.duration_since(at) >= ttl,
+        })
+        .cloned()
+        .collect()
 }
 
 /// Thin listings (e.g. Stuttgart .SG tickers) return a chart response whose
@@ -256,21 +284,43 @@ pub async fn fetch_daily_history(
     Some((prices, dividends))
 }
 
-/// Fetch quotes into cache if the cache doesn't have them yet.
+/// Charge/rafraîchit les cours demandés : fetch ceux absents OU périmés (> TTL).
 pub async fn ensure_loaded(cache: &QuoteCache, tickers: &[String]) {
     if tickers.is_empty() {
         return;
     }
-    let needs_fetch = {
+    let to_fetch = {
         let c = cache.read().await;
-        tickers.iter().any(|t| !c.contains_key(t))
+        stale_or_missing(&c.fetched, tickers, Instant::now(), QUOTE_TTL)
     };
-    if needs_fetch {
-        let fresh = fetch_quotes(tickers).await;
+    if !to_fetch.is_empty() {
+        let fresh = fetch_quotes(&to_fetch).await;
+        let now = Instant::now();
         let mut c = cache.write().await;
         for (k, v) in fresh {
-            c.insert(k, v);
+            c.quotes.insert(k.clone(), v);
+            c.fetched.insert(k, now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_or_missing_picks_missing_and_expired() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        let mut fetched = HashMap::new();
+        fetched.insert("FRESH.PA".to_string(), now - Duration::from_secs(10));
+        fetched.insert("OLD.PA".to_string(), now - Duration::from_secs(120));
+        let tickers = vec!["FRESH.PA".to_string(), "OLD.PA".to_string(), "NEW.PA".to_string()];
+        let out = stale_or_missing(&fetched, &tickers, now, Duration::from_secs(60));
+        assert!(out.contains(&"OLD.PA".to_string()), "périmé re-fetché");
+        assert!(out.contains(&"NEW.PA".to_string()), "absent re-fetché");
+        assert!(!out.contains(&"FRESH.PA".to_string()), "frais NON re-fetché");
+        assert_eq!(out.len(), 2);
     }
 }
 
@@ -281,9 +331,11 @@ pub fn start_refresh_loop(cache: QuoteCache, get_tickers: impl Fn() -> Vec<Strin
             let tickers = get_tickers();
             if !tickers.is_empty() {
                 let fresh = fetch_quotes(&tickers).await;
+                let now = Instant::now();
                 let mut c = cache.write().await;
                 for (k, v) in fresh {
-                    c.insert(k, v);
+                    c.quotes.insert(k.clone(), v);
+                    c.fetched.insert(k, now);
                 }
             }
             tokio::time::sleep(tokio::time::Duration::from_secs(60)).await;

@@ -284,7 +284,7 @@ async fn get_all_data(
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read);
+            let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes);
             portfolio_values.insert(account.id.clone(), portfolio.total_value);
             portfolios.insert(account.id.clone(), portfolio);
         }
@@ -604,7 +604,7 @@ async fn get_portfolio_handler(
     let data = storage::load_data(&profile).map_err(storage_err)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
     let cache_read = cache.read().await;
-    let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read);
+    let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes);
     Ok(Json(portfolio))
 }
 
@@ -619,7 +619,7 @@ async fn get_quotes_handler(
     AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let cache_read = cache.read().await;
-    Ok(Json(cache_read.clone()))
+    Ok(Json(cache_read.quotes.clone()))
 }
 
 // ---------------------------------------------------------------------------

@@ -87,7 +87,7 @@ pub async fn get_portfolio(state: State<'_, AppState>, account_id: String) -> Re
     let data = storage::load_data(&profile).map_err(se)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
     let cache = state.quote_cache.read().await;
-    Ok(build_portfolio_from_cache(positions, &cache))
+    Ok(build_portfolio_from_cache(positions, &cache.quotes))
 }
 
 #[tauri::command]
@@ -98,5 +98,5 @@ pub async fn search_ticker(_state: State<'_, AppState>, query: String) -> Result
 #[tauri::command]
 pub async fn get_quotes(state: State<'_, AppState>) -> Result<HashMap<String, quotes::QuoteData>, String> {
     let cache = state.quote_cache.read().await;
-    Ok(cache.clone())
+    Ok(cache.quotes.clone())
 }

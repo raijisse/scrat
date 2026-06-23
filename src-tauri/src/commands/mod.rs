@@ -77,7 +77,7 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = build_portfolio_from_cache(positions, &cache);
+            let portfolio = build_portfolio_from_cache(positions, &cache.quotes);
             portfolio_values.insert(account.id.clone(), portfolio.total_value);
             portfolios.insert(account.id.clone(), portfolio);
         }
