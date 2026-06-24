@@ -139,6 +139,9 @@ pub fn run() {
             commands::shares::revoke_share,
             // dashboard
             commands::get_all_data,
+            // cache offline durable (iOS thin-client)
+            commands::offline_cache::offline_cache_read,
+            commands::offline_cache::offline_cache_write,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
