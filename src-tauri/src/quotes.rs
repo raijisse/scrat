@@ -30,21 +30,26 @@ pub fn new_cache() -> QuoteCache {
 /// Durée de validité d'un cours en cache. Au-delà, ensure_loaded le re-fetch.
 const QUOTE_TTL: Duration = Duration::from_secs(60);
 
-/// PUR/TESTABLE : parmi `tickers`, ceux à (re)fetcher = absents OU périmés (> ttl).
-pub(crate) fn stale_or_missing(
+/// PUR/TESTABLE : répartit `tickers` en `(absents, périmés)` selon le TTL.
+/// - **absents** (jamais fetchés) → à charger de façon SYNCHRONE (sinon rien à afficher) ;
+/// - **périmés** (> ttl) → à re-fetcher EN ARRIÈRE-PLAN (stale-while-revalidate) ;
+/// - **frais** (< ttl) → dans aucune des deux listes.
+pub(crate) fn classify(
     fetched: &HashMap<String, Instant>,
     tickers: &[String],
     now: Instant,
     ttl: Duration,
-) -> Vec<String> {
-    tickers
-        .iter()
-        .filter(|t| match fetched.get(*t) {
-            None => true,
-            Some(&at) => now.duration_since(at) >= ttl,
-        })
-        .cloned()
-        .collect()
+) -> (Vec<String>, Vec<String>) {
+    let mut missing = Vec::new();
+    let mut stale = Vec::new();
+    for t in tickers {
+        match fetched.get(t) {
+            None => missing.push(t.clone()),
+            Some(&at) if now.duration_since(at) >= ttl => stale.push(t.clone()),
+            _ => {}
+        }
+    }
+    (missing, stale)
 }
 
 /// Thin listings (e.g. Stuttgart .SG tickers) return a chart response whose
@@ -284,23 +289,55 @@ pub async fn fetch_daily_history(
     Some((prices, dividends))
 }
 
-/// Charge/rafraîchit les cours demandés : fetch ceux absents OU périmés (> TTL).
+/// Charge/rafraîchit les cours demandés en **stale-while-revalidate** :
+/// - **absents** → fetch SYNCHRONE (on attend : il n'y a rien à afficher sinon) ;
+/// - **périmés** → re-fetch EN ARRIÈRE-PLAN : on rend la main tout de suite avec le
+///   cache existant (réponse instantanée), la mise à jour arrive au prochain affichage.
+///
+/// Pour les périmés on tamponne `fetched` à *maintenant* AVANT de spawn, afin que des
+/// reloads rapprochés ne lancent pas N fetchs concurrents sur les mêmes tickers ; si le
+/// fetch de fond échoue, le ticker repassera « périmé » après le TTL (auto-retry) et la
+/// boucle de fond (`start_refresh_loop`, 60 s) reste le filet de sécurité.
 pub async fn ensure_loaded(cache: &QuoteCache, tickers: &[String]) {
     if tickers.is_empty() {
         return;
     }
-    let to_fetch = {
+    let (missing, stale) = {
         let c = cache.read().await;
-        stale_or_missing(&c.fetched, tickers, Instant::now(), QUOTE_TTL)
+        classify(&c.fetched, tickers, Instant::now(), QUOTE_TTL)
     };
-    if !to_fetch.is_empty() {
-        let fresh = fetch_quotes(&to_fetch).await;
+
+    // Absents : on attend (1er affichage).
+    if !missing.is_empty() {
+        let fresh = fetch_quotes(&missing).await;
         let now = Instant::now();
         let mut c = cache.write().await;
         for (k, v) in fresh {
             c.quotes.insert(k.clone(), v);
             c.fetched.insert(k, now);
         }
+    }
+
+    // Périmés : revalidation en arrière-plan, sans bloquer la réponse.
+    if !stale.is_empty() {
+        {
+            // Anti-doublon : on marque les périmés « en cours » dès maintenant.
+            let now = Instant::now();
+            let mut c = cache.write().await;
+            for t in &stale {
+                c.fetched.insert(t.clone(), now);
+            }
+        }
+        let cache = Arc::clone(cache);
+        tokio::spawn(async move {
+            let fresh = fetch_quotes(&stale).await;
+            let now = Instant::now();
+            let mut c = cache.write().await;
+            for (k, v) in fresh {
+                c.quotes.insert(k.clone(), v);
+                c.fetched.insert(k, now);
+            }
+        });
     }
 }
 
@@ -309,18 +346,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stale_or_missing_picks_missing_and_expired() {
+    fn classify_splits_missing_from_stale() {
         use std::time::{Duration, Instant};
         let now = Instant::now();
         let mut fetched = HashMap::new();
         fetched.insert("FRESH.PA".to_string(), now - Duration::from_secs(10));
         fetched.insert("OLD.PA".to_string(), now - Duration::from_secs(120));
         let tickers = vec!["FRESH.PA".to_string(), "OLD.PA".to_string(), "NEW.PA".to_string()];
-        let out = stale_or_missing(&fetched, &tickers, now, Duration::from_secs(60));
-        assert!(out.contains(&"OLD.PA".to_string()), "périmé re-fetché");
-        assert!(out.contains(&"NEW.PA".to_string()), "absent re-fetché");
-        assert!(!out.contains(&"FRESH.PA".to_string()), "frais NON re-fetché");
-        assert_eq!(out.len(), 2);
+        let (missing, stale) = classify(&fetched, &tickers, now, Duration::from_secs(60));
+        // Absent → missing (fetch synchrone, sinon rien à afficher).
+        assert_eq!(missing, vec!["NEW.PA".to_string()]);
+        // Périmé → stale (re-fetch en arrière-plan, on rend le cache tout de suite).
+        assert_eq!(stale, vec!["OLD.PA".to_string()]);
+        // Frais → dans aucune liste.
+        assert!(!missing.contains(&"FRESH.PA".to_string()));
+        assert!(!stale.contains(&"FRESH.PA".to_string()));
     }
 }
 
