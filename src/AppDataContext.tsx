@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "./invoke-adapter";
 import { isIOS } from "./platform";
+import { useOffline } from "./utils/offline";
+import { computeOfflineNoData } from "./utils/offlineNoData";
 import type {
   Account, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
@@ -32,6 +34,8 @@ interface AppData {
   dividendsReceived: DividendReceived[];
   currency: string;
   loading: boolean;
+  /** iOS : Mac injoignable ET aucun instantané en cache → écran de secours. */
+  offlineNoData: boolean;
   showNewYear: boolean;
   setShowNewYear: (v: boolean) => void;
   lastChangedAccountId: string | null;
@@ -80,6 +84,10 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [dividendsReceived, setDividendsReceived] = useState<DividendReceived[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
+  // Passe à true à la 1re lecture réussie de get_all_data : tant que c'est faux
+  // et qu'on est offline, on n'a jamais rien eu à afficher → écran de secours.
+  const [everLoaded, setEverLoaded] = useState(false);
+  const offline = useOffline();
   const [showNewYear, setShowNewYear] = useState(false);
   const [lastChangedAccountId, setLastChangedAccountId] = useState<string | null>(null);
   const onMilestoneRef = useRef(onMilestone);
@@ -116,6 +124,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       // get_households command stays registered for direct API use.
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
+      setEverLoaded(true);
       const prevYear = new Date().getFullYear() - 1;
       const needsUpdate = data.accounts.length > 0
         && !data.accounts[0].target_history?.[prevYear];
@@ -202,10 +211,12 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     return () => clearInterval(interval);
   }, [portfolios, reload]);
 
+  const offlineNoData = computeOfflineNoData({ isIOS, offline, everLoaded, loading });
+
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, maturities, history, accountHistory, periodPerf, dividendsReceived, currency, loading, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, maturities, history, accountHistory, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload, deleteEntry,

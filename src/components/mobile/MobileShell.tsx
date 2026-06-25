@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { SearchPalette } from "../SearchPalette";
 import { OfflineBanner } from "../OfflineBanner";
+import { OfflineNoData } from "../OfflineNoData";
 import { MobileTopBar } from "./MobileTopBar";
 import { MobileTabBar } from "./MobileTabBar";
 import { PageTransition } from "./PageTransition";
@@ -15,7 +16,7 @@ const isTouch = typeof window !== "undefined" && ("ontouchstart" in window || na
 /** Châssis mobile-native (iOS) : top bar + contenu défilant (pull-to-refresh)
  *  + barre d'onglets. Remplace l'AppShell desktop quand isIOS (cf. App.tsx). */
 export function MobileShell() {
-  const { reload } = useAppData();
+  const { reload, offlineNoData } = useAppData();
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -69,8 +70,14 @@ export function MobileShell() {
             <span className={`mobile-pull-icon${refreshing ? " mobile-pull-spin" : ""}`}>↻</span>
           </div>
         )}
-        <OfflineBanner />
-        <PageTransition />
+        {offlineNoData ? (
+          <OfflineNoData onRetry={() => reload()} />
+        ) : (
+          <>
+            <OfflineBanner />
+            <PageTransition />
+          </>
+        )}
       </main>
       <MobileTabBar />
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
