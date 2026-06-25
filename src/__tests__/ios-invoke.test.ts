@@ -20,7 +20,7 @@ describe("createIosInvoke", () => {
     const data = await invoke("get_all_data");
     expect(data).toEqual({ accounts: [{ id: "pea" }] });
     expect(getOffline()).toBe(false);
-    expect(readCache("regis", "get_all_data")).toEqual({ accounts: [{ id: "pea" }] });
+    expect(await readCache("regis", "get_all_data")).toEqual({ accounts: [{ id: "pea" }] });
   });
 
   it("lecture échec réseau → offline=true + renvoie le cache", async () => {
