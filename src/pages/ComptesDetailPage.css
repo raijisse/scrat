@@ -128,16 +128,35 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
   border-radius: 2px;
   background: var(--violet);
 }
+.compte-detail-portfolio-sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0 2px;
+  font-size: 11px;
+}
+.pf-sort-label { color: var(--text-secondary); }
+.pf-sort-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.pf-sort-btn.active { color: var(--violet); border-color: var(--violet); }
 @media (max-width: 520px) {
   .compte-detail-portfolio-header,
   .compte-detail-portfolio-line {
-    grid-template-columns: minmax(0, 1.2fr) 0.8fr 1fr 1.1fr 0.6fr;
+    grid-template-columns: minmax(0, 1.2fr) 0.5fr 0.9fr 1fr 1.1fr;
     gap: 5px;
     font-size: 11px;
   }
-  /* Drop the Parts column on narrow screens; the label cell shrinks/truncates. */
-  .compte-detail-portfolio-header span:nth-child(2),
-  .compte-detail-portfolio-line .portfolio-shares { display: none; }
+  /* Sur mobile on garde "Parts" (nombre d'actions) et on lâche "Jour" (variation
+     du jour, la colonne la plus accessoire) pour tenir sur 5 colonnes. */
+  .compte-detail-portfolio-header span:nth-child(6),
+  .compte-detail-portfolio-line .portfolio-day { display: none; }
 
   /* Mini-hero on mobile: the 4-item summary wraps to several rows and would
      overlap the absolutely-positioned chart band. Drop the overlay — lay the
