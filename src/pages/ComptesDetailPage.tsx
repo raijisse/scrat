@@ -11,7 +11,7 @@ import { PositionForm } from "../components/PositionForm";
 import { CashEditor } from "../components/CashEditor";
 import { EntryForm } from "../components/EntryForm";
 import { buildChartPoints } from "../utils/chartSeries";
-import { sortPositionLines, type PositionSort } from "../utils/portfolioSort";
+import { sortPositionLines, nextPositionSort, type PositionSort, type SortCol } from "../utils/portfolioSort";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
 import { AccountEditModal } from "../components/AccountEditModal";
@@ -28,6 +28,16 @@ import type { MaturityStatus, TaxSaving } from "../types";
 import "./ComptesDetailPage.css";
 import "./section-page.css";
 
+// En-têtes cliquables du tableau de positions (ordre = colonnes affichées).
+const POSITION_HEADERS: { col: SortCol; label: string; numeric?: boolean }[] = [
+  { col: "name", label: "Ligne" },
+  { col: "shares", label: "Parts", numeric: true },
+  { col: "weight", label: "Poids" },
+  { col: "value", label: "Valeur", numeric: true },
+  { col: "gain", label: "+/−", numeric: true },
+  { col: "day", label: "Jour", numeric: true },
+];
+
 export function ComptesDetailPage() {
   const money = useMoney();
   const navigate = useNavigate();
@@ -40,15 +50,23 @@ export function ComptesDetailPage() {
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ mode: "buy" | "sell" | "correct"; positionId: string } | null>(null);
   const [addingPosition, setAddingPosition] = useState(false);
-  // Tri des positions, persisté par appareil (Poids/proportion par défaut).
-  const [posSort, setPosSort] = useState<PositionSort>(() => {
-    const s = localStorage.getItem("scrat.positions.sort");
-    return s === "name" || s === "perf" || s === "weight" ? s : "weight";
+  // Tri des positions, persisté par appareil (Poids décroissant par défaut).
+  const [sort, setSort] = useState<PositionSort>(() => {
+    try {
+      const raw = localStorage.getItem("scrat.positions.sort");
+      if (raw) {
+        const p = JSON.parse(raw);
+        const cols = ["name", "shares", "weight", "value", "gain", "day"];
+        if (p && cols.includes(p.col) && (p.dir === "asc" || p.dir === "desc")) return p as PositionSort;
+      }
+    } catch { /* ancienne valeur / corrompue → défaut */ }
+    return { col: "weight", dir: "desc" };
   });
-  const changePosSort = (k: PositionSort) => {
-    setPosSort(k);
-    try { localStorage.setItem("scrat.positions.sort", k); } catch { /* best-effort */ }
-  };
+  const toggleSort = (col: SortCol) => setSort((prev) => {
+    const next = nextPositionSort(prev, col);
+    try { localStorage.setItem("scrat.positions.sort", JSON.stringify(next)); } catch { /* best-effort */ }
+    return next;
+  });
   const [addingEntry, setAddingEntry] = useState(false);
   const [objEditing, setObjEditing] = useState(false);
   const [objDraft, setObjDraft] = useState("");
@@ -81,7 +99,7 @@ export function ComptesDetailPage() {
   const portfolio = portfolios[account.id] ?? null;
   const isInvestmentAccount = sidebarSection(account.envelope_type) === "investissements";
   const hasPositions = isInvestmentAccount && portfolio !== null && portfolio.lines.length > 0;
-  const sortedLines = hasPositions ? sortPositionLines(portfolio.lines, posSort) : [];
+  const sortedLines = hasPositions ? sortPositionLines(portfolio.lines, sort.col, sort.dir) : [];
 
   // Geographic repartition, scoped to this account's lines
   const resolve = (t: string) => resolveZones(t, overrides);
@@ -254,27 +272,19 @@ export function ComptesDetailPage() {
               {" "}({portfolio.total_gain_pct.toFixed(1)}%)
             </span>
           </summary>
-          <div className="compte-detail-portfolio-sort" role="group" aria-label="Trier les positions">
-            <span className="pf-sort-label">Trier&nbsp;:</span>
-            {([["weight", "Poids"], ["name", "Nom"], ["perf", "Perf"]] as [PositionSort, string][]).map(([k, lbl]) => (
+          <div className="compte-detail-portfolio-header">
+            {POSITION_HEADERS.map(({ col, label, numeric }) => (
               <button
-                key={k}
+                key={label}
                 type="button"
-                className={`pf-sort-btn${posSort === k ? " active" : ""}`}
-                aria-pressed={posSort === k}
-                onClick={() => changePosSort(k)}
+                className={`pf-th${numeric ? " pf-num" : ""}${sort.col === col ? " active" : ""}`}
+                aria-pressed={sort.col === col}
+                aria-label={`Trier par ${label}`}
+                onClick={() => toggleSort(col)}
               >
-                {lbl}
+                {label}{sort.col === col ? (sort.dir === "desc" ? " ↓" : " ↑") : ""}
               </button>
             ))}
-          </div>
-          <div className="compte-detail-portfolio-header" aria-hidden>
-            <span>Ligne</span>
-            <span className="pf-num">Parts</span>
-            <span>Poids</span>
-            <span className="pf-num">Valeur</span>
-            <span className="pf-num">+/−</span>
-            <span className="pf-num">Jour</span>
           </div>
           {sortedLines.map((line) => {
             const value = line.market_value ?? line.position.shares * line.position.avg_cost;

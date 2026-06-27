@@ -128,24 +128,21 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
   border-radius: 2px;
   background: var(--violet);
 }
-.compte-detail-portfolio-sort {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 0 2px;
-  font-size: 11px;
-}
-.pf-sort-label { color: var(--text-secondary); }
-.pf-sort-btn {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11px;
+/* En-têtes de colonnes cliquables : reset bouton + héritage du look en-tête. */
+.pf-th {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
   cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  min-width: 0;
 }
-.pf-sort-btn.active { color: var(--violet); border-color: var(--violet); }
+.pf-th.pf-num { text-align: right; }
+.pf-th.active,
+.pf-th:hover { color: var(--violet); }
 @media (max-width: 520px) {
   .compte-detail-portfolio-header,
   .compte-detail-portfolio-line {
@@ -155,7 +152,7 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
   }
   /* Sur mobile on garde "Parts" (nombre d'actions) et on lâche "Jour" (variation
      du jour, la colonne la plus accessoire) pour tenir sur 5 colonnes. */
-  .compte-detail-portfolio-header span:nth-child(6),
+  .compte-detail-portfolio-header .pf-th:nth-child(6),
   .compte-detail-portfolio-line .portfolio-day { display: none; }
 
   /* Mini-hero on mobile: the 4-item summary wraps to several rows and would

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sortPositionLines, type PositionSort } from "../portfolioSort";
+import { sortPositionLines, nextPositionSort, type PositionSort } from "../portfolioSort";
 import type { PortfolioLine } from "../../types";
 
 function line(
@@ -21,40 +21,56 @@ function line(
 const tickers = (lines: PortfolioLine[]) => lines.map((l) => l.position.ticker);
 
 describe("sortPositionLines", () => {
-  it("Poids : valeur de marché décroissante", () => {
+  it("Valeur/Poids décroissant puis croissant", () => {
     const lines = [line("A", { market_value: 100 }), line("B", { market_value: 300 }), line("C", { market_value: 200 })];
-    expect(tickers(sortPositionLines(lines, "weight"))).toEqual(["B", "C", "A"]);
+    expect(tickers(sortPositionLines(lines, "value", "desc"))).toEqual(["B", "C", "A"]);
+    expect(tickers(sortPositionLines(lines, "value", "asc"))).toEqual(["A", "C", "B"]);
+    // "weight" (poids) = même métrique que "value"
+    expect(tickers(sortPositionLines(lines, "weight", "desc"))).toEqual(["B", "C", "A"]);
   });
 
-  it("Poids : repli valeur = parts × PRU quand market_value est null", () => {
+  it("Valeur : repli parts × PRU quand market_value est null", () => {
     const lines = [line("A", { shares: 2, avg_cost: 10 }), line("B", { shares: 5, avg_cost: 10 })];
-    expect(tickers(sortPositionLines(lines, "weight"))).toEqual(["B", "A"]);
+    expect(tickers(sortPositionLines(lines, "value", "desc"))).toEqual(["B", "A"]);
   });
 
-  it("Nom : alphabétique sur le libellé (repli ticker)", () => {
+  it("Parts (nombre d'actions)", () => {
+    const lines = [line("A", { shares: 6 }), line("B", { shares: 200 }), line("C", { shares: 25 })];
+    expect(tickers(sortPositionLines(lines, "shares", "desc"))).toEqual(["B", "C", "A"]);
+    expect(tickers(sortPositionLines(lines, "shares", "asc"))).toEqual(["A", "C", "B"]);
+  });
+
+  it("Nom : desc = Z→A, asc = A→Z (sur le libellé, repli ticker)", () => {
     const lines = [line("ZZZ", { label: "Alpha" }), line("AAA", { label: "Zeta" })];
-    expect(tickers(sortPositionLines(lines, "name"))).toEqual(["ZZZ", "AAA"]); // Alpha avant Zeta
+    expect(tickers(sortPositionLines(lines, "name", "asc"))).toEqual(["ZZZ", "AAA"]); // Alpha < Zeta
+    expect(tickers(sortPositionLines(lines, "name", "desc"))).toEqual(["AAA", "ZZZ"]);
   });
 
-  it("Perf : gain % décroissant, nulls en dernier", () => {
-    const lines = [
-      line("A", { unrealized_gain_pct: 5 }),
-      line("B", { unrealized_gain_pct: -2 }),
-      line("C", { unrealized_gain_pct: null }),
-      line("D", { unrealized_gain_pct: 12 }),
-    ];
-    expect(tickers(sortPositionLines(lines, "perf"))).toEqual(["D", "A", "B", "C"]);
+  it("+/− (gain) et Jour : nulls toujours en dernier, quel que soit le sens", () => {
+    const g = [line("A", { unrealized_gain: 50 }), line("B", { unrealized_gain: null }), line("C", { unrealized_gain: -10 })];
+    expect(tickers(sortPositionLines(g, "gain", "desc"))).toEqual(["A", "C", "B"]);
+    expect(tickers(sortPositionLines(g, "gain", "asc"))).toEqual(["C", "A", "B"]); // null reste dernier
+    const d = [line("A", { change_pct: 1.2 }), line("B", { change_pct: -0.5 })];
+    expect(tickers(sortPositionLines(d, "day", "desc"))).toEqual(["A", "B"]);
   });
 
   it("ne mute pas le tableau d'entrée", () => {
     const lines = [line("A", { market_value: 1 }), line("B", { market_value: 2 })];
     const before = tickers(lines);
-    sortPositionLines(lines, "weight");
+    sortPositionLines(lines, "value", "desc");
     expect(tickers(lines)).toEqual(before);
   });
+});
 
-  it("type PositionSort accepté", () => {
-    const k: PositionSort = "weight";
-    expect(sortPositionLines([], k)).toEqual([]);
+describe("nextPositionSort (clic sur en-tête)", () => {
+  const start: PositionSort = { col: "weight", dir: "desc" };
+
+  it("colonne différente → décroissant d'abord", () => {
+    expect(nextPositionSort(start, "name")).toEqual({ col: "name", dir: "desc" });
+  });
+
+  it("même colonne → bascule desc ↔ asc", () => {
+    expect(nextPositionSort({ col: "name", dir: "desc" }, "name")).toEqual({ col: "name", dir: "asc" });
+    expect(nextPositionSort({ col: "name", dir: "asc" }, "name")).toEqual({ col: "name", dir: "desc" });
   });
 });
