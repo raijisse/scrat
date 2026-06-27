@@ -9,7 +9,8 @@ import "./section-page.css";
 
 export function ImmobilierPage() {
   const { netWorth, currency, properties, reload } = useAppData();
-  const [adding, setAdding] = useState(false);
+  // Formulaire ouvert : null = fermé ; sinon mode + bien présélectionné.
+  const [form, setForm] = useState<{ mode: "update" | "new"; propertyId?: string } | null>(null);
   const readOnly = useReadOnly();
 
   return (
@@ -23,7 +24,18 @@ export function ImmobilierPage() {
           <div className="patrimoine-properties-grid">
             {netWorth.properties.map((prop) => (
               <div key={prop.property_id} className="patrimoine-property-wrap">
-                <div className="patrimoine-property-label">{prop.label}</div>
+                <div className="patrimoine-property-label">
+                  <span>{prop.label}</span>
+                  <button
+                    className="edit-btn"
+                    disabled={readOnly}
+                    aria-label={`Mettre à jour ${prop.label}`}
+                    title="Mettre à jour la valeur / le CRD"
+                    onClick={() => setForm({ mode: "update", propertyId: prop.property_id })}
+                  >
+                    ✎
+                  </button>
+                </div>
                 <PropertyCard property={prop} currency={currency} />
               </div>
             ))}
@@ -31,12 +43,20 @@ export function ImmobilierPage() {
         </section>
       )}
 
-      {/* ── Ajouter un bien ── */}
+      {/* ── Mise à jour / nouveau bien ── */}
       <section className="patrimoine-section">
-        {adding ? (
-          <PropertyForm properties={properties} onUpdated={() => { setAdding(false); reload(); }} />
+        {form ? (
+          <div className="patrimoine-form-wrap">
+            <button className="edit-btn patrimoine-form-close" aria-label="Fermer" onClick={() => setForm(null)}>✕</button>
+            <PropertyForm
+              properties={properties}
+              initialMode={form.mode}
+              initialPropertyId={form.propertyId}
+              onUpdated={() => { setForm(null); reload(); }}
+            />
+          </div>
         ) : (
-          <button className="section-page-add" disabled={readOnly} onClick={() => setAdding(true)}>+ Ajouter un bien</button>
+          <button className="section-page-add" disabled={readOnly} onClick={() => setForm({ mode: "new" })}>+ Nouveau bien</button>
         )}
       </section>
 

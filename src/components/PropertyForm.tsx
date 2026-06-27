@@ -6,12 +6,16 @@ import "./PropertyForm.css";
 interface Props {
   properties: Property[];
   onUpdated: () => void;
+  /** Mode initial — permet d'ouvrir directement en « Mise à jour » depuis une carte. */
+  initialMode?: "update" | "new";
+  /** Bien présélectionné dans le mode « Mise à jour ». */
+  initialPropertyId?: string;
 }
 
-export function PropertyForm({ properties, onUpdated }: Props) {
+export function PropertyForm({ properties, onUpdated, initialMode, initialPropertyId }: Props) {
   const today = new Date().toISOString().split("T")[0];
-  const [mode, setMode] = useState<"update" | "new">(properties.length > 0 ? "update" : "new");
-  const [propertyId, setPropertyId] = useState(properties[0]?.id ?? "");
+  const [mode, setMode] = useState<"update" | "new">(initialMode ?? (properties.length > 0 ? "update" : "new"));
+  const [propertyId, setPropertyId] = useState(initialPropertyId ?? properties[0]?.id ?? "");
   const [date, setDate] = useState(today);
   const [estimatedValue, setEstimatedValue] = useState("");
   const [crd, setCrd] = useState("");

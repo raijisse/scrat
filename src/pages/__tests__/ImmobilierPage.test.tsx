@@ -151,12 +151,23 @@ describe("ImmobilierPage", () => {
     expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
   });
 
-  it("shows a '+ Ajouter un bien' button that reveals the property form", () => {
+  it("shows a '+ Nouveau bien' button that reveals the new-property form", () => {
     renderImmobilier();
-    const btn = screen.getByRole("button", { name: /Ajouter un bien/i });
+    const btn = screen.getByRole("button", { name: /Nouveau bien/i });
     expect(btn).toBeInTheDocument();
     fireEvent.click(btn);
-    // PropertyForm renders a labelled field; assert the form appeared
+    // PropertyForm renders a labelled field; assert the new-property form appeared
     expect(screen.getByText(/Nom du bien/i)).toBeInTheDocument();
+  });
+
+  it("le ✎ d'un bien ouvre le formulaire de mise à jour (champ CRD)", () => {
+    mockAppData = {
+      ...baseAppData,
+      properties: [{ id: "prop-1", label: "Appartement Paris" }],
+    } as unknown as typeof baseAppData;
+    renderImmobilier();
+    fireEvent.click(screen.getByRole("button", { name: /Mettre à jour Appartement Paris/i }));
+    // Le formulaire de mise à jour expose le champ CRD (placeholder unique à ce mode).
+    expect(screen.getByPlaceholderText("245000")).toBeInTheDocument();
   });
 });

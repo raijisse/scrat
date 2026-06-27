@@ -44,12 +44,20 @@
 }
 
 .patrimoine-property-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 1.2px;
   color: var(--text-secondary);
 }
+
+/* Formulaire de mise à jour / nouveau bien : bouton fermer en coin. */
+.patrimoine-form-wrap { position: relative; }
+.patrimoine-form-close { position: absolute; top: 0; right: 0; z-index: 1; }
 
 /* ── Foyer fiscal section ──────────────────────────── */
 .patrimoine-fiscal-cta {
