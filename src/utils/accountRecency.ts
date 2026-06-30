@@ -46,7 +46,8 @@ export function computeReviewState(
   now: Date,
 ): ReviewState {
   const recencies: AccountRecency[] = accounts.map((a) => {
-    const dates = entries.filter((e) => e.account_id === a.id).map((e) => e.date).sort();
+    // Tri chronologique explicite (les dates sont des chaînes ISO YYYY-MM-DD).
+    const dates = entries.filter((e) => e.account_id === a.id).map((e) => e.date).sort((x, y) => x.localeCompare(y));
     const lastEntryDate = dates.length ? dates[dates.length - 1] : null;
     return {
       accountId: a.id,
