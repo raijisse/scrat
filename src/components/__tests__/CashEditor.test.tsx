@@ -82,13 +82,13 @@ describe("CashEditor", () => {
 
   it("prefills the Corriger field with initialCorrectBalance", () => {
     render(<CashEditor accountId="la" currentCash={9200} positions={[]} initialCorrectBalance={9200} onDone={vi.fn()} />);
-    fireEvent.click(screen.getByText(/Corriger/i));
+    fireEvent.click(screen.getByRole("button", { name: /Corriger/i }));
     expect((screen.getByLabelText(/montant/i) as HTMLInputElement).value).toBe("9200");
   });
 
   it("leaves the Corriger field empty without initialCorrectBalance (regression)", () => {
     render(<CashEditor accountId="la" currentCash={9200} positions={[]} onDone={vi.fn()} />);
-    fireEvent.click(screen.getByText(/Corriger/i));
+    fireEvent.click(screen.getByRole("button", { name: /Corriger/i }));
     expect((screen.getByLabelText(/montant/i) as HTMLInputElement).value).toBe("");
   });
 });
