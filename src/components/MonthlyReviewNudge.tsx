@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { useReadOnly } from "../utils/offline";
@@ -24,7 +24,7 @@ export function MonthlyReviewNudge() {
   const { accounts, entries, allPositions } = useAppData();
   const navigate = useNavigate();
   const readOnly = useReadOnly();
-  const now = new Date();
+  const now = useMemo(() => new Date(), []); // figé au montage : cohérent entre l'init du snooze et le handler
   const { staleForNudge, lastReviewDaysSince } = computeReviewState(accounts, entries, allPositions, now);
   const [snoozed, setSnoozed] = useState(() => isReviewSnoozed(now));
 
