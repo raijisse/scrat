@@ -1,0 +1,34 @@
+.review-nudge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--bg-elevated, var(--bg-card));
+  border: 1px solid var(--violet);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+.review-nudge-text { color: var(--text-primary); font-size: 0.95rem; }
+.review-nudge-actions { display: flex; gap: 8px; }
+.review-nudge-cta {
+  background: var(--violet);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.review-nudge-snooze {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--bg-soft, transparent);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.review-nudge-cta:focus-visible,
+.review-nudge-snooze:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }

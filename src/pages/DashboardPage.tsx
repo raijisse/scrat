@@ -5,6 +5,7 @@ import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { UltimateTargetCard } from "../components/UltimateTargetCard";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
+import { MonthlyReviewNudge } from "../components/MonthlyReviewNudge";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection, startOfYearBalance } from "../utils";
 import { useMoney } from "../utils/money";
@@ -124,6 +125,7 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-page">
+      <MonthlyReviewNudge />
       {/* ── Hero (chart as background layer, one period selector) ── */}
       <Hero
         netWorth={netWorthValue}

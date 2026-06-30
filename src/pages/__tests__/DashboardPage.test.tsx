@@ -145,6 +145,8 @@ vi.mock("../../AppDataContext", () => ({
   useAppData: () => mockAppData,
 }));
 
+vi.mock("../../components/MonthlyReviewNudge", () => ({ MonthlyReviewNudge: () => null }));
+
 import { DashboardPage } from "../DashboardPage";
 
 function renderDashboard() {
