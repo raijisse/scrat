@@ -22,6 +22,7 @@ let mockData: {
   allPositions: { account_id: string }[];
   currency: string;
   reload: () => void;
+  projection?: any;
 };
 vi.mock("../../AppDataContext", () => ({ useAppData: () => mockData }));
 
@@ -40,6 +41,12 @@ beforeEach(() => {
     allPositions: [{ account_id: "pea" }],
     currency: "EUR",
     reload: vi.fn(),
+    projection: {
+      per_account: [
+        { account_id: "livretA", current_balance: 9200 },
+        { account_id: "pea", current_balance: 50300 },
+      ],
+    },
   };
 });
 
@@ -68,5 +75,13 @@ describe("FaireLePointPage", () => {
     readOnly = true;
     render(<FaireLePointPage />);
     expect((screen.getByRole("button", { name: /mettre à jour/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows the projection total for a live-positions account, not just cash", () => {
+    const { container } = render(<FaireLePointPage />);
+    const values = Array.from(container.querySelectorAll(".point-row-value")).map((n) => n.textContent);
+    // PEA cash entry balance is 300; its projection current_balance is 50300 → must show the total.
+    expect(values).toContain("50300 €");
+    expect(values).not.toContain("300 €");
   });
 });

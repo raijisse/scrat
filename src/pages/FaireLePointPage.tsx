@@ -24,7 +24,7 @@ function recencyLabel(daysSince: number | null, hasLivePositions: boolean): stri
 }
 
 export function FaireLePointPage() {
-  const { accounts, entries, allPositions, currency, reload } = useAppData();
+  const { accounts, entries, allPositions, currency, reload, projection } = useAppData();
   const money = useMoney();
   const navigate = useNavigate();
   const readOnly = useReadOnly();
@@ -46,7 +46,9 @@ export function FaireLePointPage() {
           {perAccount.map((r) => {
             const account = accounts.find((a) => a.id === r.accountId);
             if (!account) return null;
-            const value = lastCash(account.id, entries, accounts);
+            const cashValue = lastCash(account.id, entries, accounts);
+            const displayValue =
+              projection?.per_account.find((p) => p.account_id === account.id)?.current_balance ?? cashValue;
             const open = openId === account.id;
             return (
               <li key={r.accountId} className="point-row">
@@ -57,7 +59,7 @@ export function FaireLePointPage() {
                       {recencyLabel(r.daysSince, r.hasLivePositions)}
                     </span>
                   </div>
-                  <span className="point-row-value">{money(value, currency)}</span>
+                  <span className="point-row-value">{money(displayValue, currency)}</span>
                   {r.hasLivePositions ? (
                     <button
                       type="button"
@@ -80,11 +82,11 @@ export function FaireLePointPage() {
                 {open && !r.hasLivePositions && (
                   <CashEditor
                     accountId={account.id}
-                    currentCash={value}
+                    currentCash={cashValue}
                     currency={currency}
                     positions={[]}
                     isPer={account.envelope_type === "per"}
-                    initialCorrectBalance={value}
+                    initialCorrectBalance={cashValue}
                     onDone={() => { setOpenId(null); reload(); }}
                   />
                 )}
