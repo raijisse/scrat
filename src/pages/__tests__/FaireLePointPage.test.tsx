@@ -45,8 +45,8 @@ beforeEach(() => {
 
 describe("FaireLePointPage", () => {
   it("lists manual accounts first, then live accounts", () => {
-    render(<FaireLePointPage />);
-    const labels = screen.getAllByText(/Livret A|PEA/).map((n) => n.textContent);
+    const { container } = render(<FaireLePointPage />);
+    const labels = Array.from(container.querySelectorAll(".point-row-label")).map((n) => n.textContent);
     expect(labels).toEqual(["Livret A", "PEA"]);
   });
 

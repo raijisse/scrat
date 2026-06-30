@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { useReadOnly } from "../utils/offline";
@@ -30,7 +30,8 @@ export function FaireLePointPage() {
   const readOnly = useReadOnly();
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const { perAccount } = computeReviewState(accounts, entries, allPositions, new Date());
+  const now = useMemo(() => new Date(), []); // figé au montage (cohérent avec le nudge)
+  const { perAccount } = computeReviewState(accounts, entries, allPositions, now);
 
   return (
     <div className="point-page">
