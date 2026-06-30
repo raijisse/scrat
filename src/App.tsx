@@ -10,6 +10,7 @@ import { InvestissementsPage } from "./pages/InvestissementsPage";
 import { LivretsPage } from "./pages/LivretsPage";
 import { ImmobilierPage } from "./pages/ImmobilierPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
+import { FaireLePointPage } from "./pages/FaireLePointPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
@@ -54,6 +55,7 @@ function AppShellRoutes() {
         <Route path="/immobilier" element={<ImmobilierPage />} />
         <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
         <Route path="/objectifs" element={<ObjectifsPage />} />
+        <Route path="/point" element={<FaireLePointPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         {/* Redirects for old/stale paths */}
         <Route path="/badges" element={<Navigate to="/objectifs" replace />} />
