@@ -79,4 +79,16 @@ describe("CashEditor", () => {
     fireEvent.click(screen.getByText(/^OK$/i));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 1000, deductible: false })));
   });
+
+  it("prefills the Corriger field with initialCorrectBalance", () => {
+    render(<CashEditor accountId="la" currentCash={9200} positions={[]} initialCorrectBalance={9200} onDone={vi.fn()} />);
+    fireEvent.click(screen.getByText(/Corriger/i));
+    expect((screen.getByLabelText(/montant/i) as HTMLInputElement).value).toBe("9200");
+  });
+
+  it("leaves the Corriger field empty without initialCorrectBalance (regression)", () => {
+    render(<CashEditor accountId="la" currentCash={9200} positions={[]} onDone={vi.fn()} />);
+    fireEvent.click(screen.getByText(/Corriger/i));
+    expect((screen.getByLabelText(/montant/i) as HTMLInputElement).value).toBe("");
+  });
 });

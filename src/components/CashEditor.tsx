@@ -12,6 +12,8 @@ interface Props {
   positions: CashPosition[];
   /** PER accounts: a versement can be income-tax deductible. */
   isPer?: boolean;
+  /** Pré-remplit le champ « Nouveau solde » du mode Corriger (report du dernier solde). */
+  initialCorrectBalance?: number;
   onDone: () => void;
 }
 
@@ -19,7 +21,7 @@ type Action = null | "versement" | "retrait" | "dividende" | "corriger";
 type DivMode = "cash" | "reinvest";
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
-export function CashEditor({ accountId, currentCash, currency = "EUR", positions, isPer = false, onDone }: Props) {
+export function CashEditor({ accountId, currentCash, currency = "EUR", positions, isPer = false, initialCorrectBalance, onDone }: Props) {
   const money = useMoney();
   const [action, setAction] = useState<Action>(null);
   const [amount, setAmount] = useState("");
@@ -71,7 +73,7 @@ export function CashEditor({ accountId, currentCash, currency = "EUR", positions
         <button onClick={() => setAction("versement")}>Versement</button>
         <button onClick={() => setAction("retrait")}>Retrait</button>
         <button onClick={() => setAction("dividende")}>Dividende</button>
-        <button className="cash-editor-correct" onClick={() => setAction("corriger")}>⋯ Corriger</button>
+        <button className="cash-editor-correct" onClick={() => { setAction("corriger"); if (initialCorrectBalance != null) setAmount(String(initialCorrectBalance)); }}>⋯ Corriger</button>
       </div>
       {action && (
         <div className="cash-editor-form">
