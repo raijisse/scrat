@@ -4,6 +4,7 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { SearchPalette } from "./SearchPalette";
 import { useAppData } from "../AppDataContext";
+import { useReviewReminder } from "../utils/reviewReminder";
 import { OfflineBanner } from "./OfflineBanner";
 import "./AppShell.css";
 
@@ -12,6 +13,7 @@ const isTouchDevice = typeof window !== "undefined"
 
 export function AppShell() {
   const { profiles, currentProfile, switchProfile, accounts, loading, reload } = useAppData();
+  useReviewReminder();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
