@@ -51,7 +51,7 @@ export function useReviewReminder(): void {
 
   useEffect(() => {
     const isDesktop = isTauri && !isIOS;
-    const check = () => { void maybeNotify(dataRef.current, new Date(), isDesktop); };
+    const check = () => { maybeNotify(dataRef.current, new Date(), isDesktop).catch(() => {}); };
     check();
     const id = setInterval(check, 3_600_000); // horaire
     return () => clearInterval(id);

@@ -56,7 +56,7 @@ describe("maybeNotify", () => {
   it("notifies when stale, not throttled, desktop, permission granted", async () => {
     await maybeNotify(staleData, NOW, true);
     expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ title: "Scrat" });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ title: "Scrat", body: expect.stringContaining("Tu n'as pas fait le point depuis") });
     expect(localStorage.getItem("scrat-review-notified")).not.toBeNull();
   });
   it("does nothing when not stale", async () => {
