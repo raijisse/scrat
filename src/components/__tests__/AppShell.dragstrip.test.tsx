@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -27,5 +29,16 @@ describe("AppShell — bande de drag Overlay", () => {
     const strip = container.querySelector(".appshell-dragstrip");
     expect(strip).toBeTruthy();
     expect(strip!.hasAttribute("data-tauri-drag-region")).toBe(true);
+  });
+
+  it("la capability autorise start-dragging (sans elle, la poignée est refusée par l'ACL)", () => {
+    // data-tauri-drag-region déclenche l'IPC start_dragging, qui n'est PAS
+    // dans core:window:default (vérifié : 26 permissions, toutes read-only).
+    // Sans cette permission explicite, le drag échoue silencieusement.
+    // process.cwd() = racine du repo sous vitest (import.meta.url est réécrit
+    // en http:// par l'environnement jsdom, inutilisable avec fileURLToPath).
+    const capPath = resolve(process.cwd(), "src-tauri/capabilities/default.json");
+    const cap = JSON.parse(readFileSync(capPath, "utf8"));
+    expect(cap.permissions).toContain("core:window:allow-start-dragging");
   });
 });
