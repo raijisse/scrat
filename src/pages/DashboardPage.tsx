@@ -129,6 +129,7 @@ export function DashboardPage() {
       {/* ── Hero (chart as background layer, one period selector) ── */}
       <Hero
         netWorth={netWorthValue}
+        latentExitTax={netWorth?.latent_exit_tax ?? 0}
         currency={currency}
         annualPctText={annualPctText}
         annualTargetText={projection ? money(projection.total_target, currency) : undefined}

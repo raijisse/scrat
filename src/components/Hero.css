@@ -124,6 +124,38 @@
   right: var(--content-pad-x);
 }
 
+.hero-netmode {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 6px;
+  background: var(--bg-soft, rgba(255, 255, 255, 0.06));
+  border-radius: 8px;
+  padding: 2px;
+}
+.hero-netmode button {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.hero-netmode button.hero-netmode-active {
+  background: var(--violet);
+  color: #fff;
+}
+.hero-netmode button:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+.hero-net-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  max-width: 42ch;
+}
+
 @media (max-width: 700px) {
   /* Card hero only — the full-bleed variant keeps its var-based padding so
      the negative margins always match the content padding. */

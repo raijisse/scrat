@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useMoney } from "../utils/money";
 import type { PerfStat } from "../types";
 import "./Hero.css";
 
 interface Props {
   netWorth: number;
+  /** Impôt de sortie latent estimé (titres). > 0 → affiche le toggle Brut/Net*. */
+  latentExitTax?: number;
   currency: string;
   annualPctText: string;
   /** Annual objective amount (e.g. "91 200 €"), shown under the progress %. */
@@ -23,6 +25,7 @@ interface Props {
 
 export function Hero({
   netWorth,
+  latentExitTax,
   currency,
   annualPctText,
   annualTargetText,
@@ -35,6 +38,15 @@ export function Hero({
   periodTabs,
 }: Props) {
   const money = useMoney();
+  const NET_KEY = "scrat.networth.net";
+  const tax = latentExitTax ?? 0;
+  const [showNet, setShowNet] = useState(() => localStorage.getItem(NET_KEY) === "true");
+  const netMode = showNet && tax > 0;
+  const displayed = netMode ? netWorth - tax : netWorth;
+  const setMode = (net: boolean) => {
+    setShowNet(net);
+    localStorage.setItem(NET_KEY, String(net));
+  };
   return (
     <section className={chart ? "hero hero-with-chart" : "hero"}>
       {chart && <div className="hero-chart-bg">{chart}</div>}
@@ -42,7 +54,18 @@ export function Hero({
       <div className="hero-content">
         <div className="hero-block hero-primary" data-tour="dashboard-perf">
           <div className="hero-label">Patrimoine net</div>
-          <div className="hero-num">{money(netWorth, currency)}</div>
+          <div className="hero-num">{money(displayed, currency)}</div>
+          {tax > 0 && (
+            <div className="hero-netmode" role="group" aria-label="Patrimoine brut ou net de fiscalité de sortie">
+              <button type="button" className={netMode ? "" : "hero-netmode-active"} onClick={() => setMode(false)}>Brut</button>
+              <button type="button" className={netMode ? "hero-netmode-active" : ""} onClick={() => setMode(true)}>Net*</button>
+            </div>
+          )}
+          {netMode && (
+            <div className="hero-net-note">
+              * net de fiscalité de sortie estimée sur les titres (CTO/PEA) ; livrets, immo et AV au brut.
+            </div>
+          )}
           {perf && (
             <div className="hero-sub">
               <b className={perf.gain_eur >= 0 ? "positive" : "negative"}>

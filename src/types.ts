@@ -110,6 +110,8 @@ export interface NetWorth {
   total_savings: number;
   total_equity: number;
   total: number;
+  /** Impôt de sortie latent estimé sur les titres (CTO/PEA). 0 si aucun. */
+  latent_exit_tax: number;
   properties: PropertySummary[];
 }
 
