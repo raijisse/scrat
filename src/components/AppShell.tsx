@@ -72,6 +72,11 @@ export function AppShell() {
 
   return (
     <div className="appshell">
+      {/* Poignée de déplacement de la fenêtre macOS (barre de titre Overlay).
+          La bande du haut n'est que du padding (Topbar masquée sur desktop) :
+          sans cet élément, la fenêtre est indéplaçable. Affichée uniquement
+          sous .tauri (cf. AppShell.css) — inerte sur le web. */}
+      <div className="appshell-dragstrip" data-tauri-drag-region aria-hidden="true" />
       <div
         className={`appshell-backdrop${sidebarOpen ? " appshell-backdrop-visible" : ""}`}
         onClick={() => setSidebarOpen(false)}

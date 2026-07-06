@@ -31,10 +31,39 @@
   display: none;
 }
 
+/* Poignée de drag de la fenêtre (barre de titre Overlay). Cachée par défaut
+   (web) ; sous .tauri elle recouvre la bande de padding du haut — zone vide
+   par construction (sidebar et contenu décalés de 36/38px ci-dessous), et les
+   feux tricolores natifs restent au-dessus de la webview. */
+.appshell-dragstrip {
+  display: none;
+}
+
+.tauri .appshell-dragstrip {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  z-index: 40;
+}
+
+/* Si la Topbar (burger) est visible (≤599px — impossible aujourd'hui car
+   minWidth fenêtre = 700, garde-fou si un breakpoint bouge), on efface la
+   bande pour ne pas voler ses clics : la Topbar porte son propre
+   data-tauri-drag-region et reprend le rôle de poignée. */
+@media (max-width: 599px) {
+  .tauri .appshell-dragstrip {
+    display: none;
+  }
+}
+
 /* App desktop (Tauri) : barre de titre macOS en mode Overlay — les feux
-   tricolores flottent en haut à gauche au-dessus de la sidebar, et la bande
-   du haut sert de zone de drag native. On décale le contenu pour ne rien
-   glisser dessous. Ne s'applique pas à la version web (pas de classe .tauri). */
+   tricolores flottent en haut à gauche au-dessus de la sidebar. La bande du
+   haut n'est PAS nativement draggable (la webview capte les événements) :
+   c'est .appshell-dragstrip ci-dessus qui sert de poignée. On décale le
+   contenu pour ne rien glisser dessous. Web : pas de classe .tauri. */
 /* macOS : 36px pour les feux tricolores en overlay. iOS : l'encoche / Dynamic
    Island (env safe-area, ~62px) dépasse 36px → max() couvre les deux sans
    toucher au desktop (env vaut 0 hors iOS). */
