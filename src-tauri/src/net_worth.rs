@@ -18,6 +18,10 @@ pub struct NetWorth {
     pub total_savings: f64,
     pub total_equity: f64,
     pub total: f64,
+    /// Impôt de sortie latent estimé sur les titres (CTO/PEA) — 0.0 quand les
+    /// portefeuilles ne sont pas fournis. `default` : rétro-compat cache offline.
+    #[serde(default)]
+    pub latent_exit_tax: f64,
     pub properties: Vec<PropertySummary>,
 }
 
@@ -69,6 +73,7 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
         total_savings,
         total_equity,
         total: total_savings + total_equity,
+        latent_exit_tax: 0.0,
         properties,
     }
 }

@@ -182,13 +182,21 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
     all_pv.insert(profile.clone(), portfolio_values.clone());
     std::thread::spawn(move || dashboard::refresh_dashboard(&profile, &all_pv));
 
+    let maturities = crate::envelopes::compute_maturities(&data, today);
+    let gain_by_account: HashMap<String, f64> =
+        portfolios.iter().map(|(id, p)| (id.clone(), p.total_gain)).collect();
+    let matured: std::collections::HashSet<String> =
+        maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
+    let mut net_worth = compute_net_worth(&data, &portfolio_values);
+    net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data.accounts, &gain_by_account, &matured);
+
     Ok(DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
         projection: compute_projection(&data, today, &portfolio_values),
         snapshots: compute_monthly_snapshots(&data),
         properties: data.properties.clone(),
-        net_worth: compute_net_worth(&data, &portfolio_values),
+        net_worth,
         ultimate_target: data.ultimate_target.clone(),
         currency: data.currency.clone(),
         badges: data.badges.clone(),
@@ -197,7 +205,7 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         property_updates: data.property_updates.clone(),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
-        maturities: crate::envelopes::compute_maturities(&data, today),
+        maturities,
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),
