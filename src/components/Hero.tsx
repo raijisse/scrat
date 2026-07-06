@@ -3,6 +3,8 @@ import { useMoney } from "../utils/money";
 import type { PerfStat } from "../types";
 import "./Hero.css";
 
+const NET_KEY = "scrat.networth.net";
+
 interface Props {
   netWorth: number;
   /** Impôt de sortie latent estimé (titres). > 0 → affiche le toggle Brut/Net*. */
@@ -38,7 +40,6 @@ export function Hero({
   periodTabs,
 }: Props) {
   const money = useMoney();
-  const NET_KEY = "scrat.networth.net";
   const tax = latentExitTax ?? 0;
   const [showNet, setShowNet] = useState(() => localStorage.getItem(NET_KEY) === "true");
   const netMode = showNet && tax > 0;
@@ -57,8 +58,8 @@ export function Hero({
           <div className="hero-num">{money(displayed, currency)}</div>
           {tax > 0 && (
             <div className="hero-netmode" role="group" aria-label="Patrimoine brut ou net de fiscalité de sortie">
-              <button type="button" className={netMode ? "" : "hero-netmode-active"} onClick={() => setMode(false)}>Brut</button>
-              <button type="button" className={netMode ? "hero-netmode-active" : ""} onClick={() => setMode(true)}>Net*</button>
+              <button type="button" aria-pressed={!netMode} className={netMode ? "" : "hero-netmode-active"} onClick={() => setMode(false)}>Brut</button>
+              <button type="button" aria-pressed={netMode} className={netMode ? "hero-netmode-active" : ""} onClick={() => setMode(true)}>Net*</button>
             </div>
           )}
           {netMode && (
