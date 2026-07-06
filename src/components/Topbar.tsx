@@ -21,7 +21,11 @@ export function Topbar({ onBurgerClick, loading, sidebarOpen, onRefresh }: Props
   const label = CRUMB_LABELS[pathname] ?? "Scrat";
 
   return (
-    <header className="topbar">
+    // data-tauri-drag-region : en barre de titre Overlay (tauri.conf.json), la
+    // webview couvre la bande du haut — sans cet attribut la fenêtre macOS n'a
+    // AUCUNE poignée de déplacement. Ne déclenche que sur le fond de la barre
+    // (les clics sur les boutons enfants restent normaux) ; inerte sur le web.
+    <header className="topbar" data-tauri-drag-region>
       <div className="topbar-left">
         <button
           className="topbar-burger"
