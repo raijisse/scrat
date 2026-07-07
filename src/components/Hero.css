@@ -129,6 +129,9 @@
      vers le graphe de fond) : sans ce `auto`, le toggle rend mais ne reçoit
      AUCUN clic — bug constaté en réel, invisible en jsdom (CSS non appliqué). */
   pointer-events: auto;
+  /* .hero-block est un flex column (align-items:stretch par défaut) : sans
+     ça, la pilule s'étire sur toute la largeur du bloc. */
+  align-self: flex-start;
   display: inline-flex;
   gap: 2px;
   margin-top: 6px;

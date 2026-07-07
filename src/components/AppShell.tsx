@@ -76,25 +76,21 @@ export function AppShell() {
           La bande du haut n'est que du padding (Topbar masquée sur desktop) :
           sans cet élément, la fenêtre est indéplaçable. Affichée uniquement
           sous .tauri (cf. AppShell.css) — inerte sur le web.
-          Handler MANUEL startDragging : n'a pas besoin du script injecté de
-          l'attribut, + instrumentation visuelle temporaire (diagnostic) :
-          orange = mousedown reçu, rouge = startDragging refusé (err en title),
-          aucune couleur = l'événement n'atteint jamais la bande. */}
+          Le handler MANUEL startDragging est LE mécanisme qui fonctionne :
+          le script injecté par l'attribut data-tauri-drag-region ne se
+          déclenche pas dans ce setup (vérifié par instrumentation 2026-07-07 ;
+          l'attribut est conservé à toutes fins utiles). La permission
+          core:window:allow-start-dragging (capabilities/default.json) reste
+          requise pour cet invoke. */}
       <div
         className="appshell-dragstrip"
         data-tauri-drag-region
         aria-hidden="true"
         onMouseDown={(e) => {
           if (e.button !== 0) return;
-          const el = e.currentTarget;
-          el.style.background = "rgba(255, 165, 0, 0.35)"; // orange : handler atteint
           import("@tauri-apps/api/window")
             .then(({ getCurrentWindow }) => getCurrentWindow().startDragging())
-            .then(() => { el.style.background = "transparent"; })
-            .catch((err) => {
-              el.style.background = "rgba(255, 0, 0, 0.45)"; // rouge : IPC refusé
-              el.title = String(err);
-            });
+            .catch(() => {}); // hors Tauri (web) : import/invoke échouent, la bande est de toute façon display:none
         }}
       />
       <div
