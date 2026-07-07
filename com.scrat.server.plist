@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.ascent.app</string>
+  <string>com.scrat.server</string>
   <key>ProgramArguments</key>
   <array>
     <string>open</string>
-    <string>/Applications/Ascent.app</string>
+    <string>/Applications/Scrat.app</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
