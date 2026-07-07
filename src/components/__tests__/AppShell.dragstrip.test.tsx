@@ -35,10 +35,11 @@ describe("AppShell — bande de drag Overlay", () => {
     // data-tauri-drag-region déclenche l'IPC start_dragging, qui n'est PAS
     // dans core:window:default (vérifié : 26 permissions, toutes read-only).
     // Sans cette permission explicite, le drag échoue silencieusement.
-    // process.cwd() = racine du repo sous vitest (import.meta.url est réécrit
-    // en http:// par l'environnement jsdom, inutilisable avec fileURLToPath).
-    const capPath = resolve(process.cwd(), "src-tauri/capabilities/default.json");
-    const cap = JSON.parse(readFileSync(capPath, "utf8"));
+    // node:fs + process.cwd() (= racine repo sous vitest). NB : ?raw marche
+    // pour le JSON mais vitest stubbe les imports CSS même en ?raw, et
+    // import.meta.url est réécrit en http:// sous jsdom → fs est le seul
+    // mécanisme fiable pour les deux fichiers.
+    const cap = JSON.parse(readFileSync(resolve(process.cwd(), "src-tauri/capabilities/default.json"), "utf8"));
     expect(cap.permissions).toContain("core:window:allow-start-dragging");
   });
 });
@@ -48,8 +49,8 @@ describe("Hero — toggle cliquable malgré le hero-content en pointer-events:no
     // .hero-content { pointer-events: none } (hover du graphe de fond) rend
     // ses enfants incliquables ; jsdom n'applique pas les feuilles CSS, donc
     // seul ce test textuel peut verrouiller la régression constatée en réel.
-    const css = readFileSync(resolve(process.cwd(), "src/components/Hero.css"), "utf8");
-    const netmodeBlock = css.match(/\.hero-netmode\s*\{[^}]*\}/)?.[0] ?? "";
+    const heroCss = readFileSync(resolve(process.cwd(), "src/components/Hero.css"), "utf8");
+    const netmodeBlock = heroCss.match(/\.hero-netmode\s*\{[^}]*\}/)?.[0] ?? "";
     expect(netmodeBlock).toMatch(/pointer-events:\s*auto/);
   });
 });

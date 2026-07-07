@@ -75,8 +75,28 @@ export function AppShell() {
       {/* Poignée de déplacement de la fenêtre macOS (barre de titre Overlay).
           La bande du haut n'est que du padding (Topbar masquée sur desktop) :
           sans cet élément, la fenêtre est indéplaçable. Affichée uniquement
-          sous .tauri (cf. AppShell.css) — inerte sur le web. */}
-      <div className="appshell-dragstrip" data-tauri-drag-region aria-hidden="true" />
+          sous .tauri (cf. AppShell.css) — inerte sur le web.
+          Handler MANUEL startDragging : n'a pas besoin du script injecté de
+          l'attribut, + instrumentation visuelle temporaire (diagnostic) :
+          orange = mousedown reçu, rouge = startDragging refusé (err en title),
+          aucune couleur = l'événement n'atteint jamais la bande. */}
+      <div
+        className="appshell-dragstrip"
+        data-tauri-drag-region
+        aria-hidden="true"
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          const el = e.currentTarget;
+          el.style.background = "rgba(255, 165, 0, 0.35)"; // orange : handler atteint
+          import("@tauri-apps/api/window")
+            .then(({ getCurrentWindow }) => getCurrentWindow().startDragging())
+            .then(() => { el.style.background = "transparent"; })
+            .catch((err) => {
+              el.style.background = "rgba(255, 0, 0, 0.45)"; // rouge : IPC refusé
+              el.title = String(err);
+            });
+        }}
+      />
       <div
         className={`appshell-backdrop${sidebarOpen ? " appshell-backdrop-visible" : ""}`}
         onClick={() => setSidebarOpen(false)}
