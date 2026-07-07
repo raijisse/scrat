@@ -125,6 +125,10 @@
 }
 
 .hero-netmode {
+  /* .hero-content est en pointer-events:none (pour laisser passer les hovers
+     vers le graphe de fond) : sans ce `auto`, le toggle rend mais ne reçoit
+     AUCUN clic — bug constaté en réel, invisible en jsdom (CSS non appliqué). */
+  pointer-events: auto;
   display: inline-flex;
   gap: 2px;
   margin-top: 6px;

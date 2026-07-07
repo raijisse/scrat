@@ -42,3 +42,14 @@ describe("AppShell — bande de drag Overlay", () => {
     expect(cap.permissions).toContain("core:window:allow-start-dragging");
   });
 });
+
+describe("Hero — toggle cliquable malgré le hero-content en pointer-events:none", () => {
+  it("le CSS ré-active pointer-events sur .hero-netmode", () => {
+    // .hero-content { pointer-events: none } (hover du graphe de fond) rend
+    // ses enfants incliquables ; jsdom n'applique pas les feuilles CSS, donc
+    // seul ce test textuel peut verrouiller la régression constatée en réel.
+    const css = readFileSync(resolve(process.cwd(), "src/components/Hero.css"), "utf8");
+    const netmodeBlock = css.match(/\.hero-netmode\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(netmodeBlock).toMatch(/pointer-events:\s*auto/);
+  });
+});
