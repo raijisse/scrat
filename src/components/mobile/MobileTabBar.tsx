@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { MOBILE_TABS } from "./nav";
+import { NavIcon } from "../icons/NavIcon";
 import "./MobileTabBar.css";
 
 /** Barre d'onglets fixe en bas (iOS). Onglet actif en accent violet. */
@@ -13,7 +14,7 @@ export function MobileTabBar() {
           end={t.end}
           className={({ isActive }) => `mobile-tab${isActive ? " mobile-tab-active" : ""}`}
         >
-          <span className="mobile-tab-icon" aria-hidden="true">{t.icon}</span>
+          <NavIcon name={t.icon} size={25} />
           <span className="mobile-tab-label">{t.label}</span>
         </NavLink>
       ))}

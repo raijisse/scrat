@@ -110,11 +110,15 @@
 }
 
 .sidebar-icon {
-  width: 14px;
-  text-align: center;
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
   opacity: 0.75;
 }
+
+/* Icône en currentColor : suit la couleur du lien (gris inactif → blanc sur la
+   pastille violette active). */
+.sidebar-icon .nav-icon { display: block; }
 
 .sidebar-item-active .sidebar-icon {
   opacity: 1;

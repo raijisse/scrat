@@ -18,6 +18,8 @@
   color: var(--text-secondary, #6b6b82);
   font-size: 10px;
 }
-.mobile-tab-icon { font-size: 20px; line-height: 1; }
+/* Icône SVG facettée : dégradé violet toujours présent ; l'état se pilote au filtre.
+   Inactif → désaturé/atténué (recède comme le label) ; actif → halo violet. */
+.mobile-tab .nav-icon { display: block; filter: grayscale(1) opacity(0.45); transition: filter 0.15s; }
 .mobile-tab-active { color: var(--violet, #a78bfa); }
-.mobile-tab-active .mobile-tab-icon { text-shadow: 0 0 12px rgba(167, 139, 250, 0.5); }
+.mobile-tab-active .nav-icon { filter: drop-shadow(0 0 8px rgba(139, 92, 246, 0.55)); }

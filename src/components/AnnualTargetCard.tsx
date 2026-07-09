@@ -24,7 +24,7 @@ export function AnnualTargetCard({ progress, currency, year }: Props) {
         <span className="annual-target-year">fin {year}</span>
       </div>
 
-      <ProgressBar value={progress.pct} color="var(--green)" />
+      <ProgressBar value={progress.pct} color="var(--section-invest)" />
 
       <div className="annual-target-caption">
         {remaining > 0

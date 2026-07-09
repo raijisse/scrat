@@ -1,17 +1,19 @@
+import type { NavIconName } from "../icons/NavIcon";
+
 export interface MobileTab {
   to: string;
   label: string;
-  icon: string;
+  icon: NavIconName;
   end?: boolean;
 }
 
 /** Onglets de la barre du bas (iOS). 5 destinations ; Réglages est dans la top bar. */
 export const MOBILE_TABS: MobileTab[] = [
-  { to: "/", label: "Accueil", icon: "◆", end: true },
-  { to: "/investissements", label: "Invest", icon: "≡" },
-  { to: "/livrets", label: "Livrets", icon: "▣" },
-  { to: "/immobilier", label: "Immo", icon: "⌂" },
-  { to: "/objectifs", label: "Objectifs", icon: "◎" },
+  { to: "/", label: "Accueil", icon: "home", end: true },
+  { to: "/investissements", label: "Invest", icon: "invest" },
+  { to: "/livrets", label: "Livrets", icon: "livrets" },
+  { to: "/immobilier", label: "Immo", icon: "immo" },
+  { to: "/objectifs", label: "Objectifs", icon: "objectifs" },
 ];
 
 const TITLES: Record<string, string> = {

@@ -1,17 +1,18 @@
 import { NavLink } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
 import { PrivacyToggle } from "./PrivacyToggle";
+import { NavIcon, type NavIconName } from "./icons/NavIcon";
 import type { Profile } from "../types";
 import "./Sidebar.css";
 
-const NAV_ITEMS = [
-  { to: "/", label: "Dashboard", icon: "◆", end: true },
-  { to: "/investissements", label: "Actions & Fonds", icon: "≡" },
-  { to: "/livrets", label: "Livrets", icon: "▣" },
-  { to: "/immobilier", label: "Immobilier", icon: "⌂" },
-  { to: "/objectifs", label: "Objectifs", icon: "◎" },
-  { to: "/point", label: "Faire le point", icon: "◷" },
-  { to: "/settings", label: "Réglages", icon: "⚙︎" }, // U+FE0E forces monochrome (text) presentation, matching the other glyphs
+const NAV_ITEMS: { to: string; label: string; icon: NavIconName; end?: boolean }[] = [
+  { to: "/", label: "Dashboard", icon: "home", end: true },
+  { to: "/investissements", label: "Actions & Fonds", icon: "invest" },
+  { to: "/livrets", label: "Livrets", icon: "livrets" },
+  { to: "/immobilier", label: "Immobilier", icon: "immo" },
+  { to: "/objectifs", label: "Objectifs", icon: "objectifs" },
+  { to: "/point", label: "Faire le point", icon: "point" },
+  { to: "/settings", label: "Réglages", icon: "settings" },
 ];
 
 interface Props {
@@ -70,7 +71,7 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onRefresh, 
               `sidebar-item${isActive ? " sidebar-item-active" : ""}`
             }
           >
-            <span className="sidebar-icon">{item.icon}</span>
+            <span className="sidebar-icon"><NavIcon name={item.icon} size={17} tone="current" /></span>
             <span className="sidebar-label">{item.label}</span>
           </NavLink>
         ))}
