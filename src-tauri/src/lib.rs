@@ -1,4 +1,5 @@
 pub mod aggregation;
+pub mod allocation;
 pub mod commands;
 pub mod dashboard;
 pub mod envelopes;
