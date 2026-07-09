@@ -92,6 +92,22 @@ impl EnvelopeType {
     }
 }
 
+/// Classe d'actif réelle (≠ enveloppe fiscale). Sert à la répartition du
+/// patrimoine. None sur Account/Position = dérivation automatique.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetClass {
+    Stocks,
+    Bonds,
+    FundsEuro,
+    MoneyMarket,
+    Cash,
+    RealEstate,
+    Crypto,
+    Commodities,
+    PrivateEquity,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Account {
     pub id: String,
@@ -122,6 +138,10 @@ pub struct Account {
     /// `legacy_category` is `None` and the key is omitted from the next save.
     #[serde(default, rename = "category", skip_serializing_if = "Option::is_none")]
     pub legacy_category: Option<String>,
+    /// Override manuel de la classe d'actif de la part cash du compte
+    /// (= tout le compte s'il n'a pas de positions). None = dérivation auto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_class: Option<AssetClass>,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
 }
@@ -186,6 +206,9 @@ pub struct Position {
     /// are refetched from Yahoo on demand.
     #[serde(default)]
     pub shares_history: Vec<SharesAt>,
+    /// Override manuel de la classe d'actif du titre. None = Actions par défaut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_class: Option<AssetClass>,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
 }
@@ -271,10 +294,10 @@ impl AppData {
     pub fn default_data() -> Self {
         AppData {
             accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, modified_at: epoch() },
+                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
+                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
+                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
+                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
             ],
             entries: vec![],
             properties: vec![],
@@ -914,6 +937,7 @@ pub fn add_position(profile: &str, account_id: String, ticker: String, label: St
         shares,
         avg_cost,
         shares_history: vec![SharesAt { date: today, shares }],
+        asset_class: None,
         modified_at: Utc::now(),
     };
     data.positions.push(position.clone());
@@ -996,6 +1020,7 @@ pub fn add_account(
         opening_date,
         needs_typing: false,
         legacy_category: None,
+        asset_class: None,
         modified_at: Utc::now(),
     };
     data.accounts.push(account.clone());

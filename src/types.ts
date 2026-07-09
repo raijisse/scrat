@@ -11,6 +11,17 @@ export type EnvelopeType =
   | "assurance_vie"
   | "other";
 
+export type AssetClass =
+  | "stocks"
+  | "bonds"
+  | "funds_euro"
+  | "money_market"
+  | "cash"
+  | "real_estate"
+  | "crypto"
+  | "commodities"
+  | "private_equity";
+
 export interface EnvelopeSummary {
   account_id: string;
   envelope_type: EnvelopeType;
@@ -40,6 +51,7 @@ export interface Account {
   envelope_type: EnvelopeType;
   opening_date?: string | null;
   needs_typing?: boolean;
+  asset_class?: AssetClass | null;
 }
 
 export interface Entry {
@@ -137,6 +149,7 @@ export interface Position {
   shares: number;
   avg_cost: number;
   shares_history: SharesAt[];
+  asset_class?: AssetClass | null;
 }
 
 export interface PortfolioLine {
