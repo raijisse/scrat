@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Position } from "../types";
+import type { AssetClass, Position } from "../types";
+import { CLASS_LABELS } from "../utils";
 import "./PositionEditor.css";
 
 type Mode = "buy" | "sell" | "correct";
@@ -22,6 +23,7 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
   const [deposit, setDeposit] = useState("");        // "versement préalable" (buy, when short)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [assetClass, setAssetClass] = useState<AssetClass | "">(position?.asset_class ?? "");
   const busyRef = useRef(false);
 
   const n = parseFloat(shares);
@@ -53,6 +55,9 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
     if (mode === "correct") {
       try {
         await invoke("update_position", { positionId: position!.id, shares: n, avgCost: parseFloat(pru) });
+        if ((position!.asset_class ?? "") !== assetClass) {
+          await invoke("set_position_asset_class", { positionId: position!.id, assetClass: assetClass || null });
+        }
       } catch {
         setError("La mise à jour de la position a échoué.");
         busyRef.current = false;
@@ -123,6 +128,16 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
           <label className="form-field"><span className="form-label">PRU</span>
             <input className="form-input" type="number" step="any" aria-label="PRU" value={pru} onChange={(e) => setPru(e.target.value)} /></label>
         </div>
+      )}
+      {mode === "correct" && (
+        <label className="form-field"><span className="form-label">Classe d'actif</span>
+          <select className="form-input" aria-label="Classe d'actif" value={assetClass}
+            onChange={(e) => setAssetClass(e.target.value as AssetClass | "")}>
+            <option value="">Automatique (Actions)</option>
+            {(Object.keys(CLASS_LABELS) as AssetClass[]).map((c) => (
+              <option key={c} value={c}>{CLASS_LABELS[c]}</option>
+            ))}
+          </select></label>
       )}
 
       {oversell && <p className="pe-error">Tu ne détiens que {position!.shares} parts.</p>}

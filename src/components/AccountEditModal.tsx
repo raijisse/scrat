@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Account, EnvelopeType } from "../types";
-import { ENVELOPE_LABELS, sidebarSection } from "../utils";
+import type { Account, AssetClass, EnvelopeType } from "../types";
+import { CLASS_LABELS, ENVELOPE_LABELS, sidebarSection } from "../utils";
 import "./EntryFormModal.css";
 import "./EnvelopeEditModal.css";
 
@@ -19,6 +19,7 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
   const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
   const [balance, setBalance] = useState(String(account.initial_balance));
   const [totalDeposits, setTotalDeposits] = useState(account.total_deposits != null ? String(account.total_deposits) : "");
+  const [assetClass, setAssetClass] = useState<AssetClass | "">(account.asset_class ?? "");
   const [busy, setBusy] = useState(false);
 
   const onCloseRef = useRef(onClose);
@@ -47,6 +48,12 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
         initialBalance: isLivret ? (parseFloat(balance) || 0) : account.initial_balance,
         totalDeposits: totalDeposits.trim() ? parseFloat(totalDeposits) : null,
       });
+      if ((account.asset_class ?? "") !== assetClass) {
+        await invoke("set_account_asset_class", {
+          accountId: account.id,
+          assetClass: assetClass || null,
+        });
+      }
       onSaved();
       onClose();
     } catch (err) {
@@ -71,6 +78,16 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
               <label className="envelope-modal-label" htmlFor="edit-account-type">Type d'enveloppe</label>
               <select id="edit-account-type" className="form-input" value={envelopeType} onChange={(e) => setEnvelopeType(e.target.value as EnvelopeType)}>
                 {(Object.keys(ENVELOPE_LABELS) as EnvelopeType[]).map((t) => <option key={t} value={t}>{ENVELOPE_LABELS[t]}</option>)}
+              </select>
+            </div>
+            <div className="envelope-modal-field">
+              <label className="envelope-modal-label" htmlFor="edit-account-asset-class">Classe d'actif (part cash)</label>
+              <select id="edit-account-asset-class" className="form-input" value={assetClass}
+                onChange={(e) => setAssetClass(e.target.value as AssetClass | "")}>
+                <option value="">Automatique</option>
+                {(Object.keys(CLASS_LABELS) as AssetClass[]).map((c) => (
+                  <option key={c} value={c}>{CLASS_LABELS[c]}</option>
+                ))}
               </select>
             </div>
             {dated && (
