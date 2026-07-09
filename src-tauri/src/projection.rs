@@ -138,7 +138,7 @@ mod tests {
             accounts: vec![Account {
                 id: "pea".into(), label: "PEA".into(),
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
-                target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None,
+                target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             }],
             entries,

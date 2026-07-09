@@ -53,6 +53,7 @@ mod tests {
             opening_date: None,
             needs_typing: false,
             legacy_category: None,
+            asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }

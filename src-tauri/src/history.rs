@@ -520,6 +520,7 @@ mod tests {
             id: format!("pos-{ticker}"), account_id: "pea".into(), ticker: ticker.into(),
             label: ticker.into(), shares, avg_cost: 10.0,
             shares_history: history.into_iter().map(|(date, shares)| crate::storage::SharesAt { date, shares }).collect(),
+            asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
@@ -543,6 +544,7 @@ mod tests {
             opening_date: None,
             needs_typing: false,
             legacy_category: None,
+            asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }

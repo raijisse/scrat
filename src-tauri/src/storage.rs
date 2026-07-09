@@ -1236,7 +1236,7 @@ mod tests {
             id: "x".into(), label: label.into(), initial_balance: 0.0, target: 0.0,
             color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
             envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
-            legacy_category: Some(category.into()), modified_at: epoch(),
+            legacy_category: Some(category.into()), asset_class: None, modified_at: epoch(),
         }
     }
 
@@ -1485,6 +1485,7 @@ mod tests {
             shares: 12.0,
             avg_cost: 450.0,
             shares_history: vec![],
+            asset_class: None,
             modified_at: epoch(),
         };
         let json = serde_json::to_string(&pos).unwrap();
@@ -1552,7 +1553,7 @@ mod tests {
             target: 0.0, color: "#fff".into(), target_history: HashMap::new(),
             total_deposits: None, envelope_type: EnvelopeType::Other,
             opening_date: None, needs_typing: false,
-            legacy_category: Some("safe".into()), modified_at: epoch(),
+            legacy_category: Some("safe".into()), asset_class: None, modified_at: epoch(),
         };
 
         // Step 1: serialize as save_data would (intermediate save, no migration).
@@ -1722,6 +1723,7 @@ mod tests {
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
             ],
+            asset_class: None,
             modified_at: epoch(),
         };
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 2, 1).unwrap()), None);
@@ -1735,6 +1737,7 @@ mod tests {
         let mut pos = Position {
             id: "p1".into(), account_id: "pea".into(), ticker: "BNP.PA".into(),
             label: "BNP".into(), shares: 35.0, avg_cost: 60.0, shares_history: vec![],
+            asset_class: None,
             modified_at: epoch(),
         };
         let d1 = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
@@ -1755,6 +1758,7 @@ mod tests {
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), shares: 42.0 },
                 SharesAt { date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), shares: 35.0 },
             ],
+            asset_class: None,
             modified_at: epoch(),
         };
         assert_eq!(pos.shares_at(NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()), Some(35.0));
