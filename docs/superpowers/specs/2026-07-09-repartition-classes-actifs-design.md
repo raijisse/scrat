@@ -36,26 +36,32 @@ sérialisée en snake_case :
   entier s'il n'a pas de positions). Couvre les comptes suivis en solde seul
   (ex. compte crypto, FCPR).
 
-Les commandes `update_position` / `update_account` (et leurs équivalents d'ajout)
-acceptent le paramètre `asset_class` correspondant.
+Deux commandes dédiées `set_position_asset_class` / `set_account_asset_class`
+(idiome `set_account_target` / `set_account_envelope`) posent ou effacent
+l'override (`None` = retour à l'auto). Les flux `update_*` existants ne touchent
+jamais ce champ — aucun risque d'écraser un override au passage.
 
 ## Règles de dérivation automatique
 
 La logique vit en Rust, à côté de `EnvelopeType::category()` (`storage.rs:72-83`).
 Précédence : override explicite > règle automatique > « À classer ».
 
-Chaque compte se décompose en :
-- **part investie** = somme des valeurs de marché de ses positions ;
-- **résiduel** = solde courant − part investie (clampé à 0 si négatif).
+Convention du codebase (`net_worth.rs:33-35`, `projection.rs:57-61`) : le solde
+saisi (`storage::latest_balance`) est le **cash hors titres** ; la valeur du
+portefeuille s'ajoute par-dessus. Chaque compte contribue donc :
+- sa **part cash** = `latest_balance` (classée par override compte, sinon règle d'enveloppe) ;
+- ses **positions valorisées** (classées par override position, sinon Actions).
+
+Une part cash ≤ 0 est ignorée (ni tranche, ni entrée « À classer »).
 
 | Élément | Classe automatique |
 |---|---|
 | Position avec ticker | **Actions** (override par position pour ETF obligataire, ETC or, ETN crypto…) |
 | Livret A, LDDS, LEP, PEL (solde) | Monétaire |
-| Assurance-vie (résiduel) | Fonds euros |
-| PEA, PEA-PME, CTO (résiduel) | Cash |
+| Assurance-vie (part cash) | Fonds euros |
+| PEA, PEA-PME, CTO (part cash) | Cash |
 | Bien immobilier | Immobilier, en net : (valeur estimée − CRD) × quote-part (convention du patrimoine net existant) |
-| PER, PEE, Other (solde/résiduel sans override) | **À classer** — pas de devinette |
+| PER, PEE, Other (part cash sans override) | **À classer** — pas de devinette |
 
 Principe : tout ce qui n'a pas de règle fiable atterrit dans « À classer » et invite
 l'utilisateur à poser l'override (même philosophie que `needs_typing`). Une fois
@@ -118,7 +124,7 @@ dans le shell mobile iOS sans travail spécifique.
 | Cas | Traitement |
 |---|---|
 | Quote indisponible (`market_value = null`) | Repli sur le prix de revient (`shares × avg_cost`) |
-| Résiduel négatif (solde < valeur des titres) | Clampé à 0 |
+| Part cash nulle ou négative | Ignorée (ni tranche, ni entrée « À classer ») |
 | Patrimoine total = 0 | Carte masquée |
 | Multi-devises | Hors scope : mêmes montants que le reste de l'app ; le fix du bug connu (`portfolio.rs:41`) bénéficiera mécaniquement à la répartition |
 | Ancien `data.json` sans les nouveaux champs | `#[serde(default)]` → `None` |
@@ -127,8 +133,8 @@ dans le shell mobile iOS sans travail spécifique.
 ## Tests
 
 - **Rust** (`src-tauri/tests`, `SCRAT_DATA_DIR` en répertoire temporaire par test) :
-  - précédence des overrides (position > défaut ; compte pour le résiduel) ;
-  - fonds euros AV = solde − titres ; cash PEA ; clamp du résiduel négatif ;
+  - précédence des overrides (position > défaut ; compte pour la part cash) ;
+  - fonds euros AV = part cash ; cash PEA ; part cash ≤ 0 ignorée ;
   - PER sans override → `unclassified` ;
   - immobilier net = (valeur − CRD) × quote-part ;
   - somme des `pct` = 100 (« À classer » inclus) ;
