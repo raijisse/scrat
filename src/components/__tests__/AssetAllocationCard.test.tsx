@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { AssetAllocationCard } from "../AssetAllocationCard";
 import type { Allocation } from "../../types";
 
@@ -20,13 +20,13 @@ const alloc: Allocation = {
 describe("AssetAllocationCard", () => {
   it("affiche une ligne de légende par classe + la tranche À classer", () => {
     render(<AssetAllocationCard allocation={alloc} currency="EUR" onChanged={vi.fn()} />);
-    // "Actions" / "Monétaire" apparaissent aussi dans les <option> du select quick-classify
-    // → getAllByText pour ne pas échouer sur plusieurs occurrences (jsdom rend les <option>
-    //   même sous un <details> fermé).
-    expect(screen.getAllByText("Actions").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Monétaire").length).toBeGreaterThan(0);
-    expect(screen.getByText("À classer")).toBeInTheDocument();
-    expect(screen.getByText(/60[.,]0\s*%/)).toBeInTheDocument();
+    // Scope assertions to the legend list to avoid matching options in the quick-classify select
+    const legend = document.querySelector(".alloc-legend") as HTMLElement;
+    expect(legend).not.toBeNull();
+    expect(within(legend).getByText("Actions")).toBeInTheDocument();
+    expect(within(legend).getByText("Monétaire")).toBeInTheDocument();
+    expect(within(legend).getByText("À classer")).toBeInTheDocument();
+    expect(within(legend).getByText(/60[.,]0\s*%/)).toBeInTheDocument();
   });
 
   it("quick-classify : classer un compte appelle set_account_asset_class puis onChanged", async () => {
