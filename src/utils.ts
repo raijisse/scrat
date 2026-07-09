@@ -1,4 +1,4 @@
-import type { EnvelopeType, Projection } from "./types";
+import type { AssetClass, EnvelopeType, Projection } from "./types";
 
 export const ENVELOPE_LABELS: Record<EnvelopeType, string> = {
   livret_a: "Livret A",
@@ -12,6 +12,18 @@ export const ENVELOPE_LABELS: Record<EnvelopeType, string> = {
   pee: "PEE",
   assurance_vie: "Assurance-vie",
   other: "Autre",
+};
+
+export const CLASS_LABELS: Record<AssetClass, string> = {
+  stocks: "Actions",
+  bonds: "Obligations",
+  funds_euro: "Fonds euros",
+  money_market: "Monétaire",
+  cash: "Cash",
+  real_estate: "Immobilier",
+  crypto: "Crypto",
+  commodities: "Or & mat. premières",
+  private_equity: "Private equity",
 };
 
 export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {

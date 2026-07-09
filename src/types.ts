@@ -169,6 +169,25 @@ export interface Portfolio {
   total_gain_pct: number;
 }
 
+export interface AllocationSlice {
+  asset_class: AssetClass;
+  amount: number;
+  pct: number;
+}
+
+export interface UnclassifiedItem {
+  id: string;
+  kind: "account" | "position";
+  label: string;
+  amount: number;
+}
+
+export interface Allocation {
+  slices: AllocationSlice[];
+  unclassified: UnclassifiedItem[];
+  total: number;
+}
+
 export interface SearchResult {
   symbol: string;
   name: string;
@@ -282,6 +301,8 @@ export interface DashboardData {
   property_updates: PropertyUpdate[];
   portfolio_snapshots: Record<string, number>;
   envelope_summaries: EnvelopeSummary[];
+  /** Absent des caches offline antérieurs à la feature — toujours guarder. */
+  allocation?: Allocation;
   tax_savings: TaxSaving[];
   households: Household[];
   ceiling_status: CeilingStatus[];

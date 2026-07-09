@@ -4,7 +4,7 @@ import { isIOS } from "./platform";
 import { useOffline } from "./utils/offline";
 import { computeOfflineNoData } from "./utils/offlineNoData";
 import type {
-  Account, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
+  Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
   DailyPoint, PeriodPerf, DividendReceived,
 } from "./types";
@@ -24,6 +24,7 @@ interface AppData {
   allPositions: Position[];
   propertyUpdates: PropertyUpdate[];
   envelopeSummaries: EnvelopeSummary[];
+  allocation: Allocation | null;
   households: Household[];
   taxSavings: TaxSaving[];
   ceilingStatus: CeilingStatus[];
@@ -74,6 +75,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [allPositions, setAllPositions] = useState<Position[]>([]);
   const [propertyUpdates, setPropertyUpdates] = useState<PropertyUpdate[]>([]);
   const [envelopeSummaries, setEnvelopeSummaries] = useState<EnvelopeSummary[]>([]);
+  const [allocation, setAllocation] = useState<Allocation | null>(null);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [taxSavings, setTaxSavings] = useState<TaxSaving[]>([]);
   const [ceilingStatus, setCeilingStatus] = useState<CeilingStatus[]>([]);
@@ -112,6 +114,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setAllPositions(data.positions ?? []);
       setPropertyUpdates(data.property_updates ?? []);
       setEnvelopeSummaries(data.envelope_summaries ?? []);
+      setAllocation(data.allocation ?? null);
       setTaxSavings(data.tax_savings ?? []);
       setCeilingStatus(data.ceiling_status ?? []);
       setMaturities(data.maturities ?? []);
@@ -216,7 +219,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, households, taxSavings, ceilingStatus, maturities, history, accountHistory, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload, deleteEntry,

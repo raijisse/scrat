@@ -417,6 +417,8 @@ async fn get_all_data(
     let mut nw = net_worth::compute_net_worth(&data, &portfolio_values);
     nw.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data.accounts, &gain_by_account, &matured);
 
+    let allocation = crate::allocation::compute_allocation(&data, &portfolios, nw.total_equity);
+
     let result = crate::commands::DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
@@ -432,6 +434,7 @@ async fn get_all_data(
         property_updates: data.property_updates.clone(),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
+        allocation,
         maturities,
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),

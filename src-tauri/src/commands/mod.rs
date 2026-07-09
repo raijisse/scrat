@@ -42,6 +42,7 @@ pub struct DashboardData {
     pub property_updates: Vec<PropertyUpdate>,
     pub portfolio_snapshots: HashMap<String, f64>,
     pub envelope_summaries: Vec<crate::envelopes::EnvelopeSummary>,
+    pub allocation: crate::allocation::Allocation,
     pub maturities: Vec<crate::envelopes::MaturityStatus>,
     pub tax_savings: Vec<crate::tax::TaxSaving>,
     pub ceiling_status: Vec<crate::tax::CeilingStatus>,
@@ -190,6 +191,8 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
     let mut net_worth = compute_net_worth(&data, &portfolio_values);
     net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data.accounts, &gain_by_account, &matured);
 
+    let allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
+
     Ok(DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
@@ -205,6 +208,7 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         property_updates: data.property_updates.clone(),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
+        allocation,
         maturities,
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
