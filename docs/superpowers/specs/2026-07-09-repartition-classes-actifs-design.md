@@ -108,7 +108,7 @@ Nouveau composant `AssetAllocationCard` sur le Dashboard :
   tranches suit les montants, les couleurs non).
 - Tranche grise **« À classer »** dépliable : liste les `UnclassifiedItem` avec un
   sélecteur de classe inline (quick-classify) qui appelle
-  `update_account`/`update_position` avec `asset_class`.
+  `set_account_asset_class`/`set_position_asset_class`.
 - Carte masquée si le total est nul.
 
 Override permanent (reclasser un élément déjà classé par défaut) :
