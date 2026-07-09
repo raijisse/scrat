@@ -6,6 +6,7 @@ import { UltimateTargetCard } from "../components/UltimateTargetCard";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
 import { MonthlyReviewNudge } from "../components/MonthlyReviewNudge";
+import { AssetAllocationCard } from "../components/AssetAllocationCard";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection, computeAnnualProgress } from "../utils";
 import { useMoney } from "../utils/money";
@@ -39,6 +40,7 @@ export function DashboardPage() {
     currentProfile,
     history,
     periodPerf,
+    allocation,
     reload,
   } = useAppData();
 
@@ -189,6 +191,18 @@ export function DashboardPage() {
               </button>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* ── Répartition par classes d'actifs ── */}
+      {allocation && allocation.total > 0 && (
+        <section className="dashboard-section">
+          <header className="dashboard-divider"><span>Classes d'actifs</span></header>
+          <AssetAllocationCard
+            allocation={allocation}
+            currency={currency}
+            onChanged={() => reload()}
+          />
         </section>
       )}
 

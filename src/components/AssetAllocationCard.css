@@ -1,0 +1,98 @@
+.alloc-card {
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.alloc-donut {
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+.alloc-tooltip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+
+.alloc-tooltip-pct {
+  opacity: 0.7;
+}
+
+.alloc-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.alloc-legend {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.alloc-legend-row {
+  display: grid;
+  grid-template-columns: 14px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 0.9rem;
+}
+
+.alloc-legend-pct {
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.alloc-legend-amount {
+  font-variant-numeric: tabular-nums;
+  min-width: 90px;
+  text-align: right;
+}
+
+.alloc-unclassified {
+  margin-top: 12px;
+  border-top: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  padding-top: 10px;
+  font-size: 0.9rem;
+}
+
+.alloc-unclassified summary {
+  cursor: pointer;
+  color: #9ca3af;
+}
+
+.alloc-unclassified ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.alloc-unclassified-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.alloc-unclassified-amount {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.alloc-classify {
+  background: var(--bg, transparent);
+  color: inherit;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.35));
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 0.85rem;
+}
