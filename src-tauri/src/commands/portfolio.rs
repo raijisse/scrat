@@ -82,6 +82,12 @@ pub fn delete_position(state: State<'_, AppState>, position_id: String) -> Resul
 }
 
 #[tauri::command]
+pub fn set_position_asset_class(state: State<'_, AppState>, position_id: String, asset_class: Option<storage::AssetClass>) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    storage::set_position_asset_class(&profile, &position_id, asset_class).map_err(se)
+}
+
+#[tauri::command]
 pub async fn get_portfolio(state: State<'_, AppState>, account_id: String) -> Result<Portfolio, String> {
     let profile = state.current_profile.lock().unwrap().clone();
     let data = storage::load_data(&profile).map_err(se)?;

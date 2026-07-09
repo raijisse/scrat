@@ -43,6 +43,10 @@ export function createWebApiInvoke(api: Api): { invoke: InvokeFn; currentProfile
         return api.setAccountTarget(_currentProfile, args!.accountId, args!.target);
       case "set_account_envelope":
         return api.setAccountEnvelope(_currentProfile, args!.accountId, args!.envelopeType, args!.openingDate ?? null);
+      case "set_position_asset_class":
+        return api.setPositionAssetClass(_currentProfile, args!.positionId, args!.assetClass ?? null);
+      case "set_account_asset_class":
+        return api.setAccountAssetClass(_currentProfile, args!.accountId, args!.assetClass ?? null);
       case "set_yearly_targets":
         return api.setYearlyTargets(_currentProfile, args!.archiveYear, args!.targets);
       case "add_position":

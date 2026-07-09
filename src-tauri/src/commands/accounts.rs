@@ -171,3 +171,9 @@ pub fn set_account_envelope(
     };
     storage::set_account_envelope(&profile, &account_id, envelope_type, date).map_err(se)
 }
+
+#[tauri::command]
+pub fn set_account_asset_class(state: State<'_, AppState>, account_id: String, asset_class: Option<storage::AssetClass>) -> Result<bool, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    storage::set_account_asset_class(&profile, &account_id, asset_class).map_err(se)
+}

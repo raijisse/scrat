@@ -180,6 +180,28 @@ export function setAccountEnvelope(
   });
 }
 
+export function setPositionAssetClass(
+  profile: string,
+  positionId: string,
+  assetClass: string | null,
+): Promise<boolean> {
+  return postJson(`/api/position-asset-class/${profile}`, {
+    position_id: positionId,
+    asset_class: assetClass,
+  });
+}
+
+export function setAccountAssetClass(
+  profile: string,
+  accountId: string,
+  assetClass: string | null,
+): Promise<boolean> {
+  return postJson(`/api/account-asset-class/${profile}`, {
+    account_id: accountId,
+    asset_class: assetClass,
+  });
+}
+
 export function setUltimateTarget(
   profile: string,
   amount: number,

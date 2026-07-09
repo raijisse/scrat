@@ -874,6 +874,32 @@ pub fn set_account_envelope(
     Ok(updated)
 }
 
+pub fn set_position_asset_class(profile: &str, position_id: &str, asset_class: Option<AssetClass>) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    if let Some(pos) = data.positions.iter_mut().find(|p| p.id == position_id) {
+        pos.asset_class = asset_class;
+        pos.modified_at = Utc::now();
+        save_data(profile, &data)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+pub fn set_account_asset_class(profile: &str, account_id: &str, asset_class: Option<AssetClass>) -> Result<bool, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
+        account.asset_class = asset_class;
+        account.modified_at = Utc::now();
+        save_data(profile, &data)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 pub fn add_property(profile: &str, label: String, purchase_price: f64, share: f64) -> Result<Property, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;

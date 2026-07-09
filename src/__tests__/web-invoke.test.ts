@@ -41,6 +41,17 @@ describe("createWebApiInvoke", () => {
     expect(api.addEntry).toHaveBeenCalledWith("regis", "pea", "2026-01-01", 10, 100);
   });
 
+  it("route les setters de classe d'actif avec le profil courant", async () => {
+    const api = fakeApi();
+    api.setPositionAssetClass = vi.fn().mockResolvedValue(true);
+    api.setAccountAssetClass = vi.fn().mockResolvedValue(true);
+    const { invoke } = createWebApiInvoke(api);
+    await invoke("set_position_asset_class", { positionId: "p1", assetClass: "bonds" });
+    expect(api.setPositionAssetClass).toHaveBeenCalledWith("regis", "p1", "bonds");
+    await invoke("set_account_asset_class", { accountId: "a1", assetClass: null });
+    expect(api.setAccountAssetClass).toHaveBeenCalledWith("regis", "a1", null);
+  });
+
   it("route add_account/update_account avec totalDeposits", async () => {
     const api = fakeApi();
     api.addAccount = vi.fn().mockResolvedValue({ id: "a1" });

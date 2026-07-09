@@ -61,6 +61,18 @@ struct SetAccountEnvelopePayload {
 }
 
 #[derive(Deserialize)]
+struct SetPositionAssetClassPayload {
+    position_id: String,
+    asset_class: Option<storage::AssetClass>,
+}
+
+#[derive(Deserialize)]
+struct SetAccountAssetClassPayload {
+    account_id: String,
+    asset_class: Option<storage::AssetClass>,
+}
+
+#[derive(Deserialize)]
 struct AddAccountPayload {
     label: String,
     envelope_type: storage::EnvelopeType,
@@ -498,6 +510,24 @@ async fn post_account_envelope(
     Ok(Json(updated))
 }
 
+async fn post_position_asset_class(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetPositionAssetClassPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::set_position_asset_class(&profile, &payload.position_id, payload.asset_class)
+        .map_err(storage_err)?;
+    Ok(Json(updated))
+}
+
+async fn post_account_asset_class(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetAccountAssetClassPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::set_account_asset_class(&profile, &payload.account_id, payload.asset_class)
+        .map_err(storage_err)?;
+    Ok(Json(updated))
+}
+
 async fn post_account(
     Path(profile): Path<String>,
     Json(payload): Json<AddAccountPayload>,
@@ -735,6 +765,8 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/property/{profile}", post(post_property))
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/account-envelope/{profile}", post(post_account_envelope))
+        .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
+        .route("/api/account-asset-class/{profile}", post(post_account_asset_class))
         .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
         .route("/api/ultimate-target/{profile}", axum::routing::delete(delete_ultimate_target))
         .route("/api/yearly-targets/{profile}", post(post_yearly_targets))

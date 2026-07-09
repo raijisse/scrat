@@ -109,6 +109,7 @@ pub fn run() {
             commands::accounts::get_envelope_summaries,
             commands::accounts::get_maturities,
             commands::accounts::set_account_envelope,
+            commands::accounts::set_account_asset_class,
             // properties
             commands::properties::get_properties,
             commands::properties::add_property,
@@ -124,6 +125,7 @@ pub fn run() {
             // portfolio
             commands::portfolio::add_position,
             commands::portfolio::update_position,
+            commands::portfolio::set_position_asset_class,
             commands::portfolio::delete_position,
             commands::portfolio::get_portfolio,
             commands::portfolio::search_ticker,
