@@ -1,0 +1,32 @@
+.annual-target-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.annual-target-balance {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.annual-target-current {
+  color: var(--green);
+}
+
+.annual-target-sep,
+.annual-target-goal {
+  color: var(--text-secondary);
+}
+
+.annual-target-year {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+
+.annual-target-caption {
+  font-size: 11px;
+  color: var(--text-secondary);
+}

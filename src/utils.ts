@@ -1,4 +1,4 @@
-import type { EnvelopeType } from "./types";
+import type { EnvelopeType, Projection } from "./types";
 
 export const ENVELOPE_LABELS: Record<EnvelopeType, string> = {
   livret_a: "Livret A",
@@ -88,6 +88,38 @@ export function startOfYearBalance(
   const portfolioKey = `${prevDec}_${accountId}`;
   const portfolioValue = portfolioSnapshots?.[portfolioKey] ?? 0;
   return cash + portfolioValue;
+}
+
+/** Aggregate short-term ("objectif court terme") progress across all accounts.
+ *  `target` = sum of every account's annual objective (projection.total_target).
+ *  Progress is measured against the start-of-year total, exactly like the Hero
+ *  on the dashboard: what's left to save this year is `gap`, what's done is `done`.
+ *  Single source of truth shared by DashboardPage (Hero) and the Objectifs page. */
+export interface AnnualProgress {
+  current: number; // total balance now (projection.total_current)
+  target: number; // sum of per-account objectives (projection.total_target)
+  soy: number; // total balance at start of the year
+  gap: number; // target − soy  → amount to save this year
+  done: number; // current − soy → saved so far this year
+  pct: number; // done / gap, floored at 0 (100 when gap ≤ 0)
+}
+
+export function computeAnnualProgress(
+  accounts: { id: string; initial_balance: number }[],
+  projection: Projection | null,
+  snapshots: { month: string; account_id: string; balance: number }[] = [],
+  portfolioSnapshots?: Record<string, number>,
+  positions?: { account_id: string; shares: number; avg_cost: number }[],
+): AnnualProgress | null {
+  if (!projection) return null;
+  const soy = accounts.reduce(
+    (sum, a) => sum + startOfYearBalance(a.id, a.initial_balance, snapshots, portfolioSnapshots, positions),
+    0,
+  );
+  const gap = projection.total_target - soy;
+  const done = projection.total_current - soy;
+  const pct = gap > 0 ? Math.max(0, (done / gap) * 100) : 100;
+  return { current: projection.total_current, target: projection.total_target, soy, gap, done, pct };
 }
 
 export function formatCurrency(n: number, currency: string = "EUR"): string {

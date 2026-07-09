@@ -7,7 +7,7 @@ import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
 import { MonthlyReviewNudge } from "../components/MonthlyReviewNudge";
 import { useAppData } from "../AppDataContext";
-import { sidebarSection, startOfYearBalance } from "../utils";
+import { sidebarSection, computeAnnualProgress } from "../utils";
 import { useMoney } from "../utils/money";
 import { buildAccountRows } from "../utils/accountRows";
 import {
@@ -47,19 +47,9 @@ export function DashboardPage() {
   // ── Net-worth value ──────────────────────────────────────────────────────────
   const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
 
-  // ── Annual progression ───────────────────────────────────────────────────────
-  const totalSoy = accounts.reduce(
-    (sum, a) =>
-      sum + startOfYearBalance(a.id, a.initial_balance, snapshots, portfolioSnapshots, allPositions),
-    0,
-  );
-  const annualGap = projection ? projection.total_target - totalSoy : 0;
-  const annualDone = projection ? projection.total_current - totalSoy : 0;
-  const annualPctText = projection
-    ? annualGap > 0
-      ? `${Math.max(0, (annualDone / annualGap) * 100).toFixed(0)}%`
-      : "100%"
-    : "—";
+  // ── Annual progression (shared with the Objectifs page) ──────────────────────
+  const annual = computeAnnualProgress(accounts, projection, snapshots, portfolioSnapshots, allPositions);
+  const annualPctText = annual ? `${annual.pct.toFixed(0)}%` : "—";
 
   // ── Daily chart series (period-driven) ───────────────────────────────────────
   // useMemo: buildChartPoints runs toLocaleDateString over up to ~3650 points.
