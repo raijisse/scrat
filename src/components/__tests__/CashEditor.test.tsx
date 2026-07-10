@@ -80,6 +80,16 @@ describe("CashEditor", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 1000, deductible: false })));
   });
 
+  it("isInterest relabels the action 'Intérêts', hides the cash/réinvesti choice, and credits the balance", async () => {
+    render(<CashEditor accountId="la" currentCash={9200} positions={[]} isInterest onDone={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /^Dividende$/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Intérêts$/i }));
+    expect(screen.queryByLabelText(/réinvesti/i)).toBeNull(); // no reinvest choice for a livret
+    fireEvent.change(screen.getByLabelText(/montant/i), { target: { value: "42" } });
+    fireEvent.click(screen.getByText(/^OK$/i));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 0, balance: 9242 })));
+  });
+
   it("prefills the Corriger field with initialCorrectBalance", () => {
     render(<CashEditor accountId="la" currentCash={9200} positions={[]} initialCorrectBalance={9200} onDone={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /Corriger/i }));

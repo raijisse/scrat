@@ -6,6 +6,7 @@ import { useMoney } from "../utils/money";
 import { lastCash } from "../utils/cash";
 import { computeReviewState, formatAgo } from "../utils/accountRecency";
 import { CashEditor } from "../components/CashEditor";
+import { sidebarSection } from "../utils";
 import "./FaireLePointPage.css";
 import "./section-page.css";
 
@@ -86,6 +87,7 @@ export function FaireLePointPage() {
                     currency={currency}
                     positions={[]}
                     isPer={account.envelope_type === "per"}
+                    isInterest={sidebarSection(account.envelope_type) === "livrets"}
                     initialCorrectBalance={cashValue}
                     onDone={() => { setOpenId(null); reload(); }}
                   />
