@@ -49,6 +49,13 @@ struct SetAccountTargetPayload {
 }
 
 #[derive(Deserialize)]
+struct SetPaceOverridePayload {
+    account_id: String,
+    month: String,
+    included: bool,
+}
+
+#[derive(Deserialize)]
 struct SetCurrencyPayload {
     currency: String,
 }
@@ -504,6 +511,15 @@ async fn post_account_target(
     Ok(Json(updated))
 }
 
+async fn post_pace_override(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetPaceOverridePayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    storage::set_pace_override(&profile, &payload.account_id, &payload.month, payload.included)
+        .map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn post_account_envelope(
     Path(profile): Path<String>,
     Json(payload): Json<SetAccountEnvelopePayload>,
@@ -767,6 +783,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/property-update/{profile}", post(post_property_update))
         .route("/api/property/{profile}", post(post_property))
         .route("/api/account-target/{profile}", post(post_account_target))
+        .route("/api/pace-override/{profile}", post(post_pace_override))
         .route("/api/account-envelope/{profile}", post(post_account_envelope))
         .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
         .route("/api/account-asset-class/{profile}", post(post_account_asset_class))

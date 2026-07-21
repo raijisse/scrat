@@ -3,6 +3,7 @@ pub mod badges;
 pub mod offline_cache;
 pub mod portfolio;
 pub mod profiles;
+pub mod projection;
 pub mod properties;
 pub mod shares;
 pub mod tax;

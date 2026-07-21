@@ -104,6 +104,7 @@ pub fn run() {
             commands::accounts::get_monthly_snapshots,
             commands::accounts::get_projection,
             commands::accounts::set_account_target,
+            commands::projection::set_pace_override,
             commands::accounts::set_yearly_targets,
             commands::accounts::get_currency,
             commands::accounts::set_currency,
