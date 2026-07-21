@@ -4,6 +4,49 @@ use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+const PACE_WINDOW: usize = 12;
+const MIN_PACE_SAMPLE: usize = 4;
+const OUTLIER_K: f64 = 3.5;
+/// Fallback quand le MAD est nul (≥ moitié des mois identiques) : on flague un
+/// mois qui dépasse ce multiple de la médiane. Couvre le cas « épargne stable
+/// + prime annuelle ».
+const OUTLIER_RELATIVE: f64 = 2.0;
+
+/// Médiane d'une tranche (n'a pas besoin d'être pré-triée).
+fn median(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mut v: Vec<f64> = values.to_vec();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = v.len();
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    }
+}
+
+/// Median absolute deviation autour d'une médiane donnée.
+fn mad(values: &[f64], med: f64) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let deviations: Vec<f64> = values.iter().map(|x| (x - med).abs()).collect();
+    median(&deviations)
+}
+
+/// Un mois est un outlier HAUT (pic) si son score robuste dépasse `k`.
+/// Score robuste = (x − médiane) / (1.4826 · MAD). Si MAD = 0, on retombe sur
+/// un seuil relatif à la médiane. Jamais vrai pour un mois anormalement bas.
+fn is_high_outlier(value: f64, med: f64, mad_val: f64, k: f64) -> bool {
+    if mad_val > 0.0 {
+        (value - med) / (1.4826 * mad_val) > k
+    } else {
+        med > 0.0 && value > med * OUTLIER_RELATIVE
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountProjection {
     pub account_id: String,
@@ -274,5 +317,39 @@ mod tests {
         assert_eq!(ap.current_balance, 15200.0);
         // Average should only use Jan (1382) and Feb (800), not March (0)
         assert!((ap.monthly_avg_contribution - 1091.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_median_odd_even() {
+        assert_eq!(median(&[3.0, 1.0, 2.0]), 2.0);
+        assert_eq!(median(&[4.0, 1.0, 3.0, 2.0]), 2.5);
+        assert_eq!(median(&[]), 0.0);
+    }
+
+    #[test]
+    fn test_mad_basic() {
+        // values [1,2,3,4,5], median 3, deviations [2,1,0,1,2], median-of-dev = 1
+        assert_eq!(mad(&[1.0, 2.0, 3.0, 4.0, 5.0], 3.0), 1.0);
+    }
+
+    #[test]
+    fn test_is_high_outlier_mad_path() {
+        // steady 500s with some spread → a 5000 is a high outlier, a 500 is not
+        let vals = [400.0, 500.0, 600.0, 550.0, 5000.0];
+        let m = median(&vals);
+        let d = mad(&vals, m);
+        assert!(is_high_outlier(5000.0, m, d, OUTLIER_K));
+        assert!(!is_high_outlier(500.0, m, d, OUTLIER_K));
+    }
+
+    #[test]
+    fn test_is_high_outlier_zero_mad_relative_fallback() {
+        // identical months → MAD = 0 → relative fallback flags a value > 2× median
+        let vals = [500.0, 500.0, 500.0, 500.0, 5000.0];
+        let m = median(&vals); // 500
+        let d = mad(&vals, m); // 0
+        assert_eq!(d, 0.0);
+        assert!(is_high_outlier(5000.0, m, d, OUTLIER_K)); // 5000 > 500*2
+        assert!(!is_high_outlier(500.0, m, d, OUTLIER_K));
     }
 }
