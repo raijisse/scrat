@@ -302,6 +302,8 @@ export interface DashboardData {
   properties: Property[];
   net_worth: NetWorth;
   ultimate_target: UltimateTarget | null;
+  projection_interest_enabled?: boolean;
+  projection_interest_rate?: number;
   currency: string;
   badges: Record<string, BadgeUnlock>;
   positions: Position[];

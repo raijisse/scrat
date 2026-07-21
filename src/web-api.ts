@@ -226,6 +226,14 @@ export function setUltimateTarget(
   });
 }
 
+export function setProjectionInterest(
+  profile: string,
+  enabled: boolean,
+  rate: number,
+): Promise<boolean> {
+  return postJson(`/api/projection-interest/${profile}`, { enabled, rate });
+}
+
 export function clearUltimateTarget(profile: string): Promise<boolean> {
   return fetch(`${_apiBase}/api/ultimate-target/${profile}`, {
     method: "DELETE",

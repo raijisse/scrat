@@ -4,7 +4,7 @@ import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } f
 import { ProgressBar } from "./ProgressBar";
 import { YearlyCheckpoints } from "./YearlyCheckpoints";
 import { useMoney } from "../utils/money";
-import { computeYearlyCheckpoints, computeUltimateMonthlyGrowth } from "../utils/projections";
+import { computeYearlyCheckpoints, computeUltimateMonthlyGrowth, monthsToTargetWithInterest } from "../utils/projections";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import "./UltimateTargetCard.css";
 
@@ -16,6 +16,8 @@ interface Props {
   propertyUpdates: PropertyUpdate[];
   onTargetSet: () => void;
   currency: string;
+  interestEnabled: boolean;
+  interestRate: number;
 }
 
 function formatDuration(months: number): string {
@@ -29,8 +31,10 @@ function formatDuration(months: number): string {
   return `${months} mois`;
 }
 
-export function UltimateTargetCard({ ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency }: Props) {
+export function UltimateTargetCard({ ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency, interestEnabled, interestRate }: Props) {
   const money = useMoney();
+  const [interestOn, setInterestOn] = useState(interestEnabled);
+  const [rate, setRate] = useState(interestRate);
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
@@ -77,7 +81,8 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
 
   // Monthly growth = savings contributions + capital gains + equity gained from CRD repayment
   const monthlyAvg = computeUltimateMonthlyGrowth(projection, properties, propertyUpdates);
-  const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount);
+  const effectiveRate = interestOn ? rate : 0;
+  const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount, effectiveRate);
 
   // Time remaining until target date (if set)
   const deadlineMonths = ultimateTarget.target_date
@@ -89,11 +94,15 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
     : null;
 
   // Estimated months at current pace
-  const paceMonths = monthlyAvg > 0 ? Math.ceil((ultimateTarget.amount - currentNW) / monthlyAvg) : null;
+  const paceMonths = monthsToTargetWithInterest(currentNW, monthlyAvg, ultimateTarget.amount, effectiveRate);
 
   const paceItems: PaceExclusionItem[] = (projection?.per_account ?? []).flatMap((a) =>
     (a.pace_months ?? []).map((pm) => ({ accountId: a.account_id, pm })),
   );
+
+  const persistInterest = (enabled: boolean, r: number) => {
+    void invoke("set_projection_interest", { enabled, rate: r });
+  };
 
   if (editing) {
     return (
@@ -170,6 +179,36 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
       )}
 
       <PaceExclusionChip items={paceItems} currency={currency} onChange={onTargetSet} />
+
+      <div className="interest-toggle-row">
+        <label className="interest-toggle-label">
+          <input
+            type="checkbox"
+            checked={interestOn}
+            onChange={(e) => {
+              const on = e.target.checked;
+              setInterestOn(on);
+              persistInterest(on, rate);
+            }}
+          />
+          Intérêts composés
+        </label>
+      </div>
+      {interestOn && (
+        <div className="interest-slider-row">
+          <input
+            type="range"
+            className="interest-slider"
+            min={0}
+            max={8}
+            step={0.5}
+            value={rate * 100}
+            onChange={(e) => setRate(Number(e.target.value) / 100)}
+            onPointerUp={() => persistInterest(true, rate)}
+          />
+          <span className="interest-rate-value">{(rate * 100).toFixed(1)} %/an</span>
+        </div>
+      )}
 
       <YearlyCheckpoints checkpoints={checkpoints} currency={currency} max={5} />
     </div>

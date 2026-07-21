@@ -34,6 +34,8 @@ export function DashboardPage() {
     currency,
     netWorth,
     ultimateTarget,
+    projectionInterestEnabled,
+    projectionInterestRate,
     properties,
     propertyUpdates,
     profiles,
@@ -148,6 +150,8 @@ export function DashboardPage() {
             propertyUpdates={propertyUpdates}
             onTargetSet={() => reload()}
             currency={currency}
+            interestEnabled={projectionInterestEnabled}
+            interestRate={projectionInterestRate}
           />
         </section>
       )}

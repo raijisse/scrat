@@ -139,4 +139,31 @@
   color: var(--text-secondary);
 }
 
+.interest-toggle-row {
+  margin-top: 10px;
+}
+.interest-toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.interest-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.interest-slider {
+  flex: 1;
+}
+.interest-rate-value {
+  font-size: 0.85rem;
+  color: var(--violet);
+  min-width: 56px;
+  text-align: right;
+}
+
 /* Yearly checkpoints styles now live in YearlyCheckpoints.css */

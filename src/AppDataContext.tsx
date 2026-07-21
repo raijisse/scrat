@@ -19,6 +19,8 @@ interface AppData {
   properties: Property[];
   netWorth: NetWorth | null;
   ultimateTarget: UltimateTarget | null;
+  projectionInterestEnabled: boolean;
+  projectionInterestRate: number;
   portfolios: Record<string, Portfolio>;
   portfolioSnapshots: Record<string, number>;
   allPositions: Position[];
@@ -70,6 +72,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
   const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
+  const [projectionInterestEnabled, setProjectionInterestEnabled] = useState(false);
+  const [projectionInterestRate, setProjectionInterestRate] = useState(0.03);
   const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
   const [portfolioSnapshots, setPortfolioSnapshots] = useState<Record<string, number>>({});
   const [allPositions, setAllPositions] = useState<Position[]>([]);
@@ -109,6 +113,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setProperties(data.properties);
       setNetWorth(data.net_worth);
       setUltimateTarget(data.ultimate_target);
+      setProjectionInterestEnabled(data.projection_interest_enabled ?? false);
+      setProjectionInterestRate(data.projection_interest_rate ?? 0.03);
       setPortfolios(data.portfolios ?? {});
       setPortfolioSnapshots(data.portfolio_snapshots ?? {});
       setAllPositions(data.positions ?? []);
@@ -218,7 +224,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
 
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
-    properties, netWorth, ultimateTarget, portfolios, portfolioSnapshots,
+    properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
     allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),

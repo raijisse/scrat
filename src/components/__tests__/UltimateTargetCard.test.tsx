@@ -21,6 +21,8 @@ function renderCard(onTargetSet = vi.fn()) {
       propertyUpdates={[]}
       onTargetSet={onTargetSet}
       currency="EUR"
+      interestEnabled={false}
+      interestRate={0.03}
     />
   );
 }

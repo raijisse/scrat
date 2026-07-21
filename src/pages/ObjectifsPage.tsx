@@ -13,6 +13,8 @@ export function ObjectifsPage() {
     properties,
     propertyUpdates,
     currency,
+    projectionInterestEnabled,
+    projectionInterestRate,
     accounts,
     snapshots,
     portfolioSnapshots,
@@ -34,6 +36,8 @@ export function ObjectifsPage() {
           propertyUpdates={propertyUpdates}
           onTargetSet={() => reload()}
           currency={currency}
+          interestEnabled={projectionInterestEnabled}
+          interestRate={projectionInterestRate}
         />
       </section>
 
