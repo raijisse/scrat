@@ -48,6 +48,14 @@ fn is_high_outlier(value: f64, med: f64, mad_val: f64, k: f64) -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaceMonth {
+    pub month: String,       // "2026-05"
+    pub contribution: f64,
+    pub excluded: bool,      // état effectif (auto ∪ override utilisateur)
+    pub auto: bool,          // ce que l'auto-détection seule a décidé
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountProjection {
     pub account_id: String,
     pub current_balance: f64,
@@ -56,6 +64,7 @@ pub struct AccountProjection {
     pub monthly_avg_gain: f64,
     pub estimated_target_date: Option<NaiveDate>,
     pub on_track: bool,
+    pub pace_months: Vec<PaceMonth>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,27 +113,72 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
             + portfolio_value;
 
         let current_month = today.format("%Y-%m").to_string();
-        let lookback = 3;
-        let recent_snapshots: Vec<&&MonthlySnapshot> = account_snapshots
+
+        // Fenêtre : les PACE_WINDOW derniers mois complets (mois courant partiel exclu).
+        let window: Vec<&&MonthlySnapshot> = account_snapshots
             .iter()
             .filter(|s| s.month != current_month)
             .rev()
-            .take(lookback)
+            .take(PACE_WINDOW)
             .collect();
-        let recent_count = recent_snapshots.len() as f64;
+
+        let contribs: Vec<f64> = window.iter().map(|s| s.total_contributions).collect();
+        let detect = contribs.len() >= MIN_PACE_SAMPLE;
+        let (med, mad_val) = if detect {
+            let m = median(&contribs);
+            (m, mad(&contribs, m))
+        } else {
+            (0.0, 0.0)
+        };
+
+        // Métadonnée par mois. `excluded == auto` ici (les overrides arrivent en Task 3).
+        let mut pace_months: Vec<PaceMonth> = window
+            .iter()
+            .map(|s| {
+                let auto = detect && is_high_outlier(s.total_contributions, med, mad_val, OUTLIER_K);
+                PaceMonth {
+                    month: s.month.clone(),
+                    contribution: s.total_contributions,
+                    excluded: auto,
+                    auto,
+                }
+            })
+            .collect();
+
+        // Garde-fou : si tout est exclu, on n'exclut rien (évite un rythme nul).
+        if !pace_months.is_empty() && pace_months.iter().all(|p| p.excluded) {
+            for p in pace_months.iter_mut() {
+                p.excluded = false;
+            }
+        }
+
+        let excluded_set: std::collections::HashSet<String> = pace_months
+            .iter()
+            .filter(|p| p.excluded)
+            .map(|p| p.month.clone())
+            .collect();
+
+        let retained: Vec<&&MonthlySnapshot> = window
+            .iter()
+            .filter(|s| !excluded_set.contains(&s.month))
+            .cloned()
+            .collect();
+        let recent_count = retained.len() as f64;
 
         let monthly_avg_contribution = if recent_count > 0.0 {
-            recent_snapshots.iter().map(|s| s.total_contributions).sum::<f64>() / recent_count
-        } else { 0.0 };
+            retained.iter().map(|s| s.total_contributions).sum::<f64>() / recent_count
+        } else {
+            0.0
+        };
 
-        // For accounts with positions, snapshot capital_gain is unreliable (cash used
-        // to buy stocks appears as a loss). Use 0 for gains — projections are based
-        // on contributions only, which is conservative but correct.
+        // Pour les comptes titres, capital_gain n'est pas fiable → 0 (conservateur).
         let monthly_avg_gain = if portfolio_value > 0.0 {
             0.0
         } else if recent_count > 0.0 {
-            recent_snapshots.iter().map(|s| s.capital_gain).sum::<f64>() / recent_count
-        } else { 0.0 };
+            retained.iter().map(|s| s.capital_gain).sum::<f64>() / recent_count
+        } else {
+            0.0
+        };
 
         let monthly_growth = monthly_avg_contribution + monthly_avg_gain;
         let remaining = account.target - current_balance;
@@ -151,6 +205,7 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
             monthly_avg_gain,
             estimated_target_date,
             on_track,
+            pace_months,
         });
     }
 
@@ -252,44 +307,57 @@ mod tests {
     }
 
     #[test]
-    fn test_rolling_3month_avg() {
+    fn test_pace_12month_window_no_outliers() {
+        // 6 mois complets, contributions 200/200/200/800/800/800 (aucun pic net)
         let data = make_data(vec![
-            Entry { id: "1".into(), account_id: "pea".into(),
-                date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
-                contribution: 200.0, balance: 12900.0, deductible: false,
-                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
-            Entry { id: "2".into(), account_id: "pea".into(),
-                date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(),
-                contribution: 200.0, balance: 13300.0, deductible: false,
-                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
-            Entry { id: "3".into(), account_id: "pea".into(),
-                date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
-                contribution: 200.0, balance: 13700.0, deductible: false,
-                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
-            Entry { id: "4".into(), account_id: "pea".into(),
-                date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(),
-                contribution: 800.0, balance: 14700.0, deductible: false,
-                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
-            Entry { id: "5".into(), account_id: "pea".into(),
-                date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(),
-                contribution: 800.0, balance: 15700.0, deductible: false,
-                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
-            Entry { id: "6".into(), account_id: "pea".into(),
-                date: NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
-                contribution: 800.0, balance: 16700.0, deductible: false,
-                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "1".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(), contribution: 200.0, balance: 12900.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "2".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(), contribution: 200.0, balance: 13300.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "3".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(), contribution: 200.0, balance: 13700.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "4".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(), contribution: 800.0, balance: 14700.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "5".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(), contribution: 800.0, balance: 15700.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "6".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(), contribution: 800.0, balance: 16700.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
         ]);
-        // today is in July so June is the last complete month
         let today = NaiveDate::from_ymd_opt(2026, 7, 5).unwrap();
         let proj = compute_projection(&data, today, &HashMap::new());
         let ap = &proj.per_account[0];
-        // Last 3 complete months (Apr, May, Jun) have 800 contribution each
-        assert_eq!(ap.monthly_avg_contribution, 800.0);
-        // Capital gains each month: balance_diff - contribution
-        // Apr: 14700 - 13700 - 800 = 200
-        // May: 15700 - 14700 - 800 = 200
-        // Jun: 16700 - 15700 - 800 = 200
-        assert!((ap.monthly_avg_gain - 200.0).abs() < 0.01);
+        // médiane 500, MAD 300 → aucun outlier → moyenne des 6 mois = 500
+        assert_eq!(ap.monthly_avg_contribution, 500.0);
+        assert_eq!(ap.pace_months.len(), 6);
+        assert!(ap.pace_months.iter().all(|p| !p.excluded));
+    }
+
+    #[test]
+    fn test_pace_excludes_high_outlier() {
+        // 5 mois : 500 partout sauf un pic à 5000 (prime) en avril
+        let data = make_data(vec![
+            Entry { id: "1".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(), contribution: 500.0, balance: 13000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "2".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(), contribution: 500.0, balance: 13500.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "3".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(), contribution: 500.0, balance: 14000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "4".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(), contribution: 5000.0, balance: 19000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "5".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(), contribution: 500.0, balance: 19500.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+        ]);
+        let today = NaiveDate::from_ymd_opt(2026, 6, 5).unwrap();
+        let proj = compute_projection(&data, today, &HashMap::new());
+        let ap = &proj.per_account[0];
+        // avril exclu → moyenne des 4 mois restants = 500
+        assert_eq!(ap.monthly_avg_contribution, 500.0);
+        let april = ap.pace_months.iter().find(|p| p.month == "2026-04").unwrap();
+        assert!(april.excluded);
+        assert!(april.auto);
+    }
+
+    #[test]
+    fn test_pace_fallback_below_min_sample() {
+        // 2 mois complets seulement → pas de détection, moyenne simple, aucun flag
+        let data = make_data(vec![
+            Entry { id: "1".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 1, 25).unwrap(), contribution: 1382.0, balance: 14000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "2".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 2, 25).unwrap(), contribution: 800.0, balance: 15000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+        ]);
+        let today = NaiveDate::from_ymd_opt(2026, 3, 15).unwrap();
+        let proj = compute_projection(&data, today, &HashMap::new());
+        let ap = &proj.per_account[0];
+        assert!((ap.monthly_avg_contribution - 1091.0).abs() < 1.0);
+        assert!(ap.pace_months.iter().all(|p| !p.excluded && !p.auto));
     }
 
     #[test]
