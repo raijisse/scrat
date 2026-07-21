@@ -251,6 +251,13 @@ pub struct UltimateTarget {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaceOverride {
+    pub account_id: String,
+    pub month: String,   // "2026-05"
+    pub included: bool,  // true = force-inclure un mois que l'auto-détection exclut
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
     pub accounts: Vec<Account>,
     pub entries: Vec<Entry>,
@@ -271,6 +278,8 @@ pub struct AppData {
     pub portfolio_snapshots: HashMap<String, f64>,
     #[serde(default)]
     pub tombstones: Vec<Tombstone>,
+    #[serde(default)]
+    pub pace_overrides: Vec<PaceOverride>,
     /// Stamp for scalar fields (currency, objective_deadline, ultimate_target).
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
@@ -309,6 +318,7 @@ impl AppData {
             positions: vec![],
             portfolio_snapshots: HashMap::new(),
             tombstones: vec![],
+            pace_overrides: vec![],
             modified_at: epoch(),
         }
     }
@@ -1085,6 +1095,28 @@ pub fn set_ultimate_target(profile: &str, amount: f64, target_date: Option<Naive
     let _guard = write_lock();
     let mut data = load_data(profile)?;
     data.ultimate_target = Some(UltimateTarget { amount, target_date });
+    data.modified_at = Utc::now();
+    save_data(profile, &data)?;
+    Ok(())
+}
+
+/// Force-inclure (ou ré-exclure) un mois du calcul de rythme d'un compte.
+/// Remplace tout override existant pour la même paire (compte, mois).
+pub fn set_pace_override(
+    profile: &str,
+    account_id: &str,
+    month: &str,
+    included: bool,
+) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    data.pace_overrides
+        .retain(|o| !(o.account_id == account_id && o.month == month));
+    data.pace_overrides.push(PaceOverride {
+        account_id: account_id.to_string(),
+        month: month.to_string(),
+        included,
+    });
     data.modified_at = Utc::now();
     save_data(profile, &data)?;
     Ok(())

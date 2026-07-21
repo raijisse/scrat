@@ -131,15 +131,24 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
             (0.0, 0.0)
         };
 
-        // Métadonnée par mois. `excluded == auto` ici (les overrides arrivent en Task 3).
+        // Métadonnée par mois. `excluded` = override utilisateur si présent, sinon `auto`.
         let mut pace_months: Vec<PaceMonth> = window
             .iter()
             .map(|s| {
                 let auto = detect && is_high_outlier(s.total_contributions, med, mad_val, OUTLIER_K);
+                let override_incl = data
+                    .pace_overrides
+                    .iter()
+                    .find(|o| o.account_id == account.id && o.month == s.month)
+                    .map(|o| o.included);
+                let excluded = match override_incl {
+                    Some(included) => !included, // l'override gagne
+                    None => auto,
+                };
                 PaceMonth {
                     month: s.month.clone(),
                     contribution: s.total_contributions,
-                    excluded: auto,
+                    excluded,
                     auto,
                 }
             })
@@ -249,6 +258,7 @@ mod tests {
             positions: vec![],
             portfolio_snapshots: HashMap::new(),
             tombstones: vec![],
+            pace_overrides: vec![],
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }
@@ -344,6 +354,28 @@ mod tests {
         let april = ap.pace_months.iter().find(|p| p.month == "2026-04").unwrap();
         assert!(april.excluded);
         assert!(april.auto);
+    }
+
+    #[test]
+    fn test_pace_override_forces_include() {
+        let mut data = make_data(vec![
+            Entry { id: "1".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(), contribution: 500.0, balance: 13000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "2".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 2, 15).unwrap(), contribution: 500.0, balance: 13500.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "3".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(), contribution: 500.0, balance: 14000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "4".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(), contribution: 5000.0, balance: 19000.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+            Entry { id: "5".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(), contribution: 500.0, balance: 19500.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap() },
+        ]);
+        data.pace_overrides = vec![crate::storage::PaceOverride {
+            account_id: "pea".into(), month: "2026-04".into(), included: true,
+        }];
+        let today = NaiveDate::from_ymd_opt(2026, 6, 5).unwrap();
+        let proj = compute_projection(&data, today, &HashMap::new());
+        let ap = &proj.per_account[0];
+        // avril ré-inclus par l'override → moyenne (500*4 + 5000)/5 = 1400
+        assert!((ap.monthly_avg_contribution - 1400.0).abs() < 0.01);
+        let april = ap.pace_months.iter().find(|p| p.month == "2026-04").unwrap();
+        assert!(!april.excluded); // effectif = inclus
+        assert!(april.auto);      // mais l'algo l'aurait exclu
     }
 
     #[test]

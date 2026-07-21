@@ -135,6 +135,7 @@ mod tests {
             positions: vec![],
             portfolio_snapshots: HashMap::new(),
             tombstones: vec![],
+            pace_overrides: vec![],
             modified_at: Utc::now(),
         }
     }
