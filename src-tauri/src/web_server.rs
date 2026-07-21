@@ -56,6 +56,12 @@ struct SetPaceOverridePayload {
 }
 
 #[derive(Deserialize)]
+struct SetProjectionInterestPayload {
+    enabled: bool,
+    rate: f64,
+}
+
+#[derive(Deserialize)]
 struct SetCurrencyPayload {
     currency: String,
 }
@@ -434,6 +440,8 @@ async fn get_all_data(
         properties: data.properties.clone(),
         net_worth: nw,
         ultimate_target: data.ultimate_target.clone(),
+        projection_interest_enabled: data.projection_interest_enabled,
+        projection_interest_rate: data.projection_interest_rate,
         currency: data.currency.clone(),
         badges: data.badges.clone(),
         positions: data.positions.clone(),
@@ -516,6 +524,15 @@ async fn post_pace_override(
     Json(payload): Json<SetPaceOverridePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     storage::set_pace_override(&profile, &payload.account_id, &payload.month, payload.included)
+        .map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+async fn post_projection_interest(
+    Path(profile): Path<String>,
+    Json(payload): Json<SetProjectionInterestPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    storage::set_projection_interest(&profile, payload.enabled, payload.rate)
         .map_err(storage_err)?;
     Ok(Json(true))
 }
@@ -784,6 +801,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/property/{profile}", post(post_property))
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/pace-override/{profile}", post(post_pace_override))
+        .route("/api/projection-interest/{profile}", post(post_projection_interest))
         .route("/api/account-envelope/{profile}", post(post_account_envelope))
         .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
         .route("/api/account-asset-class/{profile}", post(post_account_asset_class))

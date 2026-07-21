@@ -113,6 +113,8 @@ mod tests {
             portfolio_snapshots: std::collections::HashMap::new(),
             tombstones: vec![],
             pace_overrides: vec![],
+            projection_interest_enabled: false,
+            projection_interest_rate: 0.03,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
     }

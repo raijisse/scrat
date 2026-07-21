@@ -136,6 +136,8 @@ mod tests {
             portfolio_snapshots: HashMap::new(),
             tombstones: vec![],
             pace_overrides: vec![],
+            projection_interest_enabled: false,
+            projection_interest_rate: 0.03,
             modified_at: Utc::now(),
         }
     }

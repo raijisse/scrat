@@ -280,6 +280,10 @@ pub struct AppData {
     pub tombstones: Vec<Tombstone>,
     #[serde(default)]
     pub pace_overrides: Vec<PaceOverride>,
+    #[serde(default)]
+    pub projection_interest_enabled: bool,
+    #[serde(default = "default_interest_rate")]
+    pub projection_interest_rate: f64,
     /// Stamp for scalar fields (currency, objective_deadline, ultimate_target).
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
@@ -291,6 +295,10 @@ fn default_property_share() -> f64 {
 
 fn default_currency() -> String {
     "EUR".into()
+}
+
+fn default_interest_rate() -> f64 {
+    0.03
 }
 
 /// Default stamp for records loaded from pre-sync JSON. UNIX_EPOCH so any record
@@ -319,6 +327,8 @@ impl AppData {
             portfolio_snapshots: HashMap::new(),
             tombstones: vec![],
             pace_overrides: vec![],
+            projection_interest_enabled: false,
+            projection_interest_rate: 0.03,
             modified_at: epoch(),
         }
     }
@@ -1122,6 +1132,21 @@ pub fn set_pace_override(
     Ok(())
 }
 
+/// Active/désactive la surcouche d'intérêts composés et fixe le taux annuel.
+pub fn set_projection_interest(
+    profile: &str,
+    enabled: bool,
+    rate: f64,
+) -> Result<(), StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    data.projection_interest_enabled = enabled;
+    data.projection_interest_rate = rate;
+    data.modified_at = Utc::now();
+    save_data(profile, &data)?;
+    Ok(())
+}
+
 /// Remove the long-term objective entirely (back to "no target set").
 pub fn clear_ultimate_target(profile: &str) -> Result<(), StorageError> {
     let _guard = write_lock();
@@ -1907,6 +1932,16 @@ mod tests {
             assert!(remove_share(&created.id).unwrap(), "remove existant → true");
             assert!(load_shares().unwrap().tokens.is_empty());
             assert!(!remove_share(&created.id).unwrap(), "remove inexistant → false");
+        });
+    }
+
+    #[test]
+    fn test_set_projection_interest_persists() {
+        with_temp_data_dir(|| {
+            set_projection_interest("regis", true, 0.05).unwrap();
+            let data = load_data("regis").unwrap();
+            assert!(data.projection_interest_enabled);
+            assert!((data.projection_interest_rate - 0.05).abs() < 1e-9);
         });
     }
 
