@@ -41,6 +41,8 @@ export function createWebApiInvoke(api: Api): { invoke: InvokeFn; currentProfile
         return api.clearUltimateTarget(_currentProfile);
       case "set_account_target":
         return api.setAccountTarget(_currentProfile, args!.accountId, args!.target);
+      case "set_pace_override":
+        return api.setPaceOverride(_currentProfile, args!.accountId, args!.month, args!.included);
       case "set_account_envelope":
         return api.setAccountEnvelope(_currentProfile, args!.accountId, args!.envelopeType, args!.openingDate ?? null);
       case "set_position_asset_class":

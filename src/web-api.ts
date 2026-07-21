@@ -167,6 +167,19 @@ export function setAccountTarget(
   });
 }
 
+export function setPaceOverride(
+  profile: string,
+  accountId: string,
+  month: string,
+  included: boolean,
+): Promise<boolean> {
+  return postJson(`/api/pace-override/${profile}`, {
+    account_id: accountId,
+    month,
+    included,
+  });
+}
+
 export function setAccountEnvelope(
   profile: string,
   accountId: string,

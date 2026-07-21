@@ -1,0 +1,19 @@
+.pace-exclusion-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.pace-exclusion-line {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.pace-exclusion-restore {
+  background: none;
+  border: none;
+  color: var(--violet);
+  cursor: pointer;
+  font-size: 0.78rem;
+  padding: 0 0 0 6px;
+  text-decoration: underline;
+}

@@ -5,6 +5,7 @@ import { ProgressBar } from "./ProgressBar";
 import { YearlyCheckpoints } from "./YearlyCheckpoints";
 import { useMoney } from "../utils/money";
 import { computeYearlyCheckpoints, computeUltimateMonthlyGrowth } from "../utils/projections";
+import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import "./UltimateTargetCard.css";
 
 interface Props {
@@ -90,6 +91,10 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
   // Estimated months at current pace
   const paceMonths = monthlyAvg > 0 ? Math.ceil((ultimateTarget.amount - currentNW) / monthlyAvg) : null;
 
+  const paceItems: PaceExclusionItem[] = (projection?.per_account ?? []).flatMap((a) =>
+    (a.pace_months ?? []).map((pm) => ({ accountId: a.account_id, pm })),
+  );
+
   if (editing) {
     return (
       <div className="ultimate-target-content" data-tour="objectif-lt">
@@ -163,6 +168,8 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
           )}
         </div>
       )}
+
+      <PaceExclusionChip items={paceItems} currency={currency} onChange={onTargetSet} />
 
       <YearlyCheckpoints checkpoints={checkpoints} currency={currency} max={5} />
     </div>

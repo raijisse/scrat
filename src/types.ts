@@ -76,6 +76,13 @@ export interface MonthlySnapshot {
   progress_pct: number;
 }
 
+export interface PaceMonth {
+  month: string; // "2026-05"
+  contribution: number;
+  excluded: boolean;
+  auto: boolean;
+}
+
 export interface AccountProjection {
   account_id: string;
   current_balance: number;
@@ -84,6 +91,7 @@ export interface AccountProjection {
   monthly_avg_gain: number;
   estimated_target_date: string | null;
   on_track: boolean;
+  pace_months?: PaceMonth[];
 }
 
 export interface Projection {
