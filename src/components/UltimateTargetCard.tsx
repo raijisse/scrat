@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
 import { ProgressBar } from "./ProgressBar";
@@ -38,6 +38,14 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
+
+  // Re-sync avec les props (source de vérité persistée) : un changement de profil
+  // ou un reload de l'AppDataContext ne remonte pas ce composant, donc sans cet
+  // effet l'état local resterait bloqué sur les valeurs de l'ancien profil.
+  useEffect(() => {
+    setInterestOn(interestEnabled);
+    setRate(interestRate);
+  }, [interestEnabled, interestRate]);
 
   if (!ultimateTarget) {
     return (
@@ -110,7 +118,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
   );
 
   const persistInterest = (enabled: boolean, r: number) => {
-    void invoke("set_projection_interest", { enabled, rate: r });
+    void invoke("set_projection_interest", { enabled, rate: r }).then(() => onTargetSet());
   };
 
   if (editing) {

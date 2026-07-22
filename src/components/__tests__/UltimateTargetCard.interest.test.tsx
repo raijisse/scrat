@@ -44,4 +44,70 @@ describe("UltimateTargetCard — intérêts composés", () => {
       ),
     );
   });
+
+  it("re-synchronise le toggle/slider quand les props changent après le montage (ex: changement de profil)", () => {
+    const { rerender } = render(
+      <UltimateTargetCard
+        ultimateTarget={{ amount: 1_000_000, target_date: null }}
+        netWorth={netWorth}
+        projection={projection}
+        properties={[]}
+        propertyUpdates={[]}
+        onTargetSet={() => {}}
+        currency="EUR"
+        interestEnabled={false}
+        interestRate={0.03}
+      />,
+    );
+
+    // État initial : toggle décoché, donc le slider n'est pas affiché.
+    expect(screen.getByLabelText(/intérêts composés/i)).not.toBeChecked();
+    expect(screen.queryByRole("slider")).toBeNull();
+
+    // Le profil change → AppDataContext recharge de nouvelles valeurs, mais la
+    // carte reste montée (elle est rendue en permanence sur Dashboard/Objectifs).
+    rerender(
+      <UltimateTargetCard
+        ultimateTarget={{ amount: 1_000_000, target_date: null }}
+        netWorth={netWorth}
+        projection={projection}
+        properties={[]}
+        propertyUpdates={[]}
+        onTargetSet={() => {}}
+        currency="EUR"
+        interestEnabled={true}
+        interestRate={0.05}
+      />,
+    );
+
+    expect(screen.getByLabelText(/intérêts composés/i)).toBeChecked();
+    expect(screen.getByRole("slider")).toHaveValue("5");
+  });
+
+  it("persistInterest recharge les données applicatives (onTargetSet) après l'écriture", async () => {
+    const onTargetSet = vi.fn();
+    render(
+      <UltimateTargetCard
+        ultimateTarget={{ amount: 1_000_000, target_date: null }}
+        netWorth={netWorth}
+        projection={projection}
+        properties={[]}
+        propertyUpdates={[]}
+        onTargetSet={onTargetSet}
+        currency="EUR"
+        interestEnabled={false}
+        interestRate={0.03}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText(/intérêts composés/i));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "set_projection_interest",
+        expect.objectContaining({ enabled: true }),
+      ),
+    );
+    await waitFor(() => expect(onTargetSet).toHaveBeenCalled());
+  });
 });
