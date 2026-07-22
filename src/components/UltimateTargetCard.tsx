@@ -4,7 +4,7 @@ import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } f
 import { ProgressBar } from "./ProgressBar";
 import { YearlyCheckpoints } from "./YearlyCheckpoints";
 import { useMoney } from "../utils/money";
-import { computeYearlyCheckpoints, computeUltimateMonthlyGrowth, monthsToTargetWithInterest } from "../utils/projections";
+import { computeYearlyCheckpoints, computeSavingsMonthlyGrowth, computeMonthlyCrdDelta, monthsToTargetWithInterest } from "../utils/projections";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import "./UltimateTargetCard.css";
 
@@ -79,10 +79,19 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
   const currentNW = netWorth?.total ?? 0;
   const progressPct = (currentNW / ultimateTarget.amount) * 100;
 
-  // Monthly growth = savings contributions + capital gains + equity gained from CRD repayment
-  const monthlyAvg = computeUltimateMonthlyGrowth(projection, properties, propertyUpdates);
+  // Deux flux : le capital financier capitalise au taux, l'immo croît seulement via le CRD.
+  const savingsMonthly = computeSavingsMonthlyGrowth(projection);
+  const realEstateMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
   const effectiveRate = interestOn ? rate : 0;
-  const checkpoints = computeYearlyCheckpoints(currentNW, monthlyAvg, ultimateTarget.amount, effectiveRate);
+  const streams = {
+    financialStart: netWorth?.total_savings ?? 0,
+    savingsMonthly,
+    realEstateStart: netWorth?.total_equity ?? 0,
+    realEstateMonthly,
+    target: ultimateTarget.amount,
+    annualRate: effectiveRate,
+  };
+  const checkpoints = computeYearlyCheckpoints(streams);
 
   // Time remaining until target date (if set)
   const deadlineMonths = ultimateTarget.target_date
@@ -94,7 +103,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
     : null;
 
   // Estimated months at current pace
-  const paceMonths = monthsToTargetWithInterest(currentNW, monthlyAvg, ultimateTarget.amount, effectiveRate);
+  const paceMonths = monthsToTargetWithInterest(streams);
 
   const paceItems: PaceExclusionItem[] = (projection?.per_account ?? []).flatMap((a) =>
     (a.pace_months ?? []).map((pm) => ({ accountId: a.account_id, pm })),

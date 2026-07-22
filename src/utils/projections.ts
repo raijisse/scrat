@@ -5,49 +5,67 @@ export interface YearlyCheckpoint {
   projected: number;
 }
 
-export function computeYearlyCheckpoints(
-  currentNetWorth: number,
-  monthlyAvg: number,
-  target: number,
-  annualRate: number = 0,
-): YearlyCheckpoint[] {
+export interface ProjectionStreams {
+  /** Capital financier (livrets, PEA, CTO, PER, PEE, AV…) — capitalise au taux. */
+  financialStart: number;
+  /** Versements + gains mensuels moyens sur le capital financier. */
+  savingsMonthly: number;
+  /** Équity immobilière de départ — ne capitalise PAS au taux. */
+  realEstateStart: number;
+  /** Croissance mensuelle de l'équity immo (réduction du CRD). */
+  realEstateMonthly: number;
+  /** Objectif patrimonial total. */
+  target: number;
+  /** Rendement annuel appliqué au SEUL capital financier (0 = linéaire). */
+  annualRate?: number;
+}
+
+export function computeYearlyCheckpoints(inputs: ProjectionStreams): YearlyCheckpoint[] {
+  const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
+  const annualRate = inputs.annualRate ?? 0;
   const now = new Date();
   const currentYear = now.getFullYear();
   const checkpoints: YearlyCheckpoint[] = [];
   const rm = annualRate > 0 ? Math.pow(1 + annualRate, 1 / 12) - 1 : 0;
-  if (monthlyAvg <= 0 && rm <= 0) return checkpoints;
-  let accumulated = currentNetWorth;
-  let startMonth = now.getMonth(); // 0-11, on démarre au mois courant
-  for (let year = currentYear; accumulated < target && year <= currentYear + 20; year++) {
+  // Le financier ne peut croître que via des versements, ou via le taux appliqué à un
+  // principal non nul (0 * (1+rm) reste 0) : sans l'un ou l'autre, un taux positif est inerte.
+  const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0);
+  if (!financialCanGrow && realEstateMonthly <= 0) return checkpoints;
+  let financial = financialStart;
+  let realEstate = realEstateStart;
+  let startMonth = now.getMonth();
+  for (let year = currentYear; financial + realEstate < target && year <= currentYear + 20; year++) {
     for (let m = startMonth; m <= 11; m++) {
-      accumulated = accumulated * (1 + rm) + monthlyAvg;
-      if (accumulated >= target) break;
+      financial = financial * (1 + rm) + savingsMonthly;
+      realEstate += realEstateMonthly;
+      if (financial + realEstate >= target) break;
     }
-    checkpoints.push({ year, projected: Math.min(accumulated, target) });
-    if (accumulated >= target) break;
+    checkpoints.push({ year, projected: Math.min(financial + realEstate, target) });
+    if (financial + realEstate >= target) break;
     startMonth = 0;
   }
   return checkpoints;
 }
 
 /**
- * Nombre de mois pour atteindre `target` depuis `current`, avec versement
- * mensuel `monthlyAvg` et capitalisation mensuelle au taux annuel `annualRate`.
- * Retourne 0 si déjà atteint, null si hors d'atteinte (> 100 ans) ou pace nul.
+ * Nombre de mois pour atteindre `target`. Le capital financier capitalise au
+ * taux mensuel `(1+annualRate)^(1/12)-1` et reçoit `savingsMonthly` ; l'immo
+ * croît linéairement via `realEstateMonthly` (aucun taux). 0 si déjà atteint,
+ * null si hors d'atteinte (> 100 ans) ou progression nulle.
  */
-export function monthsToTargetWithInterest(
-  current: number,
-  monthlyAvg: number,
-  target: number,
-  annualRate: number = 0,
-): number | null {
-  if (current >= target) return 0;
+export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | null {
+  const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
+  const annualRate = inputs.annualRate ?? 0;
+  if (financialStart + realEstateStart >= target) return 0;
   const rm = annualRate > 0 ? Math.pow(1 + annualRate, 1 / 12) - 1 : 0;
-  if (monthlyAvg <= 0 && rm <= 0) return null;
-  let acc = current;
+  const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0);
+  if (!financialCanGrow && realEstateMonthly <= 0) return null;
+  let financial = financialStart;
+  let realEstate = realEstateStart;
   for (let m = 1; m <= 1200; m++) {
-    acc = acc * (1 + rm) + monthlyAvg;
-    if (acc >= target) return m;
+    financial = financial * (1 + rm) + savingsMonthly;
+    realEstate += realEstateMonthly;
+    if (financial + realEstate >= target) return m;
   }
   return null;
 }
@@ -75,17 +93,12 @@ export function computeMonthlyCrdDelta(
   return totalMonthlyDelta;
 }
 
-export function computeUltimateMonthlyGrowth(
-  projection: Projection | null,
-  properties: Property[],
-  propertyUpdates: PropertyUpdate[],
-): number {
-  const savingsMonthly = projection
+/** Rythme mensuel du SEUL capital financier (versements + gains), hors immo. */
+export function computeSavingsMonthlyGrowth(projection: Projection | null): number {
+  return projection
     ? projection.per_account.reduce(
         (sum, a) => sum + a.monthly_avg_contribution + a.monthly_avg_gain,
         0,
       )
     : 0;
-  const crdMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
-  return savingsMonthly + crdMonthly;
 }
