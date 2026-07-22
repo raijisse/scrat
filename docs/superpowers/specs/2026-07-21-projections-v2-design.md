@@ -51,8 +51,8 @@ Deux limites motivent ce chantier :
 
 - **Toggle** discret dans la carte « Objectif long terme », **off par défaut**.
 - Activé → un **slider** apparaît : **0 → 8 %/an, pas de 0,5 %, défaut 3 %**.
-- **Un seul taux global** que l'utilisateur choisit (rendement moyen anticipé, tous placements confondus).
-- **Capitalisation composée sur toute la trajectoire** : chaque mois, le capital accumulé gagne le taux mensuel `rm = (1+r)^(1/12) − 1`, *puis* on ajoute le versement mensuel dé-bruité.
+- **Un seul taux global** que l'utilisateur choisit (rendement moyen anticipé de ses placements financiers).
+- **Capitalisation composée sur le SEUL capital financier** (livrets/PEA/CTO/PER/PEE/AV = `netWorth.total_savings`) : chaque mois ce capital gagne le taux mensuel `rm = (1+r)^(1/12) − 1`, *puis* on ajoute le versement mensuel dé-bruité. L'**équity immobilière** (`total_equity`) est projetée séparément et croît **uniquement** via la réduction du CRD (aucun taux, aucune appréciation modélisée) — l'immo ne « rend » pas au taux financier. Projeté total = flux financier + flux immo. (Correctif post-Task 8, voir Task 9 du plan.)
 - Recalcule les checkpoints année→montant, la date d'atteinte de l'objectif, et le « au rythme actuel ».
 - Toggle + taux **mémorisés**.
 

@@ -1361,6 +1361,225 @@ git commit -m "feat(projection): toggle + slider intérêts composés (long term
 
 ---
 
+### Task 9: Intérêts composés = base financière seule (exclure l'immo)
+
+**Contexte / correction :** la Task 8 applique le taux à **tout** le patrimoine net (`netWorth.total`, qui inclut l'équity immobilière). C'est faux : l'immo ne « rend » pas au taux financier, elle progresse uniquement via la réduction du CRD. On sépare donc deux flux : le **capital financier** (livrets/PEA/CTO/PER/PEE/AV) capitalise au taux `r` et reçoit les versements ; l'**équity immo** croît **uniquement** via le delta CRD mensuel, **sans** le taux. Aucune appréciation du bien n'est modélisée (décision validée avec l'utilisateur). Comme `netWorth.total = total_savings + total_equity` (`net_worth.rs:75`), la base de départ reste cohérente avec le « courant » affiché.
+
+**Files:**
+- Modify: `src/utils/projections.ts` (nouvelle signature à deux flux pour `computeYearlyCheckpoints` + `monthsToTargetWithInterest` ; `computeSavingsMonthlyGrowth` remplace `computeUltimateMonthlyGrowth`)
+- Modify: `src/utils/__tests__/projections.test.ts` (adapter à la nouvelle signature + test « le taux n'affecte que le financier »)
+- Modify: `src/components/UltimateTargetCard.tsx` (passer les deux flux)
+
+**Interfaces:**
+- Produces :
+  - `interface ProjectionStreams { financialStart; savingsMonthly; realEstateStart; realEstateMonthly; target; annualRate? }`
+  - `computeYearlyCheckpoints(inputs: ProjectionStreams): YearlyCheckpoint[]`
+  - `monthsToTargetWithInterest(inputs: ProjectionStreams): number | null`
+  - `computeSavingsMonthlyGrowth(projection: Projection | null): number`
+- Consumes : `computeMonthlyCrdDelta` (existant), `netWorth.total_savings` / `netWorth.total_equity`.
+
+- [ ] **Step 1: Mettre à jour les tests** — dans `src/utils/__tests__/projections.test.ts`, remplacer les appels par la forme objet et **ajouter** le test d'exclusion de l'immo :
+
+```ts
+import { describe, it, expect } from "vitest";
+import { computeYearlyCheckpoints, monthsToTargetWithInterest } from "../projections";
+
+describe("computeYearlyCheckpoints — deux flux (financier vs immo)", () => {
+  it("taux 0 => somme linéaire des deux flux (non-régression)", () => {
+    const now = new Date();
+    const monthsFirstYear = 12 - now.getMonth();
+    const cps = computeYearlyCheckpoints({
+      financialStart: 10000, savingsMonthly: 1000,
+      realEstateStart: 0, realEstateMonthly: 0,
+      target: 1_000_000, annualRate: 0,
+    });
+    expect(cps[0].projected).toBeCloseTo(10000 + 1000 * monthsFirstYear, 2);
+  });
+
+  it("un taux positif projette au-dessus du linéaire (capital financier)", () => {
+    const base = { financialStart: 10000, savingsMonthly: 1000, realEstateStart: 0, realEstateMonthly: 0, target: 1_000_000 };
+    const linear = computeYearlyCheckpoints({ ...base, annualRate: 0 });
+    const withRate = computeYearlyCheckpoints({ ...base, annualRate: 0.05 });
+    const i = Math.min(2, linear.length - 1, withRate.length - 1);
+    expect(withRate[i].projected).toBeGreaterThan(linear[i].projected);
+  });
+
+  it("le taux n'affecte QUE le financier, pas l'immo", () => {
+    // Tout en immo, zéro financier : un taux élevé ne doit RIEN changer.
+    const immoOnly = { financialStart: 0, savingsMonthly: 0, realEstateStart: 100000, realEstateMonthly: 0, target: 1_000_000 };
+    const r0 = computeYearlyCheckpoints({ ...immoOnly, annualRate: 0 });
+    const r10 = computeYearlyCheckpoints({ ...immoOnly, annualRate: 0.10 });
+    // Aucune croissance dans les deux cas (immo plat, financier nul) → projections identiques.
+    expect(r10).toEqual(r0);
+    // Même capital placé en financier, lui, croît.
+    const finGrows = computeYearlyCheckpoints({ financialStart: 100000, savingsMonthly: 0, realEstateStart: 0, realEstateMonthly: 0, target: 1_000_000, annualRate: 0.10 });
+    expect(finGrows.length).toBeGreaterThan(0);
+    expect(finGrows[0].projected).toBeGreaterThan(100000);
+  });
+
+  it("monthlyAvg total<=0 et taux 0 => aucun checkpoint", () => {
+    expect(computeYearlyCheckpoints({ financialStart: 10000, savingsMonthly: 0, realEstateStart: 0, realEstateMonthly: 0, target: 50000, annualRate: 0 })).toEqual([]);
+  });
+});
+
+describe("monthsToTargetWithInterest — deux flux", () => {
+  it("cible déjà atteinte => 0", () => {
+    expect(monthsToTargetWithInterest({ financialStart: 40000, savingsMonthly: 500, realEstateStart: 20000, realEstateMonthly: 0, target: 50000, annualRate: 0 })).toBe(0);
+  });
+
+  it("taux 0 => équivaut à la progression linéaire cumulée", () => {
+    // (50000 - 10000) / 1000 = 40 mois
+    expect(monthsToTargetWithInterest({ financialStart: 10000, savingsMonthly: 1000, realEstateStart: 0, realEstateMonthly: 0, target: 50000, annualRate: 0 })).toBe(40);
+  });
+
+  it("un taux positif atteint la cible plus tôt (via le financier)", () => {
+    const base = { financialStart: 10000, savingsMonthly: 1000, realEstateStart: 0, realEstateMonthly: 0, target: 50000 };
+    const linear = monthsToTargetWithInterest({ ...base, annualRate: 0 })!;
+    const withRate = monthsToTargetWithInterest({ ...base, annualRate: 0.06 })!;
+    expect(withRate).toBeLessThan(linear);
+  });
+
+  it("tout nul => null", () => {
+    expect(monthsToTargetWithInterest({ financialStart: 10000, savingsMonthly: 0, realEstateStart: 0, realEstateMonthly: 0, target: 50000, annualRate: 0 })).toBeNull();
+  });
+});
+```
+
+- [ ] **Step 2: Lancer les tests pour vérifier l'échec**
+
+Run: `npx vitest run src/utils/__tests__/projections.test.ts`
+Expected: FAIL (l'ancienne signature positionnelle ne compile plus / résultats faux).
+
+- [ ] **Step 3: Réécrire les fonctions** — dans `src/utils/projections.ts` :
+
+Remplacer `computeYearlyCheckpoints` et `monthsToTargetWithInterest` par la forme à deux flux, et remplacer `computeUltimateMonthlyGrowth` par `computeSavingsMonthlyGrowth` :
+
+```ts
+export interface ProjectionStreams {
+  /** Capital financier (livrets, PEA, CTO, PER, PEE, AV…) — capitalise au taux. */
+  financialStart: number;
+  /** Versements + gains mensuels moyens sur le capital financier. */
+  savingsMonthly: number;
+  /** Équity immobilière de départ — ne capitalise PAS au taux. */
+  realEstateStart: number;
+  /** Croissance mensuelle de l'équity immo (réduction du CRD). */
+  realEstateMonthly: number;
+  /** Objectif patrimonial total. */
+  target: number;
+  /** Rendement annuel appliqué au SEUL capital financier (0 = linéaire). */
+  annualRate?: number;
+}
+
+export function computeYearlyCheckpoints(inputs: ProjectionStreams): YearlyCheckpoint[] {
+  const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
+  const annualRate = inputs.annualRate ?? 0;
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const checkpoints: YearlyCheckpoint[] = [];
+  const rm = annualRate > 0 ? Math.pow(1 + annualRate, 1 / 12) - 1 : 0;
+  if (savingsMonthly + realEstateMonthly <= 0 && rm <= 0) return checkpoints;
+  let financial = financialStart;
+  let realEstate = realEstateStart;
+  let startMonth = now.getMonth();
+  for (let year = currentYear; financial + realEstate < target && year <= currentYear + 20; year++) {
+    for (let m = startMonth; m <= 11; m++) {
+      financial = financial * (1 + rm) + savingsMonthly;
+      realEstate += realEstateMonthly;
+      if (financial + realEstate >= target) break;
+    }
+    checkpoints.push({ year, projected: Math.min(financial + realEstate, target) });
+    if (financial + realEstate >= target) break;
+    startMonth = 0;
+  }
+  return checkpoints;
+}
+
+/**
+ * Nombre de mois pour atteindre `target`. Le capital financier capitalise au
+ * taux mensuel `(1+annualRate)^(1/12)-1` et reçoit `savingsMonthly` ; l'immo
+ * croît linéairement via `realEstateMonthly` (aucun taux). 0 si déjà atteint,
+ * null si hors d'atteinte (> 100 ans) ou progression nulle.
+ */
+export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | null {
+  const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
+  const annualRate = inputs.annualRate ?? 0;
+  if (financialStart + realEstateStart >= target) return 0;
+  const rm = annualRate > 0 ? Math.pow(1 + annualRate, 1 / 12) - 1 : 0;
+  if (savingsMonthly + realEstateMonthly <= 0 && rm <= 0) return null;
+  let financial = financialStart;
+  let realEstate = realEstateStart;
+  for (let m = 1; m <= 1200; m++) {
+    financial = financial * (1 + rm) + savingsMonthly;
+    realEstate += realEstateMonthly;
+    if (financial + realEstate >= target) return m;
+  }
+  return null;
+}
+```
+
+Remplacer `computeUltimateMonthlyGrowth` (supprimer) par le helper « épargne seule » (les propriétés + CRD sont désormais gérés séparément par le composant) :
+
+```ts
+/** Rythme mensuel du SEUL capital financier (versements + gains), hors immo. */
+export function computeSavingsMonthlyGrowth(projection: Projection | null): number {
+  return projection
+    ? projection.per_account.reduce(
+        (sum, a) => sum + a.monthly_avg_contribution + a.monthly_avg_gain,
+        0,
+      )
+    : 0;
+}
+```
+
+(`computeMonthlyCrdDelta` reste inchangé et exporté.)
+
+- [ ] **Step 4: Lancer les tests pour vérifier le succès**
+
+Run: `npx vitest run src/utils/__tests__/projections.test.ts`
+Expected: PASS.
+
+- [ ] **Step 5: Adapter `UltimateTargetCard`** — dans `src/components/UltimateTargetCard.tsx` :
+
+Import (remplacer `computeUltimateMonthlyGrowth` par les deux helpers) :
+
+```tsx
+import { computeYearlyCheckpoints, computeSavingsMonthlyGrowth, computeMonthlyCrdDelta, monthsToTargetWithInterest } from "../utils/projections";
+```
+
+Remplacer le calcul (`monthlyAvg` / `checkpoints` / `paceMonths`, lignes ~83-97) par :
+
+```tsx
+  const savingsMonthly = computeSavingsMonthlyGrowth(projection);
+  const realEstateMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
+  const effectiveRate = interestOn ? rate : 0;
+  const streams = {
+    financialStart: netWorth?.total_savings ?? 0,
+    savingsMonthly,
+    realEstateStart: netWorth?.total_equity ?? 0,
+    realEstateMonthly,
+    target: ultimateTarget.amount,
+    annualRate: effectiveRate,
+  };
+  const checkpoints = computeYearlyCheckpoints(streams);
+  const paceMonths = monthsToTargetWithInterest(streams);
+```
+
+`currentNW = netWorth?.total ?? 0` reste inchangé (affichage courant + barre de progression). Comme `total == total_savings + total_equity`, la base de projection (`financialStart + realEstateStart`) égale le courant affiché.
+
+- [ ] **Step 6: Vérifier suite + tsc**
+
+Run: `npx vitest run && npx tsc --noEmit`
+Expected: PASS (dont `UltimateTargetCard.interest.test.tsx` de la Task 8, dont la fixture `netWorth` a déjà `total_savings`/`total_equity`) + 0 erreur tsc.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/utils/projections.ts src/utils/__tests__/projections.test.ts src/components/UltimateTargetCard.tsx
+git commit -m "fix(projection): intérêts composés appliqués au seul capital financier (immo via CRD)"
+```
+
+---
+
 ## Vérification finale (après toutes les tâches)
 
 - [ ] Backend : `cd src-tauri && cargo test` → tout vert.
