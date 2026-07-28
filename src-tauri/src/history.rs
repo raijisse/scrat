@@ -47,6 +47,24 @@ impl DatedSeries {
         let pos = (date - d1).num_days() as f64;
         Some(v1 + (v2 - v1) * (pos / span))
     }
+
+    /// Step-hold lookup: the last known value at or before `date` (piecewise
+    /// constant), clamped to the first/last point outside the range. Unlike
+    /// `value_at`, it never interpolates — correct for quantities that change in
+    /// discrete steps on observation dates (cash balances), where interpolating
+    /// fabricates intermediate values that never existed (e.g. smearing a stock
+    /// purchase's cash drop backwards onto the preceding day).
+    pub(crate) fn value_at_hold(&self, date: NaiveDate) -> Option<f64> {
+        let pts = &self.points;
+        if pts.is_empty() {
+            return None;
+        }
+        if date <= pts[0].0 {
+            return Some(pts[0].1);
+        }
+        let idx = pts.partition_point(|(d, _)| *d <= date);
+        Some(pts[idx - 1].1)
+    }
 }
 
 /// Cash series for one account: initial_balance anchored at the global series
@@ -391,7 +409,11 @@ pub fn compute_history(
             let cash = if ctx.pure_brokerage {
                 0.0
             } else {
-                ctx.cash.value_at(date).unwrap_or(ctx.account.initial_balance)
+                // Step-hold, not interpolate: cash moves in discrete steps on
+                // transaction dates. Interpolating smears a later balance change
+                // (e.g. cash spent on shares) backwards onto in-between days,
+                // fabricating dips that never happened.
+                ctx.cash.value_at_hold(date).unwrap_or(ctx.account.initial_balance)
             };
             let invest = if ctx.positions.is_empty() {
                 0.0
@@ -939,8 +961,9 @@ mod tests {
         let today = d("2026-06-11");
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
         let m1 = perf.m1.unwrap();
-        // V_start at 2026-05-11: linear between (05-01, 1000) and (06-01, 1300): 1000 + 300×(10/31)
-        let v_start = 1000.0 + 300.0 * (10.0 / 31.0);
+        // V_start at 2026-05-11: step-held to the last known balance (the 05-01
+        // entry = 1000) — cash is piecewise-constant, never interpolated.
+        let v_start = 1000.0;
         assert!((m1.gain_eur - (1300.0 - v_start - 200.0)).abs() < 1e-6);
         assert!((m1.gain_pct.unwrap() - (m1.gain_eur / v_start * 100.0)).abs() < 1e-6);
     }
@@ -1122,6 +1145,46 @@ mod tests {
         let flat = accounts_hist.get("vieux-livret").unwrap();
         assert_eq!(flat.len(), points.len()); // every day of the series
         assert!(flat.iter().all(|p| (p.total - 2_000.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn account_history_cash_step_holds_no_interpolated_dip() {
+        // Regression: cash changes in discrete steps (on transaction dates), so a
+        // balance drop entered on day 3 must NOT be smeared back onto day 2 by
+        // linear interpolation. Real bug: a PEA cash entry of 1700.53 (Jul 25)
+        // then 766.88 (Jul 27, cash spent on shares) fabricated a ~466 € dip on
+        // Jul 26 (a Sunday with no entry). Reduced here to a cash-only account.
+        let mut data = base_data();
+        let mut livret = make_account("livret", 1_000.0);
+        livret.envelope_type = EnvelopeType::LivretA;
+        data.accounts.push(livret);
+        data.entries.push(Entry {
+            id: "a".into(), account_id: "livret".into(), date: d("2026-06-01"),
+            contribution: 0.0, balance: 1_000.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        data.entries.push(Entry {
+            id: "b".into(), account_id: "livret".into(), date: d("2026-06-03"),
+            contribution: 0.0, balance: 0.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        let (_pts, _perf, ah) =
+            compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-03"));
+        let hist = ah.get("livret").unwrap();
+        let day2 = hist.iter().find(|p| p.date == d("2026-06-02")).unwrap();
+        // Step-hold: last known balance (1000), NOT the interpolated 500.
+        assert!((day2.total - 1_000.0).abs() < 1e-9, "expected step-held 1000, got {}", day2.total);
+    }
+
+    #[test]
+    fn value_at_hold_carries_last_known_forward() {
+        let s = DatedSeries::from_points(vec![(d("2026-06-01"), 1_000.0), (d("2026-06-03"), 0.0)]);
+        assert_eq!(s.value_at_hold(d("2026-05-31")), Some(1_000.0)); // before first → clamp low
+        assert_eq!(s.value_at_hold(d("2026-06-01")), Some(1_000.0));
+        assert_eq!(s.value_at_hold(d("2026-06-02")), Some(1_000.0)); // held, NOT interpolated 500
+        assert_eq!(s.value_at_hold(d("2026-06-03")), Some(0.0));
+        assert_eq!(s.value_at_hold(d("2026-06-10")), Some(0.0)); // after last → clamp high
+        assert_eq!(DatedSeries::from_points(vec![]).value_at_hold(d("2026-06-02")), None);
     }
 
     // --- compute_dividends tests ---
