@@ -26,7 +26,7 @@ export function createWebApiInvoke(api: Api): { invoke: InvokeFn; currentProfile
       case "get_all_data":
         return api.getAllData(_currentProfile);
       case "add_entry":
-        return api.addEntry(_currentProfile, args!.accountId, args!.date, args!.contribution, args!.balance);
+        return api.addEntry(_currentProfile, args!.accountId, args!.date, args!.contribution, args!.balance, args!.deductible ?? false);
       case "add_property_update":
         return api.addPropertyUpdate(_currentProfile, args!.propertyId, args!.date, args!.estimatedValue, args!.crd);
       case "add_property":

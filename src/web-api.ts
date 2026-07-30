@@ -121,12 +121,14 @@ export function addEntry(
   date: string,
   contribution: number,
   balance: number,
+  deductible: boolean,
 ): Promise<Entry> {
   return postJson(`/api/entry/${profile}`, {
     account_id: accountId,
     date,
     contribution,
     balance,
+    deductible,
   });
 }
 

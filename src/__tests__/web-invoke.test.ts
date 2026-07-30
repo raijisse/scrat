@@ -34,11 +34,12 @@ describe("createWebApiInvoke", () => {
     expect(api.getAllData).toHaveBeenCalledWith("eva");
   });
 
-  it("route une écriture (add_entry) avec ses args", async () => {
+  it("route une écriture (add_entry) avec ses args, deductible inclus", async () => {
     const api = fakeApi();
     const { invoke } = createWebApiInvoke(api);
-    await invoke("add_entry", { accountId: "pea", date: "2026-01-01", contribution: 10, balance: 100 });
-    expect(api.addEntry).toHaveBeenCalledWith("regis", "pea", "2026-01-01", 10, 100);
+    // Régression : le flag deductible (versement PER) doit être transmis, pas jeté.
+    await invoke("add_entry", { accountId: "per", date: "2026-01-01", contribution: 10, balance: 100, deductible: true });
+    expect(api.addEntry).toHaveBeenCalledWith("regis", "per", "2026-01-01", 10, 100, true);
   });
 
   it("route les setters de classe d'actif avec le profil courant", async () => {

@@ -25,6 +25,10 @@ struct AddEntryPayload {
     date: NaiveDate,
     contribution: f64,
     balance: f64,
+    /// PER contributions can be income-tax deductible. Defaults to false so old
+    /// clients that omit the field keep their prior (non-deductible) behavior.
+    #[serde(default)]
+    deductible: bool,
 }
 
 #[derive(Deserialize)]
@@ -473,7 +477,7 @@ async fn post_entry(
         payload.date,
         payload.contribution,
         payload.balance,
-        false, // deductible not exposed via web API yet (desktop checkbox is Task 7)
+        payload.deductible,
     ).map_err(storage_err)?;
     // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(entry))
@@ -948,6 +952,28 @@ mod tests {
             .body(Body::from("{}")).unwrap();
         let resp = router.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "POST sans Authorization → 401");
+    }
+
+    #[tokio::test]
+    async fn post_entry_persists_deductible_flag() {
+        // Regression: the web/iOS add_entry path dropped `deductible` and the
+        // handler hardcoded `false`, so PER contributions made from mobile/PWA
+        // were silently non-deductible (no PER tax saving). The flag must survive.
+        let (_dir, _guard) = set_temp_data_dir("post-entry-deductible");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let body = r#"{"account_id":"per","date":"2026-07-30","contribution":300.0,"balance":3264.0,"deductible":true}"#;
+        let post = Request::builder()
+            .method("POST").uri("/api/entry/regis")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::from(body)).unwrap();
+        let resp = router.oneshot(post).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "POST /api/entry → 200");
+        let data = storage::load_data("regis").unwrap();
+        let e = data.entries.iter()
+            .find(|e| e.account_id == "per" && (e.contribution - 300.0).abs() < 1e-9)
+            .expect("entry persisted");
+        assert!(e.deductible, "deductible must survive the web API (handler used to hardcode false)");
     }
 
     #[tokio::test]
