@@ -32,6 +32,12 @@ struct AddEntryPayload {
 }
 
 #[derive(Deserialize)]
+struct SimulatePerQuery {
+    household_id: String,
+    extra: f64,
+}
+
+#[derive(Deserialize)]
 struct AddPropertyUpdatePayload {
     property_id: String,
     date: NaiveDate,
@@ -483,6 +489,17 @@ async fn post_entry(
     Ok(Json(entry))
 }
 
+async fn get_simulate_per(
+    Path(_profile): Path<String>,
+    Query(q): Query<SimulatePerQuery>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    // Read-only PER simulation ("si je verse en plus"). Households are global,
+    // so the profile path segment is accepted for URL consistency but unused.
+    let sim = crate::commands::tax::simulate_per(&q.household_id, q.extra)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(sim))
+}
+
 async fn post_property_update(
     Path(profile): Path<String>,
     Json(payload): Json<AddPropertyUpdatePayload>,
@@ -796,6 +813,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/currency/{profile}", get(get_currency))
         .route("/api/currency/{profile}", post(post_currency))
         .route("/api/all/{profile}", get(get_all_data))
+        .route("/api/simulate-per/{profile}", get(get_simulate_per))
         .route("/api/entry/{profile}", post(post_entry))
         .route("/api/entry/{profile}/{id}", axum::routing::delete(delete_entry_handler))
         .route("/api/account/{profile}/{id}", axum::routing::delete(delete_account_handler))
@@ -974,6 +992,22 @@ mod tests {
             .find(|e| e.account_id == "per" && (e.contribution - 300.0).abs() < 1e-9)
             .expect("entry persisted");
         assert!(e.deductible, "deductible must survive the web API (handler used to hardcode false)");
+    }
+
+    #[tokio::test]
+    async fn simulate_per_route_is_wired() {
+        // Regression: the PER simulator was missing from the web/iOS path entirely.
+        // A wired route + handler returns 400 for an unknown household (handler ran),
+        // NOT 404 (which would mean the route doesn't exist).
+        let (_dir, _guard) = set_temp_data_dir("simulate-per-wired");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let req = Request::builder()
+            .method("GET").uri("/api/simulate-per/regis?household_id=nope&extra=300")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST,
+                   "GET /api/simulate-per doit être routé (household inconnu → 400, pas 404)");
     }
 
     #[tokio::test]

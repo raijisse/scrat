@@ -78,14 +78,20 @@ pub fn delete_household(_state: State<'_, AppState>, household_id: String) -> Re
     storage::delete_household(&household_id).map_err(se)
 }
 
-#[tauri::command]
-pub fn simulate_per_contribution(_state: State<'_, AppState>, household_id: String, extra: f64) -> Result<SimResult, String> {
+/// Shared impl (no Tauri State) so the desktop command AND the web HTTP handler
+/// use one implementation. Households are global (not profile-scoped).
+pub fn simulate_per(household_id: &str, extra: f64) -> Result<SimResult, String> {
     let households = storage::load_households().map_err(se)?.households;
     let h = households.iter().find(|h| h.id == household_id)
         .ok_or_else(|| "household not found".to_string())?;
     let data = load_declarant_data(std::slice::from_ref(h));
     let year = Local::now().year();
     Ok(simulate(h, &data, year, extra))
+}
+
+#[tauri::command]
+pub fn simulate_per_contribution(_state: State<'_, AppState>, household_id: String, extra: f64) -> Result<SimResult, String> {
+    simulate_per(&household_id, extra)
 }
 
 /// Compute savings for the dashboard, degrading to empty (logged) on storage error

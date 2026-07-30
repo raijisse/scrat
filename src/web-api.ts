@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult } from "./types";
 
 let _apiBase = "";
 
@@ -130,6 +130,14 @@ export function addEntry(
     balance,
     deductible,
   });
+}
+
+export function simulatePerContribution(
+  profile: string,
+  householdId: string,
+  extra: number,
+): Promise<SimResult> {
+  return get(`/api/simulate-per/${profile}?household_id=${encodeURIComponent(householdId)}&extra=${extra}`);
 }
 
 export function addPropertyUpdate(

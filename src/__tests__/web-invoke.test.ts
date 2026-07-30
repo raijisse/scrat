@@ -6,6 +6,7 @@ function fakeApi() {
     getProfiles: vi.fn().mockResolvedValue([{ id: "regis" }]),
     getAllData: vi.fn().mockResolvedValue({ accounts: [] }),
     addEntry: vi.fn().mockResolvedValue({ id: "e1" }),
+    simulatePerContribution: vi.fn().mockResolvedValue({ saving: 90, marginal_rate: 0.3, deductible_capped: false }),
   } as any;
 }
 
@@ -32,6 +33,13 @@ describe("createWebApiInvoke", () => {
     await invoke("set_current_profile", { profileId: "eva" });
     await invoke("get_all_data");
     expect(api.getAllData).toHaveBeenCalledWith("eva");
+  });
+
+  it("route simulate_per_contribution (câblage mobile du simulateur PER)", async () => {
+    const api = fakeApi();
+    const { invoke } = createWebApiInvoke(api);
+    await invoke("simulate_per_contribution", { householdId: "foyer-1", extra: 300 });
+    expect(api.simulatePerContribution).toHaveBeenCalledWith("regis", "foyer-1", 300);
   });
 
   it("route une écriture (add_entry) avec ses args, deductible inclus", async () => {
