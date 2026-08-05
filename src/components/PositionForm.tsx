@@ -3,6 +3,7 @@ import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
 import type { Account, Portfolio, SearchResult } from "../types";
 import { lastCash } from "../utils/cash";
+import { useMoney } from "../utils/money";
 import "./PositionForm.css";
 
 interface Props {
@@ -14,7 +15,8 @@ interface Props {
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
 export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
-  const { entries, accounts: allAccounts = [] } = useAppData();
+  const { entries, accounts: allAccounts = [], currency } = useAppData();
+  const money = useMoney();
   const [mode, setMode] = useState<"add" | "delete">("add");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [query, setQuery] = useState("");
@@ -180,7 +182,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
       {mode === "add" && step === "funding" ? (
         <div className="pf-funding">
           <p className="pf-funding-title">
-            {shares} parts de {ticker} (~{cost.toFixed(2)} €) — achat depuis le cash.
+            {shares} parts de {ticker} (~{money(cost, currency)}) — achat depuis le cash.
           </p>
           {needsDeposit && (
             <div className="pf-funding-amount">
@@ -195,7 +197,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
                 onChange={(e) => setDeposit(e.target.value)}
               />
               <p className="pf-funding-warning">
-                Cash insuffisant ({currentCash.toFixed(0)} €). Dépose au moins {shortfall.toFixed(0)} € ; le surplus reste en cash.
+                Cash insuffisant ({money(currentCash, currency)}). Dépose au moins {money(shortfall, currency)} ; le surplus reste en cash.
               </p>
             </div>
           )}

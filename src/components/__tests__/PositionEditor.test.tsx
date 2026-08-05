@@ -2,13 +2,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PositionEditor } from "../PositionEditor";
 import type { Position } from "../../types";
+import { PrivacyProvider, PRIVACY_KEY } from "../../PrivacyContext";
+import { MASK } from "../../utils/money";
 
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
 const pos: Position = { id: "p1", account_id: "pea", ticker: "BNP.PA", label: "BNP", shares: 4, avg_cost: 80, shares_history: [] };
 
-beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(undefined); });
+beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(undefined); localStorage.clear(); });
 
 describe("PositionEditor", () => {
   it("buy with enough cash spends cash, no versement", async () => {
@@ -74,5 +76,28 @@ describe("PositionEditor", () => {
     fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "10" } }); // holds 4
     expect(screen.getByText(/ne détiens que 4 parts/i)).toBeTruthy();
     expect((screen.getByText(/confirmer/i) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows real Coût/cash-insuffisant amounts when privacy is off, masks them when privacy is on", () => {
+    const renderShort = () => render(
+      <PrivacyProvider>
+        <PositionEditor accountId="pea" mode="buy" position={pos} livePrice={100} currentCash={100} onDone={vi.fn()} onClose={vi.fn()} />
+      </PrivacyProvider>,
+    );
+
+    localStorage.setItem(PRIVACY_KEY, "visible");
+    const visible = renderShort();
+    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } }); // cost 600 > cash 100
+    expect(visible.container.querySelector(".pe-amount")?.textContent).toMatch(/600/);
+    expect(visible.container.querySelector(".pe-hint")?.textContent).toMatch(/100/);
+    visible.unmount();
+
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    const hidden = renderShort();
+    fireEvent.change(screen.getByLabelText(/parts/i), { target: { value: "6" } });
+    expect(hidden.container.querySelector(".pe-amount")?.textContent).toContain(MASK);
+    expect(hidden.container.querySelector(".pe-amount")?.textContent).not.toMatch(/600/);
+    expect(hidden.container.querySelector(".pe-hint")?.textContent).toContain(MASK);
+    expect(hidden.container.querySelector(".pe-hint")?.textContent).not.toMatch(/500/);
   });
 });

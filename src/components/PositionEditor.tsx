@@ -2,6 +2,7 @@ import { useState, useRef } from "react";
 import { invoke } from "../invoke-adapter";
 import type { AssetClass, Position } from "../types";
 import { CLASS_LABELS } from "../utils";
+import { useMoney } from "../utils/money";
 import "./PositionEditor.css";
 
 type Mode = "buy" | "sell" | "correct";
@@ -12,11 +13,13 @@ interface Props {
   position?: Position;      // undefined → buy a new position (ticker field shown)
   livePrice?: number | null;
   currentCash: number;
+  currency?: string;
   onDone: () => void;       // caller reloads
   onClose: () => void;
 }
 
-export function PositionEditor({ accountId, mode, position, livePrice, currentCash, onDone, onClose }: Props) {
+export function PositionEditor({ accountId, mode, position, livePrice, currentCash, currency = "EUR", onDone, onClose }: Props) {
+  const money = useMoney();
   const [shares, setShares] = useState(mode === "correct" ? String(position?.shares ?? "") : "");
   const [pru, setPru] = useState(mode === "correct" ? String(position?.avg_cost ?? "") : "");
   const [price, setPrice] = useState(livePrice != null ? String(livePrice) : "");
@@ -111,13 +114,13 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
         </div>
       )}
       {mode !== "correct" && Number.isFinite(amount) && (
-        <p className="pe-amount">{mode === "buy" ? "Coût" : "Produit"} : {amount.toFixed(2)} €</p>
+        <p className="pe-amount">{mode === "buy" ? "Coût" : "Produit"} : {money(amount, currency)}</p>
       )}
 
       {mode === "buy" && needsDeposit && (
         <label className="form-field"><span className="form-label">Versement préalable</span>
           <input className="form-input" type="number" step="any" aria-label="Versement préalable" value={depositValue} onChange={(e) => setDeposit(e.target.value)} />
-          <span className="pe-hint">Cash insuffisant ({currentCash.toFixed(0)} €). Dépose au moins {shortfall.toFixed(0)} € ; le surplus reste en cash.</span>
+          <span className="pe-hint">Cash insuffisant ({money(currentCash, currency)}). Dépose au moins {money(shortfall, currency)} ; le surplus reste en cash.</span>
         </label>
       )}
 

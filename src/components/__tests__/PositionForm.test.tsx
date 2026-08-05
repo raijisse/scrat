@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Account, Entry } from "../../types";
+import { PrivacyProvider, PRIVACY_KEY } from "../../PrivacyContext";
+import { MASK } from "../../utils/money";
 
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({
@@ -10,7 +12,7 @@ vi.mock("../../invoke-adapter", () => ({
 // Per-test overridable entries so lastCash("pea") returns the cash we want.
 let mockEntries: Entry[] = [];
 vi.mock("../../AppDataContext", () => ({
-  useAppData: () => ({ entries: mockEntries, accounts: [] }),
+  useAppData: () => ({ entries: mockEntries, accounts: [], currency: "EUR" }),
 }));
 
 import { PositionForm } from "../PositionForm";
@@ -50,6 +52,7 @@ describe("PositionForm new-position add (wallet semantics)", () => {
       }
       return undefined;
     });
+    localStorage.clear();
   });
 
   it("new position with enough cash: add_position then one buy entry (contribution 0)", async () => {
@@ -148,5 +151,27 @@ describe("PositionForm new-position add (wallet semantics)", () => {
       expect(screen.getByText(/Position créée, mais l'écriture de financement a échoué/)).toBeInTheDocument()
     );
     expect(onPositionAdded).toHaveBeenCalledTimes(1);
+  });
+
+  it("masks the funding cost/cash-insuffisant amounts in privacy mode", async () => {
+    // lastCash("pea") = 100; cost 600 → shortfall 500
+    mockEntries = entriesWithCash(100);
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    const { container } = render(
+      <PrivacyProvider>
+        <PositionForm accounts={accounts} portfolios={{}} onPositionAdded={vi.fn()} />
+      </PrivacyProvider>,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Rechercher/), { target: { value: "amundi" } });
+    const result = await waitFor(() => screen.getByText("CW8.PA"));
+    fireEvent.click(result);
+    fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "6" } });
+    fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
+    fireEvent.click(screen.getByText("AJOUTER"));
+
+    expect(container.querySelector(".pf-funding-title")?.textContent).toContain(MASK);
+    expect(container.querySelector(".pf-funding-title")?.textContent).not.toMatch(/600/);
+    expect(container.querySelector(".pf-funding-warning")?.textContent).toContain(MASK);
+    expect(container.querySelector(".pf-funding-warning")?.textContent).not.toMatch(/500/);
   });
 });
