@@ -163,6 +163,13 @@
   max-width: 42ch;
 }
 
+/* 2nd pill (Annualisé/Cumulé), stacked under the perf line. When the Brut/Net*
+   toggle is also present (tax > 0), the 6px margin-top on both keeps them from
+   colliding — verified at ~375px in the media query below. */
+.hero-returnmode {
+  margin-top: 6px;
+}
+
 @media (max-width: 700px) {
   /* Card hero only — the full-bleed variant keeps its var-based padding so
      the negative margins always match the content padding. */

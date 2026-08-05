@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PerfUnitProvider } from "../../PerfUnitContext";
 import { sidebarSection } from "../../utils";
@@ -189,13 +189,18 @@ describe("DashboardPage", () => {
   });
 
   it("uses an honest 'depuis le …' label when daily history is shorter than the window", () => {
+    localStorage.clear();
     renderDashboard();
+    // The default Annualisé mode hides perfLabel (redundant with "/an") — switch to
+    // Cumulé to exercise the periodDeltaLabel wired into the perf line.
+    fireEvent.click(screen.getByRole("button", { name: /Cumulé/i }));
     // history spans 40 days < 1A window → label falls back to the curve start
     expect(screen.getByText(/depuis le/)).toBeInTheDocument();
     expect(screen.queryByText(/sur 1 an/)).toBeNull();
   });
 
   it("keeps the standard period label when daily history covers the window", () => {
+    localStorage.clear();
     mockAppData = {
       ...baseAppData,
       history: Array.from({ length: 400 }, (_, i) => ({
@@ -204,6 +209,7 @@ describe("DashboardPage", () => {
       })),
     } as unknown as typeof baseAppData;
     renderDashboard();
+    fireEvent.click(screen.getByRole("button", { name: /Cumulé/i }));
     expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
   });
 

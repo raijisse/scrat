@@ -100,4 +100,62 @@ describe("Hero", () => {
     );
     expect(screen.getByText(/700/)).toBeInTheDocument();
   });
+
+  it("shows the Annualisé/Cumulé toggle and defaults to the annualized return", () => {
+    localStorage.clear();
+    const { container } = render(
+      <Hero
+        netWorth={142380}
+        currency="EUR"
+        annualPctText="+68%"
+        perf={{ gain_eur: 1200, gain_pct: 9.3, return_annualized: 8, return_cumulative: 26 }}
+        period="1A"
+      />,
+    );
+    expect(container.querySelector(".hero-returnmode")).toBeTruthy();
+    expect(screen.getByText(/\+8,0\s*%\/an/)).toBeInTheDocument();
+  });
+
+  it("switches to the cumulative return on click and persists the choice", () => {
+    localStorage.clear();
+    render(
+      <Hero
+        netWorth={142380}
+        currency="EUR"
+        annualPctText="+68%"
+        perf={{ gain_eur: 1200, gain_pct: 9.3, return_annualized: 8, return_cumulative: 26 }}
+        period="1A"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Cumulé/i }));
+    expect(screen.getByText(/\+26,0\s*%/)).toBeInTheDocument();
+    expect(localStorage.getItem("scrat.return.mode")).toBe("cumule");
+  });
+
+  it("shows the short-period caveat when annualizing a 1M window, but not on 1A", () => {
+    localStorage.clear();
+    const perf = { gain_eur: 1200, gain_pct: 9.3, return_annualized: 8, return_cumulative: 26 };
+    const { container, rerender } = render(
+      <Hero netWorth={142380} currency="EUR" annualPctText="+68%" perf={perf} period="1M" />,
+    );
+    expect(container.querySelector(".hero-net-note")).toBeTruthy();
+    rerender(
+      <Hero netWorth={142380} currency="EUR" annualPctText="+68%" perf={perf} period="1A" />,
+    );
+    expect(container.querySelector(".hero-net-note")).toBeNull();
+  });
+
+  it("does not render the return toggle when period is not provided (legacy usage)", () => {
+    const { container } = render(
+      <Hero
+        netWorth={142380}
+        currency="EUR"
+        annualPctText="+68%"
+        perf={{ gain_eur: 1200, gain_pct: 9.3 }}
+        perfLabel="sur 1 an"
+      />,
+    );
+    expect(container.querySelector(".hero-returnmode")).toBeNull();
+    expect(screen.getByText(/\+9,3\s*%/)).toBeInTheDocument();
+  });
 });

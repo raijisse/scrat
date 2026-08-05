@@ -3,6 +3,8 @@ import {
   buildChartPoints,
   downsample,
   formatPerfStat,
+  formatReturn,
+  isShortPeriod,
   PERIOD_DELTA_LABEL,
   periodCutoffIso,
   periodDeltaLabel,
@@ -100,5 +102,29 @@ describe("chartSeries", () => {
 
   it("periodDeltaLabel falls back to the standard label on empty data", () => {
     expect(periodDeltaLabel("1A", [], new Date(2026, 5, 12))).toBe("sur 1 an");
+  });
+
+  it("formatReturn renders annualized and cumulative money-weighted return", () => {
+    const stat: PerfStat = { gain_eur: 0, gain_pct: 9, return_annualized: 8, return_cumulative: 26 };
+    expect(formatReturn(stat, "annualise")).toBe("+8,0 %/an");
+    expect(formatReturn(stat, "cumule")).toBe("+26,0 %");
+  });
+
+  it("formatReturn falls back to gain_pct when the XIRR is unavailable", () => {
+    const stat: PerfStat = { gain_eur: 0, gain_pct: 9, return_annualized: null, return_cumulative: null };
+    expect(formatReturn(stat, "annualise")).toBe("+9,0 %");
+    expect(formatReturn(stat, "cumule")).toBe("+9,0 %");
+  });
+
+  it("formatReturn returns undefined when there is no stat", () => {
+    expect(formatReturn(null, "annualise")).toBeUndefined();
+    expect(formatReturn(undefined, "cumule")).toBeUndefined();
+  });
+
+  it("isShortPeriod flags 1M/3M only", () => {
+    expect(isShortPeriod("1M")).toBe(true);
+    expect(isShortPeriod("3M")).toBe(true);
+    expect(isShortPeriod("1A")).toBe(false);
+    expect(isShortPeriod("Tout")).toBe(false);
   });
 });

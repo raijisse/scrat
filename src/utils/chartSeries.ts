@@ -86,3 +86,27 @@ export function formatPerfStat(
   }
   return `${stat.gain_pct >= 0 ? "+" : ""}${stat.gain_pct.toFixed(1).replace(".", ",")} %`;
 }
+
+export type ReturnMode = "annualise" | "cumule";
+
+export function isShortPeriod(period: Period): boolean {
+  return period === "1M" || period === "3M";
+}
+
+const fmtPct = (v: number, suffix: string) =>
+  `${v >= 0 ? "+" : ""}${v.toFixed(1).replace(".", ",")}${suffix}`;
+
+/** Rendement money-weighted pour le Hero : XIRR annualisé ("+8,0 %/an") ou son
+ *  équivalent cumulé sur la fenêtre ("+26,0 %"). Repli sur le gain_pct de période
+ *  quand le XIRR est indisponible (trop peu de flux / pas de racine). undefined
+ *  si aucune donnée de perf. (1 décimale partout, cohérent avec formatPerfStat.) */
+export function formatReturn(
+  stat: PerfStat | null | undefined,
+  mode: ReturnMode,
+): string | undefined {
+  if (!stat) return undefined;
+  if (mode === "annualise" && stat.return_annualized != null) return fmtPct(stat.return_annualized, " %/an");
+  if (mode === "cumule" && stat.return_cumulative != null) return fmtPct(stat.return_cumulative, " %");
+  if (stat.gain_pct != null) return fmtPct(stat.gain_pct, " %");
+  return undefined;
+}
