@@ -242,7 +242,7 @@ pub struct PerfStat {
     /// Money-weighted (XIRR) annualized return, percentage points (e.g. 8.0 = +8 %/an).
     #[serde(default)]
     pub return_annualized: Option<f64>,
-    /// Cumulative return over the window, derived from `return_annualized`: (1+r)^T − 1.
+    /// Cumulative return over the window (percent). Derived from the raw XIRR rate, not from the percent-scaled return_annualized.
     #[serde(default)]
     pub return_cumulative: Option<f64>,
 }
@@ -465,6 +465,11 @@ pub fn compute_history(
         let v_start = *invest_by_date.get(&w_start)?;
         let v_end = *invest_by_date.get(&today)?;
         let mut versements = 0.0;
+        // Money-weighted cashflows, built in lockstep with the versements sum so
+        // the two can never diverge: gain subtracts exactly the movements XIRR
+        // discounts. Investor outflows (initial value + versements) are negative,
+        // the final value positive.
+        let mut cfs: Vec<(NaiveDate, f64)> = vec![(w_start, -v_start)];
         for (i, ctx) in contexts.iter().enumerate() {
             if !ctx.account.envelope_type.is_investment() {
                 continue;
@@ -475,40 +480,34 @@ pub fn compute_history(
             // Contributions up to the grounded date are baked into that first
             // value — only contributions after it count separately.
             let entered = ctx.grounded.filter(|g| *g > w_start && *g <= today);
-            if entered.is_some() {
+            if let Some(g) = entered {
                 versements += value_at_grounded[i];
+                cfs.push((g, -value_at_grounded[i]));
             }
             // entered.is_some() → floor = g: contributions on/before g are
             // already inside value_at_grounded[i], counting them would double.
             // entered.is_none() → floor = w_start: standard window filter.
             let flow_floor = entered.unwrap_or(w_start);
-            versements += data
+            for e in data
                 .entries
                 .iter()
                 .filter(|e| e.account_id == ctx.account.id && e.date > flow_floor && e.date <= today)
-                .map(|e| e.contribution)
-                .sum::<f64>();
-        }
-        let gain_eur = v_end - v_start - versements;
-        let gain_pct = (v_start > 0.0).then(|| gain_eur / v_start * 100.0);
-
-        // Flux money-weighted de la fenêtre (mêmes bornes/filtre que le gain ci-dessus).
-        let mut cfs: Vec<(NaiveDate, f64)> = Vec::new();
-        cfs.push((w_start, -v_start));
-        for (i, ctx) in contexts.iter().enumerate() {
-            if !ctx.account.envelope_type.is_investment() { continue; }
-            let entered = ctx.grounded.filter(|g| *g > w_start && *g <= today);
-            if entered.is_some() { cfs.push((ctx.grounded.unwrap(), -value_at_grounded[i])); }
-            let floor = entered.unwrap_or(w_start);
-            for e in data.entries.iter().filter(|e| e.account_id == ctx.account.id && e.date > floor && e.date <= today) {
+            {
+                versements += e.contribution;
                 cfs.push((e.date, -e.contribution));
             }
         }
         cfs.push((today, v_end));
-        let return_annualized = xirr(&cfs);
+
+        let gain_eur = v_end - v_start - versements;
+        let gain_pct = (v_start > 0.0).then(|| gain_eur / v_start * 100.0);
+
+        // `raw` is the annualized XIRR ratio (e.g. 0.08). Cumulative is derived
+        // from it before it is rescaled to percent.
+        let raw = xirr(&cfs);
         let span_years = (today - w_start).num_days() as f64 / 365.0;
-        let return_cumulative = return_annualized.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0);
-        let return_annualized = return_annualized.map(|r| r * 100.0);
+        let return_cumulative = raw.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0);
+        let return_annualized = raw.map(|r| r * 100.0);
 
         Some(PerfStat { gain_eur, gain_pct, return_annualized, return_cumulative })
     };
@@ -1066,7 +1065,33 @@ mod tests {
         // invariance cumulé = (1+r)^T − 1, T = 365/365 = 1 an → cumulé ≈ annualisé ici
         let cum = y1.return_cumulative.expect("return_cumulative attendu");
         let expected_cum = ((1.0 + ann / 100.0).powf(365.0 / 365.0) - 1.0) * 100.0;
-        assert!((cum - expected_cum).abs() < 1e-6, "cumulé pas dérivé de l'annualisé: {cum}");
+        assert!((cum - expected_cum).abs() < 1e-6, "cumulé = (1+r)^T − 1 (à T=1 an, ≈ annualisé): {cum}");
+    }
+
+    #[test]
+    fn period_perf_all_cumulative_compounds_over_multiple_years() {
+        // 1000 € il y a 2 ans, 1210 € aujourd'hui, aucun versement :
+        // XIRR annualisé = 10 %/an ; cumulé = (1,1² − 1) = 21 % — le cumulé ≠ l'annualisé
+        // prouve que la composition (1+r)^T est bien appliquée.
+        let mut data = invest_data();
+        data.entries.push(Entry {
+            id: "e0".into(), account_id: "pea".into(), date: d("2024-06-11"),
+            contribution: 0.0, balance: 1000.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
+            contribution: 0.0, balance: 1210.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        let today = d("2026-06-11");
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let all = perf.all.unwrap();
+        let ann = all.return_annualized.expect("all.return_annualized");
+        let cum = all.return_cumulative.expect("all.return_cumulative");
+        assert!((ann - 10.0).abs() < 0.15, "annualisé ~10 %/an attendu, obtenu {ann}");
+        assert!((cum - 21.0).abs() < 0.30, "cumulé ~21 % attendu (composition sur 2 ans), obtenu {cum}");
+        assert!(cum > ann + 5.0, "le cumulé doit nettement dépasser l'annualisé sur >1 an");
     }
 
     #[test]
