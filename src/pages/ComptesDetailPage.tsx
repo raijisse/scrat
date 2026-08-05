@@ -326,6 +326,7 @@ export function ComptesDetailPage() {
                     position={line.position}
                     livePrice={line.current_price}
                     currentCash={currentCash}
+                    currency={currency}
                     onDone={() => reload()}
                     onClose={() => setEditor(null)}
                   />
