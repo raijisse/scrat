@@ -1,0 +1,154 @@
+import type { AssetClass, EnvelopeType, Household } from "./types";
+
+/**
+ * Typed manifest of every Tauri command the web/iOS invoke path handles
+ * (see web-invoke.ts). Mapping a command → its args type here makes an
+ * unhandled command a *compile* error in web-invoke's handler map, instead
+ * of a silent runtime no-op — that silent gap is what let `deductible` and
+ * `simulate_per_contribution` ship broken on mobile/PWA while working on
+ * desktop (Tauri talks to Rust directly and never goes through this map).
+ *
+ * Commands the web path legitimately does NOT expose (Tauri-only getters,
+ * the durable offline-cache backend, etc.) are NOT listed here — see the
+ * `TAURI_ONLY` allowlist in src/__tests__/command-wiring.test.ts.
+ *
+ * Args only; result typing is intentionally out of scope (see task note).
+ */
+export interface CommandMap {
+  // profiles — get/set_current_profile are LOCAL (closure state, no HTTP call)
+  get_profiles: undefined;
+  get_current_profile: undefined;
+  set_current_profile: { profileId: string };
+
+  // dashboard
+  get_all_data: undefined;
+
+  // accounts / entries
+  add_entry: {
+    accountId: string;
+    date: string;
+    contribution: number;
+    balance: number;
+    /** Versement PER déductible — defaults to false when omitted. */
+    deductible?: boolean;
+  };
+  delete_entry: { entryId: string };
+  delete_account: { accountId: string };
+  add_account: {
+    label: string;
+    envelopeType: EnvelopeType;
+    initialBalance: number;
+    target: number;
+    openingDate?: string | null;
+    totalDeposits?: number | null;
+  };
+  update_account: {
+    accountId: string;
+    label: string;
+    envelopeType: EnvelopeType;
+    openingDate?: string | null;
+    initialBalance: number;
+    totalDeposits?: number | null;
+  };
+  set_account_target: { accountId: string; target: number };
+  set_projection_interest: { enabled: boolean; rate: number };
+  set_pace_override: { accountId: string; month: string; included: boolean };
+  set_yearly_targets: {
+    archiveYear: number;
+    targets: { account_id: string; target: number }[];
+  };
+  set_currency: { currency: string };
+  set_account_envelope: {
+    accountId: string;
+    envelopeType: EnvelopeType;
+    openingDate?: string | null;
+  };
+  set_account_asset_class: { accountId: string; assetClass?: AssetClass | null };
+
+  // properties
+  add_property: { label: string; purchasePrice: number; share: number };
+  add_property_update: {
+    propertyId: string;
+    date: string;
+    estimatedValue: number;
+    crd: number;
+  };
+
+  // badges (kept for parity — /badges is currently redirected on web, unused)
+  get_badges: undefined;
+  unlock_badge: { badgeId: string; date: string };
+  set_ultimate_target: { amount: number; targetDate?: string | null };
+  clear_ultimate_target: undefined;
+
+  // portfolio
+  add_position: {
+    accountId: string;
+    ticker: string;
+    label: string;
+    shares: number;
+    avgCost: number;
+  };
+  update_position: { positionId: string; shares: number; avgCost: number };
+  set_position_asset_class: { positionId: string; assetClass?: AssetClass | null };
+  delete_position: { positionId: string };
+  get_portfolio: { accountId: string };
+  search_ticker: { query: string };
+
+  // tax / households
+  set_household: { household: Household };
+  delete_household: { householdId: string };
+  simulate_per_contribution: { householdId: string; extra: number };
+}
+
+export type WebCommand = keyof CommandMap;
+
+/** Runtime mirror of `keyof CommandMap`, for code that needs the command set
+ *  as a value (e.g. the Rust ↔ web drift test — types have no runtime
+ *  representation, `keyof CommandMap` can't be iterated at runtime).
+ *
+ *  Kept in sync with CommandMap by construction: `satisfies` below rejects
+ *  any entry that isn't a real CommandMap key, and the assertion further
+ *  down rejects a CommandMap key that's missing from this array. Both
+ *  directions must hold for this file to compile. */
+export const WEB_COMMANDS = [
+  "get_profiles",
+  "get_current_profile",
+  "set_current_profile",
+  "get_all_data",
+  "add_entry",
+  "delete_entry",
+  "delete_account",
+  "add_account",
+  "update_account",
+  "set_account_target",
+  "set_projection_interest",
+  "set_pace_override",
+  "set_yearly_targets",
+  "set_currency",
+  "set_account_envelope",
+  "set_account_asset_class",
+  "add_property",
+  "add_property_update",
+  "get_badges",
+  "unlock_badge",
+  "set_ultimate_target",
+  "clear_ultimate_target",
+  "add_position",
+  "update_position",
+  "set_position_asset_class",
+  "delete_position",
+  "get_portfolio",
+  "search_ticker",
+  "set_household",
+  "delete_household",
+  "simulate_per_contribution",
+] as const satisfies readonly WebCommand[];
+
+// Compile-time-only check: every key of CommandMap must appear in
+// WEB_COMMANDS. If a command is added to the interface above and forgotten
+// here, `Exclude<WebCommand, ...>` resolves to a non-never (literal string)
+// type and this assignment fails to type-check.
+type MissingFromWebCommands = Exclude<WebCommand, (typeof WEB_COMMANDS)[number]>;
+// Exported (not just declared) so `noUnusedLocals` doesn't flag it — its only
+// purpose is to fail `tsc` if the exhaustiveness invariant above is broken.
+export const _assertNoCommandMissingFromWebCommands: MissingFromWebCommands extends never ? true : never = true;

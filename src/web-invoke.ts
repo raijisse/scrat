@@ -1,8 +1,19 @@
 import type * as WebApi from "./web-api";
+import type { CommandMap, WebCommand } from "./command-map";
 
 type Api = typeof WebApi;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type InvokeFn = (cmd: string, args?: Record<string, any>) => Promise<any>;
+
+/** One handler per command listed in CommandMap. Typed as a mapped type (not
+ *  a loose `Record<WebCommand, Handler>`) so each handler's `args` is checked
+ *  against its own CommandMap entry, AND omitting a command from this object
+ *  is a compile error (TS "missing property") — a new command can no longer
+ *  silently fall through to a warn+null default like it used to. */
+type Handlers = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [C in WebCommand]: (args: CommandMap[C]) => Promise<any>;
+};
 
 /** Builds the invoke implementation that maps Tauri command names to the
  *  HTTP web-api functions. Shared by the web entry point and the iOS
@@ -11,78 +22,85 @@ type InvokeFn = (cmd: string, args?: Record<string, any>) => Promise<any>;
 export function createWebApiInvoke(api: Api): { invoke: InvokeFn; currentProfile: () => string } {
   let _currentProfile = "regis";
 
+  const handlers: Handlers = {
+    get_profiles: () => api.getProfiles(),
+    get_current_profile: () => Promise.resolve(_currentProfile),
+    set_current_profile: (args) => {
+      const id = args.profileId;
+      _currentProfile = id;
+      return Promise.resolve(id);
+    },
+    get_all_data: () => api.getAllData(_currentProfile),
+    add_entry: (args) =>
+      api.addEntry(_currentProfile, args.accountId, args.date, args.contribution, args.balance, args.deductible ?? false),
+    simulate_per_contribution: (args) => api.simulatePerContribution(_currentProfile, args.householdId, args.extra),
+    add_property_update: (args) =>
+      api.addPropertyUpdate(_currentProfile, args.propertyId, args.date, args.estimatedValue, args.crd),
+    add_property: (args) => api.addProperty(_currentProfile, args.label, args.purchasePrice, args.share),
+    get_badges: () => api.getBadges(_currentProfile),
+    unlock_badge: () => Promise.resolve(false),
+    set_ultimate_target: (args) => api.setUltimateTarget(_currentProfile, args.amount, args.targetDate ?? null),
+    clear_ultimate_target: () => api.clearUltimateTarget(_currentProfile),
+    set_account_target: (args) => api.setAccountTarget(_currentProfile, args.accountId, args.target),
+    set_projection_interest: (args) => api.setProjectionInterest(_currentProfile, args.enabled, args.rate),
+    set_pace_override: (args) => api.setPaceOverride(_currentProfile, args.accountId, args.month, args.included),
+    set_account_envelope: (args) =>
+      api.setAccountEnvelope(_currentProfile, args.accountId, args.envelopeType, args.openingDate ?? null),
+    set_position_asset_class: (args) =>
+      api.setPositionAssetClass(_currentProfile, args.positionId, args.assetClass ?? null),
+    set_account_asset_class: (args) =>
+      api.setAccountAssetClass(_currentProfile, args.accountId, args.assetClass ?? null),
+    set_yearly_targets: (args) => api.setYearlyTargets(_currentProfile, args.archiveYear, args.targets),
+    add_position: (args) =>
+      api.addPosition(_currentProfile, args.accountId, args.ticker, args.label, args.shares, args.avgCost),
+    update_position: (args) => api.updatePosition(_currentProfile, args.positionId, args.shares, args.avgCost),
+    delete_position: (args) => api.deletePosition(_currentProfile, args.positionId),
+    delete_entry: (args) => api.deleteEntry(_currentProfile, args.entryId),
+    delete_account: (args) => api.deleteAccount(_currentProfile, args.accountId),
+    add_account: (args) =>
+      api.addAccount(
+        _currentProfile,
+        args.label,
+        args.envelopeType,
+        args.initialBalance,
+        args.target,
+        args.openingDate ?? null,
+        args.totalDeposits ?? null,
+      ),
+    update_account: (args) =>
+      api.updateAccount(
+        _currentProfile,
+        args.accountId,
+        args.label,
+        args.envelopeType,
+        args.openingDate ?? null,
+        args.initialBalance,
+        args.totalDeposits ?? null,
+      ),
+    get_portfolio: (args) => api.getPortfolio(_currentProfile, args.accountId),
+    search_ticker: (args) => api.searchTicker(args.query),
+    set_currency: (args) => api.setCurrency(_currentProfile, args.currency),
+    set_household: (args) => api.setHousehold(args.household),
+    delete_household: (args) => api.deleteHousehold(args.householdId),
+  };
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const invoke: InvokeFn = async (cmd: string, args?: Record<string, any>) => {
-    switch (cmd) {
-      case "get_profiles":
-        return api.getProfiles();
-      case "get_current_profile":
-        return _currentProfile;
-      case "set_current_profile": {
-        const id = args!.profileId as string;
-        _currentProfile = id;
-        return id;
-      }
-      case "get_all_data":
-        return api.getAllData(_currentProfile);
-      case "add_entry":
-        return api.addEntry(_currentProfile, args!.accountId, args!.date, args!.contribution, args!.balance, args!.deductible ?? false);
-      case "simulate_per_contribution":
-        return api.simulatePerContribution(_currentProfile, args!.householdId, args!.extra);
-      case "add_property_update":
-        return api.addPropertyUpdate(_currentProfile, args!.propertyId, args!.date, args!.estimatedValue, args!.crd);
-      case "add_property":
-        return api.addProperty(_currentProfile, args!.label, args!.purchasePrice, args!.share);
-      case "get_badges":
-        return api.getBadges(_currentProfile);
-      case "unlock_badge":
-        return false;
-      case "set_ultimate_target":
-        return api.setUltimateTarget(_currentProfile, args!.amount, args!.targetDate ?? null);
-      case "clear_ultimate_target":
-        return api.clearUltimateTarget(_currentProfile);
-      case "set_account_target":
-        return api.setAccountTarget(_currentProfile, args!.accountId, args!.target);
-      case "set_projection_interest":
-        return api.setProjectionInterest(_currentProfile, args!.enabled, args!.rate);
-      case "set_pace_override":
-        return api.setPaceOverride(_currentProfile, args!.accountId, args!.month, args!.included);
-      case "set_account_envelope":
-        return api.setAccountEnvelope(_currentProfile, args!.accountId, args!.envelopeType, args!.openingDate ?? null);
-      case "set_position_asset_class":
-        return api.setPositionAssetClass(_currentProfile, args!.positionId, args!.assetClass ?? null);
-      case "set_account_asset_class":
-        return api.setAccountAssetClass(_currentProfile, args!.accountId, args!.assetClass ?? null);
-      case "set_yearly_targets":
-        return api.setYearlyTargets(_currentProfile, args!.archiveYear, args!.targets);
-      case "add_position":
-        return api.addPosition(_currentProfile, args!.accountId, args!.ticker, args!.label, args!.shares, args!.avgCost);
-      case "update_position":
-        return api.updatePosition(_currentProfile, args!.positionId, args!.shares, args!.avgCost);
-      case "delete_position":
-        return api.deletePosition(_currentProfile, args!.positionId);
-      case "delete_entry":
-        return api.deleteEntry(_currentProfile, args!.entryId);
-      case "delete_account":
-        return api.deleteAccount(_currentProfile, args!.accountId);
-      case "add_account":
-        return api.addAccount(_currentProfile, args!.label, args!.envelopeType, args!.initialBalance, args!.target, args!.openingDate ?? null, args!.totalDeposits ?? null);
-      case "update_account":
-        return api.updateAccount(_currentProfile, args!.accountId, args!.label, args!.envelopeType, args!.openingDate ?? null, args!.initialBalance, args!.totalDeposits ?? null);
-      case "get_portfolio":
-        return api.getPortfolio(_currentProfile, args!.accountId);
-      case "search_ticker":
-        return api.searchTicker(args!.query);
-      case "set_currency":
-        return api.setCurrency(_currentProfile, args!.currency);
-      case "set_household":
-        return api.setHousehold(args!.household);
-      case "delete_household":
-        return api.deleteHousehold(args!.householdId);
-      default:
-        console.warn(`Unknown invoke command on web: ${cmd}`);
-        return null;
+    // Cast to a plain function type (not the per-key union `Handlers[WebCommand]`):
+    // calling a union of functions makes TS intersect their parameter types,
+    // which collapses to `never` here since each handler expects a different
+    // args shape. The runtime dispatch is dynamic by nature (cmd is a plain
+    // string on this public boundary) — this is the one deliberate `any`.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const handler = handlers[cmd as WebCommand] as ((args: any) => Promise<any>) | undefined;
+    if (!handler) {
+      // Fail loud: a command reaching here means the web/iOS path has no
+      // wiring for it at all. It used to warn+return null, which is exactly
+      // how `deductible` and `simulate_per_contribution` shipped silently
+      // broken on mobile/PWA while working fine on Tauri desktop.
+      throw new Error(`Unknown invoke command on web: ${cmd}`);
     }
+    return handler(args);
   };
 
   return { invoke, currentProfile: () => _currentProfile };
