@@ -71,6 +71,10 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
     // Ensure quotes are loaded before reading cache
     let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
     quotes::ensure_loaded(&state.quote_cache, &tickers).await;
+    // Ensure FX pairs for any non-base quote currencies, so foreign positions
+    // convert to the base currency instead of being summed at face value.
+    let fx = { let c = state.quote_cache.read().await; portfolio::needed_fx_tickers(&c.quotes, &data.currency) };
+    if !fx.is_empty() { quotes::ensure_loaded(&state.quote_cache, &fx).await; }
 
     // Build portfolio values from quote cache
     let cache = state.quote_cache.read().await;
@@ -82,7 +86,7 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = build_portfolio_from_cache(positions, &cache.quotes);
+            let portfolio = build_portfolio_from_cache(positions, &cache.quotes, &data.currency);
             portfolio_values.insert(account.id.clone(), portfolio.total_value);
             portfolios.insert(account.id.clone(), portfolio);
         }

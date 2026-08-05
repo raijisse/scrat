@@ -60,7 +60,7 @@ pub fn run() {
                         .cloned()
                         .collect();
                     if !positions.is_empty() {
-                        let portfolio = commands::portfolio::build_portfolio_from_cache(positions, &quotes_map);
+                        let portfolio = commands::portfolio::build_portfolio_from_cache(positions, &quotes_map, &data.currency);
                         portfolio_values.insert(account.id.clone(), portfolio.total_value);
                     }
                 }

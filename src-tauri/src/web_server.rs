@@ -308,6 +308,9 @@ async fn get_all_data(
     // Ensure quotes are loaded before reading cache
     let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
     quotes::ensure_loaded(&cache, &tickers).await;
+    // Ensure FX pairs for any non-base quote currencies (convert foreign positions to base).
+    let fx = { let c = cache.read().await; crate::commands::portfolio::needed_fx_tickers(&c.quotes, &data.currency) };
+    if !fx.is_empty() { quotes::ensure_loaded(&cache, &fx).await; }
 
     // Build portfolio values from quote cache
     let cache_read = cache.read().await;
@@ -319,7 +322,7 @@ async fn get_all_data(
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes);
+            let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
             portfolio_values.insert(account.id.clone(), portfolio.total_value);
             portfolios.insert(account.id.clone(), portfolio);
         }
@@ -699,7 +702,7 @@ async fn get_portfolio_handler(
     let data = storage::load_data(&profile).map_err(storage_err)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
     let cache_read = cache.read().await;
-    let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes);
+    let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
     Ok(Json(portfolio))
 }
 

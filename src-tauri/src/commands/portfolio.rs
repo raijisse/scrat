@@ -26,26 +26,63 @@ pub struct Portfolio {
     pub total_gain_pct: f64,
 }
 
-pub fn build_portfolio_from_cache(positions: Vec<Position>, cache: &HashMap<String, quotes::QuoteData>) -> Portfolio {
+/// Yahoo FX symbols needed to convert every cached non-base quote currency into
+/// `base` (e.g. base "EUR" + a USD quote → "USDEUR=X"). FX-pair quotes carry
+/// `currency == base`, so they're naturally skipped (no recursion).
+pub fn needed_fx_tickers(quotes: &HashMap<String, quotes::QuoteData>, base: &str) -> Vec<String> {
+    let mut set = std::collections::HashSet::new();
+    for q in quotes.values() {
+        if !q.currency.is_empty() && q.currency != base {
+            set.insert(format!("{}{}=X", q.currency, base));
+        }
+    }
+    set.into_iter().collect()
+}
+
+/// Build a portfolio with all money in `base_currency`. Foreign-currency
+/// positions are converted via cached Yahoo FX pairs (`{C}{base}=X`, price =
+/// base units per 1 C). A foreign position whose FX rate isn't cached degrades
+/// to `market_value = None` and is EXCLUDED from the totals — never summed at
+/// face value (that was the multi-currency bug). Cost is converted at the
+/// current rate (v1 approximation: the historical purchase rate is unknown).
+pub fn build_portfolio_from_cache(positions: Vec<Position>, cache: &HashMap<String, quotes::QuoteData>, base_currency: &str) -> Portfolio {
     let mut lines = Vec::new();
     let mut total_cost = 0.0;
     let mut total_value = 0.0;
 
     for pos in positions {
-        let cost = pos.shares * pos.avg_cost;
-        total_cost += cost;
-
         let quote = cache.get(&pos.ticker);
-        let current_price = quote.map(|q| q.price);
         let change_pct = quote.map(|q| q.change_pct);
-        let market_value = current_price.map(|p| pos.shares * p);
-        let unrealized_gain = market_value.map(|v| v - cost);
-        let unrealized_gain_pct = unrealized_gain.map(|g| if cost > 0.0 { (g / cost) * 100.0 } else { 0.0 });
+        let current_price = quote.map(|q| q.price); // native currency, for display
 
-        if let Some(mv) = market_value {
-            total_value += mv;
-        } else {
-            total_value += cost;
+        // FX rate (native → base). Some(1.0) if no quote or already base;
+        // Some(rate) if the pair is cached; None if a foreign currency lacks a rate.
+        let fx: Option<f64> = match quote {
+            None => Some(1.0),
+            Some(q) if q.currency == base_currency => Some(1.0),
+            Some(q) => cache.get(&format!("{}{}=X", q.currency, base_currency)).map(|r| r.price),
+        };
+
+        let cost_base = fx.map(|rate| pos.shares * pos.avg_cost * rate);
+        let market_value = match (current_price, fx) {
+            (Some(p), Some(rate)) => Some(pos.shares * p * rate),
+            _ => None,
+        };
+        let unrealized_gain = match (market_value, cost_base) {
+            (Some(mv), Some(c)) => Some(mv - c),
+            _ => None,
+        };
+        let unrealized_gain_pct = match unrealized_gain {
+            Some(g) => Some(cost_base.filter(|c| *c > 0.0).map_or(0.0, |c| (g / c) * 100.0)),
+            None => None,
+        };
+
+        // Totals in base currency. A foreign position with no FX rate (cost_base
+        // None) contributes nothing — excluded, never face-value.
+        match (market_value, cost_base) {
+            (Some(mv), Some(c)) => { total_value += mv; total_cost += c; }
+            (None, Some(c)) => { total_value += c; total_cost += c; } // no price → value at cost (legacy fallback)
+            (_, None) => {}
         }
 
         lines.push(PortfolioLine {
@@ -93,7 +130,7 @@ pub async fn get_portfolio(state: State<'_, AppState>, account_id: String) -> Re
     let data = storage::load_data(&profile).map_err(se)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
     let cache = state.quote_cache.read().await;
-    Ok(build_portfolio_from_cache(positions, &cache.quotes))
+    Ok(build_portfolio_from_cache(positions, &cache.quotes, &data.currency))
 }
 
 #[tauri::command]
@@ -105,4 +142,71 @@ pub async fn search_ticker(_state: State<'_, AppState>, query: String) -> Result
 pub async fn get_quotes(state: State<'_, AppState>) -> Result<HashMap<String, quotes::QuoteData>, String> {
     let cache = state.quote_cache.read().await;
     Ok(cache.quotes.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::quotes::QuoteData;
+
+    fn q(price: f64, currency: &str) -> QuoteData {
+        QuoteData { price, change_pct: 0.0, currency: currency.into(), updated_at: String::new() }
+    }
+    fn pos(ticker: &str, shares: f64, avg_cost: f64) -> Position {
+        Position {
+            id: ticker.into(), account_id: "acc".into(), ticker: ticker.into(), label: ticker.into(),
+            shares, avg_cost, shares_history: vec![], asset_class: None,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn eur_position_no_conversion_no_regression() {
+        let mut cache = HashMap::new();
+        cache.insert("AI.PA".to_string(), q(100.0, "EUR"));
+        let p = build_portfolio_from_cache(vec![pos("AI.PA", 10.0, 90.0)], &cache, "EUR");
+        assert_eq!(p.lines[0].market_value, Some(1000.0)); // 10 × 100, no FX
+        assert!((p.total_value - 1000.0).abs() < 1e-9);
+        assert_eq!(p.lines[0].unrealized_gain, Some(100.0)); // 1000 − 900
+    }
+
+    #[test]
+    fn eur_position_missing_quote_falls_back_to_cost() {
+        let cache: HashMap<String, QuoteData> = HashMap::new(); // no quote at all
+        let p = build_portfolio_from_cache(vec![pos("AI.PA", 10.0, 90.0)], &cache, "EUR");
+        assert_eq!(p.lines[0].market_value, None);
+        assert!((p.total_value - 900.0).abs() < 1e-9); // legacy fallback = valued at cost
+    }
+
+    #[test]
+    fn usd_position_converted_via_fx_pair() {
+        let mut cache = HashMap::new();
+        cache.insert("AAPL".to_string(), q(200.0, "USD"));
+        cache.insert("USDEUR=X".to_string(), q(0.90, "EUR")); // 0.90 EUR per 1 USD
+        let p = build_portfolio_from_cache(vec![pos("AAPL", 10.0, 150.0)], &cache, "EUR");
+        assert_eq!(p.lines[0].market_value, Some(1800.0)); // 10 × 200 × 0.90
+        assert!((p.total_value - 1800.0).abs() < 1e-9);
+        assert_eq!(p.lines[0].unrealized_gain, Some(450.0)); // 1800 − (10×150×0.90=1350)
+    }
+
+    #[test]
+    fn foreign_position_without_fx_rate_is_excluded_not_facevalue() {
+        let mut cache = HashMap::new();
+        cache.insert("AAPL".to_string(), q(200.0, "USD")); // no USDEUR=X cached
+        let p = build_portfolio_from_cache(vec![pos("AAPL", 10.0, 150.0)], &cache, "EUR");
+        assert_eq!(p.lines[0].market_value, None); // degraded, NOT face-valued at 2000
+        assert_eq!(p.total_value, 0.0);            // excluded from total (the bug was +2000)
+        assert_eq!(p.total_cost, 0.0);             // and not counted at native cost either
+    }
+
+    #[test]
+    fn needed_fx_tickers_collects_non_base_currencies() {
+        let mut cache = HashMap::new();
+        cache.insert("AAPL".to_string(), q(200.0, "USD"));
+        cache.insert("AI.PA".to_string(), q(100.0, "EUR"));
+        cache.insert("VOD.L".to_string(), q(70.0, "GBP"));
+        let mut fx = needed_fx_tickers(&cache, "EUR");
+        fx.sort();
+        assert_eq!(fx, vec!["GBPEUR=X".to_string(), "USDEUR=X".to_string()]);
+    }
 }
