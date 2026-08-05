@@ -239,6 +239,12 @@ pub struct PerfStat {
     pub gain_eur: f64,
     /// Percentage points (e.g. 5.2 = +5,2 %). None when the basis is ≤ 0.
     pub gain_pct: Option<f64>,
+    /// Money-weighted (XIRR) annualized return, percentage points (e.g. 8.0 = +8 %/an).
+    #[serde(default)]
+    pub return_annualized: Option<f64>,
+    /// Cumulative return over the window, derived from `return_annualized`: (1+r)^T − 1.
+    #[serde(default)]
+    pub return_cumulative: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -485,7 +491,26 @@ pub fn compute_history(
         }
         let gain_eur = v_end - v_start - versements;
         let gain_pct = (v_start > 0.0).then(|| gain_eur / v_start * 100.0);
-        Some(PerfStat { gain_eur, gain_pct })
+
+        // Flux money-weighted de la fenêtre (mêmes bornes/filtre que le gain ci-dessus).
+        let mut cfs: Vec<(NaiveDate, f64)> = Vec::new();
+        cfs.push((w_start, -v_start));
+        for (i, ctx) in contexts.iter().enumerate() {
+            if !ctx.account.envelope_type.is_investment() { continue; }
+            let entered = ctx.grounded.filter(|g| *g > w_start && *g <= today);
+            if entered.is_some() { cfs.push((ctx.grounded.unwrap(), -value_at_grounded[i])); }
+            let floor = entered.unwrap_or(w_start);
+            for e in data.entries.iter().filter(|e| e.account_id == ctx.account.id && e.date > floor && e.date <= today) {
+                cfs.push((e.date, -e.contribution));
+            }
+        }
+        cfs.push((today, v_end));
+        let return_annualized = xirr(&cfs);
+        let span_years = (today - w_start).num_days() as f64 / 365.0;
+        let return_cumulative = return_annualized.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0);
+        let return_annualized = return_annualized.map(|r| r * 100.0);
+
+        Some(PerfStat { gain_eur, gain_pct, return_annualized, return_cumulative })
     };
 
     let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
@@ -495,7 +520,13 @@ pub fn compute_history(
         m3: has_investments.then(|| today.checked_sub_months(Months::new(3)).and_then(|d| window_perf(d))).flatten(),
         y1: has_investments.then(|| today.checked_sub_months(Months::new(12)).and_then(|d| window_perf(d))).flatten(),
         ytd: has_investments.then(|| NaiveDate::from_ymd_opt(today.year(), 1, 1).and_then(|d| window_perf(d))).flatten(),
-        all: lifetime.all,
+        all: lifetime.all.map(|mut s| {
+            if let Some(w) = window_perf(start) {
+                s.return_annualized = w.return_annualized;
+                s.return_cumulative = w.return_cumulative;
+            }
+            s
+        }),
     };
     (points, perf, account_history)
 }
@@ -524,6 +555,8 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
     let all = (any && versed_total > 0.0).then(|| PerfStat {
         gain_eur: gain,
         gain_pct: Some(gain / versed_total * 100.0),
+        return_annualized: None,
+        return_cumulative: None,
     });
     PeriodPerf { m1: None, m3: None, y1: None, ytd: None, all }
 }
@@ -1009,6 +1042,31 @@ mod tests {
         let all = perf.all.unwrap();
         assert!((all.gain_eur - (1500.0 - 1200.0)).abs() < 1e-9);
         assert!((all.gain_pct.unwrap() - (300.0 / 1200.0 * 100.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn period_perf_exposes_money_weighted_return() {
+        let mut data = invest_data(); // PEA "pea"
+        // 1000 € au début de la fenêtre y1 (= today − 12 mois), 1100 € à today, 0 versement.
+        data.entries.push(Entry {
+            id: "e0".into(), account_id: "pea".into(), date: d("2025-06-11"),
+            contribution: 0.0, balance: 1000.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
+            contribution: 0.0, balance: 1100.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        let today = d("2026-06-11"); // y1 window start = 2025-06-11 (= grounded, pas de clamp)
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let y1 = perf.y1.unwrap();
+        let ann = y1.return_annualized.expect("return_annualized attendu");
+        assert!((ann - 10.0).abs() < 0.1, "attendu ~10 %/an, obtenu {ann}");
+        // invariance cumulé = (1+r)^T − 1, T = 365/365 = 1 an → cumulé ≈ annualisé ici
+        let cum = y1.return_cumulative.expect("return_cumulative attendu");
+        let expected_cum = ((1.0 + ann / 100.0).powf(365.0 / 365.0) - 1.0) * 100.0;
+        assert!((cum - expected_cum).abs() < 1e-6, "cumulé pas dérivé de l'annualisé: {cum}");
     }
 
     #[test]

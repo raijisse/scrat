@@ -277,6 +277,8 @@ export interface DailyPoint {
 export interface PerfStat {
   gain_eur: number;
   gain_pct: number | null;
+  return_annualized?: number | null;
+  return_cumulative?: number | null;
 }
 
 export interface PeriodPerf {
