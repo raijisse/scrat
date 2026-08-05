@@ -611,6 +611,14 @@ pub fn account_returns(
 fn xirr(cashflows: &[(NaiveDate, f64)]) -> Option<f64> {
     if cashflows.len() < 2 { return None; }
     let t0 = cashflows.iter().map(|(dte, _)| *dte).min()?;
+    // Zero time-span (every flow on one date — e.g. an account opened today, or
+    // a brand-new user on day 1 where all windows clamp to `start == today`): no
+    // meaningful annualized rate exists. Return None ("—") rather than the search
+    // band's -0.999 boundary, honoring "jamais un chiffre inventé".
+    let t_max = cashflows.iter().map(|(dte, _)| *dte).max()?;
+    if t_max == t0 {
+        return None;
+    }
     let npv = |r: f64| -> f64 {
         cashflows.iter().map(|(dte, cf)| {
             let years = (*dte - t0).num_days() as f64 / 365.0;
@@ -1477,6 +1485,13 @@ mod tests {
     }
 
     #[test]
+    fn xirr_zero_span_is_none() {
+        // Tous les flux le même jour (compte ouvert aujourd'hui) → aucun taux → None.
+        let cfs = vec![(d("2026-06-11"), -1000.0), (d("2026-06-11"), 1000.0)];
+        assert!(xirr(&cfs).is_none());
+    }
+
+    #[test]
     fn account_returns_money_weighted_per_account() {
         let mut data = invest_data(); // PEA "pea"
         data.entries.push(Entry {
@@ -1495,5 +1510,26 @@ mod tests {
         let pea = returns.get("pea").expect("le PEA doit avoir un rendement");
         let ann = pea.return_annualized.expect("return_annualized attendu");
         assert!((ann - 10.0).abs() < 0.15, "attendu ~10 %/an, obtenu {ann}");
+    }
+
+    #[test]
+    fn account_returns_single_day_history_has_no_rate() {
+        let mut data = invest_data(); // PEA "pea"
+        data.entries.push(Entry {
+            id: "e0".into(), account_id: "pea".into(), date: d("2026-06-11"),
+            contribution: 1000.0, balance: 1000.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        let today = d("2026-06-11");
+        let (_, _, account_history) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        // Vérifie qu'on exerce bien le chemin mono-jour (sinon le test ne teste
+        // pas le bug corrigé) : la série "pea" ne doit contenir qu'aujourd'hui.
+        assert_eq!(account_history["pea"].len(), 1, "la série pea doit être mono-jour pour ce test");
+        let returns = account_returns(&data, &account_history, today);
+        // Le compte peut être présent (rendement None) ou absent — jamais un taux fabriqué.
+        if let Some(pea) = returns.get("pea") {
+            assert!(pea.return_annualized.is_none(), "mono-jour ne doit pas produire de taux");
+            assert!(pea.return_cumulative.is_none());
+        }
     }
 }
