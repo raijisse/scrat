@@ -24,6 +24,7 @@ use std::sync::Mutex;
 use tauri::State;
 
 use portfolio::{Portfolio, build_portfolio_from_cache};
+use crate::web_server::Scope;
 
 fn se(e: StorageError) -> String { e.to_string() }
 
@@ -62,22 +63,35 @@ pub struct AppState {
     pub quote_cache: quotes::QuoteCache,
 }
 
-#[tauri::command]
-pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    let data = storage::load_data(&profile).map_err(se)?;
+/// Assembles the full `DashboardData` payload shared by the Tauri command and
+/// the HTTP handler (`web_server::get_all_data`). Both entry points do the
+/// same work — load data, ensure quotes/FX are cached, build per-account
+/// portfolios, lazily persist previous-month snapshots, refresh the HTML
+/// dashboard, and compute history/net worth/projection/allocation/tax data.
+///
+/// The only behavioral difference between the two callers is `scope`: owner
+/// (Tauri desktop, always) vs a possibly-read-only HTTP token. Read-only
+/// scope must skip all owner-only side effects (snapshot persistence,
+/// price-history save, dashboard-refresh thread) — everything else runs
+/// identically regardless of scope.
+pub async fn build_dashboard_data(
+    profile: &str,
+    cache: &quotes::QuoteCache,
+    scope: Scope,
+) -> Result<DashboardData, String> {
+    let data = storage::load_data(profile).map_err(se)?;
     let today = Local::now().date_naive();
 
     // Ensure quotes are loaded before reading cache
     let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
-    quotes::ensure_loaded(&state.quote_cache, &tickers).await;
+    quotes::ensure_loaded(cache, &tickers).await;
     // Ensure FX pairs for any non-base quote currencies, so foreign positions
     // convert to the base currency instead of being summed at face value.
-    let fx = { let c = state.quote_cache.read().await; portfolio::needed_fx_tickers(&c.quotes, &data.currency) };
-    if !fx.is_empty() { quotes::ensure_loaded(&state.quote_cache, &fx).await; }
+    let fx = { let c = cache.read().await; portfolio::needed_fx_tickers(&c.quotes, &data.currency) };
+    if !fx.is_empty() { quotes::ensure_loaded(cache, &fx).await; }
 
     // Build portfolio values from quote cache
-    let cache = state.quote_cache.read().await;
+    let cache_read = cache.read().await;
     let mut portfolio_values: HashMap<String, f64> = HashMap::new();
     let mut portfolios: HashMap<String, Portfolio> = HashMap::new();
     for account in &data.accounts {
@@ -86,12 +100,12 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = build_portfolio_from_cache(positions, &cache.quotes, &data.currency);
+            let portfolio = build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
             portfolio_values.insert(account.id.clone(), portfolio.total_value);
             portfolios.insert(account.id.clone(), portfolio);
         }
     }
-    drop(cache);
+    drop(cache_read);
 
     // Lazily create portfolio snapshots for previous month if missing
     let prev_month = {
@@ -146,25 +160,28 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
                         let key = format!("{}_{}", prev_month, account_id);
                         new_snapshots.insert(key, value);
                     }
-                    let _ = storage::insert_portfolio_snapshots(&profile, new_snapshots);
-                    snapshot_created = true;
+                    if scope == Scope::Owner {
+                        let _ = storage::insert_portfolio_snapshots(profile, new_snapshots);
+                        snapshot_created = true;
+                    }
                 }
             }
         }
     }
     // Reload data if snapshots were created
     let data = if snapshot_created {
-        storage::load_data(&profile).unwrap_or(data)
+        storage::load_data(profile).unwrap_or(data)
     } else {
         data
     };
 
     // Seed shares_history for legacy positions (one-shot, cheap no-op after)
-    let data = if data.positions.iter().any(|p| p.shares_history.is_empty()) {
-        if let Err(e) = storage::seed_shares_history(&profile) {
+    // For read-only tokens we skip the write (and the reload) — computation is unaffected.
+    let data = if scope == Scope::Owner && data.positions.iter().any(|p| p.shares_history.is_empty()) {
+        if let Err(e) = storage::seed_shares_history(profile) {
             eprintln!("[scrat] seed_shares_history failed: {}", e);
         }
-        storage::load_data(&profile).unwrap_or(data)
+        storage::load_data(profile).unwrap_or(data)
     } else {
         data
     };
@@ -176,7 +193,9 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
             let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
             hist_tickers.sort();
             hist_tickers.dedup();
-            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await {
+            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await
+                && scope == Scope::Owner
+            {
                 crate::price_history::save(&price_hist);
             }
         }
@@ -185,10 +204,13 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         (history, period_perf, account_history, dividends_received)
     };
 
-    // Refresh HTML dashboard with real portfolio values
-    let mut all_pv = HashMap::new();
-    all_pv.insert(profile.clone(), portfolio_values.clone());
-    std::thread::spawn(move || dashboard::refresh_dashboard(&profile, &all_pv));
+    // Refresh HTML dashboard with real portfolio values — owner only
+    if scope == Scope::Owner {
+        let profile_owned = profile.to_string();
+        let mut all_pv = HashMap::new();
+        all_pv.insert(profile_owned.clone(), portfolio_values.clone());
+        std::thread::spawn(move || dashboard::refresh_dashboard(&profile_owned, &all_pv));
+    }
 
     let maturities = crate::envelopes::compute_maturities(&data, today);
     let gain_by_account: HashMap<String, f64> =
@@ -224,4 +246,10 @@ pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, S
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),
         history, period_perf, dividends_received, account_history,
     })
+}
+
+#[tauri::command]
+pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, String> {
+    let profile = state.current_profile.lock().unwrap().clone();
+    build_dashboard_data(&profile, &state.quote_cache, Scope::Owner).await
 }

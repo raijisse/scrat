@@ -1,4 +1,4 @@
-use crate::{aggregation, dashboard, net_worth, projection, quotes, storage};
+use crate::{aggregation, net_worth, projection, quotes, storage};
 use axum::{
     extract::{Extension, Path, Query, Request, State as AxumState},
     http::StatusCode,
@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{Datelike, Local, NaiveDate};
+use chrono::{Local, NaiveDate};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -302,173 +302,9 @@ async fn get_all_data(
     Path(profile): Path<String>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
-    let today = chrono::Local::now().date_naive();
-
-    // Ensure quotes are loaded before reading cache
-    let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
-    quotes::ensure_loaded(&cache, &tickers).await;
-    // Ensure FX pairs for any non-base quote currencies (convert foreign positions to base).
-    let fx = { let c = cache.read().await; crate::commands::portfolio::needed_fx_tickers(&c.quotes, &data.currency) };
-    if !fx.is_empty() { quotes::ensure_loaded(&cache, &fx).await; }
-
-    // Build portfolio values from quote cache
-    let cache_read = cache.read().await;
-    let mut portfolio_values = std::collections::HashMap::new();
-    let mut portfolios = std::collections::HashMap::new();
-    for account in &data.accounts {
-        let positions: Vec<_> = data.positions.iter()
-            .filter(|p| p.account_id == account.id)
-            .cloned()
-            .collect();
-        if !positions.is_empty() {
-            let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
-            portfolio_values.insert(account.id.clone(), portfolio.total_value);
-            portfolios.insert(account.id.clone(), portfolio);
-        }
-    }
-    drop(cache_read);
-
-    // Lazily create portfolio snapshots for previous month if missing
-    let prev_month = {
-        let now = today;
-        if now.month() == 1 {
-            format!("{}-12", now.year() - 1)
-        } else {
-            format!("{}-{:02}", now.year(), now.month() - 1)
-        }
-    };
-    let mut snapshot_created = false;
-    {
-        let mut missing_tickers: Vec<String> = Vec::new();
-        let mut accounts_needing_snapshot: Vec<String> = Vec::new();
-        for account in &data.accounts {
-            let positions: Vec<_> = data.positions.iter()
-                .filter(|p| p.account_id == account.id)
-                .collect();
-            if positions.is_empty() { continue; }
-            let key = format!("{}_{}", prev_month, account.id);
-            if data.portfolio_snapshots.contains_key(&key) { continue; }
-            accounts_needing_snapshot.push(account.id.clone());
-            for pos in positions {
-                if !missing_tickers.contains(&pos.ticker) {
-                    missing_tickers.push(pos.ticker.clone());
-                }
-            }
-        }
-        if !missing_tickers.is_empty() {
-            let last_day = chrono::NaiveDate::parse_from_str(
-                &format!("{}-01", prev_month), "%Y-%m-%d"
-            ).ok().and_then(|d| {
-                if d.month() == 12 {
-                    chrono::NaiveDate::from_ymd_opt(d.year() + 1, 1, 1)
-                } else {
-                    chrono::NaiveDate::from_ymd_opt(d.year(), d.month() + 1, 1)
-                }
-            }).map(|d| d - chrono::Duration::days(1));
-
-            if let Some(last_day) = last_day {
-                let historical = quotes::fetch_historical_quotes(&missing_tickers, last_day).await;
-                if !historical.is_empty() {
-                    let mut new_snapshots = std::collections::HashMap::new();
-                    for account_id in &accounts_needing_snapshot {
-                        let value: f64 = data.positions.iter()
-                            .filter(|p| &p.account_id == account_id)
-                            .map(|p| {
-                                let price = historical.get(&p.ticker).copied().unwrap_or(p.avg_cost);
-                                p.shares * price
-                            })
-                            .sum();
-                        let key = format!("{}_{}", prev_month, account_id);
-                        new_snapshots.insert(key, value);
-                    }
-                    if scope == Scope::Owner {
-                        let _ = storage::insert_portfolio_snapshots(&profile, new_snapshots);
-                        snapshot_created = true;
-                    }
-                }
-            }
-        }
-    }
-    // Reload data if snapshots were created
-    let data = if snapshot_created {
-        storage::load_data(&profile).unwrap_or(data)
-    } else {
-        data
-    };
-
-    // Seed shares_history for legacy positions (one-shot, cheap no-op after)
-    // For read-only tokens we skip the write (and the reload) — computation is unaffected.
-    let data = if scope == Scope::Owner && data.positions.iter().any(|p| p.shares_history.is_empty()) {
-        if let Err(e) = storage::seed_shares_history(&profile) {
-            eprintln!("[scrat] seed_shares_history failed: {}", e);
-        }
-        storage::load_data(&profile).unwrap_or(data)
-    } else {
-        data
-    };
-
-    // Daily history: fill the price cache's missing tail, then compute
-    let (history, period_perf, account_history, dividends_received) = {
-        let mut price_hist = crate::price_history::load();
-        if let Some(earliest) = crate::history::earliest_date(&data) {
-            let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
-            hist_tickers.sort();
-            hist_tickers.dedup();
-            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await
-                && scope == Scope::Owner
-            {
-                crate::price_history::save(&price_hist);
-            }
-        }
-        let (history, period_perf, account_history) = crate::history::compute_history(&data, &price_hist, &portfolio_values, today);
-        let dividends_received = crate::history::compute_dividends(&data, &price_hist);
-        (history, period_perf, account_history, dividends_received)
-    };
-
-    // Refresh HTML dashboard with real portfolio values — owner only
-    if scope == Scope::Owner {
-        let profile_clone = profile.clone();
-        let pv_clone = portfolio_values.clone();
-        let mut all_pv = std::collections::HashMap::new();
-        all_pv.insert(profile_clone.clone(), pv_clone);
-        std::thread::spawn(move || dashboard::refresh_dashboard(&profile_clone, &all_pv));
-    }
-
-    let maturities = crate::envelopes::compute_maturities(&data, today);
-    let gain_by_account: std::collections::HashMap<String, f64> =
-        portfolios.iter().map(|(id, p)| (id.clone(), p.total_gain)).collect();
-    let matured: std::collections::HashSet<String> =
-        maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
-    let mut nw = net_worth::compute_net_worth(&data, &portfolio_values);
-    nw.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data.accounts, &gain_by_account, &matured);
-
-    let allocation = crate::allocation::compute_allocation(&data, &portfolios, nw.total_equity);
-
-    let result = crate::commands::DashboardData {
-        accounts: data.accounts.clone(),
-        entries: data.entries.clone(),
-        projection: projection::compute_projection(&data, today, &portfolio_values),
-        snapshots: aggregation::compute_monthly_snapshots(&data),
-        properties: data.properties.clone(),
-        net_worth: nw,
-        ultimate_target: data.ultimate_target.clone(),
-        projection_interest_enabled: data.projection_interest_enabled,
-        projection_interest_rate: data.projection_interest_rate,
-        currency: data.currency.clone(),
-        badges: data.badges.clone(),
-        positions: data.positions.clone(),
-        portfolios,
-        property_updates: data.property_updates.clone(),
-        portfolio_snapshots: data.portfolio_snapshots.clone(),
-        envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
-        allocation,
-        maturities,
-        tax_savings: crate::commands::tax::dashboard_savings(),
-        ceiling_status: crate::commands::tax::dashboard_ceilings(),
-        households: storage::load_households().map(|h| h.households).unwrap_or_default(),
-        history, period_perf, dividends_received, account_history,
-    };
+    let result = crate::commands::build_dashboard_data(&profile, &cache, scope)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(result))
 }
 
