@@ -6,7 +6,7 @@ import { computeOfflineNoData } from "./utils/offlineNoData";
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
-  DailyPoint, PeriodPerf, DividendReceived,
+  DailyPoint, PeriodPerf, DividendReceived, PerfStat,
 } from "./types";
 
 interface AppData {
@@ -33,6 +33,7 @@ interface AppData {
   maturities: MaturityStatus[];
   history: DailyPoint[];
   accountHistory: Record<string, DailyPoint[]>;
+  accountReturns: Record<string, PerfStat>;
   periodPerf: PeriodPerf | null;
   dividendsReceived: DividendReceived[];
   currency: string;
@@ -86,6 +87,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [maturities, setMaturities] = useState<MaturityStatus[]>([]);
   const [history, setHistory] = useState<DailyPoint[]>([]);
   const [accountHistory, setAccountHistory] = useState<Record<string, DailyPoint[]>>({});
+  const [accountReturns, setAccountReturns] = useState<Record<string, PerfStat>>({});
   const [periodPerf, setPeriodPerf] = useState<PeriodPerf | null>(null);
   const [dividendsReceived, setDividendsReceived] = useState<DividendReceived[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
@@ -126,6 +128,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setMaturities(data.maturities ?? []);
       setHistory(data.history ?? []);
       setAccountHistory(data.account_history ?? {});
+      setAccountReturns(data.account_returns ?? {});
       setPeriodPerf(data.period_perf ?? null);
       setDividendsReceived(data.dividends_received ?? []);
       // households now ship via the DashboardData payload (/api/all), so they're
@@ -225,7 +228,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, currentProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, reload, deleteEntry,

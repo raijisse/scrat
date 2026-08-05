@@ -10,7 +10,7 @@ import { PositionEditor } from "../components/PositionEditor";
 import { PositionForm } from "../components/PositionForm";
 import { CashEditor } from "../components/CashEditor";
 import { EntryForm } from "../components/EntryForm";
-import { buildChartPoints } from "../utils/chartSeries";
+import { buildChartPoints, formatReturn, type ReturnMode } from "../utils/chartSeries";
 import { sortPositionLines, nextPositionSort, type PositionSort, type SortCol } from "../utils/portfolioSort";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { ProgressBar } from "../components/ProgressBar";
@@ -42,7 +42,7 @@ export function ComptesDetailPage() {
   const money = useMoney();
   const navigate = useNavigate();
   const { accountId } = useParams();
-  const { accounts, entries, snapshots, projection, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory } = useAppData();
+  const { accounts, entries, snapshots, projection, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory, accountReturns } = useAppData();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [envelopeEditing, setEnvelopeEditing] = useState(false);
@@ -99,6 +99,12 @@ export function ComptesDetailPage() {
   const portfolio = portfolios[account.id] ?? null;
   const isInvestmentAccount = sidebarSection(account.envelope_type) === "investissements";
   const hasPositions = isInvestmentAccount && portfolio !== null && portfolio.lines.length > 0;
+
+  // Money-weighted return (XIRR), Task 5: same mode as the Hero (persisted,
+  // no toggle on this page). Distinct metric from portfolio.total_gain below
+  // (unrealized gain on current positions) — hence the explicit tooltip.
+  const returnMode = (localStorage.getItem("scrat.return.mode") as ReturnMode) || "annualise";
+  const accountReturnText = isInvestmentAccount ? formatReturn(accountReturns[account.id], returnMode) : undefined;
   const sortedLines = hasPositions ? sortPositionLines(portfolio.lines, sort.col, sort.dir) : [];
 
   // Geographic repartition, scoped to this account's lines
@@ -188,6 +194,15 @@ export function ComptesDetailPage() {
 
         <div className="compte-detail-summary">
           <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
+          {accountReturnText && (
+            <div
+              className="compte-detail-return"
+              title="Rendement money-weighted (XIRR) depuis l'ouverture du compte — inclut le timing des versements"
+            >
+              <span className="cd-label">Rendement</span>
+              <b className={accountReturnText.startsWith("+") ? "positive" : "negative"}>{accountReturnText}</b>
+            </div>
+          )}
           <div><span className="cd-label">Total versé</span><b>{money(versed, currency)}</b></div>
           <div>
             <span className="cd-label">Objectif</span>

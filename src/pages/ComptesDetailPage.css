@@ -8,6 +8,8 @@
 .compte-detail-summary { display: flex; gap: 24px; margin: 12px 0; flex-wrap: wrap; }
 .compte-detail-summary .cd-label { display: block; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; }
 .compte-detail-summary b { font-size: 16px; }
+.compte-detail-return .positive { color: var(--green); }
+.compte-detail-return .negative { color: var(--red); }
 .compte-detail-progress { margin: 12px 0 16px; }
 .cd-done { color: var(--violet); font-weight: 600; }
 

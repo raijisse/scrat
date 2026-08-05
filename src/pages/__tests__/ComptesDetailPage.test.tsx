@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, fireEvent, act, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import type { Entry, MaturityStatus, Household, TaxSaving, CeilingStatus, Profile, Portfolio, DailyPoint } from "../../types";
+import type { Entry, MaturityStatus, Household, TaxSaving, CeilingStatus, Profile, Portfolio, DailyPoint, PerfStat } from "../../types";
 
 const deleteEntry = vi.fn();
 const reload = vi.fn();
@@ -58,6 +58,7 @@ const baseAppData = {
   profiles: [{ id: "regis", name: "Régis", color: "#8b5cf6" }] as Profile[],
   portfolios: {} as Record<string, Portfolio>,
   accountHistory: {} as Record<string, DailyPoint[]>,
+  accountReturns: {} as Record<string, PerfStat>,
 };
 
 let mockAppData = { ...baseAppData };
@@ -673,5 +674,33 @@ describe("ComptesDetailPage", () => {
     mockAppData = { ...baseAppData, households: [] } as unknown as typeof baseAppData;
     renderAt("per");
     expect(screen.getByRole("button", { name: /Configurer mon foyer/i })).toBeInTheDocument();
+  });
+
+  // Task 5 — per-account XIRR (money-weighted return) on the detail page
+  it("shows the per-account annualized return for an investment account (default mode)", () => {
+    mockAppData = {
+      ...baseAppData,
+      accountReturns: {
+        pea: { gain_eur: 1000, gain_pct: 8, return_annualized: 8, return_cumulative: 26 },
+      },
+    };
+    renderAt("pea");
+    expect(screen.getByText("+8,0 %/an")).toBeTruthy();
+  });
+
+  it("does NOT show a return for a non-investment account (livret)", () => {
+    mockAppData = {
+      ...baseAppData,
+      accountReturns: {
+        "livret-a": { gain_eur: 40, gain_pct: 8, return_annualized: 8, return_cumulative: 26 },
+      },
+    };
+    renderAt("livret-a");
+    expect(screen.queryByText(/%\/an/)).toBeNull();
+  });
+
+  it("does NOT show a return for an investment account with no account_returns entry", () => {
+    renderAt("pea"); // baseAppData.accountReturns has no "pea" key
+    expect(screen.queryByText(/%\/an/)).toBeNull();
   });
 });
