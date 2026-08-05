@@ -201,6 +201,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
         <label className="interest-toggle-label">
           <input
             type="checkbox"
+            className="interest-checkbox"
             checked={interestOn}
             onChange={(e) => {
               const on = e.target.checked;
@@ -208,6 +209,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
               persistInterest(on, rate);
             }}
           />
+          <span className="interest-switch" aria-hidden="true" />
           Intérêts composés
         </label>
       </div>
