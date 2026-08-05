@@ -528,6 +528,31 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
     PeriodPerf { m1: None, m3: None, y1: None, ytd: None, all }
 }
 
+/// XIRR : taux annualisé `r` tel que Σ cf_i / (1+r)^(jours_i/365) = 0, résolu
+/// par bisection. `None` si < 2 flux, pas de flux non nul, ou aucun changement
+/// de signe de la VAN sur [−0.999, 10] (flux dégénérés).
+fn xirr(cashflows: &[(NaiveDate, f64)]) -> Option<f64> {
+    if cashflows.len() < 2 { return None; }
+    let t0 = cashflows.iter().map(|(dte, _)| *dte).min()?;
+    let npv = |r: f64| -> f64 {
+        cashflows.iter().map(|(dte, cf)| {
+            let years = (*dte - t0).num_days() as f64 / 365.0;
+            cf / (1.0 + r).powf(years)
+        }).sum()
+    };
+    let (mut lo, mut hi) = (-0.999_f64, 10.0_f64);
+    let (mut f_lo, f_hi) = (npv(lo), npv(hi));
+    if f_lo == 0.0 { return Some(lo); }
+    if f_lo * f_hi > 0.0 { return None; } // pas de racine dans la bande
+    for _ in 0..200 {
+        let mid = (lo + hi) / 2.0;
+        let f_mid = npv(mid);
+        if f_mid.abs() < 1e-7 || (hi - lo) < 1e-9 { return Some(mid); }
+        if f_lo * f_mid < 0.0 { hi = mid; } else { lo = mid; f_lo = f_mid; }
+    }
+    Some((lo + hi) / 2.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1290,5 +1315,36 @@ mod tests {
         assert!(v > 1000.0 && v < 2000.0, "amplified out of the anchor band: {v}");
         // ~ linear path (1500) modulated by the ~5.5% index deviation below its line.
         assert!((v - 1418.0).abs() < 30.0, "unexpected value: {v}");
+    }
+
+    #[test]
+    fn xirr_simple_one_year_ten_percent() {
+        // -1000 à t0, +1100 un an plus tard → ~10 %/an
+        let cfs = vec![(d("2025-01-01"), -1000.0), (d("2026-01-01"), 1100.0)];
+        let r = xirr(&cfs).unwrap();
+        assert!((r - 0.10).abs() < 1e-4, "attendu ~0.10, obtenu {r}");
+    }
+
+    #[test]
+    fn xirr_multiple_contributions() {
+        // apport initial + un versement à mi-année + valeur finale
+        let cfs = vec![
+            (d("2025-01-01"), -1000.0),
+            (d("2025-07-01"), -500.0),
+            (d("2026-01-01"), 1650.0),
+        ];
+        let r = xirr(&cfs).unwrap();
+        assert!(r > 0.0 && r < 0.5, "taux hors bande plausible: {r}");
+    }
+
+    #[test]
+    fn xirr_no_sign_change_is_none() {
+        // que des sorties → pas de racine → None
+        assert!(xirr(&[(d("2025-01-01"), -1000.0), (d("2026-01-01"), -50.0)]).is_none());
+    }
+
+    #[test]
+    fn xirr_empty_is_none() {
+        assert!(xirr(&[]).is_none());
     }
 }
