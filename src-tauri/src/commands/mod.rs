@@ -56,6 +56,8 @@ pub struct DashboardData {
     pub dividends_received: Vec<crate::history::DividendReceived>,
     /// Daily value per account, from each account's grounded date onwards.
     pub account_history: HashMap<String, Vec<crate::history::DailyPoint>>,
+    /// Rendement money-weighted (XIRR) « Tout » par compte d'investissement.
+    pub account_returns: HashMap<String, crate::history::PerfStat>,
 }
 
 pub struct AppState {
@@ -203,6 +205,7 @@ pub async fn build_dashboard_data(
         let dividends_received = crate::history::compute_dividends(&data, &price_hist);
         (history, period_perf, account_history, dividends_received)
     };
+    let account_returns = crate::history::account_returns(&data, &account_history, today);
 
     // Refresh HTML dashboard with real portfolio values — owner only
     if scope == Scope::Owner {
@@ -244,7 +247,7 @@ pub async fn build_dashboard_data(
         tax_savings: crate::commands::tax::dashboard_savings(),
         ceiling_status: crate::commands::tax::dashboard_ceilings(),
         households: storage::load_households().map(|h| h.households).unwrap_or_default(),
-        history, period_perf, dividends_received, account_history,
+        history, period_perf, dividends_received, account_history, account_returns,
     })
 }
 

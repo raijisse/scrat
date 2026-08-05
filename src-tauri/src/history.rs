@@ -560,6 +560,51 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
     PeriodPerf { m1: None, m3: None, y1: None, ytd: None, all }
 }
 
+/// Rendement money-weighted (XIRR) « Tout » par compte d'investissement.
+/// Mêmes conventions que le rendement global : −valeur initiale à la date
+/// grounded, −versements datés (postérieurs à grounded), +valeur finale à
+/// `today`. Seuls les comptes d'investissement ; `return_*` = None si le XIRR
+/// n'est pas résoluble (série vide/mono-jour).
+pub fn account_returns(
+    data: &AppData,
+    account_history: &HashMap<String, Vec<DailyPoint>>,
+    today: NaiveDate,
+) -> HashMap<String, PerfStat> {
+    let mut out = HashMap::new();
+    for account in data.accounts.iter().filter(|a| a.envelope_type.is_investment()) {
+        let Some(series) = account_history.get(&account.id) else { continue };
+        let (Some(first), Some(last)) = (series.first(), series.last()) else { continue };
+        let grounded = first.date;
+        let v0 = first.total;
+        let v_end = last.total;
+        let mut versements = 0.0;
+        let mut cfs: Vec<(NaiveDate, f64)> = vec![(grounded, -v0)];
+        for e in data
+            .entries
+            .iter()
+            .filter(|e| e.account_id == account.id && e.date > grounded && e.date <= today)
+        {
+            versements += e.contribution;
+            cfs.push((e.date, -e.contribution));
+        }
+        cfs.push((today, v_end));
+        let raw = xirr(&cfs);
+        let span_years = (today - grounded).num_days() as f64 / 365.0;
+        let gain_eur = v_end - v0 - versements;
+        let gain_pct = (v0 > 0.0).then(|| gain_eur / v0 * 100.0);
+        out.insert(
+            account.id.clone(),
+            PerfStat {
+                gain_eur,
+                gain_pct,
+                return_annualized: raw.map(|r| r * 100.0),
+                return_cumulative: raw.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0),
+            },
+        );
+    }
+    out
+}
+
 /// XIRR : taux annualisé `r` tel que Σ cf_i / (1+r)^(jours_i/365) = 0, résolu
 /// par bisection. `None` si < 2 flux, pas de flux non nul, ou aucun changement
 /// de signe de la VAN sur [−0.999, 10] (flux dégénérés).
@@ -1429,5 +1474,26 @@ mod tests {
     #[test]
     fn xirr_empty_is_none() {
         assert!(xirr(&[]).is_none());
+    }
+
+    #[test]
+    fn account_returns_money_weighted_per_account() {
+        let mut data = invest_data(); // PEA "pea"
+        data.entries.push(Entry {
+            id: "e0".into(), account_id: "pea".into(), date: d("2025-06-11"),
+            contribution: 0.0, balance: 1000.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
+            contribution: 0.0, balance: 1100.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        let today = d("2026-06-11");
+        let (_, _, account_history) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let returns = account_returns(&data, &account_history, today);
+        let pea = returns.get("pea").expect("le PEA doit avoir un rendement");
+        let ann = pea.return_annualized.expect("return_annualized attendu");
+        assert!((ann - 10.0).abs() < 0.15, "attendu ~10 %/an, obtenu {ann}");
     }
 }

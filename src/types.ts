@@ -321,6 +321,7 @@ export interface DashboardData {
   maturities: MaturityStatus[];
   history: DailyPoint[];
   account_history: Record<string, DailyPoint[]>;
+  account_returns: Record<string, PerfStat>;
   period_perf: PeriodPerf;
   dividends_received: DividendReceived[];
 }
