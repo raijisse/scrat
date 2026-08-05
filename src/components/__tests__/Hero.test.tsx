@@ -145,6 +145,39 @@ describe("Hero", () => {
     expect(container.querySelector(".hero-net-note")).toBeNull();
   });
 
+  it("hides the period label in the default annualisé mode", () => {
+    localStorage.clear();
+    render(
+      <Hero
+        netWorth={1000}
+        currency="EUR"
+        annualPctText="—"
+        perf={{ gain_eur: 1200, gain_pct: 9.3, return_annualized: 8, return_cumulative: 26 }}
+        perfLabel="sur 1 an"
+        period="1A"
+      />,
+    );
+    expect(screen.getByText(/%\/an/)).toBeInTheDocument(); // annualisé actif
+    expect(screen.queryByText(/sur 1 an/)).not.toBeInTheDocument(); // label supprimé
+  });
+
+  it("shows the period label in cumulé mode", () => {
+    localStorage.clear();
+    render(
+      <Hero
+        netWorth={1000}
+        currency="EUR"
+        annualPctText="—"
+        perf={{ gain_eur: 1200, gain_pct: 9.3, return_annualized: 8, return_cumulative: 26 }}
+        perfLabel="sur 1 an"
+        period="1A"
+      />,
+    );
+    fireEvent.click(screen.getByText("Cumulé"));
+    expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
+    expect(screen.getByText(/26,0 %/)).toBeInTheDocument();
+  });
+
   it("does not render the return toggle when period is not provided (legacy usage)", () => {
     const { container } = render(
       <Hero

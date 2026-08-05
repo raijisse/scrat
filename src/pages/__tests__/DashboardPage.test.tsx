@@ -161,6 +161,7 @@ function renderDashboard() {
 
 describe("DashboardPage", () => {
   beforeEach(() => {
+    localStorage.clear();
     reload.mockClear();
     mockAppData = { ...baseAppData };
   });

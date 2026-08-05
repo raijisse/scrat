@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useMoney } from "../utils/money";
 import type { PerfStat } from "../types";
-import type { Period } from "../components/PeriodTabs";
+import type { Period } from "./PeriodTabs";
 import { formatReturn, isShortPeriod, type ReturnMode } from "../utils/chartSeries";
 import "./Hero.css";
 
