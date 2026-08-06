@@ -22,8 +22,6 @@ interface Props {
   perfLabel?: string;
   /** Year-to-date: net savings (€, all accounts). */
   ytdSavings?: number;
-  /** Kept for callers (Task 4 stops passing it) — no longer rendered here. */
-  ytdPerf?: PerfStat | null;
   chart?: ReactNode;
   periodTabs?: ReactNode;
   /** Currently selected period. Kept for callers (DashboardPage still passes it);
@@ -79,7 +77,7 @@ export function Hero({
               <b className={perf.gain_eur >= 0 ? "positive" : "negative"}>
                 {perf.gain_eur >= 0 ? "+" : ""}{money(perf.gain_eur, currency)}
                 {cumulativeText ? ` · ${cumulativeText}` : ""}
-              </b>{perfLabel ? ` ${perfLabel}` : ""}
+              </b>{perfLabel ? ` ${perfLabel}` : ""}{!isShortSpan(perf) && returnSpanLabel(perf) ? ` · ${returnSpanLabel(perf)}` : ""}
             </div>
           )}
           {perf && showAnnualized(perf) && (
