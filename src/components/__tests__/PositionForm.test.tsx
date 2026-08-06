@@ -176,6 +176,41 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "pea", assetClass: "crypto" });
   });
 
+  it("crypto auto-classify failure: position add still completes (best-effort)", async () => {
+    mockEntries = entriesWithCash(2000);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "search_ticker") {
+        return [{ symbol: "BTC-EUR", name: "Bitcoin EUR", exchange: "CCC", quote_type: "CRYPTOCURRENCY" }];
+      }
+      if (cmd === "add_position") return { id: "pos-1" };
+      if (cmd === "set_position_asset_class") throw new Error("boom");
+      return undefined;
+    });
+    const onPositionAdded = vi.fn();
+    const { container } = render(
+      <PositionForm accounts={accounts} portfolios={{}} onPositionAdded={onPositionAdded} />
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Rechercher/), { target: { value: "bitcoin" } });
+    const result = await waitFor(() => screen.getByText("BTC-EUR"));
+    fireEvent.click(result);
+    fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "1" } });
+    fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
+    fireEvent.click(screen.getByText("AJOUTER"));
+    fireEvent.click(screen.getByText("CONFIRMER"));
+    // The rejected auto-classify setter must not block the buy entry nor the completion callback.
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "add_entry",
+        expect.objectContaining({ contribution: 0, balance: 1900 }) // 2000 − (1 × 100)
+      )
+    );
+    await waitFor(() => expect(onPositionAdded).toHaveBeenCalledTimes(1));
+    expect(container.querySelector(".pf-funding-error")).not.toBeInTheDocument();
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
   it("non-crypto search result: does not auto-classify position nor account", async () => {
     mockEntries = entriesWithCash(2000);
     invokeMock.mockImplementation(async (cmd: string) => {
