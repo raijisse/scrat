@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PerfUnitProvider } from "../../PerfUnitContext";
 import { sidebarSection } from "../../utils";
@@ -192,10 +192,8 @@ describe("DashboardPage", () => {
   it("uses an honest 'depuis le …' label when daily history is shorter than the window", () => {
     localStorage.clear();
     renderDashboard();
-    // The default Annualisé mode hides perfLabel (redundant with "/an") — switch to
-    // Cumulé to exercise the periodDeltaLabel wired into the perf line.
-    fireEvent.click(screen.getByRole("button", { name: /Cumulé/i }));
-    // history spans 40 days < 1A window → label falls back to the curve start
+    // v2 : perfLabel toujours affiché (plus de toggle). History spans 40 days < 1A window
+    // → periodDeltaLabel retombe sur le début de courbe.
     expect(screen.getByText(/depuis le/)).toBeInTheDocument();
     expect(screen.queryByText(/sur 1 an/)).toBeNull();
   });
@@ -210,7 +208,6 @@ describe("DashboardPage", () => {
       })),
     } as unknown as typeof baseAppData;
     renderDashboard();
-    fireEvent.click(screen.getByRole("button", { name: /Cumulé/i }));
     expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
   });
 
@@ -318,12 +315,12 @@ describe("DashboardPage", () => {
     expect(sectionLivretTotal + sectionInvestTotal + sectionImmobilierTotal).toBe(netWorth?.total);
   });
 
-  it("shows a 'Cette année' line with savings YTD (Σ contributions this year) and perf YTD", () => {
+  it("shows a 'Cette année' line with savings YTD only (perf % coupée en v2)", () => {
     renderDashboard();
     // only the YEAR-03-15 entry (8400) is this year; YEAR-1 entry excluded
     expect(screen.getByText(/Cette année/i)).toBeInTheDocument();
     expect(screen.getByText(/\+8\s*400/)).toBeInTheDocument();   // épargné
-    expect(screen.getByText(/\+3,2\s*%/)).toBeInTheDocument();   // perf YTD
+    expect(screen.queryByText(/\+3,2\s*%/)).toBeNull();          // perf YTD supprimée (v2)
   });
 
   it("shows savings-only on the 'Cette année' line when perf YTD is null", () => {
