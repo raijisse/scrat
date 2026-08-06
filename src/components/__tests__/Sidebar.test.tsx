@@ -104,4 +104,43 @@ describe("Sidebar", () => {
     expect(screen.getByRole("button", { name: /Thème/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /masquer les montants|afficher les montants/i })).toBeInTheDocument();
   });
+
+  describe("add profile", () => {
+    it("is absent when onAddProfile is not provided", () => {
+      renderAt("/");
+      expect(screen.queryByRole("button", { name: /ajouter un profil/i })).not.toBeInTheDocument();
+    });
+
+    it("reveals a prénom input on click, then calls onAddProfile with the typed name", () => {
+      const onAddProfile = vi.fn();
+      renderAt("/", { onAddProfile });
+      fireEvent.click(screen.getByRole("button", { name: /ajouter un profil/i }));
+
+      const input = screen.getByPlaceholderText("Prénom");
+      fireEvent.change(input, { target: { value: "Eva" } });
+      fireEvent.click(screen.getByRole("button", { name: /^ajouter$/i }));
+
+      expect(onAddProfile).toHaveBeenCalledWith("Eva");
+    });
+
+    it("does not call onAddProfile with an empty/blank name", () => {
+      const onAddProfile = vi.fn();
+      renderAt("/", { onAddProfile });
+      fireEvent.click(screen.getByRole("button", { name: /ajouter un profil/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^ajouter$/i }));
+      expect(onAddProfile).not.toHaveBeenCalled();
+    });
+
+    it("cancel closes the form without calling onAddProfile", () => {
+      const onAddProfile = vi.fn();
+      renderAt("/", { onAddProfile });
+      fireEvent.click(screen.getByRole("button", { name: /ajouter un profil/i }));
+      fireEvent.change(screen.getByPlaceholderText("Prénom"), { target: { value: "Eva" } });
+      fireEvent.click(screen.getByRole("button", { name: /annuler/i }));
+
+      expect(onAddProfile).not.toHaveBeenCalled();
+      expect(screen.queryByPlaceholderText("Prénom")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /ajouter un profil/i })).toBeInTheDocument();
+    });
+  });
 });

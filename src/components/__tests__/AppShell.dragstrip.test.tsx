@@ -7,7 +7,7 @@ import { AppShell } from "../AppShell";
 
 vi.mock("../../AppDataContext", () => ({
   useAppData: () => ({
-    profiles: [], currentProfile: "", switchProfile: () => {},
+    profiles: [], currentProfile: "", switchProfile: () => {}, addProfile: () => {},
     accounts: [], loading: false, reload: () => {},
   }),
 }));

@@ -3,6 +3,7 @@ import { invoke } from "./invoke-adapter";
 import { isIOS } from "./platform";
 import { useOffline } from "./utils/offline";
 import { computeOfflineNoData } from "./utils/offlineNoData";
+import { uniqueProfileId, nextProfileColor } from "./utils/profileId";
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
@@ -45,6 +46,7 @@ interface AppData {
   lastChangedAccountId: string | null;
   clearLastChanged: () => void;
   switchProfile: (profileId: string) => Promise<void>;
+  addProfile: (name: string) => Promise<void>;
   reload: (accountIdForMilestone?: string) => Promise<{ accounts: Account[]; projection: Projection | null }>;
   deleteEntry: (entryId: string) => Promise<void>;
 }
@@ -185,6 +187,19 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     await reload();
   }, [reload]);
 
+  /** Creates a brand-new, fully separate profile (e.g. a second household
+   *  member's own accounts/portfolio) and switches to it. Id + color are
+   *  derived automatically so the UI only has to ask for a first name. */
+  const addProfile = useCallback(async (name: string) => {
+    const id = uniqueProfileId(name, profiles.map((p) => p.id));
+    const color = nextProfileColor(profiles.length);
+    const created = await invoke<Profile>("add_profile", { id, name, color });
+    // Update the local profile list immediately so the switcher shows the
+    // new profile right away, without waiting for the next loadAll().
+    setProfiles((prev) => [...prev, created]);
+    await switchProfile(created.id);
+  }, [profiles, switchProfile]);
+
   const loadAll = useCallback(async () => {
     try {
       const [profs, current] = await Promise.all([
@@ -231,7 +246,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
-    switchProfile, reload, deleteEntry,
+    switchProfile, addProfile, reload, deleteEntry,
   };
 
   return <AppDataCtx.Provider value={value}>{children}</AppDataCtx.Provider>;

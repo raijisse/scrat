@@ -192,6 +192,66 @@
   color: var(--violet-on);
 }
 
+.sidebar-add-profile {
+  color: var(--text-tertiary);
+}
+
+.sidebar-add-profile:hover {
+  color: var(--text-primary);
+}
+
+.sidebar-add-avatar {
+  font-weight: 700;
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+}
+
+.sidebar-add-profile-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+}
+
+.sidebar-add-profile-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-family);
+  font-size: 11px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text-primary);
+}
+
+.sidebar-add-profile-confirm,
+.sidebar-add-profile-cancel {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: var(--font-family);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-add-profile-confirm {
+  color: var(--violet);
+  border-color: var(--violet-soft-border);
+}
+
+.sidebar-add-profile-confirm:hover,
+.sidebar-add-profile-cancel:hover {
+  background: var(--bg-soft);
+}
+
 .sidebar-foot {
   margin-top: auto;
   padding-top: 12px;

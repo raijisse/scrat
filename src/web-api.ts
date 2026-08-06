@@ -75,6 +75,10 @@ export function getProfiles(): Promise<Profile[]> {
   return get("/api/profiles");
 }
 
+export function addProfile(id: string, name: string, color: string): Promise<Profile> {
+  return postJson("/api/profiles", { id, name, color });
+}
+
 export function getAccounts(profile: string): Promise<Account[]> {
   return get(`/api/accounts/${profile}`);
 }

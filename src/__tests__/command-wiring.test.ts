@@ -16,8 +16,6 @@ import { WEB_COMMANDS } from "../command-map";
  * this Rust command list.
  */
 const TAURI_ONLY = new Set([
-  // Desktop-only profile creation — the front never calls this directly.
-  "add_profile",
   // Standalone getters the front never calls: their data ships embedded in
   // the DashboardData payload returned by get_all_data instead.
   "get_accounts",

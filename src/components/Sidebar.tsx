@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
 import { PrivacyToggle } from "./PrivacyToggle";
@@ -20,13 +21,31 @@ interface Props {
   profiles: Profile[];
   currentProfile: string;
   onProfileSwitch: (id: string) => void;
+  onAddProfile?: (name: string) => void;
   accountsCount?: number;
   onRefresh?: () => void;
   loading?: boolean;
   onSearchClick?: () => void;
 }
 
-export function Sidebar({ profiles, currentProfile, onProfileSwitch, onRefresh, loading, onSearchClick }: Props) {
+export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, onSearchClick }: Props) {
+  const [addingProfile, setAddingProfile] = useState(false);
+  const [newProfileName, setNewProfileName] = useState("");
+
+  const confirmAddProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newProfileName.trim();
+    if (!name) return;
+    onAddProfile?.(name);
+    setNewProfileName("");
+    setAddingProfile(false);
+  };
+
+  const cancelAddProfile = () => {
+    setNewProfileName("");
+    setAddingProfile(false);
+  };
+
   return (
     <aside id="sidebar" className="sidebar">
       <div className="sidebar-brand">
@@ -78,25 +97,45 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onRefresh, 
         ))}
       </nav>
 
-      {profiles.length > 1 && (
-        <>
-          <div className="sidebar-section-label">Profils</div>
-          {profiles.map((p) => {
-            const active = p.id === currentProfile;
-            return (
-              <button
-                key={p.id}
-                className={`sidebar-profile${active ? " sidebar-profile-active" : ""}`}
-                onClick={() => onProfileSwitch(p.id)}
-              >
-                <span className="sidebar-avatar" style={{ background: active ? p.color : undefined }}>
-                  {p.name[0]?.toUpperCase() ?? "?"}
-                </span>
-                <span>{p.name}</span>
-              </button>
-            );
-          })}
-        </>
+      <div className="sidebar-section-label">Profils</div>
+      {profiles.map((p) => {
+        const active = p.id === currentProfile;
+        return (
+          <button
+            key={p.id}
+            className={`sidebar-profile${active ? " sidebar-profile-active" : ""}`}
+            onClick={() => onProfileSwitch(p.id)}
+          >
+            <span className="sidebar-avatar" style={{ background: active ? p.color : undefined }}>
+              {p.name[0]?.toUpperCase() ?? "?"}
+            </span>
+            <span>{p.name}</span>
+          </button>
+        );
+      })}
+      {onAddProfile && (
+        addingProfile ? (
+          <form className="sidebar-add-profile-form" onSubmit={confirmAddProfile}>
+            <input
+              autoFocus
+              className="sidebar-add-profile-input"
+              placeholder="Prénom"
+              value={newProfileName}
+              onChange={(e) => setNewProfileName(e.target.value)}
+            />
+            <button type="submit" className="sidebar-add-profile-confirm" aria-label="Ajouter">✓</button>
+            <button type="button" className="sidebar-add-profile-cancel" aria-label="Annuler" onClick={cancelAddProfile}>✕</button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="sidebar-profile sidebar-add-profile"
+            onClick={() => setAddingProfile(true)}
+          >
+            <span className="sidebar-avatar sidebar-add-avatar" aria-hidden="true">+</span>
+            <span>Ajouter un profil</span>
+          </button>
+        )
       )}
 
       <div className="sidebar-foot">

@@ -12,7 +12,7 @@ const isTouchDevice = typeof window !== "undefined"
   && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
 export function AppShell() {
-  const { profiles, currentProfile, switchProfile, accounts, loading, reload } = useAppData();
+  const { profiles, currentProfile, switchProfile, addProfile, accounts, loading, reload } = useAppData();
   useReviewReminder();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
@@ -102,6 +102,7 @@ export function AppShell() {
           profiles={profiles}
           currentProfile={currentProfile}
           onProfileSwitch={(id) => { switchProfile(id); setSidebarOpen(false); }}
+          onAddProfile={(name) => { addProfile(name); }}
           accountsCount={accounts.length}
           onRefresh={() => reload()}
           loading={loading}

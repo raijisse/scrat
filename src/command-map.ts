@@ -19,6 +19,7 @@ export interface CommandMap {
   get_profiles: undefined;
   get_current_profile: undefined;
   set_current_profile: { profileId: string };
+  add_profile: { id: string; name: string; color: string };
 
   // dashboard
   get_all_data: undefined;
@@ -114,6 +115,7 @@ export const WEB_COMMANDS = [
   "get_profiles",
   "get_current_profile",
   "set_current_profile",
+  "add_profile",
   "get_all_data",
   "add_entry",
   "delete_entry",

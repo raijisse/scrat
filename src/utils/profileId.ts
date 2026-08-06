@@ -1,0 +1,39 @@
+/** Slugifies a display name into a URL-safe profile id: lowercase, accents
+ *  stripped, any run of non-alphanumeric characters collapsed to a single
+ *  "-", leading/trailing "-" trimmed. Falls back to "profil" when the name
+ *  has no alphanumeric characters at all (e.g. only emoji/punctuation). */
+export function slugify(name: string): string {
+  // NFD decomposes accented letters into base letter + combining mark
+  // (code points 0x0300-0x036F); dropping those code points de-accents the
+  // string (e.g. "e" + U+0301 -> "e") without relying on a locale table.
+  const deaccented = Array.from(name.normalize("NFD"))
+    .filter((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      return code < 0x0300 || code > 0x036f;
+    })
+    .join("");
+  const base = deaccented
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return base || "profil";
+}
+
+/** Builds a profile id from `name` that doesn't collide with any id in
+ *  `existingIds`: the base slug, then "-2", "-3", ... until unique. PURE/TESTABLE. */
+export function uniqueProfileId(name: string, existingIds: string[]): string {
+  const base = slugify(name);
+  if (!existingIds.includes(base)) return base;
+  let n = 2;
+  while (existingIds.includes(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
+}
+
+/** Small on-charter palette (accents already used elsewhere in the app --
+ *  AssetAllocationCard/GeoDonut) cycled by current profile count so each
+ *  new profile gets a visually distinct avatar color. */
+const PROFILE_COLOR_PALETTE = ["#7c3aed", "#f472b6", "#06b6d4", "#f59e0b", "#20b2aa", "#eab308"];
+
+export function nextProfileColor(existingProfileCount: number): string {
+  return PROFILE_COLOR_PALETTE[existingProfileCount % PROFILE_COLOR_PALETTE.length];
+}

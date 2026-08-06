@@ -30,6 +30,7 @@ export function createWebApiInvoke(api: Api): { invoke: InvokeFn; currentProfile
       _currentProfile = id;
       return Promise.resolve(id);
     },
+    add_profile: (args) => api.addProfile(args.id, args.name, args.color),
     get_all_data: () => api.getAllData(_currentProfile),
     add_entry: (args) =>
       api.addEntry(_currentProfile, args.accountId, args.date, args.contribution, args.balance, args.deductible ?? false),

@@ -312,6 +312,13 @@ async fn get_all_data(
 // POST handlers
 // ---------------------------------------------------------------------------
 
+async fn post_profile(
+    Json(payload): Json<storage::Profile>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    storage::add_profile(payload.clone()).map_err(storage_err)?;
+    Ok(Json(payload))
+}
+
 async fn post_entry(
     Path(profile): Path<String>,
     Json(payload): Json<AddEntryPayload>,
@@ -642,6 +649,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
 
     let api = Router::new()
         .route("/api/profiles", get(get_profiles))
+        .route("/api/profiles", post(post_profile))
         .route("/api/accounts/{profile}", get(get_accounts))
         .route("/api/projection/{profile}", get(get_projection_handler))
         .route("/api/snapshots/{profile}", get(get_snapshots))
@@ -953,6 +961,41 @@ mod tests {
             .body(Body::empty()).unwrap();
         assert_eq!(router.oneshot(del_missing).await.unwrap().status(), StatusCode::NOT_FOUND,
                    "delete inexistant → 404");
+    }
+
+    #[tokio::test]
+    async fn post_profiles_creates_profile() {
+        // Regression: add_profile is a Tauri command but had no web/iOS route,
+        // so "add a profile" only worked from the Mac desktop app.
+        let (_dir, _guard) = set_temp_data_dir("post-profiles-create");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let body = r##"{"id":"eva","name":"Eva","color":"#f472b6"}"##;
+        let post = Request::builder()
+            .method("POST").uri("/api/profiles")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::from(body)).unwrap();
+        let resp = router.oneshot(post).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "POST /api/profiles → 200");
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let created: storage::Profile = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(created.id, "eva");
+
+        let config = storage::load_profiles().unwrap();
+        assert!(config.profiles.iter().any(|p| p.id == "eva" && p.name == "Eva"),
+                "le profil créé via l'API doit être persisté");
+    }
+
+    #[tokio::test]
+    async fn post_profiles_rejects_missing_auth() {
+        let (_dir, _guard) = set_temp_data_dir("post-profiles-auth");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let post = Request::builder()
+            .method("POST").uri("/api/profiles")
+            .header("content-type", "application/json")
+            .body(Body::from(r##"{"id":"eva","name":"Eva","color":"#f472b6"}"##)).unwrap();
+        let resp = router.oneshot(post).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "POST sans Authorization → 401");
     }
 
     #[tokio::test]
