@@ -2,11 +2,10 @@ import { useState, type ReactNode } from "react";
 import { useMoney } from "../utils/money";
 import type { PerfStat } from "../types";
 import type { Period } from "./PeriodTabs";
-import { formatReturn, isShortPeriod, type ReturnMode } from "../utils/chartSeries";
+import { formatCumulative, formatAnnualized, isShortSpan, showAnnualized, returnSpanLabel } from "../utils/chartSeries";
 import "./Hero.css";
 
 const NET_KEY = "scrat.networth.net";
-const RETURN_KEY = "scrat.return.mode";
 
 interface Props {
   netWorth: number;
@@ -21,14 +20,15 @@ interface Props {
    *  net worth. € and % come from the same source so they never contradict. */
   perf?: PerfStat | null;
   perfLabel?: string;
-  /** Year-to-date: net savings (€, all accounts) + investment perf (PerfStat). */
+  /** Year-to-date: net savings (€, all accounts). */
   ytdSavings?: number;
+  /** Kept for callers (Task 4 stops passing it) — no longer rendered here. */
   ytdPerf?: PerfStat | null;
   chart?: ReactNode;
   periodTabs?: ReactNode;
-  /** Currently selected period (drives the Annualisé/Cumulé toggle + short-period
-   *  caveat). Optional so legacy/other Hero usages without a period keep the old
-   *  gain_pct-only display and no toggle. */
+  /** Currently selected period. Kept for callers (DashboardPage still passes it);
+   *  the Hero itself no longer uses it — the annualized line / short-span caveat
+   *  key off `perf.return_span_days` instead. */
   period?: Period;
 }
 
@@ -42,10 +42,8 @@ export function Hero({
   perf,
   perfLabel,
   ytdSavings,
-  ytdPerf,
   chart,
   periodTabs,
-  period,
 }: Props) {
   const money = useMoney();
   const tax = latentExitTax ?? 0;
@@ -56,14 +54,7 @@ export function Hero({
     setShowNet(net);
     localStorage.setItem(NET_KEY, String(net));
   };
-  const [returnMode, setReturnMode] = useState<ReturnMode>(
-    () => (localStorage.getItem(RETURN_KEY) as ReturnMode) || "annualise",
-  );
-  const setMode2 = (m: ReturnMode) => {
-    setReturnMode(m);
-    localStorage.setItem(RETURN_KEY, m);
-  };
-  const returnText = period ? formatReturn(perf, returnMode) : undefined;
+  const cumulativeText = formatCumulative(perf);
   return (
     <section className={chart ? "hero hero-with-chart" : "hero"}>
       {chart && <div className="hero-chart-bg">{chart}</div>}
@@ -87,51 +78,24 @@ export function Hero({
             <div className="hero-sub">
               <b className={perf.gain_eur >= 0 ? "positive" : "negative"}>
                 {perf.gain_eur >= 0 ? "+" : ""}{money(perf.gain_eur, currency)}
-                {returnText
-                  ? ` · ${returnText}`
-                  : perf.gain_pct != null && ` · ${perf.gain_pct >= 0 ? "+" : ""}${perf.gain_pct.toFixed(1).replace(".", ",")} %`}
-              </b>
-              {perfLabel && !(period && returnMode === "annualise") ? ` ${perfLabel}` : ""}
+                {cumulativeText ? ` · ${cumulativeText}` : ""}
+              </b>{perfLabel ? ` ${perfLabel}` : ""}
             </div>
           )}
-          {perf && period && (
-            <div className="hero-netmode hero-returnmode" role="group"
-                 title="Annualisé = rendement moyen par an. Cumulé = gain total sur la période affichée."
-                 aria-label="Rendement annualisé ou cumulé">
-              <button type="button" aria-pressed={returnMode === "annualise"}
-                      className={returnMode === "annualise" ? "hero-netmode-active" : ""}
-                      onClick={() => setMode2("annualise")}>Annualisé</button>
-              <button type="button" aria-pressed={returnMode === "cumule"}
-                      className={returnMode === "cumule" ? "hero-netmode-active" : ""}
-                      onClick={() => setMode2("cumule")}>Cumulé</button>
+          {perf && showAnnualized(perf) && (
+            <div className="hero-return-annual">{formatAnnualized(perf)} · rythme annuel</div>
+          )}
+          {perf && isShortSpan(perf) && (
+            <div className="hero-net-note">Basé sur ~{returnSpanLabel(perf)} de recul — le rythme annuel s'affichera à partir d'un an de suivi.</div>
+          )}
+          {ytdSavings != null && ytdSavings !== 0 && (
+            <div className="hero-ytd">
+              Cette année :{" "}
+              <span className={ytdSavings >= 0 ? "positive" : "negative"}>
+                {ytdSavings >= 0 ? "+" : ""}{money(ytdSavings, currency)} épargnés
+              </span>
             </div>
           )}
-          {perf && period && returnMode === "annualise" && isShortPeriod(period) && (
-            <div className="hero-net-note">Rendement extrapolé sur un an à partir d'une courte période — à interpréter avec prudence.</div>
-          )}
-          {(() => {
-            const hasSavings = ytdSavings != null && ytdSavings !== 0;
-            const hasPerf = !!ytdPerf;
-            if (!hasSavings && !hasPerf) return null;
-            return (
-              <div className="hero-ytd">
-                Cette année :{" "}
-                {hasSavings && (
-                  <span className={ytdSavings! >= 0 ? "positive" : "negative"}>
-                    {ytdSavings! >= 0 ? "+" : ""}{money(ytdSavings!, currency)} épargnés
-                  </span>
-                )}
-                {hasSavings && hasPerf ? " · " : ""}
-                {hasPerf && (
-                  <span className={ytdPerf!.gain_eur >= 0 ? "positive" : "negative"}>
-                    {ytdPerf!.gain_pct != null
-                      ? `${ytdPerf!.gain_pct >= 0 ? "+" : ""}${ytdPerf!.gain_pct.toFixed(1).replace(".", ",")} %`
-                      : `${ytdPerf!.gain_eur >= 0 ? "+" : ""}${money(ytdPerf!.gain_eur, currency)}`} de perf
-                  </span>
-                )}
-              </div>
-            );
-          })()}
         </div>
         <div className="hero-block">
           <div className="hero-label">Vers l'objectif annuel</div>

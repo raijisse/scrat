@@ -163,11 +163,13 @@
   max-width: 42ch;
 }
 
-/* 2nd pill (Annualisé/Cumulé), stacked under the perf line. When the Brut/Net*
-   toggle is also present (tax > 0), the 6px margin-top on both keeps them from
-   colliding — verified at ~375px in the media query below. */
-.hero-returnmode {
-  margin-top: 6px;
+/* Secondary annualized line ("≈ +8 %/an · rythme annuel"), shown under the
+   cumulative perf line on multi-year spans. Muted via opacity on the
+   inherited color — reuses .hero-net-note's approach, no new token. */
+.hero-return-annual {
+  font-size: 12px;
+  opacity: .7;
+  margin-top: 2px;
 }
 
 @media (max-width: 700px) {
