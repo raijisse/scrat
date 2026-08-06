@@ -17,7 +17,7 @@
 
 ---
 
-### Task C1: Débloquer la crypto dans `search_ticker` (Rust)
+### Task 1: Débloquer la crypto dans `search_ticker` (Rust)
 
 **Files:** Modify `src-tauri/src/quotes.rs` (fn `search_ticker`, filtre ~l.191) + son test.
 
@@ -29,7 +29,7 @@
 
 ---
 
-### Task C2: `sidebarSection` ternaire + appelants (Front, fondation)
+### Task 2: `sidebarSection` ternaire + appelants (Front, fondation)
 
 **Files:** Modify `src/utils.ts` (+ test `src/__tests__/ia-helpers.test.ts`) ; `src/components/AccountRow.tsx`, `src/components/AnnualObjectives.tsx`, `src/components/AccountEditModal.tsx`, `src/pages/FaireLePointPage.tsx`, `src/pages/InvestissementsPage.tsx`, `src/pages/LivretsPage.tsx`, `src/pages/DashboardPage.tsx` ; un token CSS `--section-crypto`.
 
@@ -47,7 +47,7 @@
 
 ---
 
-### Task C3: Surfaçage de la section Crypto (Front)
+### Task 3: Surfaçage de la section Crypto (Front)
 
 **Files:** Create `src/pages/CryptoPage.tsx` ; Modify `src/App.tsx` (route), `src/pages/DashboardPage.tsx` (SECTIONS), `src/components/Sidebar.tsx` (nav desktop), la nav mobile (`src/components/mobile/*` — MobileTopBar/MobileNav selon le pattern) ; test.
 
@@ -65,7 +65,7 @@
 
 ---
 
-### Task C4: Auto-classement à l'ajout d'une crypto (Front + wiring éventuel)
+### Task 4: Auto-classement à l'ajout d'une crypto (Front + wiring éventuel)
 
 **Files:** Modify le flux d'ajout de position (composant de recherche/ajout — `PositionForm`/`SearchPalette` selon le point d'entrée) + éventuellement le câblage de `set_position_asset_class`/`set_account_asset_class` (4 couches) s'ils ne sont pas déjà web/iOS ; test.
 
