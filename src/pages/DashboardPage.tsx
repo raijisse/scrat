@@ -89,11 +89,19 @@ export function DashboardPage() {
   );
   const livretRows = buildAccountRows(livretAccounts, perAccount, snapshots, ownerName);
 
+  const cryptoAccounts = accounts.filter(
+    (a) => sidebarSection(a) === "crypto",
+  );
+  const cryptoRows = buildAccountRows(cryptoAccounts, perAccount, snapshots, ownerName);
+
   const sectionInvestTotal = invRows.reduce((s, r) => s + r.currentBalance, 0);
   const sectionLivretTotal = livretRows.reduce((s, r) => s + r.currentBalance, 0);
   const sectionImmobilierTotal = netWorth?.total_equity ?? 0;
+  // Crypto accounts are already excluded from invRows/livretRows (sidebarSection,
+  // C2) — adding sectionCryptoTotal here does not double-count them.
+  const sectionCryptoTotal = cryptoRows.reduce((s, r) => s + r.currentBalance, 0);
 
-  const sectionTotal = sectionInvestTotal + sectionLivretTotal + sectionImmobilierTotal;
+  const sectionTotal = sectionInvestTotal + sectionLivretTotal + sectionImmobilierTotal + sectionCryptoTotal;
 
   const SECTIONS = [
     {
@@ -117,6 +125,21 @@ export function DashboardPage() {
       color: "var(--section-immo)",
       path: "/immobilier",
     },
+    // Unlike the three sections above (always shown, even at 0€), Crypto is opt-in:
+    // the row-list render below is unconditional (no total>0 filter, cf. Immobilier
+    // at 0€ in existing fixtures), so we only include Crypto here when it has a
+    // balance — that's how an empty Crypto section stays hidden.
+    ...(sectionCryptoTotal > 0
+      ? [
+          {
+            key: "crypto",
+            label: "Crypto",
+            total: sectionCryptoTotal,
+            color: "var(--section-crypto)",
+            path: "/crypto",
+          },
+        ]
+      : []),
   ];
 
   return (

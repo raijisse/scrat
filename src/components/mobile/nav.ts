@@ -20,6 +20,7 @@ const TITLES: Record<string, string> = {
   "/": "Accueil",
   "/investissements": "Actions & Fonds",
   "/livrets": "Livrets",
+  "/crypto": "Crypto",
   "/immobilier": "Immobilier",
   "/objectifs": "Objectifs",
   "/settings": "Réglages",

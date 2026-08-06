@@ -8,6 +8,7 @@ describe("mobile nav", () => {
   it("titre par route", () => {
     expect(titleForPath("/")).toBe("Accueil");
     expect(titleForPath("/investissements")).toBe("Actions & Fonds");
+    expect(titleForPath("/crypto")).toBe("Crypto");
     expect(titleForPath("/settings")).toBe("Réglages");
     expect(titleForPath("/comptes/per")).toBe("Compte");
     expect(titleForPath("/inconnu")).toBe("Scrat");

@@ -29,6 +29,17 @@ describe("AccountForm", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ label: "Mon Livret", initialBalance: 5000 })));
   });
 
+  it("crypto: creates with envelope 'other' then marks the account asset_class=crypto", async () => {
+    render(<AccountForm section="crypto" onClose={vi.fn()} />);
+    expect(screen.queryByRole("option", { name: "Livret A" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Autre" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "Mon Coinbase" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ label: "Mon Coinbase", envelopeType: "other", initialBalance: 0 })));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "new-id", assetClass: "crypto" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/comptes/new-id"));
+  });
+
   it("livret type list excludes PEA; investment type list includes PEA", () => {
     const { unmount } = render(<AccountForm section="livrets" onClose={vi.fn()} />);
     expect(screen.queryByRole("option", { name: "PEA" })).toBeNull();

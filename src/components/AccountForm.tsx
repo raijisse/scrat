@@ -11,9 +11,10 @@ import "./AccountForm.css";
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 const INVEST_TYPES: EnvelopeType[] = ["pea", "pea_pme", "cto", "per", "pee", "assurance_vie"];
 const LIVRET_TYPES: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "other"];
+const CRYPTO_TYPES: EnvelopeType[] = ["other"];
 
 interface Props {
-  section: "investissements" | "livrets";
+  section: "investissements" | "livrets" | "crypto";
   onClose: () => void;
   onCreated?: (account: Account) => void;
 }
@@ -22,7 +23,7 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
   const navigate = useNavigate();
   const { reload } = useAppData();
   const isLivret = section === "livrets";
-  const types = isLivret ? LIVRET_TYPES : INVEST_TYPES;
+  const types = section === "crypto" ? CRYPTO_TYPES : section === "livrets" ? LIVRET_TYPES : INVEST_TYPES;
 
   const [label, setLabel] = useState("");
   const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(types[0]);
@@ -56,6 +57,14 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
         openingDate: dated && openingDate ? openingDate : null,
         totalDeposits: totalDeposits.trim() ? parseFloat(totalDeposits) : null,
       });
+      if (section === "crypto") {
+        // add_account has no asset_class param — mark it after creation so it
+        // joins the Crypto section (sidebarSection reads account.asset_class).
+        await invoke("set_account_asset_class", {
+          accountId: created.id,
+          assetClass: "crypto",
+        });
+      }
       await reload();
       if (onCreated) {
         onCreated(created);

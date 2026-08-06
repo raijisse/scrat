@@ -9,6 +9,7 @@ const NAV_ITEMS: { to: string; label: string; icon: NavIconName; end?: boolean }
   { to: "/", label: "Dashboard", icon: "home", end: true },
   { to: "/investissements", label: "Actions & Fonds", icon: "invest" },
   { to: "/livrets", label: "Livrets", icon: "livrets" },
+  { to: "/crypto", label: "Crypto", icon: "invest" },
   { to: "/immobilier", label: "Immobilier", icon: "immo" },
   { to: "/objectifs", label: "Objectifs", icon: "objectifs" },
   { to: "/point", label: "Faire le point", icon: "point" },

@@ -8,6 +8,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { ComptesDetailPage } from "./pages/ComptesDetailPage";
 import { InvestissementsPage } from "./pages/InvestissementsPage";
 import { LivretsPage } from "./pages/LivretsPage";
+import { CryptoPage } from "./pages/CryptoPage";
 import { ImmobilierPage } from "./pages/ImmobilierPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { FaireLePointPage } from "./pages/FaireLePointPage";
@@ -52,6 +53,7 @@ function AppShellRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="/investissements" element={<InvestissementsPage />} />
         <Route path="/livrets" element={<LivretsPage />} />
+        <Route path="/crypto" element={<CryptoPage />} />
         <Route path="/immobilier" element={<ImmobilierPage />} />
         <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
         <Route path="/objectifs" element={<ObjectifsPage />} />

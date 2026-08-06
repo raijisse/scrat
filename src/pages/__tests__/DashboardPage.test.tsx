@@ -342,4 +342,54 @@ describe("DashboardPage", () => {
     renderDashboard();
     expect(screen.queryByText(/Cette année/i)).toBeNull();
   });
+
+  it("shows a 'Crypto' section with its total when a crypto account exists (not double-counted in Actions & Fonds)", () => {
+    mockAppData = {
+      ...baseAppData,
+      accounts: [
+        ...baseAppData.accounts,
+        {
+          id: "crypto-1",
+          label: "Coinbase",
+          initial_balance: 2000,
+          target: 0,
+          color: "#ffc000",
+          target_history: {},
+          category: "market",
+          envelope_type: "other" as const,
+          asset_class: "crypto" as const,
+        },
+      ],
+      projection: {
+        ...baseAppData.projection,
+        per_account: [
+          ...baseAppData.projection.per_account,
+          {
+            account_id: "crypto-1",
+            current_balance: 2000,
+            target: 0,
+            progress_pct: 0,
+            monthly_avg_contribution: 0,
+            monthly_avg_gain: 0,
+            estimated_target_date: null,
+            on_track: true,
+          },
+        ],
+      },
+    } as unknown as typeof baseAppData;
+    renderDashboard();
+    expect(screen.getByText("Crypto")).toBeInTheDocument();
+    // Crypto total (2000) shown once, and NOT folded into the Actions & Fonds section
+    // (pea-1 alone = 9000, from the base fixture's per_account current_balance).
+    const cryptoBtn = screen.getByRole("button", { name: /crypto/i });
+    expect(cryptoBtn.textContent).toMatch(/2\s*000/);
+    const actionsBtn = screen.getByRole("button", { name: /actions & fonds/i });
+    expect(actionsBtn.textContent).toMatch(/9\s*000/);
+    expect(actionsBtn.textContent).not.toMatch(/11\s*000/);
+  });
+
+  it("does NOT show a 'Crypto' section when there are no crypto accounts", () => {
+    renderDashboard();
+    expect(screen.queryByText("Crypto")).toBeNull();
+  });
 });
