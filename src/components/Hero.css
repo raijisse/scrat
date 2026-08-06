@@ -82,7 +82,11 @@
    as padding so the KPIs stay aligned with the rest of the page content. */
 .hero-with-chart {
   position: relative;
-  min-height: 300px;
+  /* Was 300px: the KPI column grew (all-time line, annualized line, short-span
+     caveat) and its lower lines started reaching into the chart's solid band
+     below. Raising min-height keeps the chart-bg band (a % of this height)
+     proportionally lower, giving the now-taller content more clearance. */
+  min-height: 320px;
   overflow: hidden;
   margin: calc(-1 * var(--content-pad-y)) calc(-1 * var(--content-pad-x)) 0;
   padding: var(--content-pad-y) var(--content-pad-x) 24px;
@@ -96,16 +100,29 @@
   align-items: flex-start;
 }
 
+/* The plain card variant keeps a divider between the primary block and the
+   KPI blocks (border-right below). In the with-chart variant that divider is
+   a full-height vertical bar that, once the KPI column grew taller, crossed
+   the chart curve — drop it here; the flex `gap` on .hero-content already
+   separates the blocks. */
+.hero-with-chart .hero-primary {
+  border-right: none;
+  padding-right: 0;
+}
+
 .hero-chart-bg {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 70%;
+  height: 60%;
   opacity: 0.9;
-  /* top fade so the KPI numbers stay readable above the chart */
-  -webkit-mask-image: linear-gradient(to top, black 70%, transparent 100%);
-  mask-image: linear-gradient(to top, black 70%, transparent 100%);
+  /* Top fade so the KPI numbers stay readable above the chart. Was 70%/100%
+     (only the top 30% of the band faded): with the taller KPI column, the
+     solid part started under the lower text lines. Fading over a larger
+     share of the (now shorter) band pushes the solid curve further down. */
+  -webkit-mask-image: linear-gradient(to top, black 55%, transparent 100%);
+  mask-image: linear-gradient(to top, black 55%, transparent 100%);
 }
 
 .hero-chart-bg .nwchart-bg { height: 100%; }
