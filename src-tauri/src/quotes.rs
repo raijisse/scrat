@@ -178,6 +178,12 @@ pub struct SearchResult {
     pub quote_type: String,
 }
 
+/// Types de cotation Yahoo qu'on propose dans la recherche de position :
+/// titres/fonds + crypto. On exclut les paires FX (CURRENCY) et les indices (INDEX).
+fn is_searchable_quote_type(quote_type: &str) -> bool {
+    matches!(quote_type, "EQUITY" | "ETF" | "MUTUALFUND" | "CRYPTOCURRENCY")
+}
+
 /// Search for tickers matching a query (name, ISIN, etc.)
 pub async fn search_ticker(query: &str) -> Vec<SearchResult> {
     let provider = match yahoo::YahooConnector::new() {
@@ -188,7 +194,7 @@ pub async fn search_ticker(query: &str) -> Vec<SearchResult> {
         Ok(result) => result
             .quotes
             .into_iter()
-            .filter(|q| q.quote_type == "EQUITY" || q.quote_type == "ETF" || q.quote_type == "MUTUALFUND")
+            .filter(|q| is_searchable_quote_type(&q.quote_type))
             .map(|q| SearchResult {
                 symbol: q.symbol,
                 name: if q.long_name.is_empty() { q.short_name } else { q.long_name },
@@ -361,6 +367,16 @@ mod tests {
         // Frais → dans aucune liste.
         assert!(!missing.contains(&"FRESH.PA".to_string()));
         assert!(!stale.contains(&"FRESH.PA".to_string()));
+    }
+
+    #[test]
+    fn searchable_quote_types_include_crypto_but_not_fx_or_index() {
+        assert!(is_searchable_quote_type("EQUITY"));
+        assert!(is_searchable_quote_type("ETF"));
+        assert!(is_searchable_quote_type("MUTUALFUND"));
+        assert!(is_searchable_quote_type("CRYPTOCURRENCY")); // débloqué
+        assert!(!is_searchable_quote_type("CURRENCY"));      // paires FX exclues
+        assert!(!is_searchable_quote_type("INDEX"));         // indices exclus
     }
 }
 
