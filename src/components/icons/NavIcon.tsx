@@ -5,6 +5,7 @@ export type NavIconName =
   | "home"
   | "invest"
   | "livrets"
+  | "crypto"
   | "immo"
   | "objectifs"
   | "point"
@@ -76,6 +77,16 @@ const SHAPES: Record<NavIconName, (g: string) => ReactNode> = {
       <path d="M12 3.5 L19.5 7.5 L12 11.5 L4.5 7.5 Z" fill={g} stroke={g} />
       <path d="M4.5 10.5 L12 14.5 L19.5 10.5" />
       <path d="M4.5 13.5 L12 17.5 L19.5 13.5" />
+    </>
+  ),
+  crypto: (g) => (
+    <>
+      <path d="M7 3.5 L7 20.5" />
+      <path d="M7 3.5 L13 3.5 L17 7.2 L13 10.5 L7 10.5" />
+      <path d="M7 10.5 L15 10.5 L19.5 15 L14.5 20.5 L7 20.5" />
+      <path d="M10 1.3 L10 4" />
+      <path d="M10 20 L10 22.7" />
+      <path d="M13 10.5 L16.5 10.5 L14.5 12.7 Z" fill={g} stroke={g} />
     </>
   ),
   immo: (g) => (
