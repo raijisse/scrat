@@ -153,6 +153,46 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     expect(onPositionAdded).toHaveBeenCalledTimes(1);
   });
 
+  it("crypto search result: auto-classifies the new position and the unclassified account as crypto", async () => {
+    mockEntries = entriesWithCash(2000);
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "search_ticker") {
+        return [{ symbol: "BTC-EUR", name: "Bitcoin EUR", exchange: "CCC", quote_type: "CRYPTOCURRENCY" }];
+      }
+      if (cmd === "add_position") return { id: "pos-1" };
+      return undefined;
+    });
+    render(<PositionForm accounts={accounts} portfolios={{}} onPositionAdded={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText(/Rechercher/), { target: { value: "bitcoin" } });
+    const result = await waitFor(() => screen.getByText("BTC-EUR"));
+    fireEvent.click(result);
+    fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "1" } });
+    fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
+    fireEvent.click(screen.getByText("AJOUTER"));
+    fireEvent.click(screen.getByText("CONFIRMER"));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_position_asset_class", { positionId: "pos-1", assetClass: "crypto" })
+    );
+    expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "pea", assetClass: "crypto" });
+  });
+
+  it("non-crypto search result: does not auto-classify position nor account", async () => {
+    mockEntries = entriesWithCash(2000);
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "search_ticker") {
+        return [{ symbol: "CW8.PA", name: "Amundi MSCI World", exchange: "PAR", quote_type: "EQUITY" }];
+      }
+      if (cmd === "add_position") return { id: "pos-2" };
+      return undefined;
+    });
+    const onPositionAdded = vi.fn();
+    render(<PositionForm accounts={accounts} portfolios={{}} onPositionAdded={onPositionAdded} />);
+    await fillAndConfirm({ shares: "6", pru: "100" });
+    await waitFor(() => expect(onPositionAdded).toHaveBeenCalledTimes(1));
+    expect(invokeMock).not.toHaveBeenCalledWith("set_position_asset_class", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("set_account_asset_class", expect.anything());
+  });
+
   it("masks the funding cost/cash-insuffisant amounts in privacy mode", async () => {
     // lastCash("pea") = 100; cost 600 → shortfall 500
     mockEntries = entriesWithCash(100);

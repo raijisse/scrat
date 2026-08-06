@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
-import type { Account, Portfolio, SearchResult } from "../types";
+import type { Account, Portfolio, Position, SearchResult } from "../types";
 import { lastCash } from "../utils/cash";
 import { useMoney } from "../utils/money";
 import "./PositionForm.css";
@@ -25,6 +25,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
   const [shares, setShares] = useState("");
   const [avgCost, setAvgCost] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [selectedQuoteType, setSelectedQuoteType] = useState<string | null>(null);
   const [showResults, setShowResults] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -71,6 +72,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     setLabel(r.name);
     setQuery(`${r.symbol} — ${r.name}`);
     setShowResults(false);
+    setSelectedQuoteType(r.quote_type);
   };
 
   // Wallet model: adding a new position is a buy that spends cash.
@@ -91,6 +93,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     setAvgCost("");
     setDeposit("");
     setStep("form");
+    setSelectedQuoteType(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -103,8 +106,9 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
     if (confirming || depositInvalid) return;
     setConfirming(true);
     try {
+      let pos: Position;
       try {
-        await invoke("add_position", {
+        pos = await invoke<Position>("add_position", {
           accountId,
           ticker,
           label,
@@ -114,6 +118,20 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
       } catch {
         setError("Erreur lors de l'ajout de la position.");
         return;
+      }
+
+      if (selectedQuoteType === "CRYPTOCURRENCY") {
+        // Best-effort: auto-classify the new position (and the account, if
+        // still unclassified) as crypto. Never fail the add flow for this.
+        try {
+          await invoke("set_position_asset_class", { positionId: pos.id, assetClass: "crypto" });
+          const acct = accounts.find((a) => a.id === accountId);
+          if (!acct?.asset_class) {
+            await invoke("set_account_asset_class", { accountId, assetClass: "crypto" });
+          }
+        } catch (err) {
+          console.warn("Auto-classification crypto échouée:", err);
+        }
       }
 
       const today = new Date().toISOString().slice(0, 10);
