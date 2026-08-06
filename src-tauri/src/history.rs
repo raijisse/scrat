@@ -245,6 +245,9 @@ pub struct PerfStat {
     /// Cumulative return over the window (percent). Derived from the raw XIRR rate, not from the percent-scaled return_annualized.
     #[serde(default)]
     pub return_cumulative: Option<f64>,
+    /// Days between the window's effective start (`w_start` / `grounded`) and `today`, when a return was computed. `None` when no window applies (e.g. the lifetime-only literal, before the `all` graft).
+    #[serde(default)]
+    pub return_span_days: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -505,11 +508,12 @@ pub fn compute_history(
         // `raw` is the annualized XIRR ratio (e.g. 0.08). Cumulative is derived
         // from it before it is rescaled to percent.
         let raw = xirr(&cfs);
-        let span_years = (today - w_start).num_days() as f64 / 365.0;
+        let span_days = (today - w_start).num_days();
+        let span_years = span_days as f64 / 365.0;
         let return_cumulative = raw.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0);
         let return_annualized = raw.map(|r| r * 100.0);
 
-        Some(PerfStat { gain_eur, gain_pct, return_annualized, return_cumulative })
+        Some(PerfStat { gain_eur, gain_pct, return_annualized, return_cumulative, return_span_days: Some(span_days) })
     };
 
     let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
@@ -523,6 +527,7 @@ pub fn compute_history(
             if let Some(w) = window_perf(start) {
                 s.return_annualized = w.return_annualized;
                 s.return_cumulative = w.return_cumulative;
+                s.return_span_days = w.return_span_days;
             }
             s
         }),
@@ -556,6 +561,7 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
         gain_pct: Some(gain / versed_total * 100.0),
         return_annualized: None,
         return_cumulative: None,
+        return_span_days: None,
     });
     PeriodPerf { m1: None, m3: None, y1: None, ytd: None, all }
 }
@@ -589,7 +595,8 @@ pub fn account_returns(
         }
         cfs.push((today, v_end));
         let raw = xirr(&cfs);
-        let span_years = (today - grounded).num_days() as f64 / 365.0;
+        let span_days = (today - grounded).num_days();
+        let span_years = span_days as f64 / 365.0;
         let gain_eur = v_end - v0 - versements;
         let gain_pct = (v0 > 0.0).then(|| gain_eur / v0 * 100.0);
         out.insert(
@@ -599,6 +606,7 @@ pub fn account_returns(
                 gain_pct,
                 return_annualized: raw.map(|r| r * 100.0),
                 return_cumulative: raw.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0),
+                return_span_days: Some(span_days),
             },
         );
     }
@@ -1145,6 +1153,28 @@ mod tests {
         assert!((ann - 10.0).abs() < 0.15, "annualisé ~10 %/an attendu, obtenu {ann}");
         assert!((cum - 21.0).abs() < 0.30, "cumulé ~21 % attendu (composition sur 2 ans), obtenu {cum}");
         assert!(cum > ann + 5.0, "le cumulé doit nettement dépasser l'annualisé sur >1 an");
+    }
+
+    #[test]
+    fn perf_exposes_span_days() {
+        // 1000 € il y a 2 ans, 1210 € aujourd'hui.
+        let mut data = invest_data();
+        data.entries.push(Entry {
+            id: "e0".into(), account_id: "pea".into(), date: d("2024-06-11"),
+            contribution: 0.0, balance: 1000.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        data.entries.push(Entry {
+            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
+            contribution: 0.0, balance: 1210.0, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        let today = d("2026-06-11");
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        assert_eq!(perf.all.unwrap().return_span_days, Some(730)); // 2 ans
+        let account_history = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today).2;
+        let returns = account_returns(&data, &account_history, today);
+        assert_eq!(returns.get("pea").unwrap().return_span_days, Some(730));
     }
 
     #[test]

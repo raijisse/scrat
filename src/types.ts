@@ -279,6 +279,7 @@ export interface PerfStat {
   gain_pct: number | null;
   return_annualized?: number | null;
   return_cumulative?: number | null;
+  return_span_days?: number | null;
 }
 
 export interface PeriodPerf {
