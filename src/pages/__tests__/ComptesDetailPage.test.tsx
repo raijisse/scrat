@@ -676,23 +676,36 @@ describe("ComptesDetailPage", () => {
     expect(screen.getByRole("button", { name: /Configurer mon foyer/i })).toBeInTheDocument();
   });
 
-  // Task 5 — per-account XIRR (money-weighted return) on the detail page
-  it("shows the per-account annualized return for an investment account (default mode)", () => {
+  // Task 5 — per-account return (cumulative + span, annualized secondary >1yr)
+  it("shows the per-account cumulative return + span, with the annualized secondary when span > 1 an", () => {
     mockAppData = {
       ...baseAppData,
       accountReturns: {
-        pea: { gain_eur: 1000, gain_pct: 8, return_annualized: 8, return_cumulative: 26 },
+        pea: { gain_eur: 1000, gain_pct: 12.5, return_annualized: 8, return_cumulative: 12.5, return_span_days: 800 },
       },
     };
     renderAt("pea");
-    expect(screen.getByText("+8,0 %/an")).toBeTruthy();
+    expect(screen.getByText(/\+12,5 %/)).toBeTruthy();
+    expect(screen.getByText(/≈ \+8 %\/an/)).toBeTruthy();
+  });
+
+  it("shows only the cumulative return (no annualized secondary) for a short span", () => {
+    mockAppData = {
+      ...baseAppData,
+      accountReturns: {
+        pea: { gain_eur: 100, gain_pct: 5, return_annualized: null, return_cumulative: 5, return_span_days: 60 },
+      },
+    };
+    renderAt("pea");
+    expect(screen.getByText(/\+5,0 %/)).toBeTruthy();
+    expect(screen.queryByText(/%\/an/)).toBeNull();
   });
 
   it("does NOT show a return for a non-investment account (livret)", () => {
     mockAppData = {
       ...baseAppData,
       accountReturns: {
-        "livret-a": { gain_eur: 40, gain_pct: 8, return_annualized: 8, return_cumulative: 26 },
+        "livret-a": { gain_eur: 40, gain_pct: 8, return_annualized: 8, return_cumulative: 26, return_span_days: 800 },
       },
     };
     renderAt("livret-a");
