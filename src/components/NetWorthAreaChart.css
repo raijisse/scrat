@@ -75,3 +75,7 @@
   color: var(--violet-on);
   font-weight: 600;
 }
+
+.period-tabs button.period-tab-clamp {
+  opacity: .7;
+}

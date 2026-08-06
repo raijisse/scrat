@@ -13,6 +13,7 @@ import { useMoney } from "../utils/money";
 import { buildAccountRows } from "../utils/accountRows";
 import {
   buildChartPoints,
+  clampedPeriods,
   downsample,
   periodDeltaLabel,
   periodKey,
@@ -66,6 +67,7 @@ export function DashboardPage() {
   // The € + % headline come from the SAME source so they never contradict
   // (replaces the old net-worth-curve delta, which mixed scopes/horizons).
   const perf = periodPerf?.[periodKey(period)] ?? null;
+  const clamped = clampedPeriods(periodPerf);
 
   // ── YTD savings (net contributions this calendar year, all accounts) ─────────
   const ytdStart = `${new Date().getFullYear()}-01-01`;
@@ -131,9 +133,8 @@ export function DashboardPage() {
         perfLabel={periodDeltaLabel(period, chartData)}
         period={period}
         ytdSavings={ytdSavings}
-        ytdPerf={periodPerf?.ytd ?? null}
         chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
-        periodTabs={<PeriodTabs value={period} onChange={setPeriod} />}
+        periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
       />
 
       {/* ── EnvelopeTypingBanner ── */}
