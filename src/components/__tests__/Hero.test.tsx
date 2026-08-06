@@ -118,4 +118,32 @@ describe("Hero", () => {
     expect(screen.getByText(/≈ \+8 %\/an/)).toBeInTheDocument();
     expect(screen.queryByText(/recul/i)).not.toBeInTheDocument();
   });
+
+  const allTimePerfShort = { gain_eur: 142, gain_pct: 5.8, return_cumulative: 5.8, return_annualized: 35, return_span_days: 62 };
+  const allTimePerfLong = { gain_eur: 142, gain_pct: 5.8, return_cumulative: 5.8, return_annualized: 10, return_span_days: 1095 };
+
+  it("affiche la ligne « Depuis l'origine » (perf globale) sur un onglet ≠ Tout", () => {
+    render(
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" period="1A" allTimePerf={allTimePerfShort} />,
+    );
+    expect(screen.getByText(/Depuis l'origine/)).toBeInTheDocument();
+    expect(screen.getByText(/\+5,8 %/)).toBeInTheDocument();
+    expect(screen.getByText(/2 mois/)).toBeInTheDocument();
+    expect(screen.queryByText(/%\/an/)).not.toBeInTheDocument();
+  });
+
+  it("masque la ligne « Depuis l'origine » sur l'onglet Tout (dédup avec la ligne primaire)", () => {
+    render(
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" period="Tout" allTimePerf={allTimePerfShort} />,
+    );
+    expect(screen.queryByText(/Depuis l'origine/)).not.toBeInTheDocument();
+  });
+
+  it("affiche le rythme annuel dans la ligne « Depuis l'origine » sur un span pluriannuel", () => {
+    render(
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" period="1A" allTimePerf={allTimePerfLong} />,
+    );
+    expect(screen.getByText(/Depuis l'origine/)).toBeInTheDocument();
+    expect(screen.getByText(/≈ \+10 %\/an/)).toBeInTheDocument();
+  });
 });

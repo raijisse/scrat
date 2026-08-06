@@ -132,6 +132,7 @@ export function DashboardPage() {
         perf={perf}
         perfLabel={periodDeltaLabel(period, chartData)}
         period={period}
+        allTimePerf={periodPerf?.all ?? null}
         ytdSavings={ytdSavings}
         chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}

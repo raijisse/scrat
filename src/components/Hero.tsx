@@ -24,10 +24,14 @@ interface Props {
   ytdSavings?: number;
   chart?: ReactNode;
   periodTabs?: ReactNode;
-  /** Currently selected period. Kept for callers (DashboardPage still passes it);
-   *  the Hero itself no longer uses it — the annualized line / short-span caveat
-   *  key off `perf.return_span_days` instead. */
+  /** Currently selected period. Used to dedupe the "Depuis l'origine" line
+   *  against the primary perf line when the "Tout" tab is selected (both
+   *  would otherwise show the same all-time cumulative return). */
   period?: Period;
+  /** All-time (since-inception) money-weighted perf, shown as a persistent
+   *  "Depuis l'origine" line so the global cumulative return stays visible
+   *  even when a shorter period tab is selected. */
+  allTimePerf?: PerfStat | null;
 }
 
 export function Hero({
@@ -42,6 +46,8 @@ export function Hero({
   ytdSavings,
   chart,
   periodTabs,
+  period,
+  allTimePerf,
 }: Props) {
   const money = useMoney();
   const tax = latentExitTax ?? 0;
@@ -85,6 +91,12 @@ export function Hero({
           )}
           {perf && isShortSpan(perf) && (
             <div className="hero-net-note">Basé sur ~{returnSpanLabel(perf)} de recul — le rythme annuel s'affichera à partir d'un an de suivi.</div>
+          )}
+          {allTimePerf && period !== "Tout" && (
+            <div className="hero-alltime">
+              Depuis l'origine : {formatCumulative(allTimePerf)} ({allTimePerf.gain_eur >= 0 ? "+" : ""}{money(allTimePerf.gain_eur, currency)}) · {returnSpanLabel(allTimePerf)}
+              {showAnnualized(allTimePerf) ? ` · ${formatAnnualized(allTimePerf)}` : ""}
+            </div>
           )}
           {ytdSavings != null && ytdSavings !== 0 && (
             <div className="hero-ytd">

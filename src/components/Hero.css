@@ -172,6 +172,16 @@
   margin-top: 2px;
 }
 
+/* Persistent all-time cumulative return ("Depuis l'origine : ..."), shown
+   under the period-driven perf block on every tab except "Tout" (where the
+   primary line already shows the same all-time figure). Same muted styling
+   as .hero-return-annual — on-charter, no new token. */
+.hero-alltime {
+  font-size: 12px;
+  opacity: .7;
+  margin-top: 2px;
+}
+
 @media (max-width: 700px) {
   /* Card hero only — the full-bleed variant keeps its var-based padding so
      the negative margins always match the content padding. */
