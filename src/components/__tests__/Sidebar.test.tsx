@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Sidebar } from "../Sidebar";
 import type { ComponentProps } from "react";
@@ -111,8 +111,8 @@ describe("Sidebar", () => {
       expect(screen.queryByRole("button", { name: /ajouter un profil/i })).not.toBeInTheDocument();
     });
 
-    it("reveals a prénom input on click, then calls onAddProfile with the typed name", () => {
-      const onAddProfile = vi.fn();
+    it("reveals a prénom input on click, then calls onAddProfile with the typed name", async () => {
+      const onAddProfile = vi.fn().mockResolvedValue(undefined);
       renderAt("/", { onAddProfile });
       fireEvent.click(screen.getByRole("button", { name: /ajouter un profil/i }));
 
@@ -121,6 +121,8 @@ describe("Sidebar", () => {
       fireEvent.click(screen.getByRole("button", { name: /^ajouter$/i }));
 
       expect(onAddProfile).toHaveBeenCalledWith("Eva");
+      // Succès : le formulaire se referme (retour au bouton "Ajouter un profil").
+      await waitFor(() => expect(screen.getByRole("button", { name: /ajouter un profil/i })).toBeInTheDocument());
     });
 
     it("does not call onAddProfile with an empty/blank name", () => {
@@ -141,6 +143,18 @@ describe("Sidebar", () => {
       expect(onAddProfile).not.toHaveBeenCalled();
       expect(screen.queryByPlaceholderText("Prénom")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /ajouter un profil/i })).toBeInTheDocument();
+    });
+
+    it("on rejection (e.g. duplicate id from the server), keeps the form open and shows an inline error", async () => {
+      const onAddProfile = vi.fn().mockRejectedValue("Un profil avec cet identifiant existe déjà");
+      renderAt("/", { onAddProfile });
+      fireEvent.click(screen.getByRole("button", { name: /ajouter un profil/i }));
+      fireEvent.change(screen.getByPlaceholderText("Prénom"), { target: { value: "Eva" } });
+      fireEvent.click(screen.getByRole("button", { name: /^ajouter$/i }));
+
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/impossible d'ajouter le profil/i));
+      // Le formulaire reste ouvert avec la saisie intacte, pas de retour silencieux.
+      expect(screen.getByPlaceholderText("Prénom")).toHaveValue("Eva");
     });
   });
 });

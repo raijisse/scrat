@@ -22,10 +22,16 @@ function defaultImpl(cmd: string, args?: { profileId?: string; id?: string; name
   return Promise.resolve(null);
 }
 
+// Capture de la fonction addProfile du provider courant, pour pouvoir
+// l'appeler directement dans un test et inspecter la promesse retournée
+// (ex: vérifier qu'un rejet serveur remonte bien, sans passer par le DOM).
+let capturedAddProfile: ((name: string) => Promise<void>) | null = null;
+
 /** Test-only consumer exposing the bits of AppData that addProfile touches,
  *  so the behavior can be driven/asserted through the DOM like a real caller. */
 function Probe() {
   const { profiles, currentProfile, addProfile } = useAppData();
+  capturedAddProfile = addProfile;
   return (
     <div>
       <div data-testid="current">{currentProfile}</div>
@@ -69,5 +75,26 @@ describe("AppDataProvider — addProfile", () => {
     await act(async () => { fireEvent.click(screen.getByText("add")); });
 
     expect(invoke).toHaveBeenCalledWith("add_profile", { id: "eva-rauzy-2", name: "Eva Rauzy", color: expect.any(String) });
+  });
+
+  it("propagates a server-side rejection (e.g. duplicate id from a cross-device race) instead of swallowing it", async () => {
+    // Le client dérive l'id depuis SA propre liste de profils ; un autre
+    // appareil peut avoir déjà créé le même id entre-temps. Le serveur
+    // (storage::add_profile) rejette alors — ce test vérifie qu'addProfile
+    // laisse l'erreur remonter (pas de catch silencieux) et ne met pas à
+    // jour l'état local (pas de switchProfile ni d'ajout à la liste).
+    invoke.mockImplementation((cmd, args) => {
+      if (cmd === "add_profile") return Promise.reject("Un profil avec cet identifiant existe déjà");
+      return defaultImpl(cmd, args);
+    });
+
+    await act(async () => { render(<AppDataProvider><Probe /></AppDataProvider>); });
+
+    await expect(capturedAddProfile!("Eva Rauzy")).rejects.toBe(
+      "Un profil avec cet identifiant existe déjà",
+    );
+
+    expect(invoke).not.toHaveBeenCalledWith("set_current_profile", { profileId: "eva-rauzy" });
+    expect(screen.queryByText("Eva Rauzy")).not.toBeInTheDocument();
   });
 });

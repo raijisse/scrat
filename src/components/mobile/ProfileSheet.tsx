@@ -13,20 +13,34 @@ export function ProfileSheet({ open, onClose }: Props) {
   const { profiles, currentProfile, switchProfile, addProfile } = useAppData();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const confirmAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return; // ignore re-entry from a fast double-tap
     const trimmed = name.trim();
     if (!trimmed) return;
-    await addProfile(trimmed);
-    setName("");
-    setAdding(false);
-    onClose();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await addProfile(trimmed);
+      setName("");
+      setAdding(false);
+      onClose();
+    } catch {
+      // Id dupliqué (course cross-device) ou lien offline : on garde la
+      // feuille ouverte plutôt que d'échouer en silence.
+      setError("Impossible d'ajouter le profil.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const cancelAdd = () => {
     setName("");
     setAdding(false);
+    setError(null);
   };
 
   return (
@@ -45,17 +59,20 @@ export function ProfileSheet({ open, onClose }: Props) {
         </button>
       ))}
       {adding ? (
-        <form className="profile-add-form" onSubmit={confirmAdd}>
-          <input
-            autoFocus
-            className="profile-add-input"
-            placeholder="Prénom"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button type="submit" className="profile-add-confirm" aria-label="Ajouter">✓</button>
-          <button type="button" className="profile-add-cancel" aria-label="Annuler" onClick={cancelAdd}>✕</button>
-        </form>
+        <>
+          <form className="profile-add-form" onSubmit={confirmAdd}>
+            <input
+              autoFocus
+              className="profile-add-input"
+              placeholder="Prénom"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button type="submit" className="profile-add-confirm" aria-label="Ajouter" disabled={submitting}>✓</button>
+            <button type="button" className="profile-add-cancel" aria-label="Annuler" onClick={cancelAdd}>✕</button>
+          </form>
+          {error && <p className="profile-add-error" role="alert">{error}</p>}
+        </>
       ) : (
         <button
           type="button"

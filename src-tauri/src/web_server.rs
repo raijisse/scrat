@@ -987,6 +987,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn post_profiles_rejects_duplicate_id() {
+        // Cross-device race: two clients (Mac desktop + iPhone PWA) both
+        // derive the new profile's id from their own local list and can
+        // race to POST the same id. storage::add_profile is the chokepoint
+        // that must refuse the second write; the HTTP handler must surface
+        // that as a non-200 rather than silently returning OK.
+        let (_dir, _guard) = set_temp_data_dir("post-profiles-duplicate");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let body = r##"{"id":"eva","name":"Eva","color":"#f472b6"}"##;
+
+        let first = Request::builder()
+            .method("POST").uri("/api/profiles")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::from(body)).unwrap();
+        assert_eq!(router.clone().oneshot(first).await.unwrap().status(), StatusCode::OK);
+
+        let dup_body = r##"{"id":"eva","name":"Eva bis","color":"#000000"}"##;
+        let second = Request::builder()
+            .method("POST").uri("/api/profiles")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::from(dup_body)).unwrap();
+        let resp = router.oneshot(second).await.unwrap();
+        assert_ne!(resp.status(), StatusCode::OK, "id dupliqué → non-200, pas un succès silencieux");
+
+        let config = storage::load_profiles().unwrap();
+        assert_eq!(config.profiles.iter().filter(|p| p.id == "eva").count(), 1,
+                   "aucune deuxième entrée ne doit avoir été créée");
+    }
+
+    #[tokio::test]
     async fn post_profiles_rejects_missing_auth() {
         let (_dir, _guard) = set_temp_data_dir("post-profiles-auth");
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);

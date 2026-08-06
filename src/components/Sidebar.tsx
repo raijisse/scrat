@@ -21,7 +21,7 @@ interface Props {
   profiles: Profile[];
   currentProfile: string;
   onProfileSwitch: (id: string) => void;
-  onAddProfile?: (name: string) => void;
+  onAddProfile?: (name: string) => Promise<void>;
   accountsCount?: number;
   onRefresh?: () => void;
   loading?: boolean;
@@ -31,19 +31,28 @@ interface Props {
 export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, onSearchClick }: Props) {
   const [addingProfile, setAddingProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
+  const [addProfileError, setAddProfileError] = useState<string | null>(null);
 
-  const confirmAddProfile = (e: React.FormEvent) => {
+  const confirmAddProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = newProfileName.trim();
     if (!name) return;
-    onAddProfile?.(name);
-    setNewProfileName("");
-    setAddingProfile(false);
+    setAddProfileError(null);
+    try {
+      await onAddProfile?.(name);
+      setNewProfileName("");
+      setAddingProfile(false);
+    } catch {
+      // Garde le formulaire ouvert (id dupliqué, lien offline…) plutôt que
+      // de le refermer silencieusement sur un échec.
+      setAddProfileError("Impossible d'ajouter le profil.");
+    }
   };
 
   const cancelAddProfile = () => {
     setNewProfileName("");
     setAddingProfile(false);
+    setAddProfileError(null);
   };
 
   return (
@@ -115,17 +124,22 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
       })}
       {onAddProfile && (
         addingProfile ? (
-          <form className="sidebar-add-profile-form" onSubmit={confirmAddProfile}>
-            <input
-              autoFocus
-              className="sidebar-add-profile-input"
-              placeholder="Prénom"
-              value={newProfileName}
-              onChange={(e) => setNewProfileName(e.target.value)}
-            />
-            <button type="submit" className="sidebar-add-profile-confirm" aria-label="Ajouter">✓</button>
-            <button type="button" className="sidebar-add-profile-cancel" aria-label="Annuler" onClick={cancelAddProfile}>✕</button>
-          </form>
+          <>
+            <form className="sidebar-add-profile-form" onSubmit={confirmAddProfile}>
+              <input
+                autoFocus
+                className="sidebar-add-profile-input"
+                placeholder="Prénom"
+                value={newProfileName}
+                onChange={(e) => setNewProfileName(e.target.value)}
+              />
+              <button type="submit" className="sidebar-add-profile-confirm" aria-label="Ajouter">✓</button>
+              <button type="button" className="sidebar-add-profile-cancel" aria-label="Annuler" onClick={cancelAddProfile}>✕</button>
+            </form>
+            {addProfileError && (
+              <p className="sidebar-add-profile-error" role="alert">{addProfileError}</p>
+            )}
+          </>
         ) : (
           <button
             type="button"

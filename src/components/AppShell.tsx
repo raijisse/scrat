@@ -102,7 +102,7 @@ export function AppShell() {
           profiles={profiles}
           currentProfile={currentProfile}
           onProfileSwitch={(id) => { switchProfile(id); setSidebarOpen(false); }}
-          onAddProfile={(name) => { addProfile(name); }}
+          onAddProfile={(name) => addProfile(name)}
           accountsCount={accounts.length}
           onRefresh={() => reload()}
           loading={loading}

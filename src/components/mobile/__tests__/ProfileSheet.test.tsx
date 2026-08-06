@@ -53,5 +53,39 @@ describe("ProfileSheet", () => {
       expect(screen.queryByPlaceholderText("Prénom")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /ajouter un profil/i })).toBeInTheDocument();
     });
+
+    it("ignore un second tap pendant l'envoi (garde anti double-submit)", async () => {
+      let resolveAdd: () => void = () => {};
+      addProfile.mockImplementation(() => new Promise<void>((resolve) => { resolveAdd = resolve; }));
+      const onClose = vi.fn();
+      render(<ProfileSheet open onClose={onClose} />);
+      fireEvent.click(screen.getByRole("button", { name: /ajouter un profil/i }));
+      fireEvent.change(screen.getByPlaceholderText("Prénom"), { target: { value: "Léa" } });
+
+      const confirmBtn = screen.getByRole("button", { name: /^ajouter$/i });
+      fireEvent.click(confirmBtn); // 1er tap : lance l'envoi
+      expect(confirmBtn).toBeDisabled();
+      fireEvent.click(confirmBtn); // 2e tap (double-tap rapide) : ignoré
+      fireEvent.submit(screen.getByPlaceholderText("Prénom").closest("form")!); // re-entrée directe du submit
+
+      expect(addProfile).toHaveBeenCalledTimes(1);
+
+      resolveAdd();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it("un échec (id dupliqué côté serveur, lien offline…) garde la feuille ouverte et affiche une erreur", async () => {
+      addProfile.mockRejectedValue("Un profil avec cet identifiant existe déjà");
+      const onClose = vi.fn();
+      render(<ProfileSheet open onClose={onClose} />);
+      fireEvent.click(screen.getByRole("button", { name: /ajouter un profil/i }));
+      fireEvent.change(screen.getByPlaceholderText("Prénom"), { target: { value: "Léa" } });
+      fireEvent.click(screen.getByRole("button", { name: /^ajouter$/i }));
+
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/impossible d'ajouter le profil/i));
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByPlaceholderText("Prénom")).toHaveValue("Léa");
+      expect(screen.getByRole("button", { name: /^ajouter$/i })).not.toBeDisabled();
+    });
   });
 });

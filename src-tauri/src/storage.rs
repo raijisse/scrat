@@ -32,6 +32,9 @@ fn migration_lock() -> MutexGuard<'static, ()> {
 pub enum StorageError {
     Io(std::io::Error),
     Json(serde_json::Error),
+    /// Business-rule rejection (e.g. duplicate id) — the message is already
+    /// user-facing, so Display passes it through verbatim (no prefix).
+    Conflict(String),
 }
 
 impl fmt::Display for StorageError {
@@ -39,6 +42,7 @@ impl fmt::Display for StorageError {
         match self {
             StorageError::Io(e) => write!(f, "I/O error: {}", e),
             StorageError::Json(e) => write!(f, "JSON error: {}", e),
+            StorageError::Conflict(msg) => write!(f, "{}", msg),
         }
     }
 }
@@ -49,6 +53,14 @@ impl From<std::io::Error> for StorageError {
 
 impl From<serde_json::Error> for StorageError {
     fn from(e: serde_json::Error) -> Self { StorageError::Json(e) }
+}
+
+impl From<&str> for StorageError {
+    fn from(msg: &str) -> Self { StorageError::Conflict(msg.to_string()) }
+}
+
+impl From<String> for StorageError {
+    fn from(msg: String) -> Self { StorageError::Conflict(msg) }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -1217,6 +1229,13 @@ pub fn unlock_badge(profile: &str, badge_id: String, date: NaiveDate) -> Result<
 pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
     let _guard = write_lock();
     let mut config = load_profiles()?;
+    // Single chokepoint for both the Tauri command and the HTTP handler: the
+    // client generates the id from its own (possibly stale) profile list, so
+    // two devices racing to add the same profile could otherwise both push
+    // it, producing a duplicate id (React key collision downstream).
+    if config.profiles.iter().any(|p| p.id == profile.id) {
+        return Err("Un profil avec cet identifiant existe déjà".into());
+    }
     config.profiles.push(profile);
     save_profiles(&config)?;
     Ok(())
@@ -1942,6 +1961,27 @@ mod tests {
             let data = load_data("regis").unwrap();
             assert!(data.projection_interest_enabled);
             assert!((data.projection_interest_rate - 0.05).abs() < 1e-9);
+        });
+    }
+
+    #[test]
+    fn add_profile_rejects_duplicate_id() {
+        // Cross-device race: two clients (Mac + iPhone) each compute the new
+        // profile's id from their own local list, so they can generate the
+        // same id and both try to push it. The server must be the chokepoint
+        // that refuses the second one rather than creating a duplicate entry.
+        with_temp_data_dir(|| {
+            let before = load_profiles().unwrap().profiles.len();
+            add_profile(Profile { id: "eva".into(), name: "Eva".into(), color: "#f472b6".into() }).unwrap();
+            assert_eq!(load_profiles().unwrap().profiles.len(), before + 1);
+
+            let err = add_profile(Profile { id: "eva".into(), name: "Eva bis".into(), color: "#000".into() })
+                .expect_err("duplicate id must be rejected");
+            assert_eq!(err.to_string(), "Un profil avec cet identifiant existe déjà");
+
+            let config = load_profiles().unwrap();
+            assert_eq!(config.profiles.len(), before + 1, "no second entry must have been created");
+            assert_eq!(config.profiles.iter().filter(|p| p.id == "eva").count(), 1);
         });
     }
 

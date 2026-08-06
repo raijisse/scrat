@@ -213,6 +213,12 @@
   padding: 4px 10px;
 }
 
+.sidebar-add-profile-error {
+  font-size: 10px;
+  color: var(--red, #ef4444);
+  margin: 0 10px 4px;
+}
+
 .sidebar-add-profile-input {
   flex: 1;
   min-width: 0;
