@@ -294,13 +294,13 @@ describe("DashboardPage", () => {
 
     // Compute section totals using the real sidebarSection utility
     const livretIds = accs
-      .filter((a: { envelope_type: Parameters<typeof sidebarSection>[0] }) =>
-        sidebarSection(a.envelope_type) === "livrets"
+      .filter((a: Parameters<typeof sidebarSection>[0] & { id: string }) =>
+        sidebarSection(a) === "livrets"
       )
       .map((a: { id: string }) => a.id);
     const investIds = accs
-      .filter((a: { envelope_type: Parameters<typeof sidebarSection>[0] }) =>
-        sidebarSection(a.envelope_type) === "investissements"
+      .filter((a: Parameters<typeof sidebarSection>[0] & { id: string }) =>
+        sidebarSection(a) === "investissements"
       )
       .map((a: { id: string }) => a.id);
 

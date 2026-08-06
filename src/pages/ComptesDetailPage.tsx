@@ -97,7 +97,10 @@ export function ComptesDetailPage() {
 
   // Portfolio positions for investment accounts
   const portfolio = portfolios[account.id] ?? null;
-  const isInvestmentAccount = sidebarSection(account.envelope_type) === "investissements";
+  const section = sidebarSection(account);
+  // A crypto account holds positions like an investment account — it must still
+  // render its portfolio/positions/CashEditor (only invest vs. livret differ).
+  const isInvestmentAccount = section === "investissements" || section === "crypto";
   const hasPositions = isInvestmentAccount && portfolio !== null && portfolio.lines.length > 0;
 
   // Money-weighted return (XIRR): cumulative + span is the primary value,
@@ -151,8 +154,14 @@ export function ComptesDetailPage() {
     return `Exonération d'IR dans ${when}`;
   }
 
-  const backPath = sidebarSection(account.envelope_type) === "investissements" ? "/investissements" : "/livrets";
-  const backLabel = sidebarSection(account.envelope_type) === "investissements" ? "Actions & Fonds" : "Livrets";
+  const backPath =
+    section === "investissements" ? "/investissements" :
+    section === "crypto" ? "/crypto" :
+    "/livrets";
+  const backLabel =
+    section === "investissements" ? "Actions & Fonds" :
+    section === "crypto" ? "Crypto" :
+    "Livrets";
 
   const proj = projection?.per_account.find((p) => p.account_id === account.id);
   const current = proj?.current_balance ?? account.initial_balance;
@@ -181,7 +190,7 @@ export function ComptesDetailPage() {
         )}
 
         <header className="compte-detail-head">
-          <span className="account-dot" style={{ background: sidebarSection(account.envelope_type) === "investissements" ? "var(--section-invest)" : "var(--section-livrets)" }} aria-hidden />
+          <span className="account-dot" style={{ background: section === "investissements" ? "var(--section-invest)" : section === "crypto" ? "var(--section-crypto)" : "var(--section-livrets)" }} aria-hidden />
           <h1>{account.label}</h1>
           {maturity && (
             <div className="compte-detail-maturity">

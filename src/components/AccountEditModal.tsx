@@ -30,7 +30,7 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const isLivret = sidebarSection(envelopeType) === "livrets";
+  const isLivret = sidebarSection({ envelope_type: envelopeType, asset_class: assetClass || null }) === "livrets";
   const dated = DATED_TYPES.includes(envelopeType);
   const labelInvalid = label.trim() === "";
 

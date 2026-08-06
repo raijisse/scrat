@@ -21,7 +21,11 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
   const navigate = useNavigate();
   const money = useMoney();
   const { unit, toggleUnit } = usePerfUnit();
-  const dotColor = sidebarSection(account.envelope_type) === "investissements" ? "var(--section-invest)" : "var(--section-livrets)";
+  const section = sidebarSection(account);
+  const dotColor =
+    section === "investissements" ? "var(--section-invest)" :
+    section === "crypto" ? "var(--section-crypto)" :
+    "var(--section-livrets)";
   const perfLabel = formatPerf(gainEur, lifetimeVersed, unit, money, currency);
   const perfClass = lifetimeVersed <= 0 ? "" : gainEur >= 0 ? "positive" : "negative";
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); toggleUnit(); };

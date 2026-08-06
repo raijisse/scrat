@@ -16,7 +16,7 @@ export function LivretsPage() {
   const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
 
   const sectionAccounts = accounts.filter(
-    (a) => sidebarSection(a.envelope_type) === "livrets",
+    (a) => sidebarSection(a) === "livrets",
   );
 
   const rows = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);

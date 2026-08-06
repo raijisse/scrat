@@ -25,7 +25,7 @@ export function InvestissementsPage() {
   const divs12m = dividendsReceived.filter((dv) => dv.date >= iso).reduce((s, dv) => s + dv.amount, 0);
 
   const sectionAccounts = accounts.filter(
-    (a) => sidebarSection(a.envelope_type) === "investissements",
+    (a) => sidebarSection(a) === "investissements",
   );
 
   const rows = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);

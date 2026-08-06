@@ -42,8 +42,11 @@ export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {
   }
 }
 
-export function sidebarSection(t: EnvelopeType): "investissements" | "livrets" {
-  switch (t) {
+export function sidebarSection(
+  account: { envelope_type: EnvelopeType; asset_class?: AssetClass | null },
+): "investissements" | "livrets" | "crypto" {
+  if (account.asset_class === "crypto") return "crypto";
+  switch (account.envelope_type) {
     case "pea":
     case "pea_pme":
     case "cto":

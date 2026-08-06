@@ -29,6 +29,7 @@
   --section-invest: #B388FF;   /* Actions & Fonds — violet clair */
   --section-livrets: #7C6FD8;  /* Livrets — violet moyen */
   --section-immo: #5347A8;     /* Immobilier — violet profond */
+  --section-crypto: #C77DFF;   /* Crypto — violet distinct */
 
   --green: #10b981;
   --amber: #f59e0b;
@@ -77,6 +78,7 @@
   --section-invest: #B388FF;   /* Actions & Fonds — violet clair */
   --section-livrets: #7C6FD8;  /* Livrets — violet moyen */
   --section-immo: #5347A8;     /* Immobilier — violet profond */
+  --section-crypto: #C77DFF;   /* Crypto — violet distinct */
 
   --green: #4ade80;
   --amber: #fbbf24;

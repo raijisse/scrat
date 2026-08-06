@@ -87,7 +87,7 @@ export function FaireLePointPage() {
                     currency={currency}
                     positions={[]}
                     isPer={account.envelope_type === "per"}
-                    isInterest={sidebarSection(account.envelope_type) === "livrets"}
+                    isInterest={sidebarSection(account) === "livrets"}
                     initialCorrectBalance={cashValue}
                     onDone={() => { setOpenId(null); reload(); }}
                   />

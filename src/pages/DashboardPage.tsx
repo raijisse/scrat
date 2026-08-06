@@ -80,12 +80,12 @@ export function DashboardPage() {
   const perAccount = projection?.per_account ?? [];
 
   const invAccounts = accounts.filter(
-    (a) => sidebarSection(a.envelope_type) === "investissements",
+    (a) => sidebarSection(a) === "investissements",
   );
   const invRows = buildAccountRows(invAccounts, perAccount, snapshots, ownerName);
 
   const livretAccounts = accounts.filter(
-    (a) => sidebarSection(a.envelope_type) === "livrets",
+    (a) => sidebarSection(a) === "livrets",
   );
   const livretRows = buildAccountRows(livretAccounts, perAccount, snapshots, ownerName);
 

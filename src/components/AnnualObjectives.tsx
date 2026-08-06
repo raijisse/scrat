@@ -20,8 +20,12 @@ export function AnnualObjectives({ accounts, currency, onChanged }: Props) {
 
   if (accounts.length === 0) return null;
 
-  const dotColor = (a: Account) =>
-    sidebarSection(a.envelope_type) === "investissements" ? "var(--section-invest)" : "var(--section-livrets)";
+  const dotColor = (a: Account) => {
+    const section = sidebarSection(a);
+    return section === "investissements" ? "var(--section-invest)" :
+      section === "crypto" ? "var(--section-crypto)" :
+      "var(--section-livrets)";
+  };
 
   const save = async (id: string) => {
     const v = parseFloat(draft);
