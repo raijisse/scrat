@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   buildChartPoints,
+  clampedPeriods,
   downsample,
+  formatAnnualized,
+  formatCumulative,
   formatPerfStat,
   formatReturn,
   isShortPeriod,
+  isShortSpan,
   PERIOD_DELTA_LABEL,
   periodCutoffIso,
   periodDeltaLabel,
   periodKey,
+  returnSpanLabel,
+  showAnnualized,
   sliceByDate,
 } from "../chartSeries";
 import type { DailyPoint, PerfStat } from "../../types";
@@ -126,5 +132,31 @@ describe("chartSeries", () => {
     expect(isShortPeriod("3M")).toBe(true);
     expect(isShortPeriod("1A")).toBe(false);
     expect(isShortPeriod("Tout")).toBe(false);
+  });
+
+  const s = (o: Partial<PerfStat>): PerfStat => ({ gain_eur: 0, gain_pct: null, ...o });
+  it("isShortSpan / showAnnualized au seuil 365", () => {
+    expect(isShortSpan(s({ return_span_days: 364 }))).toBe(true);
+    expect(isShortSpan(s({ return_span_days: 365 }))).toBe(false);
+    expect(showAnnualized(s({ return_span_days: 365, return_annualized: 8 }))).toBe(false);
+    expect(showAnnualized(s({ return_span_days: 366, return_annualized: 8 }))).toBe(true);
+    expect(showAnnualized(s({ return_span_days: 800, return_annualized: null }))).toBe(false);
+  });
+  it("formatCumulative (1 déc) / formatAnnualized (entier, ≈)", () => {
+    expect(formatCumulative(s({ return_cumulative: 5.83 }))).toBe("+5,8 %");
+    expect(formatCumulative(s({ return_cumulative: null, gain_pct: 9 }))).toBe("+9,0 %"); // repli
+    expect(formatCumulative(s({ return_cumulative: null, gain_pct: null }))).toBeUndefined();
+    expect(formatAnnualized(s({ return_annualized: 8.4 }))).toBe("≈ +8 %/an");
+  });
+  it("returnSpanLabel", () => {
+    expect(returnSpanLabel(s({ return_span_days: 62 }))).toBe("2 mois");
+    expect(returnSpanLabel(s({ return_span_days: 730 }))).toBe("2 ans");
+    expect(returnSpanLabel(s({ return_span_days: null }))).toBeUndefined();
+  });
+  it("clampedPeriods marque 1M/3M/1A ramenés au span de Tout", () => {
+    const pp = { m1: s({ return_span_days: 62 }), m3: s({ return_span_days: 62 }),
+                 y1: s({ return_span_days: 62 }), ytd: null, all: s({ return_span_days: 62 }) };
+    const c = clampedPeriods(pp as any);
+    expect(c.has("1M")).toBe(true); expect(c.has("1A")).toBe(true);
   });
 });

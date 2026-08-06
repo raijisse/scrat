@@ -110,3 +110,37 @@ export function formatReturn(
   if (stat.gain_pct != null) return fmtPct(stat.gain_pct, " %");
   return undefined;
 }
+
+export function isShortSpan(stat: PerfStat | null | undefined): boolean {
+  return stat?.return_span_days != null && stat.return_span_days < 365;
+}
+export function showAnnualized(stat: PerfStat | null | undefined): boolean {
+  return stat?.return_span_days != null && stat.return_span_days > 365 && stat.return_annualized != null;
+}
+export function returnSpanLabel(stat: PerfStat | null | undefined): string | undefined {
+  const dd = stat?.return_span_days;
+  if (dd == null) return undefined;
+  if (dd < 365) return `${Math.max(1, Math.round(dd / 30))} mois`;
+  const y = Math.round(dd / 365);
+  return y <= 1 ? "1 an" : `${y} ans`;
+}
+export function formatCumulative(stat: PerfStat | null | undefined): string | undefined {
+  const v = stat?.return_cumulative ?? stat?.gain_pct;
+  if (v == null) return undefined;
+  return fmtPct(v, " %"); // réutilise le helper privé existant (1 déc, virgule)
+}
+export function formatAnnualized(stat: PerfStat | null | undefined): string | undefined {
+  const r = stat?.return_annualized;
+  if (r == null) return undefined;
+  return `≈ ${r >= 0 ? "+" : ""}${Math.round(r)} %/an`;
+}
+export function clampedPeriods(pp: PeriodPerf | null | undefined): Set<Period> {
+  const out = new Set<Period>();
+  const all = pp?.all?.return_span_days;
+  if (pp == null || all == null) return out;
+  (["1M", "3M", "1A"] as Period[]).forEach((p) => {
+    const dd = pp[periodKey(p)]?.return_span_days;
+    if (dd != null && dd === all) out.add(p);
+  });
+  return out;
+}
