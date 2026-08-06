@@ -126,7 +126,10 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
         try {
           await invoke("set_position_asset_class", { positionId: pos.id, assetClass: "crypto" });
           const acct = accounts.find((a) => a.id === accountId);
-          if (!acct?.asset_class) {
+          // Only auto-flag the ACCOUNT as crypto when it's a generic "Other"
+          // account with no override yet — a PEA/CTO/PER keeps its own type
+          // even when a crypto position is added to it.
+          if (acct?.envelope_type === "other" && !acct.asset_class) {
             await invoke("set_account_asset_class", { accountId, assetClass: "crypto" });
           }
         } catch (err) {

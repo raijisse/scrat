@@ -21,9 +21,15 @@ const accounts = [
   { id: "pea", label: "PEA", envelope_type: "pea", initial_balance: 0, target: 0, color: "#fff", target_history: {} },
 ] as unknown as Account[];
 
-function entriesWithCash(balance: number): Entry[] {
+// Generic "Other" account — the only account type the crypto auto-flag is
+// allowed to reclassify (cf. PositionForm's account-level guard).
+const otherAccounts = [
+  { id: "other-1", label: "Autre", envelope_type: "other", initial_balance: 0, target: 0, color: "#fff", target_history: {} },
+] as unknown as Account[];
+
+function entriesWithCash(balance: number, accountId = "pea"): Entry[] {
   return [
-    { id: "e1", account_id: "pea", date: "2026-06-01", contribution: 0, balance, deductible: false },
+    { id: "e1", account_id: accountId, date: "2026-06-01", contribution: 0, balance, deductible: false },
   ] as unknown as Entry[];
 }
 
@@ -153,7 +159,30 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     expect(onPositionAdded).toHaveBeenCalledTimes(1);
   });
 
-  it("crypto search result: auto-classifies the new position and the unclassified account as crypto", async () => {
+  it("crypto add to an \"other\" account: auto-classifies both the position and the account as crypto", async () => {
+    mockEntries = entriesWithCash(2000, "other-1");
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "search_ticker") {
+        return [{ symbol: "BTC-EUR", name: "Bitcoin EUR", exchange: "CCC", quote_type: "CRYPTOCURRENCY" }];
+      }
+      if (cmd === "add_position") return { id: "pos-1" };
+      return undefined;
+    });
+    render(<PositionForm accounts={otherAccounts} portfolios={{}} onPositionAdded={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText(/Rechercher/), { target: { value: "bitcoin" } });
+    const result = await waitFor(() => screen.getByText("BTC-EUR"));
+    fireEvent.click(result);
+    fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "1" } });
+    fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
+    fireEvent.click(screen.getByText("AJOUTER"));
+    fireEvent.click(screen.getByText("CONFIRMER"));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_position_asset_class", { positionId: "pos-1", assetClass: "crypto" })
+    );
+    expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "other-1", assetClass: "crypto" });
+  });
+
+  it("crypto add to a \"pea\" account: classifies the position only, the account keeps its type", async () => {
     mockEntries = entriesWithCash(2000);
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === "search_ticker") {
@@ -173,7 +202,8 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("set_position_asset_class", { positionId: "pos-1", assetClass: "crypto" })
     );
-    expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "pea", assetClass: "crypto" });
+    // The PEA keeps its own envelope type — only the position is flagged crypto.
+    expect(invokeMock).not.toHaveBeenCalledWith("set_account_asset_class", expect.anything());
   });
 
   it("crypto auto-classify failure: position add still completes (best-effort)", async () => {
