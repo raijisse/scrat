@@ -44,3 +44,15 @@
   color: var(--text-secondary);
   min-width: 100px;
 }
+
+.new-year-error {
+  font-size: 11px;
+  color: var(--red);
+}
+
+.new-year-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}

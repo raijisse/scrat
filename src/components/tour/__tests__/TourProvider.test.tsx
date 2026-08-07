@@ -51,7 +51,7 @@ describe("TourProvider", () => {
     expect(screen.getByTestId("state")).toHaveTextContent("active:6");
     fireEvent.click(screen.getByText("next")); // past last → close
     expect(screen.getByTestId("state")).toHaveTextContent("inactive");
-    expect(localStorage.getItem("scrat-tour-done.regis")).toBe("true");
+    expect(localStorage.getItem("scrat-tour-done")).toBe("true");
   });
 
   it("close() deactivates and sets the flag", () => {
@@ -59,7 +59,7 @@ describe("TourProvider", () => {
     fireEvent.click(screen.getByText("start"));
     fireEvent.click(screen.getByText("close"));
     expect(screen.getByTestId("state")).toHaveTextContent("inactive");
-    expect(localStorage.getItem("scrat-tour-done.regis")).toBe("true");
+    expect(localStorage.getItem("scrat-tour-done")).toBe("true");
   });
 
   it("rings the current step's anchor and moves the ring on next()", async () => {

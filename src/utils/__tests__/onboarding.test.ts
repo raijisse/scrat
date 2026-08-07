@@ -38,18 +38,26 @@ describe("onboarding done flag", () => {
 describe("tour flag", () => {
   beforeEach(() => localStorage.clear());
 
-  it("tourKey is namespaced per profile", () => {
-    expect(tourKey("regis")).toBe("scrat-tour-done.regis");
+  it("tourKey is a single global key (not namespaced per profile)", () => {
+    expect(tourKey()).toBe("scrat-tour-done");
   });
 
   it("isTourDone is false until markTourDone sets it", () => {
-    expect(isTourDone("regis")).toBe(false);
-    markTourDone("regis");
-    expect(isTourDone("regis")).toBe(true);
+    expect(isTourDone()).toBe(false);
+    markTourDone();
+    expect(isTourDone()).toBe(true);
+  });
+
+  it("markTourDone is global: once set, it stays done regardless of which profile is current", () => {
+    markTourDone();
+    expect(isTourDone()).toBe(true);
+    // No profile-scoped key was written.
+    expect(localStorage.getItem("scrat-tour-done.regis")).toBeNull();
+    expect(localStorage.getItem("scrat-tour-done.eva")).toBeNull();
   });
 
   it("the tour flag is independent from the onboarding flag", () => {
-    markTourDone("regis");
+    markTourDone();
     expect(localStorage.getItem(onboardingKey("regis"))).toBeNull();
   });
 });

@@ -17,20 +17,28 @@ export function NewYearBanner({ accounts, previousYear, onComplete, currency }: 
     Object.fromEntries(accounts.map((a) => [a.id, String(a.target)]))
   );
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    setError(null);
     const payload = accounts.map((a) => ({
       account_id: a.id,
       target: parseFloat(targets[a.id]) || a.target,
     }));
-    await invoke("set_yearly_targets", {
-      archiveYear: previousYear,
-      targets: payload,
-    });
-    setSubmitting(false);
-    onComplete();
+    try {
+      await invoke("set_yearly_targets", {
+        archiveYear: previousYear,
+        targets: payload,
+      });
+      onComplete();
+    } catch (err) {
+      console.error("[scrat] set_yearly_targets failed", err);
+      setError("Échec de l'enregistrement — réessaie.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -55,9 +63,13 @@ export function NewYearBanner({ accounts, previousYear, onComplete, currency }: 
             />
           </label>
         ))}
-        <button type="submit" className="form-submit" disabled={submitting}>
-          {submitting ? "..." : "VALIDER"}
-        </button>
+        {error && <div className="new-year-error">{error}</div>}
+        <div className="new-year-actions">
+          <button type="button" className="form-cancel" onClick={onComplete}>Plus tard</button>
+          <button type="submit" className="form-submit" disabled={submitting}>
+            {submitting ? "..." : "VALIDER"}
+          </button>
+        </div>
       </form>
     </div>
   );

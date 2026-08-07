@@ -29,13 +29,15 @@ export function markOnboardingDone(profile: string): void {
   localStorage.setItem(onboardingKey(profile), "true");
 }
 
-export function tourKey(profile: string): string {
-  return `scrat-tour-done.${profile}`;
+// Global (not per-profile): the tour is a first-app-open experience, run once
+// ever — creating a later profile must not re-trigger it.
+export function tourKey(): string {
+  return "scrat-tour-done";
 }
-export function isTourDone(profile: string): boolean {
+export function isTourDone(): boolean {
   if (typeof localStorage === "undefined") return false;
-  return localStorage.getItem(tourKey(profile)) === "true";
+  return localStorage.getItem(tourKey()) === "true";
 }
-export function markTourDone(profile: string): void {
-  localStorage.setItem(tourKey(profile), "true");
+export function markTourDone(): void {
+  localStorage.setItem(tourKey(), "true");
 }

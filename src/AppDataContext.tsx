@@ -140,8 +140,15 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setCurrency(data.currency);
       setEverLoaded(true);
       const prevYear = new Date().getFullYear() - 1;
+      // A fresh profile (demo-seeded or brand new) has no entries/history predating
+      // this year: it must not be prompted to "archive" a year it never lived through.
+      const currentYearStart = `${new Date().getFullYear()}-01-01`;
+      const hadPriorActivity =
+        (data.entries ?? []).some((e) => e.date < currentYearStart)
+        || (data.history ?? []).some((p) => p.date < currentYearStart);
       const needsUpdate = data.accounts.length > 0
-        && !data.accounts[0].target_history?.[prevYear];
+        && !data.accounts[0].target_history?.[prevYear]
+        && hadPriorActivity;
       setShowNewYear(needsUpdate);
 
       if (accountIdForMilestone && data.projection) {

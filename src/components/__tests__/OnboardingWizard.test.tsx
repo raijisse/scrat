@@ -26,7 +26,7 @@ function renderWizardWithTour(onDone = vi.fn()) {
   );
 }
 
-beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(true); reload.mockReset(); });
+beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(true); reload.mockReset(); localStorage.clear(); });
 
 describe("OnboardingWizard", () => {
   it("starts on the welcome step and advances to accounts", () => {
@@ -47,6 +47,15 @@ describe("OnboardingWizard", () => {
     // Fin du tour (Échap) → le wizard réapparaît à l'étape du choix.
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.getByText(/Repartir de zéro/i)).toBeInTheDocument();
+  });
+
+  it("ne relance pas la visite guidée si elle a déjà été vue (globalement, tous profils confondus)", () => {
+    localStorage.setItem("scrat-tour-done", "true");
+    renderWizardWithTour();
+    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    // Pas de tour : on passe directement à l'étape du choix des comptes.
+    expect(screen.queryByText("Ta vue d'ensemble")).toBeNull();
+    expect(screen.getByText(/Comment démarrer/i)).toBeInTheDocument();
   });
 
   it("shows a step indicator and a Précédent button that goes back", () => {

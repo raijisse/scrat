@@ -22,7 +22,7 @@ export function OnboardingGate() {
       onDone={() => {
         markOnboardingDone(currentProfile);
         reload();
-        if (!isTourDone(currentProfile)) tour.start(currentProfile);
+        if (!isTourDone()) tour.start(currentProfile);
       }}
     />
   );

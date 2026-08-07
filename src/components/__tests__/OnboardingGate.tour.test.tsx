@@ -34,7 +34,7 @@ describe("OnboardingGate → tour hand-off", () => {
   });
 
   it("does NOT start the tour if it was already seen", () => {
-    localStorage.setItem("scrat-tour-done.regis", "true");
+    localStorage.setItem("scrat-tour-done", "true");
     renderGate();
     fireEvent.click(screen.getByText("finish-wizard"));
     expect(screen.queryByText("Ta vue d'ensemble")).toBeNull();

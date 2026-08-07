@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
 import { useTour } from "./tour/TourProvider";
+import { isTourDone } from "../utils/onboarding";
 import type { Account } from "../types";
 import { AccountForm } from "./AccountForm";
 import { AccountEditModal } from "./AccountEditModal";
@@ -78,7 +79,7 @@ export function OnboardingWizard({ onDone }: Props) {
                 de quoi rester motivé. Configurons tes comptes en deux minutes.
               </p>
               <div className="onboarding-actions">
-                <button className="onboarding-primary" onClick={() => { tour.start(currentProfile); setStep("accounts"); }}>C'est parti</button>
+                <button className="onboarding-primary" onClick={() => { if (!isTourDone()) tour.start(currentProfile); setStep("accounts"); }}>C'est parti</button>
               </div>
             </div>
           )}

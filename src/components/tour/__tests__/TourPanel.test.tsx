@@ -52,6 +52,6 @@ describe("TourPanel", () => {
     fireEvent.click(screen.getByText("start"));
     fireEvent.click(screen.getByText("Passer"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(localStorage.getItem("scrat-tour-done.regis")).toBe("true");
+    expect(localStorage.getItem("scrat-tour-done")).toBe("true");
   });
 });

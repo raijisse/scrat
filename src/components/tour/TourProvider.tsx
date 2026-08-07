@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode,
+  createContext, useCallback, useContext, useEffect, useState, type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { markTourDone } from "../../utils/onboarding";
@@ -33,16 +33,16 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [active, setActive] = useState(false);
   const [index, setIndex] = useState(0);
-  const profileRef = useRef<string>("");
 
   const close = useCallback(() => {
     setActive(false);
     clearRing();
-    if (profileRef.current) markTourDone(profileRef.current);
+    markTourDone();
   }, []);
 
-  const start = useCallback((profile: string) => {
-    profileRef.current = profile;
+  // `profile` param kept for call-site compatibility (some callers still pass
+  // the current profile) but unused now that the done-flag is global.
+  const start = useCallback((_profile: string) => {
     setIndex(0);
     setActive(true);
   }, []);
