@@ -50,5 +50,14 @@ runcmd:
   # --- Tailscale (avec SSH ; aucun port entrant requis) ---
   - [ bash, -c, "curl -fsSL https://tailscale.com/install.sh | sh" ]
   - [ bash, -c, "tailscale up --ssh --hostname=scrat --authkey=__TAILSCALE_AUTHKEY__" ]
+  # Admet le trafic entrant sur l'interface tailscale0 (SSH admin via
+  # Tailscale inclus) : tailscaled n'insère pas toujours automatiquement
+  # cette règle selon la version — cf. guide officiel Tailscale sur le
+  # durcissement ufw, qui la documente comme une étape requise, pas une
+  # hypothèse. Sans elle, `ufw default deny incoming` peut couper tout accès
+  # distant si l'auto-insertion ne se déclenche pas sur l'image Ubuntu/
+  # Tailscale fournie par Scaleway (récupération nécessiterait alors la
+  # console web Scaleway, hors bande).
+  - ufw allow in on tailscale0
   # --- Patchs de sécurité automatiques ---
   - [ bash, -c, "dpkg-reconfigure -f noninteractive unattended-upgrades" ]
