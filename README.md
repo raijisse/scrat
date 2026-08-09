@@ -303,15 +303,15 @@ Politique entrante : **DROP** total, aucune règle d'autorisation. Tailscale ne 
 
 - Appliquer l'ACL `deploy/tailscale-acl.example.json` (adaptée aux 2 comptes) depuis la console d'admin Tailscale.
 - Vérifier `tailscale status` : la VM doit apparaître avec le hostname `scrat`.
-- **Important** : l'utilisateur ciblé par `deploy.sh` (`ssh $SCRAT_VM`, via Tailscale SSH) doit être `root` — ou un utilisateur membre du groupe `docker` et pouvant écrire dans `/opt/scrat`. Sinon `docker load`, `docker compose` et la copie de `backup.sh` échouent.
+- **Important** : l'utilisateur ciblé par `deploy.sh` (`ssh $SCRAT_VM`, via Tailscale SSH) doit être **`root`** — c'est ce que `deploy/tailscale-acl.example.json` autorise, et c'est requis pour `docker load`/`docker compose`, l'écriture dans `/opt/scrat`, et le `sudo tailscale serve` non interactif lancé en fin de script (aucun utilisateur non-root n'est provisionné par `cloud-init.yaml`, et sans sudo sans mot de passe cette dernière étape resterait bloquée).
 
 ### 5. Object Storage (backups)
 
 - Créer un bucket Object Storage **One Zone** nommé `scrat-backup` + une clé API (access key / secret key), zone `fr-par`.
-- Sur la VM, configurer une seule fois le remote rclone `scw` (celui utilisé par `deploy/backup.sh`), à la main :
+- Sur la VM, configurer une seule fois le remote rclone `scw` (celui utilisé par `deploy/backup.sh`), à la main, **en root** (le cron `/etc/cron.d/scrat-backup` exécute `backup.sh` en tant que `root`, donc le remote doit exister dans la config rclone de root, pas celle d'un utilisateur normal) :
 
 ```ini
-# ~/.config/rclone/rclone.conf (ou via `rclone config` interactif)
+# /root/.config/rclone/rclone.conf (ou `sudo rclone config` / `rclone config` en étant root)
 [scw]
 type = s3
 provider = Scaleway
