@@ -1,0 +1,26 @@
+services:
+  scrat:
+    image: scrat:${SCRAT_TAG:-latest}
+    restart: unless-stopped
+    # `scrat-server` bind TOUJOURS 127.0.0.1 (jamais 0.0.0.0 — cf.
+    # src-tauri/src/web_server.rs `let addr = format!("127.0.0.1:{}", port)`,
+    # aucune variable d'env ne permet de changer ça). Avec le bridge Docker
+    # par défaut, un `ports: "127.0.0.1:3001:3001"` NE PEUT PAS atteindre ce
+    # socket : le NAT du port-publish arrive sur l'interface eth0 du
+    # conteneur, jamais sur son loopback interne — la connexion reste sans
+    # réponse (vérifié empiriquement, cf. deploy/smoke-test.sh et
+    # .superpowers/sdd/task-6-report.md).
+    #
+    # `network_mode: host` fait partager au conteneur le netns de la machine
+    # hôte : le bind loopback du process devient alors le VRAI 127.0.0.1 de
+    # cette machine — exactement le même modèle que le déploiement macOS
+    # natif (serveur + `tailscale serve` sur le même host/netns). C'est donc
+    # le mode réseau correct ici, PAS un simple choix de commodité.
+    # Incompatible avec `ports:` (Docker rejette la combinaison) — le port
+    # exposé est celui de `config.json` (`port`, défaut 3001) dans /data.
+    network_mode: host
+    volumes:
+      - /var/lib/scrat:/data
+    environment:
+      SCRAT_DATA_DIR: /data
+      SCRAT_CACHE_DIR: /data/cache
