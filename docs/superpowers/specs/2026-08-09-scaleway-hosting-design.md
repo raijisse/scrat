@@ -141,7 +141,7 @@ Exécuté au 1er boot de l'instance :
 | `cloud-init` user-data | Provisionner l'instance + volume (console ou `scw`) avec le cloud-init |
 | `deploy.sh`, `backup.sh` | Générer une **auth key** Tailscale + valider les ACL |
 | Exemple d'ACL Tailscale | Lancer `deploy.sh` avec tes credentials |
-| Runbook `docs/hosting/scaleway.md` | Copier le dataset + valider la bascule |
+| Runbook = section **« Auto-hébergement (Scaleway) »** dans le `README.md` | Copier le dataset + valider la bascule |
 | Éventuel tweak UI (« URL du serveur ») | Créer le bucket Object Storage + clé rclone |
 
 **Je ne touche jamais à ton compte cloud.** Les commandes qui utilisent tes credentials, c'est toi qui les lances (je peux te les fournir prêtes à coller).
