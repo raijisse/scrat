@@ -1,11 +1,11 @@
-pub mod accounts;
-pub mod badges;
-pub mod offline_cache;
+#[cfg(feature = "tauri-app")] pub mod accounts;
+#[cfg(feature = "tauri-app")] pub mod badges;
+#[cfg(feature = "tauri-app")] pub mod offline_cache;
 pub mod portfolio;
-pub mod profiles;
-pub mod projection;
-pub mod properties;
-pub mod shares;
+#[cfg(feature = "tauri-app")] pub mod profiles;
+#[cfg(feature = "tauri-app")] pub mod projection;
+#[cfg(feature = "tauri-app")] pub mod properties;
+#[cfg(feature = "tauri-app")] pub mod shares;
 pub mod tax;
 
 use crate::aggregation::compute_monthly_snapshots;
@@ -20,7 +20,9 @@ use crate::net_worth::NetWorth;
 use chrono::{Datelike, Local};
 use serde::Serialize;
 use std::collections::HashMap;
+#[cfg(feature = "tauri-app")]
 use std::sync::Mutex;
+#[cfg(feature = "tauri-app")]
 use tauri::State;
 
 use portfolio::{Portfolio, build_portfolio_from_cache};
@@ -60,6 +62,7 @@ pub struct DashboardData {
     pub account_returns: HashMap<String, crate::history::PerfStat>,
 }
 
+#[cfg(feature = "tauri-app")]
 pub struct AppState {
     pub current_profile: Mutex<String>,
     pub quote_cache: quotes::QuoteCache,
@@ -251,6 +254,7 @@ pub async fn build_dashboard_data(
     })
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, String> {
     let profile = state.current_profile.lock().unwrap().clone();

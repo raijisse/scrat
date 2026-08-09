@@ -1,8 +1,10 @@
 use crate::storage::{self, AppData, CeilingMode, Household, StorageError};
 use crate::tax::{ceiling_status, compute_tax_saving, simulate, CeilingStatus, SimResult, TaxSaving};
+#[cfg(feature = "tauri-app")]
 use crate::commands::AppState;
 use chrono::{Datelike, Local};
 use std::collections::HashMap;
+#[cfg(feature = "tauri-app")]
 use tauri::State;
 
 fn se(e: StorageError) -> String { e.to_string() }
@@ -31,11 +33,13 @@ pub fn compute_all_savings() -> Result<Vec<TaxSaving>, StorageError> {
     Ok(households.iter().map(|h| compute_tax_saving(h, &data, year)).collect())
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 pub fn get_tax_saving(_state: State<'_, AppState>) -> Result<Vec<TaxSaving>, String> {
     compute_all_savings().map_err(se)
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 pub fn get_households(_state: State<'_, AppState>) -> Result<Vec<Household>, String> {
     Ok(storage::load_households().map_err(se)?.households)
@@ -67,12 +71,14 @@ pub fn validate_household(h: &Household) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 pub fn set_household(_state: State<'_, AppState>, household: Household) -> Result<(), String> {
     validate_household(&household)?;
     storage::set_household(household).map_err(se)
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 pub fn delete_household(_state: State<'_, AppState>, household_id: String) -> Result<(), String> {
     storage::delete_household(&household_id).map_err(se)
@@ -89,6 +95,7 @@ pub fn simulate_per(household_id: &str, extra: f64) -> Result<SimResult, String>
     Ok(simulate(h, &data, year, extra))
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 pub fn simulate_per_contribution(_state: State<'_, AppState>, household_id: String, extra: f64) -> Result<SimResult, String> {
     simulate_per(&household_id, extra)
@@ -119,6 +126,7 @@ pub fn dashboard_ceilings() -> Vec<CeilingStatus> {
     }
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 pub fn get_ceiling_status(_state: State<'_, AppState>) -> Result<Vec<CeilingStatus>, String> {
     compute_all_ceilings().map_err(se)

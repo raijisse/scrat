@@ -15,6 +15,7 @@ pub mod web_server;
 
 #[cfg(feature = "tauri-app")]
 use commands::AppState;
+#[cfg(feature = "tauri-app")]
 use std::sync::Mutex;
 
 #[cfg(feature = "tauri-app")]
