@@ -19,8 +19,10 @@ interface Props {
  *  Reuses the existing peer config storage (scrat.peer); setPeer normalizes
  *  the URL to its origin. */
 export function ServerSetup({ onSaved, asModal, onClose }: Props) {
-  const [url, setUrl] = useState("");
-  const [token, setToken] = useState("");
+  const current = getPeer();
+  const [url, setUrl] = useState(current?.url ?? "");
+  const [token, setToken] = useState(current?.token ?? "");
+  const [showToken, setShowToken] = useState(false);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,12 +71,19 @@ export function ServerSetup({ onSaved, asModal, onClose }: Props) {
             <span className="form-label">Token</span>
             <input
               className="form-input"
-              type="password"
+              type={showToken ? "text" : "password"}
               autoComplete="off"
               value={token}
               onChange={(e) => setToken(e.target.value)}
             />
           </label>
+          <button
+            type="button"
+            onClick={() => setShowToken((v) => !v)}
+            style={{ alignSelf: "flex-start", marginTop: "-4px", marginBottom: "8px", fontSize: "0.75em", background: "none", border: "none", color: "var(--accent, #7c6cff)", cursor: "pointer", textDecoration: "underline" }}
+          >
+            {showToken ? "Masquer le token" : "Afficher le token"}
+          </button>
           <div className="onboarding-actions">
             {asModal && (
               <>
