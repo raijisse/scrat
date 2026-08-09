@@ -1,6 +1,22 @@
-//! Placeholder for the headless server binary. The `[[bin]]` target is declared in
-//! this task (Cargo.toml) so `cargo build` has a stable target list from the start;
-//! the real implementation (start web_server, require SCRAT_DATA_DIR, park the
-//! thread) lands in the follow-up task that gates `commands/*` behind `tauri-app`.
+//! Entrée headless pour l'hébergement serveur (Linux/Docker) : démarre le serveur
+//! web Axum SANS l'app Tauri. Le répertoire de données DOIT venir de SCRAT_DATA_DIR.
 
-fn main() {}
+fn main() {
+    // Sur un serveur on ne veut jamais le répertoire par défaut : échec bruyant.
+    if std::env::var_os("SCRAT_DATA_DIR").is_none() {
+        eprintln!("scrat-server: la variable SCRAT_DATA_DIR est obligatoire");
+        std::process::exit(1);
+    }
+
+    let cache = scrat_lib::quotes::new_cache();
+    // start() spawn le serveur + la boucle de rafraîchissement sur un thread de fond
+    // et rend la main immédiatement.
+    scrat_lib::web_server::start(cache);
+
+    // Garder le process vivant pour que le thread serveur continue de tourner.
+    std::thread::park();
+    // Filet : si park() retourne (spurious), boucler.
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+    }
+}
