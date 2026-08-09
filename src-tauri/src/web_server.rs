@@ -716,10 +716,10 @@ pub fn start(quote_cache: quotes::QuoteCache) {
             let config = storage::load_config().expect("Failed to load config.json at startup");
             let port = config.port;
 
-            println!("Scrat web server starting (localhost only)...");
-            println!("  Local:   http://localhost:{}?token={}", port, config.web_token);
-            println!("  Phones:  expose via `scripts/tailscale-serve.sh`, then open");
-            println!("           https://<your-mac>.<tailnet>.ts.net  and enter the token once.");
+            // Host-agnostic: this binary also runs headless in Docker on the
+            // Scaleway VM, where stdout lands in `docker logs`. Never log the
+            // token, and don't assume a Mac/tailscale-serve setup.
+            println!("Scrat web server starting (127.0.0.1:{} only)...", port);
 
             // Start the quote refresh loop
             let cache_for_loop = quote_cache.clone();

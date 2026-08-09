@@ -82,7 +82,7 @@ Effet de bord recherché : **découpler Scrat du Mac du propriétaire**. Aujourd
 
 ### 1. Provisioning de l'hôte — `cloud-init` (user-data)
 Exécuté au 1er boot de l'instance :
-- Crée un utilisateur non-root, désactive le login root/SSH par mot de passe.
+- **Root-only, assumé** : `cloud-init` ne provisionne **aucun** utilisateur non-root. L'admin se fait exclusivement via Tailscale SSH en `root` (pas de login par mot de passe, pas de port SSH public). Choix délibéré pour une box privée à 2 utilisateurs : `deploy.sh` a besoin de `root` pour `docker load`/`docker compose`, l'écriture dans `/opt/scrat` et le `sudo tailscale serve` non interactif — voir « Modèle de menace » ci-dessous pour la justification.
 - Installe **Docker** + **docker compose plugin**, **Tailscale**, **ufw**, **unattended-upgrades**, **rclone**.
 - Monte le volume Block Storage sur `/var/lib/scrat` (filesystem + fstab).
 - `ufw default deny incoming` / `allow outgoing`.
@@ -180,7 +180,7 @@ Il faut donc :
 - **Scan/attaque internet** : la VM ne répond à **aucun** paquet entrant depuis l'internet public (SG DROP + ufw + pas de port ouvert + Tailscale sortant). Un scan de ports ne voit rien. Posture identique au Mac+Tailscale actuel.
 - **Accès aux données** : réservé aux appareils authentifiés du tailnet (ACL 2 users) + token applicatif Scrat par-dessus.
 - **Perte de données** : snapshot volume + backup offsite Object Storage 30j (remplace iCloud).
-- **Compromission de la VM** : user non-root, unattended-upgrades, pas de SSH public. Surface minimale (un binaire, un daemon Docker, tailscaled).
+- **Compromission de la VM** : la box est **délibérément root-operated** (pas d'utilisateur non-root — voir §1), un choix défendable pour une box privée à 2 utilisateurs derrière Tailscale, pas une omission. La défense en profondeur vient d'ailleurs : `unattended-upgrades`, aucun port SSH public (admin exclusivement via Tailscale SSH), et une surface minimale (un binaire, un daemon Docker, tailscaled). Le conteneur tourne lui aussi en root (pas de `USER` dans `deploy/Dockerfile`) et l'ACL Tailscale autorise le SSH root — cohérent avec le choix ci-dessus. **Durcissement optionnel, hors périmètre** : ajouter un `USER` non-root au conteneur limiterait le blast radius d'une compromission applicative (le process Axum n'aurait alors plus besoin d'être root, contrairement à `deploy.sh`/cloud-init sur l'hôte) ; non fait ici faute de bénéfice net sur une box mono-tenant 2 users.
 
 ## Risques & inconnues (à vérifier au provisioning)
 

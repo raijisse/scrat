@@ -3,7 +3,11 @@
 
 fn main() {
     // Sur un serveur on ne veut jamais le répertoire par défaut : échec bruyant.
-    if std::env::var_os("SCRAT_DATA_DIR").is_none() {
+    // Une variable vide (`SCRAT_DATA_DIR=""`) doit être traitée comme absente,
+    // sinon le serveur persisterait silencieusement dans son cwd (`/app` en
+    // conteneur, éphémère) au lieu d'échouer bruyamment.
+    let has_dir = matches!(std::env::var("SCRAT_DATA_DIR"), Ok(ref v) if !v.is_empty());
+    if !has_dir {
         eprintln!("scrat-server: la variable SCRAT_DATA_DIR est obligatoire");
         std::process::exit(1);
     }

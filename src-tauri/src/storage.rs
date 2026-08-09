@@ -541,8 +541,13 @@ fn base_dir() -> PathBuf {
 ///    of silently reading/writing the user's real data. This is the guard that
 ///    prevents a stray `save_data` from clobbering the real profile.
 pub fn resolve_base_dir() -> Result<PathBuf, String> {
+    // An empty value (`SCRAT_DATA_DIR=""`) must be treated as unset: falling
+    // through here would resolve to `PathBuf::from("")` (the process cwd),
+    // silently bypassing the guard below instead of failing loudly.
     if let Ok(custom) = std::env::var("SCRAT_DATA_DIR") {
-        return Ok(PathBuf::from(custom));
+        if !custom.is_empty() {
+            return Ok(PathBuf::from(custom));
+        }
     }
 
     if std::env::var_os("SCRAT_ALLOW_DEFAULT_DIR").is_none() {
@@ -1983,6 +1988,43 @@ mod tests {
             assert_eq!(config.profiles.len(), before + 1, "no second entry must have been created");
             assert_eq!(config.profiles.iter().filter(|p| p.id == "eva").count(), 1);
         });
+    }
+
+    #[test]
+    fn resolve_base_dir_treats_empty_scrat_data_dir_as_unset() {
+        // A set-but-empty SCRAT_DATA_DIR (`Some("")`) must NOT be treated as
+        // "set": it used to resolve to `PathBuf::from("")` (the process cwd —
+        // `/app` in the headless Docker image, ephemeral), silently bypassing
+        // the guard instead of failing loudly. Empty must fall through exactly
+        // like unset, so without SCRAT_ALLOW_DEFAULT_DIR the call must refuse.
+        let prev_data_dir = std::env::var("SCRAT_DATA_DIR").ok();
+        let prev_allow_default = std::env::var("SCRAT_ALLOW_DEFAULT_DIR").ok();
+
+        struct EnvGuard { prev_data_dir: Option<String>, prev_allow_default: Option<String> }
+        impl Drop for EnvGuard {
+            fn drop(&mut self) {
+                match &self.prev_data_dir {
+                    Some(v) => std::env::set_var("SCRAT_DATA_DIR", v),
+                    None => std::env::remove_var("SCRAT_DATA_DIR"),
+                }
+                match &self.prev_allow_default {
+                    Some(v) => std::env::set_var("SCRAT_ALLOW_DEFAULT_DIR", v),
+                    None => std::env::remove_var("SCRAT_ALLOW_DEFAULT_DIR"),
+                }
+            }
+        }
+        let _guard = EnvGuard { prev_data_dir, prev_allow_default };
+
+        std::env::set_var("SCRAT_DATA_DIR", "");
+        std::env::remove_var("SCRAT_ALLOW_DEFAULT_DIR");
+
+        let resolved = resolve_base_dir();
+        assert!(
+            resolved.is_err(),
+            "empty SCRAT_DATA_DIR must fall through to the default-dir guard (and refuse \
+             without SCRAT_ALLOW_DEFAULT_DIR), not resolve to PathBuf::from(\"\"); got {:?}",
+            resolved
+        );
     }
 
 }
