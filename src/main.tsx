@@ -5,6 +5,7 @@ import { isTauri, isIOS } from "./platform";
 import { createWebApiInvoke } from "./web-invoke";
 import { createIosInvoke } from "./ios-invoke";
 import { getPeer, clearPeer } from "./utils/peer";
+import { chooseDesktopBoot } from "./utils/desktopBoot";
 import { ServerSetup } from "./components/ServerSetup";
 import App from "./App";
 import "./styles.css";
@@ -15,11 +16,7 @@ if (isTauri) {
   if (isIOS) {
     bootIos();
   } else {
-    // Desktop : backend Rust local (la base vit sur le Mac).
-    import("@tauri-apps/api/core").then(({ invoke }) => {
-      setInvokeImpl(invoke);
-      mount();
-    });
+    bootDesktop();
   }
 } else {
   import("./web-api").then((api) => {
@@ -56,6 +53,24 @@ async function bootIos() {
     location.reload();
   });
   setInvokeImpl(createIosInvoke(api));
+  mount();
+}
+
+async function bootDesktop() {
+  const boot = chooseDesktopBoot(getPeer());
+  if (boot.mode === "setup") {
+    mountServerSetup();
+    return;
+  }
+  const api = await import("./web-api");
+  api.setApiBase(boot.url);
+  api.setToken(boot.token);
+  // 401 (token changé/invalide) → on oublie la config et on repart sur le setup.
+  window.addEventListener("scrat-unauthorized", () => {
+    clearPeer();
+    location.reload();
+  });
+  setInvokeImpl(createWebApiInvoke(api).invoke);
   mount();
 }
 
