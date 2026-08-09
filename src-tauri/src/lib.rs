@@ -26,9 +26,10 @@ pub fn run() {
     // misconfigured run fails loudly rather than clobbering the user's real data.
     std::env::set_var("SCRAT_ALLOW_DEFAULT_DIR", "1");
 
-    // Create a shared quote cache (used by AppState; the desktop app is now a pure
-    // HTTP client — the embedded web server and startup dashboard-refresh thread
-    // that used to populate this cache locally have been removed, see Milestone 5).
+    // Create a shared quote cache (used by AppState). The embedded web server and the
+    // startup dashboard-refresh thread that used to populate it locally are removed:
+    // the Mac app no longer starts a local server; it will become a pure HTTP client
+    // in a later task — cf. Milestone 5.
     let shared_cache = quotes::new_cache();
 
     tauri::Builder::default()
@@ -41,9 +42,9 @@ pub fn run() {
         .setup(|_app| {
             // Native "Serveur…" menu entry (desktop only): opens the server connection
             // settings on the front end via the `open-server-settings` event. Rebuilds
-            // the standard macOS app menu (About/Services/Hide/Quit) and Edit menu
-            // (Undo/Redo/Cut/Copy/Paste/Select All) since setting a custom menu
-            // replaces Tauri's default one.
+            // the standard macOS app menu (About/Services/Hide/Quit), Edit menu
+            // (Undo/Redo/Cut/Copy/Paste/Select All) and Window menu (Minimize/Close,
+            // for Cmd+M / Cmd+W) since setting a custom menu replaces Tauri's default one.
             #[cfg(desktop)]
             {
                 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
@@ -74,8 +75,14 @@ pub fn run() {
                     .paste()
                     .select_all()
                     .build()?;
+                let window_menu = SubmenuBuilder::new(_app, "Fenêtre")
+                    .minimize()
+                    .fullscreen()
+                    .separator()
+                    .close_window()
+                    .build()?;
                 let menu = MenuBuilder::new(_app)
-                    .items(&[&app_menu, &edit_menu])
+                    .items(&[&app_menu, &edit_menu, &window_menu])
                     .build()?;
                 _app.set_menu(menu)?;
 
