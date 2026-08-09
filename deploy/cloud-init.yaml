@@ -1,0 +1,54 @@
+#cloud-config
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - ufw
+  - unattended-upgrades
+  - rclone
+
+write_files:
+  - path: /opt/scrat/docker-compose.yml
+    content: |
+      services:
+        scrat:
+          image: scrat:${SCRAT_TAG:-latest}
+          restart: unless-stopped
+          # `scrat-server` bind TOUJOURS sur 127.0.0.1, jamais 0.0.0.0 (cf.
+          # src-tauri/src/web_server.rs — aucune variable d'env ne permet de
+          # changer ce comportement). Un `ports:` bridge classique ne peut
+          # donc jamais atteindre ce socket (NAT sur eth0 du conteneur, pas
+          # sur son loopback interne). `network_mode: host` fait partager au
+          # conteneur le netns de la VM : le bind loopback du process devient
+          # alors le VRAI 127.0.0.1 de la machine, exposé uniquement via
+          # `tailscale up --ssh` (aucun port publié). Voir
+          # deploy/docker-compose.yml pour le détail de ce choix — les deux
+          # fichiers doivent rester synchronisés.
+          network_mode: host
+          volumes:
+            - /var/lib/scrat:/data
+          environment:
+            SCRAT_DATA_DIR: /data
+            SCRAT_CACHE_DIR: /data/cache
+  - path: /etc/cron.d/scrat-backup
+    content: |
+      30 3 * * * root /opt/scrat/backup.sh >> /var/log/scrat-backup.log 2>&1
+
+runcmd:
+  # --- Volume Block Storage → /var/lib/scrat (formaté au 1er boot seulement) ---
+  - [ bash, -c, "blkid __BLOCK_DEVICE__ || mkfs.ext4 -F __BLOCK_DEVICE__" ]
+  - mkdir -p /var/lib/scrat
+  - [ bash, -c, "grep -q /var/lib/scrat /etc/fstab || echo '__BLOCK_DEVICE__ /var/lib/scrat ext4 defaults,nofail 0 2' >> /etc/fstab" ]
+  - mount -a
+  - mkdir -p /var/lib/scrat/cache
+  # --- Pare-feu : tout entrant refusé (Tailscale n'a besoin d'aucun port entrant) ---
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - [ bash, -c, "yes | ufw enable" ]
+  # --- Docker ---
+  - [ bash, -c, "curl -fsSL https://get.docker.com | sh" ]
+  # --- Tailscale (avec SSH ; aucun port entrant requis) ---
+  - [ bash, -c, "curl -fsSL https://tailscale.com/install.sh | sh" ]
+  - [ bash, -c, "tailscale up --ssh --hostname=scrat --authkey=__TAILSCALE_AUTHKEY__" ]
+  # --- Patchs de sécurité automatiques ---
+  - [ bash, -c, "dpkg-reconfigure -f noninteractive unattended-upgrades" ]
