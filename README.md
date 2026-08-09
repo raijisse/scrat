@@ -266,6 +266,110 @@ Data is stored as JSON files in iCloud Drive for cross-device sync:
 | Date handling | chrono |
 | Font | JetBrains Mono |
 
+## Auto-hébergement (Scaleway)
+
+Le serveur Scrat (`scrat-server`, binaire Axum autonome packagé par `deploy/Dockerfile` — voir `deploy/`) peut être auto-hébergé sur une petite VM Scaleway, joignable uniquement via Tailscale (aucun port public exposé). Ce runbook couvre le provisioning complet, le premier déploiement et la bascule depuis le serveur macOS actuel.
+
+### 1. Prérequis Mac
+
+```bash
+rustup target add x86_64-unknown-linux-gnu
+cargo install cargo-zigbuild
+brew install zig
+```
+
+Docker Desktop doit aussi être installé et lancé (BuildKit activé par défaut — obligatoire, voir §7).
+
+### 2. Provisioning Scaleway
+
+Sur le compte Scaleway **perso** (jamais le compte Pictarine) :
+
+- Instance **Stardust1-S**, zone **fr-par-1**, image **Ubuntu 24.04**.
+- Réseau : **décocher l'IPv4 publique** (IPv6 seul).
+- Stockage : **un seul** volume Block Storage de **10 Go** (boot + données) — pas de second volume.
+- User-data : coller le contenu de `deploy/cloud-init.yaml` après avoir substitué :
+  - `__TAILSCALE_AUTHKEY__` par une auth key pré-autorisée (console Tailscale → Settings → Keys).
+  - `__BLOCK_DEVICE__` par le device du volume (ex. `/dev/sdb`).
+
+**Note :** Scaleway attache le Block Storage **avant** le boot lorsqu'il est défini à la création de l'instance — le cloud-init ne réessaie pas si le device n'est pas déjà présent, donc bien créer le volume en même temps que l'instance.
+
+`cloud-init.yaml` installe Docker + Tailscale + `ufw` + `unattended-upgrades` + `rclone`, formate et monte le volume sur `/var/lib/scrat`, écrit `/opt/scrat/docker-compose.yml` et le cron `/etc/cron.d/scrat-backup` (qui appelle `/opt/scrat/backup.sh`, livré plus tard par `deploy.sh` à l'étape 7), puis active `ufw default deny incoming` + `ufw allow in on tailscale0`.
+
+### 3. Security Group Scaleway
+
+Politique entrante : **DROP** total, aucune règle d'autorisation. Tailscale ne nécessite aucun port entrant public — le Security Group est une ceinture de sécurité supplémentaire en plus de l'`ufw` posé par le cloud-init.
+
+### 4. Tailscale
+
+- Appliquer l'ACL `deploy/tailscale-acl.example.json` (adaptée aux 2 comptes) depuis la console d'admin Tailscale.
+- Vérifier `tailscale status` : la VM doit apparaître avec le hostname `scrat`.
+- **Important** : l'utilisateur ciblé par `deploy.sh` (`ssh $SCRAT_VM`, via Tailscale SSH) doit être `root` — ou un utilisateur membre du groupe `docker` et pouvant écrire dans `/opt/scrat`. Sinon `docker load`, `docker compose` et la copie de `backup.sh` échouent.
+
+### 5. Object Storage (backups)
+
+- Créer un bucket Object Storage **One Zone** nommé `scrat-backup` + une clé API (access key / secret key), zone `fr-par`.
+- Sur la VM, configurer une seule fois le remote rclone `scw` (celui utilisé par `deploy/backup.sh`), à la main :
+
+```ini
+# ~/.config/rclone/rclone.conf (ou via `rclone config` interactif)
+[scw]
+type = s3
+provider = Scaleway
+access_key_id = <clé d'accès>
+secret_access_key = <clé secrète>
+region = fr-par
+endpoint = s3.fr-par.scw.cloud
+```
+
+### 6. Migration des données
+
+Copier le dataset JSON actuel (Mac/iCloud) vers `/var/lib/scrat` sur la VM, via `scp`/`rsync` sur Tailscale :
+
+```bash
+rsync -av ~/Library/Mobile\ Documents/com~apple~CloudDocs/scrat/ scrat:/var/lib/scrat/
+```
+
+Récupérer ensuite le token d'accès dans `/var/lib/scrat/config.json` sur la VM (nécessaire à l'étape 8).
+
+### 7. Premier déploiement
+
+Depuis le Mac :
+
+```bash
+SCRAT_VM=scrat ./deploy/deploy.sh
+```
+
+`deploy.sh` build le front (`npm run build`), cross-compile `scrat-server` (`cargo zigbuild --no-default-features --bin scrat-server --target x86_64-unknown-linux-gnu --release`), construit l'image (`DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f deploy/Dockerfile ...` — BuildKit est **obligatoire** : c'est le seul moteur qui honore `deploy/Dockerfile.dockerignore`, sans lui le builder legacy enverrait ~9,7 Go de contexte via `src-tauri/target`), l'expédie sans registry (`docker save | gzip | ssh scrat 'gunzip | docker load'`), copie `deploy/backup.sh` vers `/opt/scrat/backup.sh`, puis lance `docker compose up -d` dans `/opt/scrat` et active `tailscale serve --bg --https=443 http://127.0.0.1:3001`.
+
+Le conteneur tourne en `network_mode: host` et sans `ports:` publiés : `scrat-server` bind toujours `127.0.0.1` (jamais `0.0.0.0`), donc seul ce mode réseau permet à `tailscale serve` — lancé sur le netns de l'hôte — d'atteindre le serveur.
+
+### 8. Vérification
+
+Ouvrir `https://scrat.<tailnet>.ts.net` depuis :
+- le Mac (navigateur),
+- l'iPhone,
+- l'appareil de la compagne.
+
+Sur iOS, renseigner « URL du serveur » avec ce nom `ts.net` + le token récupéré à l'étape 6.
+
+### 9. Vérifs post-boot
+
+- `curl -6 https://query1.finance.yahoo.com` depuis la VM : confirme que l'egress IPv6 (seul réseau public de la VM, qui n'a pas d'IPv4) fonctionne pour les cotations Yahoo Finance.
+- Confirmer côté facturation Scaleway qu'un **seul** volume Block Storage de 10 Go est facturé (boot et données partagent le même volume).
+
+### 10. Bascule
+
+Garder les données Mac intactes quelques jours (permet un rollback). Une fois le backend Scaleway validé, installer la nouvelle app Mac **client HTTP pur** (livrée en Milestone 5, sans serveur embarqué), et la pointer sur `https://scrat.<tailnet>.ts.net` via le menu « Serveur… ». Le Mac cesse alors de faire serveur.
+
+### 11. Restauration depuis un backup
+
+```bash
+rclone copy scw:scrat-backup/scrat/<date> /var/lib/scrat
+cd /opt/scrat && docker compose up -d
+```
+
+`deploy/backup.sh` tourne chaque nuit via le cron `/etc/cron.d/scrat-backup` (3h30) : `rclone sync /var/lib/scrat` (en excluant `cache/`) vers `scw:scrat-backup/scrat/<date>`, avec purge des sauvegardes de plus de 30 jours.
+
 ## License
 
 Private project.
