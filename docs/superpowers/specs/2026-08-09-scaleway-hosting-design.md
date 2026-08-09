@@ -129,9 +129,24 @@ Exécuté au 1er boot de l'instance :
 5. Repointer l'app iOS (champ « URL du serveur ») sur le nom `ts.net`.
 6. **Fenêtre de rollback** : garder les données Mac intactes quelques jours ; ensuite le Mac cesse de faire serveur et devient pur client.
 
-### 9. Changements applicatifs — quasi nuls
-- **Logique : rien.** Bind `localhost` OK derrière `tailscale serve`, verrou de concurrence inchangé (1 process chaud), sorties Yahoo OK en IPv6.
-- **Optionnel/cosmétique** : reformuler la copie UI « URL du Mac » → « URL du serveur » (`ServerSetup.tsx`), et rafraîchir le commentaire CORS devenu obsolète (« Tailscale-only ») — sans changement fonctionnel (l'auth reste par token, pas par cookie).
+### 9. Changements applicatifs — un découplage serveur/Tauri (prérequis, effort moyen)
+
+**Découverte à l'investigation (2026-08-09) :** Scrat est une app Tauri et le serveur Axum démarre *depuis* le setup Tauri (`lib.rs:81` `web_server::start(...)`) — il n'existe **pas** de mode headless. Sur Linux, lancer Tauri exigerait webkit2gtk : inacceptable pour un serveur. **La logique métier est déjà tauri-free** (storage, history, aggregation, quotes, net_worth, projection, allocation…) ; Tauri n'est présent que dans `commands/*` (52 `#[tauri::command]`) + `lib.rs::run()`. `web_server` n'appelle que **4 helpers tauri-free** de `commands/*` : `build_dashboard_data` (mod.rs), `portfolio::build_portfolio_from_cache`, `tax::simulate_per`, `tax::validate_household` (+ `tax::dashboard_savings/ceilings`, `portfolio::needed_fx_tickers` en interne). `AppState`, `DashboardData` et `web_server::Scope` sont eux aussi tauri-free.
+
+Il faut donc :
+1. **Binaire headless `scrat-server`** (~15 lignes) : exige `SCRAT_DATA_DIR`, crée `quotes::new_cache()`, appelle `web_server::start(cache)` (qui *spawn* le serveur + la boucle de rafraîchissement 60 s — ne bloque pas), puis `std::thread::park()` pour garder le process vivant. `find_dist()` cherche déjà `dist` à côté du binaire → on place `dist/` à côté dans l'image.
+2. **Feature Cargo `desktop-app` (activée par défaut)** rendant Tauri optionnel :
+   - `tauri` + `tauri-plugin-*` en dépendances **optionnelles** ; `[features] default=["desktop-app"]`, `desktop-app=["dep:tauri", …]`.
+   - `build.rs` n'appelle `tauri_build::build()` que si `CARGO_FEATURE_DESKTOP_APP` est présent.
+   - `#[cfg(feature="desktop-app")]` sur : `lib.rs::run()` + le thread dashboard + `AppState` + `get_all_data` + `use tauri::State` + les **7** modules `commands/*` non utilisés par le serveur (accounts, badges, profiles, projection, properties, shares, offline_cache).
+   - `mod.rs`, `portfolio.rs`, `tax.rs` : gardent leurs **helpers ungated**, ne gatent que leurs wrappers `#[tauri::command]`.
+   - `[[bin]] name="scrat"` (main.rs) avec `required-features=["desktop-app"]` → ignoré en `--no-default-features`.
+
+**Résultat :** `cargo zigbuild --no-default-features --bin scrat-server --target x86_64-unknown-linux-gnu --release` produit un binaire **sans Tauri ni webkit** (cross-compile propre grâce à rustls) → image Docker slim. **Le build desktop/iOS reste identique** (feature par défaut).
+
+**Effort : moyen** — cfg-gating mécanique sur ~5 fichiers + config Cargo/build + 1 petit bin. **Vérif :** les deux configs compilent (`cargo build` défaut **et** `cargo build --no-default-features --bin scrat-server`), la suite de tests passe sous la config par défaut, et le binaire serveur ne lie ni webkit ni gtk.
+
+**Cosmétique optionnel :** copie UI « URL du Mac » → « URL du serveur » (`ServerSetup.tsx`).
 
 ## Répartition du travail
 
