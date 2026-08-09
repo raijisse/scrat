@@ -48,7 +48,29 @@ IMG="${1:-scrat:test}"
 PORT=3101
 TOKEN="smoketest0000000000000000000000"
 PROFILE="smoketest"
+
+# CID/SIDECAR must exist (empty) and the trap must be installed BEFORE either
+# `docker run` call. Under `set -e`, if the app container starts but the
+# SIDECAR `docker run` then fails (e.g. can't pull curlimages/curl, or
+# --network container:$CID fails), the script aborts immediately at that
+# assignment. If the trap were installed only after both `docker run` calls
+# (as in an earlier version of this script), that abort would skip cleanup
+# entirely: the app container leaks running, and since it uses
+# `network_mode: host` it squats the host port — the NEXT run then fails with
+# "address already in use" instead of a clean retry — and $DATADIR is never
+# removed. Guarding each cleanup step on a non-empty var makes it safe to run
+# whether zero, one, or both resources ended up created.
+CID=""
+SIDECAR=""
 DATADIR="$(mktemp -d)"
+cleanup() {
+  [ -n "$CID" ] && { docker logs "$CID" 2>&1 | tail -40 || true; }
+  [ -n "$SIDECAR" ] && { docker rm -f "$SIDECAR" >/dev/null 2>&1 || true; }
+  [ -n "$CID" ] && { docker rm -f "$CID" >/dev/null 2>&1 || true; }
+  rm -rf "$DATADIR"
+  return 0
+}
+trap cleanup EXIT
 
 # config.json minimal (WebConfig : web_token + port). Tout le reste
 # (profiles.json, data/<profile>.json, ...) est créé par le serveur au premier
@@ -61,12 +83,6 @@ CID="$(docker run -d --platform linux/amd64 --network host \
   -e SCRAT_DATA_DIR=/data -v "$DATADIR":/data "$IMG")"
 SIDECAR="$(docker run -d --platform linux/amd64 --network "container:$CID" \
   --entrypoint sh curlimages/curl:latest -c "sleep 300")"
-cleanup() {
-  docker logs "$CID" 2>&1 | tail -40
-  docker rm -f "$SIDECAR" "$CID" >/dev/null 2>&1 || true
-  rm -rf "$DATADIR"
-}
-trap cleanup EXIT
 
 curl_ns() { docker exec "$SIDECAR" curl "$@"; }
 
