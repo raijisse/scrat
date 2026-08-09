@@ -28,7 +28,7 @@
 **Créés :**
 - `src-tauri/src/bin/scrat-server.rs` — binaire headless (Axum sans Tauri)
 - `deploy/Dockerfile` — image runtime slim
-- `deploy/.dockerignore`
+- `deploy/Dockerfile.dockerignore` (nom imposé par Docker : `<Dockerfile>.dockerignore`, sinon inerte ; BuildKit-only)
 - `deploy/docker-compose.yml`
 - `deploy/smoke-test.sh` — test de fumée local (build+run+curl)
 - `deploy/cloud-init.yaml` — user-data 1er boot (Docker, Tailscale, ufw, volume, cron backup)
@@ -590,7 +590,9 @@ echo "==> Cross-compile serveur (x86_64 linux, sans Tauri)"
     --target x86_64-unknown-linux-gnu --release )
 
 echo "==> Image scrat:$TAG"
-docker build --platform linux/amd64 -f deploy/Dockerfile -t "scrat:$TAG" -t scrat:latest .
+# DOCKER_BUILDKIT=1 OBLIGATOIRE : deploy/Dockerfile.dockerignore n'est honoré que par
+# BuildKit ; sans lui le builder legacy enverrait ~9,7 Go de contexte (src-tauri/target).
+DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f deploy/Dockerfile -t "scrat:$TAG" -t scrat:latest .
 
 echo "==> Ship image → $VM (Tailscale SSH)"
 docker save "scrat:$TAG" | gzip | ssh "$VM" 'gunzip | docker load'
