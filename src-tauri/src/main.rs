@@ -2,5 +2,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    scrat_lib::run()
+    #[cfg(feature = "tauri-app")]
+    scrat_lib::run();
 }

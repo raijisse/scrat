@@ -13,9 +13,11 @@ pub mod quotes;
 pub mod storage;
 pub mod web_server;
 
+#[cfg(feature = "tauri-app")]
 use commands::AppState;
 use std::sync::Mutex;
 
+#[cfg(feature = "tauri-app")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Authorize use of the real (iCloud/AppData) data directory. Only the running
