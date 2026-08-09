@@ -26,62 +26,10 @@ pub fn run() {
     // misconfigured run fails loudly rather than clobbering the user's real data.
     std::env::set_var("SCRAT_ALLOW_DEFAULT_DIR", "1");
 
-    // Refresh static dashboard on startup with real portfolio values (non-blocking).
-    // Desktop-only: this rebuilds the static HTML the local web server serves to the
-    // iPhone. On iOS the React app renders directly and background execution is limited.
-    #[cfg(desktop)]
-    std::thread::spawn(|| {
-        let rt = tokio::runtime::Runtime::new().expect("Failed to create startup tokio runtime");
-        let profiles_config = match storage::load_profiles() {
-            Ok(c) => c,
-            Err(e) => { eprintln!("Failed to load profiles at startup: {}", e); return; }
-        };
-
-        // Collect all tickers across all profiles
-        let mut all_tickers = Vec::new();
-        for profile in &profiles_config.profiles {
-            if let Ok(data) = storage::load_data(&profile.id) {
-                for pos in &data.positions {
-                    if !all_tickers.contains(&pos.ticker) {
-                        all_tickers.push(pos.ticker.clone());
-                    }
-                }
-            }
-        }
-
-        // Fetch quotes synchronously within this thread
-        let quotes_map = rt.block_on(quotes::fetch_quotes(&all_tickers));
-
-        // Build portfolio values per profile
-        let mut all_portfolio_values = std::collections::HashMap::new();
-        for profile in &profiles_config.profiles {
-            if let Ok(data) = storage::load_data(&profile.id) {
-                let mut portfolio_values = std::collections::HashMap::new();
-                for account in &data.accounts {
-                    let positions: Vec<_> = data.positions.iter()
-                        .filter(|p| p.account_id == account.id)
-                        .cloned()
-                        .collect();
-                    if !positions.is_empty() {
-                        let portfolio = commands::portfolio::build_portfolio_from_cache(positions, &quotes_map, &data.currency);
-                        portfolio_values.insert(account.id.clone(), portfolio.total_value);
-                    }
-                }
-                all_portfolio_values.insert(profile.id.clone(), portfolio_values);
-            }
-        }
-
-        dashboard::refresh_dashboard("", &all_portfolio_values);
-        println!("Dashboard HTML refreshed at startup with {} quotes", quotes_map.len());
-    });
-
-    // Create a shared quote cache for both Tauri and web server
+    // Create a shared quote cache (used by AppState; the desktop app is now a pure
+    // HTTP client — the embedded web server and startup dashboard-refresh thread
+    // that used to populate this cache locally have been removed, see Milestone 5).
     let shared_cache = quotes::new_cache();
-
-    // Start the web server on a background thread (desktop only — this is the local
-    // server the iPhone currently browses over the LAN; the native iOS app replaces it).
-    #[cfg(desktop)]
-    web_server::start(shared_cache.clone());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -89,6 +37,55 @@ pub fn run() {
         .manage(AppState {
             current_profile: Mutex::new("regis".into()),
             quote_cache: shared_cache,
+        })
+        .setup(|_app| {
+            // Native "Serveur…" menu entry (desktop only): opens the server connection
+            // settings on the front end via the `open-server-settings` event. Rebuilds
+            // the standard macOS app menu (About/Services/Hide/Quit) and Edit menu
+            // (Undo/Redo/Cut/Copy/Paste/Select All) since setting a custom menu
+            // replaces Tauri's default one.
+            #[cfg(desktop)]
+            {
+                use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+                use tauri::Emitter;
+
+                let server_item = MenuItemBuilder::with_id("server-settings", "Serveur…")
+                    .accelerator("CmdOrCtrl+,")
+                    .build(_app)?;
+                let app_menu = SubmenuBuilder::new(_app, "Scrat")
+                    .about(None)
+                    .separator()
+                    .item(&server_item)
+                    .separator()
+                    .services()
+                    .separator()
+                    .hide()
+                    .hide_others()
+                    .show_all()
+                    .separator()
+                    .quit()
+                    .build()?;
+                let edit_menu = SubmenuBuilder::new(_app, "Édition")
+                    .undo()
+                    .redo()
+                    .separator()
+                    .cut()
+                    .copy()
+                    .paste()
+                    .select_all()
+                    .build()?;
+                let menu = MenuBuilder::new(_app)
+                    .items(&[&app_menu, &edit_menu])
+                    .build()?;
+                _app.set_menu(menu)?;
+
+                _app.on_menu_event(|app_handle, event| {
+                    if event.id() == "server-settings" {
+                        let _ = app_handle.emit("open-server-settings", ());
+                    }
+                });
+            }
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             // profiles
