@@ -146,7 +146,21 @@ Il faut donc :
 
 **Effort : moyen** — cfg-gating mécanique sur ~5 fichiers + config Cargo/build + 1 petit bin. **Vérif :** les deux configs compilent (`cargo build` défaut **et** `cargo build --no-default-features --bin scrat-server`), la suite de tests passe sous la config par défaut, et le binaire serveur ne lie ni webkit ni gtk.
 
-**Cosmétique optionnel :** copie UI « URL du Mac » → « URL du serveur » (`ServerSetup.tsx`).
+**Cosmétique :** copie UI « URL du Mac » → « URL du serveur » (`ServerSetup.tsx`).
+
+### 10. Apps Tauri (macOS + iOS) = clients HTTP purs — plus de serveur embarqué (demandé le 2026-08-09)
+
+**Décision (renforcée par l'utilisateur) : l'app macOS ne doit plus embarquer son propre serveur.** Aujourd'hui le desktop Tauri (a) démarre un Axum embarqué (`web_server::start`, `#[cfg(desktop)]`, `lib.rs:80-81`) et (b) route le front via l'`invoke` Tauri (IPC) vers le Rust local → données locales. Garder l'app Mac telle quelle créerait une **2ᵉ source de vérité**.
+
+**Cible : modèle uniforme « un serveur (backend Scaleway) + des clients fins partout ».** Le serveur (Axum + storage + logique) tourne UNIQUEMENT en headless (`scrat-server`) sur Scaleway. Les apps Tauri (macOS, iOS) et le navigateur sont tous des **clients HTTP** ; ils n'hébergent aucun serveur et ne détiennent aucune donnée canonique.
+
+**Changements :**
+- **Rust (shell desktop)** — `lib.rs::run()` : **supprimer** l'appel `#[cfg(desktop)] web_server::start(...)` **et** le thread `#[cfg(desktop)]` de rafraîchissement dashboard. L'app Mac ne sert plus rien sur `localhost:3001`. (N'affecte ni iOS — déjà `#[cfg(desktop)]` — ni le binaire `scrat-server`, qui appelle `web_server::start` directement.)
+- **Front (routage)** — `main.tsx`, branche desktop (`isTauri && !isIOS`) : se comporter **comme iOS** → si `getPeer()` est configuré, booter en client HTTP (`setApiBase`+`setToken`+`createWebApiInvoke`) ; sinon afficher `ServerSetup`. Extraire un helper pur `chooseDesktopBoot(peer)` testable. On réutilise le chemin **web** (pas la couche offline iOS, inutile sur Mac au tailnet).
+- **Front (réglage discret)** — un contrôle **discret** dans l'`AppShell` desktop ouvre un modal « Connexion au serveur » (réutilise `ServerSetup`) : affiche le backend courant, permet de le changer (`setPeer` + reload) ou de le réinitialiser (`clearPeer` + reload). Setup rare (~1×/mois). **Emplacement à décider avec l'utilisateur.**
+- **Conséquence** : plus de **mode autonome** sur Mac. Premier lancement sans backend → écran `ServerSetup` (comme iOS). Plus aucune donnée locale sur le Mac.
+- **Les 52 wrappers `#[tauri::command]` deviennent inutilisés côté desktop** (front en HTTP) ; on les **laisse compilés** (déjà gatés `tauri-app` pour le build serveur) — leur suppression est un nettoyage *optionnel, hors périmètre*. iOS garde `offline_cache` via IPC.
+- **Ordre de migration** : l'app Mac « client pur » n'est shippée qu'**APRÈS** validation du backend Scaleway (pendant la fenêtre de rollback, l'app Mac actuelle continue de servir). Cf. runbook (Task 9).
 
 ## Répartition du travail
 
