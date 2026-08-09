@@ -1,12 +1,24 @@
 import { useState } from "react";
-import { setPeer } from "../utils/peer";
+import { clearPeer, getPeer, setPeer } from "../utils/peer";
 import "./OnboardingWizard.css";
 
-/** First-launch screen for the iOS thin-client: enter the Mac server URL +
- *  token. Reuses the existing peer config storage (scrat.peer); setPeer
- *  normalizes the URL to its origin. On save → onSaved() (reloads main.tsx,
- *  which then boots the remote invoke path). */
-export function ServerSetup({ onSaved }: { onSaved: () => void }) {
+interface Props {
+  /** Boot-gate mode: called after a successful save (main.tsx reloads). */
+  onSaved?: () => void;
+  /** Modal mode: reconfigure the backend from the running desktop app
+   *  (opened via the native "Serveur…" menu item, see App.tsx). */
+  asModal?: boolean;
+  onClose?: () => void;
+}
+
+/** Server connection form. Two uses:
+ *  - Boot-gate (default, `onSaved` prop): full-screen first-launch screen for
+ *    the iOS thin-client, enter the Mac server URL + token.
+ *  - Modal (`asModal`): reconfigure the backend from inside the running
+ *    desktop app, with the current backend shown + a reset action.
+ *  Reuses the existing peer config storage (scrat.peer); setPeer normalizes
+ *  the URL to its origin. */
+export function ServerSetup({ onSaved, asModal, onClose }: Props) {
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
 
@@ -16,20 +28,35 @@ export function ServerSetup({ onSaved }: { onSaved: () => void }) {
     const t = token.trim();
     if (!u || !t) return;
     setPeer({ url: u, token: t });
-    onSaved();
+    if (asModal) {
+      location.reload();
+    } else {
+      onSaved?.();
+    }
+  };
+
+  const reset = () => {
+    clearPeer();
+    location.reload();
   };
 
   return (
     <div className="onboarding-overlay">
       <div className="onboarding-card" role="dialog" aria-modal="true" aria-label="Configuration du serveur">
-        <h1 className="onboarding-title">Connexion à ton Mac</h1>
-        <p className="onboarding-lead">
-          Scrat sur iPhone affiche les données de ton Mac. Renseigne l'adresse de
-          ton serveur Scrat (via Tailscale) et son token.
-        </p>
+        <h1 className="onboarding-title">{asModal ? "Connexion au serveur" : "Connexion à ton Mac"}</h1>
+        {asModal ? (
+          <p className="onboarding-lead">
+            Serveur actuel : <strong>{getPeer()?.url ?? "non configuré"}</strong>
+          </p>
+        ) : (
+          <p className="onboarding-lead">
+            Scrat sur iPhone affiche les données de ton Mac. Renseigne l'adresse de
+            ton serveur Scrat (via Tailscale) et son token.
+          </p>
+        )}
         <form onSubmit={submit}>
           <label className="form-field">
-            <span className="form-label">URL du Mac</span>
+            <span className="form-label">URL du serveur</span>
             <input
               className="form-input"
               type="text"
@@ -49,7 +76,15 @@ export function ServerSetup({ onSaved }: { onSaved: () => void }) {
             />
           </label>
           <div className="onboarding-actions">
-            <button type="submit" className="onboarding-primary">Connecter</button>
+            {asModal && (
+              <>
+                <button type="button" className="onboarding-secondary" onClick={onClose}>Annuler</button>
+                <button type="button" className="onboarding-secondary" onClick={reset}>Réinitialiser</button>
+              </>
+            )}
+            <button type="submit" className="onboarding-primary">
+              {asModal ? "Utiliser ce serveur" : "Connecter"}
+            </button>
           </div>
         </form>
       </div>

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { MobileShell } from "./components/mobile/MobileShell";
-import { isIOS } from "./platform";
+import { ServerSetup } from "./components/ServerSetup";
+import { isTauri, isIOS } from "./platform";
 import { AppDataProvider, useAppData } from "./AppDataContext";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ComptesDetailPage } from "./pages/ComptesDetailPage";
@@ -73,6 +74,18 @@ function AppShellRoutes() {
 function App() {
   const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const [coinTrigger, setCoinTrigger] = useState(0);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
+
+  // Desktop only: native macOS menu item "Serveur…" (Task 10) emits this
+  // Tauri event to let the user reconfigure the backend without quitting.
+  useEffect(() => {
+    if (!(isTauri && !isIOS)) return;
+    let un: (() => void) | undefined;
+    import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("open-server-settings", () => setServerModalOpen(true)).then((u) => { un = u; })
+    );
+    return () => un?.();
+  }, []);
 
   return (
     <BrowserRouter>
@@ -92,6 +105,9 @@ function App() {
               <AppShellRoutes />
               <TourPanel />
             </TourProvider>
+            {serverModalOpen && (
+              <ServerSetup asModal onClose={() => setServerModalOpen(false)} />
+            )}
           </PerfUnitProvider>
         </PrivacyProvider>
       </AppDataProvider>
