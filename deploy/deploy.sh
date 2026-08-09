@@ -23,14 +23,6 @@ DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f deploy/Dockerfile -t "s
 echo "==> Ship image → $VM (Tailscale SSH)"
 docker save "scrat:$TAG" | gzip | ssh "$VM" 'gunzip | docker load'
 
-echo "==> Ship backup.sh → $VM:/opt/scrat/backup.sh"
-# /opt/scrat existe déjà (créé par cloud-init) ; le cron /etc/cron.d/scrat-backup
-# (posé par cloud-init) référence ce chemin mais ne livre pas le script lui-même —
-# c'est ce déploiement qui le fait. Idempotent : simple copie + chmod, ré-exécutable
-# sans effet de bord à chaque déploiement.
-scp "$ROOT/deploy/backup.sh" "$VM:/opt/scrat/backup.sh"
-ssh "$VM" 'chmod +x /opt/scrat/backup.sh'
-
 echo "==> compose up ($TAG)"
 ssh "$VM" "cd /opt/scrat && SCRAT_TAG=$TAG docker compose up -d && SCRAT_TAG=$TAG docker compose ps"
 

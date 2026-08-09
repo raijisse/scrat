@@ -5,7 +5,6 @@ packages:
   - curl
   - ufw
   - unattended-upgrades
-  - rclone
 
 write_files:
   - path: /opt/scrat/docker-compose.yml
@@ -30,15 +29,13 @@ write_files:
           environment:
             SCRAT_DATA_DIR: /data
             SCRAT_CACHE_DIR: /data/cache
-  - path: /etc/cron.d/scrat-backup
-    content: |
-      30 3 * * * root /opt/scrat/backup.sh >> /var/log/scrat-backup.log 2>&1
 
 runcmd:
-  # --- Répertoire de données sur le disque de boot (pas de volume dédié) :
-  #     la durabilité vient du backup nocturne vers Object Storage, pas d'un
-  #     2e volume. `mkdir -p` crée aussi /var/lib/scrat. ---
-  - mkdir -p /var/lib/scrat/cache
+  # --- Point de montage du volume Block Storage dédié aux données.
+  #     Le formatage + montage se fait en étape GUIDÉE après le 1er boot
+  #     (lsblk pour identifier le device, puis mkfs/mount/fstab) — pas de mkfs
+  #     aveugle ici, pour ne jamais risquer de formater le disque de boot. ---
+  - mkdir -p /var/lib/scrat
   # --- Pare-feu : tout entrant refusé (Tailscale n'a besoin d'aucun port entrant) ---
   - ufw default deny incoming
   - ufw default allow outgoing

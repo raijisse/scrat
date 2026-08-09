@@ -29,8 +29,8 @@ Effet de bord recherché : **découpler Scrat du Mac du propriétaire**. Aujourd
 | Compute | **Stardust1-S** (1 vCPU / 1 Gio / zone **fr-par-1**) | Seul always-on sous 2 €. Largement suffisant pour un binaire Rust + 2 users + dataset de quelques Mo (charge bursty minuscule). ⚠️ Non dispo en fr-par-2/3 → épingler la zone. |
 | Empaquetage app | **Image Docker + `docker compose`** | Format standard self-hosted (aligné « open-source self-hostable »), rollback trivial (tag précédent), runtime reproductible. Overhead ~150 Mo de daemon acceptable sur 1 Gio. |
 | Distribution de l'image | **`docker save \| ssh 'docker load'`** sur Tailscale SSH | Zéro registry à gérer, **0 €**. Déploiement direct Mac → VM sur le tailnet. |
-| Stockage données | **Un seul volume Block Storage 10 Go** (boot **+** `/var/lib/scrat`) | Snapshotable, survit à la recréation de l'instance. **Un seul volume** (pas un second dédié) pour rester à ~1,4 €/mois. |
-| Sauvegarde offsite | **Object Storage** (One Zone), cron nocturne `rclone` | Remplace la réplication iCloud perdue. ~0 € (quelques Mo). Rétention 30 jours. |
+| Stockage données | **Volume Block Storage dédié** aux données, monté sur `/var/lib/scrat` (formaté+monté en étape guidée post-boot, `lsblk`→`mkfs`) | Survit à la recréation de l'instance + snapshotable. Petit volume suffit (données = quelques Mo). *Révision 2026-08-09 : choix utilisateur du volume dédié plutôt qu'un dossier sur le disque de boot.* |
+| Sauvegarde | **Snapshots Scaleway** du volume de données (planifiés) | *Révision 2026-08-09 :* backup nocturne rclone→Object Storage **retiré** (choix utilisateur) ; `deploy/backup.sh` reste dans le repo comme option offsite. |
 | Build | **Cross-compile `x86_64` sur le Mac** (`cargo zigbuild`) | Le Mac est ARM, la Stardust x86 ; compiler Rust sur 1 Gio de RAM = OOM. On cross-compile puis on copie le binaire dans une image slim. La VM ne compile jamais rien. |
 | TLS | **`tailscale serve`** (certificat `*.ts.net`) | HTTPS valide sans exposer quoi que ce soit publiquement. Pas de Let's Encrypt (qui exigerait un port 80/443 public). |
 | Provisioning hôte | **cloud-init** | Installe Docker + Tailscale + ufw + unattended-upgrades + monte le volume + démarre la stack au 1er boot. Reproductible : VM reconstruite en minutes. |
@@ -84,7 +84,7 @@ Effet de bord recherché : **découpler Scrat du Mac du propriétaire**. Aujourd
 Exécuté au 1er boot de l'instance :
 - **Root-only, assumé** : `cloud-init` ne provisionne **aucun** utilisateur non-root. L'admin se fait exclusivement via Tailscale SSH en `root` (pas de login par mot de passe, pas de port SSH public). Choix délibéré pour une box privée à 2 utilisateurs : `deploy.sh` a besoin de `root` pour `docker load`/`docker compose`, l'écriture dans `/opt/scrat` et le `sudo tailscale serve` non interactif — voir « Modèle de menace » ci-dessous pour la justification.
 - Installe **Docker** + **docker compose plugin**, **Tailscale**, **ufw**, **unattended-upgrades**, **rclone**.
-- Crée le dossier `/var/lib/scrat` sur le disque de boot (décision provisioning 2026-08-09 : **pas de volume dédié** ni de `mkfs` — un seul volume de boot ~10 Go ; la durabilité vient du backup Object Storage, ce qui évite aussi le risque de formater le mauvais disque).
+- Crée le **point de montage** `/var/lib/scrat` ; le **volume Block Storage dédié** aux données est formaté + monté en **étape guidée post-boot** (`lsblk` → `mkfs` → `mount` → `fstab`), jamais de `mkfs` aveugle (pour ne pas risquer le disque de boot). Durabilité = volume dédié + snapshots Scaleway (backup nocturne rclone retiré ; `deploy/backup.sh` reste optionnel).
 - `ufw default deny incoming` / `allow outgoing`.
 - Lance `tailscale up` avec une **auth key** (fournie via user-data, éphémère/pré-autorisée) + `--ssh`.
 - Ne démarre PAS encore l'app (l'image n'est pas là au 1er boot) — la stack compose est déployée par `deploy.sh`.
