@@ -1,0 +1,14 @@
+{
+  "groups": {
+    "group:scrat-users": ["regis@example.com", "compagne@example.com"]
+  },
+  "tagOwners": {
+    "tag:scrat": ["group:scrat-users"]
+  },
+  "acls": [
+    { "action": "accept", "src": ["group:scrat-users"], "dst": ["tag:scrat:443"] }
+  ],
+  "ssh": [
+    { "action": "accept", "src": ["group:scrat-users"], "dst": ["tag:scrat"], "users": ["root", "autogroup:nonroot"] }
+  ]
+}
