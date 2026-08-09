@@ -286,14 +286,11 @@ Sur le compte Scaleway **perso** (jamais le compte Pictarine) :
 
 - Instance **Stardust1-S**, zone **fr-par-1**, image **Ubuntu 24.04**.
 - Réseau : **décocher l'IPv4 publique** (IPv6 seul).
-- Stockage : **un seul** volume Block Storage de **10 Go** (boot + données) — pas de second volume.
+- Stockage : **un seul** volume de boot d'environ **10 Go** — `/var/lib/scrat` est un simple dossier dessus, pas de second volume dédié (la durabilité vient du backup Object Storage à l'étape 5).
 - User-data : coller le contenu de `deploy/cloud-init.yaml` après avoir substitué :
-  - `__TAILSCALE_AUTHKEY__` par une auth key pré-autorisée (console Tailscale → Settings → Keys).
-  - `__BLOCK_DEVICE__` par le device du volume (ex. `/dev/sdb`).
+  - `__TAILSCALE_AUTHKEY__` par l'auth key **taguée `tag:scrat`** générée à l'étape Tailscale (console → Settings → Keys).
 
-**Note :** Scaleway attache le Block Storage **avant** le boot lorsqu'il est défini à la création de l'instance — le cloud-init ne réessaie pas si le device n'est pas déjà présent, donc bien créer le volume en même temps que l'instance.
-
-`cloud-init.yaml` installe Docker + Tailscale + `ufw` + `unattended-upgrades` + `rclone`, formate et monte le volume sur `/var/lib/scrat`, écrit `/opt/scrat/docker-compose.yml` et le cron `/etc/cron.d/scrat-backup` (qui appelle `/opt/scrat/backup.sh`, livré plus tard par `deploy.sh` à l'étape 7), puis active `ufw default deny incoming` + `ufw allow in on tailscale0`.
+`cloud-init.yaml` installe Docker + Tailscale + `ufw` + `unattended-upgrades` + `rclone`, crée le dossier `/var/lib/scrat` (sur le disque de boot), écrit `/opt/scrat/docker-compose.yml` et le cron `/etc/cron.d/scrat-backup` (qui appelle `/opt/scrat/backup.sh`, livré plus tard par `deploy.sh` à l'étape 7), puis active `ufw default deny incoming` + `ufw allow in on tailscale0`.
 
 ### 3. Security Group Scaleway
 

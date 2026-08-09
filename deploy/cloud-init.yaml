@@ -35,11 +35,9 @@ write_files:
       30 3 * * * root /opt/scrat/backup.sh >> /var/log/scrat-backup.log 2>&1
 
 runcmd:
-  # --- Volume Block Storage → /var/lib/scrat (formaté au 1er boot seulement) ---
-  - [ bash, -c, "blkid __BLOCK_DEVICE__ || mkfs.ext4 -F __BLOCK_DEVICE__" ]
-  - mkdir -p /var/lib/scrat
-  - [ bash, -c, "grep -q /var/lib/scrat /etc/fstab || echo '__BLOCK_DEVICE__ /var/lib/scrat ext4 defaults,nofail 0 2' >> /etc/fstab" ]
-  - mount -a
+  # --- Répertoire de données sur le disque de boot (pas de volume dédié) :
+  #     la durabilité vient du backup nocturne vers Object Storage, pas d'un
+  #     2e volume. `mkdir -p` crée aussi /var/lib/scrat. ---
   - mkdir -p /var/lib/scrat/cache
   # --- Pare-feu : tout entrant refusé (Tailscale n'a besoin d'aucun port entrant) ---
   - ufw default deny incoming

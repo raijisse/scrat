@@ -84,7 +84,7 @@ Effet de bord recherché : **découpler Scrat du Mac du propriétaire**. Aujourd
 Exécuté au 1er boot de l'instance :
 - **Root-only, assumé** : `cloud-init` ne provisionne **aucun** utilisateur non-root. L'admin se fait exclusivement via Tailscale SSH en `root` (pas de login par mot de passe, pas de port SSH public). Choix délibéré pour une box privée à 2 utilisateurs : `deploy.sh` a besoin de `root` pour `docker load`/`docker compose`, l'écriture dans `/opt/scrat` et le `sudo tailscale serve` non interactif — voir « Modèle de menace » ci-dessous pour la justification.
 - Installe **Docker** + **docker compose plugin**, **Tailscale**, **ufw**, **unattended-upgrades**, **rclone**.
-- Monte le volume Block Storage sur `/var/lib/scrat` (filesystem + fstab).
+- Crée le dossier `/var/lib/scrat` sur le disque de boot (décision provisioning 2026-08-09 : **pas de volume dédié** ni de `mkfs` — un seul volume de boot ~10 Go ; la durabilité vient du backup Object Storage, ce qui évite aussi le risque de formater le mauvais disque).
 - `ufw default deny incoming` / `allow outgoing`.
 - Lance `tailscale up` avec une **auth key** (fournie via user-data, éphémère/pré-autorisée) + `--ssh`.
 - Ne démarre PAS encore l'app (l'image n'est pas là au 1er boot) — la stack compose est déployée par `deploy.sh`.
