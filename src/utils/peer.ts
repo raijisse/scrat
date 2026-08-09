@@ -10,7 +10,11 @@ export function getPeer(): Peer | null {
  *  car sync_now ajoute "/api/sync" derrière. Si l'URL est invalide, on retombe
  *  sur la saisie nettoyée (espaces + slash final). */
 export function normalizePeerUrl(url: string): string {
-  const trimmed = url.trim();
+  let trimmed = url.trim();
+  // Tolère l'absence de schéma (ex. « scrat.xxx.ts.net ») : sans lui, new URL()
+  // échoue et on repartait sur une URL relative bancale → fetch cassé. On préfixe
+  // https:// (le serveur n'est exposé qu'en HTTPS via `tailscale serve`).
+  if (trimmed && !/^https?:\/\//i.test(trimmed)) trimmed = "https://" + trimmed;
   try { return new URL(trimmed).origin; } catch { return trimmed.replace(/\/+$/, ""); }
 }
 export function setPeer(p: Peer) {
