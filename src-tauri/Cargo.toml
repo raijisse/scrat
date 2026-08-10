@@ -4,6 +4,10 @@ version = "0.2.0"
 description = "Scrat - Savings tracker"
 authors = ["you"]
 edition = "2021"
+# Two [[bin]] targets now exist (scrat = Tauri app, scrat-server = headless server).
+# tauri-cli can no longer infer which one is the app to bundle, so it must be pinned
+# explicitly — otherwise `tauri build` fails with "failed to find main binary".
+default-run = "scrat"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
