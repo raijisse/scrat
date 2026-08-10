@@ -45,15 +45,15 @@ export function ServerSetup({ onSaved, asModal, onClose }: Props) {
   return (
     <div className="onboarding-overlay">
       <div className="onboarding-card" role="dialog" aria-modal="true" aria-label="Configuration du serveur">
-        <h1 className="onboarding-title">{asModal ? "Connexion au serveur" : "Connexion à ton Mac"}</h1>
+        <h1 className="onboarding-title">Connexion au serveur</h1>
         {asModal ? (
           <p className="onboarding-lead">
             Serveur actuel : <strong>{getPeer()?.url ?? "non configuré"}</strong>
           </p>
         ) : (
           <p className="onboarding-lead">
-            Scrat sur iPhone affiche les données de ton Mac. Renseigne l'adresse de
-            ton serveur Scrat (via Tailscale) et son token.
+            Scrat affiche les données de ton serveur Scrat (hébergé, joint via
+            Tailscale). Renseigne son adresse (avec <code>https://</code>) et son token.
           </p>
         )}
         <form onSubmit={submit}>
