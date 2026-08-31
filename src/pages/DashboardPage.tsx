@@ -47,7 +47,11 @@ export function DashboardPage() {
     reload,
   } = useAppData();
 
-  const [period, setPeriod] = useState<Period>("1A");
+  // « Tout » par défaut : le rendement depuis l'origine est le chiffre qu'on
+  // veut voir en ouvrant l'app. Il était auparavant dupliqué en permanence par
+  // une ligne « Depuis l'origine » sous la ligne de perf — l'onglet le porte
+  // désormais seul (cf. 2df22d4).
+  const [period, setPeriod] = useState<Period>("Tout");
 
   // ── Net-worth value ──────────────────────────────────────────────────────────
   const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;

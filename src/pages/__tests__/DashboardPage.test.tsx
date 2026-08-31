@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PerfUnitProvider } from "../../PerfUnitContext";
 import { sidebarSection } from "../../utils";
@@ -171,9 +171,21 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
   });
 
-  it("renders the unified perf line (€ · %) from period_perf (default 1A → y1)", () => {
+  it("renders the unified perf line (€ · %) from period_perf (default Tout → all)", () => {
+    // Le dashboard ouvre sur « Tout » : le rendement depuis l'origine est le
+    // chiffre qu'on veut voir en arrivant (il n'est plus dupliqué par une ligne
+    // « Depuis l'origine » permanente).
     renderDashboard();
-    // y1 = { gain_eur: 5700, gain_pct: 8.1 } → "+5 700 € · +8,1 %"
+    // all = { gain_eur: 15700, gain_pct: 26.2 } → "+15 700 € · +26,2 %"
+    expect(screen.getByText(/\+15\s*700/)).toBeInTheDocument();
+    expect(screen.getByText(/\+26,2\s*%/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tout" })).toHaveClass("on");
+  });
+
+  it("bascule sur la perf de la période quand on change d'onglet", () => {
+    renderDashboard();
+    fireEvent.click(screen.getByRole("button", { name: "1A" }));
+    // y1 = { gain_eur: 5700, gain_pct: 8.1 }
     expect(screen.getByText(/\+5\s*700/)).toBeInTheDocument();
     expect(screen.getByText(/\+8,1\s*%/)).toBeInTheDocument();
   });
@@ -192,8 +204,10 @@ describe("DashboardPage", () => {
   it("uses an honest 'depuis le …' label when daily history is shorter than the window", () => {
     localStorage.clear();
     renderDashboard();
-    // v2 : perfLabel toujours affiché (plus de toggle). History spans 40 days < 1A window
+    // L'onglet par défaut est « Tout » (fenêtre non bornée) : il faut choisir 1A
+    // pour exercer le bornage. History spans 40 days < 1A window
     // → periodDeltaLabel retombe sur le début de courbe.
+    fireEvent.click(screen.getByRole("button", { name: "1A" }));
     expect(screen.getByText(/depuis le/)).toBeInTheDocument();
     expect(screen.queryByText(/sur 1 an/)).toBeNull();
   });
@@ -208,6 +222,7 @@ describe("DashboardPage", () => {
       })),
     } as unknown as typeof baseAppData;
     renderDashboard();
+    fireEvent.click(screen.getByRole("button", { name: "1A" })); // défaut = Tout
     expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
   });
 
@@ -218,6 +233,7 @@ describe("DashboardPage", () => {
       history: [{ date: daysAgo(10), total: 75000 }],
     } as unknown as typeof baseAppData;
     renderDashboard();
+    fireEvent.click(screen.getByRole("button", { name: "1A" })); // défaut = Tout
     expect(screen.getByText(/\+8,1\s*%/)).toBeInTheDocument();
     expect(screen.queryByText(/sur 1 an/)).toBeNull();
   });
