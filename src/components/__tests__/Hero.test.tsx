@@ -3,20 +3,18 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { Hero } from "../Hero";
 
 describe("Hero", () => {
-  it("renders net worth, annual progress, objective, and the unified perf line (€ · %)", () => {
+  it("renders net worth, annual progress, and the unified perf line (€ · %)", () => {
     render(
       <Hero
         netWorth={142380}
         currency="EUR"
         annualPctText="+68%"
-        objectiveLabel="2031"
         perf={{ gain_eur: 12480, gain_pct: 9.3 }}
         perfLabel="depuis l'origine"
       />,
     );
     expect(screen.getByText(/142\s*380/)).toBeInTheDocument();
     expect(screen.getByText(/\+68%/)).toBeInTheDocument();
-    expect(screen.getByText("2031")).toBeInTheDocument();
     expect(screen.getByText(/12\s*480/)).toBeInTheDocument(); // €
     expect(screen.getByText(/\+9,3\s*%/)).toBeInTheDocument(); // %, same line/source as the €
     expect(screen.getByText(/depuis l'origine/)).toBeInTheDocument();
@@ -32,7 +30,7 @@ describe("Hero", () => {
 
   it("renders no perf line when perf is not provided", () => {
     const { container } = render(
-      <Hero netWorth={1000} currency="EUR" annualPctText="—" objectiveLabel="—" />,
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" />,
     );
     expect(container.querySelector(".hero-sub")).toBeNull();
   });
@@ -75,21 +73,32 @@ describe("Hero", () => {
     );
     expect(container.querySelector(".hero-netmode")).toBeTruthy();
     expect(screen.getByText(/1\s*000/)).toBeInTheDocument();
-    expect(container.querySelector(".hero-net-note")).toBeNull();
   });
 
-  it("switches to net (total − tax) with the honesty note, and back", () => {
+  it("porte la note de fiscalité en infobulle sur le bouton Net* (plus en note permanente)", () => {
+    // Lot 2 : la note occupait 3 lignes en permanence dès que le mode Net était
+    // actif. L'astérisque promet déjà une définition — le title la fournit sans
+    // coûter de hauteur dans le bloc le plus dense du hero.
     localStorage.clear();
     const { container } = render(
       <Hero netWorth={1000} currency="EUR" annualPctText="—" latentExitTax={300} />,
     );
+    const net = screen.getByRole("button", { name: /Net\*/i });
+    expect(net.getAttribute("title")).toMatch(/fiscalité de sortie estimée sur les titres/);
+    expect(container.querySelector(".hero-net-note")).toBeNull();
+  });
+
+  it("switches to net (total − tax) and back", () => {
+    localStorage.clear();
+    render(
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" latentExitTax={300} />,
+    );
     fireEvent.click(screen.getByRole("button", { name: /Net\*/i }));
     expect(screen.getByText(/700/)).toBeInTheDocument();
-    expect(container.querySelector(".hero-net-note")?.textContent).toMatch(/estimée sur les titres/);
     expect(localStorage.getItem("scrat.networth.net")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /^Brut$/i }));
     expect(screen.getByText(/1\s*000/)).toBeInTheDocument();
-    expect(container.querySelector(".hero-net-note")).toBeNull();
+    expect(localStorage.getItem("scrat.networth.net")).toBe("false");
   });
 
   it("restores the persisted net mode from localStorage", () => {
@@ -104,46 +113,48 @@ describe("Hero", () => {
   const longPerf = { gain_eur: 8240, gain_pct: 5.8, return_cumulative: 26, return_annualized: 8, return_span_days: 730 };
   const shortPerf = { gain_eur: 8240, gain_pct: 5.8, return_cumulative: 5.8, return_annualized: 35, return_span_days: 62 };
 
-  it("titre cumulé + span court : pas de %/an, caveat présent", () => {
-    render(<Hero netWorth={1000} currency="EUR" annualPctText="—" perf={shortPerf} perfLabel="depuis le 28 mai" period="1A" />);
+  it("span court : ni rythme annuel ni recul — le libellé de période porte l'info", () => {
+    // Lot 2 : le caveat « Basé sur ~N mois de recul » disait une troisième fois
+    // ce que le libellé de période (« depuis le 28 mai ») et le point de
+    // troncature sur l'onglet (PeriodTabs) indiquent déjà.
+    render(<Hero netWorth={1000} currency="EUR" annualPctText="—" perf={shortPerf} perfLabel="depuis le 28 mai" />);
     expect(screen.getByText(/\+5,8 %/)).toBeInTheDocument();
-    expect(screen.queryByText(/%\/an/)).not.toBeInTheDocument();       // annualisé masqué < 1 an
-    expect(screen.getByText(/recul/i)).toBeInTheDocument();            // caveat span-aware
-    expect(screen.queryByText("Annualisé")).not.toBeInTheDocument();   // toggle supprimé
-    expect(screen.getByText(/depuis le 28 mai/)).toBeInTheDocument();  // perfLabel toujours visible
-  });
-  it("span pluriannuel : cumulé en titre + ligne secondaire ≈ %/an, pas de caveat", () => {
-    render(<Hero netWorth={1000} currency="EUR" annualPctText="—" perf={longPerf} perfLabel="depuis l'origine" period="Tout" />);
-    expect(screen.getByText(/\+26,0 %/)).toBeInTheDocument();
-    expect(screen.getByText(/≈ \+8 %\/an/)).toBeInTheDocument();
-    expect(screen.queryByText(/recul/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/%\/an/)).not.toBeInTheDocument();      // annualisé masqué < 1 an
+    expect(screen.queryByText(/recul/i)).not.toBeInTheDocument();     // caveat supprimé
+    expect(screen.getByText(/depuis le 28 mai/)).toBeInTheDocument();
   });
 
-  const allTimePerfShort = { gain_eur: 142, gain_pct: 5.8, return_cumulative: 5.8, return_annualized: 35, return_span_days: 62 };
-  const allTimePerfLong = { gain_eur: 142, gain_pct: 5.8, return_cumulative: 5.8, return_annualized: 10, return_span_days: 1095 };
-
-  it("affiche la ligne « Depuis l'origine » (perf globale) sur un onglet ≠ Tout", () => {
-    render(
-      <Hero netWorth={1000} currency="EUR" annualPctText="—" period="1A" allTimePerf={allTimePerfShort} />,
+  it("span pluriannuel : cumulé, recul et rythme annuel sur UNE seule ligne", () => {
+    const { container } = render(
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" perf={longPerf} perfLabel="depuis l'origine" />,
     );
-    expect(screen.getByText(/Depuis l'origine/)).toBeInTheDocument();
-    expect(screen.getByText(/\+5,8 %/)).toBeInTheDocument();
-    expect(screen.getByText(/2 mois/)).toBeInTheDocument();
-    expect(screen.queryByText(/%\/an/)).not.toBeInTheDocument();
+    const subs = container.querySelectorAll(".hero-sub");
+    expect(subs).toHaveLength(1);                                     // plus de ligne secondaire
+    expect(screen.getByText(/\+26,0 %/)).toBeInTheDocument();
+    expect(subs[0].textContent).toMatch(/2 ans/);
+    expect(subs[0].textContent).toMatch(/≈ \+8 %\/an/);
   });
 
-  it("masque la ligne « Depuis l'origine » sur l'onglet Tout (dédup avec la ligne primaire)", () => {
+  it("n'affiche pas le recul quand il répéterait le libellé de période", () => {
+    // Onglet 1A avec un an de données pleines : returnSpanLabel renvoie « 1 an »
+    // alors que perfLabel dit déjà « sur 1 an » → on lisait « sur 1 an · 1 an ».
+    // Le recul n'est désormais affiché que s'il qualifie un rythme annuel.
+    const yearPerf = { gain_eur: 8240, gain_pct: 4.1, return_cumulative: 4.1, return_annualized: 4.1, return_span_days: 365 };
+    const { container } = render(
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" perf={yearPerf} perfLabel="sur 1 an" />,
+    );
+    const sub = container.querySelector(".hero-sub");
+    expect(sub?.textContent).toMatch(/sur 1 an/);
+    expect(sub?.textContent).not.toMatch(/sur 1 an · 1 an/);
+    expect(sub?.textContent).not.toMatch(/%\/an/); // <= 365 j : pas de rythme annuel
+  });
+
+  it("n'affiche plus de ligne « Depuis l'origine » (c'est le rôle de l'onglet Tout)", () => {
+    // Lot 2 : la ligne permanente dupliquait l'onglet Tout et mettait deux
+    // %/an différents à l'écran (période vs origine) sans les distinguer.
     render(
-      <Hero netWorth={1000} currency="EUR" annualPctText="—" period="Tout" allTimePerf={allTimePerfShort} />,
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" perf={longPerf} perfLabel="sur 1 an" />,
     );
     expect(screen.queryByText(/Depuis l'origine/)).not.toBeInTheDocument();
-  });
-
-  it("affiche le rythme annuel dans la ligne « Depuis l'origine » sur un span pluriannuel", () => {
-    render(
-      <Hero netWorth={1000} currency="EUR" annualPctText="—" period="1A" allTimePerf={allTimePerfLong} />,
-    );
-    expect(screen.getByText(/Depuis l'origine/)).toBeInTheDocument();
-    expect(screen.getByText(/≈ \+10 %\/an/)).toBeInTheDocument();
   });
 });

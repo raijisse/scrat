@@ -27,9 +27,11 @@
 }
 
 .hero-label {
-  font-size: 9px;
+  /* 9px passait sous le plancher lisible macOS ; à 10px l'interlettrage de
+     1.5px sur-espaçait, d'où 1.2px. */
+  font-size: 10px;
   text-transform: uppercase;
-  letter-spacing: 1.5px;
+  letter-spacing: 1.2px;
   color: var(--text-secondary);
   font-weight: 600;
 }
@@ -42,15 +44,19 @@
   line-height: 1;
 }
 
+/* Ligne de perf : € · % cumulé · période · recul · rythme annuel, d'un seul
+   tenant. Le margin-top ouvre le seul vrai palier de la colonne — au-dessus le
+   montant et son toggle, en dessous les lignes secondaires. */
 .hero-sub {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-secondary);
+  margin-top: 8px;
 }
 
 .hero-sub b.positive { color: var(--green); font-weight: 700; }
 .hero-sub b.negative { color: var(--red); font-weight: 700; }
 
-.hero-ytd { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.hero-ytd { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
 .hero-ytd .positive { color: var(--green); }
 .hero-ytd .negative { color: var(--red); }
 
@@ -196,32 +202,6 @@
   outline: 2px solid var(--violet);
   outline-offset: 1px;
 }
-.hero-net-note {
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-tertiary);
-  max-width: 42ch;
-}
-
-/* Secondary annualized line ("≈ +8 %/an · rythme annuel"), shown under the
-   cumulative perf line on multi-year spans. Muted via opacity on the
-   inherited color — reuses .hero-net-note's approach, no new token. */
-.hero-return-annual {
-  font-size: 12px;
-  opacity: .7;
-  margin-top: 2px;
-}
-
-/* Persistent all-time cumulative return ("Depuis l'origine : ..."), shown
-   under the period-driven perf block on every tab except "Tout" (where the
-   primary line already shows the same all-time figure). Same muted styling
-   as .hero-return-annual — on-charter, no new token. */
-.hero-alltime {
-  font-size: 12px;
-  opacity: .7;
-  margin-top: 2px;
-}
-
 @media (max-width: 700px) {
   /* Card hero only — the full-bleed variant keeps its var-based padding so
      the negative margins always match the content padding. */

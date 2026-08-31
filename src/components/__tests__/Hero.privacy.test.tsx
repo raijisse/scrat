@@ -7,7 +7,7 @@ import { MASK } from "../../utils/money";
 function renderHero() {
   return render(
     <PrivacyProvider>
-      <Hero netWorth={142350} currency="EUR" annualPctText="67%" objectiveLabel="2031" />
+      <Hero netWorth={142350} currency="EUR" annualPctText="67%" />
     </PrivacyProvider>,
   );
 }
@@ -32,6 +32,5 @@ describe("Hero privacy", () => {
     localStorage.setItem(PRIVACY_KEY, "hidden");
     renderHero();
     expect(screen.getByText("67%")).toBeInTheDocument();
-    expect(screen.getByText("2031")).toBeInTheDocument();
   });
 });
