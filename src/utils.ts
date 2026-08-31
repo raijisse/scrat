@@ -107,15 +107,22 @@ export function startOfYearBalance(
 
 /** Aggregate short-term ("objectif court terme") progress across all accounts.
  *  `target` = sum of every account's annual objective (projection.total_target).
- *  Progress is measured against the start-of-year total, exactly like the Hero
- *  on the dashboard: what's left to save this year is `gap`, what's done is `done`.
+ *
+ *  ⚠ The objective is a BALANCE TO REACH, not an amount to save: projection.rs
+ *  compares total_target to the current balance, and the UI captures it right
+ *  under the account's balance field. So both sides of the ratio measure the
+ *  same thing — a balance increase — and market gains legitimately count toward
+ *  it. Do NOT describe `done`/`gap` as savings: a rally advances the % with no
+ *  contribution, and a drawdown can floor it at 0 in a year of steady saving.
+ *  Contributions alone are `ytdSavings` on the dashboard, a different figure.
+ *
  *  Single source of truth shared by DashboardPage (Hero) and the Objectifs page. */
 export interface AnnualProgress {
   current: number; // total balance now (projection.total_current)
   target: number; // sum of per-account objectives (projection.total_target)
   soy: number; // total balance at start of the year
-  gap: number; // target − soy  → amount to save this year
-  done: number; // current − soy → saved so far this year
+  gap: number; // target − soy  → balance increase needed this year
+  done: number; // current − soy → balance increase achieved so far (savings + market)
   pct: number; // done / gap, floored at 0 (100 when gap ≤ 0)
 }
 

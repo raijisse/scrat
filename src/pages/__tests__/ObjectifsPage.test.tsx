@@ -26,6 +26,10 @@ describe("ObjectifsPage", () => {
     render(<MemoryRouter><ObjectifsPage /></MemoryRouter>);
     // Section title + the aggregate target amount (23 000 €) sourced from projection.total_target
     expect(screen.getByText(/Objectif court terme/i)).toBeInTheDocument();
-    expect(screen.getByText(/à épargner cette année/i)).toBeInTheDocument();
+    // L'objectif annuel est un SOLDE à atteindre, pas un montant à verser :
+    // le libellé ne doit plus promettre un effort d'épargne (les gains de
+    // marché y contribuent aussi).
+    expect(screen.getByText(/pour atteindre l'objectif/i)).toBeInTheDocument();
+    expect(screen.queryByText(/à épargner/i)).toBeNull();
   });
 });
