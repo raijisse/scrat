@@ -6,16 +6,13 @@
   box-shadow: var(--shadow-card);
 }
 
-/* KPI blocks layout lives on .hero-content so the chart background layer
-   can sit behind it in the with-chart variant. */
+/* KPI blocks layout. In the with-chart variant this is the first grid track;
+   the chart is the second one, so nothing sits behind the text any more —
+   hence no stacking context and no pointer-events juggling here. */
 .hero-content {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   gap: 28px;
-  /* let chart hover-tooltips work under the KPIs */
-  pointer-events: none;
 }
 
 .hero-block {
@@ -75,21 +72,32 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── With-chart variant: area chart as background layer ───────────── */
+/* ── With-chart variant: KPIs and chart in two grid tracks ───────────── */
 /* Full-bleed: the hero is the background of the main panel (Finary/Revolut
    style), not an inset card. Negative margins cancel the .appshell-content
    padding (exposed as --content-pad-* vars), the same values are re-applied
-   as padding so the KPIs stay aligned with the rest of the page content. */
+   as padding so the KPIs stay aligned with the rest of the page content.
+
+   The chart used to be an absolute layer BEHIND the text, sized as a % of the
+   hero height. That could never work: past the min-height the box grew with the
+   content, so the band's top edge only dropped 0.4px per 1px of text added —
+   non-overlap reduced to "content height <= -22px". Hence three successive
+   patches (min-height 300->320, mask 70%->55%, dropped divider) that each only
+   bought time. The chart now owns the second track: the clearance between text
+   and curve IS the row-gap, a constant, whatever the content height. */
 .hero-with-chart {
-  position: relative;
-  /* Was 300px: the KPI column grew (all-time line, annualized line, short-span
-     caveat) and its lower lines started reaching into the chart's solid band
-     below. Raising min-height keeps the chart-bg band (a % of this height)
-     proportionally lower, giving the now-taller content more clearance. */
-  min-height: 320px;
+  position: relative;               /* anchors .hero-period-tabs */
+  display: grid;
+  grid-template-rows: auto minmax(160px, 1fr);
+  row-gap: 8px;
+  /* Floor for the "poor hero" (new user: 2 text lines) so the curve doesn't
+     look cropped. It is NEVER a base for the chart height any more. */
+  min-height: 300px;
   overflow: hidden;
   margin: calc(-1 * var(--content-pad-y)) calc(-1 * var(--content-pad-x)) 0;
-  padding: var(--content-pad-y) var(--content-pad-x) 24px;
+  /* No bottom padding: the curve reaches the bottom of the panel, which is what
+     makes it read as a background rather than as a framed chart. */
+  padding: var(--content-pad-y) var(--content-pad-x) 0;
   border-radius: 0;
   background: none;
   border: none;
@@ -97,7 +105,17 @@
 }
 
 .hero-with-chart .hero-content {
+  grid-row: 1;
   align-items: flex-start;
+}
+
+/* Empty history (new user): NetWorthAreaChart returns null in background mode,
+   but Hero still mounts the wrapper. Without this the hero would reserve a
+   160px void under two lines of text. */
+.hero-with-chart:has(.hero-chart-bg:empty) {
+  grid-template-rows: auto;
+  min-height: 0;
+  padding-bottom: var(--content-pad-y);
 }
 
 /* The plain card variant keeps a divider between the primary block and the
@@ -111,21 +129,30 @@
 }
 
 .hero-chart-bg {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 60%;
-  opacity: 0.9;
-  /* Top fade so the KPI numbers stay readable above the chart. Was 70%/100%
-     (only the top 30% of the band faded): with the taller KPI column, the
-     solid part started under the lower text lines. Fading over a larger
-     share of the (now shorter) band pushes the solid curve further down. */
-  -webkit-mask-image: linear-gradient(to top, black 55%, transparent 100%);
-  mask-image: linear-gradient(to top, black 55%, transparent 100%);
+  grid-row: 2;
+  /* Load-bearing. A grid item's automatic minimum size is its min-content, and
+     Recharts' ResponsiveContainer renders an SVG as tall as the track it
+     measures — that SVG then becomes the min-content, the track grows, the
+     container re-measures, and the chart inflates without bound. */
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  /* Edge to edge: cancel the hero's horizontal padding. */
+  margin: 0 calc(-1 * var(--content-pad-x));
+  /* 24px of empty space reserved above the curve. The Y domain is fitted
+     (NetWorthAreaChart), so the max always touches the top of the plot area:
+     reserving here is what keeps the fade below off the data. */
+  padding-top: 24px;
+  box-sizing: border-box;
+  /* Fade expressed in px, not %, so it stays inside those 24px whatever the
+     track height — the curve still melts into the text area (no hard edge)
+     but the mask can no longer eat the peaks, unlike the old 45% fade. */
+  -webkit-mask-image: linear-gradient(to top, black calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to top, black calc(100% - 20px), transparent 100%);
 }
 
-.hero-chart-bg .nwchart-bg { height: 100%; }
+/* No chart to reserve room above (see the :has rule): drop the 24px too. */
+.hero-chart-bg:empty { padding-top: 0; }
 
 .hero-period-tabs {
   position: absolute;
@@ -142,10 +169,6 @@
 }
 
 .hero-netmode {
-  /* .hero-content est en pointer-events:none (pour laisser passer les hovers
-     vers le graphe de fond) : sans ce `auto`, le toggle rend mais ne reçoit
-     AUCUN clic — bug constaté en réel, invisible en jsdom (CSS non appliqué). */
-  pointer-events: auto;
   /* .hero-block est un flex column (align-items:stretch par défaut) : sans
      ça, la pilule s'étire sur toute la largeur du bloc. */
   align-self: flex-start;
@@ -207,27 +230,16 @@
   .hero-primary { border-right: none; padding-right: 0; flex-basis: 100%; }
   .hero-num { font-size: 24px; }
 
-  /* With-chart variant: the curve is an absolute band anchored to the bottom,
-     sized for a single-row header. On narrow screens .hero-content wraps (the
-     "objectif annuel" block drops to a 2nd row) and grows down onto the curve.
-     Drop the overlay — lay the hero out as a column and let the curve flow as
-     its own block BELOW the KPIs (same fix as the account-detail hero), so
-     nothing overlaps while keeping the chart on mobile. */
-  .hero-with-chart { display: flex; flex-direction: column; min-height: 0; }
-  /* Sélecteur de période : sortir du positionnement absolu (il chevauchait le
-     total patrimoine) et le placer dans le flux, juste au-dessus de la courbe. */
+  /* Three tracks on narrow screens: the period tabs leave their absolute
+     top-right corner (once .hero-primary takes the full width they would sit
+     on top of the amount) and become a row of their own between the KPIs and
+     the curve. Shorter chart track — vertical space is scarcer here. */
+  .hero-with-chart { grid-template-rows: auto auto minmax(140px, 1fr); }
   .hero-with-chart .hero-period-tabs {
     position: static;
-    order: 1;
-    align-self: flex-start;
+    grid-row: 2;
+    justify-self: start;
     margin-top: 12px;
   }
-  .hero-with-chart .hero-chart-bg {
-    position: static;
-    order: 2;
-    height: 140px;
-    margin-top: 12px;
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
+  .hero-with-chart .hero-chart-bg { grid-row: 3; }
 }
