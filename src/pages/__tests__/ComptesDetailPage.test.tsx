@@ -376,11 +376,14 @@ describe("ComptesDetailPage", () => {
     expect(done?.textContent).toMatch(/objectif atteint/);
   });
 
-  // Task 4 — pencil-only edit button
+  // Task 4 — bouton d'édition réduit au crayon, nom accessible complet
   it("renders the envelope edit button as a bare pencil with the full accessible name", () => {
     renderAt("pea");
     const btn = screen.getByRole("button", { name: "Éditer le compte" });
-    expect(btn.textContent?.trim()).toBe("✎");
+    // Plus de glyphe ✎ : une icône SVG, donc aucun contenu textuel. C'est ce
+    // « bouton sans texte » que le nom accessible doit compenser — d'où ce test.
+    expect(btn.textContent?.trim()).toBe("");
+    expect(btn.querySelector("svg")?.getAttribute("data-icon")).toBe("edit");
   });
 
   // Task 4 — positions expanded by default + weight column

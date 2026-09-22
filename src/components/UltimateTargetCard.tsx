@@ -7,6 +7,7 @@ import { useMoney } from "../utils/money";
 import { computeYearlyCheckpoints, computeSavingsMonthlyGrowth, computeMonthlyCrdDelta, monthsToTargetWithInterest } from "../utils/projections";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import "./UltimateTargetCard.css";
+import { Icon } from "./icons/Icon";
 
 interface Props {
   ultimateTarget: UltimateTarget | null;
@@ -164,11 +165,11 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
           setAmount(String(ultimateTarget.amount));
           setTargetDate(ultimateTarget.target_date ?? "");
           setEditing(true);
-        }}>✎</button>
+        }}><Icon name="edit" /></button>
         <button className="edit-btn" aria-label="Supprimer l'objectif long terme" onClick={async () => {
           await invoke("clear_ultimate_target");
           onTargetSet();
-        }}>✕</button>
+        }}><Icon name="close" /></button>
       </div>
 
       <ProgressBar value={progressPct} color="var(--violet)" showMilestones />
@@ -189,8 +190,8 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
           Au rythme actuel : {formatDuration(paceMonths)}
           {deadlineMonths !== null && deadlineMonths > 0 && (
             paceMonths <= deadlineMonths
-              ? <span style={{ color: "var(--green)" }}> ✓</span>
-              : <span style={{ color: "var(--orange)" }}> ⚠</span>
+              ? <span style={{ color: "var(--green)" }}> <Icon name="check" /></span>
+              : <span style={{ color: "var(--orange)" }}> <Icon name="alert" /></span>
           )}
         </div>
       )}

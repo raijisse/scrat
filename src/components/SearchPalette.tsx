@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import "./SearchPalette.css";
+import { Icon } from "./icons/Icon";
 
 interface Props {
   open: boolean;
@@ -114,7 +115,7 @@ export function SearchPalette({ open, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="palette-input-row">
-          <span className="palette-loupe">⌕</span>
+          <span className="palette-loupe"><Icon name="search" /></span>
           <input
             className="palette-input"
             role="combobox"

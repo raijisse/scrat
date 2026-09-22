@@ -8,6 +8,7 @@ import { useAppData } from "../AppDataContext";
 import { useReviewReminder } from "../utils/reviewReminder";
 import { OfflineBanner } from "./OfflineBanner";
 import "./AppShell.css";
+import { Icon } from "./icons/Icon";
 
 const isTouchDevice = typeof window !== "undefined"
   && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
@@ -125,7 +126,7 @@ export function AppShell() {
                 transform: refreshing ? undefined : `rotate(${Math.min(pullDistance / 50, 1) * 180}deg)`,
               }}
             >
-              ↻
+              <Icon name="refresh" />
             </span>
           </div>
         )}

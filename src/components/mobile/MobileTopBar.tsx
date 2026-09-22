@@ -5,6 +5,7 @@ import { useAppData } from "../../AppDataContext";
 import { titleForPath } from "./nav";
 import { ProfileSheet } from "./ProfileSheet";
 import "./MobileTopBar.css";
+import { Icon } from "../icons/Icon";
 
 interface Props {
   onSearch: () => void;
@@ -25,7 +26,7 @@ export function MobileTopBar({ onSearch }: Props) {
     <header className="mobile-topbar">
       <h1 className="mobile-topbar-title">{titleForPath(pathname)}</h1>
       <div className="mobile-topbar-actions">
-        <button type="button" className="mobile-topbar-btn" aria-label="Rechercher" onClick={onSearch}>⌕</button>
+        <button type="button" className="mobile-topbar-btn" aria-label="Rechercher" onClick={onSearch}><Icon name="search" /></button>
         <button
           type="button"
           className="mobile-topbar-btn"

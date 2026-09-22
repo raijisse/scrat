@@ -3,6 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { CeilingMode, Household, Profile } from "../types";
 import "./EntryFormModal.css";
 import "./HouseholdModal.css";
+import { Icon } from "./icons/Icon";
 
 interface Props {
   profiles: Profile[];
@@ -98,7 +99,7 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
       <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Foyer fiscal">
         <div className="modal-header">
           <button className="modal-close" aria-label="Fermer" onClick={onClose}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         <div className="modal-body">

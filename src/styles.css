@@ -1,4 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+/* Deux familles, et seulement deux. Le fichier en importait CINQ (Space Grotesk,
+   Inter, Manrope, DM Sans, IBM Plex Sans) pour n'en utiliser qu'une seule.
+   — Martian Mono porte tout ce qui est CHIFFRE, micro-label et onglet. Sa
+     largeur, qui la disqualifierait pour du texte courant, est précisément ce
+     qui aligne les colonnes de montants.
+   — Instrument Sans porte le texte d'interface. */
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Martian+Mono:wght@300;400;500;600&display=swap');
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Système de motion — indépendant du thème.
@@ -30,6 +36,34 @@
     transform var(--d-ui) var(--ease),
     background-color var(--d-ui) var(--ease),
     border-color var(--d-ui) var(--ease);
+
+  /* ─── Échelle typographique ───────────────────────────────────────────────
+     Sept crans, rien entre. L'app en comptait VINGT, px et rem mélangés, jusqu'à
+     du 8px illisible : ce n'était pas une échelle, c'était une accumulation. */
+  --fs-1: 10px;   /* micro-label mono en capitales espacées                   */
+  --fs-2: 11px;   /* sous-libellé, établissement, unité                       */
+  --fs-3: 13px;   /* texte d'interface — la base                              */
+  --fs-4: 15px;   /* mise en avant dans une ligne                             */
+  --fs-5: 19px;   /* titre de page                                            */
+  --fs-6: 26px;   /* montant d'une page de détail                             */
+  --fs-7: 38px;   /* le patrimoine net, et lui seul                           */
+
+  /* ─── Échelle d'espacement ────────────────────────────────────────────────
+     Le pendant de l'échelle typo un cran plus bas : invisible, mais c'est elle
+     qui est responsable du « ça respire mal » quand elle n'existe pas. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 36px;
+
+  /* ─── Rayons ─────────────────────────────────────────────────────────────
+     Trois valeurs, attribuées par RÔLE et non par goût : un contrôle, une
+     surface, une surface flottante. */
+  --r-control: 8px;
+  --r-surface: 12px;
+  --r-float: 14px;
 }
 
 /* Reduced motion — garde GLOBAL. Il couvrait auparavant un seul composant
@@ -54,147 +88,143 @@
 
 :root,
 [data-theme="halo"] {
-  --font-family: 'Space Grotesk', sans-serif;
+  --font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-num: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Trois surfaces. En thème clair l'élévation se lit à l'envers du sombre :
-     le fond est le plus GRIS et on monte vers le blanc.
-     Le fond passe de #fafafb à #f2f3f5 : à #fafafb, une carte blanche posée
-     dessus donnait 1.043:1, soit une carte invisible — la hiérarchie reposait
-     sur une surface qu'on ne voyait pas. À #f2f3f5 la séparation est 1.110:1,
-     exactement celle du thème sombre (#22222e sur #1a1a24 = 1.098:1).
-     --bg-elevated reste blanc comme --bg-card : en clair, ce qui flotte se
-     distingue par sa bordure et son ombre, pas par son fond. */
-  --bg-primary: #f2f3f5;
-  --bg-card: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-sidebar: #ffffff;
-  --bg-soft: #f9fafb;
-  /* « Un cran d'élévation » n'est pas un token fixe : c'est une direction qui
-     s'inverse selon le thème. En clair on descend sous la carte blanche, en
-     sombre on monte au-dessus de la carte sombre. D'où ce token dédié. */
-  --bg-row-hover: #f0f1f4;
+  /* Trois surfaces. En clair l'élévation se lit à l'envers du sombre : le fond
+     est le plus gris et on monte vers le blanc. Aucun gris n'est neutre — ils
+     portent tous la teinte violette, et c'est ce qui fait tenir la même
+     identité sur les deux thèmes.
+     Séparation carte/fond : 1.130:1, soit celle du sombre (1.074:1) à un
+     cheveu près. À l'ancien #fafafb, une carte blanche donnait 1.043:1 — donc
+     une carte invisible, et une hiérarchie posée sur rien. */
+  --bg-primary: #F2F0F7;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-sidebar: #FFFFFF;
+  --bg-soft: #F8F7FB;
+  --bg-row-hover: #EFEDF6;
 
-  --border: #e5e7eb;
-  --border-strong: #d4d4d8;
-  --border-highlight: #d4b8ff;
+  --border: #E6E2F0;
+  --border-strong: #D3CDE3;
+  --border-highlight: #C9B6F5;
 
-  /* Rampe de texte — chaque niveau tient 4.5:1 sur le fond le plus exigeant
-     du thème, qui est --bg-row-hover #f0f1f4. Mesuré, pas estimé.
-     primary 15.98:1 · secondary 5.37:1 · tertiary 4.56:1.
-     L'ancien tertiary #9ca3af tombait à 2.43:1. */
-  --text-primary: #111827;
-  --text-secondary: #5C6472;
-  --text-tertiary: #656E7D;
-  --text-bright: #111827;
+  /* Rampe de texte — chaque niveau tient 4.5:1 sur --bg-row-hover #EFEDF6, le
+     fond le plus exigeant du thème. primary 15.74:1 · secondary 6.11:1 ·
+     tertiary 4.90:1. Mesuré, pas estimé. */
+  --text-primary: #171226;
+  --text-secondary: #5B5474;
+  --text-tertiary: #6A6284;
+  --text-bright: #171226;
 
-  --violet: #7c3aed;
-  --violet-deep: #6d28d9;
-  --violet-soft-bg: #faf5ff;
-  --violet-soft-border: #e9d5ff;
-  --violet-on: #ffffff;
+  --violet: #6D28D9;
+  --violet-lift: #7C3AED;
+  --violet-deep: #5B21B6;
+  --violet-soft-bg: #F5F0FE;
+  --violet-soft-border: #DDD0FB;
+  /* Ce qui se pose SUR un aplat --violet : 7.10:1. */
+  --violet-on: #FFFFFF;
 
-  /* Palette de sections — violet monochrome (Régis 2026-06-12), désormais
-     DÉCLINÉE PAR THÈME : elle était dupliquée à l'identique dans les deux, donc
-     cassée en miroir (violets pâles invisibles sur blanc, violet profond invisible
-     sur noir). Deux rôles distincts, deux seuils :
+  /* Sections : mêmes teintes que le sombre, luminosité inversée.
+     --section-*      objet graphique (pastille, segment, donut) → seuil 3:1
+     --section-*-ink  la même couleur portant du TEXTE           → seuil 4.5:1 */
+  --section-invest: #9674F9;
+  --section-livrets: #7A6CD4;
+  --section-immo: #6E60B1;
+  --section-crypto: #BA5FFF;
 
-     --section-*      pastille, segment de barre, part de donut → objet graphique,
-                      seuil 3:1. La rampe garde son étagement.
-     --section-*-ink  la même couleur quand elle porte du TEXTE (montants de
-                      NetWorthCard, PropertyCard, AnnualTargetCard) → seuil 4.5:1.
+  --section-invest-ink: #7448F7;
+  --section-livrets-ink: #6B5BCF;
+  --section-immo-ink: #6E60B1;
+  --section-crypto-ink: #9D1BFF;
 
-     Fusionner les deux rôles écrasait la rampe : à 4.5:1, `livrets` et `immo`
-     tombaient à 1.01:1 l'un de l'autre, donc indiscernables. */
-  --section-invest: #9F69FF;   /* Actions & Fonds — violet clair   · 3.54:1 sur --bg-card */
-  --section-livrets: #7C6FD8;  /* Livrets — violet moyen           · 4.10:1 */
-  --section-immo: #5347A8;     /* Immobilier — violet profond      · 7.41:1 */
-  --section-crypto: #B85BFF;   /* Crypto — violet distinct         · 3.51:1 */
+  /* Sémantique : uniquement la performance. Le #10b981 précédent tombait à
+     3.77:1 sur blanc. */
+  --green: #047857;
+  --amber: #B45309;
+  --red: #DC2626;
+  --cyan: #0E7490;
+  --orange: #C2410C;
+  --gold: #6D28D9;
 
-  --section-invest-ink: #8845FF;   /* 4.64:1 sur --bg-primary */
-  --section-livrets-ink: #7061D4;  /* 4.63:1 */
-  --section-immo-ink: #5347A8;     /* 7.10:1 */
-  --section-crypto-ink: #A42BFF;   /* 4.61:1 */
+  --shadow-card: 0 1px 3px rgba(23, 18, 38, 0.05);
+  --shadow-card-hover: 0 4px 14px rgba(109, 40, 217, 0.10);
+  --shadow-float: 0 18px 40px -14px rgba(23, 18, 38, 0.22);
+  --shadow-sidebar-active: 0 1px 2px rgba(109, 40, 217, 0.35);
 
-  --green: #10b981;
-  --amber: #f59e0b;
-  --red: #ef4444;
-  --cyan: #06b6d4;
-  --orange: #f97316;
-  --gold: #7c3aed;
-
-  --shadow-card: 0 1px 3px rgba(17, 24, 39, 0.04);
-  --shadow-card-hover: 0 4px 12px rgba(124, 58, 237, 0.08);
-  --shadow-sidebar-active: 0 1px 2px rgba(124, 58, 237, 0.4);
-
-  /* Account identification dots (Halo) */
-  --c-00ff9f: #10b981;
-  --c-20b2aa: #06b6d4;
-  --c-00d4ff: #06b6d4;
-  --c-ffb300: #f59e0b;
-  --c-b388ff: #6366f1;
+  /* Pastilles d'identification de compte */
+  --c-00ff9f: #047857;
+  --c-20b2aa: #0E7490;
+  --c-00d4ff: #0E7490;
+  --c-ffb300: #B45309;
+  --c-b388ff: #6D28D9;
 }
 
 [data-theme="geek"] {
-  --font-family: 'Space Grotesk', sans-serif;
+  --font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-num: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --bg-primary: #1a1a24;
-  --bg-card: #22222e;
-  --bg-elevated: #2a2a36;
-  --bg-sidebar: #16161e;
-  --bg-soft: #1f1f2a;
-  /* En sombre, un cran d'élévation monte : cf. le commentaire du thème halo. */
-  --bg-row-hover: #2a2a36;
+  /* Violet-noir : aucun gris pur dans le thème. Les fonds portent la teinte de
+     l'accent, et c'est ce qui donne la profondeur — sans un seul dégradé de
+     décoration.
+     Séparations : carte/fond 1.074:1, élevé/carte 1.091:1. */
+  --bg-primary: #0F0C18;
+  --bg-card: #191424;
+  --bg-elevated: #221B33;
+  --bg-sidebar: #0A0813;
+  --bg-soft: #141020;
+  --bg-row-hover: #221B33;
 
-  --border: #2e2e3e;
-  --border-strong: #3e3e52;
-  --border-highlight: rgba(167, 139, 250, 0.35);
+  --border: #272036;
+  --border-strong: #372D52;
+  --border-highlight: rgba(167, 139, 250, 0.3);
 
-  /* Rampe de texte — chaque niveau tient 4.5:1 sur le fond le plus exigeant
-     du thème (--bg-elevated #2a2a36, le plus clair des trois surfaces).
-     primary 7.23:1 · secondary 5.66:1 · tertiary 4.53:1.
-     L'ancien tertiary #5a5a70 tombait à 2.57:1 ; secondary est remonté d'un cran
-     pour que la rampe garde trois paliers lisibles au lieu de deux. */
-  --text-primary: #b8b8c8;
-  --text-secondary: #A2A2B8;
-  --text-tertiary: #9090A5;
-  --text-bright: #dcdcea;
+  /* Rampe de texte — 4.5:1 sur --bg-elevated #221B33, la plus claire des trois
+     surfaces. bright 14.58:1 · primary 7.41:1 · secondary 5.65:1 ·
+     tertiary 4.56:1. */
+  --text-primary: #B3A9C8;
+  --text-secondary: #9C92B4;
+  --text-tertiary: #8B82A0;
+  --text-bright: #F3EFFB;
 
-  --violet: #a78bfa;
-  --violet-deep: #8b5cf6;
-  --violet-soft-bg: rgba(167, 139, 250, 0.08);
-  --violet-soft-border: rgba(167, 139, 250, 0.25);
-  --violet-on: #ffffff;
+  --violet: #A78BFA;
+  --violet-lift: #C9BAFF;
+  --violet-deep: #7C5CE0;
+  --violet-soft-bg: rgba(167, 139, 250, 0.12);
+  --violet-soft-border: rgba(167, 139, 250, 0.2);
+  /* Ce qui se pose SUR un aplat --violet. Sombre et non blanc : 6.85:1 contre
+     2.5:1 pour du blanc sur ce violet-là. */
+  --violet-on: #15101F;
 
-  /* Palette de sections — cf. le commentaire du thème halo pour la règle des
-     deux rôles. Ici seul `immo` bougeait : #5347A8 tombait à 2.12:1 sur
-     --bg-card, la part Immobilier de la barre et du donut était invisible. */
-  --section-invest: #B388FF;   /* Actions & Fonds — violet clair   · 5.90:1 sur --bg-card */
-  --section-livrets: #7C6FD8;  /* Livrets — violet moyen           · 3.83:1 */
-  --section-immo: #766CC1;     /* Immobilier — violet profond      · 3.51:1 */
-  --section-crypto: #C77DFF;   /* Crypto — violet distinct         · 5.84:1 */
+  /* Sections — cf. le commentaire du thème halo pour la règle des deux rôles. */
+  --section-invest: #A78BFA;
+  --section-livrets: #7A6CD4;
+  --section-immo: #6E60B1;
+  --section-crypto: #C77DFF;
 
-  --section-invest-ink: #B388FF;   /* 5.90:1 sur --bg-card */
-  --section-livrets-ink: #887DDC;  /* 4.50:1 */
-  --section-immo-ink: #8A81CA;     /* 4.55:1 */
-  --section-crypto-ink: #C77DFF;   /* 5.84:1 */
+  --section-invest-ink: #A78BFA;
+  --section-livrets-ink: #8073D6;
+  --section-immo-ink: #8277BC;
+  --section-crypto-ink: #C77DFF;
 
-  --green: #4ade80;
-  --amber: #fbbf24;
-  --red: #f87171;
-  --cyan: #22d3ee;
-  --orange: #fb923c;
-  --gold: #d4a843;
+  --green: #34D399;
+  --amber: #FBBF24;
+  --red: #F87171;
+  --cyan: #22D3EE;
+  --orange: #FB923C;
+  --gold: #D4A843;
 
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25);
-  --shadow-card-hover: 0 4px 12px rgba(167, 139, 250, 0.12);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-card-hover: 0 4px 14px rgba(167, 139, 250, 0.14);
+  --shadow-float: 0 22px 50px -18px rgba(0, 0, 0, 0.8);
   --shadow-sidebar-active: 0 1px 2px rgba(167, 139, 250, 0.4);
 
-  /* Account identification dots (Geek) */
-  --c-00ff9f: #4ade80;
-  --c-20b2aa: #22d3ee;
-  --c-00d4ff: #22d3ee;
-  --c-ffb300: #fbbf24;
-  --c-b388ff: #a78bfa;
+  /* Pastilles d'identification de compte */
+  --c-00ff9f: #34D399;
+  --c-20b2aa: #22D3EE;
+  --c-00d4ff: #22D3EE;
+  --c-ffb300: #FBBF24;
+  --c-b388ff: #A78BFA;
 }
 
 * {
@@ -207,9 +237,52 @@ body {
   font-family: var(--font-family);
   background-color: var(--bg-primary);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fs-3);
   line-height: 1.5;
   overflow: hidden;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Deux utilitaires, et c'est tout. Ils portent la moitié de l'identité, donc
+   ils ont leur place ici plutôt que recopiés dans quarante fichiers.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Tout ce qui est un CHIFFRE. La mono aligne les colonnes de montants et
+   l'interlettrage négatif rattrape sa largeur — sans lui, « 87 655 € » prend
+   une ligne et demie. */
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.06em;
+}
+
+/* Le micro-label en capitales espacées : « PATRIMOINE NET », « COMPTES ».
+   C'est ici que la largeur de la mono devient une qualité. */
+.label-micro {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--text-tertiary);
+}
+
+/* Le symbole monétaire accompagne le montant, il ne le concurrence pas :
+   plus petit, plus pâle, remonté sur la hauteur d'x. Avec un plancher — à 46 %
+   d'un montant de ligne il tomberait à 5 px et deviendrait illisible. */
+.num .cur {
+  font-size: 0.5em;
+  font-weight: 500;
+  opacity: 0.55;
+  letter-spacing: 0;
+  margin-left: 0.26em;
+  vertical-align: 0.34em;
+}
+.num-sm .cur,
+.num-xs .cur {
+  font-size: 0.78em;
+  vertical-align: 0.05em;
+  margin-left: 0.18em;
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }

@@ -5,6 +5,7 @@ import { PrivacyToggle } from "./PrivacyToggle";
 import { NavIcon, type NavIconName } from "./icons/NavIcon";
 import type { Profile } from "../types";
 import "./Sidebar.css";
+import { Icon } from "./icons/Icon";
 
 const NAV_ITEMS: { to: string; label: string; icon: NavIconName; end?: boolean }[] = [
   { to: "/", label: "Dashboard", icon: "home", end: true },
@@ -85,7 +86,7 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
             aria-label="Rechercher"
             title="Aller à… (⌘K)"
           >
-            ⌕
+            <Icon name="search" />
           </button>
         )}
       </div>
@@ -133,8 +134,8 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
                 value={newProfileName}
                 onChange={(e) => setNewProfileName(e.target.value)}
               />
-              <button type="submit" className="sidebar-add-profile-confirm" aria-label="Ajouter">✓</button>
-              <button type="button" className="sidebar-add-profile-cancel" aria-label="Annuler" onClick={cancelAddProfile}>✕</button>
+              <button type="submit" className="sidebar-add-profile-confirm" aria-label="Ajouter"><Icon name="check" /></button>
+              <button type="button" className="sidebar-add-profile-cancel" aria-label="Annuler" onClick={cancelAddProfile}><Icon name="close" /></button>
             </form>
             {addProfileError && (
               <p className="sidebar-add-profile-error" role="alert">{addProfileError}</p>
@@ -162,7 +163,7 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
             aria-label="Rafraîchir les données"
             title="Rafraîchir les données"
           >
-            ↻
+            <Icon name="refresh" />
           </button>
         )}
       </div>

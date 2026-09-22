@@ -29,6 +29,7 @@ import { loadOverrides, saveOverride, clearOverride, type Overrides } from "../u
 import type { MaturityStatus, TaxSaving } from "../types";
 import "./ComptesDetailPage.css";
 import "./section-page.css";
+import { Icon } from "../components/icons/Icon";
 
 // En-têtes cliquables du tableau de positions (ordre = colonnes affichées).
 const POSITION_HEADERS: { col: SortCol; label: string; numeric?: boolean }[] = [
@@ -207,7 +208,7 @@ export function ComptesDetailPage() {
               )}
             </div>
           )}
-          <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}>✎</button>
+          <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}><Icon name="edit" /></button>
         </header>
 
         <div className="compte-detail-summary">
@@ -239,12 +240,12 @@ export function ComptesDetailPage() {
             ) : (
               <b>
                 {money(account.target, currency)}
-                <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}>✎</button>
+                <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}><Icon name="edit" /></button>
                 {account.target > 0 && (
                   <button className="edit-btn" aria-label="Supprimer l'objectif" onClick={async () => {
                     await invoke("set_account_target", { accountId: account.id, target: 0 });
                     await reload();
-                  }}>✕</button>
+                  }}><Icon name="close" /></button>
                 )}
               </b>
             )}
@@ -382,7 +383,7 @@ export function ComptesDetailPage() {
           <div className="compte-detail-add-position">
             <div className="compte-detail-add-head">
               <span>Acheter une position</span>
-              <button className="edit-btn" aria-label="Fermer" onClick={() => setAddingPosition(false)}>✕</button>
+              <button className="edit-btn" aria-label="Fermer" onClick={() => setAddingPosition(false)}><Icon name="close" /></button>
             </div>
             <PositionForm accounts={[account]} portfolios={portfolio ? { [account.id]: portfolio } : {}} onPositionAdded={() => { setAddingPosition(false); reload(); }} />
           </div>
@@ -406,7 +407,7 @@ export function ComptesDetailPage() {
                 <li key={ticker} className="geo-asset-row">
                   <span className="geo-asset-ticker">{ticker}</span>
                   <button className="geo-asset-badge" onClick={() => setEditingTicker(ticker)}>
-                    {label} ✎
+                    {label} <Icon name="edit" size={12} />
                   </button>
                   {editingTicker === ticker && (
                     <GeoZoneEditor
@@ -442,7 +443,7 @@ export function ComptesDetailPage() {
                     setConfirmingId(null);
                     try { await deleteEntry(e.id); } finally { deletingRef.current = false; }
                   }}>Confirmer</button>
-                  <button className="op-confirm-no" aria-label="Annuler la suppression" onClick={() => setConfirmingId(null)}>✕</button>
+                  <button className="op-confirm-no" aria-label="Annuler la suppression" onClick={() => setConfirmingId(null)}><Icon name="close" /></button>
                 </span>
               ) : (
                 <button className="op-delete" aria-label="Supprimer l'opération" onClick={() => setConfirmingId(e.id)}>🗑</button>

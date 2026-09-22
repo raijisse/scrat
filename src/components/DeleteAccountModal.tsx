@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./EntryFormModal.css";
 import "./DeleteAccountModal.css";
+import { Icon } from "./icons/Icon";
 
 interface Props { accountLabel: string; onConfirm: () => void; onClose: () => void; }
 
@@ -18,7 +19,7 @@ export function DeleteAccountModal({ accountLabel, onConfirm, onClose }: Props) 
     <>
       <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} aria-hidden="true" />
       <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Supprimer le compte">
-        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}>✕</button></div>
+        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}><Icon name="close" /></button></div>
         <div className="modal-body">
           <h2 className="envelope-modal-title">Supprimer {accountLabel} ?</h2>
           <p className="delete-modal-warn">Cette action est irréversible et efface tout l'historique du compte (opérations, positions).</p>

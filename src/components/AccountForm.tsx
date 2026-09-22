@@ -7,6 +7,7 @@ import { ENVELOPE_LABELS } from "../utils";
 import "./EntryFormModal.css";
 import "./EnvelopeEditModal.css";
 import "./AccountForm.css";
+import { Icon } from "./icons/Icon";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 const INVEST_TYPES: EnvelopeType[] = ["pea", "pea_pme", "cto", "per", "pee", "assurance_vie"];
@@ -85,7 +86,7 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
     <>
       <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} aria-hidden="true" />
       <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Nouveau compte">
-        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}>✕</button></div>
+        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}><Icon name="close" /></button></div>
         <div className="modal-body">
           <form onSubmit={submit}>
             <h2 className="envelope-modal-title">Nouveau compte</h2>

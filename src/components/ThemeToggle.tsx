@@ -1,10 +1,13 @@
 import { useTheme, getStoredTheme, type Theme } from "../utils/theme";
 import "./ThemeToggle.css";
+import { Icon, type IconName } from "./icons/Icon";
 
-// Icon-only in the compact sidebar header slot; the labelled control lives in Settings.
-const ICONS: Record<Theme, string> = {
-  halo: "☀",
-  geek: "☾",
+// Icône seule dans l'en-tête compact de la sidebar ; le contrôle libellé est
+// dans Réglages. Les glyphes ☀ / ☾ héritaient de la police et de sa chasse,
+// donc ne s'alignaient sur rien.
+const ICONS: Record<Theme, IconName> = {
+  halo: "sun",
+  geek: "moon",
 };
 
 export function ThemeToggle() {
@@ -18,7 +21,7 @@ export function ThemeToggle() {
       aria-label={`Thème : ${theme}. Cliquer pour basculer.`}
       title={`Thème actuel : ${theme}. Clique pour basculer.`}
     >
-      {ICONS[theme]}
+      <Icon name={ICONS[theme]} />
     </button>
   );
 }

@@ -1,5 +1,6 @@
 import { useLocation } from "react-router-dom";
 import "./Topbar.css";
+import { Icon } from "./icons/Icon";
 
 const CRUMB_LABELS: Record<string, string> = {
   "/": "Dashboard",
@@ -51,7 +52,7 @@ export function Topbar({ onBurgerClick, loading, sidebarOpen, onRefresh }: Props
             aria-label="Rafraîchir les données"
             title="Rafraîchir les données"
           >
-            ↻
+            <Icon name="refresh" />
           </button>
         )}
       </div>

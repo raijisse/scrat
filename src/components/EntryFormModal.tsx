@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import "./EntryFormModal.css";
+import { Icon } from "./icons/Icon";
 
 interface Props {
   open: boolean;
@@ -36,7 +37,7 @@ export function EntryFormModal({ open, onClose, children }: Props) {
             aria-label="Fermer"
             onClick={onClose}
           >
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         <div className="modal-body">{children}</div>
