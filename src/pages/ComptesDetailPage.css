@@ -11,7 +11,18 @@
   flex-direction: column;
   gap: var(--sp-4);
 }
-.compte-detail-back { display: inline-block; margin-bottom: 12px; color: var(--text-secondary); text-decoration: none; font-size: 13px; }
+/* 20px de haut : sous le plancher de 24px de WCAG 2.5.8 AA, qui vaut pour TOUT
+   pointeur, pas seulement le doigt. Inline-flex + min-height plutôt qu'un
+   padding vertical, pour ne pas décaler le texte. */
+.compte-detail-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 13px;
+}
 .compte-detail-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .compte-detail-head h1 { font-size: 20px; margin: 0; }
 .compte-detail-head .account-dot { align-self: center; }
@@ -241,7 +252,9 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
 /* --- Répartition géographique (restored from deleted PortfolioPage.css) --- */
 .compte-detail-geo { margin: 1.5rem 0; }
 .compte-detail-geo-title { font-size: 1rem; color: var(--text-secondary); margin: 0 0 0.75rem; }
-.compte-detail-geo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; align-items: center; }
+/* La grille penche en faveur de la CARTE : elle est dessinée en 480×250, le
+   donut se lit à n'importe quelle taille. */
+.compte-detail-geo-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 1.5rem; align-items: center; }
 @media (max-width: 720px) { .compte-detail-geo-grid { grid-template-columns: 1fr; } }
 .geo-legend { list-style: none; padding: 0; margin: 0.75rem 0 0; }
 .geo-legend-row { display: grid; grid-template-columns: 14px 1fr auto auto; gap: 0.5rem; align-items: center; padding: 0.2rem 0; font-size: 0.85rem; }
@@ -311,11 +324,4 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
   flex-direction: column;
   gap: var(--sp-3);
   min-width: 0;
-}
-
-/* ── Étage 3 : la géographie pleine largeur ──
-   La carte est dessinée en 480×250 ; elle occupait la moitié d'une colonne de
-   720px, soit ~340px. */
-.compte-detail-geo-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
 }

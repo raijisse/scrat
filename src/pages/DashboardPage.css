@@ -116,3 +116,11 @@
   min-width: 34px;
   text-align: right;
 }
+
+/* Au doigt, ces lignes SONT la navigation : 32px passe le plancher AA de 24px
+   mais reste loin des 44pt recommandés pour une cible tactile primaire. */
+@media (max-width: 700px) {
+  .dashboard-section-row {
+    min-height: 44px;
+  }
+}

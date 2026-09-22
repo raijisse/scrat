@@ -61,7 +61,12 @@
 }
 
 .period-tabs button {
-  padding: 3px 10px;
+  /* 3px de padding donnaient 20px de haut, sous le plancher de 24px de
+     WCAG 2.5.8 AA — et l'exception d'espacement ne s'applique pas, les
+     onglets sont collés. Défaut préexistant, pas une régression de la refonte.
+     28px au pointeur fin, 40px au doigt. */
+  min-height: 28px;
+  padding: 5px 10px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -86,4 +91,13 @@
 
 .period-tabs button.period-tab-clamp {
   opacity: .7;
+}
+
+/* Au doigt, les onglets de période sont le contrôle le plus utilisé du
+   dashboard : on vise le 44pt de l'Apple HIG plutôt que le seul plancher AA. */
+@media (max-width: 700px) {
+  .period-tabs button {
+    min-height: 40px;
+    padding: 9px 14px;
+  }
 }

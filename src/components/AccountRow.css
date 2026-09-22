@@ -258,3 +258,48 @@
 .account-row-head-metric span:nth-child(1) { flex: 0 0 58px; text-align: right; }
 .account-row-head-metric span:nth-child(2) { flex: 0 0 64px; text-align: right; padding-right: 8px; }
 .account-row-head-metric span:nth-child(3) { flex: 0 0 30px; text-align: right; }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Mobile — la densité doit TOMBER, pas se comprimer.
+   Mesuré à 375px avant correction : il restait 323px utiles pour 367px de
+   colonnes à largeur fixe. Résultat, .account-row-info tombait à 0px — le nom
+   du compte disparaissait purement — et .account-row-metric débordait de 32px
+   hors de la ligne, coupé net puisque la page ne défile pas latéralement.
+   Les en-têtes s'imprimaient l'un sur l'autre : « COUMPTENDANCE ».
+
+   Aucun réglage ne fait tenir six colonnes dans la place de quatre. On garde ce
+   qu'on vient chercher — le nom et le solde — plus la performance. Sparkline,
+   jauge d'objectif et poids restent accessibles en ouvrant le compte.
+   ───────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 700px) {
+  /* Plus de colonnes à annoncer une fois les trois dernières retirées. */
+  .account-row-heads,
+  .account-row-spark,
+  .account-row-gauge,
+  .account-row-pct,
+  .account-row-weight {
+    display: none;
+  }
+
+  /* Les largeurs fixes cèdent : ce qui reste se dimensionne sur son contenu et
+     le nom récupère toute la place disponible. */
+  .account-row-value {
+    flex: 0 1 auto;
+  }
+
+  .account-row-metric {
+    flex: 0 0 auto;
+    gap: 0;
+  }
+
+  .account-row-perf {
+    min-width: 0;
+  }
+
+  /* La ligne ENTIÈRE est la cible de tap : 44px, le minimum Apple HIG.
+     Elle en faisait 34. */
+  .account-row {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+}
