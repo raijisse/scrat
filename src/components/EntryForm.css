@@ -33,7 +33,7 @@
   font-size: 12px;
   padding: 6px 8px;
   outline: none;
-  transition: border-color 0.2s;
+  transition: border-color var(--d-fast) var(--ease);
   width: 100%;
   height: 30px;
 }
@@ -76,7 +76,7 @@ select.form-input {
   padding: 6px 16px;
   border-radius: 2px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--t-interactive);
   white-space: nowrap;
 }
 

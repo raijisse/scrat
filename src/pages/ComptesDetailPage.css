@@ -1,13 +1,55 @@
-.compte-detail { padding: 16px; max-width: 720px; margin: 0 auto; }
+/* ─────────────────────────────────────────────────────────────────────────────
+   Fiche de compte — quatre étages au lieu de dix blocs empilés.
+   Elle tenait dans une colonne de 720px où le donut géographique avait le même
+   poids visuel que le solde. La largeur est ce qui rend l'étage 2 possible.
+   ───────────────────────────────────────────────────────────────────────────── */
+.compte-detail {
+  padding: 0;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
 .compte-detail-back { display: inline-block; margin-bottom: 12px; color: var(--text-secondary); text-decoration: none; font-size: 13px; }
 .compte-detail-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .compte-detail-head h1 { font-size: 20px; margin: 0; }
 .compte-detail-head .account-dot { align-self: center; }
 .compte-detail-head .compte-detail-maturity { font-size: 12px; color: var(--text-secondary); margin: 0; }
 .compte-detail-envelope-btn { margin-left: auto; flex-shrink: 0; }
-.compte-detail-summary { display: flex; gap: 24px; margin: 12px 0; flex-wrap: wrap; }
-.compte-detail-summary .cd-label { display: block; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; }
-.compte-detail-summary b { font-size: 16px; }
+/* Les cinq mesures tenaient sur une ligne en flex-wrap, donc se recomposaient
+   au hasard de la largeur. Grille stable de tuiles : la lecture ne dépend plus
+   de la taille de la fenêtre. */
+.compte-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0 0;
+}
+.compte-detail-summary > div {
+  background: var(--bg-card);
+  border-radius: var(--r-surface);
+  padding: var(--sp-3) var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.compte-detail-summary .cd-label {
+  display: block;
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+.compte-detail-summary b {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.06em;
+  font-size: var(--fs-4);
+}
 .compte-detail-return .positive { color: var(--green); }
 .compte-detail-return .negative { color: var(--red); }
 .compte-detail-progress { margin: 12px 0 16px; }
@@ -16,13 +58,19 @@
 /* Mini-hero: the account's daily curve as a background layer behind the
    header + summary, mirroring the dashboard hero (Hero.css). */
 .compte-detail-hero { position: relative; }
-.compte-detail-hero--with-chart { min-height: 200px; }
+.compte-detail-hero--with-chart {
+  min-height: 176px;
+  background: var(--bg-card);
+  border-radius: var(--r-surface);
+  padding: var(--sp-4);
+  overflow: hidden;
+}
 .compte-detail-hero-chart {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 58%;
+  height: 70%;
   opacity: 0.9;
   /* top fade so the header/summary text stays readable above the chart */
   -webkit-mask-image: linear-gradient(to top, black 70%, transparent 100%);
@@ -76,7 +124,7 @@
   content: "▸";
   font-size: 9px;
   color: var(--text-tertiary);
-  transition: transform 0.15s;
+  transition: transform var(--d-fast) var(--ease);
   display: inline-block;
 }
 details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg); }
@@ -237,3 +285,37 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
 .compte-detail-delete-btn { background: none; border: none; color: var(--red); font-size: 12px; cursor: pointer; padding: 4px 0; }
 .compte-detail-delete-btn:hover { text-decoration: underline; }
 .compte-detail-danger-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+
+
+/* ── Étage 2 : deux colonnes ──
+   Le portefeuille prend la largeur, le contexte fiscal tient la colonne
+   étroite. --solo retombe sur une colonne quand il n'y a rien à droite —
+   sans quoi le portefeuille serait amputé du tiers pour rien. */
+.compte-detail-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  gap: var(--sp-3);
+  align-items: start;
+}
+
+.compte-detail-cols--solo {
+  grid-template-columns: 1fr;
+}
+
+@media (max-width: 900px) {
+  .compte-detail-cols { grid-template-columns: 1fr; }
+}
+
+.compte-detail-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+/* ── Étage 3 : la géographie pleine largeur ──
+   La carte est dessinée en 480×250 ; elle occupait la moitié d'une colonne de
+   720px, soit ~340px. */
+.compte-detail-geo-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+}

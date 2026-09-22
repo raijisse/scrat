@@ -9,6 +9,7 @@ import { AccountEditModal } from "./AccountEditModal";
 import { DeleteAccountModal } from "./DeleteAccountModal";
 import { HouseholdModal } from "./HouseholdModal";
 import "./OnboardingWizard.css";
+import { Icon } from "./icons/Icon";
 
 type Step = "welcome" | "accounts" | "foyer" | "objective";
 const STEPS: Step[] = ["welcome", "accounts", "foyer", "objective"];
@@ -102,8 +103,8 @@ export function OnboardingWizard({ onDone }: Props) {
                       <li key={a.id} className="onboarding-account-row">
                         <span>{a.label}</span>
                         <span className="onboarding-account-actions">
-                          <button className="edit-btn" aria-label={`Éditer ${a.label}`} onClick={() => setEditing(a)}>✎</button>
-                          <button className="edit-btn" aria-label={`Supprimer ${a.label}`} onClick={() => setDeleting(a)}>✕</button>
+                          <button className="edit-btn" aria-label={`Éditer ${a.label}`} onClick={() => setEditing(a)}><Icon name="edit" /></button>
+                          <button className="edit-btn" aria-label={`Supprimer ${a.label}`} onClick={() => setDeleting(a)}><Icon name="close" /></button>
                         </span>
                       </li>
                     ))}

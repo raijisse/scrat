@@ -19,7 +19,7 @@
   padding: 5px 12px;
   border-radius: 2px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--t-interactive);
 }
 
 /* Accent violet de l'app (mêmes tokens que la carte fiscale de cette page),

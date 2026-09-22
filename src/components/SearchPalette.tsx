@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import "./SearchPalette.css";
+import { Icon } from "./icons/Icon";
 
 interface Props {
   open: boolean;
@@ -101,6 +102,9 @@ export function SearchPalette({ open, onClose }: Props) {
     }
   };
 
+  // Pas d'aria-hidden sur le fond, contrairement aux fonds de modale : ce div
+  // CONTIENT la palette. Le masquer masquerait l'input et les options — les
+  // tests SearchPalette le prouvent (role="combobox" devient introuvable).
   return (
     <div className="palette-backdrop" data-testid="palette-backdrop" onClick={onClose}>
       <div
@@ -111,7 +115,7 @@ export function SearchPalette({ open, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="palette-input-row">
-          <span className="palette-loupe">⌕</span>
+          <span className="palette-loupe"><Icon name="search" /></span>
           <input
             className="palette-input"
             role="combobox"

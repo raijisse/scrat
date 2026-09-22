@@ -1,102 +1,230 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+/* Deux familles, et seulement deux. Le fichier en importait CINQ (Space Grotesk,
+   Inter, Manrope, DM Sans, IBM Plex Sans) pour n'en utiliser qu'une seule.
+   — Martian Mono porte tout ce qui est CHIFFRE, micro-label et onglet. Sa
+     largeur, qui la disqualifierait pour du texte courant, est précisément ce
+     qui aligne les colonnes de montants.
+   — Instrument Sans porte le texte d'interface. */
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Martian+Mono:wght@300;400;500;600&display=swap');
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Système de motion — indépendant du thème.
+   Trois durées, une seule courbe. La règle est la fréquence : plus une animation
+   joue souvent, plus elle est courte. Tout `transition` / `animation` de l'app
+   tire ses valeurs d'ici — aucune durée en dur ailleurs, aucun `transition: all`.
+   ───────────────────────────────────────────────────────────────────────────── */
+:root {
+  --d-fast: 120ms;    /* micro-interaction : hover, focus, bascule % / €          */
+  --d-ui: 220ms;      /* interface : modale, bottom-sheet, panneau                */
+  --d-route: 380ms;   /* route : dashboard → détail, changement de section        */
+  --stagger: 40ms;    /* décalage entre deux lignes d'une même liste              */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Transitions nommées. Les custom properties sont substituées au point d'usage,
+     donc le passage de --d-fast à 0.01ms sous prefers-reduced-motion se propage
+     ici sans qu'on ait à redéclarer quoi que ce soit.
+     Aucune propriété de layout dans ces listes : ni width, ni height, ni top/left. */
+  --t-interactive:
+    background-color var(--d-fast) var(--ease),
+    border-color var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease),
+    opacity var(--d-fast) var(--ease),
+    transform var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease);
+
+  --t-surface:
+    opacity var(--d-ui) var(--ease),
+    transform var(--d-ui) var(--ease),
+    background-color var(--d-ui) var(--ease),
+    border-color var(--d-ui) var(--ease);
+
+  /* ─── Échelle typographique ───────────────────────────────────────────────
+     Sept crans, rien entre. L'app en comptait VINGT, px et rem mélangés, jusqu'à
+     du 8px illisible : ce n'était pas une échelle, c'était une accumulation. */
+  --fs-1: 10px;   /* micro-label mono en capitales espacées                   */
+  --fs-2: 11px;   /* sous-libellé, établissement, unité                       */
+  --fs-3: 13px;   /* texte d'interface — la base                              */
+  --fs-4: 15px;   /* mise en avant dans une ligne                             */
+  --fs-5: 19px;   /* titre de page                                            */
+  --fs-6: 26px;   /* montant d'une page de détail                             */
+  --fs-7: 38px;   /* le patrimoine net, et lui seul                           */
+
+  /* ─── Échelle d'espacement ────────────────────────────────────────────────
+     Le pendant de l'échelle typo un cran plus bas : invisible, mais c'est elle
+     qui est responsable du « ça respire mal » quand elle n'existe pas. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 36px;
+
+  /* ─── Rayons ─────────────────────────────────────────────────────────────
+     Trois valeurs, attribuées par RÔLE et non par goût : un contrôle, une
+     surface, une surface flottante. */
+  --r-control: 8px;
+  --r-surface: 12px;
+  --r-float: 14px;
+}
+
+/* Reduced motion — garde GLOBAL. Il couvrait auparavant un seul composant
+   (.interest-switch), laissant 11 des 12 @keyframes sans protection. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --d-fast: 0.01ms;
+    --d-ui: 0.01ms;
+    --d-route: 0.01ms;
+    --stagger: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 
 :root,
 [data-theme="halo"] {
-  --font-family: 'Space Grotesk', sans-serif;
+  --font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-num: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --bg-primary: #fafafb;
-  --bg-card: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-sidebar: #ffffff;
-  --bg-soft: #f9fafb;
+  /* Trois surfaces. En clair l'élévation se lit à l'envers du sombre : le fond
+     est le plus gris et on monte vers le blanc. Aucun gris n'est neutre — ils
+     portent tous la teinte violette, et c'est ce qui fait tenir la même
+     identité sur les deux thèmes.
+     Séparation carte/fond : 1.130:1, soit celle du sombre (1.074:1) à un
+     cheveu près. À l'ancien #fafafb, une carte blanche donnait 1.043:1 — donc
+     une carte invisible, et une hiérarchie posée sur rien. */
+  --bg-primary: #F2F0F7;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-sidebar: #FFFFFF;
+  --bg-soft: #F8F7FB;
+  --bg-row-hover: #EFEDF6;
 
-  --border: #e5e7eb;
-  --border-strong: #d4d4d8;
-  --border-highlight: #d4b8ff;
+  --border: #E6E2F0;
+  --border-strong: #D3CDE3;
+  --border-highlight: #C9B6F5;
 
-  --text-primary: #111827;
-  --text-secondary: #6b7280;
-  --text-tertiary: #9ca3af;
-  --text-bright: #111827;
+  /* Rampe de texte — chaque niveau tient 4.5:1 sur --bg-row-hover #EFEDF6, le
+     fond le plus exigeant du thème. primary 15.74:1 · secondary 6.11:1 ·
+     tertiary 4.90:1. Mesuré, pas estimé. */
+  --text-primary: #171226;
+  --text-secondary: #5B5474;
+  --text-tertiary: #6A6284;
+  --text-bright: #171226;
 
-  --violet: #7c3aed;
-  --violet-deep: #6d28d9;
-  --violet-soft-bg: #faf5ff;
-  --violet-soft-border: #e9d5ff;
-  --violet-on: #ffffff;
+  --violet: #6D28D9;
+  --violet-lift: #7C3AED;
+  --violet-deep: #5B21B6;
+  --violet-soft-bg: #F5F0FE;
+  --violet-soft-border: #DDD0FB;
+  /* Ce qui se pose SUR un aplat --violet : 7.10:1. */
+  --violet-on: #FFFFFF;
 
-  /* Section palette — violet monochrome (Régis 2026-06-12) */
-  --section-invest: #B388FF;   /* Actions & Fonds — violet clair */
-  --section-livrets: #7C6FD8;  /* Livrets — violet moyen */
-  --section-immo: #5347A8;     /* Immobilier — violet profond */
-  --section-crypto: #C77DFF;   /* Crypto — violet distinct */
+  /* Sections : mêmes teintes que le sombre, luminosité inversée.
+     --section-*      objet graphique (pastille, segment, donut) → seuil 3:1
+     --section-*-ink  la même couleur portant du TEXTE           → seuil 4.5:1 */
+  --section-invest: #9674F9;
+  --section-livrets: #7A6CD4;
+  --section-immo: #6E60B1;
+  --section-crypto: #BA5FFF;
 
-  --green: #10b981;
-  --amber: #f59e0b;
-  --red: #ef4444;
-  --cyan: #06b6d4;
-  --orange: #f97316;
-  --gold: #7c3aed;
+  --section-invest-ink: #7448F7;
+  --section-livrets-ink: #6B5BCF;
+  --section-immo-ink: #6E60B1;
+  --section-crypto-ink: #9D1BFF;
 
-  --shadow-card: 0 1px 3px rgba(17, 24, 39, 0.04);
-  --shadow-card-hover: 0 4px 12px rgba(124, 58, 237, 0.08);
-  --shadow-sidebar-active: 0 1px 2px rgba(124, 58, 237, 0.4);
+  /* Sémantique : uniquement la performance. Le #10b981 précédent tombait à
+     3.77:1 sur blanc. */
+  --green: #047857;
+  --amber: #B45309;
+  --red: #DC2626;
+  --cyan: #0E7490;
+  --orange: #C2410C;
+  --gold: #6D28D9;
 
-  /* Account identification dots (Halo) */
-  --c-00ff9f: #10b981;
-  --c-20b2aa: #06b6d4;
-  --c-00d4ff: #06b6d4;
-  --c-ffb300: #f59e0b;
-  --c-b388ff: #6366f1;
+  --shadow-card: 0 1px 3px rgba(23, 18, 38, 0.05);
+  --shadow-card-hover: 0 4px 14px rgba(109, 40, 217, 0.10);
+  --shadow-float: 0 18px 40px -14px rgba(23, 18, 38, 0.22);
+  --shadow-sidebar-active: 0 1px 2px rgba(109, 40, 217, 0.35);
+
+  /* Pastilles d'identification de compte */
+  --c-00ff9f: #047857;
+  --c-20b2aa: #0E7490;
+  --c-00d4ff: #0E7490;
+  --c-ffb300: #B45309;
+  --c-b388ff: #6D28D9;
 }
 
 [data-theme="geek"] {
-  --font-family: 'Space Grotesk', sans-serif;
+  --font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-num: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --bg-primary: #1a1a24;
-  --bg-card: #22222e;
-  --bg-elevated: #2a2a36;
-  --bg-sidebar: #16161e;
-  --bg-soft: #1f1f2a;
+  /* Violet-noir : aucun gris pur dans le thème. Les fonds portent la teinte de
+     l'accent, et c'est ce qui donne la profondeur — sans un seul dégradé de
+     décoration.
+     Séparations : carte/fond 1.074:1, élevé/carte 1.091:1. */
+  --bg-primary: #0F0C18;
+  --bg-card: #191424;
+  --bg-elevated: #221B33;
+  --bg-sidebar: #0A0813;
+  --bg-soft: #141020;
+  --bg-row-hover: #221B33;
 
-  --border: #2e2e3e;
-  --border-strong: #3e3e52;
-  --border-highlight: rgba(167, 139, 250, 0.35);
+  --border: #272036;
+  --border-strong: #372D52;
+  --border-highlight: rgba(167, 139, 250, 0.3);
 
-  --text-primary: #b8b8c8;
-  --text-secondary: #9090a8;
-  --text-tertiary: #5a5a70;
-  --text-bright: #dcdcea;
+  /* Rampe de texte — 4.5:1 sur --bg-elevated #221B33, la plus claire des trois
+     surfaces. bright 14.58:1 · primary 7.41:1 · secondary 5.65:1 ·
+     tertiary 4.56:1. */
+  --text-primary: #B3A9C8;
+  --text-secondary: #9C92B4;
+  --text-tertiary: #8B82A0;
+  --text-bright: #F3EFFB;
 
-  --violet: #a78bfa;
-  --violet-deep: #8b5cf6;
-  --violet-soft-bg: rgba(167, 139, 250, 0.08);
-  --violet-soft-border: rgba(167, 139, 250, 0.25);
-  --violet-on: #ffffff;
+  --violet: #A78BFA;
+  --violet-lift: #C9BAFF;
+  --violet-deep: #7C5CE0;
+  --violet-soft-bg: rgba(167, 139, 250, 0.12);
+  --violet-soft-border: rgba(167, 139, 250, 0.2);
+  /* Ce qui se pose SUR un aplat --violet. Sombre et non blanc : 6.85:1 contre
+     2.5:1 pour du blanc sur ce violet-là. */
+  --violet-on: #15101F;
 
-  /* Section palette — violet monochrome (Régis 2026-06-12) */
-  --section-invest: #B388FF;   /* Actions & Fonds — violet clair */
-  --section-livrets: #7C6FD8;  /* Livrets — violet moyen */
-  --section-immo: #5347A8;     /* Immobilier — violet profond */
-  --section-crypto: #C77DFF;   /* Crypto — violet distinct */
+  /* Sections — cf. le commentaire du thème halo pour la règle des deux rôles. */
+  --section-invest: #A78BFA;
+  --section-livrets: #7A6CD4;
+  --section-immo: #6E60B1;
+  --section-crypto: #C77DFF;
 
-  --green: #4ade80;
-  --amber: #fbbf24;
-  --red: #f87171;
-  --cyan: #22d3ee;
-  --orange: #fb923c;
-  --gold: #d4a843;
+  --section-invest-ink: #A78BFA;
+  --section-livrets-ink: #8073D6;
+  --section-immo-ink: #8277BC;
+  --section-crypto-ink: #C77DFF;
 
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25);
-  --shadow-card-hover: 0 4px 12px rgba(167, 139, 250, 0.12);
+  --green: #34D399;
+  --amber: #FBBF24;
+  --red: #F87171;
+  --cyan: #22D3EE;
+  --orange: #FB923C;
+  --gold: #D4A843;
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-card-hover: 0 4px 14px rgba(167, 139, 250, 0.14);
+  --shadow-float: 0 22px 50px -18px rgba(0, 0, 0, 0.8);
   --shadow-sidebar-active: 0 1px 2px rgba(167, 139, 250, 0.4);
 
-  /* Account identification dots (Geek) */
-  --c-00ff9f: #4ade80;
-  --c-20b2aa: #22d3ee;
-  --c-00d4ff: #22d3ee;
-  --c-ffb300: #fbbf24;
-  --c-b388ff: #a78bfa;
+  /* Pastilles d'identification de compte */
+  --c-00ff9f: #34D399;
+  --c-20b2aa: #22D3EE;
+  --c-00d4ff: #22D3EE;
+  --c-ffb300: #FBBF24;
+  --c-b388ff: #A78BFA;
 }
 
 * {
@@ -109,14 +237,100 @@ body {
   font-family: var(--font-family);
   background-color: var(--bg-primary);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fs-3);
   line-height: 1.5;
   overflow: hidden;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Deux utilitaires, et c'est tout. Ils portent la moitié de l'identité, donc
+   ils ont leur place ici plutôt que recopiés dans quarante fichiers.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Tout ce qui est un CHIFFRE. La mono aligne les colonnes de montants et
+   l'interlettrage négatif rattrape sa largeur — sans lui, « 87 655 € » prend
+   une ligne et demie. */
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.06em;
+  /* Resserrage des espaces : Martian Mono les rend à la chasse pleine, et sans
+     lui « 54 645 € » se disloque en trois morceaux.
+     Il n'est appliqué QU'ICI, sur le span de <Money>, dont le contenu est
+     purement numérique. Posé sur un conteneur mixte il est hérité par les
+     libellés enfants et mange leurs espaces : « Cette année : 500 € épargnés »
+     devenait « Cetteannée:500€épargnés ». */
+  word-spacing: -0.14em;
+}
+
+/* Le micro-label en capitales espacées : « PATRIMOINE NET », « COMPTES ».
+   C'est ici que la largeur de la mono devient une qualité. */
+.label-micro {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--text-tertiary);
+}
+
+/* Le symbole monétaire accompagne le montant, il ne le concurrence pas :
+   plus petit, plus pâle, remonté sur la hauteur d'x. Avec un plancher — à 46 %
+   d'un montant de ligne il tomberait à 5 px et deviendrait illisible. */
+.num .cur {
+  font-size: 0.5em;
+  font-weight: 500;
+  opacity: 0.55;
+  letter-spacing: 0;
+  margin-left: 0.26em;
+  vertical-align: 0.34em;
+}
+.num-sm .cur,
+.num-xs .cur {
+  font-size: 0.78em;
+  vertical-align: 0.05em;
+  margin-left: 0.18em;
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--bg-primary); }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Socle interactif.
+   Avant cette règle, 41 états :hover n'avaient aucune transition : le survol
+   basculait d'un coup, ce qui se lit comme un défaut d'affichage plutôt que
+   comme une réponse. Une règle qui a besoin d'autre chose la redéclare, mais
+   plus aucune ne repart de zéro.
+   ───────────────────────────────────────────────────────────────────────────── */
+button,
+a,
+summary,
+input,
+select,
+textarea,
+[role="button"],
+[role="tab"] {
+  transition: var(--t-interactive);
+}
+
+/* Anneau de focus. Quatre composants posaient `outline: none` sans rien mettre
+   à la place (EntryForm, SearchPalette, TotalCard, UltimateTargetCard) : au
+   clavier, le focus y devenait invisible. La pseudo-classe l'emporte sur ces
+   déclarations, donc la correction est globale et ne laisse pas de trou.
+   :focus-visible et non :focus — un clic souris ne déclenche pas l'anneau. */
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
 
 .edit-btn {
   background: transparent;
@@ -131,7 +345,7 @@ body {
   align-items: center;
   justify-content: center;
   opacity: 0.5;
-  transition: opacity 0.15s, color 0.15s;
+  transition: var(--t-interactive);
   -webkit-tap-highlight-color: transparent;
   border-radius: 4px;
 }

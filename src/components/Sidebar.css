@@ -1,5 +1,5 @@
 .sidebar {
-  width: 184px;
+  width: 208px;
   flex-shrink: 0;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
@@ -53,7 +53,7 @@
   line-height: 1;
   flex-shrink: 0;
   border-radius: 4px;
-  transition: color 0.15s;
+  transition: color var(--d-fast) var(--ease);
 }
 
 .sidebar-loupe:hover {
@@ -281,7 +281,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: all 0.15s;
+  transition: var(--t-interactive);
 }
 
 .sidebar-refresh:hover {
@@ -326,7 +326,7 @@
     position: fixed;
     top: 0; bottom: 0; left: 0;
     transform: translateX(-100%);
-    transition: transform 0.2s ease-out;
+    transition: transform var(--d-fast) var(--ease);
     z-index: 100;
     width: 220px;
     padding: 14px 8px;
@@ -344,4 +344,64 @@
   .sidebar-brand { flex-direction: row; align-items: center; }
   .sidebar-refresh { display: none; }
   .sidebar-loupe { display: inline-flex; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Navigation groupée et chiffrée (refonte Nuit Instrument).
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.sidebar-wordmark {
+  font-size: var(--fs-4);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text-bright);
+  margin-right: auto;
+}
+
+.sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar-group + .sidebar-group {
+  margin-top: var(--sp-4);
+}
+
+/* Le micro-label en capitales espacées : c'est le seul endroit où la largeur
+   de Martian Mono devient une qualité. */
+.sidebar-group-head {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--text-tertiary);
+  padding: 0 var(--sp-2) 6px;
+}
+
+/* Le montant à droite de l'entrée. C'est lui qui transforme une liste de liens
+   en tableau de bord — et les chiffres étaient déjà calculés. */
+.sidebar-amount {
+  margin-left: auto;
+  font-size: var(--fs-1);
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+/* L'entrée active est un aplat --violet : le montant doit donc passer en
+   --violet-on comme son libellé. Un premier jet le laissait en --violet-lift,
+   soit du violet clair sur du violet — illisible. Légère transparence pour
+   qu'il reste secondaire par rapport au libellé. */
+.sidebar-item-active .sidebar-amount {
+  color: var(--violet-on);
+  opacity: 0.72;
+}
+
+/* Le libellé cède la place au montant plutôt que de le pousser dehors. */
+.sidebar-item .sidebar-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

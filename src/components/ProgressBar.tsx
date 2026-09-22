@@ -7,6 +7,10 @@ interface Props {
   showMilestones?: boolean;
 }
 
+/** Révèle la barre de la gauche vers `pct` %. Voir ProgressBar.css pour le
+ *  pourquoi du clip-path plutôt que width ou scaleX. */
+const clipFor = (pct: number) => `inset(0 ${100 - pct}% 0 0)`;
+
 export function ProgressBar({ value, color, showMilestones = false }: Props) {
   const clamped = Math.min(100, Math.max(0, value));
   const prevValue = useRef(0);
@@ -17,16 +21,16 @@ export function ProgressBar({ value, color, showMilestones = false }: Props) {
     const el = fillRef.current;
     if (!el) return;
 
-    // Set to previous width immediately (no transition)
+    // Départ sur la valeur précédente, sans transition.
     el.style.transition = "none";
-    el.style.width = `${prevValue.current}%`;
+    el.style.clipPath = clipFor(prevValue.current);
 
-    // Force a reflow so the browser registers the starting width
+    // Reflow forcé pour que le navigateur enregistre l'état de départ.
     el.getBoundingClientRect();
 
-    // Now enable transition and animate to the new value
+    // Puis on rend la main à la transition déclarée en CSS.
     el.style.transition = "";
-    el.style.width = `${clamped}%`;
+    el.style.clipPath = clipFor(clamped);
 
     if (clamped !== prevValue.current) {
       el.classList.add("animating");
@@ -50,7 +54,7 @@ export function ProgressBar({ value, color, showMilestones = false }: Props) {
       <div
         ref={fillRef}
         className="progress-bar-fill"
-        style={{ width: "0%", backgroundColor: color, "--bar-color": color } as React.CSSProperties}
+        style={{ clipPath: clipFor(0), backgroundColor: color, "--bar-color": color } as React.CSSProperties}
         onTransitionEnd={handleTransitionEnd}
       />
       {showMilestones && (

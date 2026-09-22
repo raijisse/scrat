@@ -4,6 +4,7 @@ import type { Account, EnvelopeType } from "../types";
 import { ENVELOPE_LABELS } from "../utils";
 import "./EntryFormModal.css";
 import "./EnvelopeEditModal.css";
+import { Icon } from "./icons/Icon";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 
@@ -59,7 +60,7 @@ export function EnvelopeEditModal({ account, onClose, onSaved }: Props) {
       <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Modifier l'enveloppe">
         <div className="modal-header">
           <button className="modal-close" aria-label="Fermer" onClick={onClose}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         <div className="modal-body">

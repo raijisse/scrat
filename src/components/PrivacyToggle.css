@@ -11,7 +11,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: all 0.15s;
+  transition: var(--t-interactive);
 }
 
 .privacy-toggle:hover {

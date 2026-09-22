@@ -4,6 +4,7 @@ import { useMoney } from "../utils/money";
 import { sidebarSection } from "../utils";
 import type { Account } from "../types";
 import "./AnnualObjectives.css";
+import { Icon } from "./icons/Icon";
 
 interface Props {
   accounts: Account[];
@@ -69,7 +70,7 @@ export function AnnualObjectives({ accounts, currency, onChanged }: Props) {
                   aria-label={`Modifier l'objectif ${a.label}`}
                   onClick={() => { setDraft(String(a.target)); setEditingId(a.id); }}
                 >
-                  ✎
+                  <Icon name="edit" />
                 </button>
                 {a.target > 0 && (
                   <button
@@ -77,7 +78,7 @@ export function AnnualObjectives({ accounts, currency, onChanged }: Props) {
                     aria-label={`Supprimer l'objectif ${a.label}`}
                     onClick={() => clear(a.id)}
                   >
-                    ✕
+                    <Icon name="close" />
                   </button>
                 )}
               </span>

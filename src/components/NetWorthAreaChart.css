@@ -18,25 +18,33 @@
   color: var(--text-secondary);
 }
 
+/* La carte de lecture flotte au-dessus du contenu : troisième surface, bordure
+   renforcée et ombre portée. Elle était sur --bg-card, donc au même niveau que
+   la page derrière elle. */
 .nwchart-tooltip {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 10px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 11px;
+  gap: 1px;
+  padding: 7px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  font-size: var(--fs-2);
   font-family: inherit;
+  box-shadow: var(--shadow-float);
 }
 
 .nwchart-tooltip-label {
-  color: var(--text-secondary);
-  font-size: 10px;
+  color: var(--text-tertiary);
+  font-size: var(--fs-1);
 }
 
 .nwchart-tooltip-value {
-  color: var(--violet);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.06em;
+  word-spacing: -0.14em;
+  color: var(--text-bright);
   font-weight: 600;
 }
 
@@ -62,7 +70,7 @@
   font-family: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
 }
 
 .period-tabs button:hover {

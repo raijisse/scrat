@@ -4,6 +4,7 @@ import type { Account, AssetClass, EnvelopeType } from "../types";
 import { CLASS_LABELS, ENVELOPE_LABELS, sidebarSection } from "../utils";
 import "./EntryFormModal.css";
 import "./EnvelopeEditModal.css";
+import { Icon } from "./icons/Icon";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 
@@ -64,9 +65,9 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
 
   return (
     <>
-      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} />
+      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} aria-hidden="true" />
       <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Éditer le compte">
-        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}>✕</button></div>
+        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}><Icon name="close" /></button></div>
         <div className="modal-body">
           <form onSubmit={submit}>
             <h2 className="envelope-modal-title">Éditer le compte</h2>

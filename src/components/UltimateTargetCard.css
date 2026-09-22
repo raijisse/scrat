@@ -35,7 +35,7 @@
   padding: 8px 16px;
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--t-interactive);
 }
 
 .ultimate-set-btn:hover {
@@ -80,6 +80,15 @@
   border-color: var(--violet);
 }
 
+/* L'anneau global de styles.css (`input:focus-visible`, spécificité 0,1,1) ne
+   passe PAS devant la règle ci-dessus (0,3,0) : au clavier les deux états
+   matchent en même temps et la plus spécifique gagne, donc l'anneau était
+   supprimé ici et nulle part ailleurs. On le remet à la même spécificité. */
+.ultimate-form .form-input:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
 .ultimate-form-actions {
   display: flex;
   gap: 8px;
@@ -97,7 +106,7 @@
   font-weight: 600;
   letter-spacing: 0.5px;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background var(--d-fast) var(--ease);
 }
 
 .ultimate-form .form-submit:hover {
@@ -171,7 +180,7 @@
   height: 17px;
   border-radius: 999px;
   background: var(--border-strong);
-  transition: background 0.15s;
+  transition: background var(--d-fast) var(--ease);
 }
 .interest-switch::before {
   content: "";
@@ -182,7 +191,7 @@
   height: 13px;
   border-radius: 50%;
   background: var(--violet-on);
-  transition: transform 0.15s;
+  transition: transform var(--d-fast) var(--ease);
 }
 .interest-checkbox:checked + .interest-switch {
   background: var(--violet);

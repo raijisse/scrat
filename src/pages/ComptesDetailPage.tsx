@@ -1,5 +1,7 @@
 import { useState, useRef } from "react";
 import { useParams, Navigate, Link, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { accountTitleLayoutId, routeTransition } from "../motion";
 import { useAppData } from "../AppDataContext";
 import { invoke } from "../invoke-adapter";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
@@ -27,6 +29,7 @@ import { loadOverrides, saveOverride, clearOverride, type Overrides } from "../u
 import type { MaturityStatus, TaxSaving } from "../types";
 import "./ComptesDetailPage.css";
 import "./section-page.css";
+import { Icon } from "../components/icons/Icon";
 
 // En-têtes cliquables du tableau de positions (ordre = colonnes affichées).
 const POSITION_HEADERS: { col: SortCol; label: string; numeric?: boolean }[] = [
@@ -191,7 +194,11 @@ export function ComptesDetailPage() {
 
         <header className="compte-detail-head">
           <span className="account-dot" style={{ background: section === "investissements" ? "var(--section-invest)" : section === "crypto" ? "var(--section-crypto)" : "var(--section-livrets)" }} aria-hidden />
-          <h1>{account.label}</h1>
+          {/* L'autre extrémité du fil : même layoutId que le libellé de la ligne
+              dans AccountRow. Voir src/motion.ts. */}
+          <motion.h1 layoutId={accountTitleLayoutId(account.id)} transition={routeTransition}>
+            {account.label}
+          </motion.h1>
           {maturity && (
             <div className="compte-detail-maturity">
               {maturity.needs_opening_date ? (
@@ -201,10 +208,14 @@ export function ComptesDetailPage() {
               )}
             </div>
           )}
-          <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}>✎</button>
+          <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}><Icon name="edit" /></button>
         </header>
+      </div>
 
-        <div className="compte-detail-summary">
+      {/* ÉTAGE 1b — les mesures. Sorties du héros : la courbe y est une couche
+          de fond en position absolue, et elle passait DERRIÈRE les tuiles, ce
+          qui brouillait les deux. */}
+      <div className="compte-detail-summary">
           <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
           {accCumul && (
             <div
@@ -233,41 +244,23 @@ export function ComptesDetailPage() {
             ) : (
               <b>
                 {money(account.target, currency)}
-                <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}>✎</button>
+                <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}><Icon name="edit" /></button>
                 {account.target > 0 && (
                   <button className="edit-btn" aria-label="Supprimer l'objectif" onClick={async () => {
                     await invoke("set_account_target", { accountId: account.id, target: 0 });
                     await reload();
-                  }}>✕</button>
+                  }}><Icon name="close" /></button>
                 )}
               </b>
             )}
           </div>
           <div><span className="cd-label">Reste à faire</span><b>{aFaire > 0 ? money(aFaire, currency) : <span className="cd-done">objectif atteint</span>}</b></div>
-        </div>
       </div>
 
       {account.target > 0 && (
         <div className="compte-detail-progress">
           {/* ProgressBar renders its own % label — no extra caption needed */}
           <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
-        </div>
-      )}
-
-      {account.envelope_type === "per" && (
-        <div className="compte-detail-foyer" data-tour="foyer-per">
-          {perHousehold && perSaving ? (
-            <FoyerPanel
-              household={perHousehold}
-              saving={perSaving}
-              ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
-              profiles={profiles}
-              currency={currency}
-              onEdit={() => setFoyerEditing(true)}
-            />
-          ) : (
-            <button className="section-page-add" onClick={() => setFoyerEditing(true)}>+ Configurer mon foyer fiscal</button>
-          )}
         </div>
       )}
 
@@ -280,6 +273,11 @@ export function ComptesDetailPage() {
         />
       )}
 
+      {/* ÉTAGE 2 — « de quoi c'est fait ». Le portefeuille prend la largeur,
+          l'enveloppe et le foyer fiscal tiennent la colonne étroite. La classe
+          --solo retombe sur une colonne quand il n'y a rien à droite. */}
+      <div className={`compte-detail-cols${account.envelope_type === "per" ? "" : " compte-detail-cols--solo"}`}>
+        <div className="compte-detail-col">
       {isInvestmentAccount && (
         <CashEditor
           accountId={account.id}
@@ -376,7 +374,7 @@ export function ComptesDetailPage() {
           <div className="compte-detail-add-position">
             <div className="compte-detail-add-head">
               <span>Acheter une position</span>
-              <button className="edit-btn" aria-label="Fermer" onClick={() => setAddingPosition(false)}>✕</button>
+              <button className="edit-btn" aria-label="Fermer" onClick={() => setAddingPosition(false)}><Icon name="close" /></button>
             </div>
             <PositionForm accounts={[account]} portfolios={portfolio ? { [account.id]: portfolio } : {}} onPositionAdded={() => { setAddingPosition(false); reload(); }} />
           </div>
@@ -385,6 +383,28 @@ export function ComptesDetailPage() {
         )
       )}
 
+        </div>
+
+        {account.envelope_type === "per" && (
+          <aside className="compte-detail-col compte-detail-aside">
+            {perHousehold && perSaving ? (
+              <FoyerPanel
+                household={perHousehold}
+                saving={perSaving}
+                ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
+                profiles={profiles}
+                currency={currency}
+                onEdit={() => setFoyerEditing(true)}
+              />
+            ) : (
+              <button className="section-page-add" onClick={() => setFoyerEditing(true)}>+ Configurer mon foyer fiscal</button>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* ÉTAGE 3 — « où c'est investi ». Pleine largeur : la carte est dessinée
+          en 480×250 et était écrasée dans une demi-colonne de 720px. */}
       {hasPositions && geo && (
         <section className="compte-detail-geo">
           <h2 className="compte-detail-geo-title">Répartition géographique</h2>
@@ -400,7 +420,7 @@ export function ComptesDetailPage() {
                 <li key={ticker} className="geo-asset-row">
                   <span className="geo-asset-ticker">{ticker}</span>
                   <button className="geo-asset-badge" onClick={() => setEditingTicker(ticker)}>
-                    {label} ✎
+                    {label} <Icon name="edit" size={12} />
                   </button>
                   {editingTicker === ticker && (
                     <GeoZoneEditor
@@ -436,7 +456,7 @@ export function ComptesDetailPage() {
                     setConfirmingId(null);
                     try { await deleteEntry(e.id); } finally { deletingRef.current = false; }
                   }}>Confirmer</button>
-                  <button className="op-confirm-no" aria-label="Annuler la suppression" onClick={() => setConfirmingId(null)}>✕</button>
+                  <button className="op-confirm-no" aria-label="Annuler la suppression" onClick={() => setConfirmingId(null)}><Icon name="close" /></button>
                 </span>
               ) : (
                 <button className="op-delete" aria-label="Supprimer l'opération" onClick={() => setConfirmingId(e.id)}>🗑</button>

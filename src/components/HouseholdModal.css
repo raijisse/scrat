@@ -75,7 +75,7 @@
   padding: 6px 16px;
   border-radius: 2px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--t-interactive);
   white-space: nowrap;
 }
 
@@ -100,7 +100,7 @@
   padding: 6px 16px;
   border-radius: 2px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--t-interactive);
 }
 
 .household-modal-cancel:hover {

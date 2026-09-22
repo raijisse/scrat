@@ -4,10 +4,17 @@
   gap: 20px;
 }
 
+/* Une section est une SURFACE, pas une suite de lignes posées sur le fond.
+   Avant, tout le dashboard flottait directement sur --bg-primary et c'étaient
+   des bordures qui faisaient la séparation — d'où l'impression d'empilement
+   sans hiérarchie. Le fond de carte groupe, la bordure n'a plus à le faire. */
 .dashboard-section {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 14px 16px;
 }
 
 /* ── Section divider header ───────────────────────── */
@@ -15,10 +22,10 @@
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 1.5px;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   font-weight: 600;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 6px;
+  /* Plus de border-bottom : la surface sépare déjà. Une bordure ici ferait
+     doublon et c'est exactement ce que la refonte enlève. */
 }
 
 /* ── Répartition bar ──────────────────────────────── */
@@ -33,7 +40,10 @@
 .dashboard-repartition-segment {
   border-radius: 3px;
   min-width: 4px;
-  transition: flex 0.3s ease;
+  /* Pas de transition sur `flex` : c'est une propriété de layout, donc un
+     recalcul complet à chaque frame — le même défaut que `width`, que
+     l'audit ne signale pas parce qu'il ne cherche pas ce nom-là. La barre ne
+     change qu'au rechargement des données, où le saut est invisible. */
 }
 
 /* ── Per-section clickable rows ───────────────────── */
@@ -55,11 +65,15 @@
   text-align: left;
   width: 100%;
   color: var(--text-primary);
-  transition: background 0.15s;
+  transition: background-color var(--d-fast) var(--ease);
 }
 
+/* La section est désormais --bg-card, donc le survol se décale d'un cran
+   plutôt que de virer au violet : le violet reste réservé à l'état actif.
+   --bg-row-hover et non --bg-elevated, qui vaut blanc comme la carte en
+   thème clair et donnerait un survol invisible. */
 .dashboard-section-row:hover {
-  background: var(--bg-row-hover, var(--bg-card));
+  background: var(--bg-row-hover);
 }
 
 .dashboard-section-row:focus-visible {
@@ -81,12 +95,22 @@
 }
 
 .dashboard-section-total {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .dashboard-section-pct {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--text-secondary);
   min-width: 34px;

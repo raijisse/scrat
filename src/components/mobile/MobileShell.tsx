@@ -10,6 +10,7 @@ import { PageTransition } from "./PageTransition";
 import { isBackSwipe } from "./gestures";
 import "./MobileShell.css";
 import "./mobile-modals.css";
+import { Icon } from "../icons/Icon";
 
 const isTouch = typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
@@ -67,7 +68,7 @@ export function MobileShell() {
       >
         {pull > 0 && (
           <div className="mobile-pull" style={{ height: pull }}>
-            <span className={`mobile-pull-icon${refreshing ? " mobile-pull-spin" : ""}`}>↻</span>
+            <span className={`mobile-pull-icon${refreshing ? " mobile-pull-spin" : ""}`}><Icon name="refresh" /></span>
           </div>
         )}
         {offlineNoData ? (

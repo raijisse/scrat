@@ -6,6 +6,7 @@ import { NetWorthCard } from "../components/NetWorthCard";
 import { useReadOnly } from "../utils/offline";
 import "./ImmobilierPage.css";
 import "./section-page.css";
+import { Icon } from "../components/icons/Icon";
 
 export function ImmobilierPage() {
   const { netWorth, currency, properties, reload } = useAppData();
@@ -33,7 +34,7 @@ export function ImmobilierPage() {
                     title="Mettre à jour la valeur / le CRD"
                     onClick={() => setForm({ mode: "update", propertyId: prop.property_id })}
                   >
-                    ✎
+                    <Icon name="edit" />
                   </button>
                 </div>
                 <PropertyCard property={prop} currency={currency} />
@@ -47,7 +48,7 @@ export function ImmobilierPage() {
       <section className="patrimoine-section">
         {form ? (
           <div className="patrimoine-form-wrap">
-            <button className="edit-btn patrimoine-form-close" aria-label="Fermer" onClick={() => setForm(null)}>✕</button>
+            <button className="edit-btn patrimoine-form-close" aria-label="Fermer" onClick={() => setForm(null)}><Icon name="close" /></button>
             <PropertyForm
               properties={properties}
               initialMode={form.mode}

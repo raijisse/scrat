@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAppData } from "../../AppDataContext";
 import { BottomSheet } from "./BottomSheet";
 import "./ProfileSheet.css";
+import { Icon } from "../icons/Icon";
 
 interface Props {
   open: boolean;
@@ -55,7 +56,7 @@ export function ProfileSheet({ open, onClose }: Props) {
         >
           <span className="profile-row-avatar" style={{ background: p.color }}>{p.name[0]?.toUpperCase() ?? "?"}</span>
           <span className="profile-row-name">{p.name}</span>
-          {p.id === currentProfile && <span className="profile-row-check" aria-hidden="true">✓</span>}
+          {p.id === currentProfile && <span className="profile-row-check" aria-hidden="true"><Icon name="check" /></span>}
         </button>
       ))}
       {adding ? (
@@ -68,8 +69,8 @@ export function ProfileSheet({ open, onClose }: Props) {
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-            <button type="submit" className="profile-add-confirm" aria-label="Ajouter" disabled={submitting}>✓</button>
-            <button type="button" className="profile-add-cancel" aria-label="Annuler" onClick={cancelAdd}>✕</button>
+            <button type="submit" className="profile-add-confirm" aria-label="Ajouter" disabled={submitting}><Icon name="check" /></button>
+            <button type="button" className="profile-add-cancel" aria-label="Annuler" onClick={cancelAdd}><Icon name="close" /></button>
           </form>
           {error && <p className="profile-add-error" role="alert">{error}</p>}
         </>

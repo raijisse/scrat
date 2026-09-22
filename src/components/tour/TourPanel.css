@@ -39,6 +39,6 @@
 .tour-ring {
   box-shadow: 0 0 0 2px var(--violet, #8b5cf6), 0 0 0 7px rgba(139, 92, 246, 0.25) !important;
   border-radius: 12px;
-  transition: box-shadow 0.2s ease;
+  transition: box-shadow var(--d-fast) var(--ease);
   scroll-margin: 80px;
 }

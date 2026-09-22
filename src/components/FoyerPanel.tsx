@@ -3,6 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { Household, TaxSaving, Profile, SimResult, CeilingStatus } from "../types";
 import { useMoney } from "../utils/money";
 import "./FoyerPanel.css";
+import { Icon } from "./icons/Icon";
 
 interface Props {
   household: Household;
@@ -33,7 +34,7 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling, onE
       <section className="foyer-panel foyer-incomplete">
         <header className="foyer-head">
           <span className="foyer-title">{household.label} — économie d'impôt</span>
-          {onEdit && <button className="edit-btn" aria-label="Éditer le foyer" onClick={onEdit}>✎</button>}
+          {onEdit && <button className="edit-btn" aria-label="Éditer le foyer" onClick={onEdit}><Icon name="edit" /></button>}
         </header>
         <p className="foyer-hint">À compléter : renseigne le revenu et les parts du foyer.</p>
       </section>
@@ -49,7 +50,7 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling, onE
             {integrated ? "Vue intégrée" : "Vue cloisonnée"}
           </button>
         )}
-        {onEdit && <button className="edit-btn" aria-label="Éditer le foyer" onClick={onEdit}>✎</button>}
+        {onEdit && <button className="edit-btn" aria-label="Éditer le foyer" onClick={onEdit}><Icon name="edit" /></button>}
       </header>
       {saving.total_deductible === 0 ? (
         <p className="foyer-zero">

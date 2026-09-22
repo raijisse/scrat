@@ -1,0 +1,137 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+/**
+ * Garde-fou de contraste sur la charte.
+ *
+ * L'app a déjà vécu avec des tokens illisibles pendant des mois sans que rien
+ * ne le signale : --text-tertiary à 2.57:1, --section-immo à 2.12:1, une carte
+ * blanche à 1.04:1 de son fond. Aucun test ne pouvait échouer, parce que rien
+ * ne mesurait. Ce fichier mesure.
+ *
+ * Il lit les vraies valeurs de styles.css — pas une copie — et les compare aux
+ * seuils WCAG applicables selon le RÔLE du token.
+ */
+
+const css = readFileSync(resolve(__dirname, "../styles.css"), "utf8");
+
+/** Extrait le bloc de déclarations d'un sélecteur de thème. */
+function themeBlock(selector: string): Record<string, string> {
+  const start = css.indexOf(selector);
+  if (start < 0) throw new Error(`sélecteur ${selector} introuvable`);
+  let depth = 0;
+  let i = css.indexOf("{", start);
+  const open = i;
+  for (; i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    else if (css[i] === "}" && --depth === 0) break;
+  }
+  const body = css.slice(open + 1, i);
+  const out: Record<string, string> = {};
+  for (const m of body.matchAll(/--([\w-]+):\s*([^;]+);/g)) out[m[1]] = m[2].trim();
+  return out;
+}
+
+const HALO = themeBlock(':root,\n[data-theme="halo"]');
+const GEEK = themeBlock('[data-theme="geek"]');
+
+// ── Contraste WCAG 2.x ───────────────────────────────────────────────────────
+const channel = (c: number) => {
+  const s = c / 255;
+  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+};
+
+function luminance(hex: string): number {
+  const h = hex.trim().replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) throw new Error(`couleur non hexadécimale : ${hex}`);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function ratio(a: string, b: string): number {
+  const [la, lb] = [luminance(a), luminance(b)];
+  const [hi, lo] = la > lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Le fond le plus exigeant d'un thème pour du texte : celui dont la luminance
+ *  est la plus proche de celle du texte. En sombre c'est la surface la plus
+ *  claire, en clair la plus sombre — c'est exactement ce qu'on oublie à la main. */
+function hardestBackground(theme: Record<string, string>): string {
+  const surfaces = ["bg-primary", "bg-card", "bg-elevated", "bg-soft", "bg-row-hover"]
+    .map((k) => theme[k])
+    .filter((v) => v?.startsWith("#"));
+  const dark = luminance(theme["bg-primary"]) < 0.5;
+  return surfaces.reduce((acc, s) =>
+    (dark ? luminance(s) > luminance(acc) : luminance(s) < luminance(acc)) ? s : acc);
+}
+
+const THEMES: [string, Record<string, string>][] = [["halo", HALO], ["geek", GEEK]];
+
+describe.each(THEMES)("charte — thème %s", (_theme, T) => {
+  const worst = hardestBackground(T);
+
+  it("le fond le plus exigeant est bien identifié", () => {
+    expect(worst).toMatch(/^#[0-9A-Fa-f]{6}$/);
+  });
+
+  // Texte courant : 4.5:1 sur le fond le plus exigeant du thème.
+  it.each(["text-primary", "text-secondary", "text-tertiary", "text-bright"])(
+    "--%s tient 4.5:1 sur le fond le plus exigeant",
+    (token) => {
+      const r = ratio(T[token], worst);
+      expect(`${token} ${T[token]} sur ${worst} = ${r.toFixed(2)}:1`)
+        .toBe(`${token} ${T[token]} sur ${worst} = ${r.toFixed(2)}:1`);
+      expect(r).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  // Objets graphiques porteurs de sens (WCAG 1.4.11) : 3:1.
+  it.each(["section-invest", "section-livrets", "section-immo", "section-crypto"])(
+    "--%s tient 3:1 sur --bg-card (pastille, segment, donut)",
+    (token) => {
+      expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  // Les mêmes couleurs quand elles portent du texte : 4.5:1.
+  it.each(["section-invest-ink", "section-livrets-ink", "section-immo-ink", "section-crypto-ink"])(
+    "--%s tient 4.5:1 sur --bg-card (la couleur porte du texte)",
+    (token) => {
+      expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  // Performance : du texte, donc 4.5:1.
+  it.each(["green", "red", "violet"])("--%s tient 4.5:1 sur --bg-card", (token) => {
+    expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("--violet-on est lisible sur un aplat --violet", () => {
+    expect(ratio(T["violet-on"], T["violet"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("la carte se détache du fond", () => {
+    // Pas un seuil WCAG — une exigence de la refonte. En dessous, la carte est
+    // invisible et la hiérarchie repose sur une surface qu'on ne voit pas.
+    expect(ratio(T["bg-card"], T["bg-primary"])).toBeGreaterThanOrEqual(1.06);
+  });
+
+  it("le survol d'une ligne se distingue de la carte", () => {
+    expect(ratio(T["bg-row-hover"], T["bg-card"])).toBeGreaterThanOrEqual(1.06);
+  });
+});
+
+describe("charte — cohérence entre les deux thèmes", () => {
+  it("les deux thèmes déclarent exactement les mêmes tokens", () => {
+    expect(Object.keys(GEEK).sort()).toEqual(Object.keys(HALO).sort());
+  });
+
+  it("une seule paire de familles typographiques, et la même des deux côtés", () => {
+    expect(GEEK["font-family"]).toBe(HALO["font-family"]);
+    expect(GEEK["font-num"]).toBe(HALO["font-num"]);
+    const families = [...css.matchAll(/family=([A-Za-z+]+)/g)].map((m) => m[1]);
+    expect(families).toEqual(["Instrument+Sans", "Martian+Mono"]);
+  });
+});

@@ -5,27 +5,52 @@
 }
 
 .total-annual {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   font-size: 16px;
   font-weight: 700;
 }
 
 .total-overall {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--text-secondary);
 }
 
 .total-overall-pct {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   margin-left: 4px;
   font-size: 10px;
   opacity: 0.7;
 }
 
 .total-balance {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   font-size: 16px;
   font-weight: 700;
 }
 
 .total-current {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   color: var(--green);
 }
 
@@ -34,6 +59,11 @@
 }
 
 .total-target {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
@@ -66,6 +96,8 @@
   white-space: nowrap;
 }
 
+/* <button> et non <div onClick> : le repli du panneau de simulation n'existait
+   pas au clavier. Reset des styles natifs, l'apparence ne change pas. */
 .sim-toggle {
   font-size: 11px;
   color: var(--text-secondary);
@@ -73,6 +105,12 @@
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   padding: 2px 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: 0;
+  font-family: inherit;
+  text-align: left;
 }
 
 .sim-panel {

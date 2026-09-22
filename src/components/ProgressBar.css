@@ -9,7 +9,13 @@
 
 .progress-bar-fill {
   height: 100%;
-  transition: width 4s cubic-bezier(0.22, 1, 0.36, 1);
+  width: 100%;
+  /* La barre se révèle par clip-path, pas par width. `width` forçait un calcul
+     de layout à chaque frame — sur 4 s, ~240 reflows pour une seule barre.
+     clip-path n'en déclenche aucun. Pourquoi pas scaleX : le remplissage porte
+     un linear-gradient, qu'un scaleX aurait comprimé au lieu de le révéler. */
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path var(--d-route) var(--ease);
   opacity: 0.85;
   background-image: linear-gradient(
     90deg,
@@ -33,6 +39,11 @@
 }
 
 .progress-bar-label {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   position: absolute;
   right: 6px;
   top: 50%;

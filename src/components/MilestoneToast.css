@@ -13,7 +13,7 @@
   padding: 8px 20px;
   border-radius: 4px;
   opacity: 0;
-  transition: all 0.3s ease;
+  transition: var(--t-surface);
   z-index: 1000;
   pointer-events: none;
 }

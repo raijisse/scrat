@@ -5,6 +5,7 @@ import { computeStreak, startOfYearBalance, categoryOf } from "../utils";
 import { useMoney } from "../utils/money";
 import { computeMonthlyGains } from "../utils/monthlyGains";
 import "./TotalCard.css";
+import { Icon } from "./icons/Icon";
 
 function formatCountdown(dateStr: string | null): string | null {
   if (!dateStr) return null;
@@ -210,7 +211,7 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
         <div className="total-projection">
           {countdown ? (
             <span style={{ color: onTrack ? "var(--green)" : "var(--orange)" }}>
-              {countdown} {onTrack ? "✓" : "⚠"}
+              {countdown} <Icon name={onTrack ? "check" : "alert"} size={13} />
             </span>
           ) : (
             <span style={{ color: "var(--text-secondary)" }}>
@@ -225,9 +226,14 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
         )}
       </div>
 
-      <div className="sim-toggle" onClick={() => setSimOpen(!simOpen)}>
+      <button
+        type="button"
+        className="sim-toggle"
+        aria-expanded={simOpen}
+        onClick={() => setSimOpen(!simOpen)}
+      >
         Simuler {simOpen ? "\u25BE" : "\u25B8"}
-      </div>
+      </button>
 
       {simOpen && (
         <div className="sim-panel">

@@ -21,6 +21,7 @@ import {
 } from "../utils/chartSeries";
 import type { Period } from "../components/PeriodTabs";
 import "./DashboardPage.css";
+import { Money } from "../components/Money";
 
 export function DashboardPage() {
   const money = useMoney();
@@ -216,7 +217,7 @@ export function DashboardPage() {
                   style={{ background: s.color }}
                 />
                 <span className="dashboard-section-label">{s.label}</span>
-                <span className="dashboard-section-total">{money(s.total, currency)}</span>
+                <span className="dashboard-section-total"><Money value={s.total} currency={currency} className="num-sm" /></span>
                 <span className="dashboard-section-pct">
                   {`${((s.total / sectionTotal) * 100).toFixed(0)}%`}
                 </span>

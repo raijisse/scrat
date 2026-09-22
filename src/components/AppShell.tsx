@@ -1,18 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { SearchPalette } from "./SearchPalette";
+import { RouteTransition } from "./RouteTransition";
 import { useAppData } from "../AppDataContext";
+import { computeSectionTotals } from "../utils/sectionTotals";
+import { buildCrumbs } from "../utils/crumbs";
 import { useReviewReminder } from "../utils/reviewReminder";
 import { OfflineBanner } from "./OfflineBanner";
 import "./AppShell.css";
+import { Icon } from "./icons/Icon";
 
 const isTouchDevice = typeof window !== "undefined"
   && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
 export function AppShell() {
-  const { profiles, currentProfile, switchProfile, addProfile, accounts, loading, reload } = useAppData();
+  const { profiles, currentProfile, switchProfile, addProfile, accounts, loading, reload,
+          projection, snapshots, netWorth, currency } = useAppData();
+  // Même calcul que le dashboard (utils/sectionTotals), jamais un second calcul
+  // local : deux calculs du même chiffre finissent par diverger en silence.
+  const sectionTotals = computeSectionTotals(accounts, projection?.per_account ?? [], snapshots, netWorth);
+  // Le fil d'ariane est construit ici : seul AppShell connaît les comptes, et la
+  // Topbar reste ainsi présentable sans contexte de données.
+  const { pathname } = useLocation();
+  const crumbs = buildCrumbs(pathname, accounts);
   useReviewReminder();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
@@ -106,15 +118,18 @@ export function AppShell() {
           accountsCount={accounts.length}
           onRefresh={() => reload()}
           loading={loading}
-          onSearchClick={() => { setSearchOpen(true); setSidebarOpen(false); }}
+          totals={sectionTotals}
+          currency={currency}
         />
       </div>
       <div className="appshell-main">
         <Topbar
+          crumbs={crumbs}
           onBurgerClick={() => setSidebarOpen(true)}
           loading={loading}
           sidebarOpen={sidebarOpen}
           onRefresh={() => reload()}
+          onSearchClick={() => setSearchOpen(true)}
         />
         {pullDistance > 0 && (
           <div className="pull-indicator" style={{ height: pullDistance }}>
@@ -124,7 +139,7 @@ export function AppShell() {
                 transform: refreshing ? undefined : `rotate(${Math.min(pullDistance / 50, 1) * 180}deg)`,
               }}
             >
-              ↻
+              <Icon name="refresh" />
             </span>
           </div>
         )}
@@ -136,7 +151,9 @@ export function AppShell() {
           onTouchEnd={isTouchDevice ? onTouchEnd : undefined}
         >
           <OfflineBanner />
-          <Outlet />
+          <RouteTransition>
+            <Outlet />
+          </RouteTransition>
         </main>
       </div>
       <SearchPalette open={searchOpen} onClose={closeSearch} />

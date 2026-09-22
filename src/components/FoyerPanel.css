@@ -7,7 +7,7 @@
   flex-direction: column;
   gap: 8px;
   box-shadow: var(--shadow-card);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease);
 }
 
 .foyer-panel:hover {
@@ -45,7 +45,7 @@
   padding: 3px 8px;
   border-radius: 4px;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
 }
 
 .foyer-toggle:hover {

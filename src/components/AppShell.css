@@ -71,8 +71,16 @@
   padding-top: max(36px, env(safe-area-inset-top));
 }
 
+/* La Topbar occupe désormais le haut de la colonne principale. On pousse donc
+   la COLONNE sous la bande de déplacement de 36px, au lieu de compenser dans le
+   padding du contenu : sans ça la bande fixe (z-index 40) recouvrirait la barre
+   et volerait ses clics — recherche et fil d'ariane compris. */
+.tauri .appshell-main {
+  padding-top: max(36px, env(safe-area-inset-top));
+}
+
 .tauri .appshell-content {
-  --content-pad-y: 38px;
+  --content-pad-y: 22px;
 }
 
 @media (max-width: 599px) {
@@ -89,7 +97,7 @@
     z-index: 90;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s;
+    transition: opacity var(--d-fast) var(--ease);
   }
   .appshell-backdrop-visible {
     opacity: 1;
@@ -112,7 +120,7 @@
 
 .pull-icon {
   display: inline-block;
-  transition: transform 0.1s ease-out;
+  transition: transform var(--d-fast) var(--ease);
 }
 
 .pull-spinning {

@@ -5,12 +5,12 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
-  transition: background 0.12s;
+  transition: background-color var(--d-fast) var(--ease);
   font-size: 12px;
 }
 
 .account-row:hover {
-  background: var(--bg-soft);
+  background: var(--bg-row-hover);
 }
 
 .account-row:last-child {
@@ -39,6 +39,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-primary, #e0e0e0);
+  text-align: left;
+  width: 100%;
 }
 
 .account-row-owner {
@@ -46,7 +48,34 @@
   color: var(--text-secondary, #888);
 }
 
+/* Ces trois-là sont des <button> : le libellé ouvre le compte, les deux autres
+   basculent l'affichage % / €. C'étaient des <span onClick>, donc ces actions
+   n'existaient pas au clavier. Reset des styles natifs pour qu'ils continuent de
+   se lire comme du texte et des valeurs, pas comme des commandes. */
+.account-row-name,
+.account-row-value,
+.account-row-perf {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
 .account-row-value {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   flex: 0 0 96px;
   font-size: 12px;
   font-weight: 500;
@@ -77,18 +106,31 @@
 .account-row-gauge-fill {
   display: block;
   height: 100%;
+  width: 100%;
   background: var(--violet, #7c3aed);
   border-radius: 2px;
-  transition: width 0.3s;
+  /* scaleX et non width : la jauge est d'une seule couleur, donc rien à
+     déformer, et le transform ne déclenche aucun calcul de layout. */
+  transform-origin: left center;
+  transition: transform var(--d-fast) var(--ease);
 }
 
 .account-row-pct {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   font-weight: 600;
+  color: var(--text-secondary);
 }
 
-.account-row-pct.violet {
-  color: var(--violet, #7c3aed);
+/* Le violet marquait CHAQUE pourcentage, donc il n'en distinguait aucun.
+   Il ne reste que sur l'objectif atteint — le seul cas où le chiffre est
+   une nouvelle et pas une mesure. */
+.account-row-pct.reached {
+  color: var(--violet);
 }
 
 .account-row-perf {
@@ -107,6 +149,15 @@
   color: var(--red, #ef4444);
 }
 
+/* Un groupe de comptes est une surface, comme les sections du dashboard :
+   c'est le fond qui le détache de la page, plus une bordure. */
+.account-row-group {
+  background: var(--bg-card);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
 /* Group header */
 .account-group-head {
   display: flex;
@@ -123,9 +174,87 @@
 }
 
 .account-group-head-subtotal {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-primary, #e0e0e0);
   text-transform: none;
   letter-spacing: 0;
 }
+
+/* ── Tendance et poids (refonte : « poids + sparkline », décidé avec Régis) ──
+   La variation du jour a été écartée : elle n'existe que pour les lignes
+   cotées et aurait affiché « — » sur les livrets et l'immobilier — une colonne
+   creuse sur la moitié du tableau. */
+.account-row-spark {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  /* Neutre : la tendance se lit à la FORME. Le vert et le rouge restent
+     réservés à la performance chiffrée, sinon dix comptes font vingt objets
+     colorés et plus rien ne ressort. */
+  color: var(--text-tertiary);
+  opacity: 0.85;
+}
+
+.account-row:hover .account-row-spark {
+  color: var(--violet);
+  opacity: 1;
+}
+
+.sparkline { display: block; }
+.sparkline-empty { display: inline-block; width: 54px; height: 18px; }
+
+.account-row-weight {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.06em;
+  font-size: var(--fs-1);
+  color: var(--text-tertiary);
+  min-width: 30px;
+  text-align: right;
+}
+
+/* La colonne de métriques s'élargit pour absorber le poids sans écraser la
+   jauge d'objectif. */
+.account-row-metric {
+  flex: 0 0 176px;
+}
+
+/* ── En-têtes de colonnes ──
+   La ligne aligne trois nombres en pourcentage (objectif, performance, poids).
+   Sans intitulé, rien ne les distingue — c'est ce qui manquait par rapport à la
+   maquette, où c'était un tableau à en-têtes. */
+.account-row-heads {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-tertiary);
+}
+
+/* Les gabarits recopient ceux de la ligne, pastille comprise (8px + 8px de
+   gouttière), sinon les intitulés ne tombent pas sur leurs colonnes. */
+.account-row-head-name { flex: 1; min-width: 0; padding-left: 16px; }
+.account-row-head-spark { flex: 0 0 54px; text-align: center; }
+.account-row-head-value { flex: 0 0 96px; text-align: right; padding-right: 10px; }
+.account-row-head-metric {
+  flex: 0 0 176px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.account-row-head-metric span:nth-child(1) { flex: 0 0 58px; text-align: right; }
+.account-row-head-metric span:nth-child(2) { flex: 0 0 64px; text-align: right; padding-right: 8px; }
+.account-row-head-metric span:nth-child(3) { flex: 0 0 30px; text-align: right; }
