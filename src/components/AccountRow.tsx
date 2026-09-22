@@ -80,7 +80,9 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
                 style={{ transform: `scaleX(${Math.min(progressPct, 100) / 100})` }}
               />
             </span>
-            <span className="account-row-pct violet">{progressPct.toFixed(0)}%</span>
+            <span className={`account-row-pct${progressPct >= 100 ? " reached" : ""}`}>
+              {progressPct.toFixed(0)}%
+            </span>
           </>
         ) : (
           <span className="account-row-pct">—</span>

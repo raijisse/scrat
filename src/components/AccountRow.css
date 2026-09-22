@@ -10,7 +10,7 @@
 }
 
 .account-row:hover {
-  background: var(--bg-soft);
+  background: var(--bg-row-hover);
 }
 
 .account-row:last-child {
@@ -108,10 +108,14 @@
 .account-row-pct {
   font-size: 10px;
   font-weight: 600;
+  color: var(--text-secondary);
 }
 
-.account-row-pct.violet {
-  color: var(--violet, #7c3aed);
+/* Le violet marquait CHAQUE pourcentage, donc il n'en distinguait aucun.
+   Il ne reste que sur l'objectif atteint — le seul cas où le chiffre est
+   une nouvelle et pas une mesure. */
+.account-row-pct.reached {
+  color: var(--violet);
 }
 
 .account-row-perf {
@@ -128,6 +132,15 @@
 
 .account-row-perf.negative {
   color: var(--red, #ef4444);
+}
+
+/* Un groupe de comptes est une surface, comme les sections du dashboard :
+   c'est le fond qui le détache de la page, plus une bordure. */
+.account-row-group {
+  background: var(--bg-card);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 10px;
 }
 
 /* Group header */

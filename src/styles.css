@@ -56,11 +56,23 @@
 [data-theme="halo"] {
   --font-family: 'Space Grotesk', sans-serif;
 
-  --bg-primary: #fafafb;
+  /* Trois surfaces. En thème clair l'élévation se lit à l'envers du sombre :
+     le fond est le plus GRIS et on monte vers le blanc.
+     Le fond passe de #fafafb à #f2f3f5 : à #fafafb, une carte blanche posée
+     dessus donnait 1.043:1, soit une carte invisible — la hiérarchie reposait
+     sur une surface qu'on ne voyait pas. À #f2f3f5 la séparation est 1.110:1,
+     exactement celle du thème sombre (#22222e sur #1a1a24 = 1.098:1).
+     --bg-elevated reste blanc comme --bg-card : en clair, ce qui flotte se
+     distingue par sa bordure et son ombre, pas par son fond. */
+  --bg-primary: #f2f3f5;
   --bg-card: #ffffff;
   --bg-elevated: #ffffff;
   --bg-sidebar: #ffffff;
   --bg-soft: #f9fafb;
+  /* « Un cran d'élévation » n'est pas un token fixe : c'est une direction qui
+     s'inverse selon le thème. En clair on descend sous la carte blanche, en
+     sombre on monte au-dessus de la carte sombre. D'où ce token dédié. */
+  --bg-row-hover: #f0f1f4;
 
   --border: #e5e7eb;
   --border-strong: #d4d4d8;
@@ -71,7 +83,7 @@
      secondary 5.71:1 · tertiary 4.59:1 — l'ancien tertiary #9ca3af tombait à 2.43:1. */
   --text-primary: #111827;
   --text-secondary: #5C6472;
-  --text-tertiary: #697382;
+  --text-tertiary: #656E7D;
   --text-bright: #111827;
 
   --violet: #7c3aed;
@@ -129,6 +141,8 @@
   --bg-elevated: #2a2a36;
   --bg-sidebar: #16161e;
   --bg-soft: #1f1f2a;
+  /* En sombre, un cran d'élévation monte : cf. le commentaire du thème halo. */
+  --bg-row-hover: #2a2a36;
 
   --border: #2e2e3e;
   --border-strong: #3e3e52;
