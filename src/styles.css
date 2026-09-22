@@ -254,6 +254,12 @@ body {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.06em;
+  /* Resserrage des espaces : Martian Mono les rend à la chasse pleine, et sans
+     lui « 54 645 € » se disloque en trois morceaux.
+     Il n'est appliqué QU'ICI, sur le span de <Money>, dont le contenu est
+     purement numérique. Posé sur un conteneur mixte il est hérité par les
+     libellés enfants et mange leurs espaces : « Cette année : 500 € épargnés »
+     devenait « Cetteannée:500€épargnés ». */
   word-spacing: -0.14em;
 }
 

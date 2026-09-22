@@ -51,9 +51,6 @@
      de Martian Mono, sans quoi un montant prend une ligne et demie. */
   font-family: var(--font-num);
   letter-spacing: -0.06em;
-  /* Martian Mono rend l'espace à la chasse pleine : sans resserrage,
-     « 54 645 € » se disloque en trois morceaux. */
-  word-spacing: -0.14em;
   font-variant-numeric: tabular-nums;
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
@@ -64,9 +61,6 @@
      de Martian Mono, sans quoi un montant prend une ligne et demie. */
   font-family: var(--font-num);
   letter-spacing: -0.06em;
-  /* Martian Mono rend l'espace à la chasse pleine : sans resserrage,
-     « 54 645 € » se disloque en trois morceaux. */
-  word-spacing: -0.14em;
   font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   min-width: 90px;
@@ -104,9 +98,6 @@
      de Martian Mono, sans quoi un montant prend une ligne et demie. */
   font-family: var(--font-num);
   letter-spacing: -0.06em;
-  /* Martian Mono rend l'espace à la chasse pleine : sans resserrage,
-     « 54 645 € » se disloque en trois morceaux. */
-  word-spacing: -0.14em;
   font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
