@@ -1,4 +1,6 @@
 import { useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { accountTitleLayoutId, routeTransition, staggerDelay, uiTransition } from "../motion";
 import type { Account } from "../types";
 import { sidebarSection } from "../utils";
 import { useMoney } from "../utils/money";
@@ -15,9 +17,11 @@ export interface AccountRowProps {
   ownerName: string;
   currency: string;
   rowRef?: (el: HTMLElement | null) => void;
+  /** Rang dans la liste — donne son délai à la cascade d'entrée. */
+  index?: number;
 }
 
-export function AccountRow({ account, currentBalance, progressPct, gainEur, lifetimeVersed, ownerName, currency, rowRef }: AccountRowProps) {
+export function AccountRow({ account, currentBalance, progressPct, gainEur, lifetimeVersed, ownerName, currency, rowRef, index = 0 }: AccountRowProps) {
   const navigate = useNavigate();
   const money = useMoney();
   const { unit, toggleUnit } = usePerfUnit();
@@ -37,16 +41,31 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
   // Le libellé du compte porte désormais l'action : c'est lui qu'on atteint au
   // clavier. Le clic sur toute la ligne reste, en confort souris uniquement.
   return (
-    <div ref={rowRef} className="account-row" onClick={open}>
+    <motion.div
+      ref={rowRef}
+      className="account-row"
+      onClick={open}
+      initial={{ opacity: 0, y: 5 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ ...uiTransition, delay: staggerDelay(index) }}
+    >
       <span className="account-row-dot" style={{ background: dotColor }} aria-hidden />
       <span className="account-row-info">
-        <button
+        {/* layoutId : ce libellé et le <h1> de ComptesDetailPage sont le MÊME
+            objet aux yeux de framer-motion. À la navigation, il se déplace et
+            change d'échelle au lieu de disparaître pour être remplacé — c'est
+            ce qui fait qu'on ne perd pas des yeux le compte qu'on vient
+            d'ouvrir. Un compte n'est rendu que par une seule page à la fois
+            (/investissements, /livrets ou /crypto), donc l'id reste unique. */}
+        <motion.button
+          layoutId={accountTitleLayoutId(account.id)}
+          transition={routeTransition}
           type="button"
           className="account-row-name"
           onClick={(e) => { e.stopPropagation(); open(); }}
         >
           {account.label}
-        </button>
+        </motion.button>
         <span className="account-row-owner">{ownerName}</span>
       </span>
       <button type="button" className="account-row-value" title="Cliquer pour basculer % / €" onClick={toggle}>
@@ -70,6 +89,6 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
           {perfLabel}
         </button>
       </span>
-    </div>
+    </motion.div>
   );
 }

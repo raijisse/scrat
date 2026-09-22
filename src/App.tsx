@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import { AppShell } from "./components/AppShell";
 import { MobileShell } from "./components/mobile/MobileShell";
 import { ServerSetup } from "./components/ServerSetup";
@@ -88,30 +89,36 @@ function App() {
   }, []);
 
   return (
-    <BrowserRouter>
-      <AppDataProvider
-        onMilestone={(msg) => setMilestoneMsg(msg)}
-        onCoinCelebrate={() => setCoinTrigger((n) => n + 1)}
-      >
-        <PrivacyProvider>
-          <PerfUnitProvider>
-            <CoinCelebration trigger={coinTrigger} />
-            {milestoneMsg && (
-              <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
-            )}
-            <AppOverlays />
-            <TourProvider>
-              <OnboardingGate />
-              <AppShellRoutes />
-              <TourPanel />
-            </TourProvider>
-            {serverModalOpen && (
-              <ServerSetup asModal onClose={() => setServerModalOpen(false)} />
-            )}
-          </PerfUnitProvider>
-        </PrivacyProvider>
-      </AppDataProvider>
-    </BrowserRouter>
+    // reducedMotion="user" : framer-motion coupe de lui-même les animations de
+    // transform et de layout quand le système le demande. C'est le pendant JS du
+    // garde @media global de styles.css — sans lui, le CSS serait protégé et pas
+    // les transitions de route ni l'élément partagé.
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <AppDataProvider
+          onMilestone={(msg) => setMilestoneMsg(msg)}
+          onCoinCelebrate={() => setCoinTrigger((n) => n + 1)}
+        >
+          <PrivacyProvider>
+            <PerfUnitProvider>
+              <CoinCelebration trigger={coinTrigger} />
+              {milestoneMsg && (
+                <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
+              )}
+              <AppOverlays />
+              <TourProvider>
+                <OnboardingGate />
+                <AppShellRoutes />
+                <TourPanel />
+              </TourProvider>
+              {serverModalOpen && (
+                <ServerSetup asModal onClose={() => setServerModalOpen(false)} />
+              )}
+            </PerfUnitProvider>
+          </PrivacyProvider>
+        </AppDataProvider>
+      </BrowserRouter>
+    </MotionConfig>
   );
 }
 

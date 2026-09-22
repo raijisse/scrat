@@ -1,5 +1,7 @@
 import { useState, useRef } from "react";
 import { useParams, Navigate, Link, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { accountTitleLayoutId, routeTransition } from "../motion";
 import { useAppData } from "../AppDataContext";
 import { invoke } from "../invoke-adapter";
 import { accountEntriesNewestFirst } from "../utils/accountHistory";
@@ -191,7 +193,11 @@ export function ComptesDetailPage() {
 
         <header className="compte-detail-head">
           <span className="account-dot" style={{ background: section === "investissements" ? "var(--section-invest)" : section === "crypto" ? "var(--section-crypto)" : "var(--section-livrets)" }} aria-hidden />
-          <h1>{account.label}</h1>
+          {/* L'autre extrémité du fil : même layoutId que le libellé de la ligne
+              dans AccountRow. Voir src/motion.ts. */}
+          <motion.h1 layoutId={accountTitleLayoutId(account.id)} transition={routeTransition}>
+            {account.label}
+          </motion.h1>
           {maturity && (
             <div className="compte-detail-maturity">
               {maturity.needs_opening_date ? (

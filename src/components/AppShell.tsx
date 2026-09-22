@@ -3,6 +3,7 @@ import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { SearchPalette } from "./SearchPalette";
+import { RouteTransition } from "./RouteTransition";
 import { useAppData } from "../AppDataContext";
 import { useReviewReminder } from "../utils/reviewReminder";
 import { OfflineBanner } from "./OfflineBanner";
@@ -136,7 +137,9 @@ export function AppShell() {
           onTouchEnd={isTouchDevice ? onTouchEnd : undefined}
         >
           <OfflineBanner />
-          <Outlet />
+          <RouteTransition>
+            <Outlet />
+          </RouteTransition>
         </main>
       </div>
       <SearchPalette open={searchOpen} onClose={closeSearch} />

@@ -20,10 +20,11 @@ export function AccountRowGroup({ label, rows, currency, rowRef }: Props) {
         <span>{label}</span>
         <span className="account-group-head-subtotal">{money(subtotal, currency)}</span>
       </div>
-      {rows.map(({ perfPct: _perfPct, ...r }) => (
+      {rows.map(({ perfPct: _perfPct, ...r }, i) => (
         <AccountRow
           key={r.account.id}
           {...r}
+          index={i}
           currency={currency}
           rowRef={rowRef ? (el) => rowRef(r.account.id, el) : undefined}
         />
