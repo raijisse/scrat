@@ -1,5 +1,5 @@
 .sidebar {
-  width: 184px;
+  width: 208px;
   flex-shrink: 0;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
@@ -344,4 +344,59 @@
   .sidebar-brand { flex-direction: row; align-items: center; }
   .sidebar-refresh { display: none; }
   .sidebar-loupe { display: inline-flex; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Navigation groupée et chiffrée (refonte Nuit Instrument).
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.sidebar-wordmark {
+  font-size: var(--fs-4);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text-bright);
+  margin-right: auto;
+}
+
+.sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar-group + .sidebar-group {
+  margin-top: var(--sp-4);
+}
+
+/* Le micro-label en capitales espacées : c'est le seul endroit où la largeur
+   de Martian Mono devient une qualité. */
+.sidebar-group-head {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--text-tertiary);
+  padding: 0 var(--sp-2) 6px;
+}
+
+/* Le montant à droite de l'entrée. C'est lui qui transforme une liste de liens
+   en tableau de bord — et les chiffres étaient déjà calculés. */
+.sidebar-amount {
+  margin-left: auto;
+  font-size: var(--fs-1);
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.sidebar-item-active .sidebar-amount {
+  color: var(--violet-lift, var(--violet));
+}
+
+/* Le libellé cède la place au montant plutôt que de le pousser dehors. */
+.sidebar-item .sidebar-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -30,7 +30,10 @@ describe("Sidebar", () => {
 
   it("does not show Patrimoine nav item", () => {
     renderAt("/");
-    expect(screen.queryByText("Patrimoine")).not.toBeInTheDocument();
+    // Le test vise la ROUTE /patrimoine, supprimée. Depuis le regroupement de
+    // la nav, « Patrimoine » est aussi l'intitulé d'un groupe — on interroge
+    // donc les liens, ce qui est de toute façon plus proche de l'intention.
+    expect(screen.queryByRole("link", { name: /Patrimoine/ })).not.toBeInTheDocument();
   });
 
   it("marks the Dashboard item as active on /", () => {

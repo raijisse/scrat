@@ -5,6 +5,7 @@ import { Topbar } from "./Topbar";
 import { SearchPalette } from "./SearchPalette";
 import { RouteTransition } from "./RouteTransition";
 import { useAppData } from "../AppDataContext";
+import { computeSectionTotals } from "../utils/sectionTotals";
 import { useReviewReminder } from "../utils/reviewReminder";
 import { OfflineBanner } from "./OfflineBanner";
 import "./AppShell.css";
@@ -14,7 +15,11 @@ const isTouchDevice = typeof window !== "undefined"
   && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
 export function AppShell() {
-  const { profiles, currentProfile, switchProfile, addProfile, accounts, loading, reload } = useAppData();
+  const { profiles, currentProfile, switchProfile, addProfile, accounts, loading, reload,
+          projection, snapshots, netWorth, currency } = useAppData();
+  // Même calcul que le dashboard (utils/sectionTotals), jamais un second calcul
+  // local : deux calculs du même chiffre finissent par diverger en silence.
+  const sectionTotals = computeSectionTotals(accounts, projection?.per_account ?? [], snapshots, netWorth);
   useReviewReminder();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
@@ -109,6 +114,8 @@ export function AppShell() {
           onRefresh={() => reload()}
           loading={loading}
           onSearchClick={() => { setSearchOpen(true); setSidebarOpen(false); }}
+          totals={sectionTotals}
+          currency={currency}
         />
       </div>
       <div className="appshell-main">

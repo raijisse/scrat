@@ -3,19 +3,48 @@ import { NavLink } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
 import { PrivacyToggle } from "./PrivacyToggle";
 import { NavIcon, type NavIconName } from "./icons/NavIcon";
+import { Money } from "./Money";
+import type { SectionTotals } from "../utils/sectionTotals";
 import type { Profile } from "../types";
 import "./Sidebar.css";
 import { Icon } from "./icons/Icon";
 
-const NAV_ITEMS: { to: string; label: string; icon: NavIconName; end?: boolean }[] = [
-  { to: "/", label: "Dashboard", icon: "home", end: true },
-  { to: "/investissements", label: "Actions & Fonds", icon: "invest" },
-  { to: "/livrets", label: "Livrets", icon: "livrets" },
-  { to: "/crypto", label: "Crypto", icon: "crypto" },
-  { to: "/immobilier", label: "Immobilier", icon: "immo" },
-  { to: "/objectifs", label: "Objectifs", icon: "objectifs" },
-  { to: "/point", label: "Faire le point", icon: "point" },
-  { to: "/settings", label: "Réglages", icon: "settings" },
+type NavItem = {
+  to: string;
+  label: string;
+  icon: NavIconName;
+  end?: boolean;
+  /** Clé du total affiché à droite de l'entrée. Absente = pas de montant. */
+  amount?: "total" | keyof Omit<SectionTotals, "total">;
+};
+
+/**
+ * La navigation est groupée : ce qui EST le patrimoine d'un côté, ce qui sert à
+ * le PILOTER de l'autre. Huit entrées à plat ne disaient pas que « Réglages » et
+ * « Livrets » ne sont pas la même catégorie de chose.
+ *
+ * Chaque entrée de patrimoine porte son montant — c'est ce qui transforme une
+ * liste de liens en tableau de bord, et les chiffres sont déjà là.
+ */
+const NAV_GROUPS: { head: string; items: NavItem[] }[] = [
+  {
+    head: "Patrimoine",
+    items: [
+      { to: "/", label: "Dashboard", icon: "home", end: true, amount: "total" },
+      { to: "/investissements", label: "Actions & Fonds", icon: "invest", amount: "investissements" },
+      { to: "/livrets", label: "Livrets", icon: "livrets", amount: "livrets" },
+      { to: "/crypto", label: "Crypto", icon: "crypto", amount: "crypto" },
+      { to: "/immobilier", label: "Immobilier", icon: "immo", amount: "immobilier" },
+    ],
+  },
+  {
+    head: "Pilotage",
+    items: [
+      { to: "/objectifs", label: "Objectifs", icon: "objectifs" },
+      { to: "/point", label: "Faire le point", icon: "point" },
+      { to: "/settings", label: "Réglages", icon: "settings" },
+    ],
+  },
 ];
 
 interface Props {
@@ -27,9 +56,15 @@ interface Props {
   onRefresh?: () => void;
   loading?: boolean;
   onSearchClick?: () => void;
+  /** Totaux par section, calculés par AppShell via utils/sectionTotals.
+   *  Passés en PROP et non lus depuis le contexte : la sidebar reste un
+   *  composant présentable en isolation, donc testable sans monter tout
+   *  l'arbre de données. */
+  totals?: SectionTotals;
+  currency?: string;
 }
 
-export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, onSearchClick }: Props) {
+export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, onSearchClick, totals, currency = "EUR" }: Props) {
   const [addingProfile, setAddingProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [addProfileError, setAddProfileError] = useState<string | null>(null);
@@ -76,6 +111,7 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
             <path d="M48 54 L55 65 L41 65 Z" fill="#ffffff" stroke="#ffffff" strokeWidth="4" strokeLinejoin="round" />
           </svg>
         </div>
+        <span className="sidebar-wordmark">Scrat</span>
         <ThemeToggle />
         <PrivacyToggle />
         {onSearchClick && (
@@ -92,18 +128,26 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
       </div>
 
       <nav className="sidebar-nav" data-tour="nav-sections">
-        {NAV_ITEMS.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              `sidebar-item${isActive ? " sidebar-item-active" : ""}`
-            }
-          >
-            <span className="sidebar-icon"><NavIcon name={item.icon} size={17} tone="current" /></span>
-            <span className="sidebar-label">{item.label}</span>
-          </NavLink>
+        {NAV_GROUPS.map((group) => (
+          <div className="sidebar-group" key={group.head}>
+            <div className="sidebar-group-head">{group.head}</div>
+            {group.items.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `sidebar-item${isActive ? " sidebar-item-active" : ""}`
+                }
+              >
+                <span className="sidebar-icon"><NavIcon name={item.icon} size={17} tone="current" /></span>
+                <span className="sidebar-label">{item.label}</span>
+                {item.amount && totals && totals[item.amount] > 0 && (
+                  <Money value={totals[item.amount]} currency={currency} className="sidebar-amount num-xs" />
+                )}
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
 
