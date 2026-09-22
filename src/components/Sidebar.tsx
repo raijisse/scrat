@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
-import { PrivacyToggle } from "./PrivacyToggle";
 import { NavIcon, type NavIconName } from "./icons/NavIcon";
 import { Money } from "./Money";
 import type { SectionTotals } from "../utils/sectionTotals";
@@ -55,7 +54,6 @@ interface Props {
   accountsCount?: number;
   onRefresh?: () => void;
   loading?: boolean;
-  onSearchClick?: () => void;
   /** Totaux par section, calculés par AppShell via utils/sectionTotals.
    *  Passés en PROP et non lus depuis le contexte : la sidebar reste un
    *  composant présentable en isolation, donc testable sans monter tout
@@ -64,7 +62,7 @@ interface Props {
   currency?: string;
 }
 
-export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, onSearchClick, totals, currency = "EUR" }: Props) {
+export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, totals, currency = "EUR" }: Props) {
   const [addingProfile, setAddingProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [addProfileError, setAddProfileError] = useState<string | null>(null);
@@ -113,18 +111,9 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
         </div>
         <span className="sidebar-wordmark">Scrat</span>
         <ThemeToggle />
-        <PrivacyToggle />
-        {onSearchClick && (
-          <button
-            type="button"
-            className="sidebar-loupe"
-            onClick={onSearchClick}
-            aria-label="Rechercher"
-            title="Aller à… (⌘K)"
-          >
-            <Icon name="search" />
-          </button>
-        )}
+        {/* Recherche et confidentialité sont montées dans la Topbar : elles y
+            sont globales, alors qu'ici elles se lisaient comme des réglages de
+            la navigation. */}
       </div>
 
       <nav className="sidebar-nav" data-tour="nav-sections">

@@ -78,34 +78,24 @@ describe("Sidebar", () => {
     });
   });
 
-  describe("search button", () => {
-    it("is absent when onSearchClick is not provided", () => {
-      renderAt("/");
-      expect(screen.queryByRole("button", { name: /rechercher/i })).not.toBeInTheDocument();
-    });
-
-    it("calls onSearchClick on click", () => {
-      const onSearchClick = vi.fn();
-      renderAt("/", { onSearchClick });
-      fireEvent.click(screen.getByRole("button", { name: /rechercher/i }));
-      expect(onSearchClick).toHaveBeenCalledTimes(1);
-    });
-  });
+  // La recherche et la confidentialité ont migré dans la Topbar, où elles sont
+  // globales — ici elles se lisaient comme des réglages de la navigation.
+  // Leurs tests ont suivi : cf. Topbar.test.tsx.
 
   it("shows the Réglages nav item", () => {
     renderAt("/");
     expect(screen.getByText("Réglages")).toBeInTheDocument();
   });
 
-  it("no longer renders the SCRAT brandname text", () => {
+  it("affiche le mot-symbole en casse normale, pas l'ancien SCRAT capitalisé", () => {
     renderAt("/");
     expect(screen.queryByText("SCRAT")).not.toBeInTheDocument();
+    expect(screen.getByText("Scrat")).toBeInTheDocument();
   });
 
-  it("renders the theme and privacy toggles in the header", () => {
-    renderAt("/", { onSearchClick: () => {} });
+  it("garde la bascule de thème dans l'en-tête", () => {
+    renderAt("/");
     expect(screen.getByRole("button", { name: /Thème/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /masquer les montants|afficher les montants/i })).toBeInTheDocument();
   });
 
   describe("add profile", () => {
