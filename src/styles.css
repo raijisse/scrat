@@ -79,8 +79,9 @@
   --border-highlight: #d4b8ff;
 
   /* Rampe de texte — chaque niveau tient 4.5:1 sur le fond le plus exigeant
-     du thème (--bg-soft #f9fafb). Mesuré, pas estimé.
-     secondary 5.71:1 · tertiary 4.59:1 — l'ancien tertiary #9ca3af tombait à 2.43:1. */
+     du thème, qui est --bg-row-hover #f0f1f4. Mesuré, pas estimé.
+     primary 15.98:1 · secondary 5.37:1 · tertiary 4.56:1.
+     L'ancien tertiary #9ca3af tombait à 2.43:1. */
   --text-primary: #111827;
   --text-secondary: #5C6472;
   --text-tertiary: #656E7D;
@@ -264,7 +265,7 @@ textarea:focus-visible,
   align-items: center;
   justify-content: center;
   opacity: 0.5;
-  transition: opacity 0.15s, color 0.15s;
+  transition: var(--t-interactive);
   -webkit-tap-highlight-color: transparent;
   border-radius: 4px;
 }
