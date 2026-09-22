@@ -101,6 +101,9 @@ export function SearchPalette({ open, onClose }: Props) {
     }
   };
 
+  // Pas d'aria-hidden sur le fond, contrairement aux fonds de modale : ce div
+  // CONTIENT la palette. Le masquer masquerait l'input et les options — les
+  // tests SearchPalette le prouvent (role="combobox" devient introuvable).
   return (
     <div className="palette-backdrop" data-testid="palette-backdrop" onClick={onClose}>
       <div

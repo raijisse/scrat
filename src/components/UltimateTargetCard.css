@@ -80,6 +80,15 @@
   border-color: var(--violet);
 }
 
+/* L'anneau global de styles.css (`input:focus-visible`, spécificité 0,1,1) ne
+   passe PAS devant la règle ci-dessus (0,3,0) : au clavier les deux états
+   matchent en même temps et la plus spécifique gagne, donc l'anneau était
+   supprimé ici et nulle part ailleurs. On le remet à la même spécificité. */
+.ultimate-form .form-input:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
 .ultimate-form-actions {
   display: flex;
   gap: 8px;

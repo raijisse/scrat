@@ -225,9 +225,14 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
         )}
       </div>
 
-      <div className="sim-toggle" onClick={() => setSimOpen(!simOpen)}>
+      <button
+        type="button"
+        className="sim-toggle"
+        aria-expanded={simOpen}
+        onClick={() => setSimOpen(!simOpen)}
+      >
         Simuler {simOpen ? "\u25BE" : "\u25B8"}
-      </div>
+      </button>
 
       {simOpen && (
         <div className="sim-panel">

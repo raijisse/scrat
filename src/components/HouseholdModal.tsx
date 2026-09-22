@@ -94,7 +94,7 @@ export function HouseholdModal({ profiles, household, onClose, onSaved }: Props)
 
   return (
     <>
-      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} />
+      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} aria-hidden="true" />
       <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Foyer fiscal">
         <div className="modal-header">
           <button className="modal-close" aria-label="Fermer" onClick={onClose}>

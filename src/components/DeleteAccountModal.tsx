@@ -16,7 +16,7 @@ export function DeleteAccountModal({ accountLabel, onConfirm, onClose }: Props) 
   const canDelete = text.trim().toLowerCase() === "supprimer";
   return (
     <>
-      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} />
+      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} aria-hidden="true" />
       <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Supprimer le compte">
         <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}>✕</button></div>
         <div className="modal-body">
