@@ -2,6 +2,7 @@ import { useId } from "react";
 import {
   AreaChart,
   Area,
+  CartesianGrid,
   XAxis,
   YAxis,
   Tooltip,
@@ -54,10 +55,16 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
   return (
     <div className={background ? "nwchart nwchart-bg" : "nwchart"}>
       <ResponsiveContainer width="100%" height={background ? "100%" : height}>
-        <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
+        {/* Marge droite de 10 : le halo du point final fait 7px de rayon et se
+            faisait rogner par le bord du cadre. */}
+        <AreaChart data={data} margin={{ top: 6, right: 10, left: 4, bottom: 4 }}>
           <defs>
+            {/* Trois arrêts et non deux : le remplissage doit s'éteindre AVANT
+                le bas du cadre pour que la courbe se fonde dans le fond au lieu
+                d'y poser un bloc coloré. */}
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--violet)" stopOpacity={0.25} />
+              <stop offset="0%" stopColor="var(--violet)" stopOpacity={0.26} />
+              <stop offset="55%" stopColor="var(--violet)" stopOpacity={0.09} />
               <stop offset="100%" stopColor="var(--violet)" stopOpacity={0} />
             </linearGradient>
           </defs>
@@ -67,13 +74,24 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             hide
             domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
           />
+          {/* Repères horizontaux très pâles : sans eux, la courbe est un lavis
+              décoratif sur lequel on ne peut lire aucune valeur. Pas de repères
+              verticaux — ils hachent la lecture d'une série temporelle. */}
+          <CartesianGrid
+            horizontal
+            vertical={false}
+            stroke="var(--text-primary)"
+            strokeOpacity={0.055}
+            strokeWidth={1}
+          />
           {!background && (
             <XAxis
               dataKey="label"
-              stroke="var(--text-secondary)"
+              stroke="var(--text-tertiary)"
               fontSize={10}
               tickLine={false}
               axisLine={false}
+              minTickGap={48}
             />
           )}
           <Tooltip
@@ -84,10 +102,22 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             type="monotone"
             dataKey="value"
             stroke="var(--violet)"
-            strokeWidth={2}
+            strokeWidth={1.75}
             fill={`url(#${gradientId})`}
-            dot={false}
-            activeDot={{ r: 3, fill: "var(--violet)", strokeWidth: 0 }}
+            /* Le dernier point est marqué, et lui seul : c'est là qu'on regarde.
+               `dot` est une fonction pour ne rendre QUE ce point — une série de
+               3 650 jours avec un disque par point serait illisible. */
+            dot={(props) => {
+              const { cx, cy, index } = props as { cx: number; cy: number; index: number };
+              if (index !== data.length - 1) return <g key={`d-${index}`} />;
+              return (
+                <g key="last-point">
+                  <circle cx={cx} cy={cy} r={7} fill="var(--violet)" opacity={0.18} />
+                  <circle cx={cx} cy={cy} r={3} fill="var(--text-bright)" />
+                </g>
+              );
+            }}
+            activeDot={{ r: 3.5, fill: "var(--text-bright)", stroke: "var(--violet)", strokeWidth: 1.5 }}
           />
         </AreaChart>
       </ResponsiveContainer>
