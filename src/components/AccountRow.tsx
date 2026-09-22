@@ -8,6 +8,8 @@ import { usePerfUnit } from "../PerfUnitContext";
 import { formatPerf } from "../utils/accountRows";
 import "./AccountRow.css";
 import { Money } from "./Money";
+import { Sparkline } from "./Sparkline";
+import type { DailyPoint } from "../types";
 
 export interface AccountRowProps {
   account: Account;
@@ -20,9 +22,13 @@ export interface AccountRowProps {
   rowRef?: (el: HTMLElement | null) => void;
   /** Rang dans la liste — donne son délai à la cascade d'entrée. */
   index?: number;
+  /** Historique journalier du compte, pour le sparkline. */
+  history?: DailyPoint[];
+  /** Part de ce compte dans le total de la page. Absent = colonne masquée. */
+  weightPct?: number;
 }
 
-export function AccountRow({ account, currentBalance, progressPct, gainEur, lifetimeVersed, ownerName, currency, rowRef, index = 0 }: AccountRowProps) {
+export function AccountRow({ account, currentBalance, progressPct, gainEur, lifetimeVersed, ownerName, currency, rowRef, index = 0, history, weightPct }: AccountRowProps) {
   const navigate = useNavigate();
   const money = useMoney();
   const { unit, toggleUnit } = usePerfUnit();
@@ -69,6 +75,11 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
         </motion.button>
         <span className="account-row-owner">{ownerName}</span>
       </span>
+      {history && history.length > 1 && (
+        <span className="account-row-spark" aria-hidden>
+          <Sparkline points={history} />
+        </span>
+      )}
       <button type="button" className="account-row-value" title="Cliquer pour basculer % / €" onClick={toggle}>
         <Money value={currentBalance} currency={currency} className="num-sm" />
       </button>
@@ -91,6 +102,11 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
         <button type="button" className={`account-row-perf ${perfClass}`} title="Cliquer pour basculer % / €" onClick={toggle}>
           {perfLabel}
         </button>
+        {weightPct != null && (
+          <span className="account-row-weight" title="Part de ce compte dans la section">
+            {weightPct.toFixed(0)}%
+          </span>
+        )}
       </span>
     </motion.div>
   );

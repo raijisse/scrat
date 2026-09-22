@@ -185,3 +185,76 @@
   text-transform: none;
   letter-spacing: 0;
 }
+
+/* ── Tendance et poids (refonte : « poids + sparkline », décidé avec Régis) ──
+   La variation du jour a été écartée : elle n'existe que pour les lignes
+   cotées et aurait affiché « — » sur les livrets et l'immobilier — une colonne
+   creuse sur la moitié du tableau. */
+.account-row-spark {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  /* Neutre : la tendance se lit à la FORME. Le vert et le rouge restent
+     réservés à la performance chiffrée, sinon dix comptes font vingt objets
+     colorés et plus rien ne ressort. */
+  color: var(--text-tertiary);
+  opacity: 0.85;
+}
+
+.account-row:hover .account-row-spark {
+  color: var(--violet);
+  opacity: 1;
+}
+
+.sparkline { display: block; }
+.sparkline-empty { display: inline-block; width: 54px; height: 18px; }
+
+.account-row-weight {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.06em;
+  font-size: var(--fs-1);
+  color: var(--text-tertiary);
+  min-width: 30px;
+  text-align: right;
+}
+
+/* La colonne de métriques s'élargit pour absorber le poids sans écraser la
+   jauge d'objectif. */
+.account-row-metric {
+  flex: 0 0 176px;
+}
+
+/* ── En-têtes de colonnes ──
+   La ligne aligne trois nombres en pourcentage (objectif, performance, poids).
+   Sans intitulé, rien ne les distingue — c'est ce qui manquait par rapport à la
+   maquette, où c'était un tableau à en-têtes. */
+.account-row-heads {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-tertiary);
+}
+
+/* Les gabarits recopient ceux de la ligne, pastille comprise (8px + 8px de
+   gouttière), sinon les intitulés ne tombent pas sur leurs colonnes. */
+.account-row-head-name { flex: 1; min-width: 0; padding-left: 16px; }
+.account-row-head-spark { flex: 0 0 54px; text-align: center; }
+.account-row-head-value { flex: 0 0 96px; text-align: right; padding-right: 10px; }
+.account-row-head-metric {
+  flex: 0 0 176px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.account-row-head-metric span:nth-child(1) { flex: 0 0 58px; text-align: right; }
+.account-row-head-metric span:nth-child(2) { flex: 0 0 64px; text-align: right; padding-right: 8px; }
+.account-row-head-metric span:nth-child(3) { flex: 0 0 30px; text-align: right; }

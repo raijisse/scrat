@@ -10,7 +10,7 @@ import "./InvestissementsPage.css";
 import "./section-page.css";
 
 export function InvestissementsPage() {
-  const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived, reload } = useAppData();
+  const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived, reload , accountHistory } = useAppData();
   const money = useMoney();
   const [adding, setAdding] = useState(false);
   const readOnly = useReadOnly();
@@ -30,6 +30,9 @@ export function InvestissementsPage() {
 
   const rows = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);
   const groups = groupRowsByCategory(rows);
+  // Total de la SECTION : le poids d'une ligne répond à « qu'est-ce qui pèse
+  // ici », pas « quelle part de tout le patrimoine ».
+  const sectionTotal = rows.reduce((sum, r) => sum + r.currentBalance, 0);
 
   return (
     <div className="investissements-page">
@@ -52,6 +55,8 @@ export function InvestissementsPage() {
             label={g.label}
             rows={g.rows}
             currency={currency}
+            histories={accountHistory}
+            sectionTotal={sectionTotal}
           />
         ))
       )}

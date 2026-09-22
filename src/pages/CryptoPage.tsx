@@ -9,7 +9,7 @@ import "./CryptoPage.css";
 import "./section-page.css";
 
 export function CryptoPage() {
-  const { accounts, projection, snapshots, currency, profiles, currentProfile, reload } = useAppData();
+  const { accounts, projection, snapshots, currency, profiles, currentProfile, reload , accountHistory } = useAppData();
   const [adding, setAdding] = useState(false);
   const readOnly = useReadOnly();
 
@@ -21,6 +21,9 @@ export function CryptoPage() {
 
   const rows = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);
   const groups = groupRowsByCategory(rows);
+  // Total de la SECTION : le poids d'une ligne répond à « qu'est-ce qui pèse
+  // ici », pas « quelle part de tout le patrimoine ».
+  const sectionTotal = rows.reduce((sum, r) => sum + r.currentBalance, 0);
 
   return (
     <div className="crypto-page">
@@ -37,6 +40,8 @@ export function CryptoPage() {
             label={g.label}
             rows={g.rows}
             currency={currency}
+            histories={accountHistory}
+            sectionTotal={sectionTotal}
           />
         ))
       )}
