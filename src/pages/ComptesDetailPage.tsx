@@ -210,8 +210,12 @@ export function ComptesDetailPage() {
           )}
           <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}><Icon name="edit" /></button>
         </header>
+      </div>
 
-        <div className="compte-detail-summary">
+      {/* ÉTAGE 1b — les mesures. Sorties du héros : la courbe y est une couche
+          de fond en position absolue, et elle passait DERRIÈRE les tuiles, ce
+          qui brouillait les deux. */}
+      <div className="compte-detail-summary">
           <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
           {accCumul && (
             <div
@@ -251,30 +255,12 @@ export function ComptesDetailPage() {
             )}
           </div>
           <div><span className="cd-label">Reste à faire</span><b>{aFaire > 0 ? money(aFaire, currency) : <span className="cd-done">objectif atteint</span>}</b></div>
-        </div>
       </div>
 
       {account.target > 0 && (
         <div className="compte-detail-progress">
           {/* ProgressBar renders its own % label — no extra caption needed */}
           <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
-        </div>
-      )}
-
-      {account.envelope_type === "per" && (
-        <div className="compte-detail-foyer" data-tour="foyer-per">
-          {perHousehold && perSaving ? (
-            <FoyerPanel
-              household={perHousehold}
-              saving={perSaving}
-              ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
-              profiles={profiles}
-              currency={currency}
-              onEdit={() => setFoyerEditing(true)}
-            />
-          ) : (
-            <button className="section-page-add" onClick={() => setFoyerEditing(true)}>+ Configurer mon foyer fiscal</button>
-          )}
         </div>
       )}
 
@@ -287,6 +273,11 @@ export function ComptesDetailPage() {
         />
       )}
 
+      {/* ÉTAGE 2 — « de quoi c'est fait ». Le portefeuille prend la largeur,
+          l'enveloppe et le foyer fiscal tiennent la colonne étroite. La classe
+          --solo retombe sur une colonne quand il n'y a rien à droite. */}
+      <div className={`compte-detail-cols${account.envelope_type === "per" ? "" : " compte-detail-cols--solo"}`}>
+        <div className="compte-detail-col">
       {isInvestmentAccount && (
         <CashEditor
           accountId={account.id}
@@ -392,6 +383,28 @@ export function ComptesDetailPage() {
         )
       )}
 
+        </div>
+
+        {account.envelope_type === "per" && (
+          <aside className="compte-detail-col compte-detail-aside">
+            {perHousehold && perSaving ? (
+              <FoyerPanel
+                household={perHousehold}
+                saving={perSaving}
+                ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
+                profiles={profiles}
+                currency={currency}
+                onEdit={() => setFoyerEditing(true)}
+              />
+            ) : (
+              <button className="section-page-add" onClick={() => setFoyerEditing(true)}>+ Configurer mon foyer fiscal</button>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* ÉTAGE 3 — « où c'est investi ». Pleine largeur : la carte est dessinée
+          en 480×250 et était écrasée dans une demi-colonne de 720px. */}
       {hasPositions && geo && (
         <section className="compte-detail-geo">
           <h2 className="compte-detail-geo-title">Répartition géographique</h2>
