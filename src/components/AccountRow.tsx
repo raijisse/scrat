@@ -7,6 +7,7 @@ import { useMoney } from "../utils/money";
 import { usePerfUnit } from "../PerfUnitContext";
 import { formatPerf } from "../utils/accountRows";
 import "./AccountRow.css";
+import { Money } from "./Money";
 
 export interface AccountRowProps {
   account: Account;
@@ -69,7 +70,7 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
         <span className="account-row-owner">{ownerName}</span>
       </span>
       <button type="button" className="account-row-value" title="Cliquer pour basculer % / €" onClick={toggle}>
-        {money(currentBalance, currency)}
+        <Money value={currentBalance} currency={currency} className="num-sm" />
       </button>
       <span className="account-row-metric">
         {account.target > 0 ? (

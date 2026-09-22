@@ -3,6 +3,7 @@ import { useMoney } from "../utils/money";
 import type { PerfStat } from "../types";
 import { formatCumulative, formatAnnualized, showAnnualized, returnSpanLabel } from "../utils/chartSeries";
 import "./Hero.css";
+import { Money } from "./Money";
 
 const NET_KEY = "scrat.networth.net";
 
@@ -68,7 +69,7 @@ export function Hero({
       <div className="hero-content">
         <div className="hero-block hero-primary" data-tour="dashboard-perf">
           <div className="hero-label">Patrimoine net</div>
-          <div className="hero-num">{money(displayed, currency)}</div>
+          <div className="hero-num"><Money value={displayed} currency={currency} /></div>
           {tax > 0 && (
             <div className="hero-netmode" role="group" aria-label="Patrimoine brut ou net de fiscalité de sortie">
               <button type="button" aria-pressed={!netMode} className={netMode ? "" : "hero-netmode-active"} onClick={() => setMode(false)}>Brut</button>

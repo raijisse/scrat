@@ -23,9 +23,15 @@ describe("Hero privacy", () => {
 
   it("shows the mask when privacy is enabled", () => {
     localStorage.setItem(PRIVACY_KEY, "hidden");
-    renderHero();
-    expect(screen.getByText(MASK)).toBeInTheDocument();
-    expect(screen.queryByText(/142/)).not.toBeInTheDocument();
+    const { container } = renderHero();
+    // <Money> isole le symbole monétaire dans son propre <span> pour pouvoir le
+    // déclasser typographiquement : le masque est donc réparti sur deux nœuds et
+    // getByText, qui compare nœud par nœud, ne le voit plus d'un bloc.
+    // On assemble le texte rendu. La vérification porte sur le MONTANT, pas sur
+    // tous les chiffres : le pourcentage annuel n'est pas monétaire et doit
+    // rester visible — c'est l'objet du test suivant.
+    expect(container.textContent).toContain(MASK.replace(/\s/g, ""));
+    expect(container.textContent).not.toMatch(/142/);
   });
 
   it("keeps non-monetary values visible when hidden", () => {

@@ -37,6 +37,14 @@
 }
 
 .hero-num {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  /* Martian Mono rend l'espace à la chasse pleine : sans resserrage,
+     « 54 645 € » se disloque en trois morceaux. */
+  word-spacing: -0.14em;
+  font-variant-numeric: tabular-nums;
   font-size: 30px;
   font-weight: 700;
   letter-spacing: -1px;
@@ -48,6 +56,14 @@
    tenant. Le margin-top ouvre le seul vrai palier de la colonne — au-dessus le
    montant et son toggle, en dessous les lignes secondaires. */
 .hero-sub {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  /* Martian Mono rend l'espace à la chasse pleine : sans resserrage,
+     « 54 645 € » se disloque en trois morceaux. */
+  word-spacing: -0.14em;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--text-secondary);
   margin-top: 8px;
@@ -61,6 +77,14 @@
 .hero-ytd .negative { color: var(--red); }
 
 .hero-kpi {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  /* Martian Mono rend l'espace à la chasse pleine : sans resserrage,
+     « 54 645 € » se disloque en trois morceaux. */
+  word-spacing: -0.14em;
+  font-variant-numeric: tabular-nums;
   font-size: 18px;
   font-weight: 700;
   color: var(--text-primary);
@@ -71,6 +95,14 @@
 
 /* Amount of the annual objective, under the progress %. */
 .hero-kpi-sub {
+  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
+     de Martian Mono, sans quoi un montant prend une ligne et demie. */
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  /* Martian Mono rend l'espace à la chasse pleine : sans resserrage,
+     « 54 645 € » se disloque en trois morceaux. */
+  word-spacing: -0.14em;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
