@@ -19,7 +19,7 @@
   inset: 0;
   background: rgba(0, 0, 0, 0.45);
   z-index: 200;
-  animation: fadeIn 150ms ease-out;
+  animation: fadeIn var(--d-fast) var(--ease);
 }
 
 /* Panel */
@@ -35,7 +35,7 @@
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
   overflow-y: auto;
-  animation: slideIn 200ms ease-out;
+  animation: slideIn var(--d-fast) var(--ease);
 }
 
 /* Header */
@@ -77,6 +77,6 @@
     width: 100%;
     border-radius: 16px 16px 0 0;
     max-height: 90vh;
-    animation: slideUp 250ms ease-out;
+    animation: slideUp var(--d-ui) var(--ease);
   }
 }

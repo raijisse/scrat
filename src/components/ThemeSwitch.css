@@ -7,7 +7,7 @@
   background: var(--bg-soft);
   cursor: pointer;
   padding: 0;
-  transition: background 0.2s, border-color 0.2s;
+  transition: background var(--d-fast) var(--ease), border-color var(--d-fast) var(--ease);
   flex-shrink: 0;
 }
 .theme-switch-on { background: var(--violet-soft-bg); border-color: var(--violet-soft-border); }
@@ -29,6 +29,6 @@
   height: 22px;
   border-radius: 50%;
   background: var(--text-primary);
-  transition: transform 0.2s;
+  transition: transform var(--d-fast) var(--ease);
 }
 .theme-switch-on .theme-switch-knob { transform: translateX(24px); }

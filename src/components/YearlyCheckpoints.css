@@ -13,7 +13,7 @@
   flex-direction: column;
   gap: 2px;
   font-family: var(--font-family);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease);
 }
 
 .yearly-checkpoints .checkpoint:hover {

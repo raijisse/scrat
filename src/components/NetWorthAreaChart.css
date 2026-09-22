@@ -62,7 +62,7 @@
   font-family: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
 }
 
 .period-tabs button:hover {

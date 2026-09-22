@@ -55,7 +55,7 @@
 
 /* Card body fade-in on mount */
 .card-body {
-  animation: fade-in 0.3s ease-out;
+  animation: fade-in var(--d-ui) var(--ease);
 }
 
 @keyframes fade-in {

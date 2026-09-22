@@ -89,7 +89,7 @@
     z-index: 90;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s;
+    transition: opacity var(--d-fast) var(--ease);
   }
   .appshell-backdrop-visible {
     opacity: 1;
@@ -112,7 +112,7 @@
 
 .pull-icon {
   display: inline-block;
-  transition: transform 0.1s ease-out;
+  transition: transform var(--d-fast) var(--ease);
 }
 
 .pull-spinning {

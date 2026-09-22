@@ -76,7 +76,7 @@
   content: "▸";
   font-size: 9px;
   color: var(--text-tertiary);
-  transition: transform 0.15s;
+  transition: transform var(--d-fast) var(--ease);
   display: inline-block;
 }
 details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg); }

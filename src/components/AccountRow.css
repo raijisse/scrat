@@ -5,7 +5,7 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
-  transition: background 0.12s;
+  transition: background-color var(--d-fast) var(--ease);
   font-size: 12px;
 }
 
@@ -39,11 +39,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-primary, #e0e0e0);
+  text-align: left;
+  width: 100%;
 }
 
 .account-row-owner {
   font-size: 9px;
   color: var(--text-secondary, #888);
+}
+
+/* Ces trois-là sont des <button> : le libellé ouvre le compte, les deux autres
+   basculent l'affichage % / €. C'étaient des <span onClick>, donc ces actions
+   n'existaient pas au clavier. Reset des styles natifs pour qu'ils continuent de
+   se lire comme du texte et des valeurs, pas comme des commandes. */
+.account-row-name,
+.account-row-value,
+.account-row-perf {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .account-row-value {
@@ -77,9 +96,13 @@
 .account-row-gauge-fill {
   display: block;
   height: 100%;
+  width: 100%;
   background: var(--violet, #7c3aed);
   border-radius: 2px;
-  transition: width 0.3s;
+  /* scaleX et non width : la jauge est d'une seule couleur, donc rien à
+     déformer, et le transform ne déclenche aucun calcul de layout. */
+  transform-origin: left center;
+  transition: transform var(--d-fast) var(--ease);
 }
 
 .account-row-pct {

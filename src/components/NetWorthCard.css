@@ -20,7 +20,7 @@
 }
 
 .nw-equity {
-  color: var(--section-immo);
+  color: var(--section-immo-ink);
 }
 
 .nw-separator {
@@ -32,5 +32,5 @@
 .nw-total .nw-value {
   font-size: 16px;
   font-weight: 700;
-  color: var(--section-immo);
+  color: var(--section-immo-ink);
 }

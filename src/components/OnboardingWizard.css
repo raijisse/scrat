@@ -25,14 +25,14 @@
 .onboarding-primary {
   background: var(--violet); color: var(--violet-on); border: none;
   font-family: var(--font-family); font-size: 13px; font-weight: 600;
-  padding: 9px 18px; border-radius: 8px; cursor: pointer; transition: background 0.15s;
+  padding: 9px 18px; border-radius: 8px; cursor: pointer; transition: background var(--d-fast) var(--ease);
 }
 .onboarding-primary:hover { background: var(--violet-deep); }
 .onboarding-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .onboarding-secondary {
   background: transparent; color: var(--text-secondary);
   border: 1px solid var(--border); font-family: var(--font-family);
-  font-size: 13px; padding: 9px 16px; border-radius: 8px; cursor: pointer; transition: all 0.15s;
+  font-size: 13px; padding: 9px 16px; border-radius: 8px; cursor: pointer; transition: var(--t-interactive);
 }
 .onboarding-secondary:hover { color: var(--violet); border-color: var(--violet); }
 .onboarding-account-list { list-style: none; margin: 0 0 12px; padding: 0; }
