@@ -37,7 +37,10 @@ describe("AppDataProvider — robustesse offline (iOS)", () => {
       if (cmd === "get_all_data") return Promise.resolve({ accounts: [], entries: [], projection: null, snapshots: [], properties: [], net_worth: null, ultimate_target: null, currency: "EUR" });
       return Promise.resolve(null);
     });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     await act(async () => { render(<AppDataProvider><div /></AppDataProvider>); });
     expect(invoke.mock.calls.some((c) => c[0] === "get_all_data")).toBe(true);
+    expect(errorSpy).toHaveBeenCalledWith("[scrat] profils indisponibles (offline ?)", expect.any(TypeError));
+    errorSpy.mockRestore();
   });
 });

@@ -78,7 +78,10 @@ import { ComptesDetailPage } from "../ComptesDetailPage";
 function renderAt(id: string) {
   return render(
     <MemoryRouter initialEntries={[`/comptes/${id}`]}>
-      <Routes><Route path="/comptes/:accountId" element={<ComptesDetailPage />} /></Routes>
+      <Routes>
+        <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
+        <Route path="/investissements" element={null} />
+      </Routes>
     </MemoryRouter>
   );
 }

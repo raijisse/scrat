@@ -10,6 +10,8 @@
  *  l'`invoke` Tauri rejette alors → on bascule sans bruit.
  *
  *  Clé = `"<scope>.<cmd>"` (scope = profil, ou `"_global"` pour get_profiles). */
+import { invoke } from "@tauri-apps/api/core";
+
 const PREFIX = "scrat.cache.";
 const keyOf = (scope: string, cmd: string) => `${scope}.${cmd}`;
 
@@ -17,7 +19,6 @@ export async function writeCache(scope: string, cmd: string, value: unknown): Pr
   const key = keyOf(scope, cmd);
   const payload = JSON.stringify(value);
   try {
-    const { invoke } = await import("@tauri-apps/api/core");
     await invoke("offline_cache_write", { key, value: payload });
   } catch {
     // Pas de runtime Tauri (web/tests) → repli localStorage, best-effort.
@@ -33,7 +34,6 @@ export async function readCache<T = unknown>(scope: string, cmd: string): Promis
   const key = keyOf(scope, cmd);
   let raw: string | null | undefined;
   try {
-    const { invoke } = await import("@tauri-apps/api/core");
     // offline_cache_read renvoie Option<String> → null si le fichier est absent.
     raw = await invoke<string | null>("offline_cache_read", { key });
   } catch {

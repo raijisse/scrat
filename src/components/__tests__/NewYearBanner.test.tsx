@@ -37,6 +37,7 @@ describe("NewYearBanner", () => {
 
   it("a failed submission resets the submitting state, shows an error, and does not call onComplete", async () => {
     invokeMock.mockRejectedValue(new Error("boom"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const onComplete = vi.fn();
     render(<NewYearBanner accounts={accounts} previousYear={2025} currency="EUR" onComplete={onComplete} />);
     fireEvent.click(screen.getByRole("button", { name: /VALIDER/i }));
@@ -44,5 +45,7 @@ describe("NewYearBanner", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /VALIDER/i })).not.toBeDisabled());
     expect(screen.getByText(/Échec/i)).toBeInTheDocument();
     expect(onComplete).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith("[scrat] set_yearly_targets failed", expect.any(Error));
+    errorSpy.mockRestore();
   });
 });
