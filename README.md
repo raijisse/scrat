@@ -31,7 +31,7 @@
 - **Multi-profile** — Separate profiles (e.g. couple), with per-property ownership shares
 - **Gamification** — Badges, milestones, streaks, and coin celebrations
 - **5 themes** — Midnight (neon), Charcoal (muted), Ink (light), Glacier (icy dark), Tundra (snowy light)
-- **Mobile web server** — Embedded Axum server on port 3001 for iPhone access
+- **Remote server** — `scrat-server` (Axum, port 3001) déployé sur une VM, exposé via Tailscale (voir Déploiement)
 - **iOS integration** — Static HTML dashboard via iCloud Drive + Siri Shortcuts
 - **Pull-to-refresh** — Touch-friendly mobile UX with loading indicators
 
@@ -187,14 +187,12 @@ scrat/
 │   │   ├── net_worth.rs          # Net worth calculation
 │   │   ├── quotes.rs             # Yahoo Finance quote fetching (with retry)
 │   │   ├── dashboard.rs          # Static HTML dashboard generator
-│   │   └── web_server.rs         # Embedded Axum web server (port 3001)
+│   │   └── web_server.rs         # Axum web server (port 3001), lancé par bin/scrat-server
 │   └── icons/                    # App icons (all generated from scrat-icon.png)
-├── templates/                    # iOS Shortcuts integration
-│   ├── dashboard-template.html    # JS-powered dashboard for Shortcuts
-│   ├── data-partner.json          # Partner profile template
-│   └── SHORTCUT-SETUP.md         # iOS Shortcut setup guide
-├── web.html                      # Web app HTML entry point
-└── vite.config.web.ts            # Vite config for web build
+└── templates/                    # iOS Shortcuts integration
+    ├── dashboard-template.html    # JS-powered dashboard for Shortcuts
+    ├── data-partner.json          # Partner profile template
+    └── SHORTCUT-SETUP.md         # iOS Shortcut setup guide
 ```
 
 ## Getting Started
@@ -217,8 +215,6 @@ npm run tauri dev
 # Build for production
 npm run tauri build
 ```
-
-The embedded web server starts automatically with the app on port 3001, accessible from any device on the local network.
 
 ### Run Tests
 
