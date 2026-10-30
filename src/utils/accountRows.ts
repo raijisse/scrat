@@ -1,5 +1,7 @@
-import type { Account, AccountProjection, MonthlySnapshot } from "../types";
-import { categoryOf } from "../utils";
+import type { Account, AccountProjection, DailyPoint, MonthlySnapshot } from "../types";
+import { categoryOf, ENVELOPE_LABELS, sidebarSection } from "../utils";
+import { normalizeLabel } from "./mergeProfiles";
+import { sumStepHold } from "./stepHold";
 
 export interface AccountRowData {
   account: Account;
@@ -65,4 +67,43 @@ export function groupRowsByCategory(rows: AccountRowData[]): { key: "safe" | "ma
       return { key, label: CATEGORY_LABEL[key], rows: groupRows, subtotal: groupRows.reduce((s, r) => s + r.currentBalance, 0) };
     })
     .filter((g) => g.rows.length > 0);
+}
+
+/** Cumul : une ligne par type d'enveloppe (« PEA » = somme de tous les PEA).
+ *  « Autre » et la section crypto n'ont pas de type parlant : on y regroupe par
+ *  libellé normalisé. Ordre = première apparition ; sparkline = somme step-hold. */
+export function aggregateRows(
+  rows: AccountRowData[],
+  histories: Record<string, DailyPoint[]>,
+): { rows: AccountRowData[]; histories: Record<string, DailyPoint[]> } {
+  const groups = new Map<string, { id: string; label: string; members: AccountRowData[] }>();
+  for (const r of rows) {
+    const { account } = r;
+    const byLabel = account.envelope_type === "other" || sidebarSection(account) === "crypto";
+    const key = byLabel ? `agg:label:${normalizeLabel(account.label)}` : `agg:${account.envelope_type}`;
+    const label = byLabel ? account.label : ENVELOPE_LABELS[account.envelope_type];
+    const g = groups.get(key);
+    if (g) g.members.push(r);
+    else groups.set(key, { id: key, label, members: [r] });
+  }
+
+  const outRows: AccountRowData[] = [];
+  const outHistories: Record<string, DailyPoint[]> = {};
+  for (const { id, label, members } of groups.values()) {
+    const sum = (f: (r: AccountRowData) => number) => members.reduce((t, r) => t + f(r), 0);
+    const currentBalance = sum((r) => r.currentBalance);
+    const lifetimeVersed = sum((r) => r.lifetimeVersed);
+    outRows.push({
+      account: { ...members[0].account, id, label, target: 0 },
+      currentBalance,
+      progressPct: 0,
+      perfPct: accountPerfPct(currentBalance, lifetimeVersed),
+      ownerName: members.length > 1 ? `${members.length} comptes` : "",
+      gainEur: sum((r) => r.gainEur),
+      lifetimeVersed,
+    });
+    const series = members.map((r) => histories[r.account.id]).filter((h): h is DailyPoint[] => !!h);
+    if (series.length > 0) outHistories[id] = sumStepHold(series);
+  }
+  return { rows: outRows, histories: outHistories };
 }

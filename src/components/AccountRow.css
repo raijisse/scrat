@@ -9,6 +9,9 @@
   font-size: 12px;
 }
 
+/* Cumul : ligne agrégée en lecture seule, rien à ouvrir. */
+.account-row.linkless { cursor: default; }
+
 .account-row:hover {
   background: var(--bg-row-hover);
 }

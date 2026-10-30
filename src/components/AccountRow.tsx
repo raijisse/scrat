@@ -26,9 +26,11 @@ export interface AccountRowProps {
   history?: DailyPoint[];
   /** Part de ce compte dans le total de la page. Absent = colonne masquée. */
   weightPct?: number;
+  /** Cumul (lecture seule) : ligne agrégée, ni cliquable ni navigable. */
+  linkless?: boolean;
 }
 
-export function AccountRow({ account, currentBalance, progressPct, gainEur, lifetimeVersed, ownerName, currency, rowRef, index = 0, history, weightPct }: AccountRowProps) {
+export function AccountRow({ account, currentBalance, progressPct, gainEur, lifetimeVersed, ownerName, currency, rowRef, index = 0, history, weightPct, linkless }: AccountRowProps) {
   const navigate = useNavigate();
   const money = useMoney();
   const { unit, toggleUnit } = usePerfUnit();
@@ -50,8 +52,8 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
   return (
     <motion.div
       ref={rowRef}
-      className="account-row"
-      onClick={open}
+      className={`account-row${linkless ? " linkless" : ""}`}
+      onClick={linkless ? undefined : open}
       initial={{ opacity: 0, y: 5 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...uiTransition, delay: staggerDelay(index) }}
@@ -64,15 +66,19 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
             ce qui fait qu'on ne perd pas des yeux le compte qu'on vient
             d'ouvrir. Un compte n'est rendu que par une seule page à la fois
             (/investissements, /livrets ou /crypto), donc l'id reste unique. */}
-        <motion.button
-          layoutId={accountTitleLayoutId(account.id)}
-          transition={routeTransition}
-          type="button"
-          className="account-row-name"
-          onClick={(e) => { e.stopPropagation(); open(); }}
-        >
-          {account.label}
-        </motion.button>
+        {linkless ? (
+          <span className="account-row-name">{account.label}</span>
+        ) : (
+          <motion.button
+            layoutId={accountTitleLayoutId(account.id)}
+            transition={routeTransition}
+            type="button"
+            className="account-row-name"
+            onClick={(e) => { e.stopPropagation(); open(); }}
+          >
+            {account.label}
+          </motion.button>
+        )}
         <span className="account-row-owner">{ownerName}</span>
       </span>
       {history && history.length > 1 && (

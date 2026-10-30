@@ -14,9 +14,11 @@ interface Props {
   /** Total de la SECTION, pas du patrimoine : le poids répond à « qu'est-ce qui
    *  pèse ici », pas « quelle part de tout ». Absent = colonne masquée. */
   sectionTotal?: number;
+  /** Cumul (lecture seule) : lignes sans navigation vers le détail. */
+  linkless?: boolean;
 }
 
-export function AccountRowGroup({ label, rows, currency, rowRef, histories, sectionTotal }: Props) {
+export function AccountRowGroup({ label, rows, currency, rowRef, histories, sectionTotal, linkless }: Props) {
   const money = useMoney();
   const subtotal = rows.reduce((sum, r) => sum + r.currentBalance, 0);
 
@@ -44,6 +46,7 @@ export function AccountRowGroup({ label, rows, currency, rowRef, histories, sect
           key={r.account.id}
           {...r}
           index={i}
+          linkless={linkless}
           currency={currency}
           history={histories?.[r.account.id]}
           weightPct={sectionTotal && sectionTotal > 0 ? (r.currentBalance / sectionTotal) * 100 : undefined}
