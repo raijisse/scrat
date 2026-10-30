@@ -1,4 +1,4 @@
-import type { Projection, Property, PropertyUpdate } from "../types";
+import type { DailyPoint, Projection, Property, PropertyUpdate } from "../types";
 
 export interface YearlyCheckpoint {
   year: number;
@@ -101,4 +101,63 @@ export function computeSavingsMonthlyGrowth(projection: Projection | null): numb
         0,
       )
     : 0;
+}
+
+const LINEAR_WINDOW_MONTHS = 12;
+const LINEAR_MIN_SPAN_DAYS = 90;
+const DAYS_PER_MONTH = 30.4375;
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Date "YYYY-MM-DD" -> nombre de jours depuis l'époque (UTC, insensible au DST). */
+function isoDayNumber(iso: string): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+}
+
+/** Date ISO décalée de `months` mois (calendrier local), même jour borné à la fin de mois. */
+function addMonthsIso(iso: string, months: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = total - ny * 12;
+  const nd = Math.min(d, new Date(ny, nm + 1, 0).getDate());
+  return `${ny}-${pad2(nm + 1)}-${pad2(nd)}`;
+}
+
+/**
+ * Projection linéaire : prolonge le patrimoine au rythme (pente des moindres carrés)
+ * des 12 derniers mois. `null` si horizon <= 0 ou si les données de la fenêtre
+ * couvrent moins de 3 mois. Le premier point est le dernier de `history` (jonction).
+ */
+export function projectLinear(
+  history: DailyPoint[],
+  horizonMonths: number,
+  today = new Date(),
+): { points: DailyPoint[]; monthlyRate: number } | null {
+  if (horizonMonths <= 0 || history.length === 0) return null;
+  const todayIso = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
+  const cutoff = addMonthsIso(todayIso, -LINEAR_WINDOW_MONTHS);
+  const win = history.filter((p) => p.date >= cutoff && p.date <= todayIso);
+  if (win.length < 2) return null;
+  const xs = win.map((p) => isoDayNumber(p.date));
+  if (xs[xs.length - 1] - xs[0] < LINEAR_MIN_SPAN_DAYS) return null;
+
+  const n = win.length;
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = win.reduce((a, p) => a + p.total, 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  for (let i = 0; i < n; i++) {
+    sxy += (xs[i] - mx) * (win[i].total - my);
+    sxx += (xs[i] - mx) ** 2;
+  }
+  const monthlyRate = (sxy / sxx) * DAYS_PER_MONTH;
+
+  const last = history[history.length - 1];
+  const points: DailyPoint[] = [{ date: last.date, total: last.total }];
+  for (let k = 1; k <= horizonMonths; k++) {
+    points.push({ date: addMonthsIso(last.date, k), total: Math.max(0, last.total + monthlyRate * k) });
+  }
+  return { points, monthlyRate };
 }
