@@ -35,6 +35,15 @@ interface Props {
   projectionTabs?: ReactNode;
   /** Ligne « ≈ X € en <mois> · rythme … » sous la perf (déjà formatée via useMoney). */
   projectionText?: string;
+  /** Rendement implicite des 12 derniers mois (fraction), et le taux d'hypothèse
+   *  des intérêts composés quand il est actif. */
+  projectionReturn?: { implied: number; hypothesis: number | null };
+}
+
+/** 0.084 → « +8,4 %/an ». */
+function fmtRate(r: number, signed: boolean): string {
+  const pct = (r * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1, minimumFractionDigits: signed ? 1 : 0 });
+  return `${signed && r >= 0 ? "+" : ""}${pct} %/an`;
 }
 
 export function Hero({
@@ -50,6 +59,7 @@ export function Hero({
   periodTabs,
   projectionTabs,
   projectionText,
+  projectionReturn,
 }: Props) {
   const money = useMoney();
   const tax = latentExitTax ?? 0;
@@ -93,6 +103,13 @@ export function Hero({
             </div>
           )}
           {projectionText && <div className="hero-projection">{projectionText}</div>}
+          {projectionText && projectionReturn && (
+            <div className="hero-projection">
+              Rendement implicite sur 12 mois{" "}
+              <b className={projectionReturn.implied >= 0 ? "positive" : "negative"}>{fmtRate(projectionReturn.implied, true)}</b>
+              {projectionReturn.hypothesis !== null && <> · intérêts composés {fmtRate(projectionReturn.hypothesis, false)}</>}
+            </div>
+          )}
           {ytdSavings != null && ytdSavings !== 0 && (
             <div className="hero-ytd">
               Cette année :{" "}

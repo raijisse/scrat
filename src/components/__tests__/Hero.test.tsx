@@ -3,6 +3,21 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { Hero } from "../Hero";
 
 describe("Hero", () => {
+  it("affiche le rendement implicite et, intérêts composés actifs, le taux", () => {
+    const { container, rerender } = render(
+      <Hero netWorth={1000} currency="EUR" annualPctText="—" projectionText="≈ 2 000 €" projectionReturn={{ implied: 0.084, hypothesis: 0.05 }} />,
+    );
+    expect(screen.getByText(/Rendement implicite sur 12 mois/)).toBeInTheDocument();
+    expect(container.querySelector(".hero-projection b.positive")?.textContent).toBe("+8,4 %/an");
+    expect(screen.getByText(/intérêts composés 5 %\/an/)).toBeInTheDocument();
+    rerender(<Hero netWorth={1000} currency="EUR" annualPctText="—" projectionText="≈ 2 000 €" projectionReturn={{ implied: -0.02, hypothesis: null }} />);
+    expect(container.querySelector(".hero-projection b.negative")).not.toBeNull();
+    expect(screen.queryByText(/intérêts composés/)).toBeNull();
+    // pas de projection (horizon Off) → pas de ligne
+    rerender(<Hero netWorth={1000} currency="EUR" annualPctText="—" projectionReturn={{ implied: 0.084, hypothesis: null }} />);
+    expect(screen.queryByText(/Rendement implicite/)).toBeNull();
+  });
+
   it("renders net worth, annual progress, and the unified perf line (€ · %)", () => {
     render(
       <Hero

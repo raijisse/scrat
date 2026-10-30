@@ -6,7 +6,7 @@ import { UltimateTargetCard } from "../components/UltimateTargetCard";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
 import { ProjectionTabs, type ProjectionHorizon } from "../components/ProjectionTabs";
-import { computeMonthlyContributions, computeMonthlyCrdDelta, projectCompound, projectLinear } from "../utils/projections";
+import { computeMonthlyContributions, computeMonthlyCrdDelta, impliedAnnualReturn, projectCompound, projectLinear } from "../utils/projections";
 import { MonthlyReviewNudge } from "../components/MonthlyReviewNudge";
 import { AssetAllocationCard } from "../components/AssetAllocationCard";
 import { useAppData } from "../AppDataContext";
@@ -85,19 +85,22 @@ export function DashboardPage() {
   // d'atteinte) ; sinon, on prolonge la tendance des 12 derniers mois, qui
   // contient déjà la performance passée — d'où aucun taux dans ce cas.
   const compoundRate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
+  const streams = useMemo(() => ({
+    realEstateStart: netWorth?.total_equity ?? 0,
+    realEstateMonthly: computeMonthlyCrdDelta(properties, propertyUpdates),
+    monthlyContribution: computeMonthlyContributions(projection),
+  }), [netWorth, properties, propertyUpdates, projection]);
   const proj = useMemo(() => {
     if (compoundRate === null) {
       const p = projectLinear(history, horizon);
       return p && { points: p.points, monthly: p.monthlyRate, rate: null };
     }
-    const p = projectCompound(history, horizon, {
-      realEstateStart: netWorth?.total_equity ?? 0,
-      realEstateMonthly: computeMonthlyCrdDelta(properties, propertyUpdates),
-      monthlyContribution: computeMonthlyContributions(projection),
-      annualRate: compoundRate,
-    });
+    const p = projectCompound(history, horizon, { ...streams, annualRate: compoundRate });
     return p && { points: p.points, monthly: p.monthlyContribution, rate: compoundRate };
-  }, [history, horizon, compoundRate, netWorth, properties, propertyUpdates, projection]);
+  }, [history, horizon, compoundRate, streams]);
+  // Repère « ta dernière année » face à l'hypothèse : explique pourquoi les deux
+  // modes divergent (une année meilleure que le taux → projection composée plus basse).
+  const implied = useMemo(() => (proj ? impliedAnnualReturn(history, streams) : null), [proj, history, streams]);
 
   // ── Net-worth value ──────────────────────────────────────────────────────────
   const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
@@ -122,9 +125,8 @@ export function DashboardPage() {
     const sign = proj.monthly < 0 ? "-" : "+";
     const pace = `${sign}${money(Math.abs(proj.monthly), currency)}/mois`;
     const head = `≈ ${money(last.total, currency)} en ${when}`;
-    if (proj.rate === null) return `${head} · rythme ${pace}`;
-    const pct = (proj.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-    return `${head} · versements ${pace} · intérêts composés ${pct} %/an`;
+    // Le taux s'affiche sur la ligne du rendement implicite, face à lui.
+    return proj.rate === null ? `${head} · rythme ${pace}` : `${head} · versements ${pace}`;
   })();
 
   // ── Performance over the selected period (backend period_perf) ───────────────
@@ -223,6 +225,7 @@ export function DashboardPage() {
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
         projectionTabs={<ProjectionTabs value={projectionAvailable ? horizon : 0} onChange={setHorizon} disabled={!projectionAvailable} />}
         projectionText={projectionText}
+        projectionReturn={implied === null ? undefined : { implied, hypothesis: proj?.rate ?? null }}
       />
 
       {/* ── EnvelopeTypingBanner ── */}

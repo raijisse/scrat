@@ -141,7 +141,22 @@ export function projectLinear(
   horizonMonths: number,
   today = new Date(),
 ): { points: DailyPoint[]; monthlyRate: number } | null {
-  if (horizonMonths <= 0 || history.length === 0) return null;
+  if (horizonMonths <= 0) return null;
+  const trend = linearTrend(history, today);
+  if (!trend) return null;
+  const { monthlyRate } = trend;
+  const last = history[history.length - 1];
+  const points: DailyPoint[] = [{ date: last.date, total: last.total }];
+  for (let k = 1; k <= horizonMonths; k++) {
+    points.push({ date: addMonthsIso(last.date, k), total: Math.max(0, last.total + monthlyRate * k) });
+  }
+  return { points, monthlyRate };
+}
+
+/** Pente (€/mois, moindres carrés) et moyenne de `history` sur les 12 derniers
+ *  mois ; null si la fenêtre couvre moins de 3 mois. */
+function linearTrend(history: DailyPoint[], today: Date): { monthlyRate: number; meanTotal: number } | null {
+  if (history.length === 0) return null;
   const todayIso = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
   const cutoff = addMonthsIso(todayIso, -LINEAR_WINDOW_MONTHS);
   const win = history.filter((p) => p.date >= cutoff && p.date <= todayIso);
@@ -158,14 +173,28 @@ export function projectLinear(
     sxy += (xs[i] - mx) * (win[i].total - my);
     sxx += (xs[i] - mx) ** 2;
   }
-  const monthlyRate = (sxy / sxx) * DAYS_PER_MONTH;
+  return { monthlyRate: (sxy / sxx) * DAYS_PER_MONTH, meanTotal: my };
+}
 
-  const last = history[history.length - 1];
-  const points: DailyPoint[] = [{ date: last.date, total: last.total }];
-  for (let k = 1; k <= horizonMonths; k++) {
-    points.push({ date: addMonthsIso(last.date, k), total: Math.max(0, last.total + monthlyRate * k) });
-  }
-  return { points, monthlyRate };
+/**
+ * Rendement implicite des 12 derniers mois, annualisé (composé) : ce que la
+ * tendance a pris en plus des versements et du CRD remboursé, rapporté au
+ * capital financier moyen de la fenêtre (immo exclu, supposé constant). Repère
+ * à côté du taux d'hypothèse. Limite : une réévaluation de l'immo sur la fenêtre
+ * est comptée comme rendement (l'historique ne sépare pas les deux). null sans
+ * tendance ou sans capital financier.
+ */
+export function impliedAnnualReturn(
+  history: DailyPoint[],
+  s: { monthlyContribution: number; realEstateStart: number; realEstateMonthly: number },
+  today = new Date(),
+): number | null {
+  const trend = linearTrend(history, today);
+  if (!trend) return null;
+  const capital = trend.meanTotal - s.realEstateStart;
+  if (capital <= 0) return null;
+  const monthly = (trend.monthlyRate - s.monthlyContribution - s.realEstateMonthly) / capital;
+  return Math.pow(1 + monthly, 12) - 1;
 }
 
 export interface CompoundStreams {
