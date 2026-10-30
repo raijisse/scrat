@@ -2,8 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { SearchPalette } from "../SearchPalette";
-import { OfflineBanner } from "../OfflineBanner";
-import { CumulBanner } from "../CumulBanner";
+import { StatusBanners } from "../StatusBanners";
 import { OfflineNoData } from "../OfflineNoData";
 import { MobileTopBar } from "./MobileTopBar";
 import { MobileTabBar } from "./MobileTabBar";
@@ -76,8 +75,7 @@ export function MobileShell() {
           <OfflineNoData onRetry={() => reload()} />
         ) : (
           <>
-            <OfflineBanner />
-            <CumulBanner />
+            <StatusBanners />
             <PageTransition />
           </>
         )}

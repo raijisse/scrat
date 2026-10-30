@@ -41,6 +41,15 @@ describe("ProfileSheet", () => {
       expect(box).toBeDisabled();
       expect(screen.getByRole("checkbox", { name: "Cumuler Eva" })).not.toBeChecked();
     });
+
+    it("la case est enveloppée d'une zone tactile ≥ 44px (label cliquable)", () => {
+      render(<ProfileSheet open onClose={() => {}} />);
+      const hit = screen.getByRole("checkbox", { name: "Cumuler Eva" }).parentElement!;
+      expect(hit.tagName).toBe("LABEL");
+      expect(hit).toHaveClass("profile-row-cumul-hit");
+      fireEvent.click(hit);
+      expect(toggleProfileInCumul).toHaveBeenCalledWith("eva");
+    });
   });
 
   describe("ajout de profil", () => {

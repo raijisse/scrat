@@ -64,14 +64,17 @@ export function ProfileSheet({ open, onClose }: Props) {
             </button>
             {/* Case de cumul : toujours visible (pas de survol au tactile) ; la
                 feuille reste ouverte pour pouvoir en cocher plusieurs. */}
-            <input
-              type="checkbox"
-              className="profile-row-cumul"
-              aria-label={`Cumuler ${p.name}`}
-              checked={inCumul}
-              disabled={current}
-              onChange={() => toggleProfileInCumul(p.id)}
-            />
+            {/* Le label porte la zone tactile (≥ 44px) ; la case garde sa taille. */}
+            <label className="profile-row-cumul-hit">
+              <input
+                type="checkbox"
+                className="profile-row-cumul"
+                aria-label={`Cumuler ${p.name}`}
+                checked={inCumul}
+                disabled={current}
+                onChange={() => toggleProfileInCumul(p.id)}
+              />
+            </label>
           </div>
         );
       })}

@@ -8,8 +8,7 @@ import { useAppData } from "../AppDataContext";
 import { computeSectionTotals } from "../utils/sectionTotals";
 import { buildCrumbs } from "../utils/crumbs";
 import { useReviewReminder } from "../utils/reviewReminder";
-import { OfflineBanner } from "./OfflineBanner";
-import { CumulBanner } from "./CumulBanner";
+import { StatusBanners } from "./StatusBanners";
 import "./AppShell.css";
 import { Icon } from "./icons/Icon";
 
@@ -153,8 +152,7 @@ export function AppShell() {
           onTouchMove={isTouchDevice ? onTouchMove : undefined}
           onTouchEnd={isTouchDevice ? onTouchEnd : undefined}
         >
-          <OfflineBanner />
-          <CumulBanner />
+          <StatusBanners />
           <RouteTransition>
             <Outlet />
           </RouteTransition>

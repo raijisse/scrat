@@ -176,6 +176,11 @@
 .sidebar-profile-check:disabled {
   cursor: default;
 }
+/* Tactile (pas de survol : web mobile / PWA, panneau coulissant ≤ 599px) :
+   la case reste visible, sinon impossible de deviner qu'on peut cumuler. */
+@media (hover: none) {
+  .sidebar-profile-check { opacity: 1; }
+}
 .sidebar-profile-cumul .sidebar-profile {
   color: var(--text-primary);
 }

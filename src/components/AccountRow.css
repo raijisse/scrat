@@ -15,6 +15,10 @@
 .account-row:hover {
   background: var(--bg-row-hover);
 }
+/* Ligne agrégée du cumul (sans fiche) : aucun retour de survol, rien à cliquer. */
+.account-row.linkless:hover {
+  background: transparent;
+}
 
 .account-row:last-child {
   border-bottom: none;

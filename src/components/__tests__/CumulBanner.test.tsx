@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { setOffline } from "../../utils/offline";
 
 const exitCumul = vi.fn();
 let mockData: Record<string, unknown>;
@@ -21,6 +22,7 @@ const base = {
 describe("CumulBanner", () => {
   beforeEach(() => {
     exitCumul.mockClear();
+    setOffline(false);
     mockData = { ...base };
   });
 
@@ -42,9 +44,18 @@ describe("CumulBanner", () => {
   });
 
   it("mentionne les profils indisponibles hors ligne", () => {
+    setOffline(true);
     mockData = { ...base, cumulMissing: ["anna"] };
     render(<CumulBanner />);
     expect(screen.getByRole("status")).toHaveTextContent("· données de Anna indisponibles hors ligne");
+  });
+
+  it("en ligne (erreur HTTP), un profil en échec est « indisponible » sans parler de hors-ligne", () => {
+    mockData = { ...base, cumulMissing: ["anna"] };
+    render(<CumulBanner />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("· données de Anna indisponibles");
+    expect(status).not.toHaveTextContent("hors ligne");
   });
 
   it("affiche l'erreur de cumul seule (cumul retombé) et la ferme localement", () => {
