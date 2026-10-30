@@ -150,6 +150,36 @@
   font-weight: 600;
 }
 
+/* Ligne de profil : le bouton (bascule) + la case de cumul, côte à côte —
+   pas d'élément interactif imbriqué. */
+.sidebar-profile-row {
+  display: flex;
+  align-items: center;
+}
+.sidebar-profile-row .sidebar-profile {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar-profile-check {
+  flex-shrink: 0;
+  margin: 0 6px 0 0;
+  accent-color: var(--violet);
+  cursor: pointer;
+  opacity: 0;
+}
+/* Visible au survol de la ligne, au focus clavier, ou dès qu'elle est cochée. */
+.sidebar-profile-row:hover .sidebar-profile-check,
+.sidebar-profile-row:focus-within .sidebar-profile-check,
+.sidebar-profile-cumul .sidebar-profile-check {
+  opacity: 1;
+}
+.sidebar-profile-check:disabled {
+  cursor: default;
+}
+.sidebar-profile-cumul .sidebar-profile {
+  color: var(--text-primary);
+}
+
 .sidebar-profile {
   padding: 6px 10px;
   border-radius: 6px;
@@ -316,6 +346,8 @@
   .sidebar-profile span:last-child {
     display: none;
   }
+  /* Rail d'icônes (56px) : pas la place pour la case de cumul. */
+  .sidebar-profile-check { display: none; }
   /* Icon rail: stack the brand controls (logo + theme + privacy) vertically. */
   .sidebar-brand { flex-direction: column; align-items: center; gap: 6px; }
   .sidebar-loupe { display: none; }
@@ -340,6 +372,7 @@
   .sidebar-profile span:last-child {
     display: inline;
   }
+  .sidebar-profile-check { display: inline-block; }
   /* Full slide-in panel (220px): brand controls back on one row. */
   .sidebar-brand { flex-direction: row; align-items: center; }
   .sidebar-refresh { display: none; }

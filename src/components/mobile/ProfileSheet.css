@@ -4,6 +4,10 @@
   padding: 12px 10px; border: none; background: transparent; border-radius: 10px;
   color: var(--text-primary, #e6e6f0); font-size: 15px; cursor: pointer; text-align: left;
 }
+.profile-row-wrap { display: flex; align-items: center; gap: 4px; }
+.profile-row-wrap .profile-row { flex: 1; min-width: 0; width: auto; }
+.profile-row-cumul { flex-shrink: 0; width: 22px; height: 22px; margin: 0 10px 0 0; accent-color: var(--violet, #a78bfa); cursor: pointer; }
+.profile-row-cumul:disabled { cursor: default; }
 .profile-row-active { background: var(--bg-input, #1a1a26); }
 .profile-row-avatar { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 13px; }
 .profile-row-name { flex: 1; }

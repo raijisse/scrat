@@ -11,7 +11,8 @@ interface Props {
 
 /** Feuille de bascule de profil (remplace le menu déroulant Ph1). */
 export function ProfileSheet({ open, onClose }: Props) {
-  const { profiles, currentProfile, switchProfile, addProfile } = useAppData();
+  const { profiles, currentProfile, switchProfile, addProfile,
+          cumulProfiles, toggleProfileInCumul } = useAppData();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -47,18 +48,33 @@ export function ProfileSheet({ open, onClose }: Props) {
   return (
     <BottomSheet open={open} onClose={onClose} label="Profil">
       <h2 className="profile-sheet-title">Profil</h2>
-      {profiles.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          className={`profile-row${p.id === currentProfile ? " profile-row-active" : ""}`}
-          onClick={() => { switchProfile(p.id); onClose(); }}
-        >
-          <span className="profile-row-avatar" style={{ background: p.color }}>{p.name[0]?.toUpperCase() ?? "?"}</span>
-          <span className="profile-row-name">{p.name}</span>
-          {p.id === currentProfile && <span className="profile-row-check" aria-hidden="true"><Icon name="check" /></span>}
-        </button>
-      ))}
+      {profiles.map((p) => {
+        const current = p.id === currentProfile;
+        const inCumul = cumulProfiles.includes(p.id);
+        return (
+          <div key={p.id} className="profile-row-wrap">
+            <button
+              type="button"
+              className={`profile-row${current ? " profile-row-active" : ""}`}
+              onClick={() => { switchProfile(p.id); onClose(); }}
+            >
+              <span className="profile-row-avatar" style={{ background: p.color }}>{p.name[0]?.toUpperCase() ?? "?"}</span>
+              <span className="profile-row-name">{p.name}</span>
+              {current && <span className="profile-row-check" aria-hidden="true"><Icon name="check" /></span>}
+            </button>
+            {/* Case de cumul : toujours visible (pas de survol au tactile) ; la
+                feuille reste ouverte pour pouvoir en cocher plusieurs. */}
+            <input
+              type="checkbox"
+              className="profile-row-cumul"
+              aria-label={`Cumuler ${p.name}`}
+              checked={inCumul}
+              disabled={current}
+              onChange={() => toggleProfileInCumul(p.id)}
+            />
+          </div>
+        );
+      })}
       {adding ? (
         <>
           <form className="profile-add-form" onSubmit={confirmAdd}>

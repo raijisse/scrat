@@ -150,4 +150,52 @@ describe("Sidebar", () => {
       expect(screen.getByPlaceholderText("Prénom")).toHaveValue("Eva");
     });
   });
+
+  describe("cumul de profils", () => {
+    const profiles = [
+      { id: "regis", name: "Régis", color: "#a78bfa" },
+      { id: "eva", name: "Eva", color: "#34d399" },
+    ];
+
+    it("clic sur le nom → onProfileSwitch, pas onToggleCumul", () => {
+      const onProfileSwitch = vi.fn();
+      const onToggleCumul = vi.fn();
+      renderAt("/", { profiles, currentProfile: "regis", onProfileSwitch, onToggleCumul, cumulProfiles: ["regis"] });
+      fireEvent.click(screen.getByRole("button", { name: /Eva/ }));
+      expect(onProfileSwitch).toHaveBeenCalledWith("eva");
+      expect(onToggleCumul).not.toHaveBeenCalled();
+    });
+
+    it("case « Cumuler Eva » → onToggleCumul(eva)", () => {
+      const onProfileSwitch = vi.fn();
+      const onToggleCumul = vi.fn();
+      renderAt("/", { profiles, currentProfile: "regis", onProfileSwitch, onToggleCumul, cumulProfiles: ["regis"] });
+      fireEvent.click(screen.getByRole("checkbox", { name: "Cumuler Eva" }));
+      expect(onToggleCumul).toHaveBeenCalledWith("eva");
+      expect(onProfileSwitch).not.toHaveBeenCalled();
+    });
+
+    it("⌘-clic sur le nom → onToggleCumul, pas onProfileSwitch", () => {
+      const onProfileSwitch = vi.fn();
+      const onToggleCumul = vi.fn();
+      renderAt("/", { profiles, currentProfile: "regis", onProfileSwitch, onToggleCumul, cumulProfiles: ["regis"] });
+      fireEvent.click(screen.getByRole("button", { name: /Eva/ }), { metaKey: true });
+      expect(onToggleCumul).toHaveBeenCalledWith("eva");
+      expect(onProfileSwitch).not.toHaveBeenCalled();
+    });
+
+    it("la case du profil courant est cochée et désactivée", () => {
+      renderAt("/", { profiles, currentProfile: "regis", onToggleCumul: () => {}, cumulProfiles: ["regis"] });
+      const box = screen.getByRole("checkbox", { name: "Cumuler Régis" });
+      expect(box).toBeChecked();
+      expect(box).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Cumuler Eva" })).not.toBeChecked();
+    });
+
+    it("les profils de cumulProfiles sont marqués", () => {
+      const { container } = renderAt("/", { profiles, currentProfile: "regis", onToggleCumul: () => {}, cumulProfiles: ["regis", "eva"] });
+      expect(container.querySelectorAll(".sidebar-profile-cumul")).toHaveLength(2);
+      expect(screen.getByRole("checkbox", { name: "Cumuler Eva" })).toBeChecked();
+    });
+  });
 });

@@ -3,14 +3,16 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const switchProfile = vi.fn();
 const addProfile = vi.fn().mockResolvedValue(undefined);
+const toggleProfileInCumul = vi.fn();
 vi.mock("../../../AppDataContext", () => ({ useAppData: () => ({
   profiles: [{ id: "regis", name: "Régis", color: "#a78bfa" }, { id: "eva", name: "Eva", color: "#34d399" }],
   currentProfile: "regis", switchProfile, addProfile,
+  cumulProfiles: ["regis"], toggleProfileInCumul,
 }) }));
 
 import { ProfileSheet } from "../ProfileSheet";
 
-beforeEach(() => { switchProfile.mockClear(); addProfile.mockClear(); });
+beforeEach(() => { switchProfile.mockClear(); addProfile.mockClear(); toggleProfileInCumul.mockClear(); });
 
 describe("ProfileSheet", () => {
   it("liste les profils et bascule au clic", () => {
@@ -20,6 +22,25 @@ describe("ProfileSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: /eva/i }));
     expect(switchProfile).toHaveBeenCalledWith("eva");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  describe("cumul de profils", () => {
+    it("tap sur la case → toggleProfileInCumul, la feuille reste ouverte", () => {
+      const onClose = vi.fn();
+      render(<ProfileSheet open onClose={onClose} />);
+      fireEvent.click(screen.getByRole("checkbox", { name: "Cumuler Eva" }));
+      expect(toggleProfileInCumul).toHaveBeenCalledWith("eva");
+      expect(switchProfile).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("la case du profil courant est cochée et désactivée", () => {
+      render(<ProfileSheet open onClose={() => {}} />);
+      const box = screen.getByRole("checkbox", { name: "Cumuler Régis" });
+      expect(box).toBeChecked();
+      expect(box).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Cumuler Eva" })).not.toBeChecked();
+    });
   });
 
   describe("ajout de profil", () => {

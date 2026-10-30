@@ -60,9 +60,12 @@ interface Props {
    *  l'arbre de données. */
   totals?: SectionTotals;
   currency?: string;
+  /** Profils du cumul (le courant d'abord). Absent = pas de sélection multiple. */
+  cumulProfiles?: string[];
+  onToggleCumul?: (id: string) => void;
 }
 
-export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, totals, currency = "EUR" }: Props) {
+export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfile, onRefresh, loading, totals, currency = "EUR", cumulProfiles, onToggleCumul }: Props) {
   const [addingProfile, setAddingProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [addProfileError, setAddProfileError] = useState<string | null>(null);
@@ -143,17 +146,33 @@ export function Sidebar({ profiles, currentProfile, onProfileSwitch, onAddProfil
       <div className="sidebar-section-label">Profils</div>
       {profiles.map((p) => {
         const active = p.id === currentProfile;
+        const inCumul = cumulProfiles?.includes(p.id) ?? false;
         return (
-          <button
-            key={p.id}
-            className={`sidebar-profile${active ? " sidebar-profile-active" : ""}`}
-            onClick={() => onProfileSwitch(p.id)}
-          >
-            <span className="sidebar-avatar" style={{ background: active ? p.color : undefined }}>
-              {p.name[0]?.toUpperCase() ?? "?"}
-            </span>
-            <span>{p.name}</span>
-          </button>
+          <div key={p.id} className={`sidebar-profile-row${inCumul ? " sidebar-profile-cumul" : ""}`}>
+            <button
+              className={`sidebar-profile${active ? " sidebar-profile-active" : ""}`}
+              onClick={(e) => {
+                // ⌘/Ctrl-clic = ajouter au cumul sans quitter le profil courant.
+                if (onToggleCumul && (e.metaKey || e.ctrlKey)) onToggleCumul(p.id);
+                else onProfileSwitch(p.id);
+              }}
+            >
+              <span className="sidebar-avatar" style={{ background: active ? p.color : undefined }}>
+                {p.name[0]?.toUpperCase() ?? "?"}
+              </span>
+              <span>{p.name}</span>
+            </button>
+            {onToggleCumul && (
+              <input
+                type="checkbox"
+                className="sidebar-profile-check"
+                aria-label={`Cumuler ${p.name}`}
+                checked={inCumul}
+                disabled={active}
+                onChange={() => onToggleCumul(p.id)}
+              />
+            )}
+          </div>
         );
       })}
       {onAddProfile && (

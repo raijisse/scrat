@@ -17,7 +17,7 @@ const isTouchDevice = typeof window !== "undefined"
 
 export function AppShell() {
   const { profiles, currentProfile, switchProfile, addProfile, accounts, loading, reload,
-          projection, snapshots, netWorth, currency } = useAppData();
+          projection, snapshots, netWorth, currency, cumulProfiles, toggleProfileInCumul } = useAppData();
   // Même calcul que le dashboard (utils/sectionTotals), jamais un second calcul
   // local : deux calculs du même chiffre finissent par diverger en silence.
   const sectionTotals = computeSectionTotals(accounts, projection?.per_account ?? [], snapshots, netWorth);
@@ -115,6 +115,8 @@ export function AppShell() {
           currentProfile={currentProfile}
           onProfileSwitch={(id) => { switchProfile(id); setSidebarOpen(false); }}
           onAddProfile={(name) => addProfile(name)}
+          cumulProfiles={cumulProfiles}
+          onToggleCumul={toggleProfileInCumul}
           accountsCount={accounts.length}
           onRefresh={() => reload()}
           loading={loading}

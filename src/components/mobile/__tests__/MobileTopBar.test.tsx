@@ -7,7 +7,7 @@ const switchProfile = vi.fn();
 vi.mock("../../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden: false, toggle }) }));
 vi.mock("../../../AppDataContext", () => ({ useAppData: () => ({
   profiles: [{ id: "regis", name: "Régis", color: "#a78bfa" }, { id: "eva", name: "Eva", color: "#34d399" }],
-  currentProfile: "regis", switchProfile,
+  currentProfile: "regis", switchProfile, cumulProfiles: ["regis"], toggleProfileInCumul: () => {},
 }) }));
 
 import { MobileTopBar } from "../MobileTopBar";
