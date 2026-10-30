@@ -32,4 +32,11 @@ describe("ProjectionTabs", () => {
     fireEvent.click(btn);
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("laisse « Off » actif même désactivé", () => {
+    render(<ProjectionTabs value={0} onChange={() => {}} disabled />);
+    const off = screen.getByRole("button", { name: "Off" });
+    expect(off).not.toBeDisabled();
+    expect(off).not.toHaveAttribute("title");
+  });
 });

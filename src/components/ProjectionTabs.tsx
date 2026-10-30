@@ -22,18 +22,22 @@ export function ProjectionTabs({
 }) {
   return (
     <div className="period-tabs" role="group" aria-label="Projection">
-      {HORIZONS.map((h) => (
+      {HORIZONS.map((h) => {
+        // « Off » reste toujours cliquable : c'est l'état neutre, pas une projection.
+        const off = disabled && h.value !== 0;
+        return (
         <button
           key={h.value}
           type="button"
           className={h.value === value ? "on" : ""}
-          disabled={disabled}
-          title={disabled ? "Pas assez d'historique" : undefined}
+          disabled={off}
+          title={off ? "Pas assez d'historique" : undefined}
           onClick={() => onChange(h.value)}
         >
           {h.label}
         </button>
-      ))}
+        );
+      })}
     </div>
   );
 }

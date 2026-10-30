@@ -200,7 +200,7 @@ export function DashboardPage() {
         ytdSavings={ytdSavings}
         chart={<NetWorthAreaChart data={chartSeries} currency={currency} background />}
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
-        projectionTabs={<ProjectionTabs value={horizon} onChange={setHorizon} disabled={!projectionAvailable} />}
+        projectionTabs={<ProjectionTabs value={projectionAvailable ? horizon : 0} onChange={setHorizon} disabled={!projectionAvailable} />}
         projectionText={projectionText}
         showAnnual={!isCumul}
       />

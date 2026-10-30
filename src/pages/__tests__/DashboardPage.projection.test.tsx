@@ -96,6 +96,10 @@ describe("DashboardPage — projection", () => {
     const { container } = renderPage();
     expect(screen.getByRole("button", { name: "+1a" })).toBeDisabled();
     expect(container.querySelector(".hero-projection")).toBeNull();
+    // « Off » reste actif et sélectionné : un horizon stocké ne reste pas surligné.
+    expect(screen.getByRole("button", { name: "Off" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Off" })).toHaveClass("on");
+    expect(screen.getByRole("button", { name: "+5a" })).not.toHaveClass("on");
   });
 
   it("fonctionne en vue cumulée", () => {
