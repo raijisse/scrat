@@ -9,6 +9,28 @@
   height: 100%;
 }
 
+/* Le futur se trace depuis aujourd'hui vers la droite : la boîte de la ligne
+   commence au point de jonction, donc l'inset révèle exactement le pointillé
+   (un stroke-dashoffset casserait le motif « 4 4 »). Durée de route : geste
+   rare, et --d-route tombe à ~0 sous prefers-reduced-motion. */
+.nwchart-projection {
+  animation: nwchart-draw var(--d-route) var(--ease) both;
+}
+
+.nwchart-junction {
+  animation: nwchart-fade var(--d-route) var(--ease) both;
+}
+
+@keyframes nwchart-draw {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes nwchart-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .nwchart-empty {
   display: flex;
   align-items: center;

@@ -63,6 +63,9 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
   data.forEach((p, i) => { if (p.value !== undefined) lastPastIndex = i; });
   const hasProjection = data.some((p) => p.projected !== undefined && p.value === undefined);
   const junctionT = lastPastIndex >= 0 ? data[lastPastIndex].t : undefined;
+  // Change d'horizon = nouvelle fin de projection : la clé remonte la ligne
+  // pointillée pour rejouer son tracé (une animation CSS ne joue qu'au montage).
+  const projectionKey = hasProjection ? `proj-${data[data.length - 1].t}` : undefined;
 
   return (
     <div className={background ? "nwchart nwchart-bg" : "nwchart"}>
@@ -114,6 +117,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
           />
           {hasProjection && junctionT !== undefined && (
             <ReferenceLine
+              className="nwchart-junction"
               x={junctionT}
               stroke="var(--text-tertiary)"
               strokeOpacity={0.5}
@@ -124,7 +128,13 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             content={(props: any) => <NWTooltip {...props} currency={currency} />}
           />
+          {/* Pas d'interpolation Recharts : elle apparie les points par index, or
+              changer de période ou d'horizon change leur nombre ET l'échelle de
+              temps — la courbe se tordait pendant 1,5 s pendant que le pointillé
+              et l'axe sautaient d'un coup. La courbe se recale en une image ; seul
+              le futur se trace (voir .nwchart-projection). */}
           <Area
+            isAnimationActive={false}
             type="monotone"
             dataKey="value"
             stroke="var(--violet)"
@@ -147,6 +157,8 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
           />
           {hasProjection && (
             <Line
+              key={projectionKey}
+              className="nwchart-projection"
               type="monotone"
               dataKey="projected"
               stroke="var(--violet)"
