@@ -1,0 +1,203 @@
+import type {
+  Allocation,
+  AllocationSlice,
+  DashboardData,
+  PerfStat,
+  PeriodPerf,
+  PropertySummary,
+} from "../types";
+import { deaccent } from "./profileId";
+import { sumStepHold } from "./stepHold";
+
+export type ProfilePart = { profileId: string; data: DashboardData };
+
+export type MergeResult =
+  | { ok: true; data: DashboardData }
+  | { ok: false; reason: "currency"; profileId: string; currency: string };
+
+/** Trim, minuscules, sans accents : clé de rapprochement des libellés
+ *  (biens immobiliers, comptes « other » / crypto) entre profils. */
+export function normalizeLabel(s: string): string {
+  return deaccent(s.trim()).toLowerCase();
+}
+
+const PERIODS: (keyof PeriodPerf)[] = ["m1", "m3", "y1", "ytd", "all"];
+
+/** Préfixe un id par l'id du profil : `<profil>:<id>`. */
+const px = (profileId: string, id: string) => `${profileId}:${id}`;
+
+function prefixKeys<T>(profileId: string, rec: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(rec).map(([k, v]) => [px(profileId, k), v]));
+}
+
+/** Préfixe tout ce qui est indexé par id de compte / de bien (cf. spec
+ *  « Collision d'ids » : `default_data()` sème les mêmes ids dans chaque profil). */
+function prefixPart({ profileId, data }: ProfilePart): DashboardData {
+  const p = (id: string) => px(profileId, id);
+  return {
+    ...data,
+    accounts: data.accounts.map((a) => ({ ...a, id: p(a.id) })),
+    entries: data.entries.map((e) => ({ ...e, id: p(e.id), account_id: p(e.account_id) })),
+    projection: {
+      ...data.projection,
+      per_account: data.projection.per_account.map((a) => ({ ...a, account_id: p(a.account_id) })),
+    },
+    snapshots: data.snapshots.map((s) => ({ ...s, account_id: p(s.account_id) })),
+    properties: data.properties.map((pr) => ({ ...pr, id: p(pr.id) })),
+    net_worth: {
+      ...data.net_worth,
+      properties: data.net_worth.properties.map((pr) => ({ ...pr, property_id: p(pr.property_id) })),
+    },
+    positions: data.positions.map((pos) => ({ ...pos, id: p(pos.id), account_id: p(pos.account_id) })),
+    portfolios: Object.fromEntries(
+      Object.entries(data.portfolios).map(([k, pf]) => [
+        p(k),
+        {
+          ...pf,
+          lines: pf.lines.map((l) => ({
+            ...l,
+            position: { ...l.position, id: p(l.position.id), account_id: p(l.position.account_id) },
+          })),
+        },
+      ]),
+    ),
+    property_updates: data.property_updates.map((u) => ({ ...u, id: p(u.id), property_id: p(u.property_id) })),
+    // clés « YYYY-MM_<account_id> » : on ne préfixe que la partie compte
+    portfolio_snapshots: Object.fromEntries(
+      Object.entries(data.portfolio_snapshots).map(([k, v]) => {
+        const i = k.indexOf("_");
+        return [i < 0 ? p(k) : `${k.slice(0, i)}_${p(k.slice(i + 1))}`, v];
+      }),
+    ),
+    envelope_summaries: data.envelope_summaries.map((e) => ({ ...e, account_id: p(e.account_id) })),
+    allocation: data.allocation && {
+      ...data.allocation,
+      unclassified: data.allocation.unclassified.map((u) => ({ ...u, id: p(u.id) })),
+    },
+    maturities: data.maturities.map((m) => ({ ...m, account_id: p(m.account_id) })),
+    account_history: prefixKeys(profileId, data.account_history),
+    account_returns: prefixKeys(profileId, data.account_returns),
+    dividends_received: data.dividends_received.map((d) => ({ ...d, account_id: p(d.account_id) })),
+  };
+}
+
+/** Biens fusionnés par libellé normalisé : quote-parts et fonds propres sommés ;
+ *  valeur estimée / CRD / prix d'achat = ceux du profil dont la dernière mise à
+ *  jour du bien est la plus récente (à défaut, du premier profil qui le porte). */
+function mergeProperties(parts: DashboardData[]): PropertySummary[] {
+  const groups = new Map<string, { summary: PropertySummary; lastUpdate: string }[]>();
+  for (const part of parts) {
+    for (const s of part.net_worth.properties) {
+      const dates = part.property_updates.filter((u) => u.property_id === s.property_id).map((u) => u.date);
+      const lastUpdate = dates.length ? dates.reduce((a, b) => (a > b ? a : b)) : "";
+      const key = normalizeLabel(s.label);
+      groups.set(key, [...(groups.get(key) ?? []), { summary: s, lastUpdate }]);
+    }
+  }
+  return [...groups.values()].map((members) => {
+    // reduce strict (>) : à date égale, le premier profil garde la main
+    const ref = members.reduce((best, m) => (m.lastUpdate > best.lastUpdate ? m : best));
+    return {
+      ...ref.summary,
+      share: members.reduce((t, m) => t + m.summary.share, 0),
+      equity: members.reduce((t, m) => t + m.summary.equity, 0),
+    };
+  });
+}
+
+function mergeAllocation(parts: DashboardData[]): Allocation | undefined {
+  const allocs = parts.map((p) => p.allocation).filter((a): a is Allocation => !!a);
+  if (allocs.length === 0) return undefined;
+  const total = allocs.reduce((t, a) => t + a.total, 0);
+  const amounts = new Map<AllocationSlice["asset_class"], number>();
+  for (const a of allocs) {
+    for (const s of a.slices) amounts.set(s.asset_class, (amounts.get(s.asset_class) ?? 0) + s.amount);
+  }
+  // pct en [0, 100], « À classer » inclus au dénominateur (cf. allocation.rs)
+  const slices = [...amounts.entries()]
+    .map(([asset_class, amount]) => ({ asset_class, amount, pct: total > 0 ? (amount / total) * 100 : 0 }))
+    .sort((a, b) => b.amount - a.amount);
+  return { slices, unclassified: allocs.flatMap((a) => a.unclassified), total };
+}
+
+function mergePeriod(stats: (PerfStat | null)[]): PerfStat | null {
+  const present = stats.filter((s): s is PerfStat => !!s);
+  if (present.length === 0) return null;
+  // base_i = gain_i / pct_i ; seuls les profils à pct non nul entrent dans le ratio
+  const usable = present.filter((s) => s.gain_pct != null && s.gain_pct !== 0);
+  const gain = usable.reduce((t, s) => t + s.gain_eur, 0);
+  const base = usable.reduce((t, s) => t + s.gain_eur / (s.gain_pct! / 100), 0);
+  return {
+    gain_eur: present.reduce((t, s) => t + s.gain_eur, 0),
+    gain_pct: usable.length > 0 && base !== 0 ? (gain / base) * 100 : null,
+    // non additifs en cumul
+    return_annualized: null,
+    return_cumulative: null,
+    return_span_days: null,
+  };
+}
+
+/** Fusionne plusieurs DashboardData (cumul de profils). `parts[0]` = profil
+ *  courant : référence pour la devise et les champs non fusionnés. */
+export function mergeProfiles(parts: ProfilePart[]): MergeResult {
+  const base = parts[0].data.currency;
+  const mismatch = parts.find((p) => p.data.currency !== base);
+  if (mismatch) {
+    return { ok: false, reason: "currency", profileId: mismatch.profileId, currency: mismatch.data.currency };
+  }
+
+  const ds = parts.map(prefixPart);
+  const ref = ds[0];
+  const cat = <T>(pick: (d: DashboardData) => T[]) => ds.flatMap(pick);
+  const sum = (pick: (d: DashboardData) => number) => ds.reduce((t, d) => t + pick(d), 0);
+  const merge = <T>(pick: (d: DashboardData) => Record<string, T>) =>
+    Object.assign({}, ...ds.map(pick)) as Record<string, T>;
+
+  return {
+    ok: true,
+    data: {
+      // non fusionnés : pris du profil courant
+      ultimate_target: ref.ultimate_target,
+      households: ref.households,
+      tax_savings: ref.tax_savings,
+      badges: ref.badges,
+      projection_interest_enabled: ref.projection_interest_enabled,
+      projection_interest_rate: ref.projection_interest_rate,
+      ceiling_status: cat((d) => d.ceiling_status),
+      currency: base,
+
+      accounts: cat((d) => d.accounts),
+      entries: cat((d) => d.entries),
+      snapshots: cat((d) => d.snapshots),
+      properties: cat((d) => d.properties),
+      positions: cat((d) => d.positions),
+      property_updates: cat((d) => d.property_updates),
+      envelope_summaries: cat((d) => d.envelope_summaries),
+      maturities: cat((d) => d.maturities),
+      dividends_received: cat((d) => d.dividends_received),
+      portfolios: merge((d) => d.portfolios),
+      portfolio_snapshots: merge((d) => d.portfolio_snapshots),
+      account_history: merge((d) => d.account_history),
+      account_returns: merge((d) => d.account_returns),
+
+      projection: {
+        per_account: cat((d) => d.projection.per_account),
+        total_current: sum((d) => d.projection.total_current),
+        total_target: sum((d) => d.projection.total_target),
+        estimated_target_date: null,
+      },
+      net_worth: {
+        total_savings: sum((d) => d.net_worth.total_savings),
+        total_equity: sum((d) => d.net_worth.total_equity),
+        total: sum((d) => d.net_worth.total),
+        latent_exit_tax: sum((d) => d.net_worth.latent_exit_tax),
+        properties: mergeProperties(ds),
+      },
+      allocation: mergeAllocation(ds),
+      history: sumStepHold(ds.map((d) => d.history)),
+      period_perf: Object.fromEntries(
+        PERIODS.map((k) => [k, mergePeriod(ds.map((d) => d.period_perf[k]))]),
+      ) as unknown as PeriodPerf,
+    },
+  };
+}

@@ -1,0 +1,243 @@
+import { describe, it, expect } from "vitest";
+import { mergeProfiles, normalizeLabel } from "../mergeProfiles";
+import type { Account, DashboardData, PerfStat, PropertySummary } from "../../types";
+
+const account = (id: string, label = id): Account => ({
+  id,
+  label,
+  initial_balance: 0,
+  target: 0,
+  color: "#000",
+  target_history: {},
+  envelope_type: "pea",
+});
+
+const emptyPerf = { m1: null, m3: null, y1: null, ytd: null, all: null };
+
+/** DashboardData minimal valide ; `balance` = solde du compte "pea". */
+function fixture(overrides: Partial<DashboardData> = {}, balance = 1000): DashboardData {
+  return {
+    accounts: [account("pea")],
+    entries: [],
+    projection: {
+      per_account: [
+        {
+          account_id: "pea",
+          current_balance: balance,
+          target: 0,
+          monthly_avg_contribution: 0,
+          monthly_avg_gain: 0,
+          estimated_target_date: "2030-01-01",
+          on_track: true,
+        },
+      ],
+      total_current: balance,
+      total_target: 100,
+      estimated_target_date: "2030-01-01",
+    },
+    snapshots: [],
+    properties: [],
+    net_worth: { total_savings: balance, total_equity: 0, total: balance, latent_exit_tax: 0, properties: [] },
+    ultimate_target: null,
+    currency: "EUR",
+    badges: {},
+    positions: [],
+    portfolios: {},
+    property_updates: [],
+    portfolio_snapshots: {},
+    envelope_summaries: [],
+    tax_savings: [],
+    households: [],
+    ceiling_status: [],
+    maturities: [],
+    history: [],
+    account_history: {},
+    account_returns: {},
+    period_perf: { ...emptyPerf },
+    dividends_received: [],
+    ...overrides,
+  };
+}
+
+const merge = (...parts: [string, DashboardData][]) => {
+  const r = mergeProfiles(parts.map(([profileId, data]) => ({ profileId, data })));
+  if (!r.ok) throw new Error("merge refusé");
+  return r.data;
+};
+
+describe("normalizeLabel", () => {
+  it("trim, minuscules, sans accents", () => {
+    expect(normalizeLabel("  Épargne Été ")).toBe("epargne ete");
+  });
+});
+
+describe("mergeProfiles", () => {
+  it('préfixe les ids — deux comptes "pea" restent distincts', () => {
+    const regis = fixture({
+      snapshots: [{ month: "2026-01", account_id: "pea", balance: 1, total_contributions: 1, capital_gain: 0, progress_pct: 0 }],
+      account_history: { pea: [{ date: "2026-01-01", total: 1 }] },
+    }, 1000);
+    const eva = fixture({
+      snapshots: [{ month: "2026-01", account_id: "pea", balance: 2, total_contributions: 2, capital_gain: 0, progress_pct: 0 }],
+      account_history: { pea: [{ date: "2026-01-01", total: 2 }] },
+    }, 2000);
+    const d = merge(["regis", regis], ["eva", eva]);
+    expect(d.accounts.map((a) => a.id)).toEqual(["regis:pea", "eva:pea"]);
+    expect(d.projection.per_account.map((p) => p.account_id)).toEqual(["regis:pea", "eva:pea"]);
+    expect(d.projection.total_current).toBe(3000);
+    expect(d.projection.total_target).toBe(200);
+    expect(d.projection.estimated_target_date).toBeNull();
+    expect(Object.keys(d.account_history)).toEqual(["regis:pea", "eva:pea"]);
+    expect(d.snapshots.map((s) => s.account_id)).toEqual(["regis:pea", "eva:pea"]);
+  });
+
+  it("history en step-hold", () => {
+    const a = fixture({ history: [{ date: "2026-01-01", total: 100 }, { date: "2026-01-03", total: 120 }] });
+    const b = fixture({ history: [{ date: "2026-01-02", total: 50 }] });
+    expect(merge(["regis", a], ["eva", b]).history).toEqual([
+      { date: "2026-01-01", total: 100 },
+      { date: "2026-01-02", total: 150 },
+      { date: "2026-01-03", total: 170 },
+    ]);
+  });
+
+  it("net_worth sommé", () => {
+    const nw = (n: number) => ({ total_savings: n, total_equity: 10 * n, total: 11 * n, latent_exit_tax: n / 10, properties: [] });
+    const d = merge(["regis", fixture({ net_worth: nw(100) })], ["eva", fixture({ net_worth: nw(200) })]);
+    expect(d.net_worth).toMatchObject({ total_savings: 300, total_equity: 3000, total: 3300, latent_exit_tax: 30 });
+  });
+
+  describe("immobilier", () => {
+    const prop = (id: string, label: string, over: Partial<PropertySummary> = {}): PropertySummary => ({
+      property_id: id, label, purchase_price: 300_000, estimated_value: 400_000, crd: 200_000, share: 0.5, equity: 100_000, ...over,
+    });
+    it("fusionne un bien de même libellé normalisé", () => {
+      const regis = fixture({
+        net_worth: { ...fixture().net_worth, properties: [prop("p1", "Appart Toulouse", { estimated_value: 410_000, crd: 190_000 })] },
+        property_updates: [{ id: "u1", property_id: "p1", date: "2026-01-01", estimated_value: 410_000, crd: 190_000 }],
+      });
+      const eva = fixture({
+        net_worth: { ...fixture().net_worth, properties: [prop("p1", " appart toulouse ", { estimated_value: 420_000, crd: 180_000 })] },
+        property_updates: [{ id: "u2", property_id: "p1", date: "2026-03-01", estimated_value: 420_000, crd: 180_000 }],
+      });
+      const props = merge(["regis", regis], ["eva", eva]).net_worth.properties;
+      expect(props).toHaveLength(1);
+      expect(props[0]).toMatchObject({ share: 1, equity: 200_000, estimated_value: 420_000, crd: 180_000, property_id: "eva:p1" });
+    });
+    it("bien présent chez un seul profil reste seul avec sa quote-part", () => {
+      const regis = fixture({ net_worth: { ...fixture().net_worth, properties: [prop("p1", "Appart Toulouse")] } });
+      const eva = fixture({ net_worth: { ...fixture().net_worth, properties: [prop("p9", "Garage")] } });
+      const props = merge(["regis", regis], ["eva", eva]).net_worth.properties;
+      expect(props.map((p) => [p.property_id, p.share])).toEqual([["regis:p1", 0.5], ["eva:p9", 0.5]]);
+    });
+  });
+
+  it("allocation : montants sommés par classe, pct recalculé", () => {
+    const regis = fixture({
+      allocation: {
+        slices: [{ asset_class: "stocks", amount: 60, pct: 60 }, { asset_class: "cash", amount: 40, pct: 40 }],
+        unclassified: [{ id: "pea", kind: "account", label: "PEA", amount: 0 }],
+        total: 100,
+      },
+    });
+    const eva = fixture({
+      allocation: { slices: [{ asset_class: "stocks", amount: 40, pct: 40 }, { asset_class: "cash", amount: 60, pct: 60 }], unclassified: [], total: 100 },
+    });
+    const a = merge(["regis", regis], ["eva", eva]).allocation!;
+    expect(a.total).toBe(200);
+    expect(a.slices).toEqual([
+      { asset_class: "stocks", amount: 100, pct: 50 },
+      { asset_class: "cash", amount: 100, pct: 50 },
+    ]);
+    expect(a.unclassified.map((u) => u.id)).toEqual(["regis:pea"]);
+  });
+
+  it("allocation absente chez tous → absente", () => {
+    expect(merge(["regis", fixture()], ["eva", fixture()]).allocation).toBeUndefined();
+  });
+
+  describe("period_perf", () => {
+    const stat = (gain_eur: number, gain_pct: number | null): PerfStat => ({
+      gain_eur, gain_pct, return_annualized: 0.1, return_cumulative: 0.1, return_span_days: 365,
+    });
+    it("gain_eur sommé, gain_pct = Σgain/Σbase, annualisé null", () => {
+      const regis = fixture({ period_perf: { ...emptyPerf, y1: stat(100, 10) } });
+      const eva = fixture({ period_perf: { ...emptyPerf, y1: stat(50, 5) } });
+      const y1 = merge(["regis", regis], ["eva", eva]).period_perf.y1!;
+      expect(y1.gain_eur).toBe(150);
+      expect(y1.gain_pct).toBeCloseTo(7.5, 10);
+      expect(y1.return_annualized).toBeNull();
+      expect(y1.return_cumulative).toBeNull();
+      expect(y1.return_span_days).toBeNull();
+    });
+    it("période null chez tous → null", () => {
+      expect(merge(["regis", fixture()], ["eva", fixture()]).period_perf.m1).toBeNull();
+    });
+    it("pct 0 ou null chez un profil → exclu du ratio", () => {
+      const regis = fixture({ period_perf: { ...emptyPerf, m1: stat(100, 10) } });
+      const eva = fixture({ period_perf: { ...emptyPerf, m1: stat(50, null) } });
+      const m1 = merge(["regis", regis], ["eva", eva]).period_perf.m1!;
+      expect(m1.gain_eur).toBe(150);
+      expect(m1.gain_pct).toBeCloseTo(10, 10);
+    });
+    it("aucun profil exploitable → gain_pct null", () => {
+      const regis = fixture({ period_perf: { ...emptyPerf, m1: stat(100, 0) } });
+      const eva = fixture({ period_perf: { ...emptyPerf, m1: stat(50, null) } });
+      expect(merge(["regis", regis], ["eva", eva]).period_perf.m1!.gain_pct).toBeNull();
+    });
+  });
+
+  it("refuse des devises différentes", () => {
+    const r = mergeProfiles([
+      { profileId: "regis", data: fixture() },
+      { profileId: "eva", data: fixture({ currency: "USD" }) },
+    ]);
+    expect(r).toEqual({ ok: false, reason: "currency", profileId: "eva", currency: "USD" });
+  });
+
+  it("concatène dividends_received, entries, positions (ids / account_id préfixés)", () => {
+    const pos = (id: string) => ({ id, account_id: "pea", ticker: "AAPL", label: "Apple", shares: 1, avg_cost: 1, shares_history: [] });
+    const entry = (id: string) => ({ id, account_id: "pea", date: "2026-01-01", contribution: 1, balance: 1 });
+    const div = { account_id: "pea", ticker: "AAPL", date: "2026-01-01", amount: 1 };
+    const d = merge(
+      ["regis", fixture({ positions: [pos("x")], entries: [entry("e1")], dividends_received: [div] })],
+      ["eva", fixture({ positions: [pos("x")], entries: [entry("e1")], dividends_received: [div] })],
+    );
+    expect(d.positions.map((p) => [p.id, p.account_id])).toEqual([["regis:x", "regis:pea"], ["eva:x", "eva:pea"]]);
+    expect(d.entries.map((e) => [e.id, e.account_id])).toEqual([["regis:e1", "regis:pea"], ["eva:e1", "eva:pea"]]);
+    expect(d.dividends_received.map((x) => x.account_id)).toEqual(["regis:pea", "eva:pea"]);
+  });
+
+  it("préfixe aussi portfolios, portfolio_snapshots, envelope_summaries, maturities, account_returns", () => {
+    const d = merge(["regis", fixture({
+      portfolios: { pea: { lines: [], total_cost: 0, total_value: 1, total_gain: 0, total_gain_pct: 0 } },
+      portfolio_snapshots: { "2026-01_pea": 5 },
+      envelope_summaries: [{ account_id: "pea", envelope_type: "pea", label: "PEA", plafond: null, basis: null, basis_amount: 0, remaining: 0, pct: 0, near_limit: false }],
+      maturities: [{ account_id: "pea", envelope_type: "pea", maturity_years: 5, matured: false, maturity_date: null, months_remaining: null, opening_year: null, needs_opening_date: false }],
+      account_returns: { pea: { gain_eur: 1, gain_pct: 1 } },
+    })]);
+    expect(Object.keys(d.portfolios)).toEqual(["regis:pea"]);
+    expect(Object.keys(d.portfolio_snapshots)).toEqual(["2026-01_regis:pea"]);
+    expect(d.envelope_summaries[0].account_id).toBe("regis:pea");
+    expect(d.maturities[0].account_id).toBe("regis:pea");
+    expect(Object.keys(d.account_returns)).toEqual(["regis:pea"]);
+  });
+
+  it("un seul profil → données inchangées à l'exception des préfixes", () => {
+    const src = fixture({ history: [{ date: "2026-01-01", total: 7 }], currency: "EUR" });
+    const d = merge(["regis", src]);
+    expect(d.history).toEqual(src.history);
+    expect(d.net_worth.total).toBe(src.net_worth.total);
+    expect(d.accounts.map((a) => a.id)).toEqual(["regis:pea"]);
+  });
+
+  it("champs non fusionnés pris de parts[0]", () => {
+    const d = merge(
+      ["regis", fixture({ ultimate_target: { amount: 5, target_date: null }, badges: { a: { unlocked_at: "x" } }, projection_interest_rate: 0.03 })],
+      ["eva", fixture({ ultimate_target: { amount: 9, target_date: null } })],
+    );
+    expect(d.ultimate_target).toEqual({ amount: 5, target_date: null });
+    expect(d.badges).toEqual({ a: { unlocked_at: "x" } });
+    expect(d.projection_interest_rate).toBe(0.03);
+  });
+});

@@ -1,17 +1,21 @@
-/** Slugifies a display name into a URL-safe profile id: lowercase, accents
- *  stripped, any run of non-alphanumeric characters collapsed to a single
- *  "-", leading/trailing "-" trimmed. Falls back to "profil" when the name
- *  has no alphanumeric characters at all (e.g. only emoji/punctuation). */
-export function slugify(name: string): string {
-  // NFD decomposes accented letters into base letter + combining mark
-  // (code points 0x0300-0x036F); dropping those code points de-accents the
-  // string (e.g. "e" + U+0301 -> "e") without relying on a locale table.
-  const deaccented = Array.from(name.normalize("NFD"))
+/** Strips accents: NFD decomposes accented letters into base letter + combining
+ *  mark (code points 0x0300-0x036F); dropping those code points de-accents the
+ *  string (e.g. "e" + U+0301 -> "e") without relying on a locale table. */
+export function deaccent(s: string): string {
+  return Array.from(s.normalize("NFD"))
     .filter((ch) => {
       const code = ch.codePointAt(0) ?? 0;
       return code < 0x0300 || code > 0x036f;
     })
     .join("");
+}
+
+/** Slugifies a display name into a URL-safe profile id: lowercase, accents
+ *  stripped, any run of non-alphanumeric characters collapsed to a single
+ *  "-", leading/trailing "-" trimmed. Falls back to "profil" when the name
+ *  has no alphanumeric characters at all (e.g. only emoji/punctuation). */
+export function slugify(name: string): string {
+  const deaccented = deaccent(name);
   const base = deaccented
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
