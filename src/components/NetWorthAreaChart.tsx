@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, type RefObject } from "react";
 import {
   ComposedChart,
   Area,
@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { useMoney } from "../utils/money";
+import { EASE, ROUTE_MS } from "../motion";
 import "./NetWorthAreaChart.css";
 
 import type { NetWorthPoint } from "../utils/chartSeries";
@@ -50,8 +51,104 @@ function NWTooltip({
   );
 }
 
+
+const EASE_CSS = `cubic-bezier(${EASE.join(",")})`;
+
+interface CurveFrame { box: DOMRect; pastKey: string; projection: Element | null }
+
+const pastKeyOf = (data: NetWorthPoint[]) => {
+  let lastPast = -1;
+  data.forEach((p, i) => { if (p.value !== undefined) lastPast = i; });
+  return `${data[0]?.t}-${lastPast}-${data[lastPast]?.t}`;
+};
+
+/** Changement d'horizon : le passé ne change pas, seules les échelles bougent.
+ *  Les deux axes étant linéaires, l'ancienne courbe est une transformée affine
+ *  de la nouvelle — on part donc de cette matrice (calculée sur la boîte du
+ *  tracé avant/après) et on revient à l'identité : un FLIP exact, en transform
+ *  seul, sans repasser par l'interpolation point à point de Recharts. Le
+ *  pointillé se trace ensuite depuis aujourd'hui, une fois la courbe posée.
+ *
+ *  Recharts 3 peint ses tracés APRÈS le commit React (store interne) : un
+ *  useLayoutEffect mesurerait l'ancienne courbe. On écoute donc le SVG lui-même ;
+ *  un MutationObserver rappelle en microtâche, avant la peinture de l'image. */
+function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWorthPoint[]) {
+  const pastKey = useRef("");
+  pastKey.current = pastKeyOf(data);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    let prev: CurveFrame | null = null;
+    let flight: { from: DOMMatrix; anim: Animation } | null = null;
+    const timing = { duration: ROUTE_MS, easing: EASE_CSS };
+
+    const onChange = () => {
+      const curve = root.querySelector<SVGPathElement>(".recharts-area-curve");
+      if (!curve) { prev = null; return; }
+      const frame: CurveFrame = {
+        box: curve.getBBox(),
+        pastKey: pastKey.current,
+        projection: root.querySelector(".nwchart-projection"),
+      };
+      const before = prev;
+      prev = frame;
+      if (!before || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+      let settled = 0;
+      // Recharts recale X puis Y en deux passes : la seconde part de ce qui est
+      // À L'ÉCRAN (matrice en cours d'animation), pas de l'ancienne mise en page.
+      // Position affichée = départ de l'animation en vol, avancée de sa progression
+      // (déjà passée par l'easing). getComputedStyle ne la rend pas fiablement
+      // sur du SVG, et vaut l'identité tant que l'animation est « pending ».
+      const live = new DOMMatrix();
+      if (flight && flight.anim.playState !== "finished") {
+        const k = 1 - (flight.anim.effect?.getComputedTiming().progress ?? 0);
+        live.a = 1 + (flight.from.a - 1) * k;
+        live.d = 1 + (flight.from.d - 1) * k;
+        live.e = flight.from.e * k;
+        live.f = flight.from.f * k;
+      }
+      const b = before.box;
+      const o = { x: live.a * b.x + live.e, y: live.d * b.y + live.f, width: live.a * b.width, height: live.d * b.height };
+      const n = frame.box;
+      const moved = Math.abs(o.width - n.width) > 0.5 || Math.abs(o.height - n.height) > 0.5 || Math.abs(o.y - n.y) > 0.5;
+      if (before.pastKey === frame.pastKey && moved && n.width > 0) {
+        const sx = o.width / n.width;
+        const sy = n.height > 0 ? o.height / n.height : 1;
+        const tx = o.x - n.x * sx;
+        const ty = o.y - n.y * sy;
+        const from = new DOMMatrix([sx, 0, 0, sy, tx, ty]);
+        for (const el of root.querySelectorAll<SVGElement>(".recharts-area-area, .recharts-area-curve")) {
+          const anim = el.animate([{ transform: from.toString() }, { transform: "none" }], timing);
+          if (el.classList.contains("recharts-area-curve")) flight = { from, anim };
+        }
+        // Le point du jour suit la courbe en translation seule : étiré, il deviendrait une ellipse.
+        const dot = root.querySelector<SVGCircleElement>(".nwchart-lastdot circle");
+        if (dot) {
+          const cx = Number(dot.getAttribute("cx")), cy = Number(dot.getAttribute("cy"));
+          dot.parentElement?.animate(
+            [{ transform: `translate(${cx * sx + tx - cx}px,${cy * sy + ty - cy}px)` }, { transform: "none" }], timing);
+        }
+        settled = ROUTE_MS * 0.8; // EASE a quasi atterri : le tracé enchaîne sans temps mort
+      }
+      if (frame.projection && frame.projection !== before.projection) {
+        const later = { ...timing, delay: settled, fill: "backwards" as const };
+        frame.projection.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], later);
+        root.querySelector(".nwchart-junction")?.animate([{ opacity: 0 }, { opacity: 1 }], later);
+      }
+    };
+
+    onChange();
+    const mo = new MutationObserver(onChange);
+    mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["d"] });
+    return () => mo.disconnect();
+  }, [ref]);
+}
+
 export function NetWorthAreaChart({ data, currency, height = 160, background = false }: Props) {
   const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
+  const rootRef = useRef<HTMLDivElement>(null);
+  useHorizonTransition(rootRef, data);
   const fmtTick = (t: number) =>
     new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   if (data.length === 0) {
@@ -63,12 +160,11 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
   data.forEach((p, i) => { if (p.value !== undefined) lastPastIndex = i; });
   const hasProjection = data.some((p) => p.projected !== undefined && p.value === undefined);
   const junctionT = lastPastIndex >= 0 ? data[lastPastIndex].t : undefined;
-  // Change d'horizon = nouvelle fin de projection : la clé remonte la ligne
-  // pointillée pour rejouer son tracé (une animation CSS ne joue qu'au montage).
+  // Nouvelle fin de projection = nouvelle ligne (remontée, pas de morph Recharts).
   const projectionKey = hasProjection ? `proj-${data[data.length - 1].t}` : undefined;
 
   return (
-    <div className={background ? "nwchart nwchart-bg" : "nwchart"}>
+    <div ref={rootRef} className={background ? "nwchart nwchart-bg" : "nwchart"}>
       <ResponsiveContainer width="100%" height={background ? "100%" : height}>
         {/* Marge droite de 10 : le halo du point final fait 7px de rayon et se
             faisait rogner par le bord du cadre. */}
@@ -147,7 +243,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
               const { cx, cy, index } = props as { cx: number; cy: number; index: number };
               if (index !== lastPastIndex) return <g key={`d-${index}`} />;
               return (
-                <g key="last-point">
+                <g key="last-point" className="nwchart-lastdot">
                   <circle cx={cx} cy={cy} r={7} fill="var(--violet)" opacity={0.18} />
                   <circle cx={cx} cy={cy} r={3} fill="var(--text-bright)" />
                 </g>
