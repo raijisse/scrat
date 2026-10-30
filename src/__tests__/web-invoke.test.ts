@@ -35,6 +35,20 @@ describe("createWebApiInvoke", () => {
     expect(api.getAllData).toHaveBeenCalledWith("eva");
   });
 
+  it("get_all_data avec profileId appelle api.getAllData(profileId)", async () => {
+    const api = fakeApi();
+    const { invoke } = createWebApiInvoke(api);
+    await invoke("get_all_data", { profileId: "eva" });
+    expect(api.getAllData).toHaveBeenCalledWith("eva");
+  });
+
+  it("get_all_data sans argument appelle api.getAllData(<courant>)", async () => {
+    const api = fakeApi();
+    const { invoke } = createWebApiInvoke(api);
+    await invoke("get_all_data");
+    expect(api.getAllData).toHaveBeenCalledWith("regis");
+  });
+
   it("route simulate_per_contribution (câblage mobile du simulateur PER)", async () => {
     const api = fakeApi();
     const { invoke } = createWebApiInvoke(api);

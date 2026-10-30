@@ -50,13 +50,13 @@ export function createIosInvoke(api: typeof WebApi): InvokeFn {
     try {
       const res = await base(cmd, args);
       if (!LOCAL.has(cmd)) setOffline(false);
-      if (CACHEABLE.has(cmd)) await writeCache(scopeFor(cmd, currentProfile()), cmd, res);
+      if (CACHEABLE.has(cmd)) await writeCache(scopeFor(cmd, args?.profileId ?? currentProfile()), cmd, res);
       return res;
     } catch (e) {
       if (e instanceof TypeError) {
         setOffline(true);
         if (isWrite) throw new OfflineError();
-        const cached = await readCache(scopeFor(cmd, currentProfile()), cmd);
+        const cached = await readCache(scopeFor(cmd, args?.profileId ?? currentProfile()), cmd);
         if (cached !== undefined) return cached;
       }
       throw e;

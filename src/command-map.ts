@@ -22,7 +22,7 @@ export interface CommandMap {
   add_profile: { id: string; name: string; color: string };
 
   // dashboard
-  get_all_data: undefined;
+  get_all_data: { profileId?: string } | undefined;
 
   // accounts / entries
   add_entry: {

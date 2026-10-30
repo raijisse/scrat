@@ -35,6 +35,25 @@ describe("createIosInvoke", () => {
     expect(data).toEqual({ accounts: [{ id: "pea" }] }); // depuis le cache
   });
 
+  it("get_all_data écrit le cache sous le scope du profileId demandé", async () => {
+    const invoke = createIosInvoke(fakeApi());
+    await invoke("get_all_data", { profileId: "eva" });
+    expect(await readCache("eva", "get_all_data")).toEqual({ accounts: [{ id: "pea" }] });
+    expect(await readCache("regis", "get_all_data")).toBeUndefined();
+  });
+
+  it("get_all_data offline : relit le cache du profileId demandé", async () => {
+    await createIosInvoke(fakeApi({
+      getAllData: vi.fn().mockResolvedValue({ accounts: [{ id: "eva-cto" }] }),
+    }))("get_all_data", { profileId: "eva" });
+
+    const failing = createIosInvoke(fakeApi({
+      getAllData: vi.fn().mockRejectedValue(new TypeError("Load failed")),
+    }));
+    expect(await failing("get_all_data", { profileId: "eva" })).toEqual({ accounts: [{ id: "eva-cto" }] });
+    await expect(failing("get_all_data")).rejects.toBeInstanceOf(TypeError); // profil courant sans cache
+  });
+
   it("lecture échec réseau SANS cache → relève l'erreur", async () => {
     const failing = createIosInvoke(fakeApi({
       getAllData: vi.fn().mockRejectedValue(new TypeError("Load failed")),
