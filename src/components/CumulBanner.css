@@ -1,0 +1,42 @@
+.cumul-banner {
+  position: sticky;
+  top: 0;
+  z-index: 9; /* sous les barres mobiles (z-index 10), comme OfflineBanner */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 5px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--violet);
+  background: var(--bg);
+}
+
+.cumul-banner-btn {
+  font: inherit;
+  color: var(--text-primary);
+  background: none;
+  border: 1px solid var(--violet);
+  border-radius: 999px;
+  padding: 1px 10px;
+  cursor: pointer;
+}
+
+.cumul-banner-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber, #f59e0b);
+}
+
+.cumul-banner-close {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0 2px;
+}

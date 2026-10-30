@@ -3,14 +3,14 @@ import { AccountRowGroup } from "../components/AccountRowGroup";
 import { AccountForm } from "../components/AccountForm";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
-import { buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
+import { aggregateRows, buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
 import { useMoney } from "../utils/money";
 import { useReadOnly } from "../utils/offline";
 import "./InvestissementsPage.css";
 import "./section-page.css";
 
 export function InvestissementsPage() {
-  const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived, reload , accountHistory } = useAppData();
+  const { accounts, projection, snapshots, currency, profiles, currentProfile, dividendsReceived, reload, accountHistory, isCumul } = useAppData();
   const money = useMoney();
   const [adding, setAdding] = useState(false);
   const readOnly = useReadOnly();
@@ -28,7 +28,9 @@ export function InvestissementsPage() {
     (a) => sidebarSection(a) === "investissements",
   );
 
-  const rows = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);
+  const built = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);
+  // Cumul : une ligne par type d'enveloppe, sans lien (ids fusionnés ≠ comptes réels).
+  const { rows, histories } = isCumul ? aggregateRows(built, accountHistory) : { rows: built, histories: accountHistory };
   const groups = groupRowsByCategory(rows);
   // Total de la SECTION : le poids d'une ligne répond à « qu'est-ce qui pèse
   // ici », pas « quelle part de tout le patrimoine ».
@@ -55,8 +57,9 @@ export function InvestissementsPage() {
             label={g.label}
             rows={g.rows}
             currency={currency}
-            histories={accountHistory}
+            histories={histories}
             sectionTotal={sectionTotal}
+            linkless={isCumul}
           />
         ))
       )}

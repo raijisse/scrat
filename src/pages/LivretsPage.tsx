@@ -3,13 +3,13 @@ import { AccountRowGroup } from "../components/AccountRowGroup";
 import { AccountForm } from "../components/AccountForm";
 import { useAppData } from "../AppDataContext";
 import { sidebarSection } from "../utils";
-import { buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
+import { aggregateRows, buildAccountRows, groupRowsByCategory } from "../utils/accountRows";
 import { useReadOnly } from "../utils/offline";
 import "./LivretsPage.css";
 import "./section-page.css";
 
 export function LivretsPage() {
-  const { accounts, projection, snapshots, currency, profiles, currentProfile, reload , accountHistory } = useAppData();
+  const { accounts, projection, snapshots, currency, profiles, currentProfile, reload, accountHistory, isCumul } = useAppData();
   const [adding, setAdding] = useState(false);
   const readOnly = useReadOnly();
 
@@ -19,7 +19,9 @@ export function LivretsPage() {
     (a) => sidebarSection(a) === "livrets",
   );
 
-  const rows = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);
+  const built = buildAccountRows(sectionAccounts, projection?.per_account ?? [], snapshots, ownerName);
+  // Cumul : une ligne par type d'enveloppe, sans lien (ids fusionnés ≠ comptes réels).
+  const { rows, histories } = isCumul ? aggregateRows(built, accountHistory) : { rows: built, histories: accountHistory };
   const groups = groupRowsByCategory(rows);
   // Total de la SECTION : le poids d'une ligne répond à « qu'est-ce qui pèse
   // ici », pas « quelle part de tout le patrimoine ».
@@ -40,8 +42,9 @@ export function LivretsPage() {
             label={g.label}
             rows={g.rows}
             currency={currency}
-            histories={accountHistory}
+            histories={histories}
             sectionTotal={sectionTotal}
+            linkless={isCumul}
           />
         ))
       )}

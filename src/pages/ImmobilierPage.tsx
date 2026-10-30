@@ -9,7 +9,7 @@ import "./section-page.css";
 import { Icon } from "../components/icons/Icon";
 
 export function ImmobilierPage() {
-  const { netWorth, currency, properties, reload } = useAppData();
+  const { netWorth, currency, properties, reload, isCumul } = useAppData();
   // Formulaire ouvert : null = fermé ; sinon mode + bien présélectionné.
   const [form, setForm] = useState<{ mode: "update" | "new"; propertyId?: string } | null>(null);
   const readOnly = useReadOnly();
@@ -56,7 +56,7 @@ export function ImmobilierPage() {
               onUpdated={() => { setForm(null); reload(); }}
             />
           </div>
-        ) : (
+        ) : isCumul ? null : (
           <button className="section-page-add" disabled={readOnly} onClick={() => setForm({ mode: "new" })}>+ Nouveau bien</button>
         )}
       </section>

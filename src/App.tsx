@@ -15,6 +15,7 @@ import { ImmobilierPage } from "./pages/ImmobilierPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { FaireLePointPage } from "./pages/FaireLePointPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { CumulGate } from "./components/CumulGate";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
@@ -57,10 +58,10 @@ function AppShellRoutes() {
         <Route path="/livrets" element={<LivretsPage />} />
         <Route path="/crypto" element={<CryptoPage />} />
         <Route path="/immobilier" element={<ImmobilierPage />} />
-        <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
-        <Route path="/objectifs" element={<ObjectifsPage />} />
-        <Route path="/point" element={<FaireLePointPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/comptes/:accountId" element={<CumulGate><ComptesDetailPage /></CumulGate>} />
+        <Route path="/objectifs" element={<CumulGate><ObjectifsPage /></CumulGate>} />
+        <Route path="/point" element={<CumulGate><FaireLePointPage /></CumulGate>} />
+        <Route path="/settings" element={<CumulGate><SettingsPage /></CumulGate>} />
         {/* Redirects for old/stale paths */}
         <Route path="/badges" element={<Navigate to="/objectifs" replace />} />
         <Route path="/patrimoine" element={<Navigate to="/immobilier" replace />} />

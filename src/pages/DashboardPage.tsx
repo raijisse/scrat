@@ -46,6 +46,7 @@ export function DashboardPage() {
     periodPerf,
     allocation,
     reload,
+    isCumul,
   } = useAppData();
 
   // « Tout » par défaut : le rendement depuis l'origine est le chiffre qu'on
@@ -149,7 +150,7 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-page">
-      <MonthlyReviewNudge />
+      {!isCumul && <MonthlyReviewNudge />}
       {/* ── Hero (chart as background layer, one period selector) ── */}
       <Hero
         netWorth={netWorthValue}
@@ -162,13 +163,14 @@ export function DashboardPage() {
         ytdSavings={ytdSavings}
         chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
+        showAnnual={!isCumul}
       />
 
       {/* ── EnvelopeTypingBanner ── */}
-      <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />
+      {!isCumul && <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />}
 
       {/* ── Projection de l'objectif long terme (édition centralisée sur /objectifs) ── */}
-      {ultimateTarget && (
+      {ultimateTarget && !isCumul && (
         <section className="dashboard-section">
           <header className="dashboard-divider"><span>Objectif long terme</span></header>
           <UltimateTargetCard
