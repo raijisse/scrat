@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { useIsCumul } from "./cumulStore";
 
 /** Global "Mac unreachable → read-only" flag. Set by the iOS invoke layer
  *  (src/ios-invoke.ts) on network failure, cleared on the next successful
@@ -26,8 +27,10 @@ export function useOffline(): boolean {
   return useSyncExternalStore(subscribeOffline, getOffline, () => false);
 }
 
-/** Read-only when offline. A single chokepoint so the shared read-only mode
- *  (read-only profile sharing, future) can OR into the same flag later. */
+/** Lecture seule : offline OU vue cumulée (plusieurs profils). Point de
+ *  passage unique pour tous les boutons d'ajout / édition. */
 export function useReadOnly(): boolean {
-  return useOffline();
+  const offline = useOffline();
+  const cumul = useIsCumul();
+  return offline || cumul;
 }

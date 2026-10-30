@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { invoke } from "./invoke-adapter";
 import { isIOS } from "./platform";
 import { useOffline } from "./utils/offline";
+import { getExtraProfiles, setExtraProfiles, useExtraProfiles } from "./utils/cumulStore";
+import { mergeProfiles } from "./utils/mergeProfiles";
 import { computeOfflineNoData } from "./utils/offlineNoData";
 import { uniqueProfileId, nextProfileColor } from "./utils/profileId";
 import type {
@@ -49,6 +51,18 @@ interface AppData {
   addProfile: (name: string) => Promise<void>;
   reload: (accountIdForMilestone?: string) => Promise<{ accounts: Account[]; projection: Projection | null }>;
   deleteEntry: (entryId: string) => Promise<void>;
+  /** Vue cumulée : au moins un profil coché en plus du courant (→ lecture seule). */
+  isCumul: boolean;
+  /** Profils affichés : le courant d'abord, puis les extras cochés. */
+  cumulProfiles: string[];
+  /** Ajoute / retire un profil du cumul. Sans effet sur le profil courant. */
+  toggleProfileInCumul: (id: string) => void;
+  /** Vide les extras : retour au profil courant seul. */
+  exitCumul: () => void;
+  /** Extras exclus du total faute de données (fetch et cache en échec). */
+  cumulMissing: string[];
+  /** Message du dernier refus de cumul (devise différente), sinon null. */
+  cumulError: string | null;
 }
 
 const AppDataCtx = createContext<AppData | null>(null);
@@ -57,6 +71,55 @@ export function useAppData(): AppData {
   const ctx = useContext(AppDataCtx);
   if (!ctx) throw new Error("useAppData must be used inside <AppDataProvider>");
   return ctx;
+}
+
+/** Extras exploitables : ni le profil courant, ni un id inconnu (profil
+ *  supprimé). Tant que la liste des profils n'est pas connue (offline à froid),
+ *  on ne peut pas trier les inconnus : leur fetch échouera et sera signalé. */
+function validExtras(extras: string[], current: string, profiles: Profile[]): string[] {
+  if (!current) return [];
+  return extras.filter((id) => id !== current && (profiles.length === 0 || profiles.some((p) => p.id === id)));
+}
+
+interface CumulLoad {
+  data: DashboardData;
+  /** false : tous les extras ont été refusés (devise) → données brutes du courant. */
+  cumul: boolean;
+  missing: string[];
+  rejected: { profileId: string; currency: string }[];
+}
+
+/** Charge courant + extras en parallèle puis fusionne. L'échec du courant fait
+ *  échouer le reload (comme en mono-profil) ; un extra en échec est exclu et
+ *  signalé ; un extra dans une autre devise est refusé et retiré de la fusion. */
+async function loadCumul(current: string, extras: string[]): Promise<CumulLoad> {
+  const settled = await Promise.allSettled(
+    [current, ...extras].map((profileId) => invoke<DashboardData>("get_all_data", { profileId })),
+  );
+  const [head, ...rest] = settled;
+  if (head.status === "rejected") throw head.reason;
+  let parts = [{ profileId: current, data: head.value }];
+  const missing: string[] = [];
+  rest.forEach((r, i) => {
+    if (r.status === "fulfilled") parts.push({ profileId: extras[i], data: r.value });
+    else missing.push(extras[i]);
+  });
+  const rejected: CumulLoad["rejected"] = [];
+  for (;;) {
+    const merged = mergeProfiles(parts);
+    if (merged.ok) {
+      // Plus aucun extra (tous refusés) : chemin mono-profil, ids non préfixés.
+      const cumul = parts.length > 1 || missing.length > 0;
+      return { data: cumul ? merged.data : head.value, cumul, missing, rejected };
+    }
+    rejected.push({ profileId: merged.profileId, currency: merged.currency });
+    parts = parts.filter((p) => p.profileId !== merged.profileId);
+  }
+}
+
+function cumulErrorMessage(rejected: CumulLoad["rejected"], profiles: Profile[]): string {
+  const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
+  return `Cumul impossible : ${rejected.map((r) => `${name(r.profileId)} est en ${r.currency}`).join(", ")}`;
 }
 
 interface ProviderProps {
@@ -105,11 +168,51 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   onMilestoneRef.current = onMilestone;
   onCelebrateRef.current = onCoinCelebrate;
 
+  // --- Cumul de profils ---
+  const extras = useExtraProfiles();
+  const [cumulMissing, setCumulMissing] = useState<string[]>([]);
+  const [cumulError, setCumulError] = useState<string | null>(null);
+  // reload() est stable ([] deps) : il lit courant / profils via refs, mises à
+  // jour au rendu ET juste avant chaque reload (loadAll, switchProfile).
+  const currentRef = useRef(currentProfile);
+  const profilesRef = useRef(profiles);
+  currentRef.current = currentProfile;
+  profilesRef.current = profiles;
+  // Seul le dernier reload lancé applique ses données (un reload mono-profil
+  // lent ne doit pas écraser la vue cumulée qu'on vient d'ouvrir, et inversement).
+  const reloadSeq = useRef(0);
+  // Clé de sélection déjà reflétée par les données : évite de relancer un
+  // reload quand c'est le contexte lui-même qui purge le store.
+  const loadedExtrasKey = useRef(extras.join("|"));
+  const writeExtrasSilently = useCallback((ids: string[]) => {
+    setExtraProfiles(ids);
+    loadedExtrasKey.current = getExtraProfiles().join("|");
+  }, []);
+
   const reload = useCallback(async (accountIdForMilestone?: string) => {
     setLoading(true);
+    const seq = ++reloadSeq.current;
     let result: { accounts: Account[]; projection: Projection | null } = { accounts: [], projection: null };
     try {
-      const data = await invoke<DashboardData>("get_all_data");
+      const cumulExtras = validExtras(getExtraProfiles(), currentRef.current, profilesRef.current);
+      let data: DashboardData;
+      let inCumul = false;
+      if (cumulExtras.length > 0) {
+        const c = await loadCumul(currentRef.current, cumulExtras);
+        if (seq !== reloadSeq.current) return { accounts: c.data.accounts, projection: c.data.projection };
+        if (c.rejected.length > 0) {
+          const refused = new Set(c.rejected.map((r) => r.profileId));
+          writeExtrasSilently(getExtraProfiles().filter((id) => !refused.has(id)));
+          setCumulError(cumulErrorMessage(c.rejected, profilesRef.current));
+        }
+        setCumulMissing(c.missing);
+        data = c.data;
+        inCumul = c.cumul;
+      } else {
+        data = await invoke<DashboardData>("get_all_data");
+        if (seq !== reloadSeq.current) return { accounts: data.accounts, projection: data.projection };
+        setCumulMissing([]);
+      }
       setAccounts(data.accounts);
       setEntries(data.entries);
       setProjection(data.projection);
@@ -139,6 +242,12 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
+      // Vue cumulée : ni rappel « nouvelle année » ni jalons (propres à un profil,
+      // et appellent une saisie impossible en lecture seule).
+      if (inCumul) {
+        setShowNewYear(false);
+        return { accounts: data.accounts, projection: data.projection };
+      }
       const prevYear = new Date().getFullYear() - 1;
       // A fresh profile (demo-seeded or brand new) has no entries/history predating
       // this year: it must not be prompted to "archive" a year it never lived through.
@@ -178,10 +287,10 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     } catch (err) {
       console.error("[scrat] reload failed", err);
     } finally {
-      setLoading(false);
+      if (seq === reloadSeq.current) setLoading(false);
     }
     return result;
-  }, []);
+  }, [writeExtrasSilently]);
 
   const deleteEntry = useCallback(async (entryId: string) => {
     await invoke("delete_entry", { entryId });
@@ -191,8 +300,12 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const switchProfile = useCallback(async (profileId: string) => {
     await invoke("set_current_profile", { profileId });
     setCurrentProfile(profileId);
+    currentRef.current = profileId;
+    // Choisir un profil seul vide le cumul (cf. spec : clic = sélection seule).
+    if (getExtraProfiles().length > 0) writeExtrasSilently([]);
+    setCumulError(null);
     await reload();
-  }, [reload]);
+  }, [reload, writeExtrasSilently]);
 
   /** Creates a brand-new, fully separate profile (e.g. a second household
    *  member's own accounts/portfolio) and switches to it. Id + color are
@@ -215,6 +328,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       ]);
       setProfiles(profs);
       setCurrentProfile(current);
+      profilesRef.current = profs;
+      currentRef.current = current;
     } catch (e) {
       // Offline au démarrage à froid + profils non cachés : ne pas bloquer.
       // reload() ci-dessous tente quand même get_all_data (repli sur le cache).
@@ -245,6 +360,38 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     return () => clearInterval(interval);
   }, [portfolios, reload]);
 
+  // Relance le chargement quand la sélection cumulée change (case cochée).
+  const extrasKey = extras.join("|");
+  useEffect(() => {
+    if (loadedExtrasKey.current === extrasKey) return;
+    loadedExtrasKey.current = extrasKey;
+    reload();
+  }, [extrasKey, reload]);
+
+  // Une fois les profils connus : purge du store les ids inconnus (profil
+  // supprimé) et le profil courant. reload() les avait déjà écartés.
+  useEffect(() => {
+    if (!currentProfile || profiles.length === 0) return;
+    const cleaned = validExtras(extras, currentProfile, profiles);
+    if (cleaned.length !== extras.length) writeExtrasSilently(cleaned);
+  }, [extras, currentProfile, profiles, writeExtrasSilently]);
+
+  const toggleProfileInCumul = useCallback((id: string) => {
+    if (id === currentRef.current) return;
+    const cur = getExtraProfiles();
+    setCumulError(null);
+    setExtraProfiles(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+  }, []);
+
+  const exitCumul = useCallback(() => {
+    setCumulError(null);
+    setExtraProfiles([]);
+  }, []);
+
+  const activeExtras = validExtras(extras, currentProfile, profiles);
+  const isCumul = activeExtras.length > 0;
+  const cumulProfiles = currentProfile ? [currentProfile, ...activeExtras] : [];
+
   const offlineNoData = computeOfflineNoData({ isIOS, offline, everLoaded, loading });
 
   const value: AppData = {
@@ -254,6 +401,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, reload, deleteEntry,
+    isCumul, cumulProfiles, toggleProfileInCumul, exitCumul, cumulMissing, cumulError,
   };
 
   return <AppDataCtx.Provider value={value}>{children}</AppDataCtx.Provider>;
