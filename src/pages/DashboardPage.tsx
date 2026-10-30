@@ -13,6 +13,7 @@ import { useMoney } from "../utils/money";
 import { buildAccountRows } from "../utils/accountRows";
 import {
   buildChartPoints,
+  withProjection,
   clampedPeriods,
   downsample,
   periodDeltaLabel,
@@ -161,7 +162,7 @@ export function DashboardPage() {
         perf={perf}
         perfLabel={periodDeltaLabel(period, chartData)}
         ytdSavings={ytdSavings}
-        chart={<NetWorthAreaChart data={chartData} currency={currency} background />}
+        chart={<NetWorthAreaChart data={withProjection(chartData, null)} currency={currency} background />}
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
         showAnnual={!isCumul}
       />

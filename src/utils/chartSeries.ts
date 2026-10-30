@@ -2,6 +2,8 @@ import type { DailyPoint, PerfStat, PeriodPerf } from "../types";
 import type { Period } from "../components/PeriodTabs";
 
 export interface ChartPoint {
+  /** Timestamp ms, minuit local : abscisse temporelle du graphe. */
+  t: number;
   date: string;
   label: string;
   value: number;
@@ -11,11 +13,42 @@ export function buildChartPoints(history: DailyPoint[]): ChartPoint[] {
   return history.map((p) => {
     const [y, m, day] = p.date.split("-").map(Number);
     return {
+      t: new Date(y, m - 1, day).getTime(),
       date: p.date,
       label: new Date(y, m - 1, day).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }),
       value: p.total,
     };
   });
+}
+
+/** Point du graphe de patrimoine : passé (`value`) et/ou projeté (`projected`). */
+export interface NetWorthPoint {
+  t: number;
+  label: string;
+  value?: number;
+  projected?: number;
+}
+
+/** Ajoute la projection après le passé. Le dernier point passé reçoit aussi
+ *  `projected` (jonction : le tracé pointillé part de lui) ; les points futurs
+ *  n'ont que `projected` et un label « mois année ». Le point de la projection
+ *  qui coïncide avec la jonction n'est pas dupliqué. */
+export function withProjection(past: ChartPoint[], projection: DailyPoint[] | null): NetWorthPoint[] {
+  const out: NetWorthPoint[] = past.map(({ t, label, value }) => ({ t, label, value }));
+  if (!projection || projection.length === 0 || out.length === 0) return out;
+  const last = out[out.length - 1];
+  last.projected = last.value;
+  for (const p of projection) {
+    const [y, m, d] = p.date.split("-").map(Number);
+    const t = new Date(y, m - 1, d).getTime();
+    if (t <= last.t) continue;
+    out.push({
+      t,
+      label: new Date(y, m - 1, d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }),
+      projected: p.total,
+    });
+  }
+  return out;
 }
 
 const WINDOW_MONTHS: Record<Period, number | null> = { "1M": 1, "3M": 3, "1A": 12, Tout: null };

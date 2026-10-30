@@ -1,7 +1,9 @@
 import { useId } from "react";
 import {
-  AreaChart,
+  ComposedChart,
   Area,
+  Line,
+  ReferenceLine,
   CartesianGrid,
   XAxis,
   YAxis,
@@ -11,10 +13,8 @@ import {
 import { useMoney } from "../utils/money";
 import "./NetWorthAreaChart.css";
 
-export interface NetWorthPoint {
-  label: string;
-  value: number;
-}
+import type { NetWorthPoint } from "../utils/chartSeries";
+export type { NetWorthPoint };
 
 interface Props {
   data: NetWorthPoint[];
@@ -38,26 +38,38 @@ function NWTooltip({
   const money = useMoney();
   if (!active || !payload?.length) return null;
   const point = payload[0]?.payload as NetWorthPoint;
+  // Au point de jonction, `value` existe : c'est une valeur réelle, pas projetée.
+  const isProjected = point.value === undefined;
+  const amount = point.value ?? point.projected;
+  if (amount === undefined) return null;
   return (
     <div className="nwchart-tooltip">
-      <span className="nwchart-tooltip-label">{point.label}</span>
-      <span className="nwchart-tooltip-value">{money(point.value, currency)}</span>
+      <span className="nwchart-tooltip-label">{point.label}{isProjected ? " · projeté" : ""}</span>
+      <span className="nwchart-tooltip-value">{money(amount, currency)}</span>
     </div>
   );
 }
 
 export function NetWorthAreaChart({ data, currency, height = 160, background = false }: Props) {
   const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
+  const fmtTick = (t: number) =>
+    new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   if (data.length === 0) {
     return background ? null : <div className="nwchart-empty">Pas encore d'historique</div>;
   }
+
+  // Dernier point PASSÉ (celui qu'on marque) et jonction vers la projection.
+  let lastPastIndex = -1;
+  data.forEach((p, i) => { if (p.value !== undefined) lastPastIndex = i; });
+  const hasProjection = data.some((p) => p.projected !== undefined && p.value === undefined);
+  const junctionT = lastPastIndex >= 0 ? data[lastPastIndex].t : undefined;
 
   return (
     <div className={background ? "nwchart nwchart-bg" : "nwchart"}>
       <ResponsiveContainer width="100%" height={background ? "100%" : height}>
         {/* Marge droite de 10 : le halo du point final fait 7px de rayon et se
             faisait rogner par le bord du cadre. */}
-        <AreaChart data={data} margin={{ top: 6, right: 10, left: 4, bottom: 4 }}>
+        <ComposedChart data={data} margin={{ top: 6, right: 10, left: 4, bottom: 4 }}>
           <defs>
             {/* Trois arrêts et non deux : le remplissage doit s'éteindre AVANT
                 le bas du cadre pour que la courbe se fonde dans le fond au lieu
@@ -84,14 +96,28 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             strokeOpacity={0.055}
             strokeWidth={1}
           />
-          {!background && (
-            <XAxis
-              dataKey="label"
+          {/* Axe temporel numérique, masqué en mode fond : l'échelle reste
+              temporelle (les mois projetés ne sont pas équidistants des jours
+              passés) sans rien afficher. */}
+          <XAxis
+            dataKey="t"
+            type="number"
+            scale="time"
+            domain={["dataMin", "dataMax"]}
+            hide={background}
+            tickFormatter={fmtTick}
+            stroke="var(--text-tertiary)"
+            fontSize={10}
+            tickLine={false}
+            axisLine={false}
+            minTickGap={48}
+          />
+          {hasProjection && junctionT !== undefined && (
+            <ReferenceLine
+              x={junctionT}
               stroke="var(--text-tertiary)"
-              fontSize={10}
-              tickLine={false}
-              axisLine={false}
-              minTickGap={48}
+              strokeOpacity={0.5}
+              strokeDasharray="2 3"
             />
           )}
           <Tooltip
@@ -109,7 +135,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
                3 650 jours avec un disque par point serait illisible. */
             dot={(props) => {
               const { cx, cy, index } = props as { cx: number; cy: number; index: number };
-              if (index !== data.length - 1) return <g key={`d-${index}`} />;
+              if (index !== lastPastIndex) return <g key={`d-${index}`} />;
               return (
                 <g key="last-point">
                   <circle cx={cx} cy={cy} r={7} fill="var(--violet)" opacity={0.18} />
@@ -119,7 +145,19 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             }}
             activeDot={{ r: 3.5, fill: "var(--text-bright)", stroke: "var(--violet)", strokeWidth: 1.5 }}
           />
-        </AreaChart>
+          {hasProjection && (
+            <Line
+              type="monotone"
+              dataKey="projected"
+              stroke="var(--violet)"
+              strokeWidth={1.75}
+              strokeDasharray="4 4"
+              dot={false}
+              activeDot={{ r: 3.5, fill: "var(--text-bright)", stroke: "var(--violet)", strokeWidth: 1.5 }}
+              isAnimationActive={false}
+            />
+          )}
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
   );

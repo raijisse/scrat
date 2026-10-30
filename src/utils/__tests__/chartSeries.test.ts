@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildChartPoints,
+  withProjection,
   clampedPeriods,
   downsample,
   formatAnnualized,
@@ -132,5 +133,40 @@ describe("chartSeries", () => {
                  y1: s({ return_span_days: 62 }), ytd: null, all: s({ return_span_days: 62 }) };
     const c = clampedPeriods(pp as any);
     expect(c.has("1M")).toBe(true); expect(c.has("1A")).toBe(true);
+  });
+
+  it("buildChartPoints pose t = minuit local en ms", () => {
+    const pts = buildChartPoints([{ date: "2026-06-12", total: 1 }]);
+    expect(pts[0].t).toBe(new Date(2026, 5, 12).getTime());
+  });
+
+  describe("withProjection", () => {
+    const past = buildChartPoints([
+      { date: "2026-06-11", total: 100 },
+      { date: "2026-06-12", total: 110 },
+    ]);
+    it("sans projection : passé inchangé, sans projected", () => {
+      const out = withProjection(past, null);
+      expect(out).toHaveLength(2);
+      expect(out.every((p) => p.projected === undefined)).toBe(true);
+      expect(out[1]).toMatchObject({ t: past[1].t, label: past[1].label, value: 110 });
+    });
+    it("jonction : le dernier point passé porte aussi projected, sans doublon", () => {
+      const out = withProjection(past, [
+        { date: "2026-06-12", total: 110 },
+        { date: "2026-07-12", total: 120 },
+        { date: "2026-08-12", total: 130 },
+      ]);
+      expect(out).toHaveLength(4);
+      expect(out[0].projected).toBeUndefined();
+      expect(out[1]).toMatchObject({ value: 110, projected: 110 });
+      expect(out[2]).toEqual({ t: new Date(2026, 6, 12).getTime(), label: "juillet 2026", projected: 120 });
+      expect(out[3].value).toBeUndefined();
+      expect(out[3].label).toBe("août 2026");
+    });
+    it("projection vide ou passé vide : passé inchangé", () => {
+      expect(withProjection(past, [])).toHaveLength(2);
+      expect(withProjection([], [{ date: "2026-07-12", total: 1 }])).toHaveLength(1);
+    });
   });
 });
