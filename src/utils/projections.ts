@@ -103,6 +103,12 @@ export function computeSavingsMonthlyGrowth(projection: Projection | null): numb
     : 0;
 }
 
+/** Versements mensuels moyens seuls, sans les gains : avec un taux appliqué,
+ *  ajouter aussi les gains passés compterait la performance deux fois. */
+export function computeMonthlyContributions(projection: Projection | null): number {
+  return projection ? projection.per_account.reduce((sum, a) => sum + a.monthly_avg_contribution, 0) : 0;
+}
+
 const LINEAR_WINDOW_MONTHS = 12;
 const LINEAR_MIN_SPAN_DAYS = 90;
 const DAYS_PER_MONTH = 30.4375;
@@ -160,4 +166,41 @@ export function projectLinear(
     points.push({ date: addMonthsIso(last.date, k), total: Math.max(0, last.total + monthlyRate * k) });
   }
   return { points, monthlyRate };
+}
+
+export interface CompoundStreams {
+  /** Équity immobilière actuelle : ne capitalise pas. */
+  realEstateStart: number;
+  /** Croissance mensuelle de l'équity immo (réduction du CRD). */
+  realEstateMonthly: number;
+  /** Versements mensuels moyens (hors gains), cf. computeMonthlyContributions. */
+  monthlyContribution: number;
+  /** Rendement annuel attendu, appliqué au seul capital financier. */
+  annualRate: number;
+}
+
+/**
+ * Projection à intérêts composés, même modèle que l'objectif long terme
+ * (ProjectionStreams) : le financier = dernier point de `history` − immo,
+ * capitalise au taux mensuel équivalent et reçoit les versements ; l'immo croît
+ * du seul CRD remboursé. `null` si horizon <= 0 ou historique vide. Le premier
+ * point est le dernier de `history` (jonction).
+ */
+export function projectCompound(
+  history: DailyPoint[],
+  horizonMonths: number,
+  s: CompoundStreams,
+): { points: DailyPoint[]; monthlyContribution: number } | null {
+  if (horizonMonths <= 0 || history.length === 0) return null;
+  const last = history[history.length - 1];
+  const rm = s.annualRate > 0 ? Math.pow(1 + s.annualRate, 1 / 12) - 1 : 0;
+  let financial = last.total - s.realEstateStart;
+  let realEstate = s.realEstateStart;
+  const points: DailyPoint[] = [{ date: last.date, total: last.total }];
+  for (let k = 1; k <= horizonMonths; k++) {
+    financial = (financial > 0 ? financial * (1 + rm) : financial) + s.monthlyContribution;
+    realEstate += s.realEstateMonthly;
+    points.push({ date: addMonthsIso(last.date, k), total: Math.max(0, financial + realEstate) });
+  }
+  return { points, monthlyContribution: s.monthlyContribution };
 }

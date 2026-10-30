@@ -158,8 +158,14 @@ projet immobilier dans ce lot.
 - **Rythme** = pente (régression linéaire des moindres carrés) de `history` sur
   les **12 derniers mois**, exprimée en €/mois. Ce rythme inclut versements +
   performance + remboursement du crédit, donc **aucun taux de rendement n'est
-  ajouté** par-dessus (le réglage « taux de projection » existant n'est pas
-  appliqué ici : il compterait la performance deux fois).
+  ajouté** par-dessus quand le toggle « intérêts composés » est coupé.
+- **Toggle « intérêts composés » activé** (réglage de l'objectif long terme,
+  `projection_interest_enabled/rate`, demande de Régis 2026-10-30) : même modèle
+  que la date d'atteinte — capital financier (dernier point − équity immo)
+  capitalisé au taux mensuel équivalent + **versements moyens seuls** (pas les
+  gains passés, qui feraient double emploi avec le taux) ; immo = + CRD
+  remboursé, sans taux. La carte objectif long terme applique la même règle
+  (versements seuls quand le taux est actif).
 - Projection **linéaire** : valeur(t) = valeur aujourd'hui + rythme × mois écoulés.
   Point de départ = dernière valeur de `history` (pas la valeur de la droite de
   régression) pour que la courbe ne fasse pas de saut.

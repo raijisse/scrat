@@ -4,7 +4,7 @@ import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } f
 import { ProgressBar } from "./ProgressBar";
 import { YearlyCheckpoints } from "./YearlyCheckpoints";
 import { useMoney } from "../utils/money";
-import { computeYearlyCheckpoints, computeSavingsMonthlyGrowth, computeMonthlyCrdDelta, monthsToTargetWithInterest } from "../utils/projections";
+import { computeYearlyCheckpoints, computeSavingsMonthlyGrowth, computeMonthlyContributions, computeMonthlyCrdDelta, monthsToTargetWithInterest } from "../utils/projections";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import "./UltimateTargetCard.css";
 import { Icon } from "./icons/Icon";
@@ -89,9 +89,11 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
   const progressPct = (currentNW / ultimateTarget.amount) * 100;
 
   // Deux flux : le capital financier capitalise au taux, l'immo croît seulement via le CRD.
-  const savingsMonthly = computeSavingsMonthlyGrowth(projection);
-  const realEstateMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
+  // Avec un taux, versements seuls : les gains passés (intérêts des livrets)
+  // feraient double emploi avec le rendement appliqué. Même règle que la courbe.
   const effectiveRate = interestOn ? rate : 0;
+  const savingsMonthly = effectiveRate > 0 ? computeMonthlyContributions(projection) : computeSavingsMonthlyGrowth(projection);
+  const realEstateMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
   const streams = {
     financialStart: netWorth?.total_savings ?? 0,
     savingsMonthly,

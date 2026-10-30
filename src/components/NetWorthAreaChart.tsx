@@ -162,8 +162,8 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
   data.forEach((p, i) => { if (p.value !== undefined) lastPastIndex = i; });
   const hasProjection = data.some((p) => p.projected !== undefined && p.value === undefined);
   const junctionT = lastPastIndex >= 0 ? data[lastPastIndex].t : undefined;
-  // Nouvelle fin de projection = nouvelle ligne (remontée, pas de morph Recharts).
-  const projectionKey = hasProjection ? `proj-${data[data.length - 1].t}` : undefined;
+  // Nouvelle projection (horizon ou intérêts composés) = nouvelle ligne, retracée.
+  const projectionKey = hasProjection ? `proj-${data[data.length - 1].t}-${Math.round(data[data.length - 1].projected ?? 0)}` : undefined;
 
   return (
     <div ref={rootRef} className={background ? "nwchart nwchart-bg" : "nwchart"}>

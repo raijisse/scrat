@@ -6,7 +6,7 @@ import { UltimateTargetCard } from "../components/UltimateTargetCard";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
 import { ProjectionTabs, type ProjectionHorizon } from "../components/ProjectionTabs";
-import { projectLinear } from "../utils/projections";
+import { computeMonthlyContributions, computeMonthlyCrdDelta, projectCompound, projectLinear } from "../utils/projections";
 import { MonthlyReviewNudge } from "../components/MonthlyReviewNudge";
 import { AssetAllocationCard } from "../components/AssetAllocationCard";
 import { useAppData } from "../AppDataContext";
@@ -80,7 +80,24 @@ export function DashboardPage() {
   // Onglets grisés quand l'historique est trop court pour projeter (testé avec
   // un horizon positif quelconque, indépendamment de la sélection).
   const projectionAvailable = useMemo(() => projectLinear(history, 12) !== null, [history]);
-  const proj = useMemo(() => projectLinear(history, horizon), [history, horizon]);
+  // Lié au toggle « intérêts composés » de l'objectif long terme : activé, on
+  // capitalise les versements seuls au taux choisi (même modèle que la date
+  // d'atteinte) ; sinon, on prolonge la tendance des 12 derniers mois, qui
+  // contient déjà la performance passée — d'où aucun taux dans ce cas.
+  const compoundRate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
+  const proj = useMemo(() => {
+    if (compoundRate === null) {
+      const p = projectLinear(history, horizon);
+      return p && { points: p.points, monthly: p.monthlyRate, rate: null };
+    }
+    const p = projectCompound(history, horizon, {
+      realEstateStart: netWorth?.total_equity ?? 0,
+      realEstateMonthly: computeMonthlyCrdDelta(properties, propertyUpdates),
+      monthlyContribution: computeMonthlyContributions(projection),
+      annualRate: compoundRate,
+    });
+    return p && { points: p.points, monthly: p.monthlyContribution, rate: compoundRate };
+  }, [history, horizon, compoundRate, netWorth, properties, propertyUpdates, projection]);
 
   // ── Net-worth value ──────────────────────────────────────────────────────────
   const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
@@ -102,8 +119,12 @@ export function DashboardPage() {
     const last = proj.points[proj.points.length - 1];
     const [y, m, d] = last.date.split("-").map(Number);
     const when = new Date(y, m - 1, d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
-    const sign = proj.monthlyRate < 0 ? "-" : "+";
-    return `≈ ${money(last.total, currency)} en ${when} · rythme ${sign}${money(Math.abs(proj.monthlyRate), currency)}/mois`;
+    const sign = proj.monthly < 0 ? "-" : "+";
+    const pace = `${sign}${money(Math.abs(proj.monthly), currency)}/mois`;
+    const head = `≈ ${money(last.total, currency)} en ${when}`;
+    if (proj.rate === null) return `${head} · rythme ${pace}`;
+    const pct = (proj.rate * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+    return `${head} · versements ${pace} · intérêts composés ${pct} %/an`;
   })();
 
   // ── Performance over the selected period (backend period_perf) ───────────────
