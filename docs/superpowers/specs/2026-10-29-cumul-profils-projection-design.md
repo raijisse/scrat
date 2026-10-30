@@ -59,8 +59,9 @@ consultation** : on regarde, on ne saisit pas.
 
 ### Ce qui est masqué / désactivé en cumul (choix de l'implémenteur — Claude)
 
-- Accueil : `UltimateTargetCard`, objectif annuel, `EnvelopeTypingBanner`,
-  `MonthlyReviewNudge` masqués (propres à une personne ou appellent une saisie).
+- Accueil : `UltimateTargetCard`, `EnvelopeTypingBanner`, `MonthlyReviewNudge`
+  masqués (propres à une personne ou appellent une saisie). L'objectif annuel
+  reste affiché = somme des objectifs des profils (demande de Régis, 2026-10-30).
 - Pages Objectifs, Faire le point, Réglages, fiche de compte (`/comptes/:id`) :
   un état vide « Vue cumulée — sélectionne un seul profil pour accéder à cette
   page » avec le bouton de retour. Les entrées de nav restent visibles.
@@ -117,8 +118,8 @@ toute fusion, tout ce qui est indexé par id de compte / de bien
 | Champ | Fusion |
 |---|---|
 | `history` (DailyPoint) | Union des dates ; pour chaque date, somme des valeurs de chaque profil en **step-hold** (dernière valeur connue ≤ date ; 0 avant le premier point du profil). Cohérent avec le modèle de valorisation des courbes. |
-| comptes par section | Les pages construisent leurs lignes depuis `accounts` + `projection.per_account` + `snapshots` : la fusion **concatène** ces listes (ids préfixés), puis une étape d'agrégation de lignes (dans `accountRows.ts`, pas dans le merge) regroupe les `AccountRowData` : **clé = `envelope_type`**, sauf `other` et la section Crypto où **clé = libellé normalisé** (trim, minuscules, sans accents) — ainsi « Compte courant » de Régis + d'Eva fusionnent, mais un Livret Jeune reste à part ; « Binance » + « Binance » fusionnent. Ligne synthétique : libellé = nom du type (ou libellé d'origine pour les clés par libellé), sous-libellé « N comptes » si N > 1, solde / gain / versé = sommes, perf % = gain / versé, sparkline = somme step-hold des `account_history` du groupe. Groupes « Sécurisé / Marché / Retraite » conservés. Pas d'objectif / progression. |
-| `entries`, `snapshots`, `positions`, `portfolios`, `portfolio_snapshots`, `property_updates`, `envelope_summaries`, `maturities`, `ceiling_status` | Concaténés (ids préfixés). Utilisés en cumul seulement par ce qui reste affiché (ex. épargne de l'année sur l'accueil = somme des `entries`) ; l'objectif annuel est masqué. |
+| comptes par section | Les pages construisent leurs lignes depuis `accounts` + `projection.per_account` + `snapshots` : la fusion **concatène** ces listes (ids préfixés), puis une étape d'agrégation de lignes (dans `accountRows.ts`, pas dans le merge) regroupe les `AccountRowData` : **clé = `envelope_type`**, sauf `other` et la section Crypto où **clé = libellé normalisé** (trim, minuscules, sans accents) — ainsi « Compte courant » de Régis + d'Eva fusionnent, mais un Livret Jeune reste à part ; « Binance » + « Binance » fusionnent. Ligne synthétique : libellé = nom du type (ou libellé d'origine pour les clés par libellé), sous-libellé « N comptes » si N > 1, solde / gain / versé = sommes, perf % = gain / versé, sparkline = somme step-hold des `account_history` du groupe. Groupes « Sécurisé / Marché / Retraite » conservés. Objectif = somme des objectifs du groupe, progression = solde / objectif (demande de Régis, 2026-10-30). |
+| `entries`, `snapshots`, `positions`, `portfolios`, `portfolio_snapshots`, `property_updates`, `envelope_summaries`, `maturities`, `ceiling_status` | Concaténés (ids préfixés). Utilisés en cumul seulement par ce qui reste affiché (ex. épargne de l'année sur l'accueil = somme des `entries`) ; objectif annuel de l'accueil = `computeAnnualProgress` sur les données fusionnées (soldes de début d'année additifs). |
 | `ultimate_target`, `households`, `tax_savings`, `badges`, réglages de projection | Non fusionnés (pris du profil courant) et non affichés en cumul. |
 | `net_worth` | Sommes de `total_savings`, `total_equity`, `total`, `latent_exit_tax` ; `properties` fusionnées par libellé (cf. immo). |
 | `allocation` | Somme des `amount` par `asset_class`, `pct` recalculé sur le total fusionné ; `unclassified` concaténé. |

@@ -35,8 +35,6 @@ interface Props {
   projectionTabs?: ReactNode;
   /** Ligne « ≈ X € en <mois> · rythme … » sous la perf (déjà formatée via useMoney). */
   projectionText?: string;
-  /** Bloc « Vers l'objectif annuel » (masqué en vue cumulée). */
-  showAnnual?: boolean;
 }
 
 export function Hero({
@@ -52,7 +50,6 @@ export function Hero({
   periodTabs,
   projectionTabs,
   projectionText,
-  showAnnual = true,
 }: Props) {
   const money = useMoney();
   const tax = latentExitTax ?? 0;
@@ -105,11 +102,11 @@ export function Hero({
             </div>
           )}
         </div>
-        {showAnnual && <div className="hero-block">
+        <div className="hero-block">
           <div className="hero-label">Vers l'objectif annuel</div>
           <div className="hero-kpi green">{annualPctText}</div>
           {annualTargetText && <div className="hero-kpi-sub">{annualTargetText}</div>}
-        </div>}
+        </div>
       </div>
     </section>
   );

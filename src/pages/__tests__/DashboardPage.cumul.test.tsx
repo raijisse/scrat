@@ -55,8 +55,18 @@ describe("DashboardPage en cumul", () => {
     expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
     expect(screen.queryByText("CARTE-LT")).toBeNull();
     expect(screen.queryByText(/Objectif long.terme/i)).toBeNull();
-    expect(screen.queryByText("Vers l'objectif annuel")).toBeNull();
     expect(screen.queryByText("TYPAGE")).toBeNull();
     expect(screen.queryByText("NUDGE")).toBeNull();
+  });
+
+  it("garde l'objectif annuel : somme des objectifs des profils cumulés", () => {
+    render(
+      <MemoryRouter>
+        <PerfUnitProvider>
+          <DashboardPage />
+        </PerfUnitProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Vers l'objectif annuel")).toBeInTheDocument();
   });
 });

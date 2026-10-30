@@ -71,7 +71,8 @@ export function groupRowsByCategory(rows: AccountRowData[]): { key: "safe" | "ma
 
 /** Cumul : une ligne par type d'enveloppe (« PEA » = somme de tous les PEA).
  *  « Autre » et la section crypto n'ont pas de type parlant : on y regroupe par
- *  libellé normalisé. Ordre = première apparition ; sparkline = somme step-hold. */
+ *  libellé normalisé. Ordre = première apparition ; sparkline = somme step-hold ;
+ *  objectif = somme des objectifs du groupe. */
 export function aggregateRows(
   rows: AccountRowData[],
   histories: Record<string, DailyPoint[]>,
@@ -93,10 +94,11 @@ export function aggregateRows(
     const sum = (f: (r: AccountRowData) => number) => members.reduce((t, r) => t + f(r), 0);
     const currentBalance = sum((r) => r.currentBalance);
     const lifetimeVersed = sum((r) => r.lifetimeVersed);
+    const target = sum((r) => r.account.target);
     outRows.push({
-      account: { ...members[0].account, id, label, target: 0 },
+      account: { ...members[0].account, id, label, target },
       currentBalance,
-      progressPct: 0,
+      progressPct: target > 0 ? (currentBalance / target) * 100 : 0,
       perfPct: accountPerfPct(currentBalance, lifetimeVersed),
       ownerName: members.length > 1 ? `${members.length} comptes` : "",
       gainEur: sum((r) => r.gainEur),

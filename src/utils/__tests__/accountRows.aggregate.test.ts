@@ -21,8 +21,17 @@ describe("aggregateRows", () => {
     expect(pea.ownerName).toBe("2 comptes");
     expect(pea.gainEur).toBe(300);
     expect(pea.lifetimeVersed).toBe(2700);
-    expect(pea.progressPct).toBe(0);
-    expect(pea.account.target).toBe(0);
+    // objectif = somme des objectifs (500 + 500), progression = solde / objectif
+    expect(pea.account.target).toBe(1000);
+    expect(pea.progressPct).toBe(300);
+  });
+
+  it("objectif nul quand aucun compte du groupe n'en a", () => {
+    const { rows } = aggregateRows([
+      row("a:1", "PEA Régis", "pea", 1000, { target: 0 }), row("b:1", "PEA Emma", "pea", 2000, { target: 0 }),
+    ], {});
+    expect(rows[0].account.target).toBe(0);
+    expect(rows[0].progressPct).toBe(0);
   });
 
   it("other et crypto regroupés par libellé normalisé", () => {

@@ -202,7 +202,6 @@ export function DashboardPage() {
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
         projectionTabs={<ProjectionTabs value={projectionAvailable ? horizon : 0} onChange={setHorizon} disabled={!projectionAvailable} />}
         projectionText={projectionText}
-        showAnnual={!isCumul}
       />
 
       {/* ── EnvelopeTypingBanner ── */}
