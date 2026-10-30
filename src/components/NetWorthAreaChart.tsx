@@ -75,6 +75,8 @@ const pastKeyOf = (data: NetWorthPoint[]) => {
 function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWorthPoint[]) {
   const pastKey = useRef("");
   pastKey.current = pastKeyOf(data);
+  // Sans données, le graphe ne rend rien (pas de nœud) : on s'y accroche quand il apparaît.
+  const mounted = data.length > 0;
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
@@ -142,7 +144,7 @@ function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWo
     const mo = new MutationObserver(onChange);
     mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["d"] });
     return () => mo.disconnect();
-  }, [ref]);
+  }, [ref, mounted]);
 }
 
 export function NetWorthAreaChart({ data, currency, height = 160, background = false }: Props) {
