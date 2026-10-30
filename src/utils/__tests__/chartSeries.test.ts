@@ -166,7 +166,7 @@ describe("chartSeries", () => {
     });
     it("projection vide ou passé vide : passé inchangé", () => {
       expect(withProjection(past, [])).toHaveLength(2);
-      expect(withProjection([], [{ date: "2026-07-12", total: 1 }])).toHaveLength(1);
+      expect(withProjection([], [{ date: "2026-07-12", total: 1 }])).toEqual([]);
     });
   });
 });
