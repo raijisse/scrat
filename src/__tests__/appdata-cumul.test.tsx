@@ -9,7 +9,7 @@ const invoke = vi.fn<(cmd: string, args?: any) => Promise<any>>();
 vi.mock("../invoke-adapter", () => ({ invoke: (...a: unknown[]) => (invoke as any)(...a) }));
 
 import { AppDataProvider, useAppData } from "../AppDataContext";
-import { getExtraProfiles, setExtraProfiles } from "../utils/cumulStore";
+import { getExtraProfiles, setExtraProfiles, setDataMerged } from "../utils/cumulStore";
 import { useReadOnly } from "../utils/offline";
 
 const PROFILES = [
@@ -68,6 +68,7 @@ beforeEach(() => {
   invoke.mockReset();
   localStorage.clear();
   setExtraProfiles([]);
+  setDataMerged(false);
   ctx.current = null;
 });
 
@@ -155,5 +156,69 @@ describe("AppDataProvider — cumul de profils", () => {
     expect(ctx.readOnly).toBe(false);
     await act(async () => { ctx.current!.toggleProfileInCumul("eva"); });
     expect(ctx.readOnly).toBe(true);
+  });
+
+  /** Sortie du cumul : tant que les données mono-profil ne sont pas là, les
+   *  écrans affichent encore des ids préfixés → lecture seule maintenue. */
+  function deferNextSingleLoad() {
+    let resolve!: (d: DashboardData) => void;
+    let reject!: (e: Error) => void;
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation((cmd: string, args?: { profileId?: string }) => {
+      if (cmd === "get_all_data" && !args?.profileId) {
+        invoke.mockImplementation(base);
+        return new Promise<DashboardData>((res, rej) => { resolve = res; reject = rej; });
+      }
+      return base(cmd, args);
+    });
+    return { resolve: (d: DashboardData) => resolve(d), reject: (e: Error) => reject(e) };
+  }
+
+  it("exitCumul : reste en lecture seule tant que le reload mono-profil n'a pas abouti", async () => {
+    setExtraProfiles(["eva"]);
+    mockBackend({ regis: data(1000), eva: data(500) });
+    await mount();
+    const pending = deferNextSingleLoad();
+    await act(async () => { ctx.current!.exitCumul(); });
+    expect(getExtraProfiles()).toEqual([]);
+    expect(ctx.current!.accounts.map((a) => a.id)).toEqual(["regis:pea", "eva:pea"]);
+    expect(ctx.readOnly).toBe(true);
+    expect(ctx.current!.isCumul).toBe(true);
+    await act(async () => { pending.resolve(data(1000)); });
+    expect(ctx.current!.accounts.map((a) => a.id)).toEqual(["pea"]);
+    expect(ctx.readOnly).toBe(false);
+    expect(ctx.current!.isCumul).toBe(false);
+  });
+
+  it("exitCumul : reload en échec → données fusionnées conservées, toujours lecture seule", async () => {
+    setExtraProfiles(["eva"]);
+    mockBackend({ regis: data(1000), eva: data(500) });
+    await mount();
+    const pending = deferNextSingleLoad();
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    await act(async () => { ctx.current!.exitCumul(); });
+    await act(async () => { pending.reject(new Error("Load failed")); });
+    expect(ctx.current!.accounts.map((a) => a.id)).toEqual(["regis:pea", "eva:pea"]);
+    expect(ctx.readOnly).toBe(true);
+    expect(ctx.current!.isCumul).toBe(true);
+    // « Revenir à … » du bandeau retente le chargement mono-profil
+    await act(async () => { ctx.current!.exitCumul(); });
+    expect(ctx.current!.accounts.map((a) => a.id)).toEqual(["pea"]);
+    expect(ctx.readOnly).toBe(false);
+    quiet.mockRestore();
+  });
+
+  it("switchProfile depuis le cumul : lecture seule jusqu'aux données du nouveau profil", async () => {
+    setExtraProfiles(["eva"]);
+    mockBackend({ regis: data(1000), eva: data(500) });
+    await mount();
+    const pending = deferNextSingleLoad();
+    let done!: Promise<void>;
+    await act(async () => { done = ctx.current!.switchProfile("eva"); });
+    expect(getExtraProfiles()).toEqual([]);
+    expect(ctx.readOnly).toBe(true);
+    await act(async () => { pending.resolve(data(500)); await done; });
+    expect(ctx.readOnly).toBe(false);
+    expect(ctx.current!.isCumul).toBe(false);
   });
 });

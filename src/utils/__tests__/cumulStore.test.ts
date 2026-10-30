@@ -46,4 +46,19 @@ describe("cumulStore", () => {
     s.setExtraProfiles([]);
     expect(cb).toHaveBeenCalledTimes(1);
   });
+
+  it("drapeau « données fusionnées » : notifie, n'est jamais persisté", async () => {
+    const s = await freshStore();
+    expect(s.getDataMerged()).toBe(false);
+    const cb = vi.fn();
+    s.subscribeCumul(cb);
+    s.setDataMerged(true);
+    expect(s.getDataMerged()).toBe(true);
+    expect(cb).toHaveBeenCalledTimes(1);
+    s.setDataMerged(true); // inchangé → pas de notification
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    // au redémarrage : jamais fusionné tant qu'aucun reload n'a appliqué de cumul
+    expect((await freshStore()).getDataMerged()).toBe(false);
+  });
 });

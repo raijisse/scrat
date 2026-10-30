@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { invoke } from "./invoke-adapter";
 import { isIOS } from "./platform";
 import { useOffline } from "./utils/offline";
-import { getExtraProfiles, setExtraProfiles, useExtraProfiles } from "./utils/cumulStore";
+import { getExtraProfiles, setExtraProfiles, getDataMerged, setDataMerged, useDataMerged, useExtraProfiles } from "./utils/cumulStore";
 import { mergeProfiles } from "./utils/mergeProfiles";
 import { computeOfflineNoData } from "./utils/offlineNoData";
 import { uniqueProfileId, nextProfileColor } from "./utils/profileId";
@@ -170,6 +170,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
 
   // --- Cumul de profils ---
   const extras = useExtraProfiles();
+  const dataMerged = useDataMerged();
   const [cumulMissing, setCumulMissing] = useState<string[]>([]);
   const [cumulError, setCumulError] = useState<string | null>(null);
   // reload() est stable ([] deps) : il lit courant / profils via refs, mises à
@@ -242,6 +243,9 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
+      // Publie l'origine des données APPLIQUÉES (fusion → ids préfixés). En cas
+      // d'échec (catch), l'état précédent est conservé, drapeau compris.
+      setDataMerged(inCumul);
       // Vue cumulée : ni rappel « nouvelle année » ni jalons (propres à un profil,
       // et appellent une saisie impossible en lecture seule).
       if (inCumul) {
@@ -385,11 +389,19 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
 
   const exitCumul = useCallback(() => {
     setCumulError(null);
+    // Sélection déjà vide mais données encore fusionnées (le reload de sortie a
+    // échoué) : rien ne relancerait le chargement → on le retente ici.
+    if (getExtraProfiles().length === 0 && getDataMerged()) {
+      reload();
+      return;
+    }
     setExtraProfiles([]);
-  }, []);
+  }, [reload]);
 
   const activeExtras = validExtras(extras, currentProfile, profiles);
-  const isCumul = activeExtras.length > 0;
+  // Les données encore fusionnées (sortie de cumul en cours ou en échec)
+  // gardent la vue cumulée : bandeau, liens désactivés, lecture seule.
+  const isCumul = activeExtras.length > 0 || dataMerged;
   const cumulProfiles = currentProfile ? [currentProfile, ...activeExtras] : [];
 
   const offlineNoData = computeOfflineNoData({ isIOS, offline, everLoaded, loading });

@@ -27,7 +27,8 @@ export function useOffline(): boolean {
   return useSyncExternalStore(subscribeOffline, getOffline, () => false);
 }
 
-/** Lecture seule : offline OU vue cumulée (plusieurs profils). Point de
+/** Lecture seule : offline OU vue cumulée (plusieurs profils cochés, ou
+ *  données fusionnées encore affichées — cf. `getDataMerged`). Point de
  *  passage unique pour tous les boutons d'ajout / édition. */
 export function useReadOnly(): boolean {
   const offline = useOffline();
