@@ -27,17 +27,20 @@ export interface NetWorthPoint {
   label: string;
   value?: number;
   projected?: number;
+  /** Projection à intérêts composés : patrimoine sans intérêts (versé). */
+  contributed?: number;
 }
 
 /** Ajoute la projection après le passé. Le dernier point passé reçoit aussi
  *  `projected` (jonction : le tracé pointillé part de lui) ; les points futurs
  *  n'ont que `projected` et un label « mois année ». Le point de la projection
  *  qui coïncide avec la jonction n'est pas dupliqué. */
-export function withProjection(past: ChartPoint[], projection: DailyPoint[] | null): NetWorthPoint[] {
+export function withProjection(past: ChartPoint[], projection: (DailyPoint & { contributed?: number })[] | null): NetWorthPoint[] {
   const out: NetWorthPoint[] = past.map(({ t, label, value }) => ({ t, label, value }));
   if (!projection || projection.length === 0 || out.length === 0) return out;
   const last = out[out.length - 1];
   last.projected = last.value;
+  if (projection[0].contributed !== undefined) last.contributed = last.value;
   for (const p of projection) {
     const [y, m, d] = p.date.split("-").map(Number);
     const t = new Date(y, m - 1, d).getTime();
@@ -46,6 +49,7 @@ export function withProjection(past: ChartPoint[], projection: DailyPoint[] | nu
       t,
       label: new Date(y, m - 1, d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }),
       projected: p.total,
+      ...(p.contributed !== undefined ? { contributed: p.contributed } : {}),
     });
   }
   return out;

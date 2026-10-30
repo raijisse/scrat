@@ -177,24 +177,49 @@ function linearTrend(history: DailyPoint[], today: Date): { monthlyRate: number;
 }
 
 /**
- * Rendement implicite des 12 derniers mois, annualisé (composé) : ce que la
- * tendance a pris en plus des versements et du CRD remboursé, rapporté au
- * capital financier moyen de la fenêtre (immo exclu, supposé constant). Repère
- * à côté du taux d'hypothèse. Limite : une réévaluation de l'immo sur la fenêtre
- * est comptée comme rendement (l'historique ne sépare pas les deux). null sans
- * tendance ou sans capital financier.
+ * Rendement implicite des 12 derniers mois, annualisé (composé), calculé sur le
+ * SEUL patrimoine financier (cf. financialHistory) : ce que sa tendance a pris en
+ * plus des versements, rapporté à son niveau moyen sur la fenêtre. Repère à côté
+ * du taux d'hypothèse. null sans tendance ou sans capital financier.
  */
 export function impliedAnnualReturn(
-  history: DailyPoint[],
-  s: { monthlyContribution: number; realEstateStart: number; realEstateMonthly: number },
+  financial: DailyPoint[],
+  monthlyContribution: number,
   today = new Date(),
 ): number | null {
-  const trend = linearTrend(history, today);
-  if (!trend) return null;
-  const capital = trend.meanTotal - s.realEstateStart;
-  if (capital <= 0) return null;
-  const monthly = (trend.monthlyRate - s.monthlyContribution - s.realEstateMonthly) / capital;
+  const trend = linearTrend(financial, today);
+  if (!trend || trend.meanTotal <= 0) return null;
+  const monthly = (trend.monthlyRate - monthlyContribution) / trend.meanTotal;
   return Math.pow(1 + monthly, 12) - 1;
+}
+
+/** Équity immobilière à une date — même règle que le serveur (history.rs,
+ *  equity_series) : share × (valeur − CRD) interpolé entre mises à jour, borné
+ *  aux extrémités ; sans mise à jour, share × prix d'achat. */
+export function equityAt(properties: Property[], updates: PropertyUpdate[], iso: string): number {
+  const day = isoDayNumber(iso);
+  let total = 0;
+  for (const prop of properties) {
+    const pts = updates
+      .filter((u) => u.property_id === prop.id)
+      .map((u) => ({ x: isoDayNumber(u.date), v: (u.estimated_value - u.crd) * prop.share }))
+      .sort((a, b) => a.x - b.x);
+    if (pts.length === 0) { total += prop.purchase_price * prop.share; continue; }
+    if (day <= pts[0].x) { total += pts[0].v; continue; }
+    const last = pts[pts.length - 1];
+    if (day >= last.x) { total += last.v; continue; }
+    const i = pts.findIndex((p) => p.x > day);
+    const a = pts[i - 1], b = pts[i];
+    total += a.v + ((b.v - a.v) * (day - a.x)) / (b.x - a.x);
+  }
+  return total;
+}
+
+/** Historique du patrimoine sans l'immobilier : une réévaluation de bien ou le
+ *  CRD remboursé ne doivent pas passer pour du rendement financier. */
+export function financialHistory(history: DailyPoint[], properties: Property[], updates: PropertyUpdate[]): DailyPoint[] {
+  if (properties.length === 0) return history;
+  return history.map((p) => ({ date: p.date, total: p.total - equityAt(properties, updates, p.date) }));
 }
 
 export interface CompoundStreams {
@@ -219,17 +244,27 @@ export function projectCompound(
   history: DailyPoint[],
   horizonMonths: number,
   s: CompoundStreams,
-): { points: DailyPoint[]; monthlyContribution: number } | null {
+): { points: CompoundPoint[]; monthlyContribution: number } | null {
   if (horizonMonths <= 0 || history.length === 0) return null;
   const last = history[history.length - 1];
   const rm = s.annualRate > 0 ? Math.pow(1 + s.annualRate, 1 / 12) - 1 : 0;
   let financial = last.total - s.realEstateStart;
   let realEstate = s.realEstateStart;
-  const points: DailyPoint[] = [{ date: last.date, total: last.total }];
+  let contributed = last.total;
+  const points: CompoundPoint[] = [{ date: last.date, total: last.total, contributed }];
   for (let k = 1; k <= horizonMonths; k++) {
     financial = (financial > 0 ? financial * (1 + rm) : financial) + s.monthlyContribution;
     realEstate += s.realEstateMonthly;
-    points.push({ date: addMonthsIso(last.date, k), total: Math.max(0, financial + realEstate) });
+    contributed += s.monthlyContribution + s.realEstateMonthly;
+    const total = Math.max(0, financial + realEstate);
+    points.push({ date: addMonthsIso(last.date, k), total, contributed: Math.min(total, Math.max(0, contributed)) });
   }
   return { points, monthlyContribution: s.monthlyContribution };
+}
+
+/** Point projeté à intérêts composés : `total` = avec intérêts, `contributed` =
+ *  patrimoine d'aujourd'hui + versements (+ CRD remboursé), sans aucun intérêt.
+ *  L'écart entre les deux = intérêts composés cumulés. */
+export interface CompoundPoint extends DailyPoint {
+  contributed: number;
 }

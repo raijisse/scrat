@@ -8,7 +8,7 @@ describe("projectCompound", () => {
   it("capitalise le financier au taux mensuel équivalent et ajoute les versements", () => {
     const r = projectCompound(hist, 12, { realEstateStart: 0, realEstateMonthly: 0, monthlyContribution: 100, annualRate: 0.05 })!;
     expect(r.points).toHaveLength(13);
-    expect(r.points[0]).toEqual({ date: "2026-10-15", total: 1200 });
+    expect(r.points[0]).toEqual({ date: "2026-10-15", total: 1200, contributed: 1200 });
     const rm = Math.pow(1.05, 1 / 12) - 1;
     let f = 1200;
     for (let k = 0; k < 12; k++) f = f * (1 + rm) + 100;
@@ -23,6 +23,15 @@ describe("projectCompound", () => {
     const r = projectCompound(hist, 12, { realEstateStart: 1000, realEstateMonthly: 50, monthlyContribution: 0, annualRate: 0.1 })!;
     // financier = 1200 - 1000 = 200 → 220 ; immo 1000 + 12 × 50 = 1600
     expect(r.points[12].total).toBeCloseTo(1820, 6);
+  });
+
+  it("sépare le versé (sans intérêt) du total, l'écart = intérêts cumulés", () => {
+    const r = projectCompound(hist, 12, { realEstateStart: 1000, realEstateMonthly: 50, monthlyContribution: 100, annualRate: 0.05 })!;
+    expect(r.points[0].contributed).toBe(1200);
+    expect(r.points[12].contributed).toBeCloseTo(1200 + 12 * 100 + 12 * 50, 6);
+    expect(r.points[12].total).toBeGreaterThan(r.points[12].contributed);
+    const flat = projectCompound(hist, 12, { realEstateStart: 0, realEstateMonthly: 0, monthlyContribution: 100, annualRate: 0 })!;
+    expect(flat.points[12].total).toBeCloseTo(flat.points[12].contributed, 6);
   });
 
   it("plancher à 0 et null sans horizon ni historique", () => {

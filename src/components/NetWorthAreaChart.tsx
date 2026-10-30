@@ -43,10 +43,14 @@ function NWTooltip({
   const isProjected = point.value === undefined;
   const amount = point.value ?? point.projected;
   if (amount === undefined) return null;
+  const interest = isProjected && point.contributed !== undefined ? amount - point.contributed : null;
   return (
     <div className="nwchart-tooltip">
       <span className="nwchart-tooltip-label">{point.label}{isProjected ? " · projeté" : ""}</span>
       <span className="nwchart-tooltip-value">{money(amount, currency)}</span>
+      {interest !== null && interest > 0 && (
+        <span className="nwchart-tooltip-label">dont {money(interest, currency)} d'intérêts</span>
+      )}
     </div>
   );
 }
@@ -135,7 +139,10 @@ function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWo
       }
       if (frame.projection && frame.projection !== before.projection) {
         const later = { ...timing, delay: settled, fill: "backwards" as const };
-        frame.projection.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], later);
+        // Pointillé, ligne du versé et bande des intérêts se tracent ensemble.
+        for (const el of root.querySelectorAll(".nwchart-projection, .nwchart-projection-extra")) {
+          el.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], later);
+        }
         root.querySelector(".nwchart-junction")?.animate([{ opacity: 0 }, { opacity: 1 }], later);
       }
     };
@@ -162,6 +169,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
   data.forEach((p, i) => { if (p.value !== undefined) lastPastIndex = i; });
   const hasProjection = data.some((p) => p.projected !== undefined && p.value === undefined);
   const junctionT = lastPastIndex >= 0 ? data[lastPastIndex].t : undefined;
+  const hasInterest = hasProjection && data.some((p) => p.contributed !== undefined && p.value === undefined);
   // Nouvelle projection (horizon ou intérêts composés) = nouvelle ligne, retracée.
   const projectionKey = hasProjection ? `proj-${data[data.length - 1].t}-${Math.round(data[data.length - 1].projected ?? 0)}` : undefined;
 
@@ -253,6 +261,37 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             }}
             activeDot={{ r: 3.5, fill: "var(--text-bright)", stroke: "var(--violet)", strokeWidth: 1.5 }}
           />
+          {/* Intérêts composés : la bande entre le versé (sans intérêt) et le
+              total projeté EST la part des intérêts — c'est elle qui rend la
+              courbure lisible, invisible sur un seul trait à 5 %/an. */}
+          {hasInterest && (
+            <Area
+              key={`band-${projectionKey}`}
+              className="nwchart-projection-extra"
+              isAnimationActive={false}
+              type="monotone"
+              dataKey={(p: NetWorthPoint) =>
+                p.contributed !== undefined && p.projected !== undefined ? [p.contributed, p.projected] : null}
+              stroke="none"
+              fill="var(--green)"
+              fillOpacity={0.16}
+              activeDot={false}
+            />
+          )}
+          {hasInterest && (
+            <Line
+              key={`versé-${projectionKey}`}
+              className="nwchart-projection-extra"
+              isAnimationActive={false}
+              type="monotone"
+              dataKey="contributed"
+              stroke="var(--text-tertiary)"
+              strokeWidth={1.25}
+              strokeDasharray="2 3"
+              dot={false}
+              activeDot={false}
+            />
+          )}
           {hasProjection && (
             <Line
               key={projectionKey}
