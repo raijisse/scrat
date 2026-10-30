@@ -87,4 +87,14 @@ describe("createIosInvoke", () => {
     await expect(invoke("get_all_data")).rejects.toThrow("Unauthorized");
     expect(getOffline()).toBe(false);
   });
+
+  it.each(["set_account_asset_class", "set_position_asset_class"])(
+    "%s est une écriture : refusée hors ligne sans tentative",
+    async (cmd) => {
+      setOffline(true);
+      const invoke = createIosInvoke(fakeApi());
+      await expect(invoke(cmd, { accountId: "a", positionId: "p", assetClass: "stocks" }))
+        .rejects.toBeInstanceOf(OfflineError);
+    },
+  );
 });

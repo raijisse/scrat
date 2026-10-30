@@ -46,7 +46,9 @@ export function ImmobilierPage() {
 
       {/* ── Mise à jour / nouveau bien ── */}
       <section className="patrimoine-section">
-        {form ? (
+        {/* Lecture seule (cumul / offline) : un formulaire déjà ouvert n'est plus rendu
+            (il soumettrait add_property_update avec un id préfixé). */}
+        {form && !readOnly ? (
           <div className="patrimoine-form-wrap">
             <button className="edit-btn patrimoine-form-close" aria-label="Fermer" onClick={() => setForm(null)}><Icon name="close" /></button>
             <PropertyForm

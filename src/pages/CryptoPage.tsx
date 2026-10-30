@@ -50,7 +50,8 @@ export function CryptoPage() {
       )}
 
       <button className="section-page-add" disabled={readOnly} onClick={() => setAdding(true)}>+ Nouveau compte</button>
-      {adding && <AccountForm section="crypto" onClose={() => { setAdding(false); reload(); }} />}
+      {/* Lecture seule (cumul / offline) : un formulaire déjà ouvert ne reste pas soumettable. */}
+      {adding && !readOnly && <AccountForm section="crypto" onClose={() => { setAdding(false); reload(); }} />}
     </div>
   );
 }

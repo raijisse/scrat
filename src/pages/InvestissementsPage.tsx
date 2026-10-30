@@ -65,7 +65,8 @@ export function InvestissementsPage() {
       )}
 
       <button className="section-page-add" disabled={readOnly} onClick={() => setAdding(true)}>+ Nouveau compte</button>
-      {adding && <AccountForm section="investissements" onClose={() => { setAdding(false); reload(); }} />}
+      {/* Lecture seule (cumul / offline) : un formulaire déjà ouvert ne reste pas soumettable. */}
+      {adding && !readOnly && <AccountForm section="investissements" onClose={() => { setAdding(false); reload(); }} />}
     </div>
   );
 }

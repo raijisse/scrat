@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
+import { setExtraProfiles } from "../../utils/cumulStore";
 import { AssetAllocationCard } from "../AssetAllocationCard";
 import type { Allocation } from "../../types";
 
@@ -59,5 +60,17 @@ describe("AssetAllocationCard", () => {
       <AssetAllocationCard allocation={{ total: 0, slices: [], unclassified: [] }} currency="EUR" onChanged={vi.fn()} />,
     );
     expect(container.firstChild).toBeNull();
+  });
+
+  it("lecture seule (vue cumulée) : pas de sélecteur de classe, aucune écriture possible", () => {
+    setExtraProfiles(["anna"]);
+    try {
+      render(<AssetAllocationCard allocation={alloc} currency="EUR" onChanged={vi.fn()} />);
+      expect(screen.getByText("PER Linxea")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Classer PER Linxea")).toBeNull();
+      expect(screen.queryByText(/choisis une classe/)).toBeNull();
+    } finally {
+      act(() => setExtraProfiles([]));
+    }
   });
 });

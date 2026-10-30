@@ -4,6 +4,7 @@ import { invoke } from "../invoke-adapter";
 import type { Allocation, AssetClass, UnclassifiedItem } from "../types";
 import { CLASS_LABELS } from "../utils";
 import { useMoney } from "../utils/money";
+import { useReadOnly } from "../utils/offline";
 import "./AssetAllocationCard.css";
 
 // Palette FIXE par classe (l'ordre des tranches suit les montants, pas les couleurs).
@@ -39,6 +40,8 @@ interface Props {
 export function AssetAllocationCard({ allocation, currency, onChanged }: Props) {
   const money = useMoney();
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Lecture seule (cumul : ids préfixés ; offline) : on liste sans proposer de classer.
+  const readOnly = useReadOnly();
 
   const unclassifiedTotal = allocation.unclassified.reduce((s, u) => s + u.amount, 0);
   const slices: DonutSlice[] = allocation.slices.map((s) => ({
@@ -116,30 +119,34 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
       </ul>
       {allocation.unclassified.length > 0 && (
         <details className="alloc-unclassified">
-          <summary>{money(unclassifiedTotal, currency)} à classer — choisis une classe</summary>
+          <summary>
+            {money(unclassifiedTotal, currency)} à classer{readOnly ? "" : " — choisis une classe"}
+          </summary>
           <ul>
             {allocation.unclassified.map((u) => (
               <li key={u.id} className="alloc-unclassified-row">
                 <span className="alloc-unclassified-label">{u.label}</span>
                 <span className="alloc-unclassified-amount">{money(u.amount, currency)}</span>
-                <select
-                  className="alloc-classify"
-                  aria-label={`Classer ${u.label}`}
-                  defaultValue=""
-                  disabled={busyId === u.id}
-                  onChange={(e) => {
-                    if (e.target.value) classify(u, e.target.value as AssetClass);
-                  }}
-                >
-                  <option value="" disabled>
-                    Classer…
-                  </option>
-                  {(Object.keys(CLASS_LABELS) as AssetClass[]).map((c) => (
-                    <option key={c} value={c}>
-                      {CLASS_LABELS[c]}
+                {!readOnly && (
+                  <select
+                    className="alloc-classify"
+                    aria-label={`Classer ${u.label}`}
+                    defaultValue=""
+                    disabled={busyId === u.id}
+                    onChange={(e) => {
+                      if (e.target.value) classify(u, e.target.value as AssetClass);
+                    }}
+                  >
+                    <option value="" disabled>
+                      Classer…
                     </option>
-                  ))}
-                </select>
+                    {(Object.keys(CLASS_LABELS) as AssetClass[]).map((c) => (
+                      <option key={c} value={c}>
+                        {CLASS_LABELS[c]}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </li>
             ))}
           </ul>

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { setExtraProfiles } from "../../utils/cumulStore";
 import type { DividendReceived, Household, MaturityStatus } from "../../types";
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
@@ -167,5 +168,17 @@ describe("InvestissementsPage", () => {
     expect(btn).toBeInTheDocument();
     fireEvent.click(btn);
     expect(screen.getByRole("dialog", { name: /Nouveau compte/i })).toBeInTheDocument();
+  });
+
+  it("le formulaire déjà ouvert se ferme quand la vue cumulée démarre (lecture seule)", () => {
+    renderInvestissements();
+    fireEvent.click(screen.getByRole("button", { name: /Nouveau compte/i }));
+    expect(screen.getByRole("dialog", { name: /Nouveau compte/i })).toBeInTheDocument();
+    try {
+      act(() => setExtraProfiles(["anna"]));
+      expect(screen.queryByRole("dialog", { name: /Nouveau compte/i })).toBeNull();
+    } finally {
+      act(() => setExtraProfiles([]));
+    }
   });
 });

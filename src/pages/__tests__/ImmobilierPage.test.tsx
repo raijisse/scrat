@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { setExtraProfiles } from "../../utils/cumulStore";
 import type { Household, MaturityStatus } from "../../types";
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
@@ -169,5 +170,21 @@ describe("ImmobilierPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Mettre à jour Appartement Paris/i }));
     // Le formulaire de mise à jour expose le champ CRD (placeholder unique à ce mode).
     expect(screen.getByPlaceholderText("245000")).toBeInTheDocument();
+  });
+
+  it("le formulaire de mise à jour déjà ouvert disparaît en vue cumulée (lecture seule)", () => {
+    mockAppData = {
+      ...baseAppData,
+      properties: [{ id: "prop-1", label: "Appartement Paris" }],
+    } as unknown as typeof baseAppData;
+    renderImmobilier();
+    fireEvent.click(screen.getByRole("button", { name: /Mettre à jour Appartement Paris/i }));
+    expect(screen.getByPlaceholderText("245000")).toBeInTheDocument();
+    try {
+      act(() => setExtraProfiles(["anna"]));
+      expect(screen.queryByPlaceholderText("245000")).toBeNull();
+    } finally {
+      act(() => setExtraProfiles([]));
+    }
   });
 });
