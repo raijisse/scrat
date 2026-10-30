@@ -157,4 +157,24 @@ describe("Hero", () => {
     );
     expect(screen.queryByText(/Depuis l'origine/)).not.toBeInTheDocument();
   });
+
+  it("affiche la ligne de projection et les onglets d'horizon", () => {
+    const { container } = render(
+      <Hero
+        netWorth={1000}
+        currency="EUR"
+        annualPctText="—"
+        periodTabs={<span>PERIODES</span>}
+        projectionTabs={<span>HORIZONS</span>}
+        projectionText="≈ 50 000 € en mars 2031 · rythme +800 €/mois"
+      />,
+    );
+    expect(container.querySelector(".hero-projection")).toHaveTextContent("≈ 50 000 € en mars 2031");
+    expect(container.querySelector(".hero-period-tabs")).toHaveTextContent("PERIODESHORIZONS");
+  });
+
+  it("n'affiche pas de ligne de projection sans texte", () => {
+    const { container } = render(<Hero netWorth={1000} currency="EUR" annualPctText="—" />);
+    expect(container.querySelector(".hero-projection")).toBeNull();
+  });
 });

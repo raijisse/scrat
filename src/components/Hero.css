@@ -66,6 +66,15 @@
 .hero-sub b.positive { color: var(--green); font-weight: 700; }
 .hero-sub b.negative { color: var(--red); font-weight: 700; }
 
+.hero-projection {
+  font-family: var(--font-num);
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
 .hero-ytd { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
 .hero-ytd .positive { color: var(--green); }
 .hero-ytd .negative { color: var(--red); }
@@ -185,6 +194,13 @@
   top: 16px;
   right: 16px;
   z-index: 2;
+  /* Deux groupes (période + horizon de projection) : ils passent à la ligne
+     plutôt que de déborder, 375px compris. */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 2 * var(--content-pad-x, 16px));
 }
 
 /* Full-bleed variant: keep the tabs aligned with the content padding so
@@ -239,6 +255,8 @@
     position: static;
     grid-row: 2;
     justify-self: start;
+    justify-content: flex-start;
+    max-width: 100%;
     margin-top: 12px;
   }
   .hero-with-chart .hero-chart-bg { grid-row: 3; }

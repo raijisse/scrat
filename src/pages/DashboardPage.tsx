@@ -5,6 +5,8 @@ import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { UltimateTargetCard } from "../components/UltimateTargetCard";
 import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
 import { PeriodTabs } from "../components/PeriodTabs";
+import { ProjectionTabs, type ProjectionHorizon } from "../components/ProjectionTabs";
+import { projectLinear } from "../utils/projections";
 import { MonthlyReviewNudge } from "../components/MonthlyReviewNudge";
 import { AssetAllocationCard } from "../components/AssetAllocationCard";
 import { useAppData } from "../AppDataContext";
@@ -23,6 +25,18 @@ import {
 import type { Period } from "../components/PeriodTabs";
 import "./DashboardPage.css";
 import { Money } from "../components/Money";
+
+const HORIZON_KEY = "scrat.projection.horizon";
+const HORIZONS: ProjectionHorizon[] = [0, 12, 24, 36, 60, 120];
+
+function readHorizon(): ProjectionHorizon {
+  try {
+    const n = Number(localStorage.getItem(HORIZON_KEY));
+    return (HORIZONS as number[]).includes(n) ? (n as ProjectionHorizon) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function DashboardPage() {
   const money = useMoney();
@@ -56,6 +70,18 @@ export function DashboardPage() {
   // désormais seul (cf. 2df22d4).
   const [period, setPeriod] = useState<Period>("Tout");
 
+  // Horizon de projection (Off par défaut), persisté. En cumul, `history` est
+  // déjà l'historique fusionné : rien de spécial à faire.
+  const [horizon, setHorizonState] = useState<ProjectionHorizon>(readHorizon);
+  const setHorizon = (h: ProjectionHorizon) => {
+    setHorizonState(h);
+    try { localStorage.setItem(HORIZON_KEY, String(h)); } catch { /* stockage indisponible */ }
+  };
+  // Onglets grisés quand l'historique est trop court pour projeter (testé avec
+  // un horizon positif quelconque, indépendamment de la sélection).
+  const projectionAvailable = useMemo(() => projectLinear(history, 12) !== null, [history]);
+  const proj = useMemo(() => projectLinear(history, horizon), [history, horizon]);
+
   // ── Net-worth value ──────────────────────────────────────────────────────────
   const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
 
@@ -69,6 +95,16 @@ export function DashboardPage() {
     const pts = sliceByDate(buildChartPoints(history), period);
     return period === "Tout" ? downsample(pts) : pts;
   }, [history, period]);
+
+  const chartSeries = useMemo(() => withProjection(chartData, proj?.points ?? null), [chartData, proj]);
+  const projectionText = (() => {
+    if (!proj || proj.points.length === 0) return undefined;
+    const last = proj.points[proj.points.length - 1];
+    const [y, m, d] = last.date.split("-").map(Number);
+    const when = new Date(y, m - 1, d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+    const sign = proj.monthlyRate < 0 ? "-" : "+";
+    return `≈ ${money(last.total, currency)} en ${when} · rythme ${sign}${money(Math.abs(proj.monthlyRate), currency)}/mois`;
+  })();
 
   // ── Performance over the selected period (backend period_perf) ───────────────
   // The € + % headline come from the SAME source so they never contradict
@@ -162,8 +198,10 @@ export function DashboardPage() {
         perf={perf}
         perfLabel={periodDeltaLabel(period, chartData)}
         ytdSavings={ytdSavings}
-        chart={<NetWorthAreaChart data={withProjection(chartData, null)} currency={currency} background />}
+        chart={<NetWorthAreaChart data={chartSeries} currency={currency} background />}
         periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
+        projectionTabs={<ProjectionTabs value={horizon} onChange={setHorizon} disabled={!projectionAvailable} />}
+        projectionText={projectionText}
         showAnnual={!isCumul}
       />
 

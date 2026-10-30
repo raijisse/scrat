@@ -31,6 +31,10 @@ interface Props {
   ytdSavings?: number;
   chart?: ReactNode;
   periodTabs?: ReactNode;
+  /** Sélecteur d'horizon de projection, à côté des onglets de période. */
+  projectionTabs?: ReactNode;
+  /** Ligne « ≈ X € en <mois> · rythme … » sous la perf (déjà formatée via useMoney). */
+  projectionText?: string;
   /** Bloc « Vers l'objectif annuel » (masqué en vue cumulée). */
   showAnnual?: boolean;
 }
@@ -46,6 +50,8 @@ export function Hero({
   ytdSavings,
   chart,
   periodTabs,
+  projectionTabs,
+  projectionText,
   showAnnual = true,
 }: Props) {
   const money = useMoney();
@@ -68,7 +74,9 @@ export function Hero({
   return (
     <section className={chart ? "hero hero-with-chart" : "hero"}>
       {chart && <div className="hero-chart-bg">{chart}</div>}
-      {periodTabs && <div className="hero-period-tabs">{periodTabs}</div>}
+      {(periodTabs || projectionTabs) && (
+        <div className="hero-period-tabs">{periodTabs}{projectionTabs}</div>
+      )}
       <div className="hero-content">
         <div className="hero-block hero-primary" data-tour="dashboard-perf">
           <div className="hero-label">Patrimoine net</div>
@@ -87,6 +95,7 @@ export function Hero({
               </b>{perfLabel ? ` ${perfLabel}` : ""}{spanText ? ` · ${spanText}` : ""}{annualizedText ? ` · ${annualizedText}` : ""}
             </div>
           )}
+          {projectionText && <div className="hero-projection">{projectionText}</div>}
           {ytdSavings != null && ytdSavings !== 0 && (
             <div className="hero-ytd">
               Cette année :{" "}

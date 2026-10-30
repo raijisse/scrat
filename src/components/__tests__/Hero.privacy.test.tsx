@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { PrivacyProvider, PRIVACY_KEY } from "../../PrivacyContext";
 import { Hero } from "../Hero";
-import { MASK } from "../../utils/money";
+import { MASK, useMoney } from "../../utils/money";
 
 function renderHero() {
   return render(
@@ -38,5 +38,24 @@ describe("Hero privacy", () => {
     localStorage.setItem(PRIVACY_KEY, "hidden");
     renderHero();
     expect(screen.getByText("67%")).toBeInTheDocument();
+  });
+});
+
+describe("Hero privacy — ligne de projection", () => {
+  it("la ligne construite avec useMoney est masquée en mode confidentialité", () => {
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    function Wrapper() {
+      const money = useMoney();
+      return (
+        <Hero
+          netWorth={1000}
+          currency="EUR"
+          annualPctText="—"
+          projectionText={`≈ ${money(98765, "EUR")} en mars 2031`}
+        />
+      );
+    }
+    const { container } = render(<PrivacyProvider><Wrapper /></PrivacyProvider>);
+    expect(container.querySelector(".hero-projection")!.textContent).not.toMatch(/98/);
   });
 });
