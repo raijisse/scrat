@@ -623,7 +623,8 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
 /// Mêmes conventions que le rendement global : −valeur initiale à la date
 /// grounded, −versements datés (postérieurs à grounded), +valeur finale à
 /// `today`. Seuls les comptes d'investissement ; `return_*` = None si le XIRR
-/// n'est pas résoluble (série vide/mono-jour).
+/// n'est pas résoluble (série vide/mono-jour). Absent pour un compte sans
+/// ligne jamais réobservé après sa 1re saisie (rien de mesuré).
 pub fn account_returns(
     data: &AppData,
     account_history: &HashMap<String, Vec<DailyPoint>>,
@@ -634,6 +635,14 @@ pub fn account_returns(
         let Some(series) = account_history.get(&account.id) else { continue };
         let (Some(first), Some(last)) = (series.first(), series.last()) else { continue };
         let grounded = first.date;
+        // A balance never re-observed after its first entry (no newer entry,
+        // no line to price) has no measurable return: its flat step-hold value
+        // printed a fabricated « +0,0 % » (Eva's PER).
+        let has_positions = data.positions.iter().any(|p| p.account_id == account.id);
+        let reobserved = data.entries.iter().any(|e| e.account_id == account.id && e.date > grounded);
+        if !has_positions && !reobserved {
+            continue;
+        }
         let v0 = first.total;
         let v_end = last.total;
         let mut versements = 0.0;
@@ -1617,6 +1626,21 @@ mod tests {
         let v = |s: &str| ah["pea"].iter().find(|p| p.date == d(s)).unwrap().total;
         assert!((v("2026-06-19") - 1_100.0).abs() < 1e-9);
         assert!((v("2026-06-20") - 1_100.0).abs() < 1e-9, "purchase must be value-neutral");
+    }
+
+    #[test]
+    fn account_never_reobserved_has_no_rate() {
+        // Eva's PER: one entry on 05-31, nothing since → no « +0,0 % » rendement.
+        let mut data = invest_data();
+        data.accounts[0].envelope_type = EnvelopeType::Per;
+        data.entries.push(entry("a", "pea", "2026-05-31", 0.0, 3_000.0));
+        let today = d("2026-11-11");
+        let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        assert!(account_returns(&data, &ah, today).get("pea").is_none());
+        // Re-observed later, even unchanged: the flat value is now a real 0 %.
+        data.entries.push(entry("b", "pea", "2026-10-31", 0.0, 3_000.0));
+        let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        assert!(account_returns(&data, &ah, today).get("pea").is_some());
     }
 
     #[test]
