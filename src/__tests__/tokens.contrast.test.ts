@@ -151,6 +151,76 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
   });
 });
 
+// ── Tokens de la direction « premium » ───────────────────────────────────────
+// Plusieurs fonds sont translucides en sombre (rgba) : on les compose sur la
+// surface où ils se posent avant de mesurer, sinon le test ne mesure rien.
+function rgba(value: string): [number, number, number, number] | null {
+  const m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/.exec(value.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] : null;
+}
+
+/** Couleur opaque d'un token posé sur `base` (hex tel quel, rgba composé). */
+function over(value: string, base: string): string {
+  const c = rgba(value);
+  if (!c) return value;
+  const b = base.replace("#", "");
+  const [br, bg, bb] = [0, 2, 4].map((i) => parseInt(b.slice(i, i + 2), 16));
+  const mix = (fg: number, bk: number) => Math.round(fg * c[3] + bk * (1 - c[3]));
+  return "#" + [mix(c[0], br), mix(c[1], bg), mix(c[2], bb)].map((n) => n.toString(16).padStart(2, "0")).join("");
+}
+
+/** Arrêts d'un linear-gradient, dans l'ordre. */
+function stops(gradient: string): string[] {
+  return [...gradient.matchAll(/#[0-9A-Fa-f]{6}/g)].map((m) => m[0]);
+}
+
+describe.each(THEMES)("charte premium — thème %s", (_theme, T) => {
+  // Le texte d'une chip de perf se pose sur son fond pâle, lui-même sur la carte
+  // ou sur l'élévation (sombre) : on mesure sur les deux.
+  it.each([
+    ["green", "green-soft-bg"],
+    ["red", "red-soft-bg"],
+    ["amber", "amber-soft-bg"],
+    ["violet", "violet-soft-bg"],
+  ])("--%s tient 4.5:1 sur --%s (chip, tuile d'icône)", (fg, bg) => {
+    for (const surface of [T["bg-card"], T["bg-elevated"]]) {
+      expect(ratio(T[fg], over(T[bg], surface))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // Le bloc d'action : titre, micro-label et sous-titre sont posés dans la
+  // moitié haute-gauche du dégradé (arrêts 1 et 2) ; le coin bas-droit ne porte
+  // que le bouton, qui a son propre fond.
+  it("--cta-on et --cta-sub tiennent 4.5:1 sur la zone de texte de --cta-bg", () => {
+    const [a, b] = stops(T["cta-bg"]);
+    for (const s of [a, b]) {
+      expect(ratio(T["cta-on"], s)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(over(T["cta-sub"], s), s)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("--cta-on reste lisible sur tout le dégradé (icône du bouton Point mobile)", () => {
+    for (const s of stops(T["cta-bg"])) expect(ratio(T["cta-on"], s)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // L'icône d'une tuile de groupe (objet graphique, WCAG 1.4.11) : 3:1.
+  it.each([1, 2, 3, 4, 5, 6])("--seq-on-%i se lit sur la tuile --seq-%i", (i) => {
+    expect(ratio(T[`seq-on-${i}`], T[`seq-${i}`])).toBeGreaterThanOrEqual(3);
+  });
+
+  it("--seq-* descend du plus lourd au plus léger, à pas visible", () => {
+    const seq = [1, 2, 3, 4, 5, 6].map((i) => T[`seq-${i}`]);
+    for (let i = 0; i + 1 < seq.length; i++) expect(ratio(seq[i], seq[i + 1])).toBeGreaterThanOrEqual(1.15);
+    expect(ratio(seq[0], T["bg-card"])).toBeGreaterThan(ratio(seq[5], T["bg-card"]));
+  });
+
+  // La ligne de valeur violette doit se lire sur l'aire des apports qu'elle
+  // surplombe, sinon la courbe disparaît dans son propre fond.
+  it("--violet tient 3:1 sur l'aire --violet-tint (ligne de valeur du graphe)", () => {
+    expect(ratio(T["violet"], over(T["violet-tint"], T["bg-card"]))).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe("charte — cohérence entre les deux thèmes", () => {
   it("les deux thèmes déclarent exactement les mêmes tokens", () => {
     expect(Object.keys(GEEK).sort()).toEqual(Object.keys(HALO).sort());

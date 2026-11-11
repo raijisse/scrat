@@ -1,0 +1,41 @@
+/* Centré, une tuile violette pâle, une phrase, une action : le moins possible
+   entre l'utilisateur et sa première saisie. */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-7) var(--sp-5);
+  text-align: center;
+}
+.ui-empty--compact {
+  padding: var(--sp-5) var(--sp-4);
+}
+.ui-empty-ic {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--sp-2);
+  border-radius: calc(var(--r-control) + 4px);
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.ui-empty--compact .ui-empty-ic {
+  width: 40px;
+  height: 40px;
+}
+.ui-empty-title {
+  font-size: var(--fs-4);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.ui-empty-body {
+  max-width: 44ch;
+  font-size: var(--fs-3);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.ui-empty-action {
+  margin-top: var(--sp-3);
+}

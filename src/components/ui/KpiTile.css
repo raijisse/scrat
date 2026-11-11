@@ -1,0 +1,70 @@
+/* Bande de KPI : filets verticaux, pas de cartes dans la carte. La valeur fait
+   24 px en bande, 28 px (--fs-6) en carte seule. */
+.ui-kpis-grid {
+  display: grid;
+  gap: 0;
+}
+.ui-kpi {
+  min-width: 0;
+  padding: 4px 24px;
+  border-left: 1px solid var(--border);
+}
+.ui-kpi:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.ui-kpi-value {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 24px;
+  line-height: var(--lh-tight);
+  color: var(--text-bright);
+}
+.ui-kpi-value .num {
+  font-weight: var(--fw-medium);
+  letter-spacing: var(--ls-num);
+}
+.ui-kpi-sub {
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--text-tertiary);
+}
+
+.ui-kpi-card .ui-kpi-value {
+  margin: 12px 0 6px;
+  font-size: var(--fs-6);
+}
+.ui-kpi-card .ui-kpi-value .num {
+  letter-spacing: var(--ls-num-xl);
+}
+.ui-kpi-card .ui-kpi-sub {
+  color: var(--text-secondary);
+}
+
+/* Sous 900 px, la bande passe sur deux colonnes ; le filet devient horizontal
+   pour la seconde rangée. */
+@media (max-width: 899px) {
+  .ui-kpis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    row-gap: var(--sp-4);
+  }
+  .ui-kpi:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .ui-kpi:nth-child(n + 3) {
+    padding-top: var(--sp-4);
+    border-top: 1px solid var(--border);
+  }
+}
+@media (max-width: 599px) {
+  .ui-kpi {
+    padding: 4px 12px 4px 16px;
+  }
+  .ui-kpi:nth-child(odd) {
+    padding-left: 0;
+  }
+  .ui-kpi-value {
+    font-size: var(--fs-5);
+  }
+}

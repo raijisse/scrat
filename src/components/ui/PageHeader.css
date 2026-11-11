@@ -1,0 +1,89 @@
+/* Titre à gauche, actions à droite sur la ligne de base du titre ; 28 px
+   d'air en dessous (le rythme de page vaut 24 px ailleurs). */
+.ui-ph {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-5);
+  margin-bottom: 28px;
+}
+.ui-ph-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  min-width: 0;
+}
+.ui-ph-leading {
+  flex: none;
+}
+.ui-ph-text {
+  min-width: 0;
+}
+.ui-ph-title {
+  margin-top: 6px;
+  font-size: var(--fs-6);
+  font-weight: var(--fw-strong);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--text-bright);
+  overflow-wrap: anywhere;
+}
+.ui-ph-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: 10px;
+}
+.ui-ph-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.ui-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  font-size: var(--fs-3);
+  color: var(--text-tertiary);
+}
+.ui-crumbs a {
+  color: var(--text-tertiary);
+  text-decoration: none;
+}
+.ui-crumbs a:hover {
+  color: var(--violet);
+}
+.ui-crumbs li[aria-current="page"] {
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.ui-crumbs-sep {
+  display: inline-flex;
+}
+
+@media (max-width: 599px) {
+  .ui-ph {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-4);
+    margin-bottom: var(--sp-5);
+  }
+  .ui-ph-title {
+    font-size: var(--fs-5);
+  }
+  .ui-ph-actions {
+    justify-content: flex-start;
+  }
+}
+@media (pointer: coarse) {
+  .ui-crumbs a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}

@@ -1,0 +1,147 @@
+/* Tableau : filets horizontaux seulement, en-têtes en micro-label mono, chiffres
+   alignés à droite. Le conteneur défile horizontalement si une colonne
+   déborde — jamais la page. */
+.ui-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ui-table--fixed {
+  table-layout: fixed;
+}
+
+.ui-table th {
+  padding: 0 12px 12px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  letter-spacing: var(--ls-micro);
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+}
+.ui-table td {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-3);
+  vertical-align: middle;
+  color: var(--text-primary);
+}
+.ui-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.ui-table th:first-child,
+.ui-table td:first-child {
+  padding-left: 0;
+}
+.ui-table th:last-child,
+.ui-table td:last-child {
+  padding-right: 0;
+}
+
+.ui-td-right {
+  text-align: right;
+}
+.ui-table th.ui-td-right {
+  text-align: right;
+}
+.ui-td-center,
+.ui-table th.ui-td-center {
+  text-align: center;
+}
+.ui-table td.ui-td-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--ls-num);
+  white-space: nowrap;
+  color: var(--text-bright);
+}
+
+/* Ligne cliquable : toute la ligne est la cible ; le focus clavier se dessine
+   à l'intérieur (un contour extérieur serait rogné par le défilement). */
+.ui-tr-click {
+  cursor: pointer;
+  transition: var(--t-interactive);
+}
+.ui-tr-click:hover {
+  background: var(--bg-soft);
+}
+[data-theme="geek"] .ui-tr-click:hover {
+  background: var(--bg-row-hover);
+}
+.ui-tr-click:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -2px;
+}
+.ui-tr-selected,
+.ui-tr-selected:hover {
+  background: var(--violet-soft-bg);
+}
+.ui-tr-selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--violet);
+}
+
+.ui-tr-total td {
+  border-top: 1px solid var(--border-strong);
+  border-bottom: 0;
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.ui-table-empty {
+  padding: var(--sp-5) 0;
+  text-align: center;
+  color: var(--text-tertiary);
+}
+
+.ui-cell2 {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ui-td-right .ui-cell2 {
+  align-items: flex-end;
+}
+.ui-cell2-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-cell2--strong .ui-cell2-main {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.ui-cell2-sub {
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-family);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-regular);
+  letter-spacing: 0;
+  color: var(--text-tertiary);
+}
+
+@media (max-width: 1023px) {
+  .ui-hide-md {
+    display: none;
+  }
+}
+@media (max-width: 599px) {
+  .ui-hide-sm {
+    display: none;
+  }
+  .ui-table td {
+    padding: 12px 8px;
+  }
+}
+@media (pointer: coarse) {
+  .ui-tr-click td {
+    height: var(--tap);
+  }
+}

@@ -1,0 +1,60 @@
+/* Rendement : le pourcentage en mono, coloré (c'est une perf) ; la période et
+   le gain en dessous, plus petits — on ne les lit qu'en second, mais ils sont
+   toujours là. */
+.ui-perf {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ui-perf--end {
+  align-items: flex-end;
+  text-align: right;
+}
+.ui-perf--inline {
+  display: inline;
+}
+.ui-perf-label {
+  margin-bottom: 6px;
+}
+.ui-perf-pct {
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.ui-perf-pct--pos {
+  color: var(--pos);
+}
+.ui-perf-pct--neg {
+  color: var(--neg);
+}
+.ui-perf-none {
+  font-family: var(--font-num);
+  color: var(--text-tertiary);
+}
+.ui-perf-sub {
+  font-size: var(--fs-2);
+  line-height: 1.35;
+  color: var(--text-tertiary);
+}
+.ui-perf-sub .num {
+  font-size: inherit;
+}
+
+.ui-perf--hero .ui-perf-main {
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: var(--ls-num);
+}
+.ui-perf--hero .ui-perf-main .num {
+  letter-spacing: var(--ls-num);
+}
+.ui-perf--cell .ui-perf-main {
+  font-size: var(--fs-3);
+}
+.ui-perf--cell .ui-perf-sub {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.ui-perf--inline .ui-perf-pct {
+  font-size: inherit;
+}

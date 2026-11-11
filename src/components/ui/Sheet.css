@@ -1,0 +1,125 @@
+/* Modale centrée par défaut (≥ 600 px), bottom-sheet en dessous. Le panneau
+   défile dans sa propre hauteur ; le pied reste collé en bas. */
+.ui-sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+}
+.ui-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--scrim);
+  animation: ui-sheet-fade var(--d-ui) var(--ease);
+}
+
+.ui-sheet {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  max-height: min(85vh, 760px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-float);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  outline: none;
+  animation: ui-sheet-pop var(--d-ui) var(--ease);
+}
+.ui-sheet--lg {
+  max-width: 720px;
+}
+.ui-sheet-grabber {
+  display: none;
+}
+
+.ui-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-5) var(--sp-3);
+}
+.ui-sheet-head-text {
+  min-width: 0;
+  padding-top: 6px;
+}
+.ui-sheet-title {
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text-bright);
+}
+.ui-sheet-desc {
+  margin-top: 4px;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.ui-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--sp-5) var(--sp-5);
+}
+.ui-sheet-foot {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  border-top: 1px solid var(--border);
+}
+
+@keyframes ui-sheet-fade {
+  from { opacity: 0; }
+}
+@keyframes ui-sheet-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+@keyframes ui-sheet-rise {
+  from { transform: translateY(100%); }
+}
+
+/* Mobile : feuille montant du bas, coins hauts à --r-sheet, poignée, zone
+   sûre iOS, et décalage du clavier (--sheet-kb posé par visualViewport). */
+@media (max-width: 599px) {
+  .ui-sheet-root {
+    place-items: end stretch;
+    padding: 0;
+  }
+  .ui-sheet {
+    max-width: none;
+    max-height: calc(92vh - var(--sheet-kb, 0px));
+    margin-bottom: var(--sheet-kb, 0px);
+    border-width: 1px 0 0;
+    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    animation: ui-sheet-rise var(--d-ui) var(--ease);
+  }
+  .ui-sheet-grabber {
+    display: block;
+    width: 40px;
+    height: 5px;
+    margin: 10px auto 0;
+    border-radius: 3px;
+    background: var(--border-strong);
+  }
+  .ui-sheet-head {
+    padding: var(--sp-2) var(--sp-4) var(--sp-3);
+  }
+  .ui-sheet-body {
+    padding: 0 var(--sp-4) var(--sp-4);
+  }
+  .ui-sheet-foot {
+    padding: 10px var(--sp-4) var(--sp-3);
+  }
+  .ui-sheet-foot > * {
+    flex: 1;
+  }
+}
