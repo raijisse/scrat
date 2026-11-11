@@ -93,6 +93,7 @@ mod tests {
 
     fn test_data(entries: Vec<Entry>) -> AppData {
         AppData {
+            schema_version: 0,
             accounts: vec![test_account()],
             entries,
             properties: vec![],

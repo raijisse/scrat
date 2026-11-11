@@ -11,7 +11,7 @@ fn delete_account_cascades_and_leaves_others_intact() {
     let (tmp, _guard) = common::set_temp_data_dir("del-acct");
     let profile = "test";
 
-    let mut data = AppData::default_data();
+    let mut data = AppData::sample_data();
     let mk = |id: &str, env: EnvelopeType| Account {
         id: id.into(), label: id.into(), initial_balance: 0.0, target: 0.0, color: "#fff".into(),
         target_history: HashMap::new(), total_deposits: None, envelope_type: env,

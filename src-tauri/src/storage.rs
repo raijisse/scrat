@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -35,6 +35,13 @@ pub enum StorageError {
     /// Business-rule rejection (e.g. duplicate id) — the message is already
     /// user-facing, so Display passes it through verbatim (no prefix).
     Conflict(String),
+    /// Malformed input (bad profile id, empty name…). User-facing message.
+    Invalid(String),
+    /// Unknown resource (profile…). User-facing message.
+    NotFound(String),
+    /// A data file written by a newer Scrat (higher `schema_version`): refused
+    /// rather than silently dropping the fields this binary doesn't know.
+    TooNew { found: u32, supported: u32 },
 }
 
 impl fmt::Display for StorageError {
@@ -43,6 +50,13 @@ impl fmt::Display for StorageError {
             StorageError::Io(e) => write!(f, "I/O error: {}", e),
             StorageError::Json(e) => write!(f, "JSON error: {}", e),
             StorageError::Conflict(msg) => write!(f, "{}", msg),
+            StorageError::Invalid(msg) => write!(f, "{}", msg),
+            StorageError::NotFound(msg) => write!(f, "{}", msg),
+            StorageError::TooNew { found, supported } => write!(
+                f,
+                "Données au format {found}, écrites par une version plus récente de Scrat \
+                 (ce serveur lit jusqu'au format {supported}) : mets Scrat à jour."
+            ),
         }
     }
 }
@@ -269,8 +283,17 @@ pub struct PaceOverride {
     pub included: bool,  // true = force-inclure un mois que l'auto-détection exclut
 }
 
+/// Version of the on-disk data format (`data.json` and export bundles).
+/// Files written before versioning have no key → read as 0, which is
+/// compatible with 1 (v1 only added the key itself). Bump it — and add a
+/// step to `migrate_schema` — whenever a change is not backward compatible.
+pub const SCHEMA_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
+    /// See `SCHEMA_VERSION`. 0 = legacy file without the key.
+    #[serde(default)]
+    pub schema_version: u32,
     pub accounts: Vec<Account>,
     pub entries: Vec<Entry>,
     #[serde(default)]
@@ -320,18 +343,17 @@ fn epoch() -> DateTime<Utc> {
 }
 
 impl AppData {
-    pub fn default_data() -> Self {
+    /// Data of a brand-new profile: nothing at all. A new user (or a second
+    /// household member) starts from a blank slate — no seeded accounts.
+    pub fn empty() -> Self {
+        let year = chrono::Local::now().date_naive().year();
         AppData {
-            accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-            ],
+            schema_version: SCHEMA_VERSION,
+            accounts: vec![],
             entries: vec![],
             properties: vec![],
             property_updates: vec![],
-            objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            objective_deadline: NaiveDate::from_ymd_opt(year, 12, 31).unwrap(),
             badges: HashMap::new(),
             ultimate_target: None,
             currency: "EUR".into(),
@@ -344,6 +366,38 @@ impl AppData {
             modified_at: epoch(),
         }
     }
+
+    /// Test fixture: four typical French envelopes with round, fictitious
+    /// amounts. Never written for a real profile (see `empty()`); kept `pub`
+    /// because the integration tests under `tests/` link the library as-is.
+    pub fn sample_data() -> Self {
+        let acc = |id: &str, label: &str, initial: f64, target: f64, color: &str, envelope_type: EnvelopeType| Account {
+            id: id.into(), label: label.into(), initial_balance: initial, target, color: color.into(),
+            target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
+            needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch(),
+        };
+        AppData {
+            accounts: vec![
+                acc("livret-a", "Livret A", 18700.0, 22250.0, "#00ff9f", EnvelopeType::LivretA),
+                acc("per", "PER", 3750.0, 6000.0, "#b388ff", EnvelopeType::Per),
+                acc("pee", "PEE", 2100.0, 6000.0, "#ffb300", EnvelopeType::Pee),
+                acc("pea", "PEA", 12500.0, 23000.0, "#00d4ff", EnvelopeType::Pea),
+            ],
+            objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            ..AppData::empty()
+        }
+    }
+}
+
+/// Validates the schema version of a freshly parsed file and brings it up to
+/// `SCHEMA_VERSION` in memory. Refuses files from a newer Scrat.
+pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
+    if data.schema_version > SCHEMA_VERSION {
+        return Err(StorageError::TooNew { found: data.schema_version, supported: SCHEMA_VERSION });
+    }
+    // 0 → 1: the key did not exist yet; nothing else changed.
+    data.schema_version = SCHEMA_VERSION;
+    Ok(())
 }
 
 // --- Web config ---
@@ -599,6 +653,35 @@ fn profile_dir(profile: &str) -> PathBuf {
     base_dir().join(profile)
 }
 
+/// Names that live next to the profile folders in the data dir and must
+/// never be taken as a profile id (`cache` = SCRAT_CACHE_DIR in Docker).
+const RESERVED_PROFILE_IDS: &[&str] = &["cache", "config", "profiles", "households", "shares"];
+
+/// A profile id is a folder name under the data dir: lowercase slug only
+/// (`[a-z0-9][a-z0-9_-]{0,63}`), never a path, never a reserved name.
+/// The front builds ids with `uniqueProfileId` (same alphabet).
+pub fn validate_profile_id(id: &str) -> Result<(), StorageError> {
+    let mut chars = id.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    if !first_ok || !rest_ok || id.len() > 64 || RESERVED_PROFILE_IDS.contains(&id) {
+        return Err(StorageError::Invalid(format!("Identifiant de profil invalide : « {id} »")));
+    }
+    Ok(())
+}
+
+/// Display names: trimmed, non-empty, at most 60 characters.
+fn clean_profile_name(name: &str) -> Result<String, StorageError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(StorageError::Invalid("Le nom du profil ne peut pas être vide".into()));
+    }
+    if name.chars().count() > 60 {
+        return Err(StorageError::Invalid("Le nom du profil est trop long (60 caractères max.)".into()));
+    }
+    Ok(name.to_string())
+}
+
 fn data_file_path(profile: &str) -> PathBuf {
     profile_dir(profile).join("data.json")
 }
@@ -611,19 +694,15 @@ pub fn unified_dashboard_path() -> PathBuf {
     base_dir().join("dashboard.html")
 }
 
+/// Profiles of this instance. A fresh install has none (and nothing is
+/// written here): the first profile is created by the onboarding.
 pub fn load_profiles() -> Result<ProfilesConfig, StorageError> {
     let path = profiles_file_path();
     if path.exists() {
         let content = fs::read_to_string(&path)?;
         Ok(serde_json::from_str(&content)?)
     } else {
-        let config = ProfilesConfig {
-            profiles: vec![
-                Profile { id: "regis".into(), name: "Régis".into(), color: "#00ff9f".into() },
-            ],
-        };
-        save_profiles(&config)?;
-        Ok(config)
+        Ok(ProfilesConfig { profiles: vec![] })
     }
 }
 
@@ -693,25 +772,10 @@ pub fn remove_share(id: &str) -> Result<bool, StorageError> {
     Ok(removed)
 }
 
-/// Migrate from flat layout (data.json at root) to profile layout (regis/data.json).
-fn migrate_to_profiles_if_needed() {
-    let old_data = base_dir().join("data.json");
-    let new_data = data_file_path("regis");
-    if old_data.exists() && !new_data.exists() {
-        fs::create_dir_all(profile_dir("regis")).ok();
-        fs::rename(&old_data, &new_data).ok();
-        // Move dashboard too
-        let old_dash = base_dir().join("dashboard.html");
-        if old_dash.exists() {
-            fs::rename(&old_dash, dashboard_file_path("regis")).ok();
-        }
-    }
-}
-
 // --- Data loading/saving (profile-aware) ---
 
 pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
-    migrate_to_profiles_if_needed();
+    validate_profile_id(profile)?;
     let path = data_file_path(profile);
     if path.exists() {
         let content = fs::read_to_string(&path)?;
@@ -719,6 +783,7 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
         // Cheap in-memory probe: does this file need migration at all?
         // If not, skip the lock entirely (common fast path after first migration).
         let mut probe: AppData = serde_json::from_str(&content)?;
+        migrate_schema(&mut probe)?;
         if !migrate_envelope_types(&mut probe) {
             return Ok(probe);
         }
@@ -734,6 +799,7 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
         // persisted. Re-parse from disk to get the authoritative state.
         let content = fs::read_to_string(&path)?;
         let mut data: AppData = serde_json::from_str(&content)?;
+        migrate_schema(&mut data)?;
         if !migrate_envelope_types(&mut data) {
             // Another thread beat us here; file is already migrated.
             return Ok(data);
@@ -755,16 +821,22 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
             // round-trips (skip_serializing_if = None), so any intermediate save
             // keeps the `category` key intact on disk. The migration will retry on
             // the next load that successfully creates the backup.
-            Ok(serde_json::from_str(&content)?)
+            let mut pristine: AppData = serde_json::from_str(&content)?;
+            migrate_schema(&mut pristine)?;
+            Ok(pristine)
         }
     } else {
-        let data = AppData::default_data();
-        save_data(profile, &data)?;
-        Ok(data)
+        // Unknown or never-written profile: blank data, and NOTHING is written
+        // on a read (the first mutation creates the file).
+        Ok(AppData::empty())
     }
 }
 
 pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
+    validate_profile_id(profile)?;
+    if data.schema_version > SCHEMA_VERSION {
+        return Err(StorageError::TooNew { found: data.schema_version, supported: SCHEMA_VERSION });
+    }
     let path = data_file_path(profile);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -1231,7 +1303,9 @@ pub fn unlock_badge(profile: &str, badge_id: String, date: NaiveDate) -> Result<
     Ok(true)
 }
 
-pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
+pub fn add_profile(mut profile: Profile) -> Result<(), StorageError> {
+    validate_profile_id(&profile.id)?;
+    profile.name = clean_profile_name(&profile.name)?;
     let _guard = write_lock();
     let mut config = load_profiles()?;
     // Single chokepoint for both the Tauri command and the HTTP handler: the
@@ -1360,7 +1434,7 @@ mod tests {
             ("PEA-PME Bourso",      Some(EnvelopeType::PeaPme)),
             ("PEA",                 Some(EnvelopeType::Pea)),
             ("Mon pér",             Some(EnvelopeType::Per)),
-            ("PEE Picta",           Some(EnvelopeType::Pee)),
+            ("PEE entreprise",      Some(EnvelopeType::Pee)),
             // --- negative cases: must NOT match any known type ---
             ("Super livret",        None),
             ("Compte perso",        None),
@@ -1370,7 +1444,7 @@ mod tests {
             ("Assurance vie",       Some(EnvelopeType::AssuranceVie)),
         ];
         for (label, expected_type) in cases {
-            let mut data = AppData::default_data();
+            let mut data = AppData::sample_data();
             data.accounts = vec![legacy_account(label, "safe")];
             assert!(migrate_envelope_types(&mut data));
             match expected_type {
@@ -1391,7 +1465,7 @@ mod tests {
 
     #[test]
     fn test_migration_category_fallback() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![
             legacy_account("Retraite douce", "retirement"),
             legacy_account("Compte mystère", "safe"),
@@ -1409,7 +1483,7 @@ mod tests {
 
     #[test]
     fn test_migration_idempotent() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![legacy_account("Livret A", "safe")];
         assert!(migrate_envelope_types(&mut data));   // first run migrates
         assert!(!migrate_envelope_types(&mut data));  // second run is a no-op
@@ -1418,14 +1492,14 @@ mod tests {
     #[test]
     fn test_migration_no_legacy_keys_is_noop() {
         // No legacy_category anywhere → nothing to do
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         assert!(!migrate_envelope_types(&mut data));
     }
 
     #[test]
     fn test_migration_label_beats_category() {
         // Label "PEA" must win over the "retirement" category fallback.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![legacy_account("PEA", "retirement")];
         assert!(migrate_envelope_types(&mut data));
         assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Pea,
@@ -1437,7 +1511,7 @@ mod tests {
     fn test_migration_never_overwrites_explicit_type() {
         // A file carrying BOTH keys (hand-edited or partially migrated): the
         // already-typed envelope wins; only legacy_category is cleared.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         let mut acc = legacy_account("Livret A", "safe");
         acc.envelope_type = EnvelopeType::Ldds; // explicitly typed
         data.accounts = vec![acc];
@@ -1459,8 +1533,15 @@ mod tests {
     }
 
     #[test]
-    fn test_default_data_has_four_accounts() {
-        let data = AppData::default_data();
+    fn test_empty_data_has_no_accounts() {
+        let data = AppData::empty();
+        assert!(data.accounts.is_empty() && data.entries.is_empty());
+        assert_eq!(data.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn test_sample_data_has_four_accounts() {
+        let data = AppData::sample_data();
         assert_eq!(data.accounts.len(), 4);
         assert_eq!(data.accounts[0].id, "livret-a");
         assert_eq!(data.accounts[3].id, "pea");
@@ -1468,7 +1549,7 @@ mod tests {
 
     #[test]
     fn test_serde_roundtrip() {
-        let data = AppData::default_data();
+        let data = AppData::sample_data();
         let json = serde_json::to_string_pretty(&data).unwrap();
         let parsed: AppData = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.accounts.len(), 4);
@@ -1551,7 +1632,7 @@ mod tests {
 
     #[test]
     fn test_badges_serde_roundtrip() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.badges.insert("premier_pas".into(), BadgeUnlock {
             unlocked_at: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
         });
@@ -1569,7 +1650,7 @@ mod tests {
 
     #[test]
     fn test_set_yearly_targets_archives_old() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         let old_target = data.accounts[0].target;
         set_yearly_targets_in_memory(&mut data, 2026, &[
             ("livret-a".into(), 25000.0),
@@ -1674,7 +1755,7 @@ mod tests {
             "legacy key must survive the round-trip");
 
         // Step 3: migration now succeeds — label doesn't match, so Other + needs_typing.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![reparsed];
         assert!(migrate_envelope_types(&mut data), "migration must run on retry");
         assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Other);
@@ -1770,7 +1851,7 @@ mod tests {
 
     #[test]
     fn test_set_account_envelope_in_memory() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts[0].needs_typing = true;
         set_account_envelope_in_memory(
             &mut data, "livret-a", EnvelopeType::Ldds,

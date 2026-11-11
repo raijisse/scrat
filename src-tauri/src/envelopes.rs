@@ -188,7 +188,7 @@ mod tests {
     }
 
     fn data_with(acc: Account, entries: Vec<Entry>) -> AppData {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![acc];
         data.entries = entries;
         data
@@ -313,7 +313,7 @@ mod tests {
     }
 
     fn data_with_account(acc: Account) -> AppData {
-        let mut d = AppData::default_data();
+        let mut d = AppData::sample_data();
         d.accounts = vec![acc];
         d.entries = vec![];
         d

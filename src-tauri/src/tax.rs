@@ -483,7 +483,7 @@ mod tests {
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![per_account("per1")];
         data.entries = vec![deductible_entry("per1", 2026, 2000.0)];
         let mut per_profile: Map<String, AppData> = Map::new();
@@ -511,10 +511,10 @@ mod tests {
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
-        let mut da = AppData::default_data();
+        let mut da = AppData::sample_data();
         da.accounts = vec![per_account("pa")];
         da.entries = vec![deductible_entry("pa", 2026, 3000.0)];
-        let mut db = AppData::default_data();
+        let mut db = AppData::sample_data();
         db.accounts = vec![per_account("pb")];
         db.entries = vec![deductible_entry("pb", 2026, 1000.0)];
         let mut m: Map<String, AppData> = Map::new();
@@ -538,7 +538,7 @@ mod tests {
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![per_account("per1")];
         data.entries = vec![
             deductible_entry("per1", 2026, 2000.0),
@@ -618,7 +618,7 @@ mod tests {
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         let mut livret = per_account("liv");
         livret.envelope_type = EnvelopeType::LivretA;
         data.accounts = vec![livret];
@@ -645,7 +645,7 @@ mod tests {
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![per_account("per1")];
         data.entries = vec![deductible_entry("per1", 2026, 4000.0)];
         let mut m: Map<String, AppData> = Map::new();
@@ -707,7 +707,7 @@ mod tests {
         let hh = Household { id: "h".into(), label: "F".into(), parts: 1.0, mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(8000.0))] };
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![per_account("per1")];
         data.entries = vec![deductible_entry("per1", 2026, 3000.0)];
         let mut m: Map<String, AppData> = Map::new(); m.insert("p".into(), data);
@@ -729,9 +729,9 @@ mod tests {
                 declarant("a", 50_000.0, CeilingMode::Exact, Some(8000.0)),
                 declarant("b", 40_000.0, CeilingMode::Exact, Some(4000.0)),
             ] };
-        let mut da = AppData::default_data(); da.accounts = vec![per_account("pa")];
+        let mut da = AppData::sample_data(); da.accounts = vec![per_account("pa")];
         da.entries = vec![deductible_entry("pa", 2026, 9000.0)];
-        let mut db = AppData::default_data(); db.accounts = vec![per_account("pb")];
+        let mut db = AppData::sample_data(); db.accounts = vec![per_account("pb")];
         db.entries = vec![];
         let mut m: Map<String, AppData> = Map::new(); m.insert("a".into(), da); m.insert("b".into(), db);
 

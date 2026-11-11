@@ -36,7 +36,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(AppState {
-            current_profile: Mutex::new("regis".into()),
+            // Empty = "first profile of the instance" (see get_current_profile).
+            current_profile: Mutex::new(String::new()),
             quote_cache: shared_cache,
         })
         .setup(|_app| {

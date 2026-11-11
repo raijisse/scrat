@@ -691,6 +691,7 @@ mod tests {
 
     fn base_data() -> AppData {
         AppData {
+            schema_version: 0,
             accounts: vec![],
             entries: vec![],
             properties: vec![],

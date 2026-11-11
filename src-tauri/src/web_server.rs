@@ -217,7 +217,14 @@ async fn auth_middleware(
 }
 
 fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    use storage::StorageError as E;
+    let status = match &e {
+        E::Invalid(_) => StatusCode::BAD_REQUEST,
+        E::NotFound(_) => StatusCode::NOT_FOUND,
+        E::Conflict(_) | E::TooNew { .. } => StatusCode::CONFLICT,
+        E::Io(_) | E::Json(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -1016,6 +1023,50 @@ mod tests {
         let config = storage::load_profiles().unwrap();
         assert_eq!(config.profiles.iter().filter(|p| p.id == "eva").count(), 1,
                    "aucune deuxième entrée ne doit avoir été créée");
+    }
+
+    #[tokio::test]
+    async fn fresh_install_lists_no_profile_and_writes_nothing() {
+        let (dir, _guard) = set_temp_data_dir("fresh-install");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let req = Request::builder()
+            .method("GET").uri("/api/profiles")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        let resp = router.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&bytes[..], b"[]", "installation neuve : aucun profil semé");
+
+        let req = Request::builder()
+            .method("GET").uri("/api/accounts/camille")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::empty()).unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&bytes[..], b"[]", "profil sans données : aucun compte semé");
+
+        let written: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert!(written.is_empty(), "une lecture ne crée aucun fichier : {written:?}");
+    }
+
+    #[tokio::test]
+    async fn traversal_profile_id_is_rejected_without_writing() {
+        let (dir, _guard) = set_temp_data_dir("traversal");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        for uri in ["/api/accounts/..%2F..%2Fescaped", "/api/entry/..%2Fescaped"] {
+            let method = if uri.starts_with("/api/entry") { "POST" } else { "GET" };
+            let req = Request::builder()
+                .method(method).uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer owner-token")
+                .body(Body::from(r#"{"account_id":"a","date":"2026-01-01","contribution":1.0,"balance":1.0}"#)).unwrap();
+            let resp = router.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{uri} → 400");
+        }
+        assert!(!dir.parent().unwrap().join("escaped").exists());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "rien d'écrit dans le data dir");
     }
 
     #[tokio::test]
