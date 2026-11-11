@@ -1,7 +1,9 @@
+import { Button } from "../ui";
 import { useTour } from "./TourProvider";
 import { TOUR_STEPS } from "./tour-steps";
 import "./TourPanel.css";
 
+/** Panneau flottant de la visite : progression, texte, Passer / Précédent / Suivant. */
 export function TourPanel() {
   const { active, index, next, prev, close } = useTour();
   if (!active) return null;
@@ -12,16 +14,21 @@ export function TourPanel() {
 
   return (
     <div className="tour-panel" role="dialog" aria-live="polite" aria-label="Visite guidée de Scrat">
-      <div className="tour-panel-step">{index + 1} / {TOUR_STEPS.length}</div>
+      <div className="tour-panel-top">
+        <span className="tour-panel-progress" aria-hidden="true">
+          {TOUR_STEPS.map((s, i) => (
+            <i key={s.key} className={i < index ? "done" : i === index ? "on" : undefined} />
+          ))}
+        </span>
+        <span className="tour-panel-step">{index + 1} / {TOUR_STEPS.length}</span>
+      </div>
       <h3 className="tour-panel-title">{step.title}</h3>
       <p className="tour-panel-text">{step.body}</p>
       <div className="tour-panel-actions">
-        <button type="button" className="tour-btn tour-btn-ghost" onClick={close}>Passer</button>
+        <Button variant="ghost" className="tour-skip" onClick={close}>Passer</Button>
         <div className="tour-panel-nav">
-          {!isFirst && <button type="button" className="tour-btn" onClick={prev}>Précédent</button>}
-          <button type="button" className="tour-btn tour-btn-primary" onClick={next}>
-            {isLast ? "Terminer" : "Suivant"}
-          </button>
+          {!isFirst && <Button variant="secondary" onClick={prev}>Précédent</Button>}
+          <Button variant="primary" onClick={next}>{isLast ? "Terminer" : "Suivant"}</Button>
         </div>
       </div>
     </div>

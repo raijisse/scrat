@@ -3,9 +3,24 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { markTourDone } from "../../utils/onboarding";
-import { TOUR_STEPS } from "./tour-steps";
+import { TOUR_STEPS, type TourStep } from "./tour-steps";
 
 const RING_CLASS = "tour-ring";
+
+/** Affiché ? (checkVisibility n'existe pas dans jsdom : on suppose visible.) */
+function isShown(el: Element): boolean {
+  const check = (el as Element & { checkVisibility?: () => boolean }).checkVisibility;
+  return typeof check === "function" ? check.call(el) : true;
+}
+
+/** La cible d'une étape : le premier sélecteur qui trouve un élément visible.
+ *  Une ancre masquée (tiroir fermé, sidebar absente au téléphone) ne compte pas. */
+export function findAnchor(step: Pick<TourStep, "anchors">, root: ParentNode = document): Element | null {
+  for (const sel of step.anchors) {
+    for (const el of root.querySelectorAll(sel)) if (isShown(el)) return el;
+  }
+  return null;
+}
 /** How long to wait for a step's anchor to mount before skipping the step. */
 const ANCHOR_TIMEOUT_MS = 800;
 
@@ -66,7 +81,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     let observer: MutationObserver | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const find = () => document.querySelector(`[data-tour="${step.anchor}"]`);
+    const find = () => findAnchor(step);
     const apply = (el: Element) => {
       if (cancelled) return;
       clearRing();

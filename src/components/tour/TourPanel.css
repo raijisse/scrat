@@ -1,43 +1,87 @@
+/* Panneau de la visite : surface flottante du kit, centrée en bas ; au
+   téléphone il se pose au-dessus de la barre d'onglets, qu'il ne doit pas
+   cacher (une étape la désigne). */
 .tour-panel {
   position: fixed;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
   width: min(520px, calc(100vw - 32px));
-  z-index: 150; /* under modals (~200), above page content */
+  z-index: var(--z-popover);
+  padding: 20px 22px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-float);
   background: var(--bg-elevated);
   color: var(--text-primary);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 16px 18px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-float);
 }
-.tour-panel-step { font-size: 12px; color: var(--text-tertiary); margin-bottom: 4px; }
-.tour-panel-title { margin: 0 0 4px; font-size: 16px; color: var(--text-bright); }
-.tour-panel-text { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text-secondary); }
-.tour-panel-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; gap: 12px; }
-.tour-panel-nav { display: flex; gap: 8px; }
-.tour-btn {
-  border: 1px solid var(--border-strong);
-  background: transparent;
-  color: inherit;
-  border-radius: 8px;
-  padding: 7px 14px;
-  font-size: 13px;
-  cursor: pointer;
+.tour-panel-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
 }
-.tour-btn:hover { border-color: var(--violet); }
-.tour-btn-ghost { color: var(--text-tertiary); border-color: transparent; }
-.tour-btn-primary {
+.tour-panel-progress {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+}
+.tour-panel-progress i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.tour-panel-progress i.done {
   background: var(--violet);
-  border-color: var(--violet);
-  color: var(--violet-on);
-  font-weight: 600;
+}
+.tour-panel-progress i.on {
+  background: color-mix(in srgb, var(--violet) 45%, transparent);
+}
+.tour-panel-step {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  letter-spacing: var(--ls-micro);
+  color: var(--text-tertiary);
+}
+.tour-panel-title {
+  margin: 0 0 4px;
+  font-size: var(--fs-4);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.tour-panel-text {
+  margin: 0;
+  font-size: var(--fs-3);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.tour-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.tour-panel-nav {
+  display: flex;
+  gap: 8px;
+}
+.tour-skip.btn-ghost {
+  padding-inline: 4px;
+  color: var(--text-tertiary);
 }
 
-/* Ring applied by the engine to the current step's target element. */
+@media (max-width: 599px) {
+  .tour-panel {
+    bottom: calc(100px + env(safe-area-inset-bottom));
+    padding: 16px 16px 14px;
+  }
+}
+
+/* Anneau posé par le moteur sur la cible de l'étape courante. */
 .tour-ring {
-  box-shadow: 0 0 0 2px var(--violet), 0 0 0 7px rgba(139, 92, 246, 0.25) !important;
+  box-shadow: 0 0 0 2px var(--violet), 0 0 0 7px color-mix(in srgb, var(--violet) 25%, transparent) !important;
   border-radius: 12px;
   transition: box-shadow var(--d-fast) var(--ease);
   scroll-margin: 80px;
