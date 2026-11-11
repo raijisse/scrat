@@ -1,127 +1,117 @@
-/* Écran de connexion web : uniquement des tokens, donc clair ou sombre comme
-   le reste de l'app (cf. loginTheme). */
+/* Écrans d'avant l'app (connexion web, serveur) : uniquement des jetons, donc
+   clair ou sombre comme le reste (cf. loginTheme). Le body est en
+   overflow: hidden hors du shell : l'écran défile dans son propre cadre. */
 .login {
-  min-height: 100dvh;
-  height: 100dvh;
-  overflow-y: auto; /* body est en overflow: hidden (styles.css) */
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  overflow-y: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-5) var(--sp-4);
-  background: var(--bg-primary);
+  padding: var(--sp-6) var(--sp-4);
+  background-color: var(--bg-primary);
+  background-image: var(--halo);
 }
 
+/* margin: auto centre sans rogner le haut quand la carte dépasse l'écran. */
 .login-card {
+  margin: auto;
   width: 100%;
-  max-width: 360px;
+  max-width: 400px;
   display: flex;
   flex-direction: column;
-  padding: var(--sp-5);
-  background: var(--bg-card);
+  gap: 16px;
+  padding: var(--sp-6) var(--sp-6) var(--sp-5);
   border: 1px solid var(--border);
   border-radius: var(--r-float);
-  box-shadow: var(--elev-1);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-float);
 }
 
 .login-brand {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-5);
+  gap: 10px;
+  margin-bottom: 8px;
 }
-
-.login-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
 .login-wordmark {
-  font-size: var(--fs-4);
+  font-size: var(--fs-5);
   font-weight: var(--fw-strong);
+  letter-spacing: -0.01em;
   color: var(--text-bright);
 }
 
 .login-title {
-  font-size: var(--fs-5);
+  font-size: var(--fs-6);
   font-weight: var(--fw-strong);
-  line-height: 1.25;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
   color: var(--text-bright);
 }
-
 .login-lead {
-  margin: var(--sp-1) 0 var(--sp-4);
+  margin: -8px 0 4px;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
 .login-error {
-  margin: 0 0 var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
+  margin: 0;
+  padding: 10px 14px;
   border-radius: var(--r-control);
-  background: var(--bg-soft);
-  border: 1px solid var(--red);
+  background: var(--red-soft-bg);
   color: var(--red);
 }
 
-.login-label {
-  margin-bottom: var(--sp-1);
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
-  color: var(--text-secondary);
-}
-
-.login-input {
-  width: 100%;
-  min-height: 40px;
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-control);
-  background: var(--bg-soft);
-  color: var(--text-bright);
-}
-
-.login-input:focus {
-  border-color: var(--violet);
-}
-
 .login-submit {
-  width: 100%;
-  margin-top: var(--sp-4);
-  min-height: 40px;
+  margin-top: 4px;
 }
 
 .login-help {
-  margin-top: var(--sp-4);
-  color: var(--text-secondary);
   font-size: var(--fs-2);
+  color: var(--text-secondary);
 }
-
 .login-help summary {
   cursor: pointer;
   color: var(--violet);
   font-weight: var(--fw-medium);
 }
-
 .login-help p {
-  margin-top: var(--sp-2);
+  margin-top: 8px;
   line-height: var(--lh-base);
 }
-
 .login-help code {
-  font-family: var(--font-num);
-  font-size: 0.95em;
-  padding: 0 var(--sp-1);
+  padding: 0 4px;
   border-radius: var(--r-xs);
   background: var(--bg-soft);
+  font-family: var(--font-num);
+  font-size: 0.95em;
   color: var(--text-primary);
 }
+[data-theme="geek"] .login-help code {
+  background: var(--bg-elevated);
+}
 
-/* Au doigt : 16 px, en dessous Safari zoome au focus, et 44 px de cible. */
-@media (pointer: coarse) {
-  .login-input {
-    font-size: 16px;
-    min-height: 44px;
+.login-sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login-reveal {
+  align-self: flex-start;
+  margin-top: -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-2);
+  cursor: pointer;
+}
+
+@media (max-width: 599px) {
+  .login {
+    padding-top: max(48px, env(safe-area-inset-top));
+  }
+  .login-card {
+    margin: 0 auto auto;
+    padding: var(--sp-5) var(--sp-4);
   }
 }

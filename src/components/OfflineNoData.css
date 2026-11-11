@@ -1,45 +1,10 @@
+/* Serveur injoignable sans cache : une carte centrée dans la zone de contenu. */
 .offline-nodata {
-  flex: 1;
   display: flex;
-  align-items: center;
   justify-content: center;
-  padding: 24px;
-  text-align: center;
+  padding: var(--sp-7) 0;
 }
 .offline-nodata-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  max-width: 320px;
-}
-.offline-nodata-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 12px var(--amber);
-}
-.offline-nodata-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--text-primary);
-}
-.offline-nodata-text {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.offline-nodata-btn {
-  margin-top: 4px;
-  padding: 10px 20px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-  color: var(--violet);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
+  width: 100%;
+  max-width: 440px;
 }
