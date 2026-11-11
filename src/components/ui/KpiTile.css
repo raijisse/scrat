@@ -59,7 +59,10 @@
 }
 @media (max-width: 599px) {
   .ui-kpi {
-    padding: 4px 0 4px 16px;
+    padding: 4px 12px 4px 16px;
+  }
+  .ui-kpi:nth-child(odd) {
+    padding-left: 0;
   }
   .ui-kpi-value {
     font-size: var(--fs-5);
