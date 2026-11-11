@@ -59,6 +59,27 @@ describe("tokens — aucune var() orpheline", () => {
     expect(missing.map((u) => `${u.name} (${u.where})`)).toEqual([]);
   });
 
+  // La rampe de texte est testée à 4.5:1 (tokens.contrast.test.ts) ; une
+  // opacité posée sur du texte la contourne en silence. Le « € » à opacity 0.55
+  // tombait à 2,3:1, des dates à 0.7 sous 3,7:1. Pour pâlir un texte : un cran
+  // plus bas dans la rampe (--text-secondary, --text-tertiary).
+  it("aucune règle ne pâlit un TEXTE par l'opacité", () => {
+    const NON_TEXT = new Set([".account-row-spark"]); // tracé SVG : `color` y sert de stroke
+    const offenders: string[] = [];
+    for (const f of cssFiles) {
+      const src = stripComments(readFileSync(f, "utf8"));
+      for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = m[1].trim().split("\n").pop()!.trim();
+        const body = m[2];
+        const op = /(?<![-\w])opacity:\s*(0?\.\d+)/.exec(body);
+        if (op && /(?<![-\w])color:/.test(body) && Number(op[1]) > 0 && !NON_TEXT.has(selector)) {
+          offenders.push(`${relative(SRC, f)} ${selector} (opacity ${op[1]})`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it("le test voit bien les fichiers (garde contre un chemin cassé)", () => {
     expect(cssFiles.length).toBeGreaterThan(30);
     expect(defined.has("--bg-primary")).toBe(true);

@@ -429,11 +429,10 @@
 
 /* L'entrée active est un aplat --violet : le montant doit donc passer en
    --violet-on comme son libellé. Un premier jet le laissait en --violet-lift,
-   soit du violet clair sur du violet — illisible. Légère transparence pour
-   qu'il reste secondaire par rapport au libellé. */
+   soit du violet clair sur du violet — illisible. Il reste secondaire par sa
+   taille et sa police, pas par une transparence qui rognait le contraste. */
 .sidebar-item-active .sidebar-amount {
   color: var(--violet-on);
-  opacity: 0.72;
 }
 
 /* Le libellé cède la place au montant plutôt que de le pousser dehors. */

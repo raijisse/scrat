@@ -59,6 +59,6 @@
 .envelope-banner-hint {
   font-size: 10px;
   font-style: italic;
-  color: var(--text-secondary);
-  opacity: 0.7;
+  /* Pâle par la rampe de texte et non par opacity: 0.7 (sous 4.5:1). */
+  color: var(--text-tertiary);
 }
