@@ -1,0 +1,304 @@
+import type { Account, DashboardData, EnvelopeSummary, Profile } from "../types";
+import { computeReviewState } from "./accountRecency";
+import { fmtPct } from "./format";
+import { fmtSince } from "./perfDisplay";
+import type { RichText } from "./richText";
+import { todayLocalIso } from "./dates";
+
+/**
+ * Moteur « À surveiller » : quelques règles déterministes sur les données déjà
+ * chargées, triées par urgence. Ambre = une action est attendue ; violet = une
+ * information (échéance proche, plafond presque plein) ; « ok » = échéance
+ * atteinte, en violet elle aussi — jamais en vert, réservé à la performance.
+ */
+
+export type InsightTone = "warn" | "info" | "ok";
+export type InsightIcon = "alert" | "fisc" | "clock" | "layers" | "check" | "refresh" | "cal";
+
+export interface Insight {
+  /** Stable d'un rendu à l'autre (clé React, mémorisation d'un « vu »). */
+  id: string;
+  tone: InsightTone;
+  icon: InsightIcon;
+  title: RichText;
+  body: RichText;
+  /** Route cible : /fiscalite, /patrimoine/:id, /point. */
+  href: string;
+}
+
+export interface InsightOptions {
+  /** Date du jour « AAAA-MM-JJ ». */
+  today?: string;
+  /** Profils connus : en foyer, les ids de compte sont « <profil>:<id> » et
+   *  l'élément nomme le titulaire (« LEP de Sam »). */
+  profiles?: Pick<Profile, "id" | "name">[];
+  /** Au plus N éléments (4 desktop, 3 mobile). */
+  limit?: number;
+}
+
+type Data = Pick<
+  DashboardData,
+  | "accounts"
+  | "entries"
+  | "positions"
+  | "envelope_summaries"
+  | "maturities"
+  | "ceiling_status"
+  | "tax_savings"
+  | "households"
+  | "projection"
+>;
+
+/** Plafond cumulé des versements PEA + PEA-PME d'une personne (art. L221-32-2). */
+export const PEA_PME_COMBINED_CEILING = 225_000;
+const NEAR_FULL_PCT = 90;
+const RECENT_MATURITY_DAYS = 92;
+
+const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+function daysBetween(a: string, b: string): number {
+  const t = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  return Math.round((t(b) - t(a)) / 86_400_000);
+}
+
+function addMonths(iso: string, n: number): string {
+  const m = +iso.slice(5, 7) - 1 + n;
+  const y = +iso.slice(0, 4) + Math.floor(m / 12);
+  const mm = ((m % 12) + 12) % 12;
+  const last = new Date(Date.UTC(y, mm + 1, 0)).getUTCDate();
+  return `${y}-${String(mm + 1).padStart(2, "0")}-${String(Math.min(+iso.slice(8, 10), last)).padStart(2, "0")}`;
+}
+
+/** Un relevé est périmé au-delà de deux mois civils (le point est mensuel :
+ *  un mois sauté passe, deux se voient). */
+export function isStaleReading(lastEntryDate: string | null, today: string): boolean {
+  return lastEntryDate !== null && addMonths(lastEntryDate, 2) < today;
+}
+
+/** « de Sam », « d'Ève » : élision devant une voyelle ou un h muet. */
+function ofName(name: string): string {
+  return /^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) ? `d'${name}` : `de ${name}`;
+}
+
+/** « LEP de Sam » en foyer (id préfixé par un profil connu), « LEP » sinon. */
+export function accountName(acc: Pick<Account, "id" | "label">, profiles: Pick<Profile, "id" | "name">[] = []): string {
+  const i = acc.id.indexOf(":");
+  const owner = i > 0 ? profiles.find((p) => p.id === acc.id.slice(0, i)) : undefined;
+  return owner ? `${acc.label} ${ofName(owner.name)}` : acc.label;
+}
+
+/** Profil propriétaire d'un id préfixé, ou « » hors foyer. */
+function ownerOf(id: string): string {
+  const i = id.indexOf(":");
+  return i > 0 ? id.slice(0, i) : "";
+}
+
+function acctHref(id: string): string {
+  return `/patrimoine/${encodeURIComponent(id)}`;
+}
+
+/** Mois civil lisible : « déc. 2027 ». */
+function monthLabel(iso: string): string {
+  return `${MONTHS_SHORT[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
+}
+
+interface Ranked extends Insight {
+  rank: number;
+}
+
+const TONE_ORDER: Record<InsightTone, number> = { warn: 0, info: 1, ok: 2 };
+
+/**
+ * Éléments « À surveiller », triés : ambre d'abord, puis information, puis
+ * échéances atteintes ; à ton égal, par règle (plafond atteint, PER, relevé
+ * périmé, PEA-PME, échéance proche, plafond presque plein).
+ */
+export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] {
+  const today = opts.today ?? todayLocalIso();
+  const profiles = opts.profiles ?? [];
+  const byId = new Map(data.accounts.map((a) => [a.id, a]));
+  const name = (id: string, fallback: string) => accountName(byId.get(id) ?? { id, label: fallback }, profiles);
+  const out: Ranked[] = [];
+
+  // 1 · Plafonds réglementés atteints, et l'enveloppe du même titulaire qui a
+  //     encore de la marge, pour dire où vont les prochains versements.
+  const capped = data.envelope_summaries.filter((e) => e.plafond != null && e.plafond > 0);
+  for (const e of capped.filter((x) => x.pct >= 100)) {
+    const room = capped
+      .filter((x) => x.account_id !== e.account_id && ownerOf(x.account_id) === ownerOf(e.account_id) && x.pct < 100 && x.basis === "balance")
+      .sort((a, b) => b.remaining - a.remaining)[0];
+    const body: RichText = [{ money: e.basis_amount }, " pour un plafond de ", { money: e.plafond! }, "."];
+    if (room) {
+      body.push(" Les prochains versements iront sur le ", name(room.account_id, room.label), " (", { money: room.remaining }, " de marge).");
+    }
+    out.push({
+      id: `ceiling-full:${e.account_id}`,
+      tone: "warn",
+      icon: "alert",
+      title: [`${name(e.account_id, e.label)} : plafond atteint`],
+      body,
+      href: acctHref(e.account_id),
+      rank: 10,
+    });
+  }
+
+  // 2 · PER : ce qui reste déductible avant le 31 décembre, et ce que 1 000 €
+  //     versés font gagner au taux marginal du foyer.
+  const tmi = data.tax_savings[0]?.marginal_rate ?? null;
+  const hasPer = data.accounts.some((a) => a.envelope_type === "per");
+  const year = today.slice(0, 4);
+  const yearEndSoon = daysBetween(today, `${year}-12-31`) <= 92;
+  const perExample: RichText = tmi
+    ? [{ money: 1000 }, " versés = ", { money: 1000 * tmi }, ` d'impôt en moins (TMI ${fmtPct(tmi, { ratio: true, decimals: 0 })}).`]
+    : ["chaque versement sur le PER réduit le revenu imposable."];
+  // En foyer, chaque profil apporte le même statut de foyer : un seul élément.
+  const households = [...new Map(data.ceiling_status.map((c) => [c.household_id, c])).values()];
+  let perShown = false;
+  for (const cs of hasPer ? households : []) {
+    const remaining = cs.mutualized && cs.pool_remaining != null
+      ? cs.pool_remaining
+      : cs.per_declarant.reduce<number | null>((t, d) => (d.remaining == null ? t : (t ?? 0) + d.remaining), null);
+    if (remaining == null || remaining <= 0) continue;
+    const estimated = cs.per_declarant.some((d) => d.estimated);
+    perShown = true;
+    out.push({
+      id: `per-remaining:${cs.household_id}`,
+      // Une échéance fiscale à trois mois : ambre ; plus tôt dans l'année, info.
+      tone: yearEndSoon ? "warn" : "info",
+      icon: "fisc",
+      title: ["PER : ", { money: remaining }, ` encore déductibles en ${year}`],
+      body: ["Avant le 31 déc., ", ...perExample, ...(estimated ? [" Plafond estimé."] : [])],
+      href: "/fiscalite",
+      rank: 20,
+    });
+  }
+  // Plafond non renseigné : on ne l'invente pas, on rappelle l'échéance.
+  if (hasPer && !perShown && yearEndSoon) {
+    out.push({
+      id: "per-deadline",
+      tone: "info",
+      icon: "fisc",
+      title: ["PER : versements déductibles jusqu'au 31 déc."],
+      body: ["Avant la fin de l'année, ", ...perExample, " Renseigne ton plafond pour savoir ce qui reste."],
+      href: "/fiscalite",
+      rank: 20,
+    });
+  }
+
+  // 3 · Comptes saisis à la main sans relevé depuis plus de deux mois. Les
+  //     comptes à positions cotées se valorisent seuls : exclus.
+  const review = computeReviewState(data.accounts, data.entries, data.positions, new Date(`${today}T12:00:00`));
+  const stale = review.perAccount.filter((r) => !r.hasLivePositions && isStaleReading(r.lastEntryDate, today));
+  if (stale.length === 1) {
+    const r = stale[0];
+    const months = Math.floor(daysBetween(r.lastEntryDate!, today) / 30.44);
+    out.push({
+      id: `stale:${r.accountId}`,
+      tone: "warn",
+      icon: "refresh",
+      title: [`${name(r.accountId, r.accountId)} : pas mis à jour depuis ${months} mois`],
+      body: [`Dernier relevé le ${fmtSince(r.lastEntryDate!, "")}. Sa valeur a pu changer depuis.`],
+      href: "/point",
+      rank: 30,
+    });
+  } else if (stale.length > 1) {
+    const list = stale
+      .slice(0, 3)
+      .map((r) => `${name(r.accountId, r.accountId)} (${fmtSince(r.lastEntryDate!, today)})`)
+      .join(", ");
+    out.push({
+      id: "stale:many",
+      tone: "warn",
+      icon: "refresh",
+      title: [`${stale.length} comptes pas mis à jour depuis plus de 2 mois`],
+      body: [`${list}${stale.length > 3 ? "…" : ""}. Le prochain point les remet à jour.`],
+      href: "/point",
+      rank: 30,
+    });
+  }
+
+  // 4 · Plafond cumulé PEA + PEA-PME, par titulaire, dès qu'un PEA-PME existe.
+  const peaLike = data.envelope_summaries.filter((e) => e.envelope_type === "pea" || e.envelope_type === "pea_pme");
+  const owners = [...new Set(peaLike.filter((e) => e.envelope_type === "pea_pme").map((e) => ownerOf(e.account_id)))];
+  for (const owner of owners) {
+    const mine = peaLike.filter((e) => ownerOf(e.account_id) === owner);
+    const used = mine.reduce((t, e) => t + e.basis_amount, 0);
+    const pct = (used / PEA_PME_COMBINED_CEILING) * 100;
+    if (pct < NEAR_FULL_PCT) continue;
+    const who = owner ? profiles.find((p) => p.id === owner)?.name : undefined;
+    out.push({
+      id: `pea-pme:${owner || "self"}`,
+      tone: pct >= 100 ? "warn" : "info",
+      icon: "layers",
+      title: [`PEA + PEA-PME${who ? ` ${ofName(who)}` : ""} : ${pct >= 100 ? "plafond commun atteint" : `${fmtPct(Math.floor(pct), { decimals: 0 })} du plafond commun`}`],
+      body: [
+        { money: used },
+        " versés sur ",
+        { money: PEA_PME_COMBINED_CEILING },
+        " de plafond partagé entre les deux plans.",
+      ],
+      href: "/fiscalite",
+      rank: 35,
+    });
+  }
+
+  // 5 · Échéances fiscales : PEA 5 ans, assurance-vie 8 ans — dans les 12 mois
+  //     (information) ou atteintes il y a moins de trois mois (« ok »).
+  for (const m of data.maturities) {
+    if (!m.maturity_date) continue;
+    const label = name(m.account_id, m.envelope_type === "pea" ? "PEA" : "Assurance-vie");
+    const yrs = m.maturity_years;
+    const what = m.envelope_type === "assurance_vie"
+      ? "Ensuite, abattement annuel de 4 600 € sur les gains retirés (9 200 € pour un couple)."
+      : m.envelope_type === "pea" || m.envelope_type === "pea_pme"
+        ? "Ensuite, un retrait ne clôt plus le plan et les gains ne paient que les prélèvements sociaux."
+        : "";
+    if (!m.matured && m.months_remaining != null && m.months_remaining <= 12) {
+      out.push({
+        id: `maturity-soon:${m.account_id}`,
+        tone: "info",
+        icon: "clock",
+        title: [`${label} : ${yrs} ans dans ${m.months_remaining} mois`],
+        body: [`Le ${fmtSince(m.maturity_date, "")}. ${what}`.trim()],
+        href: acctHref(m.account_id),
+        rank: 50,
+      });
+    } else if (m.matured && daysBetween(m.maturity_date, today) <= RECENT_MATURITY_DAYS && m.maturity_date <= today) {
+      out.push({
+        id: `maturity-done:${m.account_id}`,
+        tone: "ok",
+        icon: "check",
+        title: [`${label} : ${yrs} ans atteints`],
+        body: [`Depuis le ${fmtSince(m.maturity_date, "")}. ${what}`.trim()],
+        href: acctHref(m.account_id),
+        rank: 70,
+      });
+    }
+  }
+
+  // 6 · Livret presque plein (≥ 90 %) : la marge, et la date de remplissage
+  //     au rythme moyen des versements quand il est connu.
+  // Comparé à l'arrondi affiché : 89,999 % se lit « 90 % » partout ailleurs.
+  for (const e of capped.filter((x) => Math.round(x.pct) >= NEAR_FULL_PCT && x.pct < 100 && x.basis === "balance")) {
+    const pace = data.projection.per_account.find((p) => p.account_id === e.account_id)?.monthly_avg_contribution ?? 0;
+    const body: RichText = ["Encore ", { money: e.remaining }, " de marge."];
+    if (pace > 0) body.push(` Au rythme actuel, plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}.`);
+    out.push({
+      id: `ceiling-near:${e.account_id}`,
+      tone: "info",
+      icon: "layers",
+      title: [`${name(e.account_id, e.label)} rempli à ${fmtPct(Math.min(99, Math.round(e.pct)), { decimals: 0 })}`],
+      body,
+      href: acctHref(e.account_id),
+      rank: 60,
+    });
+  }
+
+  const sorted = out.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone] || a.rank - b.rank);
+  return (opts.limit ? sorted.slice(0, opts.limit) : sorted).map(({ rank: _rank, ...i }) => i);
+}
+
+/** Les plafonds d'un compte, pour une jauge (helper partagé avec les pages). */
+export function envelopeFor(data: Pick<DashboardData, "envelope_summaries">, accountId: string): EnvelopeSummary | undefined {
+  return data.envelope_summaries.find((e) => e.account_id === accountId);
+}

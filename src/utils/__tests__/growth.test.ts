@@ -158,12 +158,13 @@ describe("accountApportsSeries — « versé net » d'une fiche compte", () => {
     const pts = accountApportsSeries(camille, "pea");
     expect(pts.length).toBe(camille.account_history.pea.length);
     expect(pts[pts.length - 1].apports).toBe(17674);
-    expect(pts[pts.length - 1].value).toBe(camille.account_history.pea.at(-1)!.total);
+    expect(pts[pts.length - 1].value).toBe(camille.account_history.pea[camille.account_history.pea.length - 1].total);
   });
 
   it("se recale sur total_deposits quand il est déclaré", () => {
     const data = { ...camille, accounts: camille.accounts.map((a) => (a.id === "pea" ? { ...a, total_deposits: 20000 } : a)) };
-    expect(accountApportsSeries(data, "pea").at(-1)!.apports).toBe(20000);
+    const pts = accountApportsSeries(data, "pea");
+    expect(pts[pts.length - 1].apports).toBe(20000);
   });
 
   it("filtre sur la période demandée", () => {
