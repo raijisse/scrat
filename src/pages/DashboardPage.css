@@ -23,6 +23,9 @@
   margin: 16px 4px 0;
 }
 
+.home--phone > .home-empty {
+  margin-top: 12px;
+}
 .home-empty-actions {
   display: flex;
   flex-wrap: wrap;
