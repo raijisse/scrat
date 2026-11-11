@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, act, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Outlet, useLocation } from "react-router-dom";
 import { ScopeContext, type ScopeValue } from "../ScopeContext";
 
@@ -124,13 +124,17 @@ describe("gardes de périmètre (transitoires)", () => {
     expect(screen.getByText("fiche compte")).toBeInTheDocument();
   });
 
-  it("en foyer, la fiche historique propose d'ouvrir le profil propriétaire", async () => {
+  it("en foyer, la fiche compte s'ouvre telle quelle (elle sait lire le foyer)", () => {
     appData.accounts = [{ id: "camille:pea" }, { id: "sam:cto" }];
-    const s = foyer();
-    renderAt("/patrimoine/sam:cto", s);
-    expect(screen.queryByText("fiche compte")).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ouvrir le profil de Sam" })); });
-    expect(s.setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
+    renderAt("/patrimoine/sam:cto", foyer());
+    expect(screen.getByText("fiche compte")).toBeInTheDocument();
+    expect(loc()).toBe("/patrimoine/sam:cto");
+  });
+
+  it("en foyer, un lien brut vers un compte est réécrit vers son titulaire", () => {
+    appData.accounts = [{ id: "camille:pea" }, { id: "sam:cto" }];
+    renderAt("/patrimoine/cto", foyer());
+    expect(loc()).toBe("/patrimoine/sam:cto");
   });
 
   it("en foyer, objectifs : choisir le profil", () => {

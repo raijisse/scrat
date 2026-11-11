@@ -18,7 +18,7 @@ describe("AccountForm", () => {
     fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "Mon PEA" } });
     fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ label: "Mon PEA", initialBalance: 0 })));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/comptes/new-id"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/patrimoine/new-id"));
   });
 
   it("livret: shows a Solde actuel field and sends it", async () => {
@@ -37,7 +37,7 @@ describe("AccountForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ label: "Mon Coinbase", envelopeType: "other", initialBalance: 0 })));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "new-id", assetClass: "crypto" }));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/comptes/new-id"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/patrimoine/new-id"));
   });
 
   it("livret type list excludes PEA; investment type list includes PEA", () => {
@@ -66,5 +66,16 @@ describe("AccountForm", () => {
     expect(navigate).not.toHaveBeenCalled();
     // form reset so the user can add another
     expect((screen.getByLabelText("Libellé") as HTMLInputElement).value).toBe("");
+  });
+
+  it("sans section : tous les types, rangés comme la page Patrimoine (dont Crypto)", async () => {
+    render(<AccountForm onClose={vi.fn()} />);
+    for (const name of ["Livret A", "PEA", "Assurance-vie", "PER", "Crypto"]) {
+      expect(screen.getByRole("option", { name })).toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "crypto" } });
+    fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "Ledger" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "new-id", assetClass: "crypto" }));
   });
 });

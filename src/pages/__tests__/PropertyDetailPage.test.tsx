@@ -1,0 +1,76 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, within, act } from "@testing-library/react";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
+import type { DashboardData, Profile } from "../../types";
+import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
+import { ScopeContext, type ScopeValue } from "../../ScopeContext";
+
+// Foyer FICTIF de démo : l'appartement de Camille (quote-part 50 %).
+const camille = camilleJson as unknown as DashboardData;
+const profiles: Profile[] = [{ id: "camille", name: "Camille", color: "" }];
+const invokeMock = vi.fn();
+vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+const reload = vi.fn();
+const app = {
+  properties: camille.properties, propertyUpdates: camille.property_updates, netWorth: camille.net_worth,
+  currency: "EUR", currentProfile: "camille", profiles, reload,
+};
+vi.mock("../../AppDataContext", () => ({ useAppData: () => app }));
+
+import { PropertyDetailPage } from "../PropertyDetailPage";
+
+const scope: ScopeValue = {
+  scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: profiles, foyers: [],
+  setScope: vi.fn(), summaries: {}, loadSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
+};
+const id = camille.properties[0].id;
+const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
+
+function renderPage() {
+  return render(
+    <ScopeContext.Provider value={scope}>
+      <MemoryRouter initialEntries={[`/patrimoine/biens/${id}`]}>
+        <Routes>
+          <Route path="/patrimoine/biens/:propertyId" element={<PropertyDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </ScopeContext.Provider>,
+  );
+}
+
+beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(undefined); reload.mockReset(); });
+
+describe("Fiche bien", () => {
+  it("libellés en clair (ux-d14) et part nette = quote-part × (valeur − restant dû)", () => {
+    renderPage();
+    const kpis = flat(document.querySelector(".ui-kpis")?.textContent);
+    expect(kpis).toMatch(/Valeur estimée.*322 500/);
+    expect(kpis).toMatch(/Capital restant dû.*199 510/);
+    expect(kpis).toMatch(/Capital remboursé.*14 490/);
+    expect(kpis).toMatch(/Part nette.*61 495/);
+    expect(screen.queryByText(/Equity|CRD/)).toBeNull();
+  });
+
+  it("même pourcentage payé pour tous les co-propriétaires (calc14) : 38 %", () => {
+    renderPage();
+    expect(screen.getByRole("img", { name: /Payé 38\s%/ })).toBeInTheDocument();
+  });
+
+  it("historique des estimations, le plus récent d'abord", () => {
+    renderPage();
+    const rows = within(screen.getByRole("table", { name: "Historique des estimations" })).getAllByRole("row");
+    expect(rows).toHaveLength(9);
+    expect(flat(rows[1].textContent)).toMatch(/1 oct\. 2026.*322 500/);
+  });
+
+  it("mise à jour : valeur et capital restant dû, pré-remplis", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
+    expect((within(sheet).getByLabelText("Valeur estimée du bien") as HTMLInputElement).value).toBe("322500");
+    fireEvent.change(within(sheet).getByLabelText("Capital restant dû"), { target: { value: "198 000" } });
+    await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+    expect(invokeMock).toHaveBeenCalledWith("add_property_update", expect.objectContaining({ propertyId: id, estimatedValue: 322500, crd: 198000 }));
+    expect(reload).toHaveBeenCalled();
+  });
+});

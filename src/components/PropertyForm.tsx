@@ -1,151 +1,148 @@
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { invoke } from "../invoke-adapter";
-import type { Property } from "../types";
+import type { PropertyUpdate } from "../types";
+import { parseAmount } from "../utils/parseAmount";
 import { todayLocalIso } from "../utils/dates";
-import "./PropertyForm.css";
+import { AmountInput, Button, Money, Sheet } from "./ui";
+import "./patrimoine/patrimoine.css";
 
-interface Props {
-  properties: Property[];
-  onUpdated: () => void;
-  /** Mode initial — permet d'ouvrir directement en « Mise à jour » depuis une carte. */
-  initialMode?: "update" | "new";
-  /** Bien présélectionné dans le mode « Mise à jour ». */
-  initialPropertyId?: string;
-}
+/**
+ * Biens immobiliers : création (nom, prix d'achat, quote-part) et mise à jour
+ * d'une estimation (valeur, capital restant dû), chacune dans une feuille.
+ * Libellés en clair (ux-d14) : « Capital restant dû », « Ta part ».
+ */
 
-export function PropertyForm({ properties, onUpdated, initialMode, initialPropertyId }: Props) {
-  const today = todayLocalIso();
-  const [mode, setMode] = useState<"update" | "new">(initialMode ?? (properties.length > 0 ? "update" : "new"));
-  const [propertyId, setPropertyId] = useState(initialPropertyId ?? properties[0]?.id ?? "");
-  const [date, setDate] = useState(today);
-  const [estimatedValue, setEstimatedValue] = useState("");
-  const [crd, setCrd] = useState("");
-  const [newLabel, setNewLabel] = useState("");
-  const [purchasePrice, setPurchasePrice] = useState("");
+export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const [label, setLabel] = useState("");
+  const [price, setPrice] = useState("");
   const [share, setShare] = useState("100");
-  const [submitting, setSubmitting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const p = parseAmount(price);
+  const s = parseAmount(share);
+  const invalid = label.trim() === "" || !Number.isFinite(p) || p <= 0 || !Number.isFinite(s) || s <= 0 || s > 100;
 
-  useEffect(() => {
-    if (properties.length > 0 && !propertyId) {
-      setPropertyId(properties[0].id);
-      setMode("update");
-    }
-    if (properties.length === 0) {
-      setMode("new");
-    }
-  }, [properties]);
-
-  const handleSubmitUpdate = async (e: React.FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!propertyId || !estimatedValue || !crd) return;
-    setSubmitting(true);
+    if (invalid || busy) return;
+    setBusy(true);
+    setError(null);
     try {
-      await invoke("add_property_update", {
-        propertyId,
-        date,
-        estimatedValue: parseFloat(estimatedValue),
-        crd: parseFloat(crd),
-      });
-      setEstimatedValue("");
-      setCrd("");
-      onUpdated();
-    } catch (err) {
-      console.error("Failed to add property update:", err);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSubmitNew = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newLabel || !purchasePrice || !share) return;
-    setSubmitting(true);
-    try {
-      await invoke("add_property", {
-        label: newLabel,
-        purchasePrice: parseFloat(purchasePrice),
-        share: parseFloat(share) / 100,
-      });
-      setNewLabel("");
-      setPurchasePrice("");
-      setShare("100");
-      setMode("update");
-      onUpdated();
-    } catch (err) {
-      console.error("Failed to add property:", err);
-    } finally {
-      setSubmitting(false);
+      await invoke("add_property", { label: label.trim(), purchasePrice: p, share: s / 100 });
+      onCreated();
+      onClose();
+    } catch {
+      setError("Le bien n'a pas été créé. Réessaie.");
+      setBusy(false);
     }
   };
 
   return (
-    <div className="property-form">
-      <div className="pf-mode-toggle">
-        {properties.length > 0 && (
-          <button
-            className={`pf-toggle ${mode === "update" ? "pf-toggle-active" : ""}`}
-            onClick={() => setMode("update")}
-          >
-            Mise à jour
-          </button>
-        )}
-        <button
-          className={`pf-toggle ${mode === "new" ? "pf-toggle-active" : ""}`}
-          onClick={() => setMode("new")}
-        >
-          + Nouveau bien
-        </button>
-      </div>
+    <Sheet
+      open
+      onClose={onClose}
+      title="Nouveau bien immobilier"
+      description="Ajoute ensuite sa valeur estimée et le capital restant dû depuis sa fiche."
+      dismissible={!busy}
+      footer={
+        <div className="pat-sheet-foot">
+          <Button variant="ghost" onClick={onClose}>Annuler</Button>
+          <Button variant="primary" type="submit" form="property-new" disabled={invalid || busy}>{busy ? "…" : "Créer"}</Button>
+        </div>
+      }
+    >
+      <form id="property-new" className="pat-form" onSubmit={submit}>
+        <label className="pat-field">
+          <span>Nom du bien</span>
+          <input className="pat-input" type="text" autoComplete="off" placeholder="ex. Résidence principale" value={label} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+        <div className="pat-row2">
+          <label className="pat-field">
+            <span>Prix d'achat</span>
+            <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} placeholder="ex. 290 000" />
+          </label>
+          <label className="pat-field">
+            <span>Ta part (%)</span>
+            <AmountInput className="pat-input" value={share} onChange={(raw) => setShare(raw)} placeholder="100" />
+          </label>
+        </div>
+        {error && <p className="pat-field-error" role="alert">{error}</p>}
+      </form>
+    </Sheet>
+  );
+}
 
-      {mode === "update" && properties.length > 0 ? (
-        <form className="form-row" onSubmit={handleSubmitUpdate}>
-          <label className="form-field">
-            <span className="form-label">Bien</span>
-            <select
-              value={propertyId}
-              onChange={(e) => setPropertyId(e.target.value)}
-              className="form-input"
-            >
-              {properties.map((p) => (
-                <option key={p.id} value={p.id}>{p.label}</option>
-              ))}
-            </select>
+/** Nouvelle estimation d'un bien : valeur estimée et capital restant dû, datés. */
+export function PropertyUpdateSheet({
+  propertyId, label, last, currency, onClose, onSaved,
+}: {
+  propertyId: string;
+  label: string;
+  last: PropertyUpdate | null;
+  currency: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [date, setDate] = useState(todayLocalIso());
+  const [value, setValue] = useState(last ? String(Math.round(last.estimated_value)) : "");
+  const [crd, setCrd] = useState(last ? String(Math.round(last.crd)) : "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const v = parseAmount(value);
+  const c = parseAmount(crd);
+  const invalid = !Number.isFinite(v) || v <= 0 || !Number.isFinite(c) || c < 0 || !date;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (invalid || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("add_property_update", { propertyId, date, estimatedValue: v, crd: c });
+      onSaved();
+      onClose();
+    } catch {
+      setError("L'estimation n'a pas été enregistrée. Réessaie.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Mettre à jour le bien"
+      description={label}
+      dismissible={!busy}
+      footer={
+        <div className="pat-sheet-foot">
+          <Button variant="ghost" onClick={onClose}>Annuler</Button>
+          <Button variant="primary" type="submit" form="property-update" disabled={invalid || busy}>{busy ? "…" : "Enregistrer"}</Button>
+        </div>
+      }
+    >
+      <form id="property-update" className="pat-form" onSubmit={submit}>
+        <label className="pat-field">
+          <span>Date de l'estimation</span>
+          <input className="pat-input" type="date" value={date} max={todayLocalIso()} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <div className="pat-row2">
+          <label className="pat-field">
+            <span>Valeur estimée du bien</span>
+            <AmountInput className="pat-input" value={value} onChange={(raw) => setValue(raw)} enterKeyHint="next" data-autofocus />
           </label>
-          <label className="form-field">
-            <span className="form-label">Date</span>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="form-input" />
+          <label className="pat-field">
+            <span>Capital restant dû</span>
+            <AmountInput className="pat-input" value={crd} onChange={(raw) => setCrd(raw)} />
           </label>
-          <label className="form-field">
-            <span className="form-label">Valeur estimée</span>
-            <input type="number" step="1" placeholder="320000" value={estimatedValue} onChange={(e) => setEstimatedValue(e.target.value)} className="form-input" required />
-          </label>
-          <label className="form-field">
-            <span className="form-label">CRD</span>
-            <input type="number" step="1" placeholder="245000" value={crd} onChange={(e) => setCrd(e.target.value)} className="form-input" required />
-          </label>
-          <button type="submit" className="form-submit" disabled={submitting}>
-            {submitting ? "…" : "Enregistrer"}
-          </button>
-        </form>
-      ) : (
-        <form className="form-row" onSubmit={handleSubmitNew}>
-          <label className="form-field">
-            <span className="form-label">Nom du bien</span>
-            <input type="text" placeholder="Résidence principale" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} className="form-input" required />
-          </label>
-          <label className="form-field">
-            <span className="form-label">Prix d'achat</span>
-            <input type="number" step="1" placeholder="290000" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} className="form-input" required />
-          </label>
-          <label className="form-field">
-            <span className="form-label">Ma part (%)</span>
-            <input type="number" step="1" min="1" max="100" placeholder="55" value={share} onChange={(e) => setShare(e.target.value)} className="form-input" required />
-          </label>
-          <button type="submit" className="form-submit" disabled={submitting}>
-            {submitting ? "…" : "Créer"}
-          </button>
-        </form>
-      )}
-    </div>
+        </div>
+        {last && (
+          <p className="pat-field-hint">
+            Dernière estimation : <Money value={last.estimated_value} currency={currency} /> · reste dû <Money value={last.crd} currency={currency} />.
+          </p>
+        )}
+        {error && <p className="pat-field-error" role="alert">{error}</p>}
+      </form>
+    </Sheet>
   );
 }

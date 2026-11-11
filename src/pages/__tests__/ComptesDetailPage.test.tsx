@@ -1,726 +1,208 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import type { Entry, MaturityStatus, Household, TaxSaving, CeilingStatus, Profile, Portfolio, DailyPoint, PerfStat } from "../../types";
+import type { DashboardData, Profile } from "../../types";
+import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
+import samJson from "../../utils/__tests__/fixtures/sam.all.json";
+import { mergeProfiles } from "../../utils/mergeProfiles";
+import { ScopeContext, type ScopeValue } from "../../ScopeContext";
+import { todayLocalIso } from "../../utils/dates";
 
-const deleteEntry = vi.fn();
+// Foyer FICTIF de démo (Camille & Sam) : les chiffres de la maquette 5-fiche-pea.
+const camille = camilleJson as unknown as DashboardData;
+const sam = samJson as unknown as DashboardData;
+const profiles: Profile[] = [{ id: "camille", name: "Camille", color: "" }, { id: "sam", name: "Sam", color: "" }];
+
 const reload = vi.fn();
-const entries: Entry[] = [
-  { id: "a", account_id: "pea", date: "2026-01-10", contribution: 100, balance: 1000 },
-  { id: "b", account_id: "pea", date: "2026-05-30", contribution: 200, balance: 1500 },
-  { id: "c", account_id: "livret-a", date: "2026-03-01", contribution: 50, balance: 500 },
-];
-
-const baseAppData = {
-  accounts: [
-    { id: "pea", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
-    { id: "livret-a", label: "Livret A", initial_balance: 500, target: 1000, color: "#fff", target_history: {}, category: "savings", envelope_type: "livret_a" },
-    { id: "per", label: "PER", initial_balance: 0, target: 6000, color: "#fff", target_history: {}, category: "retirement", envelope_type: "per" },
-  ],
-  entries,
-  projection: {
-    total_current: 0,
-    total_target: 0,
-    per_account: [
-      { account_id: "pea", current_balance: 1500, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
-      { account_id: "livret-a", current_balance: 500, target: 1000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
-      { account_id: "per", current_balance: 0, target: 6000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false },
-    ],
-    estimated_target_date: null,
-  },
-  snapshots: [],
-  portfolioSnapshots: {},
-  currency: "EUR",
-  deleteEntry,
-  reload,
-  maturities: [] as MaturityStatus[],
-  households: [
-    {
-      id: "h1",
-      label: "Mon foyer",
-      parts: 2,
-      mutualize_ceilings: false,
-      declarants: [{ profile_id: "regis", taxable_income: 40000 }],
-    },
-  ] as Household[],
-  currentProfile: "regis",
-  taxSavings: [
-    {
-      household_id: "h1",
-      total_deductible: 0,
-      total_saving: 0,
-      per_declarant: [],
-      marginal_rate: 0,
-      complete: true,
-    },
-  ] as TaxSaving[],
-  ceilingStatus: [] as CeilingStatus[],
-  profiles: [{ id: "regis", name: "Régis", color: "#8b5cf6" }] as Profile[],
-  portfolios: {} as Record<string, Portfolio>,
-  accountHistory: {} as Record<string, DailyPoint[]>,
-  accountReturns: {} as Record<string, PerfStat>,
-};
-
-let mockAppData = { ...baseAppData };
-
-vi.mock("../../AppDataContext", () => ({
-  useAppData: () => mockAppData,
-}));
-
-// The envelope edit pencil is Tauri-only; force the desktop path in tests.
-vi.mock("../../platform", () => ({ isTauri: true }));
-
+const deleteEntry = vi.fn();
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+vi.mock("../../components/GeoMap", () => ({ GeoMap: () => null }));
+vi.mock("../../components/GeoDonut", () => ({ GeoDonut: () => null }));
+
+function appFrom(d: DashboardData) {
+  return {
+    accounts: d.accounts, entries: d.entries, projection: d.projection, portfolios: d.portfolios, allPositions: d.positions,
+    dividendsReceived: d.dividends_received, maturities: d.maturities, envelopeSummaries: d.envelope_summaries,
+    accountReturns: d.account_returns, accountHistory: d.account_history, taxSavings: d.tax_savings, currency: d.currency,
+    netWorth: d.net_worth, properties: d.properties, propertyUpdates: d.property_updates, history: d.history,
+    households: d.households, everLoaded: true, currentProfile: "camille", profiles, reload, deleteEntry,
+  };
+}
+let app = appFrom(camille);
+vi.mock("../../AppDataContext", () => ({ useAppData: () => app }));
 
 import { ComptesDetailPage } from "../ComptesDetailPage";
 
-function renderAt(id: string) {
+function scope(over: Partial<ScopeValue> = {}): ScopeValue {
+  return {
+    scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: [profiles[0]], foyers: [],
+    setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(),
+    chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(), ...over,
+  };
+}
+
+function renderAt(id: string, s: ScopeValue = scope()) {
   return render(
-    <MemoryRouter initialEntries={[`/comptes/${id}`]}>
-      <Routes>
-        <Route path="/comptes/:accountId" element={<ComptesDetailPage />} />
-        <Route path="/investissements" element={null} />
-      </Routes>
-    </MemoryRouter>
+    <ScopeContext.Provider value={s}>
+      <MemoryRouter initialEntries={[`/patrimoine/${id}`]}>
+        <Routes>
+          <Route path="/patrimoine/:accountId" element={<ComptesDetailPage />} />
+          <Route path="/patrimoine" element={<p>page patrimoine</p>} />
+        </Routes>
+      </MemoryRouter>
+    </ScopeContext.Provider>,
   );
 }
 
-describe("ComptesDetailPage", () => {
-  beforeEach(() => {
-    deleteEntry.mockClear();
-    reload.mockClear();
-    invokeMock.mockReset();
-    mockAppData = { ...baseAppData };
+const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
+const kpi = (label: string) => flat(screen.getByText(label, { selector: "dt" }).closest(".ui-kpi")?.textContent);
+
+beforeEach(() => {
+  app = appFrom(camille);
+  invokeMock.mockReset();
+  invokeMock.mockResolvedValue(undefined);
+  reload.mockReset();
+  deleteEntry.mockReset();
+  deleteEntry.mockResolvedValue(undefined);
+});
+
+describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
+  it("en-tête : titre, titulaire, enveloppe, ouverture, plus de 5 ans", () => {
+    renderAt("pea");
+    expect(screen.getByRole("heading", { level: 1, name: "PEA Bourse Direct" })).toBeInTheDocument();
+    for (const t of ["Plan d'épargne en actions", "Ouvert le 15 mars 2021", "Plus de 5 ans"]) expect(screen.getByText(t)).toBeInTheDocument();
   });
 
-  it("lists the account's operations newest-first", () => {
+  it("indicateurs : versé net, plus-value latente, impôt si retrait total, net de sortie", () => {
+    renderAt("pea");
+    expect(kpi("Versé net")).toContain("17 674");
+    expect(kpi("Plus-value latente")).toContain("+5 928");
+    expect(kpi("Plus-value latente")).toContain("+33,5 % du versé");
+    expect(kpi("Impôt si retrait total")).toContain("1 103");
+    expect(kpi("Impôt si retrait total")).toMatch(/prélèvements sociaux 18,6 %.*estimé/);
+    expect(kpi("Valeur nette de sortie")).toContain("22 500");
+  });
+
+  it("rendement suivi (XIRR serveur), et la note qui distingue rendement et plus-value", () => {
+    renderAt("pea");
+    expect(screen.getAllByText("+39,0 %").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Le rendement court depuis le début du suivi/)).toBeInTheDocument();
+  });
+
+  it("plafond de versements visible (marc00) : 17 751 € sur 150 000 €", () => {
+    renderAt("pea");
+    const card = screen.getByText("Plafond de versements").closest("section")!;
+    expect(flat(card.textContent)).toMatch(/17 751.*150 000/);
+    expect(within(card).getByRole("progressbar", { name: /Plafond/ })).toHaveAttribute("aria-valuenow", "12");
+  });
+
+  it("journal typé : versements et achats, dates françaises, aucun « +0 € » anonyme", () => {
     renderAt("pea");
     const rows = screen.getAllByTestId("op-row");
-    expect(rows).toHaveLength(2);
-    // Dates affichées à la française (fmtDate), plus en ISO.
-    expect(within(rows[0]).getByText("30 mai 2026")).toBeTruthy();
+    expect(rows.length).toBe(8);
+    expect(flat(rows[0].textContent)).toMatch(/3 oct\. 2026.*Versement.*Virement vers le plan.*\+527,00/);
+    expect(flat(rows[1].textContent)).toMatch(/Achat.*CW8\.PA.*\+1 part/);
+    for (const r of rows) expect(flat(r.textContent)).not.toMatch(/\+0(,00)? €/);
+    expect(screen.getByRole("button", { name: /Voir les \d+ opérations/ })).toBeInTheDocument();
   });
 
-  it("calls deleteEntry after confirming a row delete", async () => {
+  it("supprimer une saisie : depuis la feuille de l'opération, avec confirmation", async () => {
     renderAt("pea");
-    const rows = screen.getAllByTestId("op-row");
-    act(() => { fireEvent.click(within(rows[0]).getByRole("button", { name: /supprimer/i })); });
-    await act(async () => { fireEvent.click(within(rows[0]).getByRole("button", { name: /confirmer/i })); });
-    expect(deleteEntry).toHaveBeenCalledWith("b");
+    fireEvent.click(screen.getAllByTestId("op-row")[0]);
+    const dialog = screen.getByRole("dialog", { name: "Versement" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Supprimer l'opération" }));
+    expect(deleteEntry).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Confirmer la suppression" })); });
+    expect(deleteEntry).toHaveBeenCalledTimes(1);
   });
 
-  // (a) matured PEA → "exonéré" line
-  it("shows exonéré line when PEA is matured", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "pea1", label: "PEA Matured", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
-      ],
-      entries: [],
-      projection: {
-        total_current: 0,
-        total_target: 0,
-        per_account: [{ account_id: "pea1", current_balance: 1500, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
-        estimated_target_date: null,
-      },
-      maturities: [
-        {
-          account_id: "pea1",
-          envelope_type: "pea" as const,
-          maturity_years: 5,
-          matured: true,
-          maturity_date: "2023-03-01",
-          months_remaining: null,
-          opening_year: 2018,
-          needs_opening_date: false,
-        },
-      ],
-    };
-    renderAt("pea1");
-    expect(screen.getByText(/exonéré/i)).toBeTruthy();
-  });
-
-  // (b) AV pending + couple → "9 200" abattement
-  it("shows 9 200 abattement for couple on pending AV", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "av1", label: "Assurance Vie", initial_balance: 1000, target: 5000, color: "#ff8800", target_history: {}, category: "savings", envelope_type: "assurance_vie" },
-      ],
-      entries: [],
-      projection: {
-        total_current: 0,
-        total_target: 0,
-        per_account: [{ account_id: "av1", current_balance: 1000, target: 5000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
-        estimated_target_date: null,
-      },
-      maturities: [
-        {
-          account_id: "av1",
-          envelope_type: "assurance_vie" as const,
-          maturity_years: 8,
-          matured: false,
-          maturity_date: null,
-          months_remaining: 72,
-          opening_year: 2024,
-          needs_opening_date: false,
-        },
-      ],
-      households: [
-        {
-          id: "f",
-          label: "Foyer",
-          parts: 2,
-          mutualize_ceilings: false,
-          declarants: [
-            { profile_id: "regis", taxable_income: 40000 },
-            { profile_id: "eva", taxable_income: 35000 },
-          ],
-        },
-      ],
-      currentProfile: "regis",
-    };
-    renderAt("av1");
-    expect(screen.getByText(/9\s?200/)).toBeTruthy();
-  });
-
-  // (c) needs opening date → "Date d'ouverture"
-  it("shows Date d'ouverture line when needs_opening_date is true", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "av2", label: "AV sans date", initial_balance: 500, target: 3000, color: "#00aa00", target_history: {}, category: "savings", envelope_type: "assurance_vie" },
-      ],
-      entries: [],
-      projection: {
-        total_current: 0,
-        total_target: 0,
-        per_account: [{ account_id: "av2", current_balance: 500, target: 3000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
-        estimated_target_date: null,
-      },
-      maturities: [
-        {
-          account_id: "av2",
-          envelope_type: "assurance_vie" as const,
-          maturity_years: 8,
-          matured: false,
-          maturity_date: null,
-          months_remaining: null,
-          opening_year: null,
-          needs_opening_date: true,
-        },
-      ],
-    };
-    renderAt("av2");
-    expect(screen.getByText(/Date d'ouverture/i)).toBeTruthy();
-  });
-
-  // (d) PER account + matching household → FoyerPanel renders
-  it("shows FoyerPanel (économie d'impôt) for a PER account with a matching household", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "per1", label: "PER Individuel", initial_balance: 5000, target: 20000, color: "#8b5cf6", target_history: {}, category: "retirement", envelope_type: "per" },
-      ],
-      entries: [],
-      projection: {
-        total_current: 0,
-        total_target: 0,
-        per_account: [{ account_id: "per1", current_balance: 5000, target: 20000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
-        estimated_target_date: null,
-      },
-      households: [
-        {
-          id: "foyer1",
-          label: "Mon Foyer",
-          parts: 1,
-          mutualize_ceilings: false,
-          declarants: [{ profile_id: "regis", taxable_income: 60000 }],
-        },
-      ],
-      taxSavings: [
-        {
-          household_id: "foyer1",
-          total_deductible: 4000,
-          total_saving: 1640,
-          per_declarant: [{ profile_id: "regis", deductible: 4000, saving: 1640 }],
-          marginal_rate: 0.41,
-          complete: true,
-        },
-      ],
-      ceilingStatus: [] as CeilingStatus[],
-      profiles: [{ id: "regis", name: "Régis", color: "#8b5cf6" }],
-      currentProfile: "regis",
-    };
-    renderAt("per1");
-    // FoyerPanel renders: "versés en déductible" text is in the complete-branch foyer-sub
-    expect(screen.getByText(/versés en déductible/i)).toBeTruthy();
-  });
-
-  // (e) Livret account → FoyerPanel does NOT render
-  it("does NOT show FoyerPanel for a livret account", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "liv1", label: "Livret A", initial_balance: 1000, target: 5000, color: "#22c55e", target_history: {}, category: "savings", envelope_type: "livret_a" },
-      ],
-      entries: [],
-      projection: {
-        total_current: 0,
-        total_target: 0,
-        per_account: [{ account_id: "liv1", current_balance: 1000, target: 5000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
-        estimated_target_date: null,
-      },
-      households: [
-        {
-          id: "foyer1",
-          label: "Mon Foyer",
-          parts: 1,
-          mutualize_ceilings: false,
-          declarants: [{ profile_id: "regis", taxable_income: 60000 }],
-        },
-      ],
-      taxSavings: [
-        {
-          household_id: "foyer1",
-          total_deductible: 4000,
-          total_saving: 1640,
-          per_declarant: [{ profile_id: "regis", deductible: 4000, saving: 1640 }],
-          marginal_rate: 0.41,
-          complete: true,
-        },
-      ],
-      profiles: [{ id: "regis", name: "Régis", color: "#22c55e" }],
-      currentProfile: "regis",
-    };
-    renderAt("liv1");
-    // FoyerPanel (foyer-panel section) should not appear for a livret account
-    expect(screen.queryByText(/versés en déductible/i)).toBeNull();
-  });
-
-  // (f) Investment account with portfolio lines → positions list renders
-  it("shows positions list for an investment account with portfolio lines", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "pea", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
-      ],
-      entries: [],
-      projection: {
-        total_current: 0,
-        total_target: 0,
-        per_account: [{ account_id: "pea", current_balance: 5000, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
-        estimated_target_date: null,
-      },
-      portfolios: {
-        pea: {
-          lines: [
-            {
-              position: { id: "pos1", account_id: "pea", ticker: "MSFT", label: "Microsoft", shares: 10, avg_cost: 300, shares_history: [] },
-              current_price: 350,
-              change_pct: 1.2,
-              market_value: 3500,
-              unrealized_gain: 500,
-              unrealized_gain_pct: 16.7,
-            },
-            {
-              position: { id: "pos2", account_id: "pea", ticker: "AAPL", label: "Apple", shares: 5, avg_cost: 150, shares_history: [] },
-              current_price: 170,
-              change_pct: -0.5,
-              market_value: 850,
-              unrealized_gain: 100,
-              unrealized_gain_pct: 13.3,
-            },
-          ],
-          total_cost: 3750,
-          total_value: 4350,
-          total_gain: 600,
-          total_gain_pct: 16.0,
-        },
-      },
-    };
+  it("Opération › Versement : Entrée enregistre, solde des espèces recalculé", async () => {
     renderAt("pea");
-    // Tickers should appear (positions list + geo assets row)
-    expect(screen.getAllByText("MSFT").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("AAPL").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Opération" }));
+    const dialog = screen.getByRole("dialog", { name: "Opération" });
+    expect(within(dialog).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Versement", "Retrait", "Achat", "Vente", "Dividende", "Correction"]);
+    const input = within(dialog).getByLabelText("Montant versé");
+    fireEvent.change(input, { target: { value: "100,50" } });
+    await act(async () => { fireEvent.submit(input.closest("form")!); });
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", { accountId: "pea", date: todayLocalIso(), contribution: 100.5, balance: 230.5, deductible: false });
+    expect(reload).toHaveBeenCalled();
   });
 
-  // Task 4 — objective progress bar
-  it("shows the objective progress bar when the account has a target", () => {
-    const { container } = renderAt("pea"); // current 1500 / target 2000
-    expect(container.querySelector(".compte-detail-progress")).toBeTruthy();
-    // ProgressBar renders its own internal % label
-    expect(screen.getByText(/^75,0\s%$/)).toBeTruthy(); // fmtPct : virgule + espace fine insécable
-  });
-
-  it("does NOT show the progress bar when target is 0", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "pea", label: "PEA", initial_balance: 800, target: 0, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
-      ],
-    };
-    const { container } = renderAt("pea");
-    expect(container.querySelector(".compte-detail-progress")).toBeNull();
-  });
-
-  it("shows « objectif atteint » in violet (.cd-done) when the target is reached", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        // aFaire = max(target − startOfYearBalance, 0); soy falls back to
-        // initial_balance (no snapshots in fixture) → 500 − 800 ≤ 0 → atteint
-        { id: "pea", label: "PEA", initial_balance: 800, target: 500, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
-      ],
-    };
-    const { container } = renderAt("pea");
-    const done = container.querySelector(".cd-done");
-    expect(done).toBeTruthy();
-    expect(done?.textContent).toMatch(/objectif atteint/);
-  });
-
-  // Task 4 — bouton d'édition réduit au crayon, nom accessible complet
-  it("renders the envelope edit button as a bare pencil with the full accessible name", () => {
+  it("une ligne ouvre ses actions ; Acheter pré-remplit un cours lisible (ux-m07)", () => {
     renderAt("pea");
-    const btn = screen.getByRole("button", { name: "Éditer le compte" });
-    // Plus de glyphe ✎ : une icône SVG, donc aucun contenu textuel. C'est ce
-    // « bouton sans texte » que le nom accessible doit compenser — d'où ce test.
-    expect(btn.textContent?.trim()).toBe("");
-    expect(btn.querySelector("svg")?.getAttribute("data-icon")).toBe("edit");
+    fireEvent.click(screen.getByRole("row", { name: /CW8\.PA : détail et actions/ }));
+    const sheet = screen.getByRole("dialog", { name: "CW8.PA" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Acheter" }));
+    const op = screen.getByRole("dialog", { name: "Opération" });
+    expect(within(op).getByRole("tab", { name: "Achat" })).toHaveAttribute("aria-selected", "true");
+    expect((within(op).getByLabelText("Cours d'achat") as HTMLInputElement).value).toMatch(/^\d+(,\d{1,4})?$/);
   });
 
-  // Task 4 — positions expanded by default + weight column
-  it("renders the positions details open by default with a weight per line", () => {
-    mockAppData = {
-      ...baseAppData,
-      entries: [],
-      projection: {
-        total_current: 0,
-        total_target: 0,
-        per_account: [{ account_id: "pea", current_balance: 5000, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }],
-        estimated_target_date: null,
-      },
-      portfolios: {
-        pea: {
-          lines: [
-            {
-              position: { id: "pos1", account_id: "pea", ticker: "MSFT", label: "Microsoft", shares: 10, avg_cost: 300, shares_history: [] },
-              current_price: 350,
-              change_pct: 1.2,
-              market_value: 3500,
-              unrealized_gain: 500,
-              unrealized_gain_pct: 16.7,
-            },
-            {
-              position: { id: "pos2", account_id: "pea", ticker: "AAPL", label: "Apple", shares: 5, avg_cost: 150, shares_history: [] },
-              current_price: 170,
-              change_pct: -0.5,
-              market_value: 850,
-              unrealized_gain: 100,
-              unrealized_gain_pct: 13.3,
-            },
-          ],
-          total_cost: 3750,
-          total_value: 4350,
-          total_gain: 600,
-          total_gain_pct: 16.0,
-        },
-      },
-    };
-    const { container } = renderAt("pea");
-    const details = container.querySelector("details.compte-detail-portfolio");
-    expect(details?.hasAttribute("open")).toBe(true);
-    // Weights: 3500/4350 ≈ 80 %, 850/4350 ≈ 20 %
-    expect(screen.getByText("80 %")).toBeTruthy();
-    expect(screen.getByText("20 %")).toBeTruthy();
-    // Position labels shown under the ticker
-    expect(screen.getByText("Microsoft")).toBeTruthy();
-    expect(screen.getByText("Apple")).toBeTruthy();
-  });
-
-  // Task 5 — geographic repartition, scoped per account
-  it("shows the Répartition géographique section for an account with positions", () => {
-    mockAppData = {
-      ...baseAppData,
-      entries: [],
-      portfolios: {
-        pea: {
-          lines: [
-            {
-              position: { id: "pos1", account_id: "pea", ticker: "ESE.PA", label: "BNPP S&P 500", shares: 10, avg_cost: 20, shares_history: [] },
-              current_price: 25,
-              change_pct: 0.4,
-              market_value: 250,
-              unrealized_gain: 50,
-              unrealized_gain_pct: 25,
-            },
-          ],
-          total_cost: 200,
-          total_value: 250,
-          total_gain: 50,
-          total_gain_pct: 25,
-        },
-      },
-    };
+  it("Mettre à jour : un relevé = nouveau solde + part versée, en une saisie", async () => {
     renderAt("pea");
-    expect(screen.getByRole("heading", { name: /Répartition géographique/i })).toBeTruthy();
-    // ESE.PA defaults to Amérique du Nord → editor badge shows the resolved zone
-    expect(screen.getByRole("button", { name: /Amérique du Nord/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const dialog = screen.getByRole("dialog", { name: "Mettre à jour les liquidités" });
+    fireEvent.change(within(dialog).getByLabelText(/^Liquidités au/), { target: { value: "430" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Dont versé/), { target: { value: "300" } });
+    await act(async () => { fireEvent.submit(dialog.querySelector("form")!); });
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ accountId: "pea", contribution: 300, balance: 430 }));
   });
 
-  it("does NOT show the Répartition géographique section for an account without positions", () => {
-    renderAt("pea"); // baseAppData has no portfolios entry for pea
-    expect(screen.queryByText(/Répartition géographique/i)).toBeNull();
-  });
-
-  // Detail polish 2 — account daily curve as header background
-  it("renders the hero chart layer when the account has ≥ 2 daily points", () => {
-    mockAppData = {
-      ...baseAppData,
-      accountHistory: {
-        pea: [
-          { date: "2026-06-10", total: 1400 },
-          { date: "2026-06-11", total: 1450 },
-          { date: "2026-06-12", total: 1500 },
-        ],
-      },
-    };
-    const { container } = renderAt("pea");
-    expect(container.querySelector(".compte-detail-hero-chart")).toBeTruthy();
-    expect(container.querySelector(".compte-detail-hero--with-chart")).toBeTruthy();
-  });
-
-  it("renders no chart layer without history, and the header still shows", () => {
-    const { container } = renderAt("pea"); // baseAppData has empty accountHistory
-    expect(container.querySelector(".compte-detail-hero-chart")).toBeNull();
-    expect(container.querySelector(".compte-detail-hero--with-chart")).toBeNull();
-    expect(screen.getByRole("heading", { name: "PEA" })).toBeTruthy();
-    expect(screen.getByText("Solde")).toBeTruthy();
-  });
-
-  it("opens the GeoZoneEditor when clicking a ticker badge", () => {
-    mockAppData = {
-      ...baseAppData,
-      entries: [],
-      portfolios: {
-        pea: {
-          lines: [
-            {
-              position: { id: "pos1", account_id: "pea", ticker: "ESE.PA", label: "BNPP S&P 500", shares: 10, avg_cost: 20, shares_history: [] },
-              current_price: 25,
-              change_pct: 0.4,
-              market_value: 250,
-              unrealized_gain: 50,
-              unrealized_gain_pct: 25,
-            },
-          ],
-          total_cost: 200,
-          total_value: 250,
-          total_gain: 50,
-          total_gain_pct: 25,
-        },
-      },
-    };
+  it("supprimer le compte : confirmation tapée, puis retour au patrimoine", async () => {
     renderAt("pea");
-    act(() => { fireEvent.click(screen.getByRole("button", { name: /Amérique du Nord/ })); });
-    expect(screen.getByRole("dialog", { name: "Zones pour ESE.PA" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
+    fireEvent.click(screen.getByRole("button", { name: "Supprimer le compte" }));
+    fireEvent.change(screen.getByLabelText(/supprimer/), { target: { value: "supprimer" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Supprimer" })); });
+    expect(invokeMock).toHaveBeenCalledWith("delete_account", { accountId: "pea" });
+    await waitFor(() => expect(screen.getByText("page patrimoine")).toBeInTheDocument());
   });
+});
 
-  it("computes reste à faire from the current balance, not start-of-year", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "pea", label: "PEA", initial_balance: 800, target: 1000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
-      ],
-    };
-    const { container } = renderAt("pea"); // current 1500 ≥ target 1000 → objectif atteint
-    expect(container.querySelector(".cd-done")).toBeTruthy();
-  });
-
-  it("renders the progress bar OUTSIDE the hero (below the chart)", () => {
-    const { container } = renderAt("pea");
-    const hero = container.querySelector(".compte-detail-hero");
-    expect(hero?.querySelector(".compte-detail-progress")).toBeNull();
-    expect(container.querySelector(".compte-detail-progress")).toBeTruthy();
-  });
-
-  it("renders the maturity comment inside the title header (beside the title)", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "pea1", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea" },
-      ],
-      projection: { total_current: 0, total_target: 0, per_account: [{ account_id: "pea1", current_balance: 1500, target: 2000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false }], estimated_target_date: null },
-      maturities: [{ account_id: "pea1", envelope_type: "pea" as const, maturity_years: 5, matured: true, maturity_date: "2023-03-01", months_remaining: null, opening_year: 2018, needs_opening_date: false }],
-    };
-    const { container } = renderAt("pea1");
-    expect(container.querySelector(".compte-detail-head .compte-detail-maturity")).toBeTruthy();
-  });
-
-  // Task 5 — inline editing
-  const onePricedLine = {
-    pea: {
-      lines: [
-        {
-          position: { id: "p1", account_id: "pea", ticker: "BNP.PA", label: "BNP", shares: 4, avg_cost: 80, shares_history: [] },
-          current_price: 100,
-          change_pct: 1,
-          market_value: 400,
-          unrealized_gain: 80,
-          unrealized_gain_pct: 25,
-        },
-      ],
-      total_cost: 320,
-      total_value: 400,
-      total_gain: 80,
-      total_gain_pct: 25,
-    },
-  } as Record<string, Portfolio>;
-
-  it("opens the PositionEditor in buy mode from a position line", () => {
-    mockAppData = { ...baseAppData, portfolios: onePricedLine };
-    const { container } = renderAt("pea");
-    fireEvent.click(screen.getByRole("button", { name: /acheter BNP\.PA/i }));
-    expect(container.querySelector(".position-editor")).toBeTruthy();
-  });
-
-  it("shows an editable cash line for accounts with positions", () => {
-    mockAppData = { ...baseAppData, portfolios: onePricedLine };
-    renderAt("pea");
-    expect(screen.getByRole("button", { name: /^Versement$/i })).toBeTruthy();
-  });
-
-  it("opens an editable input for the account objective", () => {
-    renderAt("pea");
-    fireEvent.click(screen.getByLabelText("Modifier l'objectif"));
-    expect(screen.getByLabelText("Objectif")).toBeTruthy();
-  });
-
-  it("saves a new objective via OK (set_account_target + reload)", async () => {
-    invokeMock.mockResolvedValue(true);
-    renderAt("pea");
-    fireEvent.click(screen.getByLabelText("Modifier l'objectif"));
-    fireEvent.change(screen.getByLabelText("Objectif"), { target: { value: "3000" } });
-    fireEvent.click(screen.getByRole("button", { name: /^OK$/i }));
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_account_target", { accountId: "pea", target: 3000 }));
-    await waitFor(() => expect(reload).toHaveBeenCalled());
-  });
-
-  it("shows the add-position affordance for an investment account with no positions yet", () => {
-    // pea is envelope_type "pea" (investissements) with no portfolio lines —
-    // the first-position add path must stay reachable (portfolio tab was removed).
-    mockAppData = { ...baseAppData, portfolios: {} };
-    renderAt("pea");
-    expect(screen.getByText(/Acheter une position/i)).toBeTruthy();
-  });
-
-  it("closes the add-position encart via the close button", () => {
-    mockAppData = { ...baseAppData, portfolios: {} };
-    renderAt("pea");
-    fireEvent.click(screen.getByText(/Acheter une position/i)); // open
-    expect(screen.getByLabelText("Fermer")).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("Fermer")); // close
-    expect(screen.queryByLabelText("Fermer")).toBeNull();
-    expect(screen.getByText(/Acheter une position/i)).toBeTruthy(); // toggle is back
-  });
-
-  it("shows the total versé (total_deposits override)", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        { id: "pea", label: "PEA", initial_balance: 800, target: 2000, color: "#00d4ff", target_history: {}, category: "market", envelope_type: "pea", total_deposits: 1200 } as (typeof baseAppData.accounts)[number],
-      ],
-    };
-    renderAt("pea");
-    expect(screen.getByText("Total versé")).toBeTruthy();
-    expect(screen.getByText(/1\s?200/)).toBeTruthy();
-  });
-
-  it("opens a typed-confirm modal before deleting the account", () => {
-    invokeMock.mockReset();
-    renderAt("pea");
-    fireEvent.click(screen.getByRole("button", { name: /Supprimer ce compte/i }));
-    // modal opened: warning + the "type supprimer" affordance, no invoke yet
-    expect(screen.getByText(/irréversible et efface tout l'historique/i)).toBeTruthy();
-    expect(screen.getByLabelText(/tape/i)).toBeTruthy();
-    expect(invokeMock).not.toHaveBeenCalledWith("delete_account", expect.anything());
-  });
-
-  it("deletes the account only after typing 'supprimer' in the modal", async () => {
-    invokeMock.mockReset();
-    invokeMock.mockResolvedValue(true);
-    renderAt("pea");
-    fireEvent.click(screen.getByRole("button", { name: /Supprimer ce compte/i }));
-    const confirmBtn = screen.getByRole("button", { name: /^Supprimer$/i }) as HTMLButtonElement;
-    expect(confirmBtn.disabled).toBe(true); // disabled until the word is typed
-    fireEvent.change(screen.getByLabelText(/tape/i), { target: { value: "supprimer" } });
-    expect(confirmBtn.disabled).toBe(false);
-    fireEvent.click(confirmBtn);
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("delete_account", { accountId: "pea" }));
-    await waitFor(() => expect(reload).toHaveBeenCalled()); // post-delete refresh fired
-  });
-
-  it("shows '+ Opération' on a livret and not on an investment account", () => {
+describe("Fiche compte — autres enveloppes", () => {
+  it("livret : onglets Intérêts (pas d'achat), impôt nul, plafond de dépôt", () => {
     renderAt("livret-a");
-    expect(screen.getByRole("button", { name: /\+ Opération/i })).toBeInTheDocument();
+    expect(kpi("Impôt si retrait total")).toContain("exonérés");
+    expect(screen.getByText("Plafond de dépôt")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Opération" }));
+    const tabs = within(screen.getByRole("dialog", { name: "Opération" })).getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs).toEqual(["Versement", "Retrait", "Intérêts", "Correction"]);
   });
 
-  it("does not show '+ Opération' on an investment account (cash/positions cover it)", () => {
-    renderAt("pea");
-    expect(screen.queryByRole("button", { name: /\+ Opération/i })).toBeNull();
+  it("assurance-vie : pas d'impôt de sortie inventé", () => {
+    renderAt("av");
+    expect(screen.queryByText("Impôt si retrait total")).toBeNull();
+    expect(screen.getByText(/8 ans le 1er juin 2027/)).toBeInTheDocument();
   });
 
-  it("shows an Éditer le foyer affordance on a PER account that has a household", () => {
-    // baseAppData must include a PER account "per" + a household whose declarant is currentProfile.
+  it("placement jamais réévalué : « — · non réévalué depuis le … » (rend06)", () => {
+    const { per: _per, ...rest } = camille.account_returns;
+    app = { ...appFrom(camille), accountReturns: rest };
     renderAt("per");
-    expect(screen.getByRole("button", { name: /Éditer le foyer/i })).toBeInTheDocument();
+    expect(screen.getByText(/non réévalué depuis le/)).toBeInTheDocument();
   });
 
-  it("shows a Configurer mon foyer button on a PER account with no household", () => {
-    mockAppData = { ...baseAppData, households: [] } as unknown as typeof baseAppData;
-    renderAt("per");
-    expect(screen.getByRole("button", { name: /Configurer mon foyer/i })).toBeInTheDocument();
-  });
-
-  // Task 5 — per-account return (cumulative + span, annualized secondary >1yr)
-  it("shows the per-account cumulative return + span, with the annualized secondary when span > 1 an", () => {
-    mockAppData = {
-      ...baseAppData,
-      accountReturns: {
-        pea: { gain_eur: 1000, gain_pct: 12.5, return_annualized: 8, return_cumulative: 12.5, return_span_days: 800 },
-      },
-    };
+  it("compte titres sans ligne avec un solde : guide la reprise du portefeuille (rend10)", () => {
+    app = { ...appFrom(camille), portfolios: {}, allPositions: [] };
     renderAt("pea");
-    expect(screen.getByText(/\+12,5 %/)).toBeTruthy();
-    expect(screen.getByText(/≈ \+8 %\/an/)).toBeTruthy();
+    expect(screen.getByText(/n'a qu'un solde/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter une ligne" }));
+    const op = screen.getByRole("dialog", { name: "Opération" });
+    expect(within(op).getByLabelText(/Ligne déjà détenue/)).toBeChecked();
   });
+});
 
-  it("shows only the cumulative return (no annualized secondary) for a short span", () => {
-    mockAppData = {
-      ...baseAppData,
-      accountReturns: {
-        pea: { gain_eur: 100, gain_pct: 5, return_annualized: null, return_cumulative: 5, return_span_days: 60 },
-      },
-    };
-    renderAt("pea");
-    expect(screen.getByText(/\+5,0 %/)).toBeTruthy();
-    expect(screen.queryByText(/%\/an/)).toBeNull();
-  });
-
-  it("does NOT show a return for a non-investment account (livret)", () => {
-    mockAppData = {
-      ...baseAppData,
-      accountReturns: {
-        "livret-a": { gain_eur: 40, gain_pct: 8, return_annualized: 8, return_cumulative: 26, return_span_days: 800 },
-      },
-    };
-    renderAt("livret-a");
-    expect(screen.queryByText(/%\/an/)).toBeNull();
-  });
-
-  it("does NOT show a return for an investment account with no account_returns entry", () => {
-    renderAt("pea"); // baseAppData.accountReturns has no "pea" key
-    expect(screen.queryByText(/%\/an/)).toBeNull();
+describe("Fiche compte — vue foyer", () => {
+  it("se lit en foyer ; une écriture propose d'ouvrir le profil du titulaire", () => {
+    const r = mergeProfiles([{ profileId: "camille", data: camille }, { profileId: "sam", data: sam }]);
+    if (!r.ok) throw new Error("fusion");
+    app = appFrom(r.data);
+    const s = scope({ scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, members: profiles });
+    renderAt("sam:cto", s);
+    expect(screen.getByRole("heading", { level: 1, name: "CTO Trade Republic" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Opération" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Choisir le profil" }));
+    expect(s.setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
   });
 });

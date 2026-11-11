@@ -75,7 +75,7 @@ export function AppRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="/patrimoine" element={<PatrimoinePage />} />
         <Route path="/patrimoine/biens/:propertyId" element={<DataRoute><PropertyDetailPage /></DataRoute>} />
-        <Route path="/patrimoine/:accountId" element={<AccountRoute><ComptesDetailPage /></AccountRoute>} />
+        <Route path="/patrimoine/:accountId" element={<AccountRoute foyerReady><ComptesDetailPage /></AccountRoute>} />
         <Route path="/point" element={<ProfileRequired title="Faire le point"><FaireLePointPage /></ProfileRequired>} />
         <Route path="/fiscalite" element={<FiscalitePage />} />
         <Route path="/objectifs" element={<ProfileRequired title="Objectifs"><ObjectifsPage /></ProfileRequired>} />

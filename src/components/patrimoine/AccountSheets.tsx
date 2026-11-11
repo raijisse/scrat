@@ -1,0 +1,299 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+import { invoke } from "../../invoke-adapter";
+import type { Account, AssetClass, PortfolioLine } from "../../types";
+import { AmountInput, Button, Callout, Chip, KeyValueList, Money, RichText, Sheet } from "../ui";
+import { CLASS_LABELS } from "../../utils";
+import { parseAmount } from "../../utils/parseAmount";
+import { todayLocalIso } from "../../utils/dates";
+import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
+import { frenchDay } from "../../utils/growth";
+import { OPERATION_LABEL, sharesLabel, type Operation } from "../../utils/accountHistory";
+import { holdsSecurities } from "../../utils/accountRows";
+import { inputValue, round2, round6 } from "./operations";
+
+/** Pied standard d'une feuille : Annuler + action principale. */
+function Foot({ form, label, disabled, onClose }: { form: string; label: string; disabled: boolean; onClose: () => void }) {
+  return (
+    <div className="pat-sheet-foot">
+      <Button variant="ghost" onClick={onClose}>Annuler</Button>
+      <Button variant="primary" type="submit" form={form} disabled={disabled}>{label}</Button>
+    </div>
+  );
+}
+
+/**
+ * « Mettre à jour » : le relevé du compte en une saisie — nouveau solde (ou
+ * liquidités) et la part versée depuis le dernier relevé. L'écart non versé
+ * est de l'intérêt ou de l'effet marché ; c'est ce qui remplace l'ancien
+ * formulaire « Versement + Solde » des livrets (ux-d10).
+ */
+export function UpdateBalanceSheet({
+  account, cash, lastDate, currency, onClose, onDone,
+}: { account: Account; cash: number; lastDate: string | null; currency: string; onClose: () => void; onDone: () => void }) {
+  const today = todayLocalIso();
+  const [balance, setBalance] = useState(inputValue(cash, 2));
+  const [versed, setVersed] = useState("");
+  const [date, setDate] = useState(today);
+  const [deductible, setDeductible] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const b = parseAmount(balance);
+  const v = versed.trim() === "" ? 0 : parseAmount(versed);
+  const dateInvalid = !date || date > today || (lastDate != null && date < lastDate);
+  const invalid = busy || !Number.isFinite(b) || b < 0 || !Number.isFinite(v) || dateInvalid;
+  const gap = Number.isFinite(b) ? round2(b - cash) : 0;
+  const securities = holdsSecurities(account);
+  const isPer = account.envelope_type === "per";
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (invalid) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("add_entry", { accountId: account.id, date, contribution: round2(v), balance: round2(b), deductible: isPer && v > 0 && deductible });
+      onDone();
+      onClose();
+    } catch {
+      setError("Le relevé n'a pas été enregistré. Réessaie.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={securities ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
+      description={account.label}
+      dismissible={!busy}
+      footer={<Foot form="update-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={onClose} />}
+    >
+      <form id="update-form" className="pat-form" onSubmit={submit} noValidate>
+        <label className="pat-field">
+          <span>{securities ? "Liquidités" : "Solde"} au {frenchDay(date || today, (date || today).slice(0, 4) !== today.slice(0, 4))}</span>
+          <AmountInput className="pat-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
+          <span className="pat-field-hint">
+            {lastDate ? <>Au {frenchDay(lastDate, true)} : </> : <>Actuel : </>}
+            <Money value={cash} currency={currency} decimals={2} />
+          </span>
+        </label>
+        {Math.abs(gap) >= 0.005 && (
+          <Chip variant="neutral" num>
+            <Money value={gap} currency={currency} decimals={2} signed /> d'écart
+          </Chip>
+        )}
+        <label className="pat-field">
+          <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate, true)}` : "le dernier relevé"}</span>
+          <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
+          <span className="pat-field-hint">Un retrait se saisit en négatif. Le reste de l'écart compte comme {securities ? "gain ou perte" : "intérêts"}.</span>
+        </label>
+        {isPer && v > 0 && (
+          <label className="pat-check">
+            <input type="checkbox" checked={deductible} onChange={(e) => setDeductible(e.target.checked)} />
+            Versement déductible du revenu imposable
+          </label>
+        )}
+        <label className="pat-field">
+          <span>Date du relevé</span>
+          <input className="pat-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />
+        </label>
+        {error && <p className="pat-field-error" role="alert">{error}</p>}
+      </form>
+    </Sheet>
+  );
+}
+
+/** Une ligne de portefeuille : détail, et Acheter / Vendre / Corriger (ux-m16). */
+export function PositionSheet({
+  line, currency, canWrite, writeBlock, onClose, onAction, onDone,
+}: {
+  line: PortfolioLine;
+  currency: string;
+  canWrite: boolean;
+  /** Bouton de remplacement quand on ne peut pas écrire (foyer). */
+  writeBlock: ReactNode;
+  onClose: () => void;
+  onAction: (tab: "achat" | "vente") => void;
+  onDone: () => void;
+}) {
+  const p = line.position;
+  const [editing, setEditing] = useState(false);
+  const [shares, setShares] = useState(inputValue(p.shares, 6));
+  const [pru, setPru] = useState(inputValue(p.avg_cost, 4));
+  const [cls, setCls] = useState<AssetClass | "">(p.asset_class ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const n = parseAmount(shares);
+  const c = parseAmount(pru);
+  const invalid = busy || !(n > 0) || !(c >= 0);
+  const value = line.market_value ?? p.shares * p.avg_cost;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (invalid) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("update_position", { positionId: p.id, shares: round6(n), avgCost: c });
+      if ((p.asset_class ?? "") !== cls) await invoke("set_position_asset_class", { positionId: p.id, assetClass: cls || null });
+      onDone();
+      onClose();
+    } catch {
+      setError("La ligne n'a pas été mise à jour.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={p.ticker}
+      description={p.label}
+      dismissible={!busy}
+      footer={editing ? <Foot form="position-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={() => setEditing(false)} /> : undefined}
+    >
+      {!editing ? (
+        <div className="pat-form">
+          <KeyValueList
+            rows={[
+              { label: "Parts", value: <span className="num">{fmtNumber(p.shares, { maxDecimals: 6 })}</span> },
+              { label: "Prix de revient (PRU)", value: <Money value={p.avg_cost} currency={currency} decimals={2} /> },
+              { label: "Cours", value: line.current_price != null ? <Money value={line.current_price} currency={currency} decimals={2} /> : "indisponible" },
+              { label: "Valeur", value: <Money value={value} currency={currency} decimals={2} /> },
+              {
+                label: "Plus-value latente",
+                value: line.unrealized_gain != null
+                  ? <><Money value={line.unrealized_gain} currency={currency} signed tone="auto" />{line.unrealized_gain_pct != null && <span className="pat-muted"> · {fmtPct(line.unrealized_gain_pct, { signed: true })}</span>}</>
+                  : "—",
+              },
+              { label: "Classe d'actifs", value: CLASS_LABELS[p.asset_class ?? "stocks"] },
+            ]}
+          />
+          {canWrite ? (
+            <div className="pat-sheet-foot">
+              <Button variant="ghost" icon="pencil" onClick={() => setEditing(true)}>Corriger</Button>
+              <Button variant="secondary" icon="minus" onClick={() => onAction("vente")}>Vendre</Button>
+              <Button variant="primary" icon="plus" onClick={() => onAction("achat")}>Acheter</Button>
+            </div>
+          ) : (
+            <div className="pat-sheet-foot">{writeBlock}</div>
+          )}
+        </div>
+      ) : (
+        <form id="position-form" className="pat-form" onSubmit={save} noValidate>
+          <Callout>Corriger une ligne modifie ses parts et son prix de revient sans mouvement d'espèces. Pour un achat ou une vente, utilise plutôt « Opération ».</Callout>
+          <div className="pat-row2">
+            <label className="pat-field"><span>Parts</span><AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} data-autofocus /></label>
+            <label className="pat-field"><span>Prix de revient (PRU)</span><AmountInput className="pat-input" value={pru} onChange={(raw) => setPru(raw)} /></label>
+          </div>
+          <label className="pat-field">
+            <span>Classe d'actifs</span>
+            <select className="pat-input" value={cls} onChange={(e) => setCls(e.target.value as AssetClass | "")}>
+              <option value="">Automatique (Actions)</option>
+              {(Object.keys(CLASS_LABELS) as AssetClass[]).map((k) => <option key={k} value={k}>{CLASS_LABELS[k]}</option>)}
+            </select>
+          </label>
+          {error && <p className="pat-field-error" role="alert">{error}</p>}
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+/** Une opération du journal : détail, et suppression d'une saisie d'espèces. */
+export function OperationDetailSheet({
+  op, currency, canWrite, writeBlock, onClose, onDelete,
+}: {
+  op: Operation;
+  currency: string;
+  canWrite: boolean;
+  writeBlock: ReactNode;
+  onClose: () => void;
+  onDelete: (entryId: string) => Promise<void>;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = async () => {
+    if (!op.entryId) return;
+    if (!confirm) { setConfirm(true); return; }
+    setBusy(true);
+    try {
+      await onDelete(op.entryId);
+      onClose();
+    } catch {
+      setError("La suppression a échoué.");
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet open onClose={onClose} title={OPERATION_LABEL[op.kind]} description={fmtDate(op.date, "long")} dismissible={!busy}>
+      <div className="pat-form">
+        <KeyValueList
+          rows={[
+            { label: "Détail", value: <RichText parts={op.detail} currency={currency} /> },
+            op.amount != null
+              ? { label: "Montant", value: <Money value={op.amount} currency={currency} decimals={2} signed /> }
+              : { label: "Parts", value: <span className="num">{sharesLabel(op.shares ?? 0)}</span> },
+          ]}
+        />
+        {!op.entryId ? (
+          <p className="pat-field-hint">Un mouvement de titres se corrige depuis la ligne (Positions › la ligne › Corriger).</p>
+        ) : canWrite ? (
+          <div className="pat-sheet-foot">
+            <Button variant="danger" icon="x" onClick={remove} disabled={busy}>{confirm ? "Confirmer la suppression" : "Supprimer l'opération"}</Button>
+          </div>
+        ) : (
+          <div className="pat-sheet-foot">{writeBlock}</div>
+        )}
+        {error && <p className="pat-field-error" role="alert">{error}</p>}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Objectif du compte : montant à atteindre, ou suppression. */
+export function GoalSheet({ account, onClose, onDone }: { account: Account; onClose: () => void; onDone: () => void }) {
+  const [value, setValue] = useState(account.target > 0 ? inputValue(account.target, 2) : "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const v = parseAmount(value);
+  const invalid = busy || !(v >= 0);
+  const save = async (target: number) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("set_account_target", { accountId: account.id, target });
+      onDone();
+      onClose();
+    } catch {
+      setError("L'objectif n'a pas été enregistré.");
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Objectif du compte"
+      description={account.label}
+      dismissible={!busy}
+      footer={<Foot form="goal-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={onClose} />}
+    >
+      <form id="goal-form" className="pat-form" onSubmit={(e) => { e.preventDefault(); if (!invalid) void save(v); }} noValidate>
+        <label className="pat-field">
+          <span>Solde à atteindre</span>
+          <AmountInput className="pat-input" value={value} onChange={(raw) => setValue(raw)} data-autofocus placeholder="ex. 40 000" />
+        </label>
+        {account.target > 0 && (
+          <div>
+            <Button variant="ghost" icon="x" onClick={() => void save(0)} disabled={busy}>Retirer l'objectif</Button>
+          </div>
+        )}
+        {error && <p className="pat-field-error" role="alert">{error}</p>}
+      </form>
+    </Sheet>
+  );
+}

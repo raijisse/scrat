@@ -1,6 +1,6 @@
-.entry-form {
-  width: 100%;
-}
+/* Champs de formulaire partagés des écrans historiques (Réglages, objectifs,
+   point) : .form-row / .form-field / .form-label / .form-input. Les écrans de
+   la refonte utilisent .pat-input (patrimoine.css) et AmountInput. */
 
 .form-row {
   display: flex;

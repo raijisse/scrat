@@ -1,70 +1,223 @@
-import { Link, useSearchParams } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
-import { useScope } from "../ScopeContext";
-import { Money } from "../components/Money";
-import { accountPath, propertyPath, readPatrimoineFilters, type PatrimoineGroup } from "../components/shell/routes";
-import type { Account } from "../types";
-import "./StubPages.css";
+import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
+import { Avatar, Button, EmptyState, Glyph, PageHeader, Segmented } from "../components/ui";
+import { patrimoinePath, readPatrimoineFilters, type PatrimoineFilters } from "../components/shell/routes";
+import { AccountForm } from "../components/AccountForm";
+import { NewPropertySheet } from "../components/PropertyForm";
+import { buildPatrimoine, GROUP_META, type PatrimoineData } from "../components/patrimoine/patrimoineModel";
+import { ClassGroupCard, EnvelopeGroupCard } from "../components/patrimoine/AccountGroupCard";
+import { PatrimoineSummary } from "../components/patrimoine/PatrimoineSummary";
+import { useOwners } from "../components/patrimoine/AccountCells";
+import { periodStart, type GrowthPeriod } from "../utils/growth";
+import { todayLocalIso } from "../utils/dates";
+import { useIsPhone } from "../platform";
+import "../components/patrimoine/patrimoine.css";
 
-const GROUP_LABELS: Record<PatrimoineGroup, string> = {
-  immo: "Immobilier",
-  livrets: "Épargne réglementée",
-  bourse: "Bourse",
-  av: "Assurance-vie",
-  retraite: "Retraite & épargne salariale",
-  crypto: "Crypto",
-};
+type VarPeriod = Exclude<GrowthPeriod, "Tout">;
+const PERIOD_KEY = "scrat.patrimoine.period";
 
-/** Groupe d'un compte (spec §4, AccountGroupCard). */
-export function groupOf(a: Pick<Account, "envelope_type" | "asset_class">): PatrimoineGroup {
-  if (a.asset_class === "crypto") return "crypto";
-  switch (a.envelope_type) {
-    case "pea": case "pea_pme": case "cto": return "bourse";
-    case "assurance_vie": return "av";
-    case "per": case "pee": return "retraite";
-    default: return "livrets";
-  }
+function readPeriod(): VarPeriod {
+  try {
+    const v = localStorage.getItem(PERIOD_KEY);
+    if (v === "1M" || v === "3M" || v === "YTD" || v === "1A") return v;
+  } catch { /* stockage indisponible */ }
+  return "YTD";
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
 /**
- * STUB du shell : liste brute des comptes et biens, filtrée par ?groupe= et
- * ?qui=, pour que la navigation, les redirections et les liens profonds se
- * vérifient. La page Patrimoine (AccountGroupCard, tableau dense) la remplace.
+ * Patrimoine : tous les comptes et biens, rangés par enveloppe (ou par classe
+ * d'actifs), filtrables par titulaire en vue foyer et par groupe. Remplace les
+ * anciennes pages Investissements, Livrets, Crypto et Immobilier.
  */
 export function PatrimoinePage() {
   const [params] = useSearchParams();
   const filters = readPatrimoineFilters(params);
-  const { accounts, projection, properties, currency } = useAppData();
-  const { isFoyer } = useScope();
-  const balance = (id: string) => projection?.per_account.find((p) => p.account_id === id)?.current_balance ?? 0;
-  const owned = (id: string) => !isFoyer || filters.qui === "tous" || id.startsWith(`${filters.qui}:`);
-  const shown = accounts.filter((a) => owned(a.id) && (!filters.groupe || groupOf(a) === filters.groupe));
-  const showProps = !filters.groupe || filters.groupe === "immo";
+  const navigate = useNavigate();
+  const app = useAppData();
+  const { isFoyer, members, scope } = useScope();
+  const write = useWriteProfile();
+  const owners = useOwners();
+  const phone = useIsPhone();
+  const [period, setPeriod] = useState<VarPeriod>(readPeriod);
+  const [adding, setAdding] = useState<null | "account" | "property">(null);
+
+  const today = todayLocalIso();
+  const qui = isFoyer && members.some((m) => m.id === filters.qui) ? filters.qui : "tous";
+  const year = today.slice(0, 4);
+  const from = periodStart(period, today, app.history[0]?.date);
+
+  const data: PatrimoineData = {
+    accounts: app.accounts,
+    entries: app.entries,
+    projection: app.projection ?? { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null },
+    account_history: app.accountHistory,
+    account_returns: app.accountReturns,
+    envelope_summaries: app.envelopeSummaries,
+    maturities: app.maturities,
+    portfolios: app.portfolios,
+    properties: app.properties,
+    property_updates: app.propertyUpdates,
+    net_worth: app.netWorth ?? { total_savings: 0, total_equity: 0, total: 0, latent_exit_tax: 0, properties: [] },
+    history: app.history,
+    positions: app.allPositions,
+  };
+  const ownerOf = (id: string) => (isFoyer ? splitScopedId(id)?.profileId ?? "" : scope.kind === "profile" ? scope.id : app.currentProfile);
+  const view = useMemo(
+    () => buildPatrimoine(data, { ownerOf, qui, from, to: today }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [app.accounts, app.entries, app.projection, app.accountHistory, app.accountReturns, app.envelopeSummaries, app.maturities,
+      app.portfolios, app.properties, app.propertyUpdates, app.netWorth, app.history, isFoyer, qui, from, today],
+  );
+
+  const go = (f: Partial<PatrimoineFilters>) => navigate(patrimoinePath({ ...filters, qui, ...f }), { replace: true });
+  const byClass = filters.par === "classe";
+  const groups = byClass ? view.classes : view.groups;
+  const shownGroups = !byClass && filters.groupe ? view.groups.filter((g) => g.key === filters.groupe) : groups;
+  const taxSavingOf = (profileId: string) => {
+    for (const s of app.taxSavings) {
+      const d = s.per_declarant.find((x) => x.profile_id === profileId);
+      if (d) return d;
+    }
+    return null;
+  };
+
+  const who = isFoyer ? `Foyer ${joinNames(members.map((m) => m.name))}` : members[0]?.name ?? owners(app.currentProfile).name;
+  const eyebrow = [who, plural(view.accountCount, "compte", "comptes"), view.propertyCount > 0 ? plural(view.propertyCount, "bien", "biens") : null]
+    .filter(Boolean)
+    .join(" · ");
+  const periodLabel = period === "YTD" ? year : period === "1A" ? "12 mois" : period === "3M" ? "3 mois" : "1 mois";
+  const empty = app.everLoaded && app.accounts.length === 0 && app.properties.length === 0;
+  const showAddProperty = !byClass && (!filters.groupe || filters.groupe === "immo");
+
+  const addButton = (
+    <Button variant="primary" icon="plus" onClick={() => setAdding("account")} disabled={write.reason === "offline"}>
+      Ajouter un compte
+    </Button>
+  );
+  const addPropertyButton = (
+    <Button variant="ghost" icon="plus" onClick={() => (write.canWrite ? setAdding("property") : write.chooseProfile())} disabled={write.reason === "offline"}>
+      {write.reason === "foyer" ? `Ajouter un bien · ${write.chooseLabel.toLowerCase()}` : "Ajouter un bien"}
+    </Button>
+  );
 
   return (
-    <div className="stub-page">
-      <header className="stub-head">
-        <div className="stub-eyebrow">{filters.groupe ? GROUP_LABELS[filters.groupe] : "Tous les groupes"}</div>
-        <h1>Patrimoine</h1>
-      </header>
-      <ul className="stub-list">
-        {shown.map((a) => (
-          <li key={a.id}>
-            <Link to={accountPath(a.id)} className="stub-row">
-              <span>{a.label}</span>
-              <Money value={balance(a.id)} currency={currency} />
+    <div className="pat-page">
+      <PageHeader
+        eyebrow={eyebrow}
+        title="Patrimoine"
+        actions={
+          <>
+            <Link to="/point" className="btn-secondary ui-btn">
+              <Glyph name="refresh" size={18} />
+              Faire le point
             </Link>
-          </li>
-        ))}
-        {showProps && properties.filter((p) => owned(p.id)).map((p) => (
-          <li key={p.id}>
-            <Link to={propertyPath(p.id)} className="stub-row">
-              <span>{p.label}</span>
-              <span className="stub-muted">Bien</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+            {addButton}
+          </>
+        }
+      />
+
+      {empty ? (
+        <EmptyState
+          icon="layers"
+          title="Aucun compte pour l'instant"
+          body="Ajoute un livret, un PEA, une assurance-vie… Le patrimoine se calcule dès le premier solde."
+          action={addButton}
+        />
+      ) : (
+        <>
+          <PatrimoineSummary
+            total={view.total}
+            exitTax={view.exitTax}
+            currency={app.currency}
+            slices={groups.map((g) => ({
+              key: g.key,
+              label: phone ? g.short : g.label,
+              total: g.total,
+              share: g.share,
+              href: byClass ? undefined : patrimoinePath({ ...filters, qui, groupe: g.key as PatrimoineFilters["groupe"] }),
+            }))}
+          />
+
+          <div className="pat-filters">
+            <div className="pat-filters-left" role="group" aria-label="Filtres">
+              {isFoyer && (
+                <>
+                  <button type="button" className="pat-fchip" aria-pressed={qui === "tous"} onClick={() => go({ qui: "tous" })}>Tous</button>
+                  {members.map((m) => (
+                    <button key={m.id} type="button" className="pat-fchip" aria-pressed={qui === m.id} onClick={() => go({ qui: m.id })}>
+                      <Avatar name={m.name} size={22} variant={owners(m.id).variant} />
+                      {m.name}
+                    </button>
+                  ))}
+                </>
+              )}
+              {filters.groupe && !byClass && (
+                <button type="button" className="pat-fchip on" onClick={() => go({ groupe: null })} aria-label={`Retirer le filtre ${GROUP_META[filters.groupe].label}`}>
+                  {GROUP_META[filters.groupe].label}
+                  <Glyph name="x" size={16} />
+                </button>
+              )}
+            </div>
+            <div className="pat-filters-right">
+              {!byClass && !phone && (
+                <Segmented<VarPeriod>
+                  label="Période de la variation"
+                  value={period}
+                  onChange={(p) => {
+                    setPeriod(p);
+                    try { localStorage.setItem(PERIOD_KEY, p); } catch { /* préférence locale */ }
+                  }}
+                  options={[
+                    { value: "1M", label: "1M" },
+                    { value: "3M", label: "3M" },
+                    { value: "YTD", label: year },
+                    { value: "1A", label: "1A" },
+                  ]}
+                />
+              )}
+              <Segmented
+                variant="ui"
+                label="Regrouper"
+                value={filters.par}
+                onChange={(par) => go({ par, groupe: null })}
+                options={[
+                  { value: "enveloppe", label: phone ? "Enveloppes" : "Par enveloppe" },
+                  { value: "classe", label: phone ? "Classes d'actifs" : "Par classe d'actifs" },
+                ]}
+              />
+            </div>
+          </div>
+
+          {shownGroups.length === 0 && (
+            <EmptyState compact icon="filter" title="Rien dans ce filtre" action={<Button variant="secondary" onClick={() => go({ groupe: null, qui: "tous" })}>Tout afficher</Button>} />
+          )}
+          {byClass
+            ? view.classes.map((g, i) => <ClassGroupCard key={g.key} group={g} rank={i + 1} currency={app.currency} foyer={isFoyer} />)
+            : shownGroups.map((g) => (
+                <EnvelopeGroupCard
+                  key={g.key}
+                  group={g as (typeof view.groups)[number]}
+                  rank={view.groups.findIndex((x) => x.key === g.key) + 1}
+                  currency={app.currency}
+                  foyer={isFoyer}
+                  period={periodLabel}
+                  year={year}
+                  taxSavingOf={taxSavingOf}
+                  footer={g.key === "immo" ? addPropertyButton : undefined}
+                />
+              ))}
+          {showAddProperty && !view.groups.some((g) => g.key === "immo") && (
+            <div>{addPropertyButton}</div>
+          )}
+        </>
+      )}
+
+      {adding === "account" && <AccountForm onClose={() => setAdding(null)} />}
+      {adding === "property" && <NewPropertySheet onClose={() => setAdding(null)} onCreated={() => app.reload()} />}
     </div>
   );
 }

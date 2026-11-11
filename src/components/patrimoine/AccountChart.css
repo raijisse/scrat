@@ -1,0 +1,114 @@
+.acct-chart {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.acct-chart svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y;
+}
+.acct-chart-grid {
+  stroke: var(--grid-line);
+  stroke-width: 1;
+}
+.acct-chart-ylab,
+.acct-chart-xlab {
+  font-family: var(--font-num);
+  font-size: 11px;
+  fill: var(--text-tertiary);
+}
+.acct-chart-area {
+  fill: var(--violet-tint);
+}
+.acct-chart-gain {
+  fill: var(--band-gain);
+}
+.acct-chart-loss {
+  fill: var(--band-loss);
+}
+.acct-chart-step {
+  fill: none;
+  stroke: var(--violet);
+  stroke-opacity: 0.55;
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+.acct-chart-line {
+  fill: none;
+  stroke: var(--violet);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.acct-chart-dot {
+  fill: var(--violet);
+  stroke: var(--bg-card);
+  stroke-width: 2;
+}
+.acct-chart-halo {
+  fill: var(--violet);
+  fill-opacity: 0.18;
+}
+.acct-chart-cursor {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+.acct-chart-tip {
+  position: absolute;
+  top: 0;
+  width: 190px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-2);
+  pointer-events: none;
+}
+.acct-chart-tip > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.acct-chart-tip .num {
+  color: var(--text-bright);
+}
+.acct-chart-tip-date {
+  margin-bottom: 4px;
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.acct-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+  list-style: none;
+}
+.acct-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.acct-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+}
+.acct-legend .sw-line {
+  height: 3px;
+  background: var(--violet);
+}
+.acct-legend .sw-apports {
+  background: var(--violet-tint);
+  box-shadow: inset 0 0 0 1px var(--violet-soft-border);
+}
+.acct-legend .sw-band {
+  background: var(--band-gain);
+  box-shadow: inset 0 0 0 1px var(--band-gain);
+}
