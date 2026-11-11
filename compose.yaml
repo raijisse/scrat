@@ -1,0 +1,23 @@
+# Scrat — installation auto-hébergée (voir README.md).
+#
+#   docker compose up -d --build
+#   docker compose logs scrat | grep "Première connexion"
+#
+# Le lien affiché (une seule fois, au premier démarrage) ouvre Scrat et
+# mémorise le code d'accès dans le navigateur.
+services:
+  scrat:
+    build: .
+    image: scrat:local
+    restart: unless-stopped
+    ports:
+      # Accessible depuis cette machine seulement. Pour le téléphone, passe par
+      # Tailscale (`tailscale serve --bg 3001`) plutôt que d'ouvrir le port.
+      - "127.0.0.1:3001:3001"
+    volumes:
+      # Toutes tes données. Sauvegarder Scrat = copier ce dossier.
+      - ./data:/data
+    environment:
+      TZ: Europe/Paris
+      # Adresse affichée dans le lien de première connexion (facultatif) :
+      # SCRAT_PUBLIC_URL: https://scrat.mon-tailnet.ts.net

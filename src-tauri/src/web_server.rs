@@ -690,6 +690,45 @@ async fn post_import(
 }
 
 // ---------------------------------------------------------------------------
+// Health + startup configuration
+// ---------------------------------------------------------------------------
+
+/// Public liveness probe (no token): Docker HEALTHCHECK, reverse proxies,
+/// uptime monitors. Reveals only the version numbers.
+async fn healthz() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+        "schema_version": storage::SCHEMA_VERSION,
+    }))
+}
+
+/// Default listen interface: loopback only (unchanged behavior). The Docker
+/// image sets SCRAT_BIND=0.0.0.0 so that a `ports:` mapping can reach it.
+pub const DEFAULT_BIND: &str = "127.0.0.1";
+
+/// `SCRAT_BIND` (interface) and `SCRAT_PORT` (overrides config.json's port).
+/// Empty values count as unset. PURE: the caller passes the env values.
+pub fn listen_addr(bind: Option<String>, port_env: Option<String>, config_port: u16) -> Result<(String, u16), String> {
+    let bind = bind.filter(|b| !b.trim().is_empty()).unwrap_or_else(|| DEFAULT_BIND.to_string());
+    let port = match port_env.filter(|p| !p.trim().is_empty()) {
+        Some(p) => p.trim().parse::<u16>().map_err(|_| format!("SCRAT_PORT invalide : « {p} »"))?,
+        None => config_port,
+    };
+    Ok((bind.trim().to_string(), port))
+}
+
+/// Link printed ONCE, when config.json (and so the access code) is created.
+/// `SCRAT_PUBLIC_URL` (e.g. the Tailscale address) replaces the default.
+pub fn first_login_url(public_url: Option<&str>, port: u16, token: &str) -> String {
+    let base = public_url
+        .map(|u| u.trim().trim_end_matches('/').to_string())
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| format!("http://localhost:{port}"));
+    format!("{base}/?token={token}")
+}
+
+// ---------------------------------------------------------------------------
 // Static file serving helpers
 // ---------------------------------------------------------------------------
 
@@ -780,7 +819,9 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
             post(post_import).layer(axum::extract::DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .with_state(quote_cache)
-        .route_layer(middleware::from_fn_with_state(token, auth_middleware));
+        .route_layer(middleware::from_fn_with_state(token, auth_middleware))
+        // Added after route_layer → outside the auth middleware.
+        .route("/healthz", get(healthz));
 
     let app = match dist_dir {
         Some(dir) => {
@@ -806,13 +847,28 @@ pub fn start(quote_cache: quotes::QuoteCache) {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
         rt.block_on(async {
-            let config = storage::load_config().expect("Failed to load config.json at startup");
-            let port = config.port;
+            let (config, created) = storage::load_or_init_config().expect("Failed to load config.json at startup");
+            let (bind, port) = match listen_addr(
+                std::env::var("SCRAT_BIND").ok(),
+                std::env::var("SCRAT_PORT").ok(),
+                config.port,
+            ) {
+                Ok(addr) => addr,
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(2);
+                }
+            };
 
-            // Host-agnostic: this binary also runs headless in Docker on the
-            // Scaleway VM, where stdout lands in `docker logs`. Never log the
-            // token, and don't assume a Mac/tailscale-serve setup.
-            println!("Scrat web server starting (127.0.0.1:{} only)...", port);
+            // Host-agnostic: stdout lands in `docker logs` when containerized.
+            // The access code is printed ONCE, when it is generated (first
+            // start on an empty data dir) — never again on later starts.
+            println!("Scrat web server starting ({bind}:{port})...");
+            if created {
+                let url = first_login_url(std::env::var("SCRAT_PUBLIC_URL").ok().as_deref(), port, &config.web_token);
+                println!("Première connexion : {url}");
+                println!("  (ouvre ce lien une fois : le navigateur garde le code d'accès ; il est aussi dans config.json)");
+            }
 
             // Start the quote refresh loop
             let cache_for_loop = quote_cache.clone();
@@ -844,10 +900,10 @@ pub fn start(quote_cache: quotes::QuoteCache) {
             }
             let app = build_router(config.web_token.clone(), quote_cache, dist);
 
-            let addr = format!("127.0.0.1:{}", port);
+            let addr = if bind.contains(':') { format!("[{bind}]:{port}") } else { format!("{bind}:{port}") };
             match tokio::net::TcpListener::bind(&addr).await {
                 Ok(listener) => {
-                    println!("Scrat web server listening on :{}", port);
+                    println!("Scrat web server listening on {addr}");
                     if let Err(e) = axum::serve(listener, app).await {
                         eprintln!("Web server error: {}", e);
                     }
@@ -1216,6 +1272,44 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::CONFLICT, "fichier plus récent → 409");
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         assert!(String::from_utf8_lossy(&bytes).contains("mets Scrat à jour"));
+    }
+
+    #[tokio::test]
+    async fn healthz_is_public_and_reveals_no_data() {
+        let (_dir, _guard) = set_temp_data_dir("healthz");
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let req = Request::builder().method("GET").uri("/healthz").body(Body::empty()).unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "sans token");
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["status"], "ok");
+        assert_eq!(v["schema_version"], storage::SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn listen_addr_defaults_to_loopback_and_config_port() {
+        assert_eq!(listen_addr(None, None, 3001).unwrap(), ("127.0.0.1".into(), 3001), "comportement inchangé");
+        assert_eq!(listen_addr(Some("".into()), Some(" ".into()), 4000).unwrap(), ("127.0.0.1".into(), 4000), "vide = absent");
+        assert_eq!(listen_addr(Some("0.0.0.0".into()), Some("8080".into()), 3001).unwrap(), ("0.0.0.0".into(), 8080));
+        assert!(listen_addr(None, Some("80a".into()), 3001).is_err());
+    }
+
+    #[test]
+    fn first_login_url_uses_public_url_when_given() {
+        assert_eq!(first_login_url(None, 3001, "abc"), "http://localhost:3001/?token=abc");
+        assert_eq!(first_login_url(Some("https://scrat.example.ts.net/"), 3001, "abc"), "https://scrat.example.ts.net/?token=abc");
+        assert_eq!(first_login_url(Some(""), 3002, "abc"), "http://localhost:3002/?token=abc");
+    }
+
+    #[test]
+    fn config_is_created_once_then_reused() {
+        let (_dir, _guard) = set_temp_data_dir("config-once");
+        let (first, created) = storage::load_or_init_config().unwrap();
+        assert!(created, "1er démarrage : code d'accès généré (→ lien imprimé)");
+        let (again, created_again) = storage::load_or_init_config().unwrap();
+        assert!(!created_again, "démarrages suivants : rien n'est réimprimé");
+        assert_eq!(first.web_token, again.web_token);
     }
 
     #[tokio::test]

@@ -1,7 +1,47 @@
 //! Entrée headless pour l'hébergement serveur (Linux/Docker) : démarre le serveur
 //! web Axum SANS l'app Tauri. Le répertoire de données DOIT venir de SCRAT_DATA_DIR.
+//!
+//! Variables : SCRAT_DATA_DIR (obligatoire), SCRAT_BIND (défaut 127.0.0.1),
+//! SCRAT_PORT (défaut : port de config.json, 3001), SCRAT_PUBLIC_URL (adresse
+//! affichée dans le lien de première connexion), SCRAT_CACHE_DIR (cache des cours).
+//!
+//! `scrat-server --healthcheck` : interroge /healthz en local et sort en 0/1
+//! (HEALTHCHECK Docker, sans curl dans l'image).
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+fn healthcheck() -> i32 {
+    let port = std::env::var("SCRAT_PORT").ok().and_then(|p| p.trim().parse::<u16>().ok()).unwrap_or(3001);
+    let host = match std::env::var("SCRAT_BIND").ok().as_deref().map(str::trim) {
+        Some("") | Some("0.0.0.0") | Some("::") | None => "127.0.0.1".to_string(),
+        Some(h) if h.contains(':') => format!("[{h}]"),
+        Some(h) => h.to_string(),
+    };
+    let addr = format!("{host}:{port}");
+    let probe = || -> std::io::Result<bool> {
+        let sock = addr.parse().map_err(|_| std::io::Error::other("adresse invalide"))?;
+        let mut stream = TcpStream::connect_timeout(&sock, Duration::from_secs(3))?;
+        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+        stream.write_all(b"GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+        let mut head = [0u8; 16];
+        let n = stream.read(&mut head)?;
+        let status = String::from_utf8_lossy(&head[..n]);
+        Ok(status.starts_with("HTTP/1.1 200") || status.starts_with("HTTP/1.0 200"))
+    };
+    match probe() {
+        Ok(true) => 0,
+        Ok(false) => { eprintln!("healthcheck: /healthz ne répond pas 200 sur {addr}"); 1 }
+        Err(e) => { eprintln!("healthcheck: {addr} injoignable : {e}"); 1 }
+    }
+}
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
+        std::process::exit(healthcheck());
+    }
+
     // Sur un serveur on ne veut jamais le répertoire par défaut : échec bruyant.
     // Une variable vide (`SCRAT_DATA_DIR=""`) doit être traitée comme absente,
     // sinon le serveur persisterait silencieusement dans son cwd (`/app` en

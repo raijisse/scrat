@@ -418,17 +418,24 @@ fn config_file_path() -> PathBuf {
 }
 
 pub fn load_config() -> Result<WebConfig, StorageError> {
+    load_or_init_config().map(|(config, _)| config)
+}
+
+/// Reads config.json, creating it (with a fresh access code) on the very
+/// first start. The bool is true when it was just created — the server then
+/// prints the first-login link once.
+pub fn load_or_init_config() -> Result<(WebConfig, bool), StorageError> {
     let path = config_file_path();
     if path.exists() {
         let content = fs::read_to_string(&path)?;
-        Ok(serde_json::from_str(&content)?)
+        Ok((serde_json::from_str(&content)?, false))
     } else {
         let config = WebConfig {
             web_token: Uuid::new_v4().to_string().replace("-", ""),
             port: 3001,
         };
         save_config(&config)?;
-        Ok(config)
+        Ok((config, true))
     }
 }
 

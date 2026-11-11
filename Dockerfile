@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+# Image autonome de Scrat : compile le front et le serveur depuis les sources,
+# sur l'architecture de la machine qui construit (amd64 ou arm64).
+#
+#   docker compose up -d --build        (voir compose.yaml et README)
+#
+# Le chemin de déploiement historique (deploy/deploy.sh + deploy/Dockerfile,
+# binaire cross-compilé hors de Docker) est indépendant de ce fichier.
+
+# --- 1. Front (React + Vite) ---------------------------------------------------
+FROM node:22-bookworm-slim AS front
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY index.html tsconfig.json tsconfig.node.json vite.config.ts ./
+COPY public ./public
+COPY src ./src
+RUN npm run build
+
+# --- 2. Serveur (Rust, sans l'app Tauri) -----------------------------------------
+FROM rust:1-bookworm AS server
+WORKDIR /src/src-tauri
+COPY src-tauri/ ./
+RUN cargo build --release --locked --no-default-features --bin scrat-server
+
+# --- 3. Image finale ---------------------------------------------------------------
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=server /src/src-tauri/target/release/scrat-server /app/scrat-server
+# find_dist() cherche `dist` à côté de l'exécutable → /app/dist
+COPY --from=front /src/dist /app/dist
+
+# Toutes les données (profils, comptes, code d'accès) vivent dans /data :
+# sauvegarder Scrat = copier ce dossier. Le cache des cours y est aussi.
+ENV SCRAT_DATA_DIR=/data \
+    SCRAT_CACHE_DIR=/data/cache \
+    SCRAT_BIND=0.0.0.0 \
+    SCRAT_PORT=3001
+VOLUME /data
+EXPOSE 3001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/app/scrat-server", "--healthcheck"]
+ENTRYPOINT ["/app/scrat-server"]
