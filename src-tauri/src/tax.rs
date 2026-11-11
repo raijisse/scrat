@@ -1,6 +1,10 @@
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+/// Barème IR + PASS, figés à la compilation. Mise à jour annuelle (données, pas
+/// de code) : nouvelles tranches à la promulgation de la loi de finances
+/// (février en général), PASS en janvier ; mettre à jour `sources` en même temps.
+/// Le champ `note` du JSON dit ce qui est attendu pour le millésime suivant.
 const BRACKETS_JSON: &str = include_str!("tax_brackets_2026.json");
 
 #[derive(Debug, Clone, Deserialize)]
@@ -196,7 +200,9 @@ fn deductible_per_total(data: &AppData, year: i32) -> f64 {
                 && per_ids.contains(e.account_id.as_str())
         })
         .map(|e| e.contribution)
-        .sum()
+        .sum::<f64>()
+        // Somme vide = -0.0 en Rust : la fiche PER affichait « Eva · -0 € ».
+        + 0.0
 }
 
 /// Marginal bracket rate at a given household income (for display).
@@ -350,8 +356,32 @@ mod tests {
 
     #[test]
     fn test_impot_par_part_progressive() {
-        let expected = 0.11 * (29_315.0 - 11_497.0) + 0.30 * (40_000.0 - 29_315.0);
+        let expected = 0.11 * (29_579.0 - 11_600.0) + 0.30 * (40_000.0 - 29_579.0);
         assert!((impot_par_part(40_000.0) - expected).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_brackets_are_lf_2026() {
+        // Barème LF 2026 (loi 2026-103, revenus 2025) : 11 600 / 29 579 / 84 577 / 181 917.
+        let finite: Vec<f64> = brackets().iter().filter_map(|b| b.up_to).collect();
+        assert_eq!(finite, vec![11_600.0, 29_579.0, 84_577.0, 181_917.0]);
+        let rates: Vec<f64> = brackets().iter().map(|b| b.rate).collect();
+        assert_eq!(rates, vec![0.0, 0.11, 0.30, 0.41, 0.45]);
+    }
+
+    #[test]
+    fn test_brackets_file_is_dated_and_sourced() {
+        // Chaque fichier de règles dit son millésime et d'où viennent ses chiffres,
+        // pour qu'une mise à jour annuelle se fasse en vérifiant des sources.
+        let raw: serde_json::Value = serde_json::from_str(BRACKETS_JSON).unwrap();
+        assert_eq!(raw["year"], 2026);
+        let sources = raw["sources"].as_array().expect("sources[] attendu");
+        assert!(!sources.is_empty());
+        for s in sources {
+            assert!(s["url"].as_str().is_some_and(|u| u.starts_with("https://")), "url manquante : {s}");
+            assert!(s["date"].as_str().is_some_and(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()),
+                "date AAAA-MM-JJ manquante : {s}");
+        }
     }
 
     #[test]
@@ -397,10 +427,10 @@ mod tests {
         // Pins the 41% and 45% bands so the downstream IR(R)-IR(R-v) differential
         // is anchored at the high end, not just the 30% band.
         // 250 000 €: full slices of the 4 lower bands + 45% on the remainder.
-        let expected = 0.11 * (29_315.0 - 11_497.0)
-            + 0.30 * (83_823.0 - 29_315.0)
-            + 0.41 * (180_294.0 - 83_823.0)
-            + 0.45 * (250_000.0 - 180_294.0);
+        let expected = 0.11 * (29_579.0 - 11_600.0)
+            + 0.30 * (84_577.0 - 29_579.0)
+            + 0.41 * (181_917.0 - 84_577.0)
+            + 0.45 * (250_000.0 - 181_917.0);
         assert!((impot_par_part(250_000.0) - expected).abs() < 0.01);
     }
 
@@ -588,7 +618,7 @@ mod tests {
     #[test]
     fn test_simulate_reports_reached_marginal_bracket() {
         // 50k income / 1 part, +3000 deductible → taxable lands at 47 000,
-        // which is in the 30% band (29 315 < 47 000 < 83 823).
+        // which is in the 30% band (29 579 < 47 000 < 84 577).
         let hh = Household {
             id: "h".into(),
             label: "F".into(),
@@ -700,6 +730,34 @@ mod tests {
     fn declarant(profile: &str, income: f64, mode: CeilingMode, amount: Option<f64>) -> Declarant {
         Declarant { profile_id: profile.into(), taxable_income: income,
             ceiling_mode: mode, ceiling_amount: amount }
+    }
+
+    #[test]
+    fn test_declarant_without_per_payment_is_positive_zero() {
+        // Somme f64 vide = -0.0 en Rust : la fiche PER affichait « Eva · -0 € ».
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 2.0, mutualize_ceilings: true,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            declarants: vec![
+                declarant("a", 50_000.0, CeilingMode::Exact, Some(8000.0)),
+                declarant("b", 30_000.0, CeilingMode::Exact, Some(4000.0)),
+            ] };
+        let mut da = AppData::default_data();
+        da.accounts = vec![per_account("pa")];
+        da.entries = vec![];
+        let mut m: Map<String, AppData> = Map::new();
+        m.insert("a".into(), da);
+
+        let s = compute_tax_saving(&hh, &m, 2026);
+        for d in &s.per_declarant {
+            assert!(d.deductible.is_sign_positive(), "{}: deductible = {:?}", d.profile_id, d.deductible);
+            assert!(d.saving.is_sign_positive(), "{}: saving = {:?}", d.profile_id, d.saving);
+        }
+        let st = ceiling_status(&hh, &m, 2026);
+        for d in &st.per_declarant {
+            assert!(d.used.is_sign_positive(), "{}: used = {:?}", d.profile_id, d.used);
+        }
+        let json = serde_json::to_string(&(&s, &st)).unwrap();
+        assert!(!json.contains("-0.0"), "{json}");
     }
 
     #[test]

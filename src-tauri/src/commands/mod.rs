@@ -198,8 +198,11 @@ pub async fn build_dashboard_data(
     };
     let account_returns = crate::history::account_returns(&data, &account_history, today);
 
-    // Refresh HTML dashboard with real portfolio values — owner only
-    if scope == Scope::Owner {
+    // Refresh HTML dashboard with real portfolio values — owner only. Sauté tant
+    // que le profil n'a pas de dossier : les GET ne le créent plus, et
+    // refresh_dashboard écrit dedans (panique sur dossier absent).
+    let profile_dir_exists = storage::dashboard_file_path(profile).parent().is_some_and(|d| d.is_dir());
+    if scope == Scope::Owner && profile_dir_exists {
         let profile_owned = profile.to_string();
         let mut all_pv = HashMap::new();
         all_pv.insert(profile_owned.clone(), portfolio_values.clone());
@@ -207,14 +210,34 @@ pub async fn build_dashboard_data(
     }
 
     let maturities = crate::envelopes::compute_maturities(&data, today);
-    let gain_by_account: HashMap<String, f64> =
+    let line_gains: HashMap<String, f64> =
         portfolios.iter().map(|(id, p)| (id.clone(), p.total_gain)).collect();
+    let gain_by_account = crate::exit_tax::taxable_gain_by_account(&data, &portfolio_values, &line_gains);
     let matured: std::collections::HashSet<String> =
         maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
     let mut net_worth = compute_net_worth(&data, &portfolio_values);
     net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data.accounts, &gain_by_account, &matured);
 
     let allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
+
+    // Foyers fiscaux : seulement ceux dont ce profil est déclarant. Le fichier
+    // est global à l'instance ; sans ce filtre, le payload d'un profil exposait
+    // les revenus imposables des autres foyers (le front n'utilise que les siens).
+    let households: Vec<crate::storage::Household> = storage::load_households()
+        .map(|h| h.households)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|h| h.declarants.iter().any(|d| d.profile_id == profile))
+        .collect();
+    let in_households = |id: &str| households.iter().any(|h| h.id == id);
+    let tax_savings: Vec<_> = crate::commands::tax::dashboard_savings()
+        .into_iter()
+        .filter(|s| in_households(&s.household_id))
+        .collect();
+    let ceiling_status: Vec<_> = crate::commands::tax::dashboard_ceilings()
+        .into_iter()
+        .filter(|c| in_households(&c.household_id))
+        .collect();
 
     Ok(DashboardData {
         accounts: data.accounts.clone(),
@@ -235,9 +258,9 @@ pub async fn build_dashboard_data(
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
         allocation,
         maturities,
-        tax_savings: crate::commands::tax::dashboard_savings(),
-        ceiling_status: crate::commands::tax::dashboard_ceilings(),
-        households: storage::load_households().map(|h| h.households).unwrap_or_default(),
+        tax_savings,
+        ceiling_status,
+        households,
         history, period_perf, dividends_received, account_history, account_returns,
     })
 }

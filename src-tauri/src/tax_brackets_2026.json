@@ -1,12 +1,19 @@
 {
   "year": 2026,
+  "income_year": 2025,
+  "law": "Loi n° 2026-103 du 19 février 2026 de finances pour 2026",
+  "note": "Barème IR voté le plus récent. Les versements PER 2026 se déduisent des revenus 2026, qui relèveront du barème LF 2027 (PLF 2027 non voté au 2026-11-11) : remplacer les tranches à sa promulgation. pass = PASS 2025 (47 100 €), qui fixe le plafond PER des versements 2026 ; passer à 48 060 € (PASS 2026) pour les versements 2027. sources[].date = date de consultation.",
+  "sources": [
+    { "what": "barème IR revenus 2025 (publié le 2026-02-23)", "url": "https://www.service-public.gouv.fr/particuliers/actualites/A18045", "date": "2026-11-11" },
+    { "what": "PASS 2025 = 47 100 €, PASS 2026 = 48 060 € (arrêté du 22/12/2025)", "url": "https://www.legisocial.fr/reperes-sociaux/plafond-securite-sociale-2026.html", "date": "2026-11-11" }
+  ],
   "pass": 47100,
   "parts_per_child": [0.5, 0.5, 1.0],
   "brackets": [
-    { "up_to": 11497,  "rate": 0.00 },
-    { "up_to": 29315,  "rate": 0.11 },
-    { "up_to": 83823,  "rate": 0.30 },
-    { "up_to": 180294, "rate": 0.41 },
+    { "up_to": 11600,  "rate": 0.00 },
+    { "up_to": 29579,  "rate": 0.11 },
+    { "up_to": 84577,  "rate": 0.30 },
+    { "up_to": 181917, "rate": 0.41 },
     { "up_to": null,   "rate": 0.45 }
   ]
 }

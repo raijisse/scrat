@@ -34,7 +34,9 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
             let portfolio = portfolio_values.get(&account.id).copied().unwrap_or(0.0);
             cash + portfolio
         })
-        .sum();
+        .sum::<f64>()
+        // Somme vide = -0.0 en Rust, que le front affiche « -0 € » ; `+ 0.0` le ramène à 0.
+        + 0.0;
 
     let properties: Vec<PropertySummary> = data
         .properties
@@ -67,7 +69,7 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
         })
         .collect();
 
-    let total_equity: f64 = properties.iter().map(|p| p.equity).sum();
+    let total_equity: f64 = properties.iter().map(|p| p.equity).sum::<f64>() + 0.0; // cf. -0.0 ci-dessus
 
     NetWorth {
         total_savings,
@@ -127,6 +129,20 @@ mod tests {
         assert_eq!(nw.total_equity, 0.0);
         assert_eq!(nw.total, 12500.0);
         assert!(nw.properties.is_empty());
+    }
+
+    #[test]
+    fn test_empty_sums_are_positive_zero() {
+        // La somme f64 d'un itérateur vide vaut -0.0 en Rust : le front l'affichait
+        // « -0 € ». Ni l'immo absent ni un profil sans compte ne doivent en produire.
+        let mut data = base_data();
+        data.accounts.clear();
+        let nw = compute_net_worth(&data, &HashMap::new());
+        assert!(nw.total_equity.is_sign_positive(), "total_equity = {:?}", nw.total_equity);
+        assert!(nw.total_savings.is_sign_positive(), "total_savings = {:?}", nw.total_savings);
+        assert!(nw.total.is_sign_positive());
+        let json = serde_json::to_string(&nw).unwrap();
+        assert!(!json.contains("-0.0"), "{json}");
     }
 
     #[test]

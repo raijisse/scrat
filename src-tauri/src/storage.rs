@@ -35,6 +35,9 @@ pub enum StorageError {
     /// Business-rule rejection (e.g. duplicate id) — the message is already
     /// user-facing, so Display passes it through verbatim (no prefix).
     Conflict(String),
+    /// Id de profil hors du motif sûr (cf. validate_profile_id) : il deviendrait
+    /// un chemin disque arbitraire. Le serveur répond 400.
+    InvalidProfile(String),
 }
 
 impl fmt::Display for StorageError {
@@ -43,6 +46,7 @@ impl fmt::Display for StorageError {
             StorageError::Io(e) => write!(f, "I/O error: {}", e),
             StorageError::Json(e) => write!(f, "JSON error: {}", e),
             StorageError::Conflict(msg) => write!(f, "{}", msg),
+            StorageError::InvalidProfile(id) => write!(f, "identifiant de profil invalide : {id:?}"),
         }
     }
 }
@@ -595,6 +599,35 @@ fn profiles_file_path() -> PathBuf {
     base_dir().join("profiles.json")
 }
 
+/// Noms d'entrées de base_dir qui ne sont pas des profils (le cache de cours
+/// vit dans /data/cache sur la VM, cf. deploy/Dockerfile).
+const RESERVED_PROFILE_IDS: &[&str] = &["cache"];
+
+/// L'id de profil vient du chemin HTTP et devient un nom de dossier : seul un
+/// slug sûr passe (`^[a-z0-9][a-z0-9_-]{0,63}$`, hors noms réservés), ce qui
+/// exclut séparateurs, « .. », chemins absolus et collisions avec base_dir.
+/// Même alphabet que slugify() côté front (src/utils/profileId.ts).
+pub fn validate_profile_id(id: &str) -> Result<(), StorageError> {
+    let bytes = id.as_bytes();
+    let valid = !bytes.is_empty()
+        && bytes.len() <= 64
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+        && !RESERVED_PROFILE_IDS.contains(&id);
+    if valid { Ok(()) } else { Err(StorageError::InvalidProfile(id.to_string())) }
+}
+
+/// Un profil existe s'il est listé dans profiles.json (ou la liste par défaut
+/// tant que le fichier n'existe pas) ou s'il a déjà un data.json. Lecture pure.
+pub fn profile_exists(id: &str) -> Result<bool, StorageError> {
+    validate_profile_id(id)?;
+    if data_file_path(id).exists() {
+        return Ok(true);
+    }
+    let config = read_profiles()?.unwrap_or_else(default_profiles);
+    Ok(config.profiles.iter().any(|p| p.id == id))
+}
+
 fn profile_dir(profile: &str) -> PathBuf {
     base_dir().join(profile)
 }
@@ -611,19 +644,31 @@ pub fn unified_dashboard_path() -> PathBuf {
     base_dir().join("dashboard.html")
 }
 
-pub fn load_profiles() -> Result<ProfilesConfig, StorageError> {
+fn default_profiles() -> ProfilesConfig {
+    ProfilesConfig {
+        profiles: vec![
+            Profile { id: "regis".into(), name: "Régis".into(), color: "#00ff9f".into() },
+        ],
+    }
+}
+
+fn read_profiles() -> Result<Option<ProfilesConfig>, StorageError> {
     let path = profiles_file_path();
-    if path.exists() {
-        let content = fs::read_to_string(&path)?;
-        Ok(serde_json::from_str(&content)?)
-    } else {
-        let config = ProfilesConfig {
-            profiles: vec![
-                Profile { id: "regis".into(), name: "Régis".into(), color: "#00ff9f".into() },
-            ],
-        };
-        save_profiles(&config)?;
-        Ok(config)
+    if !path.exists() {
+        return Ok(None);
+    }
+    let content = fs::read_to_string(&path)?;
+    Ok(Some(serde_json::from_str(&content)?))
+}
+
+pub fn load_profiles() -> Result<ProfilesConfig, StorageError> {
+    match read_profiles()? {
+        Some(config) => Ok(config),
+        None => {
+            let config = default_profiles();
+            save_profiles(&config)?;
+            Ok(config)
+        }
     }
 }
 
@@ -711,6 +756,7 @@ fn migrate_to_profiles_if_needed() {
 // --- Data loading/saving (profile-aware) ---
 
 pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
+    validate_profile_id(profile)?;
     migrate_to_profiles_if_needed();
     let path = data_file_path(profile);
     if path.exists() {
@@ -758,13 +804,16 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
             Ok(serde_json::from_str(&content)?)
         }
     } else {
-        let data = AppData::default_data();
-        save_data(profile, &data)?;
-        Ok(data)
+        // Lecture pure : un GET (même avec un lien de partage en lecture seule)
+        // ne crée ni dossier ni data.json. default_data() est déterministe, donc
+        // la première écriture persiste exactement ce que les lectures ont montré.
+        // L'existence du profil est vérifiée en amont (web_server::profile_guard).
+        Ok(AppData::default_data())
     }
 }
 
 pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
+    validate_profile_id(profile)?;
     let path = data_file_path(profile);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -827,13 +876,22 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
 pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
-    let len_before = data.entries.len();
-    data.entries.retain(|e| e.id != entry_id);
-    let deleted = data.entries.len() < len_before;
-    if deleted {
-        save_data(profile, &data)?;
+    let Some(pos) = data.entries.iter().position(|e| e.id == entry_id) else {
+        return Ok(false);
+    };
+    let removed = data.entries.remove(pos);
+    // Miroir de add_entry : un versement positif avait été ajouté au Total versé
+    // saisi ; le retirer, sinon corriger une saisie (supprimer + ressaisir) le
+    // gonfle. Borné à 0 si l'utilisateur a entre-temps saisi un total plus bas.
+    if removed.contribution > 0.0 {
+        if let Some(account) = data.accounts.iter_mut().find(|a| a.id == removed.account_id) {
+            if let Some(ref mut td) = account.total_deposits {
+                *td = (*td - removed.contribution).max(0.0);
+            }
+        }
     }
-    Ok(deleted)
+    save_data(profile, &data)?;
+    Ok(true)
 }
 
 pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_targets: &[(String, f64)]) {
@@ -1232,6 +1290,7 @@ pub fn unlock_badge(profile: &str, badge_id: String, date: NaiveDate) -> Result<
 }
 
 pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
+    validate_profile_id(&profile.id)?;
     let _guard = write_lock();
     let mut config = load_profiles()?;
     // Single chokepoint for both the Tauri command and the HTTP handler: the
@@ -1919,6 +1978,46 @@ mod tests {
         });
     }
 
+    #[test]
+    fn delete_entry_reverts_its_total_deposits_increment() {
+        // add_entry ajoute un versement positif au « Total versé » ; le supprimer
+        // (saisie erronée, ou correction = suppression + nouvelle saisie) doit
+        // le retirer, sinon le versé gonfle à chaque correction.
+        with_temp_data_dir(|| {
+            let d = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+            let td = |id: &str| load_data("regis").unwrap().accounts.iter().find(|x| x.id == id).unwrap().total_deposits;
+            let a = add_account("regis", "PEA".into(), EnvelopeType::Pea, 0.0, 0.0, None, Some(1000.0)).unwrap();
+
+            let e = add_entry("regis", a.id.clone(), d, 500.0, 1500.0, false).unwrap();
+            assert_eq!(td(&a.id), Some(1500.0));
+            assert!(delete_entry("regis", &e.id).unwrap());
+            assert_eq!(td(&a.id), Some(1000.0));
+
+            // Correction : suppression puis nouvelle saisie → versé inchangé.
+            let e = add_entry("regis", a.id.clone(), d, 300.0, 1300.0, false).unwrap();
+            delete_entry("regis", &e.id).unwrap();
+            add_entry("regis", a.id.clone(), d, 300.0, 1300.0, false).unwrap();
+            assert_eq!(td(&a.id), Some(1300.0));
+
+            // Un retrait n'a jamais touché le versé : sa suppression non plus.
+            let w = add_entry("regis", a.id.clone(), d, -200.0, 1100.0, false).unwrap();
+            delete_entry("regis", &w.id).unwrap();
+            assert_eq!(td(&a.id), Some(1300.0));
+
+            // Valeur saisie à la main plus basse que le versement : bornée à 0.
+            let big = add_entry("regis", a.id.clone(), d, 5000.0, 6300.0, false).unwrap();
+            update_account("regis", &a.id, "PEA".into(), EnvelopeType::Pea, None, 0.0, Some(100.0)).unwrap();
+            delete_entry("regis", &big.id).unwrap();
+            assert_eq!(td(&a.id), Some(0.0));
+
+            // Sans Total versé saisi, rien n'est inventé.
+            let b = add_account("regis", "CTO".into(), EnvelopeType::Cto, 0.0, 0.0, None, None).unwrap();
+            let e = add_entry("regis", b.id.clone(), d, 400.0, 400.0, false).unwrap();
+            delete_entry("regis", &e.id).unwrap();
+            assert_eq!(td(&b.id), None);
+        });
+    }
+
     fn with_temp_data_dir<T>(f: impl FnOnce() -> T) -> T {
         use std::sync::{Mutex, OnceLock};
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -1987,6 +2086,64 @@ mod tests {
             let config = load_profiles().unwrap();
             assert_eq!(config.profiles.len(), before + 1, "no second entry must have been created");
             assert_eq!(config.profiles.iter().filter(|p| p.id == "eva").count(), 1);
+        });
+    }
+
+    #[test]
+    fn validate_profile_id_accepts_safe_slugs_only() {
+        // L'id de profil devient un nom de dossier : tout ce qui n'est pas un slug
+        // sûr (séparateur, «..», majuscule, accent, nom réservé) est refusé.
+        for ok in ["eva", "regis", "bianca", "jean-pierre", "profil-2", "a_b", "0"] {
+            assert!(validate_profile_id(ok).is_ok(), "{ok} doit être accepté");
+        }
+        let too_long = "a".repeat(65);
+        for bad in ["", "..", ".", "../x", "..\\x", "a/b", "/abs", "Eva", "éva", "-x", "_x", " x", "x ",
+                    "a.b", "cache", too_long.as_str()] {
+            assert!(
+                matches!(validate_profile_id(bad), Err(StorageError::InvalidProfile(_))),
+                "{bad:?} doit être refusé"
+            );
+        }
+        assert!(validate_profile_id(&"a".repeat(64)).is_ok());
+    }
+
+    #[test]
+    fn load_data_never_writes_and_rejects_unsafe_ids() {
+        with_temp_data_dir(|| {
+            let base = resolve_base_dir().unwrap();
+            // Profil sans fichier : données par défaut en mémoire, rien sur disque.
+            let data = load_data("zzz").unwrap();
+            assert_eq!(data.accounts.len(), AppData::default_data().accounts.len());
+            assert!(!base.join("zzz").exists(), "une lecture ne doit pas créer de dossier");
+            assert!(matches!(load_data("../escaped"), Err(StorageError::InvalidProfile(_))));
+            assert!(!base.join("../escaped").exists());
+            assert!(matches!(save_data("../escaped", &data), Err(StorageError::InvalidProfile(_))));
+            assert!(!base.join("../escaped").exists());
+        });
+    }
+
+    #[test]
+    fn profile_exists_reads_without_writing() {
+        with_temp_data_dir(|| {
+            let base = resolve_base_dir().unwrap();
+            // Sans profiles.json, la liste par défaut (« regis ») fait foi, sans être écrite.
+            assert!(profile_exists("regis").unwrap());
+            assert!(!profile_exists("zzz").unwrap());
+            assert!(!base.join("profiles.json").exists());
+            // Un dossier de données existant suffit (profil hérité absent de profiles.json).
+            save_data("legacy", &AppData::default_data()).unwrap();
+            assert!(profile_exists("legacy").unwrap());
+            assert!(matches!(profile_exists("../x"), Err(StorageError::InvalidProfile(_))));
+        });
+    }
+
+    #[test]
+    fn add_profile_rejects_unsafe_id() {
+        with_temp_data_dir(|| {
+            let err = add_profile(Profile { id: "../x".into(), name: "X".into(), color: "#000".into() })
+                .expect_err("id dangereux refusé");
+            assert!(matches!(err, StorageError::InvalidProfile(_)));
+            assert!(!load_profiles().unwrap().profiles.iter().any(|p| p.id == "../x"));
         });
     }
 

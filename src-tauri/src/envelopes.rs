@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Plafonds réglementaires — update yearly by adding a new file
-/// and switching this include (a data diff, not a code change).
+/// Plafonds réglementaires, figés à la compilation. Revérifier chaque année
+/// (sources et `note` dans le JSON) ; un changement de plafond est un diff de
+/// données, pas de code. Pas de sélection par année : un seul millésime embarqué.
 const RULES_JSON: &str = include_str!("envelope_rules_2026.json");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -59,33 +60,61 @@ pub struct EnvelopeSummary {
     pub near_limit: bool,
 }
 
+/// Versements cumulés : les retraits ne les réduisent pas (règle PEA).
+/// total_deposits (entretenu par add_entry, inclut le pré-tracking) fait foi
+/// quand il est défini ; sinon reconstruction depuis les entries.
+fn cumulated_deposits(data: &AppData, account: &storage::Account) -> f64 {
+    account.total_deposits.unwrap_or_else(|| {
+        account.initial_balance
+            + data
+                .entries
+                .iter()
+                .filter(|e| e.account_id == account.id && e.contribution > 0.0)
+                .map(|e| e.contribution)
+                .sum::<f64>()
+    })
+}
+
 pub fn compute_envelope_summaries(data: &AppData) -> Vec<EnvelopeSummary> {
+    // Loi PACTE (CMF L221-32-1) : le plafond PEA-PME (225 000 €) est commun aux
+    // versements PEA + PEA-PME du même titulaire (un profil = un titulaire).
+    // Le PEA garde en plus son propre plafond de 150 000 €.
+    let deposits_of = |t: EnvelopeType| -> f64 {
+        data.accounts
+            .iter()
+            .filter(|a| a.envelope_type == t)
+            .map(|a| cumulated_deposits(data, a))
+            .sum::<f64>()
+    };
+    let pea_deposits = deposits_of(EnvelopeType::Pea);
+    let pme_deposits = deposits_of(EnvelopeType::PeaPme);
+    let shared_plafond = rule_for(EnvelopeType::PeaPme).plafond;
+
     data.accounts
         .iter()
         .map(|account| {
             let rule = rule_for(account.envelope_type);
             let (basis_amount, remaining, pct, near_limit) = match (rule.plafond, rule.basis) {
                 (Some(plafond), Some(basis)) => {
-                    let amount = match basis {
+                    let own = match basis {
                         Basis::Balance => storage::latest_balance(data, account),
-                        Basis::Deposits => {
-                            // Versements cumulés : les retraits ne les réduisent pas (règle PEA).
-                            // total_deposits (entretenu par add_entry, inclut le pré-tracking)
-                            // fait foi quand il est défini ; sinon reconstruction depuis les entries.
-                            account.total_deposits.unwrap_or_else(|| {
-                                account.initial_balance
-                                    + data
-                                        .entries
-                                        .iter()
-                                        .filter(|e| e.account_id == account.id && e.contribution > 0.0)
-                                        .map(|e| e.contribution)
-                                        .sum::<f64>()
-                            })
-                        }
+                        Basis::Deposits => cumulated_deposits(data, account),
                     };
+                    // Le PEA-PME se jauge sur le cumul ; le PEA reste jaugé sur ses
+                    // propres versements, mais sa marge est bornée par le plafond commun.
+                    let amount = match account.envelope_type {
+                        EnvelopeType::PeaPme => own + pea_deposits,
+                        _ => own,
+                    };
+                    let mut remaining = (plafond - amount).max(0.0);
+                    if account.envelope_type == EnvelopeType::Pea {
+                        if let Some(shared) = shared_plafond {
+                            remaining = remaining.min((shared - pea_deposits - pme_deposits).max(0.0));
+                        }
+                    }
                     let raw_pct = (amount / plafond) * 100.0;
                     let pct = raw_pct.clamp(0.0, 100.0);
-                    (amount, (plafond - amount).max(0.0), pct, raw_pct >= NEAR_LIMIT_PCT)
+                    (amount, remaining, pct, raw_pct >= NEAR_LIMIT_PCT)
                 }
                 _ => (0.0, 0.0, 0.0, false),
             };
@@ -251,6 +280,61 @@ mod tests {
         assert_eq!(s.remaining, 100000.0);
     }
 
+    fn deposits_account(id: &str, envelope: EnvelopeType, deposits: f64) -> Account {
+        let mut a = account(envelope, 0.0);
+        a.id = id.into();
+        a.total_deposits = Some(deposits);
+        a
+    }
+
+    fn summary<'a>(all: &'a [EnvelopeSummary], id: &str) -> &'a EnvelopeSummary {
+        all.iter().find(|s| s.account_id == id).unwrap()
+    }
+
+    #[test]
+    fn test_pea_pme_ceiling_is_shared_with_pea() {
+        // Loi PACTE (CMF L221-32-1) : 225 000 € de versements cumulés PEA + PEA-PME.
+        // PEA plein à 150 000 → il ne reste que 75 000 sur le PEA-PME.
+        let mut data = AppData::default_data();
+        data.accounts = vec![
+            deposits_account("pea", EnvelopeType::Pea, 150_000.0),
+            deposits_account("pme", EnvelopeType::PeaPme, 0.0),
+        ];
+        data.entries = vec![];
+        let all = compute_envelope_summaries(&data);
+        let pme = summary(&all, "pme");
+        assert_eq!(pme.basis_amount, 150_000.0);
+        assert_eq!(pme.remaining, 75_000.0);
+        assert!((pme.pct - 150_000.0 / 225_000.0 * 100.0).abs() < 1e-9);
+        assert_eq!(summary(&all, "pea").remaining, 0.0);
+    }
+
+    #[test]
+    fn test_pea_remaining_bounded_by_shared_ceiling() {
+        // PEA-PME déjà à 200 000 : le PEA (10 000 versés) ne peut plus recevoir que
+        // 15 000, pas 140 000.
+        let mut data = AppData::default_data();
+        data.accounts = vec![
+            deposits_account("pea", EnvelopeType::Pea, 10_000.0),
+            deposits_account("pme", EnvelopeType::PeaPme, 200_000.0),
+        ];
+        data.entries = vec![];
+        let all = compute_envelope_summaries(&data);
+        let pea = summary(&all, "pea");
+        assert_eq!(pea.basis_amount, 10_000.0);
+        assert_eq!(pea.remaining, 15_000.0);
+        assert_eq!(summary(&all, "pme").remaining, 15_000.0);
+    }
+
+    #[test]
+    fn test_pea_pme_alone_keeps_its_own_ceiling() {
+        let mut data = AppData::default_data();
+        data.accounts = vec![deposits_account("pme", EnvelopeType::PeaPme, 25_000.0)];
+        data.entries = vec![];
+        let all = compute_envelope_summaries(&data);
+        assert_eq!(summary(&all, "pme").remaining, 200_000.0);
+    }
+
     #[test]
     fn test_balance_over_plafond_clamps() {
         // Intérêts capitalisés au-delà du plafond : légal, pas une erreur
@@ -292,6 +376,19 @@ mod tests {
             assert!(keys.contains(&k), "missing key {k}");
         }
         assert_eq!(rules().len(), 11);
+    }
+
+    #[test]
+    fn test_rules_file_is_dated_and_sourced() {
+        let raw: serde_json::Value = serde_json::from_str(RULES_JSON).unwrap();
+        assert_eq!(raw["year"], 2026);
+        let sources = raw["sources"].as_array().expect("sources[] attendu");
+        assert!(!sources.is_empty());
+        for s in sources {
+            assert!(s["url"].as_str().is_some_and(|u| u.starts_with("https://")), "url manquante : {s}");
+            assert!(s["date"].as_str().is_some_and(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()),
+                "date AAAA-MM-JJ manquante : {s}");
+        }
     }
 
     #[test]
