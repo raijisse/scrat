@@ -26,6 +26,7 @@ export function ObjectifsPage() {
 
   return (
     <div className="objectifs-page">
+      <h1 className="page-title">Objectifs</h1>
       <section className="objectifs-section">
         <header className="dashboard-divider"><span>Objectif long terme</span></header>
         <UltimateTargetCard

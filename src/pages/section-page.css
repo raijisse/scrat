@@ -7,9 +7,12 @@
   padding-bottom: 4px;
 }
 
+/* Même titre de page partout (cf. .page-title dans styles.css). */
 .section-page-header h1 {
-  font-size: 1.1rem;
-  font-weight: 600;
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  color: var(--text-bright);
   margin: 0;
 }
 

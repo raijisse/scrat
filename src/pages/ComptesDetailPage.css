@@ -3,10 +3,9 @@
    Elle tenait dans une colonne de 720px où le donut géographique avait le même
    poids visuel que le solde. La largeur est ce qui rend l'étage 2 possible.
    ───────────────────────────────────────────────────────────────────────────── */
+/* Largeur : celle de toutes les pages (--page-max, posée sur .route-transition). */
 .compte-detail {
   padding: 0;
-  max-width: 1120px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
@@ -24,7 +23,7 @@
   font-size: 13px;
 }
 .compte-detail-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.compte-detail-head h1 { font-size: 20px; margin: 0; }
+.compte-detail-head h1 { font-size: var(--fs-5); font-weight: var(--fw-strong); margin: 0; }
 .compte-detail-head .account-dot { align-self: center; }
 .compte-detail-head .compte-detail-maturity { font-size: 12px; color: var(--text-secondary); margin: 0; }
 .compte-detail-envelope-btn { margin-left: auto; flex-shrink: 0; }

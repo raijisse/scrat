@@ -451,6 +451,29 @@ body {
   color: var(--text-tertiary);
 }
 
+/* Le titre de page : un seul, au même cran partout (--fs-5). Trois routes n'en
+   avaient pas, les autres oscillaient entre 17,6 px/600 et 20 px/700. */
+.page-title {
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  color: var(--text-bright);
+  margin: 0 0 var(--sp-4);
+}
+
+/* Présent pour les lecteurs d'écran et le plan du document, invisible à l'œil. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Le symbole monétaire accompagne le montant, il ne le concurrence pas :
    plus petit, plus pâle, remonté sur la hauteur d'x. Avec un plancher — à 46 %
    d'un montant de ligne il tomberait à 5 px et deviendrait illisible. */

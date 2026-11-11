@@ -19,7 +19,7 @@ import { CumulGate } from "./components/CumulGate";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
-import { applyTheme, getStoredTheme } from "./utils/theme";
+import { applyTheme, migrateLegacyTheme, STORAGE_KEY as THEME_KEY } from "./utils/theme";
 import { applyScale, getStoredScale } from "./utils/appearance";
 import { PrivacyProvider } from "./PrivacyContext";
 import { PerfUnitProvider } from "./PerfUnitContext";
@@ -27,8 +27,13 @@ import { OnboardingGate } from "./components/OnboardingGate";
 import { TourProvider } from "./components/tour/TourProvider";
 import { TourPanel } from "./components/tour/TourPanel";
 
-// Apply theme + appearance before first paint
-applyTheme(getStoredTheme());
+// Apply theme + appearance before first paint.
+// Lecture seule, pas getStoredTheme() : celui-ci ENREGISTRE « halo » par défaut,
+// et ce module est évalué avant l'écran de connexion web, qui doit pouvoir
+// suivre le thème du système tant que rien n'a été choisi.
+let storedTheme: string | null = null;
+try { storedTheme = localStorage.getItem(THEME_KEY); } catch { /* stockage indisponible */ }
+applyTheme(migrateLegacyTheme(storedTheme));
 applyScale(getStoredScale());
 
 function AppOverlays() {

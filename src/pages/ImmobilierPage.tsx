@@ -16,6 +16,7 @@ export function ImmobilierPage() {
 
   return (
     <div className="patrimoine-page">
+      <h1 className="page-title">Immobilier</h1>
       {/* ── Propriétés immobilières ── */}
       {netWorth && netWorth.properties.length > 0 && (
         <section className="patrimoine-section">

@@ -217,6 +217,8 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-page">
+      {/* Titre pour le plan du document : le hero porte déjà « Patrimoine net ». */}
+      <h1 className="sr-only">Dashboard</h1>
       {!isCumul && <MonthlyReviewNudge />}
       {/* ── Hero (chart as background layer, one period selector) ── */}
       <Hero
