@@ -10,7 +10,7 @@ use uuid::Uuid;
 /// Process-global write lock. Serializes the load→mutate→save critical section
 /// of every mutating function so concurrent writers cannot lose updates.
 /// NOTE: never call this from inside load_data/save_data — std Mutex is not reentrant.
-fn write_lock() -> MutexGuard<'static, ()> {
+pub(crate) fn write_lock() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
@@ -580,7 +580,7 @@ pub struct ProfilesConfig {
     pub profiles: Vec<Profile>,
 }
 
-fn base_dir() -> PathBuf {
+pub(crate) fn base_dir() -> PathBuf {
     resolve_base_dir().unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -649,7 +649,7 @@ fn profiles_file_path() -> PathBuf {
     base_dir().join("profiles.json")
 }
 
-fn profile_dir(profile: &str) -> PathBuf {
+pub(crate) fn profile_dir(profile: &str) -> PathBuf {
     base_dir().join(profile)
 }
 
@@ -671,7 +671,7 @@ pub fn validate_profile_id(id: &str) -> Result<(), StorageError> {
 }
 
 /// Display names: trimmed, non-empty, at most 60 characters.
-fn clean_profile_name(name: &str) -> Result<String, StorageError> {
+pub(crate) fn clean_profile_name(name: &str) -> Result<String, StorageError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(StorageError::Invalid("Le nom du profil ne peut pas être vide".into()));
@@ -1343,7 +1343,7 @@ pub fn rename_profile(id: &str, name: &str) -> Result<Profile, StorageError> {
 pub const TRASH_DIR: &str = "_trash";
 
 /// `_trash/<YYYY-MM-DD_HHMMSS>-<name>`, made unique if needed.
-fn new_trash_slot(name: &str) -> PathBuf {
+pub(crate) fn new_trash_slot(name: &str) -> PathBuf {
     let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
     let trash = base_dir().join(TRASH_DIR);
     let mut slot = trash.join(format!("{stamp}-{name}"));

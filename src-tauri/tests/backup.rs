@@ -1,0 +1,146 @@
+//! Export / restauration de toute l'instance (profils, données, foyers).
+//! Format : un JSON unique versionné (`format` + `schema_version`).
+//! Exclus : config.json (code d'accès), shares.json (liens de partage),
+//! cache des cours, corbeille et sauvegardes.
+
+mod common;
+
+use scrat_lib::backup::{self, ExportBundle, EXPORT_FORMAT};
+use scrat_lib::storage::{self, Declarant, EnvelopeType, Household, Profile, StorageError, SCHEMA_VERSION};
+
+fn profile(id: &str, name: &str) -> Profile {
+    Profile { id: id.into(), name: name.into(), color: "#7c3aed".into() }
+}
+
+/// Instance « Camille & Sam » : 2 profils, des comptes, une saisie, un foyer,
+/// un code d'accès et un lien de partage (qui ne doivent PAS sortir).
+fn seed_instance() {
+    storage::add_profile(profile("camille", "Camille")).unwrap();
+    storage::add_profile(profile("sam", "Sam")).unwrap();
+    let a = storage::add_account("camille", "Livret A".into(), EnvelopeType::LivretA, 1000.0, 0.0, None, None).unwrap();
+    storage::add_entry("camille", a.id, chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), 100.0, 1100.0, false).unwrap();
+    storage::add_account("sam", "PEA".into(), EnvelopeType::Pea, 5000.0, 0.0, None, None).unwrap();
+    storage::set_household(Household {
+        id: "foyer".into(), label: "Foyer".into(), parts: 2.0,
+        declarants: vec![
+            Declarant { profile_id: "camille".into(), taxable_income: 40000.0, ceiling_mode: Default::default(), ceiling_amount: None },
+            Declarant { profile_id: "sam".into(), taxable_income: 30000.0, ceiling_mode: Default::default(), ceiling_amount: None },
+        ],
+        mutualize_ceilings: false, modified_at: chrono::Utc::now(),
+    }).unwrap();
+    storage::load_config().unwrap();
+    storage::add_share("Parent".into(), None).unwrap();
+}
+
+#[test]
+fn export_contains_profiles_data_households_but_no_secrets() {
+    let (_dir, _g) = common::set_temp_data_dir("backup-export");
+    seed_instance();
+    let token = storage::load_config().unwrap().web_token;
+    let share = storage::load_shares().unwrap().tokens[0].token.clone();
+
+    let bundle = backup::export_bundle().unwrap();
+    assert_eq!(bundle.format, EXPORT_FORMAT);
+    assert_eq!(bundle.schema_version, SCHEMA_VERSION);
+    assert_eq!(bundle.profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["camille", "sam"]);
+    assert_eq!(bundle.data["camille"].entries.len(), 1);
+    assert_eq!(bundle.data["sam"].accounts[0].label, "PEA");
+    assert_eq!(bundle.households.households.len(), 1);
+
+    let json = serde_json::to_string(&bundle).unwrap();
+    assert!(!json.contains(&token), "le code d'accès ne sort jamais dans un export");
+    assert!(!json.contains(&share), "les liens de partage ne sortent pas");
+}
+
+#[test]
+fn export_then_restore_on_a_new_instance_roundtrips() {
+    let bundle_json = {
+        let (_dir, _g) = common::set_temp_data_dir("backup-roundtrip-src");
+        seed_instance();
+        serde_json::to_string(&backup::export_bundle().unwrap()).unwrap()
+    };
+    let (dir, _g) = common::set_temp_data_dir("backup-roundtrip-dst");
+    let bundle: ExportBundle = backup::parse_bundle(bundle_json.as_bytes()).unwrap();
+    let report = backup::import_bundle(bundle).unwrap();
+    assert_eq!(report.profiles, 2);
+
+    let ids: Vec<_> = storage::load_profiles().unwrap().profiles.into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, ["camille", "sam"]);
+    assert_eq!(storage::load_data("camille").unwrap().entries[0].balance, 1100.0);
+    assert_eq!(storage::load_data("sam").unwrap().accounts[0].initial_balance, 5000.0);
+    assert_eq!(storage::load_households().unwrap().households[0].declarants.len(), 2);
+    assert!(!dir.join("shares.json").exists(), "aucun lien de partage importé");
+}
+
+#[test]
+fn restore_keeps_a_copy_of_the_previous_state_and_trashes_removed_profiles() {
+    let (dir, _g) = common::set_temp_data_dir("backup-restore-backup");
+    seed_instance();
+    let camille_before = std::fs::read(dir.join("camille").join("data.json")).unwrap();
+    let profiles_before = std::fs::read(dir.join("profiles.json")).unwrap();
+
+    // Sauvegarde ne contenant que « sam », avec d'autres données.
+    let mut bundle = backup::export_bundle().unwrap();
+    bundle.profiles.retain(|p| p.id == "sam");
+    bundle.data.retain(|k, _| k == "sam");
+    bundle.data.get_mut("sam").unwrap().accounts[0].label = "PEA restauré".into();
+    bundle.households.households.clear();
+
+    let report = backup::import_bundle(bundle).unwrap();
+    let backup_dir = dir.join(&report.backup);
+    assert!(report.backup.starts_with("_backups/"), "{}", report.backup);
+    assert_eq!(std::fs::read(backup_dir.join("camille").join("data.json")).unwrap(), camille_before, "état précédent conservé");
+    assert_eq!(std::fs::read(backup_dir.join("profiles.json")).unwrap(), profiles_before);
+    assert!(backup_dir.join("households.json").exists());
+
+    let ids: Vec<_> = storage::load_profiles().unwrap().profiles.into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, ["sam"]);
+    assert_eq!(storage::load_data("sam").unwrap().accounts[0].label, "PEA restauré");
+    assert!(!dir.join("camille").exists(), "profil absent de la sauvegarde : retiré de la liste active…");
+    let trashed: Vec<_> = std::fs::read_dir(dir.join(storage::TRASH_DIR)).unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+    assert!(trashed.iter().any(|n| n.ends_with("-camille")), "…mais déplacé en corbeille, pas effacé : {trashed:?}");
+    assert!(dir.join("config.json").exists(), "le code d'accès de l'instance ne change pas");
+}
+
+#[test]
+fn restore_refuses_a_newer_file_and_changes_nothing() {
+    let (dir, _g) = common::set_temp_data_dir("backup-too-new");
+    seed_instance();
+    let before = std::fs::read(dir.join("camille").join("data.json")).unwrap();
+
+    let newer = format!(r#"{{"format":"{EXPORT_FORMAT}","schema_version":{},"profiles":[],"data":{{}}}}"#, SCHEMA_VERSION + 1);
+    let err = backup::parse_bundle(newer.as_bytes()).expect_err("fichier plus récent refusé");
+    assert!(matches!(err, StorageError::TooNew { .. }), "{err}");
+
+    let mut bundle = backup::export_bundle().unwrap();
+    bundle.data.get_mut("sam").unwrap().schema_version = SCHEMA_VERSION + 1;
+    assert!(matches!(backup::import_bundle(bundle), Err(StorageError::TooNew { .. })));
+
+    assert_eq!(std::fs::read(dir.join("camille").join("data.json")).unwrap(), before);
+    assert!(!dir.join("_backups").exists(), "rien n'a été touché");
+}
+
+#[test]
+fn restore_rejects_malformed_bundles() {
+    let (_dir, _g) = common::set_temp_data_dir("backup-malformed");
+    for bad in [
+        r#"{"accounts":[]}"#.to_string(),
+        "pas du json".to_string(),
+        format!(r#"{{"format":"autre-chose","schema_version":1,"profiles":[]}}"#),
+    ] {
+        assert!(matches!(backup::parse_bundle(bad.as_bytes()), Err(StorageError::Invalid(_))), "{bad}");
+    }
+    let base = |profiles: &str, data: &str| format!(r#"{{"format":"{EXPORT_FORMAT}","schema_version":1,"profiles":{profiles},"data":{data}}}"#);
+    let empty_data = r#"{"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
+    for (profiles, data) in [
+        ("[]".to_string(), "{}".to_string()),                                                       // aucun profil
+        (r##"[{"id":"../x","name":"X","color":"#000"}]"##.to_string(), "{}".to_string()),           // id invalide
+        (r##"[{"id":"a","name":"A","color":"#000"},{"id":"a","name":"B","color":"#000"}]"##.to_string(), "{}".to_string()), // doublon
+        (r##"[{"id":"a","name":"A","color":"#000"}]"##.to_string(), format!(r#"{{"zzz":{empty_data}}}"#)), // données orphelines
+    ] {
+        let bundle = backup::parse_bundle(base(&profiles, &data).as_bytes()).unwrap();
+        assert!(matches!(backup::import_bundle(bundle), Err(StorageError::Invalid(_))), "{profiles} / {data}");
+    }
+    assert!(storage::load_profiles().unwrap().profiles.is_empty());
+}

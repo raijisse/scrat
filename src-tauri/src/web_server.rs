@@ -638,6 +638,44 @@ async fn delete_share(
 }
 
 // ---------------------------------------------------------------------------
+// Export / restore (owner-only)
+// ---------------------------------------------------------------------------
+
+/// Upper bound for a restore upload (axum's default is 2 MB, too small for
+/// years of history over several profiles).
+const IMPORT_BODY_LIMIT: usize = 64 * 1024 * 1024;
+
+/// Whole instance as one versioned JSON file, served as a download.
+async fn get_export(
+    Extension(scope): Extension<Scope>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let bundle = crate::backup::export_bundle().map_err(storage_err)?;
+    let body = serde_json::to_vec_pretty(&bundle)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let filename = format!("scrat-sauvegarde-{}.json", Local::now().format("%Y-%m-%d"));
+    Ok((
+        [
+            (CONTENT_TYPE, "application/json".to_string()),
+            (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
+        ],
+        body,
+    ))
+}
+
+/// Restores an export. The raw body is parsed here (not by the Json
+/// extractor) so a wrong or too-recent file gets a French, actionable error.
+async fn post_import(
+    Extension(scope): Extension<Scope>,
+    body: axum::body::Bytes,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let bundle = crate::backup::parse_bundle(&body).map_err(storage_err)?;
+    let report = crate::backup::import_bundle(bundle).map_err(storage_err)?;
+    Ok(Json(report))
+}
+
+// ---------------------------------------------------------------------------
 // Static file serving helpers
 // ---------------------------------------------------------------------------
 
@@ -718,6 +756,11 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/quotes", get(get_quotes_handler))
         .route("/api/shares", post(post_shares).get(get_shares))
         .route("/api/shares/{id}", axum::routing::delete(delete_share))
+        .route("/api/export", get(get_export))
+        .route(
+            "/api/import",
+            post(post_import).layer(axum::extract::DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+        )
         .with_state(quote_cache)
         .route_layer(middleware::from_fn_with_state(token, auth_middleware));
 
@@ -1124,6 +1167,52 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::CONFLICT, "dernier profil → 409");
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         assert!(String::from_utf8_lossy(&bytes).contains("dernier profil"), "message lisible pour l'UI");
+    }
+
+    #[tokio::test]
+    async fn export_is_a_download_and_import_restores_it() {
+        let (_dir, _guard) = set_temp_data_dir("export-import");
+        storage::add_profile(storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        storage::add_account("alice", "PEA".into(), storage::EnvelopeType::Pea, 100.0, 0.0, None, None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let resp = router.clone().oneshot(owner_req("GET", "/api/export", "")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let disposition = resp.headers().get("content-disposition").unwrap().to_str().unwrap().to_string();
+        assert!(disposition.starts_with("attachment; filename=\"scrat-sauvegarde-"), "{disposition}");
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let exported = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(!exported.contains("owner-token"));
+
+        storage::rename_profile("alice", "Changé").unwrap();
+        let resp = router.clone().oneshot(owner_req("POST", "/api/import", &exported)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(storage::load_profiles().unwrap().profiles[0].name, "Alice", "état restauré");
+
+        let resp = router.clone().oneshot(owner_req("POST", "/api/import", "{\"nope\":1}")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let newer = exported.replacen(
+            &format!("\"schema_version\": {}", storage::SCHEMA_VERSION),
+            &format!("\"schema_version\": {}", storage::SCHEMA_VERSION + 1), 1);
+        let resp = router.oneshot(owner_req("POST", "/api/import", &newer)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT, "fichier plus récent → 409");
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("mets Scrat à jour"));
+    }
+
+    #[tokio::test]
+    async fn readonly_token_cannot_export_or_import() {
+        let (_dir, _guard) = set_temp_data_dir("export-ro");
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        for method in ["GET", "POST"] {
+            let uri = if method == "GET" { "/api/export" } else { "/api/import" };
+            let req = Request::builder()
+                .method(method).uri(uri)
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from("{}")).unwrap();
+            assert_eq!(router.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN, "{method} {uri}");
+        }
     }
 
     #[tokio::test]
