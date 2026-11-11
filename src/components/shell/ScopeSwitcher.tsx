@@ -187,7 +187,8 @@ function useScopeLabel(): { title: string; sub: string; members: Profile[] } {
     return { title: joinNames(members.map((m) => m.name)) || "Foyer", sub: "Foyer · vue cumulée", members };
   }
   const p = profiles.find((x) => x.id === scope.id);
-  return { title: p?.name ?? "Profil", sub: profileSubtitle(scope.id, summaries) ?? "Profil", members: p ? [p] : [] };
+  const s = summaries[scope.id];
+  return { title: p?.name ?? "Profil", sub: s ? `Profil · ${plural(s.accounts, "compte")}` : "Profil", members: p ? [p] : [] };
 }
 
 /** Sélecteur de périmètre de la sidebar (bureau) : bouton + popover de 360 px. */
@@ -201,7 +202,9 @@ export function ScopeSwitcher() {
 
   useEffect(() => {
     if (!chooserOpen) return;
-    menuRef.current?.querySelector<HTMLElement>("[aria-checked='true'], [role^='menuitem']")?.focus();
+    // Le focus va au périmètre actif (à défaut, à la 1re entrée).
+    const menu = menuRef.current;
+    (menu?.querySelector<HTMLElement>("[aria-checked='true']") ?? menu?.querySelector<HTMLElement>("[role^='menuitem']"))?.focus();
     const onDown = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) closeChooser();
     };
