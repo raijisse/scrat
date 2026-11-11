@@ -289,8 +289,34 @@ pub fn earliest_date(data: &AppData) -> Option<NaiveDate> {
     [entry_min, snap_min, prop_min].into_iter().flatten().min()
 }
 
+/// Quantity held at `day`: the dated history when there is one (a line typed
+/// in later held nothing then → None), current shares for a legacy undated line.
+pub(crate) fn held_at(p: &Position, day: NaiveDate) -> Option<f64> {
+    if p.shares_history.is_empty() { Some(p.shares) } else { p.shares_at(day) }
+}
+
+/// Value of an account's month-end snapshot: Σ quantity held at `last_day` ×
+/// close (avg_cost when unpriced). Snapshots are created lazily, often weeks
+/// later: current shares would persist a back-projection that later serves as
+/// an anchor. None when no line was held at month end — nothing was observed.
+pub(crate) fn month_end_snapshot_value(
+    positions: &[&Position],
+    closes: &HashMap<String, f64>,
+    last_day: NaiveDate,
+) -> Option<f64> {
+    if positions.iter().all(|p| held_at(p, last_day).is_none()) {
+        return None;
+    }
+    Some(
+        positions
+            .iter()
+            .map(|p| held_at(p, last_day).unwrap_or(0.0) * closes.get(&p.ticker).copied().unwrap_or(p.avg_cost))
+            .sum(),
+    )
+}
+
 /// Last day of the month encoded in a portfolio_snapshots key prefix "YYYY-MM".
-fn month_end(prefix: &str) -> Option<NaiveDate> {
+pub(crate) fn month_end(prefix: &str) -> Option<NaiveDate> {
     let first = NaiveDate::parse_from_str(&format!("{prefix}-01"), "%Y-%m-%d").ok()?;
     let next = if first.month() == 12 {
         NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)?
@@ -1641,6 +1667,32 @@ mod tests {
         data.entries.push(entry("b", "pea", "2026-10-31", 0.0, 3_000.0));
         let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
         assert!(account_returns(&data, &ah, today).get("pea").is_some());
+    }
+
+    // --- snapshots de fin de mois (création paresseuse, commands/mod.rs) ---
+
+    #[test]
+    fn snapshot_skips_month_before_first_dated_quantity() {
+        // Lines typed in on 06-15: the May snapshot, created on 06-15, used to
+        // value them at the 05-29 close as if they had been held then.
+        let a = pos("SEL.PA", 73.0, vec![(d("2026-06-15"), 73.0)]);
+        let b = pos("ESE.PA", 22.0, vec![(d("2026-06-15"), 22.0)]);
+        let closes: HashMap<String, f64> = [("SEL.PA".to_string(), 23.443), ("ESE.PA".to_string(), 29.0)].into();
+        assert_eq!(month_end_snapshot_value(&[&a, &b], &closes, d("2026-05-31")), None);
+        assert!(month_end_snapshot_value(&[&a, &b], &closes, d("2026-06-30")).is_some());
+    }
+
+    #[test]
+    fn snapshot_values_shares_held_at_month_end() {
+        // Bought 5 more on 06-02 and a new line on 06-10, before the June visit
+        // that creates the May snapshot: May must use the quantities of 05-31.
+        let a = pos("A", 15.0, vec![(d("2026-03-01"), 10.0), (d("2026-06-02"), 15.0)]);
+        let b = pos("B", 4.0, vec![(d("2026-06-10"), 4.0)]); // not held yet → 0
+        let legacy = pos("L", 3.0, vec![]); // undated → current shares (legacy)
+        let closes: HashMap<String, f64> = [("A".to_string(), 20.0), ("B".to_string(), 30.0)].into();
+        let v = month_end_snapshot_value(&[&a, &b, &legacy], &closes, d("2026-05-31")).unwrap();
+        // 10 × 20 + 0 × 30 + 3 × avg_cost 10 (unpriced)
+        assert!((v - 230.0).abs() < 1e-9, "{v}");
     }
 
     #[test]
