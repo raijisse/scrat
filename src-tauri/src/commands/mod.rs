@@ -9,7 +9,6 @@ pub mod portfolio;
 pub mod tax;
 
 use crate::aggregation::compute_monthly_snapshots;
-use crate::dashboard;
 use crate::projection::compute_projection;
 use crate::net_worth::compute_net_worth;
 use crate::quotes;
@@ -71,13 +70,13 @@ pub struct AppState {
 /// Assembles the full `DashboardData` payload shared by the Tauri command and
 /// the HTTP handler (`web_server::get_all_data`). Both entry points do the
 /// same work — load data, ensure quotes/FX are cached, build per-account
-/// portfolios, lazily persist previous-month snapshots, refresh the HTML
-/// dashboard, and compute history/net worth/projection/allocation/tax data.
+/// portfolios, lazily persist previous-month snapshots, and compute
+/// history/net worth/projection/allocation/tax data.
 ///
 /// The only behavioral difference between the two callers is `scope`: owner
 /// (Tauri desktop, always) vs a possibly-read-only HTTP token. Read-only
 /// scope must skip all owner-only side effects (snapshot persistence,
-/// price-history save, dashboard-refresh thread) — everything else runs
+/// price-history save) — everything else runs
 /// identically regardless of scope.
 pub async fn build_dashboard_data(
     profile: &str,
@@ -209,14 +208,6 @@ pub async fn build_dashboard_data(
         (history, period_perf, account_history, dividends_received)
     };
     let account_returns = crate::history::account_returns(&data, &account_history, today);
-
-    // Refresh HTML dashboard with real portfolio values — owner only
-    if scope == Scope::Owner {
-        let profile_owned = profile.to_string();
-        let mut all_pv = HashMap::new();
-        all_pv.insert(profile_owned.clone(), portfolio_values.clone());
-        std::thread::spawn(move || dashboard::refresh_dashboard(&profile_owned, &all_pv));
-    }
 
     let maturities = crate::envelopes::compute_maturities(&data, today);
     let gain_by_account: HashMap<String, f64> =

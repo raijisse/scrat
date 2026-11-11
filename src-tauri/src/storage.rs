@@ -96,7 +96,7 @@ pub enum EnvelopeType {
 }
 
 impl EnvelopeType {
-    /// Derived grouping kept for TotalCard / dashboard répartition
+    /// Derived grouping (safe / market / retirement) for the répartition views
     /// (replaces the old free-text `category` field).
     /// PEE = épargne salariale investie en fonds → marché (Régis 2026-06-12).
     pub fn category(&self) -> &'static str {
@@ -693,14 +693,6 @@ fn data_file_path(profile: &str) -> PathBuf {
     profile_dir(profile).join("data.json")
 }
 
-pub fn dashboard_file_path(profile: &str) -> PathBuf {
-    profile_dir(profile).join("dashboard.html")
-}
-
-pub fn unified_dashboard_path() -> PathBuf {
-    base_dir().join("dashboard.html")
-}
-
 /// Profiles of this instance. A fresh install has none (and nothing is
 /// written here): the first profile is created by the onboarding.
 pub fn load_profiles() -> Result<ProfilesConfig, StorageError> {
@@ -796,7 +788,7 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
         }
 
         // Migration is needed. Acquire the lock so that concurrent unlocked
-        // readers (dashboard refresh, web server, UI startup) cannot race:
+        // readers (web server, quote loop, UI startup) cannot race:
         //   - two threads must not both see bak.exists()==false and then
         //     race to copy the file; the second would snapshot post-migration
         //     content into the backup.
