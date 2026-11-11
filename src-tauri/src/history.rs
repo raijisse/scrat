@@ -1669,6 +1669,21 @@ mod tests {
         assert!(account_returns(&data, &ah, today).get("pea").is_some());
     }
 
+    #[test]
+    fn same_day_entries_resolve_by_insertion_order_not_modified_at() {
+        // One rule shared with the front (lastCash): among same-day entries the
+        // last one in the vector wins — an edit keeps its slot, so correcting the
+        // morning entry afterwards must not promote it over the evening one.
+        let mut data = invest_data();
+        let mut morning = entry("a", "pea", "2026-06-15", 0.0, 4_250.0);
+        morning.modified_at = chrono::DateTime::<chrono::Utc>::from_timestamp(1_781_000_000, 0).unwrap();
+        data.entries.push(morning);
+        data.entries.push(entry("b", "pea", "2026-06-15", 0.0, 583.91));
+        let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-20"));
+        assert!((ah["pea"].last().unwrap().total - 583.91).abs() < 1e-9);
+        assert!((crate::storage::latest_balance(&data, &data.accounts[0]) - 583.91).abs() < 1e-9);
+    }
+
     // --- snapshots de fin de mois (création paresseuse, commands/mod.rs) ---
 
     #[test]

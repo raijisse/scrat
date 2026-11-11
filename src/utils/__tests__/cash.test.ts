@@ -13,15 +13,24 @@ describe("lastCash", () => {
     expect(lastCash("pea", entries, [acct])).toBe(250);
   });
 
-  it("à date égale, départage par modified_at (la correction la plus récente gagne)", () => {
-    // Tableau dans l'ordre id-trié (comme après un merge de sync) : l'entrée du Mac
-    // ("z-mac", id le plus grand → dernière du tableau) est plus ANCIENNE que la
-    // correction iPhone ("a-phone", id plus petit → première du tableau).
+  it("à date égale, la dernière saisie du tableau gagne (ordre d'insertion, comme le serveur)", () => {
+    // Le serveur (latest_balance, courbe) garde la dernière saisie du vecteur ; une
+    // édition garde sa place. Corriger après coup la PREMIÈRE saisie du jour (modified_at
+    // plus récent) ne doit pas la faire passer devant la seconde.
     const entries = [
-      entry("a-phone", "2026-06-22", 999, "2026-06-22T14:00:00Z"), // correction iPhone, éditée à 14h
-      entry("z-mac",   "2026-06-22", 500, "2026-06-22T09:00:00Z"), // entrée Mac, éditée à 9h
+      entry("a", "2026-06-15", 4250, "2026-06-20T10:00:00Z"), // saisie du matin, éditée le 20
+      entry("b", "2026-06-15", 583.91, "2026-06-15T18:00:00Z"), // solde après achat des lignes
     ];
-    expect(lastCash("pea", entries, [acct])).toBe(999);
+    expect(lastCash("pea", entries, [acct])).toBe(583.91);
+  });
+
+  it("l'ordre d'insertion tient même quand le tableau n'est pas trié par date", () => {
+    const entries = [
+      entry("x", "2026-06-15", 10, "2026-06-15T09:00:00Z"),
+      entry("y", "2026-03-01", 99, "2026-03-01T09:00:00Z"),
+      entry("z", "2026-06-15", 20, "2026-06-15T08:00:00Z"),
+    ];
+    expect(lastCash("pea", entries, [acct])).toBe(20);
   });
 
   it("tombe sur initial_balance sans opération", () => {
