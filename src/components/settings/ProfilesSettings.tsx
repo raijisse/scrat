@@ -1,17 +1,21 @@
 import { useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
+import { useOffline } from "../../utils/offline";
+import { Avatar, Button, Card, CardHeader, Chip } from "../ui";
+import { Field } from "./Field";
 import "./settings-panels.css";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Réglages › Profils : renommer (nom affiché, jamais l'id), supprimer (le
  *  serveur déplace le dossier dans une corbeille datée, refuse le dernier
- *  profil) et ajouter. Composant autonome, monté tel quel dans SettingsPage ;
- *  classes `settings-*` partagées + `profiles-*` locales pour le re-style. */
+ *  profil) et ajouter. Les profils sont communs à l'instance : ces actions
+ *  marchent aussi en vue foyer. */
 export function ProfilesSettings() {
   // Defaults: tolerate partial contexts (tests, future shells).
   const { profiles = [], currentProfile = "", households = [], refreshProfiles, addProfile } = useAppData();
+  const offline = useOffline();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -20,6 +24,7 @@ export function ProfilesSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const locked = busy || offline;
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -56,74 +61,76 @@ export function ProfilesSettings() {
   const deletable = profiles.length > 1;
 
   return (
-    <section className="settings-card profiles-settings" aria-labelledby="profiles-settings-title">
-      <h2 className="settings-section-title" id="profiles-settings-title">Profils</h2>
+    <Card aria-labelledby="profiles-settings-title">
+      <CardHeader
+        title={<span id="profiles-settings-title">Profils</span>}
+        sub="Une personne, un profil, ses propres comptes. La vue foyer les additionne (sélecteur en haut à gauche)."
+      />
       <ul className="profiles-list">
-        {profiles.map((p) => {
+        {profiles.map((p, i) => {
           const inHousehold = households.some((h) => h.declarants.some((d) => d.profile_id === p.id));
           return (
             <li key={p.id} className="profiles-row" data-testid={`profile-row-${p.id}`}>
-              <div className="settings-row">
+              <div className="profiles-line">
                 <span className="profiles-name">
-                  <span className="profiles-dot" style={{ background: p.color }} aria-hidden />
+                  <Avatar name={p.name} size={28} variant={i === 0 ? "solid" : "soft"} />
                   <span>{p.name}</span>
-                  {p.id === currentProfile && <span className="profiles-badge">ouvert</span>}
+                  {p.id === currentProfile && (
+                    <Chip variant="violet" size="sm">
+                      ouvert
+                    </Chip>
+                  )}
                 </span>
                 <span className="profiles-actions">
-                  <button
-                    type="button" className="settings-seg" disabled={busy}
+                  <Button
+                    variant="ghost"
+                    disabled={locked}
                     onClick={() => { setRenaming(p.id); setNewName(p.name); setDeleting(null); }}
                   >
                     Renommer
-                  </button>
-                  <button
-                    type="button" className="settings-seg profiles-danger" disabled={busy || !deletable}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="profiles-danger"
+                    disabled={locked || !deletable}
                     title={deletable ? undefined : "Impossible de supprimer le dernier profil"}
                     onClick={() => { setDeleting(p.id); setConfirmText(""); setRenaming(null); }}
                   >
                     Supprimer
-                  </button>
+                  </Button>
                 </span>
               </div>
 
               {renaming === p.id && (
-                <form className="profiles-panel" onSubmit={(e) => { e.preventDefault(); if (newName.trim()) saveRename(p.id); }}>
-                  <label className="profiles-field">
-                    <span>Nouveau nom</span>
-                    <input className="form-input" type="text" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
-                  </label>
-                  <span className="profiles-actions">
-                    <button type="submit" className="settings-seg settings-seg-on" disabled={busy || !newName.trim()}>Enregistrer</button>
-                    <button type="button" className="settings-seg" onClick={() => setRenaming(null)}>Annuler</button>
+                <form className="set-panel" onSubmit={(e) => { e.preventDefault(); if (newName.trim()) saveRename(p.id); }}>
+                  <Field label="Nouveau nom" htmlFor={`rename-${p.id}`} hint="Seul le nom affiché change : les données et l'identifiant du profil restent les mêmes.">
+                    <input id={`rename-${p.id}`} className="fld-input" type="text" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
+                  </Field>
+                  <span className="set-actions">
+                    <Button type="submit" variant="primary" disabled={locked || !newName.trim()}>Enregistrer</Button>
+                    <Button variant="ghost" onClick={() => setRenaming(null)}>Annuler</Button>
                   </span>
-                  <p className="settings-hint">Seul le nom affiché change : les données et l'identifiant du profil restent les mêmes.</p>
                 </form>
               )}
 
               {deleting === p.id && (
                 <form
-                  className="profiles-panel profiles-panel-danger"
+                  className="set-panel set-panel--danger"
                   onSubmit={(e) => { e.preventDefault(); if (confirmText.trim() === p.name) confirmDelete(p.id, p.name); }}
                 >
-                  <p className="profiles-warning">
-                    Supprimer le profil « {p.name} » le retire de Scrat sur tous les appareils.
-                    Rien n'est effacé : son dossier est déplacé dans la corbeille du serveur (<code>_trash/</code>),
-                    d'où il peut être restauré à la main.
+                  <p>
+                    Supprimer le profil « {p.name} » le retire de Scrat sur tous les appareils. Rien n'est effacé : son
+                    dossier est déplacé dans la corbeille du serveur (<code>_trash/</code>), d'où il peut être restauré à la main.
                   </p>
-                  {inHousehold && (
-                    <p className="profiles-warning">
-                      Ce profil fait partie d'un foyer fiscal : pense à modifier le foyer ensuite.
-                    </p>
-                  )}
-                  <label className="profiles-field">
-                    <span>Tape « {p.name} » pour confirmer</span>
-                    <input className="form-input" type="text" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoFocus autoComplete="off" />
-                  </label>
-                  <span className="profiles-actions">
-                    <button type="submit" className="settings-seg profiles-danger" disabled={busy || confirmText.trim() !== p.name}>
+                  {inHousehold && <p>Ce profil fait partie d'un foyer fiscal : pense à modifier le foyer ensuite.</p>}
+                  <Field label={`Tape « ${p.name} » pour confirmer`} htmlFor={`confirm-${p.id}`}>
+                    <input id={`confirm-${p.id}`} className="fld-input" type="text" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoFocus autoComplete="off" />
+                  </Field>
+                  <span className="set-actions">
+                    <Button type="submit" variant="danger" disabled={locked || confirmText.trim() !== p.name}>
                       Confirmer la suppression
-                    </button>
-                    <button type="button" className="settings-seg" onClick={() => setDeleting(null)}>Annuler</button>
+                    </Button>
+                    <Button variant="ghost" onClick={() => setDeleting(null)}>Annuler</Button>
                   </span>
                 </form>
               )}
@@ -132,19 +139,18 @@ export function ProfilesSettings() {
         })}
       </ul>
 
-      <form className="settings-row profiles-add" onSubmit={(e) => { e.preventDefault(); if (addName.trim()) add(); }}>
-        <label className="settings-label" htmlFor="profiles-add-input">Ajouter un profil</label>
-        <span className="profiles-actions">
+      <form className="profiles-add" onSubmit={(e) => { e.preventDefault(); if (addName.trim()) add(); }}>
+        <Field label="Ajouter un profil" htmlFor="profiles-add-input">
           <input
-            id="profiles-add-input" className="form-input" type="text" maxLength={60} placeholder="Prénom"
+            id="profiles-add-input" className="fld-input" type="text" maxLength={60} placeholder="Prénom"
             value={addName} onChange={(e) => setAddName(e.target.value)}
           />
-          <button type="submit" className="settings-seg" disabled={busy || !addName.trim()}>Ajouter</button>
-        </span>
+        </Field>
+        <Button type="submit" variant="secondary" icon="plus" disabled={locked || !addName.trim()}>Ajouter</Button>
       </form>
-      <p className="settings-hint">Chaque profil a ses propres comptes. Le cumul du foyer se fait depuis la barre latérale.</p>
-      {error && <p className="settings-hint settings-hint-error" role="alert">{error}</p>}
-      {notice && <p className="settings-hint settings-hint-ok" role="status">{notice}</p>}
-    </section>
+      {offline && <p className="set-note">Hors ligne : les profils ne peuvent pas être modifiés pour l'instant.</p>}
+      {error && <p className="set-error" role="alert">{error}</p>}
+      {notice && <p className="set-ok" role="status">{notice}</p>}
+    </Card>
   );
 }

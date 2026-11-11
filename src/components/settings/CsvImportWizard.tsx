@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
+import { useWriteProfile } from "../../ScopeContext";
 import { useMoney } from "../../utils/money";
 import { readFileText } from "../../utils/fileIO";
 import { parseOperationsCsv, planImport, suggestAccountMapping, type CsvOperation, type PlanStatus } from "../../utils/csvImport";
+import { Button } from "../ui";
+import { SettingRow } from "./SettingRow";
 import "./settings-panels.css";
 
 const STATUS_LABEL: Record<PlanStatus, string> = { ok: "à importer", duplicate: "doublon", ignored: "ignorée" };
@@ -11,10 +14,12 @@ const PREVIEW_MAX = 200;
 
 /** Import CSV d'opérations en 2 étapes : fichier → aperçu + correspondance
  *  des comptes → import (une seule écriture côté serveur, doublons ignorés).
- *  Format : date;compte;versement;solde. Importe dans le profil ouvert. */
+ *  Format : date;compte;versement;solde. Importe dans le profil ouvert ; en
+ *  vue foyer (ids préfixés, aucun profil visé) : « Choisir le profil ». */
 export function CsvImportWizard() {
   // Defaults: tolerate partial contexts (tests, future shells).
   const { accounts = [], entries = [], currency = "EUR", profiles = [], currentProfile = "", reload } = useAppData();
+  const write = useWriteProfile();
   const money = useMoney();
   const [rows, setRows] = useState<CsvOperation[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -26,7 +31,7 @@ export function CsvImportWizard() {
   const names = useMemo(() => [...new Set((rows ?? []).map((r) => r.account))], [rows]);
   const plan = useMemo(() => planImport(rows ?? [], mapping, entries), [rows, mapping, entries]);
   const count = (s: PlanStatus) => plan.lines.filter((l) => l.status === s).length;
-  const profileName = profiles.find((p) => p.id === currentProfile)?.name ?? currentProfile;
+  const profileName = profiles.find((p) => p.id === (write.profileId ?? currentProfile))?.name ?? currentProfile;
 
   const onFile = async (file: File | undefined) => {
     setError(null);
@@ -69,34 +74,45 @@ export function CsvImportWizard() {
 
   return (
     <div className="data-csv">
-      <div className="settings-row">
-        <span className="settings-label">Importer des opérations (CSV)</span>
-        {rows === null && (
-          <input
-            className="data-file" type="file" accept=".csv,text/csv,text/plain"
-            aria-label="Fichier CSV d'opérations"
-            onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }}
-          />
+      <SettingRow
+        label="Importer des opérations (CSV)"
+        desc={
+          rows === null && (
+            <>
+              Colonnes <code>date;compte;versement;solde</code> (en-tête facultatif, séparateur <code>;</code> ou{" "}
+              <code>,</code>, décimales à virgule acceptées, dates JJ/MM/AAAA).
+              {write.reason !== "foyer" && <> Les opérations vont dans le profil « {profileName} ».</>}
+            </>
+          )
+        }
+      >
+        {write.reason === "foyer" ? (
+          <Button variant="secondary" onClick={() => write.chooseProfile()}>{write.chooseLabel}</Button>
+        ) : (
+          rows === null && (
+            <label className="btn-secondary ui-btn set-file">
+              Choisir un fichier…
+              <input
+                type="file" accept=".csv,text/csv,text/plain" hidden disabled={!write.canWrite}
+                aria-label="Fichier CSV d'opérations"
+                onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }}
+              />
+            </label>
+          )
         )}
-      </div>
-      {rows === null && (
-        <p className="settings-hint">
-          Colonnes <code>date;compte;versement;solde</code> (en-tête facultatif, séparateur <code>;</code> ou <code>,</code>,
-          décimales à virgule acceptées, dates JJ/MM/AAAA). Les opérations vont dans le profil « {profileName} ».
-        </p>
-      )}
+      </SettingRow>
 
       {rows !== null && (
         <>
           <div className="data-mapping" role="group" aria-label="Correspondance des comptes">
             {accounts.length === 0 && (
-              <p className="settings-hint">Ce profil n'a encore aucun compte : crée-les d'abord, puis reviens importer.</p>
+              <p className="set-note">Ce profil n'a encore aucun compte : crée-les d'abord, puis reviens importer.</p>
             )}
             {names.map((name) => (
               <label key={name}>
                 <span>« {name} » →</span>
                 <select
-                  className="form-input" aria-label={`Compte pour « ${name} »`}
+                  className="fld-input" aria-label={`Compte pour « ${name} »`}
                   value={mapping[name] ?? ""}
                   onChange={(e) => setMapping((m) => ({ ...m, [name]: e.target.value }))}
                 >
@@ -129,14 +145,12 @@ export function CsvImportWizard() {
               </tbody>
             </table>
           </div>
-          {plan.lines.length > PREVIEW_MAX && <p className="settings-hint">… et {plan.lines.length - PREVIEW_MAX} autres lignes.</p>}
-          <div className="settings-row">
-            <span className="data-actions">
-              <button type="button" className="settings-seg settings-seg-on" disabled={busy || plan.entries.length === 0} onClick={apply}>
-                Importer {plan.entries.length} opération{plan.entries.length > 1 ? "s" : ""}
-              </button>
-              <button type="button" className="settings-seg" disabled={busy} onClick={reset}>Changer de fichier</button>
-            </span>
+          {plan.lines.length > PREVIEW_MAX && <p className="set-note">… et {plan.lines.length - PREVIEW_MAX} autres lignes.</p>}
+          <div className="set-actions data-csv-actions">
+            <Button variant="primary" disabled={busy || !write.canWrite || plan.entries.length === 0} onClick={apply}>
+              Importer {plan.entries.length} opération{plan.entries.length > 1 ? "s" : ""}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={reset}>Changer de fichier</Button>
           </div>
         </>
       )}
@@ -147,8 +161,8 @@ export function CsvImportWizard() {
           {errors.length > 20 && <li>… et {errors.length - 20} autres.</li>}
         </ul>
       )}
-      {error && <p className="settings-hint settings-hint-error" role="alert">{error}</p>}
-      {done && <p className="settings-hint settings-hint-ok" role="status">{done}</p>}
+      {error && <p className="set-error" role="alert">{error}</p>}
+      {done && <p className="set-ok" role="status">{done}</p>}
     </div>
   );
 }

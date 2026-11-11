@@ -1,135 +1,36 @@
-import { useState } from "react";
-import { invoke } from "../invoke-adapter";
-import { useAppData } from "../AppDataContext";
-import { usePrivacy } from "../PrivacyContext";
-import { ThemeSwitch } from "../components/ThemeSwitch";
-import { useTour } from "../components/tour/TourProvider";
-import { getPeer, setPeer, clearPeer } from "../utils/peer";
-import { isIOS } from "../platform";
-import { getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale } from "../utils/appearance";
+import { useIsPhone } from "../platform";
+import { PrivacyToggle } from "../components/PrivacyToggle";
+import { PageHeader } from "../components/ui";
 import { ProfilesSettings } from "../components/settings/ProfilesSettings";
 import { DataSettings } from "../components/settings/DataSettings";
+import {
+  AboutSettings, AppearanceSettings, CurrencySettings, FoyerSettings, ServerSettings,
+} from "../components/settings/SettingsSections";
 import "./SettingsPage.css";
 
-const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "CAD", "JPY"];
-const SCALE_ORDER: UiScale[] = ["compact", "normal", "grand"];
-
+/**
+ * Réglages (/reglages) : sections en cartes du kit. À gauche ce qui concerne
+ * les personnes et les données, à droite l'appareil et l'aide. Le masquage des
+ * montants est l'œil de l'en-tête (pas de doublon ici).
+ */
 export function SettingsPage() {
-  const { currency, reload, currentProfile } = useAppData();
-  const { hidden, toggle } = usePrivacy();
-  const tour = useTour();
-  const [scale, setScale] = useState<UiScale>(() => getStoredScale());
-  const [srvUrl, setSrvUrl] = useState<string>(() => getPeer()?.url ?? "");
-  const [srvToken, setSrvToken] = useState<string>(() => getPeer()?.token ?? "");
-  const [srvSaved, setSrvSaved] = useState(false);
-  const saveServer = () => {
-    const url = srvUrl.trim(); const token = srvToken.trim();
-    if (url && token) { setPeer({ url, token }); setSrvSaved(true); }
-  };
-  const forgetServer = () => { clearPeer(); setSrvUrl(""); setSrvToken(""); setSrvSaved(false); };
-
-  const onScale = (s: UiScale) => { setScale(s); setStoredScale(s); applyScale(s); };
-  const onCurrency = async (c: string) => { await invoke("set_currency", { currency: c }); await reload(); };
-
+  const isPhone = useIsPhone();
   return (
-    <div className="settings-page">
-      <h1 className="settings-title">Réglages</h1>
-
-      <section className="settings-card">
-        <h2 className="settings-section-title">Apparence</h2>
-        <div className="settings-row">
-          <span className="settings-label">Thème</span>
-          <ThemeSwitch />
+    <div className="set-page">
+      <PageHeader title="Réglages" actions={!isPhone && <PrivacyToggle />} />
+      <div className="ui-grid ui-grid--split">
+        <div className="ui-span-7 ui-stack">
+          <ProfilesSettings />
+          <FoyerSettings />
+          <DataSettings />
         </div>
-        <div className="settings-row">
-          <span className="settings-label">Taille de l'interface</span>
-          <div className="settings-segmented" role="group" aria-label="Taille de l'interface">
-            {SCALE_ORDER.map((s) => (
-              <button
-                key={s}
-                type="button"
-                className={`settings-seg${scale === s ? " settings-seg-on" : ""}`}
-                aria-pressed={scale === s}
-                onClick={() => onScale(s)}
-              >
-                {SCALE_LABELS[s]}
-              </button>
-            ))}
-          </div>
+        <div className="ui-span-5 ui-stack">
+          <AppearanceSettings />
+          <CurrencySettings />
+          <ServerSettings />
+          <AboutSettings />
         </div>
-      </section>
-
-      <section className="settings-card">
-        <h2 className="settings-section-title">Confidentialité</h2>
-        <div className="settings-row">
-          <span className="settings-label">Masquer les montants</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={hidden}
-            aria-label="Masquer les montants"
-            className={`settings-toggle${hidden ? " settings-toggle-on" : ""}`}
-            onClick={toggle}
-          >
-            <span className="settings-toggle-knob" />
-          </button>
-        </div>
-      </section>
-
-      <section className="settings-card">
-        <h2 className="settings-section-title">Régional</h2>
-        <div className="settings-row">
-          <label className="settings-label" htmlFor="settings-currency">Devise</label>
-          <select id="settings-currency" className="form-input" value={currency} onChange={(e) => onCurrency(e.target.value)}>
-            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </div>
-        <p className="settings-hint">Affichage seul — les montants ne sont pas convertis.</p>
-      </section>
-
-      {isIOS && (
-        <section className="settings-card">
-          <h2 className="settings-section-title">Serveur</h2>
-          <div className="settings-row">
-            <label className="settings-label" htmlFor="settings-server-url">URL du Mac</label>
-            <input
-              id="settings-server-url" type="text" className="form-input"
-              placeholder="https://mac.tail.ts.net"
-              value={srvUrl} onChange={(e) => setSrvUrl(e.target.value)} onBlur={saveServer}
-            />
-          </div>
-          <div className="settings-row">
-            <label className="settings-label" htmlFor="settings-server-token">Token</label>
-            <input
-              id="settings-server-token" type="password" className="form-input" autoComplete="off"
-              value={srvToken} onChange={(e) => setSrvToken(e.target.value)} onBlur={saveServer}
-            />
-          </div>
-          <div className="settings-row">
-            <button type="button" className="settings-seg" onClick={saveServer}>Enregistrer</button>
-            <button type="button" className="settings-seg" onClick={forgetServer}>Oublier</button>
-          </div>
-          {srvSaved && <p className="settings-hint settings-hint-ok">Enregistré ✓ — relance l'app pour recharger.</p>}
-        </section>
-      )}
-
-      <ProfilesSettings />
-      <DataSettings />
-
-      <section className="settings-card">
-        <h2 className="settings-section-title">Aide</h2>
-        <div className="settings-row">
-          <span className="settings-label">Visite guidée</span>
-          <button
-            type="button"
-            className="settings-seg"
-            data-tour="settings-replay"
-            onClick={() => tour.start(currentProfile)}
-          >
-            Revoir le tour
-          </button>
-        </div>
-      </section>
+      </div>
     </div>
   );
 }

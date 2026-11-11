@@ -2,7 +2,11 @@ import { useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import { downloadJson, readFileText, todayStamp } from "../../utils/fileIO";
+import { useOffline } from "../../utils/offline";
+import { Button, Card, CardHeader } from "../ui";
+import { Check } from "./Field";
 import { CsvImportWizard } from "./CsvImportWizard";
+import { SettingRow } from "./SettingRow";
 import "./settings-panels.css";
 
 interface BundleSummary {
@@ -35,15 +39,16 @@ function summarize(text: string): BundleSummary {
 }
 
 /** Réglages › Données : télécharger une sauvegarde complète, restaurer une
- *  sauvegarde, importer des opérations en CSV. Composant autonome monté tel
- *  quel dans SettingsPage. */
+ *  sauvegarde, importer des opérations en CSV. */
 export function DataSettings() {
   const { refreshProfiles, reload } = useAppData();
+  const offline = useOffline();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<BundleSummary | null>(null);
   const [understood, setUnderstood] = useState(false);
+  const locked = busy || offline;
 
   const exportAll = async () => {
     setBusy(true); setError(null); setNotice(null);
@@ -86,55 +91,48 @@ export function DataSettings() {
   };
 
   return (
-    <section className="settings-card data-settings" aria-labelledby="data-settings-title">
-      <h2 className="settings-section-title" id="data-settings-title">Données</h2>
+    <Card aria-labelledby="data-settings-title">
+      <CardHeader title={<span id="data-settings-title">Données</span>} sub="Sauvegarder, restaurer, importer." />
 
-      <div className="settings-row">
-        <span className="settings-label">Sauvegarde complète</span>
-        <span className="data-actions">
-          <button type="button" className="settings-seg" disabled={busy} onClick={exportAll}>Exporter</button>
-          <label className="settings-seg data-restore-label">
-            Restaurer…
-            <input
-              type="file" accept="application/json,.json" hidden disabled={busy}
-              aria-label="Fichier de sauvegarde à restaurer"
-              onChange={(e) => { pickBackup(e.target.files?.[0]); e.target.value = ""; }}
-            />
-          </label>
-        </span>
-      </div>
-      <p className="settings-hint">
-        Un fichier JSON avec tous les profils, comptes, opérations et foyers. Il ne contient ni ton code d'accès ni
-        les liens de partage.
-      </p>
+      <SettingRow
+        label="Sauvegarde complète"
+        desc="Un fichier JSON avec tous les profils, comptes, opérations et foyers. Il ne contient ni ton code d'accès ni les liens de partage."
+      >
+        <Button variant="secondary" icon="download" disabled={locked} onClick={exportAll}>Exporter</Button>
+        <label className="btn-secondary ui-btn set-file">
+          Restaurer…
+          <input
+            type="file" accept="application/json,.json" hidden disabled={locked}
+            aria-label="Fichier de sauvegarde à restaurer"
+            onChange={(e) => { pickBackup(e.target.files?.[0]); e.target.value = ""; }}
+          />
+        </label>
+      </SettingRow>
 
       {pending && (
-        <div className="profiles-panel profiles-panel-danger">
-          <p className="profiles-warning">
+        <div className="set-panel set-panel--danger">
+          <p>
             Sauvegarde {pending.exportedAt ? `du ${pending.exportedAt} ` : ""}avec {pending.profiles.length} profil
             {pending.profiles.length > 1 ? "s" : ""} : {pending.profiles.join(", ")}.
           </p>
-          <p className="profiles-warning">
+          <p>
             La restauration <b>remplace</b> tous les profils, comptes et foyers de ce serveur par ceux du fichier.
             L'état actuel est d'abord copié sur le serveur (dossier <code>_backups/</code>).
           </p>
-          <label className="data-check">
-            <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
-            <span>J'ai compris, remplacer les données actuelles</span>
-          </label>
-          <span className="data-actions">
-            <button type="button" className="settings-seg profiles-danger" disabled={busy || !understood} onClick={restore}>
+          <Check checked={understood} onChange={setUnderstood}>J'ai compris, remplacer les données actuelles</Check>
+          <span className="set-actions">
+            <Button variant="danger" disabled={locked || !understood} onClick={restore}>
               Restaurer cette sauvegarde
-            </button>
-            <button type="button" className="settings-seg" disabled={busy} onClick={() => setPending(null)}>Annuler</button>
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Annuler</Button>
           </span>
         </div>
       )}
 
       <CsvImportWizard />
 
-      {error && <p className="settings-hint settings-hint-error" role="alert">{error}</p>}
-      {notice && <p className="settings-hint settings-hint-ok" role="status">{notice}</p>}
-    </section>
+      {error && <p className="set-error" role="alert">{error}</p>}
+      {notice && <p className="set-ok" role="status">{notice}</p>}
+    </Card>
   );
 }
