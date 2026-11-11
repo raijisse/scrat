@@ -263,7 +263,7 @@ pub struct PerfStat {
     /// Cumulative return over the window (percent). Derived from the raw XIRR rate, not from the percent-scaled return_annualized.
     #[serde(default)]
     pub return_cumulative: Option<f64>,
-    /// Days between the window's effective start (`w_start` / `grounded`) and `today`, when a return was computed. `None` when no window applies (e.g. the lifetime-only literal, before the `all` graft).
+    /// Days between the window's effective start (`w_start` / `grounded`) and `today`, when a return was computed. `None` when no window applies (the lifetime-only fallback of « Tout » when nothing is datable).
     #[serde(default)]
     pub return_span_days: Option<i64>,
 }
@@ -503,9 +503,25 @@ pub fn compute_history(
         date += chrono::Duration::days(1);
     }
 
+    // Perf can't start before the first INVESTMENT observation: a livret may
+    // ground the global series months earlier, and compounding the XIRR over
+    // days where nothing was invested inflates the cumulative and the span.
+    // An undatable (flat) investment account is there from `start`.
+    let perf_start = {
+        let invest_grounded: Vec<Option<NaiveDate>> = contexts
+            .iter()
+            .filter(|c| c.account.envelope_type.is_investment())
+            .map(|c| c.grounded)
+            .collect();
+        if invest_grounded.iter().any(Option::is_none) {
+            start
+        } else {
+            invest_grounded.into_iter().flatten().min().map_or(start, |d| d.max(start))
+        }
+    };
     // Per-window perf: gain = V_end − V_start − versements(fenêtre).
     let window_perf = |raw_start: NaiveDate| -> Option<PerfStat> {
-        let w_start = raw_start.max(start); // clamp: window can't predate the data
+        let w_start = raw_start.max(perf_start); // clamp: no window before the first invested day
         let v_start = *invest_by_date.get(&w_start)?;
         let v_end = *invest_by_date.get(&today)?;
         let mut versements = 0.0;
@@ -558,26 +574,22 @@ pub fn compute_history(
     };
 
     let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
-    let lifetime = lifetime_only_perf(data, portfolio_values);
     let perf = PeriodPerf {
         m1: has_investments.then(|| today.checked_sub_months(Months::new(1)).and_then(|d| window_perf(d))).flatten(),
         m3: has_investments.then(|| today.checked_sub_months(Months::new(3)).and_then(|d| window_perf(d))).flatten(),
         y1: has_investments.then(|| today.checked_sub_months(Months::new(12)).and_then(|d| window_perf(d))).flatten(),
         ytd: has_investments.then(|| NaiveDate::from_ymd_opt(today.year(), 1, 1).and_then(|d| window_perf(d))).flatten(),
-        all: lifetime.all.map(|mut s| {
-            if let Some(w) = window_perf(start) {
-                s.return_annualized = w.return_annualized;
-                s.return_cumulative = w.return_cumulative;
-                s.return_span_days = w.return_span_days;
-            }
-            s
-        }),
+        // Same flows for the gain € and the XIRR: a lifetime gain next to a
+        // windowed rate showed opposite signs (Eva « +924 € · −12,0 % »). The
+        // lifetime « vs total versé » belongs to the account cards, labelled so.
+        all: has_investments.then(|| window_perf(perf_start)).flatten(),
     };
     (points, perf, account_history)
 }
 
-/// « Tout » replicates the existing lifetime perf EXACTLY (accountRows.ts):
-/// per investment account, versed = total_deposits ?? initial_balance + Σ contributions,
+/// Fallback « Tout » when nothing is datable (no grounded account, no dated
+/// data): the lifetime perf of accountRows.ts, gain only, no rate —
+/// versed = total_deposits ?? initial_balance + Σ contributions,
 /// current = latest cash balance + live portfolio value.
 fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -> PeriodPerf {
     let mut gain = 0.0;
@@ -1128,21 +1140,58 @@ mod tests {
     }
 
     #[test]
-    fn period_perf_all_matches_lifetime_formula() {
-        // INVARIANT: « Tout » = exactly the existing lifetime perf
-        // (gain / lifetimeVersed, with lifetimeVersed = total_deposits
-        //  ?? initial_balance + Σ contributions) — mirrors accountRows.ts.
+    fn period_perf_all_pairs_gain_and_rate_from_the_same_flows() {
+        // « Tout » = the window since the first investment observation, for
+        // BOTH the gain € and the XIRR: a lifetime gain (vs total versé) must
+        // never sit next to a windowed rate (Eva: « +924 € · −12,0 % »).
         let mut data = invest_data();
-        data.accounts[0].total_deposits = Some(1200.0);
-        data.entries.push(Entry {
-            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
-            contribution: 200.0, balance: 1500.0, deductible: false,
-            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
-        });
+        data.accounts[0].total_deposits = Some(1200.0); // lifetime basis, ignored by « Tout »
+        data.entries.push(entry("e0", "pea", "2026-03-01", 0.0, 1300.0));
+        data.entries.push(entry("e1", "pea", "2026-06-01", 200.0, 1450.0));
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         let all = perf.all.unwrap();
-        assert!((all.gain_eur - (1500.0 - 1200.0)).abs() < 1e-9);
-        assert!((all.gain_pct.unwrap() - (300.0 / 1200.0 * 100.0)).abs() < 1e-9);
+        // window since 03-01: 1450 − 1300 − 200 = −50 (the lifetime formula would say +250)
+        assert!((all.gain_eur - (-50.0)).abs() < 1e-9, "{:?}", all);
+        assert!(all.return_cumulative.unwrap() < 0.0, "gain and rate must agree in sign: {:?}", all);
+        assert_eq!(all.return_span_days, Some(102));
+    }
+
+    #[test]
+    fn perf_span_starts_at_first_investment_observation() {
+        // Eva shape: a livret grounds the global series on 02-28, the first
+        // investment account only on 05-07. Compounding the XIRR over the 68
+        // empty days inflated the cumulative (−12,0 % instead of −9,0 %).
+        let mut data = base_data();
+        let mut livret = make_account("livret", 21_490.0);
+        livret.envelope_type = EnvelopeType::LivretA;
+        data.accounts.push(livret);
+        let mut pee = make_account("pee", 8_080.0);
+        pee.envelope_type = EnvelopeType::Pee;
+        data.accounts.push(pee);
+        data.entries.push(entry("l", "livret", "2026-02-28", 130.0, 21_620.0));
+        data.entries.push(entry("p1", "pee", "2026-05-07", 1_400.0, 9_480.0));
+        data.entries.push(entry("p2", "pee", "2026-10-03", 0.0, 9_533.65));
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-11-11"));
+        let all = perf.all.unwrap();
+        assert_eq!(all.return_span_days, Some(188));
+        assert!((all.gain_eur - 53.65).abs() < 1e-6);
+        assert!((all.return_cumulative.unwrap() - 0.5659).abs() < 1e-3);
+        // 1A / YTD clamp to the same first investment observation.
+        assert_eq!(perf.y1.unwrap().return_span_days, Some(188));
+    }
+
+    #[test]
+    fn period_perf_all_falls_back_to_lifetime_only_when_nothing_is_datable() {
+        // No entry, no position: nothing grounds a window, the lifetime gain
+        // (vs total versé, without any rate) is all we can say.
+        let mut data = invest_data();
+        data.accounts[0].total_deposits = Some(800.0);
+        data.property_updates.clear();
+        let (points, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        assert!(points.is_empty());
+        let all = perf.all.unwrap();
+        assert!((all.gain_eur - 200.0).abs() < 1e-9);
+        assert!(all.return_annualized.is_none() && all.return_span_days.is_none());
     }
 
     #[test]
