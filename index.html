@@ -1,12 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="fr">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/scrat.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Zoom permis (WCAG 1.4.4) ; viewport-fit=cover pour les safe-areas. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Avant le JS : couleur du thème système ; l'app aligne ensuite ces
+         balises sur le thème choisi (useThemeColorMeta). -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F2F0F7" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F0C18" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Scrat" />
+    <!-- « default » : barre d'état opaque, texte lisible en clair comme en
+         sombre (black-translucent imposait un texte blanc sur fond clair). -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Scrat</title>
   </head>
 

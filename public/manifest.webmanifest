@@ -1,0 +1,16 @@
+{
+  "name": "Scrat",
+  "short_name": "Scrat",
+  "description": "Suivi de patrimoine personnel et du foyer",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F2F0F7",
+  "theme_color": "#F2F0F7",
+  "icons": [
+    { "src": "/scrat.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}
