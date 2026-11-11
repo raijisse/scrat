@@ -1,0 +1,82 @@
+import type { ReactNode } from "react";
+import { KpiTile, Money, RichText } from "../ui";
+import { fmtPct } from "../../utils/format";
+import type { RichText as RichParts } from "../../utils/richText";
+import type { PerModel } from "./fiscalModel";
+
+interface Props {
+  year: string;
+  currency: string;
+  gross: number;
+  latentTax: number;
+  /** « PEA 1 103 € · CTO 749 € ». */
+  taxByType: RichParts;
+  per: PerModel | null;
+  /** Ouvre la feuille du foyer (revenus, plafonds). */
+  onEditHousehold?: () => void;
+  /** Vue profil d'un foyer à plusieurs : impôt évité et plafond PER sont ceux du foyer. */
+  householdWide?: boolean;
+}
+
+const DASH = <span className="num fisc-dash">—</span>;
+
+/** Les quatre chiffres de la page : sortie, impôt latent, impôt évité, PER restant. */
+export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, onEditHousehold, householdWide }: Props) {
+  const fill = (text: string): ReactNode =>
+    onEditHousehold ? (
+      <button type="button" className="ui-link fisc-inline-link" onClick={onEditHousehold}>
+        {text}
+      </button>
+    ) : (
+      text
+    );
+
+  let saved: { value: ReactNode; sub: ReactNode };
+  if (!per) saved = { value: DASH, sub: <>pas de foyer fiscal · {fill("le configurer")}</> };
+  else if (!per.complete) saved = { value: DASH, sub: <>revenus du foyer à renseigner · {fill("compléter")}</> };
+  else
+    saved = {
+      value: <Money value={per.taxSaved} currency={currency} />,
+      sub: (
+        <>
+          {householdWide && "foyer · "}
+          <Money value={per.deductible} currency={currency} /> versés sur le PER × TMI{" "}
+          {fmtPct(per.tmi ?? 0, { ratio: true, decimals: 0 })}
+        </>
+      ),
+    };
+
+  let room: { value: ReactNode; sub: ReactNode };
+  if (!per) room = { value: DASH, sub: "plafond lié au foyer fiscal" };
+  else if (per.remaining == null) room = { value: DASH, sub: <>plafond non renseigné · {fill("le renseigner")}</> };
+  else
+    room = {
+      value: <Money value={per.remaining} currency={currency} />,
+      sub: [householdWide && "foyer", per.mutualized && "plafonds mutualisés", per.ceilingState === "estimated" && "estimation", "avant le 31 déc."]
+        .filter(Boolean)
+        .join(" · "),
+    };
+
+  return (
+    <div className="ui-grid ui-grid--eqh fisc-kpis">
+      <KpiTile
+        className="ui-span-3"
+        label="Valeur nette de sortie"
+        value={<Money value={gross - latentTax} currency={currency} />}
+        sub={
+          <>
+            si tout était retiré aujourd'hui · patrimoine brut <Money value={gross} currency={currency} />
+          </>
+        }
+      />
+      <KpiTile
+        className="ui-span-3"
+        label="Impôt latent"
+        value={<Money value={latentTax} currency={currency} />}
+        sub={taxByType.length ? <>estimé · <RichText parts={taxByType} currency={currency} /></> : "aucun gain imposable sur PEA ni CTO"}
+      />
+      <KpiTile className="ui-span-3" label={`Impôt évité en ${year}`} value={saved.value} sub={saved.sub} />
+      <KpiTile className="ui-span-3" label="PER déductible restant" value={room.value} sub={room.sub} />
+    </div>
+  );
+}

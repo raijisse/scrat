@@ -1,24 +1,196 @@
+import { useMemo, useState } from "react";
 import { useAppData } from "../AppDataContext";
 import { joinNames, useScope } from "../ScopeContext";
-import "./StubPages.css";
+import { useIsPhone } from "../platform";
+import { buildInsights } from "../utils/alerts";
+import { todayLocalIso } from "../utils/dates";
+import { fmtNumber, fmtPct } from "../utils/format";
+import { useMoney } from "../utils/money";
+import { useOffline } from "../utils/offline";
+import type { DashboardData, Household } from "../types";
+import { HouseholdModal } from "../components/HouseholdModal";
+import { PrivacyToggle } from "../components/PrivacyToggle";
+import { Button, Card, CardHeader, InsightList, Narrative, PageHeader } from "../components/ui";
+import { CeilingsCard } from "../components/fiscal/CeilingsCard";
+import { DeadlinesCard } from "../components/fiscal/DeadlinesCard";
+import { ExitTaxCard } from "../components/fiscal/ExitTaxCard";
+import { FiscalKpis } from "../components/fiscal/FiscalKpis";
+import { FoyerSummaryCard, HouseholdSharesCard } from "../components/fiscal/HouseholdCards";
+import { PerTaxCard } from "../components/fiscal/PerTaxCard";
+import {
+  ceilingRows, deadlines, exitTax, exitTaxByType, fiscalNarrative, householdShares, livretRoom, notOpened,
+  perModel, propertyRowLabel, timeline, type FiscalData, type Member,
+} from "../components/fiscal/fiscalModel";
+import "../components/fiscal/fiscal.css";
+
+const EMPTY_PROJECTION: DashboardData["projection"] = { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null };
 
 /**
- * STUB du shell : la route /fiscalite existe et nomme le foyer. La page
- * Fiscalité & foyer (KPI, plafonds, PER, échéancier, parts) la remplace.
+ * Fiscalité & foyer (spec Premium §4) : ce que l'impôt change à ton
+ * patrimoine. Plafonds des enveloppes réglementées, PER, échéances, impôt
+ * latent par compte, parts du foyer et « À surveiller ». Marche en vue foyer
+ * (ids « profil:id ») comme en vue profil.
  */
 export function FiscalitePage() {
-  const { households, profiles } = useAppData();
-  const { household } = useScope();
-  const shown = household ? [household] : households;
+  const app = useAppData();
+  const { profiles, households, currency, netWorth, everLoaded, reload } = app;
+  const { scope, isFoyer, household: scopeHousehold, members: scopeMembers, foyers, setScope } = useScope();
+  const isPhone = useIsPhone();
+  const offline = useOffline();
+  const money = useMoney();
+  const [editing, setEditing] = useState(false);
+  const today = todayLocalIso();
+  const year = today.slice(0, 4);
+
+  const profileId = scope.kind === "profile" ? scope.id : "";
+  const members: Member[] = useMemo(() => {
+    if (isFoyer) return scopeMembers.map((p) => ({ id: p.id, name: p.name }));
+    const p = profiles.find((x) => x.id === profileId);
+    return p ? [{ id: p.id, name: p.name }] : [];
+  }, [isFoyer, scopeMembers, profiles, profileId]);
+  const household: Household | null = isFoyer
+    ? scopeHousehold
+    : households.find((h) => h.declarants.some((d) => d.profile_id === profileId)) ?? null;
   const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
+
+  const data: FiscalData = {
+    accounts: app.accounts,
+    entries: app.entries,
+    portfolios: app.portfolios,
+    projection: app.projection ?? EMPTY_PROJECTION,
+    envelope_summaries: app.envelopeSummaries,
+    maturities: app.maturities,
+    households,
+    tax_savings: app.taxSavings,
+    ceiling_status: app.ceilingStatus,
+    net_worth: netWorth ?? { total_savings: 0, total_equity: 0, total: 0, latent_exit_tax: 0, properties: [] },
+    properties: app.properties,
+    property_updates: app.propertyUpdates,
+  };
+
+  const exit = exitTax(data, members);
+  const rows = ceilingRows(data, members);
+  const per = household ? perModel(data, household, profiles) : null;
+  const items = deadlines(data, members, today, isFoyer);
+  const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
+  const tl = timeline(items, today, hasPer);
+  const insights = buildInsights({ ...data, positions: app.allPositions }, { today, profiles });
+  // En vue profil, la phrase ne parle que des versements de la personne.
+  const ownSaved = isFoyer ? per?.taxSaved ?? 0 : per?.saving?.per_declarant.find((d) => d.profile_id === profileId)?.saving ?? 0;
+  const narrative = fiscalNarrative({ year, taxSaved: per?.complete ? ownSaved : 0, room: livretRoom(rows), foyer: isFoyer });
+  // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
+  const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
+
+  const income = household?.declarants.reduce((t, d) => t + d.taxable_income, 0) ?? 0;
+  // Espaces insécables dans chaque morceau : la ligne ne se coupe qu'aux « · ».
+  const keep = (s: string) => s.replace(/ /g, " ");
+  const eyebrow = (isFoyer && household
+    ? [
+        `Foyer ${joinNames(members.map((m) => m.name))}`,
+        `${fmtNumber(household.parts)} parts`,
+        income > 0 && `revenus ${money(income, currency, { text: true })}`,
+        per?.tmi != null && `TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}`,
+      ]
+    : [members[0]?.name, household ? household.label : "aucun foyer fiscal", household && `${fmtNumber(household.parts)} parts`]
+  )
+    .filter((s): s is string => !!s)
+    .map(keep)
+    .join(" · ");
+
+  // Le foyer est global (pas un profil) : modifiable aussi en vue foyer, pas hors ligne.
+  const openEditor = offline ? undefined : () => setEditing(true);
+  const myFoyer = !isFoyer ? foyers.find((h) => h.declarants.some((d) => d.profile_id === profileId)) : undefined;
+
+  if (!everLoaded) {
+    return (
+      <div className="fisc-page">
+        <PageHeader title="Fiscalité & foyer" />
+      </div>
+    );
+  }
+
   return (
-    <div className="stub-page">
-      <header className="stub-head">
-        <div className="stub-eyebrow">
-          {shown[0] ? `${joinNames(shown[0].declarants.map((d) => name(d.profile_id)))} · ${shown[0].parts} parts` : "Aucun foyer fiscal"}
-        </div>
-        <h1>Fiscalité &amp; foyer</h1>
-      </header>
+    <div className="fisc-page">
+      <PageHeader
+        eyebrow={eyebrow}
+        title="Fiscalité & foyer"
+        actions={
+          <>
+            <Button variant="secondary" icon="users" onClick={openEditor} disabled={!openEditor}>
+              {household ? "Modifier le foyer" : "Configurer le foyer"}
+            </Button>
+            {!isPhone && <PrivacyToggle />}
+          </>
+        }
+      />
+      {narrative && <Narrative className="fisc-narrative" parts={narrative} currency={currency} />}
+
+      <FiscalKpis
+        year={year}
+        currency={currency}
+        gross={netWorth?.total ?? 0}
+        latentTax={latentTax}
+        taxByType={exitTaxByType(exit)}
+        per={per}
+        onEditHousehold={openEditor}
+        householdWide={!isFoyer && (household?.declarants.length ?? 0) > 1}
+      />
+
+      <div className="ui-grid ui-grid--eqh ui-grid--split">
+        <CeilingsCard
+          className="ui-span-7"
+          rows={rows}
+          missing={notOpened(data, members)}
+          members={members}
+          foyer={isFoyer}
+          currency={currency}
+        />
+        <PerTaxCard className="ui-span-5" per={per} year={year} currency={currency} onEditHousehold={openEditor} />
+      </div>
+
+      <DeadlinesCard items={items} model={tl} />
+
+      <div className="ui-grid ui-grid--eqh ui-grid--split">
+        <ExitTaxCard className="ui-span-7" summary={exit} members={members} foyer={isFoyer} currency={currency} />
+        {isFoyer && members.length > 1 ? (
+          <HouseholdSharesCard
+            className="ui-span-5"
+            rows={householdShares(data, members, household, year)}
+            propertyLabel={propertyRowLabel(data)}
+            year={year}
+            currency={currency}
+          />
+        ) : (
+          <FoyerSummaryCard
+            className="ui-span-5"
+            household={household}
+            per={per}
+            names={name}
+            currency={currency}
+            onEdit={openEditor}
+            onShowFoyer={myFoyer ? () => void setScope({ kind: "foyer", householdId: myFoyer.id }) : undefined}
+          />
+        )}
+      </div>
+
+      <Card>
+        <CardHeader title="À surveiller" sub="Plafonds, échéances et relevés : ce qui demande une action ou mérite d'être su." />
+        <InsightList
+          items={insights}
+          currency={currency}
+          empty="Rien à signaler : plafonds, échéances et relevés sont à jour."
+        />
+      </Card>
+
+      {editing && (
+        <HouseholdModal
+          profiles={profiles}
+          household={household}
+          preselect={members.map((m) => m.id)}
+          onClose={() => setEditing(false)}
+          onSaved={() => void reload()}
+        />
+      )}
     </div>
   );
 }

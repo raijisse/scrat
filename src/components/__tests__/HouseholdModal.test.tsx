@@ -1,60 +1,123 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { HouseholdModal } from "../HouseholdModal";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { HouseholdModal, derivedParts } from "../HouseholdModal";
 import { setInvokeImpl } from "../../invoke-adapter";
-import type { Profile } from "../../types";
+import type { Household, Profile } from "../../types";
 
 const profiles = [
   { id: "regis", name: "Régis", color: "#0f0" },
   { id: "eva", name: "Eva", color: "#0ff" },
 ] as unknown as Profile[];
 
+const renderModal = (o: { household?: Household | null; onClose?: () => void; onSaved?: () => void } = {}) =>
+  render(<HouseholdModal profiles={profiles} household={o.household ?? null} onClose={o.onClose ?? (() => {})} onSaved={o.onSaved ?? (() => {})} />);
+
+beforeEach(() => setInvokeImpl(() => Promise.resolve(true)));
+
+describe("derivedParts", () => {
+  it("1 par adulte, ½ pour les deux premiers enfants, 1 ensuite", () => {
+    expect(derivedParts(1, 0)).toBe(1);
+    expect(derivedParts(2, 1)).toBe(2.5);
+    expect(derivedParts(2, 3)).toBe(4);
+    expect(derivedParts(0, 0)).toBe(1);
+  });
+});
+
 describe("HouseholdModal", () => {
-  it("lets you pick declarant profiles and shows an income field per picked declarant", () => {
-    render(<HouseholdModal profiles={profiles} household={null} onClose={() => {}} onSaved={() => {}} />);
-    fireEvent.click(screen.getByLabelText(/Régis/));
-    expect(screen.getByLabelText(/revenu.*Régis/i)).toBeInTheDocument();
+  it("s'ouvre dans une feuille titrée « Foyer fiscal »", () => {
+    renderModal();
+    expect(screen.getByRole("dialog", { name: "Foyer fiscal" })).toBeInTheDocument();
   });
 
-  it("derives parts from couple + children", () => {
-    render(<HouseholdModal profiles={profiles} household={null} onClose={() => {}} onSaved={() => {}} />);
-    fireEvent.click(screen.getByLabelText(/Régis/));
-    fireEvent.click(screen.getByLabelText(/Eva/));
+  it("cocher un déclarant fait apparaître son revenu imposable", () => {
+    renderModal();
+    expect(screen.queryByLabelText(/revenu imposable de Régis/i)).toBeNull();
+    fireEvent.click(screen.getByLabelText("Régis"));
+    expect(screen.getByLabelText(/revenu imposable de Régis/i)).toBeInTheDocument();
+  });
+
+  it("déduit les parts du couple et des enfants ; les parts ne descendent pas sous 0,5", () => {
+    renderModal();
+    fireEvent.click(screen.getByLabelText("Régis"));
+    fireEvent.click(screen.getByLabelText("Eva"));
     const parts = screen.getByLabelText(/parts/i) as HTMLInputElement;
     expect(parts.value).toBe("2");
+    fireEvent.change(screen.getByLabelText(/Enfants à charge/i), { target: { value: "1" } });
+    expect(parts.value).toBe("2.5");
+    expect(parts).toHaveAttribute("min", "0.5");
   });
 
-  it("constrains income (min 0) and parts (min 0.5) inputs at entry", () => {
-    render(<HouseholdModal profiles={profiles} household={null} onClose={() => {}} onSaved={() => {}} />);
-    fireEvent.click(screen.getByLabelText(/Régis/));
-    expect(screen.getByLabelText(/revenu.*Régis/i)).toHaveAttribute("min", "0");
-    expect(screen.getByLabelText(/parts/i)).toHaveAttribute("min", "0.5");
+  it("enregistre le foyer (revenu saisi à la française) puis ferme", async () => {
+    const calls: unknown[] = [];
+    setInvokeImpl((cmd: string, args?: unknown) => { calls.push([cmd, args]); return Promise.resolve(true); });
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    renderModal({ onClose, onSaved });
+    fireEvent.click(screen.getByLabelText("Régis"));
+    fireEvent.change(screen.getByLabelText(/revenu imposable de Régis/i), { target: { value: "46 000,50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(onClose).toHaveBeenCalled();
+    const [cmd, args] = calls[0] as [string, { household: Household }];
+    expect(cmd).toBe("set_household");
+    expect(args.household.parts).toBe(1);
+    expect(args.household.declarants).toEqual([
+      { profile_id: "regis", taxable_income: 46000.5, ceiling_mode: "estimated", ceiling_amount: null },
+    ]);
+    expect(args.household.mutualize_ceilings).toBe(false);
   });
 
-  it("keeps the modal open and surfaces the backend error when set_household rejects", async () => {
+  it("reste ouverte et affiche le refus du serveur", async () => {
     setInvokeImpl(() => Promise.reject("revenu imposable négatif"));
     const onClose = vi.fn();
     const onSaved = vi.fn();
-    render(<HouseholdModal profiles={profiles} household={null} onClose={onClose} onSaved={onSaved} />);
-    fireEvent.click(screen.getByLabelText(/Régis/));
-    fireEvent.click(screen.getByText(/Enregistrer/));
+    renderModal({ onClose, onSaved });
+    fireEvent.click(screen.getByLabelText("Régis"));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/revenu imposable négatif/));
     expect(onClose).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it("shows a ceiling-mode select per picked declarant and an amount field only in exact mode", () => {
-    render(<HouseholdModal profiles={profiles} household={null} onClose={() => {}} onSaved={() => {}} />);
-    fireEvent.click(screen.getByLabelText(/Régis/));
-    const select = screen.getByLabelText(/Suivi du plafond.*Régis/i) as HTMLSelectElement;
-    expect(select).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Plafond disponible.*Régis/i)).not.toBeInTheDocument();
-    fireEvent.change(select, { target: { value: "exact" } });
-    expect(screen.getByLabelText(/Plafond disponible.*Régis/i)).toBeInTheDocument();
+  it("refuse un foyer sans déclarant", async () => {
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/au moins un déclarant/);
   });
 
-  it("has a mutualisation toggle", () => {
-    render(<HouseholdModal profiles={profiles} household={null} onClose={() => {}} onSaved={() => {}} />);
-    expect(screen.getByLabelText(/Mutualiser les plafonds/i)).toBeInTheDocument();
+  it("plafond PER : le montant de l'avis n'est demandé qu'en mode « Avis d'impôt »", () => {
+    renderModal();
+    fireEvent.click(screen.getByLabelText("Régis"));
+    const modes = screen.getByRole("tablist", { name: /Suivi du plafond PER de Régis/i });
+    expect(screen.queryByLabelText(/Plafond disponible de Régis/i)).toBeNull();
+    fireEvent.click(within(modes).getByRole("tab", { name: "Avis d'impôt" }));
+    expect(screen.getByLabelText(/Plafond disponible de Régis/i)).toBeInTheDocument();
+  });
+
+  it("le texte du plafond suit la LF 2026 : reports inclus, sans « 3 dernières années »", () => {
+    renderModal();
+    expect(screen.getByText(/reports des années précédentes inclus/)).toBeInTheDocument();
+    expect(screen.getByText(/après\s+70 ans ne sont plus déductibles/)).toBeInTheDocument();
+    expect(screen.queryByText(/3 dernières années/)).toBeNull();
+  });
+
+  it("la mutualisation ne se propose qu'à deux déclarants", () => {
+    renderModal();
+    fireEvent.click(screen.getByLabelText("Régis"));
+    expect(screen.queryByLabelText(/Mutualiser les plafonds/i)).toBeNull();
+    fireEvent.click(screen.getByLabelText("Eva"));
+    expect(screen.getByLabelText(/Mutualiser les plafonds/i)).toBeChecked();
+  });
+
+  it("un foyer existant peut être supprimé, après confirmation", async () => {
+    const calls: unknown[] = [];
+    setInvokeImpl((cmd: string, args?: unknown) => { calls.push([cmd, args]); return Promise.resolve(true); });
+    const onSaved = vi.fn();
+    const household: Household = { id: "f1", label: "Foyer", parts: 1, declarants: [{ profile_id: "regis", taxable_income: 40000 }] };
+    renderModal({ household, onSaved });
+    fireEvent.click(screen.getByRole("button", { name: "Supprimer ce foyer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer la suppression" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls[0]).toEqual(["delete_household", { householdId: "f1" }]);
   });
 });

@@ -1,257 +1,314 @@
-import { useEffect, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { CeilingMode, Household, Profile } from "../types";
-import "./EntryFormModal.css";
+import { parseAmount } from "../utils/parseAmount";
+import { useOffline } from "../utils/offline";
+import { AmountInput, Button, Segmented, Sheet } from "./ui";
+import { Check, Field } from "./settings/Field";
 import "./HouseholdModal.css";
-import { Icon } from "./icons/Icon";
+
+const CEILING_OPTIONS: { value: CeilingMode; label: string }[] = [
+  { value: "disabled", label: "Non suivi" },
+  { value: "estimated", label: "Estimé" },
+  { value: "exact", label: "Avis d'impôt" },
+];
+
+/** Parts du quotient familial : 1 par adulte, ½ pour chacun des deux premiers
+ *  enfants, 1 à partir du troisième. */
+export function derivedParts(adults: number, children: number): number {
+  let parts = Math.max(1, adults);
+  for (let i = 0; i < children; i++) parts += i < 2 ? 0.5 : 1;
+  return parts;
+}
+
+const num = (s: string) => {
+  const v = parseAmount(s);
+  return Number.isFinite(v) ? v : 0;
+};
+
+interface FormProps {
+  profiles: Profile[];
+  household: Household | null;
+  /** id du <form>, pour un bouton « Enregistrer » posé hors du formulaire. */
+  formId: string;
+  onSaved: () => void;
+  /** Déclarants cochés d'office (couple créé au premier lancement). */
+  preselect?: string[];
+  /** Après une suppression du foyer. */
+  onDeleted?: () => void;
+}
+
+/**
+ * Formulaire du foyer fiscal : déclarants et revenus, suivi du plafond PER,
+ * parts, mutualisation. Utilisé dans la feuille « Modifier le foyer » et dans
+ * l'étape « Foyer fiscal » du premier lancement. Chaque terme est défini une
+ * fois, sous le champ qui le demande.
+ */
+export function HouseholdForm({ profiles, household, formId, onSaved, preselect, onDeleted }: FormProps) {
+  const offline = useOffline();
+  const decl = household?.declarants ?? [];
+  const initialPicked = decl.length ? decl.map((d) => d.profile_id) : (preselect ?? []);
+  const [label, setLabel] = useState(household?.label ?? "Mon foyer");
+  const [picked, setPicked] = useState<Record<string, boolean>>(Object.fromEntries(initialPicked.map((id) => [id, true])));
+  const [income, setIncome] = useState<Record<string, string>>(
+    Object.fromEntries(decl.map((d) => [d.profile_id, d.taxable_income ? String(d.taxable_income).replace(".", ",") : ""])),
+  );
+  const [ceilingMode, setCeilingMode] = useState<Record<string, CeilingMode>>(
+    Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_mode ?? "disabled"])),
+  );
+  const [ceilingAmount, setCeilingAmount] = useState<Record<string, string>>(
+    Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_amount != null ? String(d.ceiling_amount) : ""])),
+  );
+  // Un couple qui se déclare ensemble mutualise par défaut ; null = pas encore choisi.
+  const [mutualizeChoice, setMutualize] = useState<boolean | null>(household ? !!household.mutualize_ceilings : null);
+  const mutualize = mutualizeChoice ?? true;
+  const [children, setChildren] = useState("0");
+  const [partsOverride, setPartsOverride] = useState<string>(household ? String(household.parts) : "");
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const busy = useRef(false);
+  const uid = useId();
+
+  const pickedIds = profiles.filter((p) => picked[p.id]).map((p) => p.id);
+  const autoParts = derivedParts(pickedIds.length, parseInt(children, 10) || 0);
+  const parts = partsOverride !== "" ? parseFloat(partsOverride.replace(",", ".")) : autoParts;
+  // Nouveau déclarant : l'estimation (10 % des revenus) vaut mieux que rien.
+  const modeOf = (id: string): CeilingMode => ceilingMode[id] ?? (household ? "disabled" : "estimated");
+
+  const save = async () => {
+    if (busy.current) return;
+    if (pickedIds.length === 0) {
+      setError("Coche au moins un déclarant.");
+      return;
+    }
+    if (!(parts > 0)) {
+      setError("Le nombre de parts doit être positif.");
+      return;
+    }
+    const payload: Household = {
+      id: household?.id ?? `foyer-${pickedIds.join("-")}`,
+      label: label.trim() || "Mon foyer",
+      parts,
+      declarants: pickedIds.map((id) => ({
+        profile_id: id,
+        taxable_income: num(income[id] ?? ""),
+        ceiling_mode: modeOf(id),
+        ceiling_amount: modeOf(id) === "exact" && ceilingAmount[id]?.trim() ? num(ceilingAmount[id]) : null,
+      })),
+      mutualize_ceilings: pickedIds.length >= 2 && mutualize,
+    };
+    busy.current = true;
+    setError(null);
+    try {
+      await invoke("set_household", { household: payload });
+      onSaved();
+    } catch (err) {
+      // Le serveur refuse un revenu négatif ou des parts nulles : on le dit.
+      setError(typeof err === "string" ? err : err instanceof Error ? err.message : "Enregistrement refusé");
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const remove = async () => {
+    if (!household || busy.current) return;
+    busy.current = true;
+    try {
+      await invoke("delete_household", { householdId: household.id });
+      onDeleted?.();
+    } catch (err) {
+      setError(typeof err === "string" ? err : err instanceof Error ? err.message : "Suppression refusée");
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  return (
+    <form
+      id={formId}
+      className="hh-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!offline) void save();
+      }}
+    >
+      <Field label="Nom du foyer" htmlFor={`${uid}-label`}>
+        <input id={`${uid}-label`} className="fld-input" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
+      </Field>
+
+      <fieldset className="hh-decl">
+        <legend className="fld-label">Qui déclare ses revenus dans ce foyer ?</legend>
+        <p className="fld-hint">
+          Revenu net imposable : le montant de la dernière déclaration, ligne « revenu net imposable » de l'avis
+          d'impôt, pour chaque déclarant.
+        </p>
+        {profiles.map((p) => (
+          <div key={p.id} className={picked[p.id] ? "hh-person hh-person--on" : "hh-person"}>
+            <Check checked={!!picked[p.id]} onChange={(v) => setPicked({ ...picked, [p.id]: v })}>
+              {p.name}
+            </Check>
+            {picked[p.id] && (
+              <div className="hh-person-fields">
+                <Field label="Revenu net imposable" htmlFor={`${uid}-inc-${p.id}`}>
+                  <span className="hh-amount">
+                    <AmountInput
+                      id={`${uid}-inc-${p.id}`}
+                      className="fld-input"
+                      aria-label={`Revenu imposable de ${p.name}`}
+                      placeholder="0"
+                      value={income[p.id] ?? ""}
+                      onChange={(raw) => setIncome({ ...income, [p.id]: raw })}
+                    />
+                    <span className="hh-cur" aria-hidden="true">€</span>
+                  </span>
+                </Field>
+                <div className="fld">
+                  <span className="fld-label" id={`${uid}-ceil-${p.id}`}>Plafond PER</span>
+                  <Segmented
+                    variant="ui"
+                    block
+                    label={`Suivi du plafond PER de ${p.name}`}
+                    options={CEILING_OPTIONS}
+                    value={modeOf(p.id)}
+                    onChange={(v) => setCeilingMode({ ...ceilingMode, [p.id]: v })}
+                  />
+                  {modeOf(p.id) === "exact" && (
+                    <span className="hh-amount">
+                      <AmountInput
+                        className="fld-input"
+                        aria-label={`Plafond disponible de ${p.name}`}
+                        placeholder="Plafond épargne retraite"
+                        value={ceilingAmount[p.id] ?? ""}
+                        onChange={(raw) => setCeilingAmount({ ...ceilingAmount, [p.id]: raw })}
+                      />
+                      <span className="hh-cur" aria-hidden="true">€</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+        <p className="fld-hint">
+          Plafond PER : ce que chacun peut déduire de son revenu en versant sur un PER. « Estimé » : 10 % des revenus,
+          au moins 4 710 € (10 % du plafond de la Sécurité sociale). « Avis d'impôt » : le montant exact, rubrique
+          « Plafond épargne retraite » de l'avis (reports des années précédentes inclus). Les versements faits après
+          70 ans ne sont plus déductibles.
+        </p>
+      </fieldset>
+
+      <div className="hh-row">
+        <Field label="Enfants à charge" htmlFor={`${uid}-children`}>
+          <input
+            id={`${uid}-children`}
+            className="fld-input"
+            type="number"
+            inputMode="numeric"
+            min="0"
+            max="12"
+            value={children}
+            onChange={(e) => setChildren(e.target.value)}
+          />
+        </Field>
+        <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`}>
+          <input
+            id={`${uid}-parts`}
+            className="fld-input"
+            type="number"
+            inputMode="decimal"
+            min="0.5"
+            step="0.5"
+            value={partsOverride !== "" ? partsOverride : String(autoParts)}
+            onChange={(e) => setPartsOverride(e.target.value)}
+          />
+        </Field>
+      </div>
+      <p className="fld-hint hh-parts-hint">
+        Les parts divisent le revenu avant d'appliquer le barème : 1 par adulte, ½ pour chacun des deux premiers
+        enfants, 1 à partir du troisième. Corrige-les si ta situation diffère (parent isolé, invalidité…).
+      </p>
+
+      {pickedIds.length >= 2 && (
+        <Check
+          checked={mutualize}
+          onChange={setMutualize}
+          hint="Couple marié ou pacsé : chacun peut utiliser le plafond PER que l'autre n'a pas consommé."
+        >
+          Mutualiser les plafonds PER
+        </Check>
+      )}
+
+      <p className="u-note">
+        Estimation : la décote, le plafonnement du quotient familial et la contribution sur les hauts revenus ne sont
+        pas pris en compte. TMI (taux marginal d'imposition) : le taux de la tranche où tombe ton dernier euro de revenu.
+      </p>
+
+      {offline && <p className="fld-hint">Hors ligne : modification impossible pour l'instant.</p>}
+      {error && (
+        <p className="fld-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {household && onDeleted && (
+        <div className="hh-delete">
+          {confirmDelete ? (
+            <>
+              <span className="fld-hint">Le foyer disparaît ; les profils et leurs comptes restent.</span>
+              <Button variant="danger" onClick={remove} disabled={offline}>
+                Confirmer la suppression
+              </Button>
+              <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+                Annuler
+              </Button>
+            </>
+          ) : (
+            <Button variant="ghost" className="hh-delete-btn" onClick={() => setConfirmDelete(true)}>
+              Supprimer ce foyer
+            </Button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
 
 interface Props {
   profiles: Profile[];
   household: Household | null;
   onClose: () => void;
   onSaved: () => void;
+  /** Nouveau foyer : déclarants cochés d'office (le profil affiché). */
+  preselect?: string[];
 }
 
-export function HouseholdModal({ profiles, household, onClose, onSaved }: Props) {
-  const [label, setLabel] = useState(household?.label ?? "Mon foyer");
-  const [picked, setPicked] = useState<Record<string, boolean>>(
-    Object.fromEntries((household?.declarants ?? []).map((d) => [d.profile_id, true])),
-  );
-  const [income, setIncome] = useState<Record<string, string>>(
-    Object.fromEntries(
-      (household?.declarants ?? []).map((d) => [d.profile_id, String(d.taxable_income)]),
-    ),
-  );
-  const [ceilingMode, setCeilingMode] = useState<Record<string, CeilingMode>>(
-    Object.fromEntries(
-      (household?.declarants ?? []).map((d) => [d.profile_id, d.ceiling_mode ?? "disabled"]),
-    ),
-  );
-  const [ceilingAmount, setCeilingAmount] = useState<Record<string, string>>(
-    Object.fromEntries(
-      (household?.declarants ?? []).map((d) => [
-        d.profile_id,
-        d.ceiling_amount != null ? String(d.ceiling_amount) : "",
-      ]),
-    ),
-  );
-  const [mutualize, setMutualize] = useState(household?.mutualize_ceilings ?? false);
-  const [children, setChildren] = useState("0");
-  const [partsOverride, setPartsOverride] = useState<string>(
-    household ? String(household.parts) : "",
-  );
-  const [error, setError] = useState<string | null>(null);
-
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  const pickedIds = profiles.filter((p) => picked[p.id]).map((p) => p.id);
-
-  const derivedParts = (() => {
-    let parts = pickedIds.length || 1;
-    const n = parseInt(children) || 0;
-    for (let i = 0; i < n; i++) parts += i < 2 ? 0.5 : 1.0;
-    return parts;
-  })();
-
-  const parts = partsOverride !== "" ? parseFloat(partsOverride) : derivedParts;
-
-  const handleSave = async () => {
-    const declarants = pickedIds.map((id) => ({
-      profile_id: id,
-      taxable_income: parseFloat(income[id] || "0"),
-      ceiling_mode: ceilingMode[id] ?? "disabled",
-      ceiling_amount:
-        ceilingMode[id] === "exact" && ceilingAmount[id]
-          ? parseFloat(ceilingAmount[id])
-          : null,
-    }));
-    const payload: Household = {
-      id: household?.id ?? `foyer-${pickedIds.join("-") || "1"}`,
-      label,
-      parts,
-      declarants,
-      mutualize_ceilings: mutualize,
-    };
-    setError(null);
-    try {
-      await invoke("set_household", { household: payload });
-      onSaved();
-      onClose();
-    } catch (err) {
-      // Keep the modal open and surface the backend rejection (e.g. negative
-      // income, parts ≤ 0) rather than silently closing.
-      setError(typeof err === "string" ? err : "Enregistrement refusé");
-    }
+/** « Modifier le foyer » : le formulaire dans une feuille (bas d'écran sur
+ *  téléphone, modale centrée au-delà). Monté par le parent quand il s'ouvre. */
+export function HouseholdModal({ profiles, household, onClose, onSaved, preselect }: Props) {
+  const offline = useOffline();
+  const formId = useId();
+  const done = () => {
+    onSaved();
+    onClose();
   };
-
   return (
-    <>
-      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} aria-hidden="true" />
-      <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Foyer fiscal">
-        <div className="modal-header">
-          <button className="modal-close" aria-label="Fermer" onClick={onClose}>
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="modal-body">
-          <h2 className="household-modal-title">Foyer fiscal</h2>
-
-          <div className="household-modal-field">
-            <label className="household-modal-label" htmlFor="hh-label">
-              Nom du foyer
-            </label>
-            <input
-              id="hh-label"
-              className="form-input"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-          </div>
-
-          <fieldset className="household-modal-fieldset">
-            <legend>Déclarants</legend>
-            {profiles.map((p) => (
-              <div key={p.id} className="household-modal-declarant">
-                <label className="household-modal-checkbox-label">
-                  <input
-                    type="checkbox"
-                    aria-label={p.name}
-                    checked={!!picked[p.id]}
-                    onChange={(e) =>
-                      setPicked({ ...picked, [p.id]: e.target.checked })
-                    }
-                  />
-                  {p.name}
-                </label>
-                {picked[p.id] && (
-                  <>
-                    <input
-                      className="form-input"
-                      type="number"
-                      min="0"
-                      aria-label={`Revenu imposable de ${p.name}`}
-                      placeholder="Revenu net imposable (barème)"
-                      value={income[p.id] ?? ""}
-                      onChange={(e) =>
-                        setIncome({ ...income, [p.id]: e.target.value })
-                      }
-                    />
-                    <label htmlFor={`ceil-mode-${p.id}`}>
-                      Suivi du plafond — {p.name}
-                    </label>
-                    <select
-                      id={`ceil-mode-${p.id}`}
-                      aria-label={`Suivi du plafond ${p.name}`}
-                      className="form-input"
-                      value={ceilingMode[p.id] ?? "disabled"}
-                      onChange={(e) =>
-                        setCeilingMode({
-                          ...ceilingMode,
-                          [p.id]: e.target.value as CeilingMode,
-                        })
-                      }
-                    >
-                      <option value="disabled">Désactivé</option>
-                      <option value="exact">Exact (avis d'imposition)</option>
-                      <option value="estimated">Estimation</option>
-                    </select>
-                    {ceilingMode[p.id] === "exact" && (
-                      <input
-                        className="form-input"
-                        type="number"
-                        min="0"
-                        aria-label={`Plafond disponible ${p.name}`}
-                        placeholder="Plafond épargne retraite (avis d'imposition)"
-                        value={ceilingAmount[p.id] ?? ""}
-                        onChange={(e) =>
-                          setCeilingAmount({
-                            ...ceilingAmount,
-                            [p.id]: e.target.value,
-                          })
-                        }
-                      />
-                    )}
-                  </>
-                )}
-              </div>
-            ))}
-          </fieldset>
-
-          {pickedIds.some((id) => ceilingMode[id] === "exact") && (
-            <p className="household-modal-hint">
-              Le plafond exact figure sur ton avis d'imposition, case « Plafond épargne retraite » — report des 3 dernières années inclus.
-            </p>
-          )}
-
-          <div className="household-modal-field">
-            <label className="household-modal-label" htmlFor="hh-children">
-              Enfants à charge
-            </label>
-            <input
-              id="hh-children"
-              className="form-input"
-              type="number"
-              min="0"
-              value={children}
-              onChange={(e) => setChildren(e.target.value)}
-            />
-          </div>
-
-          <div className="household-modal-field">
-            <label className="household-modal-label" htmlFor="hh-parts">
-              Parts (quotient familial)
-            </label>
-            <input
-              id="hh-parts"
-              className="form-input"
-              type="number"
-              min="0.5"
-              step="0.5"
-              value={partsOverride !== "" ? partsOverride : String(derivedParts)}
-              onChange={(e) => setPartsOverride(e.target.value)}
-            />
-          </div>
-
-          <div className="household-modal-field">
-            <label className="household-modal-mutualize">
-              <input
-                type="checkbox"
-                checked={mutualize}
-                onChange={(e) => setMutualize(e.target.checked)}
-              />
-              Mutualiser les plafonds (conjoints)
-            </label>
-          </div>
-
-          <p className="household-modal-hint">
-            Estimation : décote, plafonnement du quotient et CEHR non pris en compte.
-          </p>
-
-          {error && (
-            <p className="household-modal-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="household-modal-actions">
-            <button className="household-modal-cancel" onClick={onClose}>
-              Annuler
-            </button>
-            <button className="household-modal-submit" onClick={handleSave}>
-              Enregistrer
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
+    <Sheet
+      open
+      onClose={onClose}
+      title="Foyer fiscal"
+      description="Revenus, parts et plafonds PER : de quoi estimer l'impôt économisé et ce qu'il reste à verser."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Annuler
+          </Button>
+          <Button variant="primary" type="submit" form={formId} disabled={offline}>
+            Enregistrer
+          </Button>
+        </>
+      }
+    >
+      <HouseholdForm profiles={profiles} household={household} preselect={preselect} formId={formId} onSaved={done} onDeleted={done} />
+    </Sheet>
   );
 }

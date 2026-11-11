@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { FoyerPanel } from "../FoyerPanel";
+import { setInvokeImpl } from "../../invoke-adapter";
 import type { Household, TaxSaving, Profile, CeilingStatus } from "../../types";
 
 const profiles = [{ id: "regis", name: "Régis", color: "#0f0" }, { id: "eva", name: "Eva", color: "#0ff" }] as unknown as Profile[];
@@ -55,7 +56,26 @@ describe("FoyerPanel", () => {
 
   it("zero-state: simulator block is still rendered when total_deductible is 0", () => {
     const zeroSaving: TaxSaving = { ...coupleSaving, total_deductible: 0, total_saving: 0 };
-    const { container } = render(<FoyerPanel household={couple} saving={zeroSaving} profiles={profiles} currency="EUR" />);
-    expect(container.querySelector(".foyer-sim")).toBeTruthy();
+    render(<FoyerPanel household={couple} saving={zeroSaving} profiles={profiles} currency="EUR" />);
+    expect(screen.getByLabelText(/Simuler un versement/i)).toBeInTheDocument();
+  });
+
+  it("l'économie est une estimation d'impôt : ni « − » devant, ni couleur de perf", () => {
+    const { container } = render(<FoyerPanel household={couple} saving={coupleSaving} profiles={profiles} currency="EUR" />);
+    expect(screen.getByText(/Économie d'impôt estimée/)).toBeInTheDocument();
+    expect(screen.queryByText(/−\s*612/)).toBeNull();
+    expect(container.querySelector(".money-pos")).toBeNull();
+  });
+
+  it("le simulateur demande l'économie au serveur pour le montant saisi", async () => {
+    const calls: unknown[] = [];
+    setInvokeImpl((cmd: string, args?: unknown) => {
+      calls.push([cmd, args]);
+      return Promise.resolve({ saving: 410, marginal_rate: 0.41, deductible_capped: false });
+    });
+    render(<FoyerPanel household={couple} saving={coupleSaving} profiles={profiles} currency="EUR" />);
+    fireEvent.change(screen.getByLabelText(/Simuler un versement/i), { target: { value: "1 000" } });
+    await waitFor(() => expect(calls).toContainEqual(["simulate_per_contribution", { householdId: "f1", extra: 1000 }]));
+    expect(await screen.findByText("410")).toBeInTheDocument();
   });
 });

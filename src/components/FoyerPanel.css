@@ -1,176 +1,48 @@
-.foyer-panel {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  box-shadow: var(--shadow-card);
-  transition: border-color var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease);
-}
-
-.foyer-panel:hover {
-  border-color: var(--border-highlight);
-  box-shadow: var(--shadow-card-hover);
-}
-
-.foyer-incomplete {
-  opacity: 0.75;
-}
-
-.foyer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.foyer-title {
-  font-size: 10px;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-  font-weight: 600;
-}
-
-.foyer-toggle {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-family: var(--font-family);
-  font-size: 9px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  padding: 3px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: border-color var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
-}
-
-.foyer-toggle:hover {
-  border-color: var(--violet);
-  color: var(--violet);
-}
-
-.foyer-saving {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--green);
-  letter-spacing: -0.5px;
-  line-height: 1;
-}
-
-.foyer-sub {
-  font-size: 9px;
-  color: var(--text-tertiary);
-  letter-spacing: 0.5px;
-}
-
-.foyer-hint {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.foyer-zero {
-  color: var(--text-secondary);
-  font-size: 13px;
+/* Le PER vu depuis sa fiche (colonne étroite) : une carte du kit. */
+.foyer-panel-hint,
+.foyer-panel-sub,
+.foyer-panel-ceiling {
   margin: 0;
+  font-size: var(--fs-2);
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
-
-.foyer-breakdown {
+.foyer-panel-sub {
+  margin-top: 4px;
+}
+.foyer-panel-sub .num,
+.foyer-panel-ceiling .num,
+.foyer-panel-list .num {
+  font-size: var(--fs-2);
+}
+.foyer-panel-list {
   list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.foyer-panel-list li {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border-top: 1px dashed var(--border);
-  padding-top: 8px;
-}
-
-.foyer-breakdown li {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.foyer-sim {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
   border-top: 1px solid var(--border);
-  padding-top: 10px;
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.foyer-sim label {
-  font-size: 13px;
-  color: var(--text-primary);
-}
-
-.foyer-sim-amount {
-  color: var(--violet);
-  font-weight: 600;
-}
-
-/* Minimalist range: thin track + small violet thumb (native accent-color
-   still renders a chunky thumb, so we style it fully). */
-.foyer-sim input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--border);
-  cursor: pointer;
-}
-.foyer-sim input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--violet);
-  border: none;
-  cursor: pointer;
-}
-.foyer-sim input[type="range"]::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--violet);
-  border: none;
-  cursor: pointer;
-}
-.foyer-sim input[type="range"]::-moz-range-track {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--border);
-}
-
-.foyer-sim-result {
-  display: inline-block;
-  background: var(--violet-soft-bg);
-  border-radius: 6px;
-  padding: 3px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--violet);
-}
-
-.foyer-sim-cap {
-  color: var(--amber);
-  font-weight: 500;
-}
-
-.foyer-ceiling {
-  font-size: 9px;
+  font-size: var(--fs-2);
   color: var(--text-secondary);
-  letter-spacing: 0.5px;
 }
-
-.foyer-ceiling-est {
-  color: var(--text-tertiary);
+.foyer-panel-ceiling {
+  margin-top: 12px;
 }
-
-.foyer-ceiling-todo {
+.foyer-panel-todo {
   color: var(--amber);
+}
+.foyer-panel .fisc-sim {
+  grid-template-columns: minmax(0, 1fr);
+}
+.foyer-panel .fisc-sim-in {
+  width: 100%;
+}
+.foyer-panel-more {
+  display: inline-block;
+  margin-top: 14px;
+  font-size: var(--fs-2);
 }
