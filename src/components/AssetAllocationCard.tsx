@@ -14,12 +14,14 @@ import "./AssetAllocationCard.css";
 // section, comme dans la barre de répartition juste au-dessus (l'immobilier y
 // était violet, et ambre ici). Les autres puisent dans la palette --data-*,
 // validée à 3:1 sur la carte dans les deux thèmes.
+// money_market = la classe des livrets (allocation.rs, cash_class) ; cash = le
+// cash d'un PEA ou d'un CTO.
 const CLASS_COLORS: Record<AssetClass, string> = {
   stocks: "var(--data-invest)",
-  cash: "var(--data-livrets)",
+  money_market: "var(--data-livrets)",
   real_estate: "var(--data-immo)",
   crypto: "var(--data-crypto)",
-  money_market: "var(--data-1)",
+  cash: "var(--data-1)",
   bonds: "var(--data-2)",
   funds_euro: "var(--data-3)",
   commodities: "var(--data-4)",

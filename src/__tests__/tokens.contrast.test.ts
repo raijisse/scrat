@@ -103,9 +103,11 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
     },
   );
 
-  // Performance : du texte, donc 4.5:1.
-  it.each(["green", "red", "violet"])("--%s tient 4.5:1 sur --bg-card", (token) => {
-    expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
+  // Performance et alertes : du texte, donc 4.5:1 — et pas seulement sur la
+  // carte : les positions et l'indice géographique se posent sur le fond de
+  // page, où le rouge tombait à 4.17:1.
+  it.each(["green", "red", "amber", "violet"])("--%s tient 4.5:1 sur le fond le plus exigeant", (token) => {
+    expect(ratio(T[token], worst)).toBeGreaterThanOrEqual(4.5);
   });
 
   // Graphiques (WCAG 1.4.11) : chaque couleur de donnée se détache de la carte.

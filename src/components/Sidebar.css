@@ -431,7 +431,10 @@
    --violet-on comme son libellé. Un premier jet le laissait en --violet-lift,
    soit du violet clair sur du violet — illisible. Il reste secondaire par sa
    taille et sa police, pas par une transparence qui rognait le contraste. */
-.sidebar-item-active .sidebar-amount {
+.sidebar-item-active .sidebar-amount,
+.sidebar-item-active .sidebar-amount .cur {
+  /* Le « € » prend --text-tertiary partout ailleurs : sur l'aplat violet il
+     tomberait à 1,25:1. */
   color: var(--violet-on);
 }
 

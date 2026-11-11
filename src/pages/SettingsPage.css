@@ -1,7 +1,7 @@
 /* Aligné sur la même grille que les autres pages (bord gauche du contenu),
    et non plus centré dans une colonne à part. */
 .settings-page { max-width: 720px; }
-.settings-title { font-size: var(--fs-5); font-weight: var(--fw-strong); margin: 0 0 var(--sp-4); }
+.settings-title { font-size: var(--fs-5); font-weight: var(--fw-strong); line-height: 1.25; color: var(--text-bright); margin: 0 0 var(--sp-4); }
 .settings-card {
   background: var(--bg-card);
   border: 1px solid var(--border);

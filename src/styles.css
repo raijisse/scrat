@@ -211,17 +211,19 @@
   --section-crypto-ink: #9D1BFF;
 
   /* Sémantique : uniquement la performance. Le #10b981 précédent tombait à
-     3.77:1 sur blanc. */
+     3.77:1 sur blanc. Rouge et ambre portent aussi du texte posé sur le FOND
+     de page (tableau des positions, indice géo) : #DC2626 et #B45309 y
+     tombaient à 4.17 et 4.33:1 ; un cran plus sombres, 4.64 et 4.99:1. */
   --green: #047857;
-  --amber: #B45309;
-  --red: #DC2626;
-  /* Ce qui se pose SUR un aplat --red (bouton Supprimer) : 4.83:1. */
+  --amber: #A64B06;
+  --red: #CF2222;
+  /* Ce qui se pose SUR un aplat --red (bouton Supprimer) : 5.38:1. */
   --red-on: #FFFFFF;
   --cyan: #0E7490;
   --orange: #C2410C;
   --gold: #6D28D9;
 
-  /* Fond d'alerte (bandeau à traiter) : --amber y garde 4.58:1. */
+  /* Fond d'alerte (bandeau à traiter) : --amber y garde 5.27:1. */
   --amber-soft-bg: #FEF3E2;
 
   --shadow-card: 0 1px 3px rgba(23, 18, 38, 0.05);
@@ -490,7 +492,7 @@ body {
 }
 .num-sm .cur,
 .num-xs .cur {
-  font-size: 0.78em;
+  font-size: max(0.78em, 9px);
   vertical-align: 0.05em;
   margin-left: 0.18em;
 }
