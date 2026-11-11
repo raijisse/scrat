@@ -45,10 +45,10 @@ export function profileSubtitle(id: string, summaries: Record<string, ProfileSum
   return parts.join(" · ");
 }
 
+/** Membres d'un foyer dans l'ordre des profils : la pastille pleine (1er
+ *  profil) passe devant, comme dans la liste des profils. */
 function foyerMembers(h: Household, profiles: Profile[]): Profile[] {
-  return h.declarants
-    .map((d) => profiles.find((p) => p.id === d.profile_id))
-    .filter((p): p is Profile => !!p);
+  return profiles.filter((p) => h.declarants.some((d) => d.profile_id === p.id));
 }
 
 const sameScope = (a: Scope, b: Scope) =>
@@ -181,13 +181,13 @@ function onMenuKeys(e: ReactKeyboardEvent<HTMLDivElement>) {
 
 /** Libellé du périmètre affiché : « Camille & Sam » / « Foyer · vue cumulée ». */
 function useScopeLabel(): { title: string; sub: string; members: Profile[] } {
-  const { scope, members } = useScope();
+  const { scope, members, summaries } = useScope();
   const { profiles } = useAppData();
   if (scope.kind === "foyer") {
     return { title: joinNames(members.map((m) => m.name)) || "Foyer", sub: "Foyer · vue cumulée", members };
   }
   const p = profiles.find((x) => x.id === scope.id);
-  return { title: p?.name ?? "Profil", sub: "Profil", members: p ? [p] : [] };
+  return { title: p?.name ?? "Profil", sub: profileSubtitle(scope.id, summaries) ?? "Profil", members: p ? [p] : [] };
 }
 
 /** Sélecteur de périmètre de la sidebar (bureau) : bouton + popover de 360 px. */

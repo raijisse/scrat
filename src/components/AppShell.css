@@ -18,6 +18,11 @@
 :root[data-theme="halo"] { color-scheme: light; }
 :root[data-theme="geek"] { color-scheme: dark; }
 
+/* Le DOCUMENT défile : styles.css pose `body { overflow: hidden }` (héritage
+   du shell à 100dvh), ce qui figerait la page. :has() limite la levée aux
+   écrans montés dans le shell. À remonter dans styles.css. */
+body:has(.shell) { overflow: visible; }
+
 /* ─── Grille ────────────────────────────────────────────────────────────────
    La colonne de la sidebar est peinte par le fond (arrêts nets) : la sidebar
    sticky ne couvre que l'écran, la colonne doit couvrir tout le document. */

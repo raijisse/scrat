@@ -504,7 +504,10 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       household: effectiveScope.kind === "foyer"
         ? households.find((h) => h.id === effectiveScope.householdId) ?? null
         : null,
-      members: memberIds.map((id) => profiles.find((p) => p.id === id) ?? { id, name: id, color: "" }),
+      // Ordre des profils (et non des déclarants) : mêmes pastilles partout.
+      members: memberIds
+        .map((id) => profiles.find((p) => p.id === id) ?? { id, name: id, color: "" })
+        .sort((a, b) => profiles.indexOf(a) - profiles.indexOf(b)),
       foyers: foyerHouseholds(households, profiles),
       setScope,
       summaries,
