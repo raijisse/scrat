@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { slugify, uniqueProfileId, nextProfileColor, resolveCurrentProfile } from "../profileId";
+import fs from "node:fs";
+import path from "node:path";
+import { slugify, uniqueProfileId, nextProfileColor, resolveCurrentProfile, RESERVED_PROFILE_IDS } from "../profileId";
 
 describe("slugify", () => {
   it("lowercases and strips accents", () => {
@@ -31,6 +33,19 @@ describe("uniqueProfileId", () => {
 
   it("keeps incrementing the suffix until unique", () => {
     expect(uniqueProfileId("Eva", ["eva", "eva-2", "eva-3"])).toBe("eva-4");
+  });
+
+  it("never yields a name reserved by the data folder (refused by the server)", () => {
+    expect(uniqueProfileId("Cache", [])).toBe("cache-2");
+    expect(uniqueProfileId("Config", [])).toBe("config-2");
+  });
+
+  it("reserved list mirrors storage::RESERVED_PROFILE_IDS (Rust)", () => {
+    const rs = fs.readFileSync(path.resolve(process.cwd(), "src-tauri/src/storage.rs"), "utf-8");
+    const m = rs.match(/RESERVED_PROFILE_IDS: &\[&str\] = &\[([^\]]*)\]/);
+    expect(m, "constant not found in storage.rs").not.toBeNull();
+    const rust = [...m![1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+    expect([...RESERVED_PROFILE_IDS].sort()).toEqual(rust.sort());
   });
 });
 

@@ -30,12 +30,17 @@ export function slugify(name: string): string {
 /** Builds a profile id from `name` that doesn't collide with any id in
  *  `existingIds`: the base slug, then "-2", "-3", ... until unique. PURE/TESTABLE. */
 export function uniqueProfileId(name: string, existingIds: string[]): string {
+  const taken = [...existingIds, ...RESERVED_PROFILE_IDS];
   const base = slugify(name);
-  if (!existingIds.includes(base)) return base;
+  if (!taken.includes(base)) return base;
   let n = 2;
-  while (existingIds.includes(`${base}-${n}`)) n++;
+  while (taken.includes(`${base}-${n}`)) n++;
   return `${base}-${n}`;
 }
+
+/** Folder names of the data dir that the server refuses as profile ids
+ *  (mirror of storage::RESERVED_PROFILE_IDS in src-tauri/src/storage.rs). */
+export const RESERVED_PROFILE_IDS = ["cache", "config", "profiles", "households", "shares"];
 
 /** Small on-charter palette (accents already used elsewhere in the app --
  *  AssetAllocationCard/GeoDonut) cycled by current profile count so each
