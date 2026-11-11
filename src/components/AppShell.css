@@ -1,52 +1,84 @@
-.appshell {
-  height: 100dvh;
-  display: flex;
-  overflow: hidden;
-  padding-top: env(safe-area-inset-top);
+/* ─── Tokens du shell ───────────────────────────────────────────────────────
+   À remonter dans styles.css (tokens Premium, spec §2). Posés en :where()
+   (spécificité nulle) : dès que styles.css les définit, ses valeurs gagnent. */
+:where(:root) {
+  --sidebar-w: 256px;
+  --tap: 44px;
+  --cta-bg: linear-gradient(135deg, #7C3AED 0%, #6D28D9 55%, #5B21B6 100%);
+  --cta-on: #FFFFFF;
+}
+:where(:root[data-theme="geek"]) {
+  --cta-bg: linear-gradient(135deg, #C4B2FF 0%, #A78BFA 55%, #8B6CF2 100%);
+  --cta-on: #15101F;
 }
 
-.appshell-sidebar-wrap {
-  display: contents;
-}
+/* Contrôles natifs (cases, listes, sélecteur de date) au thème de l'app et
+   non à celui du système (ux-m18). À remonter dans styles.css. */
+:root,
+:root[data-theme="halo"] { color-scheme: light; }
+:root[data-theme="geek"] { color-scheme: dark; }
 
-.appshell-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-primary);
+/* ─── Grille ────────────────────────────────────────────────────────────────
+   La colonne de la sidebar est peinte par le fond (arrêts nets) : la sidebar
+   sticky ne couvre que l'écran, la colonne doit couvrir tout le document. */
+.shell {
+  --shell-side-w: var(--sidebar-w);
+  display: grid;
+  grid-template-columns: var(--shell-side-w) minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: linear-gradient(
+    to right,
+    var(--bg-sidebar) 0 calc(var(--shell-side-w) - 1px),
+    var(--border) calc(var(--shell-side-w) - 1px) var(--shell-side-w),
+    var(--bg-primary) var(--shell-side-w)
+  );
 }
+.shell .sb { width: var(--shell-side-w); }
+
+.shell-main { min-width: 0; display: flex; flex-direction: column; }
 
 .appshell-content {
-  /* Exposed as vars so full-bleed children (hero) can cancel the padding
-     with matching negative margins. */
-  --content-pad-x: 28px;
-  --content-pad-y: 22px;
+  /* Exposées pour les enfants pleine largeur (héros) qui annulent le
+     padding par des marges négatives de même valeur. */
+  --content-pad-x: 40px;
+  --content-pad-y: 32px;
   flex: 1;
-  overflow-y: auto;
-  padding: var(--content-pad-y) var(--content-pad-x);
+  padding: var(--content-pad-y) var(--content-pad-x) 56px;
 }
 
-/* Une seule largeur de lecture pour toutes les routes. Il y en avait trois
-   (fluide, 1 120 px, 640 px centré) ; à 1 920 px, libellé et montant d'une même
-   ligne se retrouvaient à 1 500 px l'un de l'autre. */
+/* Une seule largeur de lecture pour toutes les routes, centrée. */
 .appshell-content > .route-transition {
   width: 100%;
   max-width: var(--page-max);
   margin-inline: auto;
 }
 
-.appshell-backdrop {
-  display: none;
+/* Rail d'icônes (600 à 1199 px). */
+@media (max-width: 1199px) {
+  .shell { --shell-side-w: 72px; }
+}
+@media (max-width: 899px) {
+  .appshell-content { --content-pad-x: 24px; --content-pad-y: 24px; }
 }
 
-/* Poignée de drag de la fenêtre (barre de titre Overlay). Cachée par défaut
-   (web) ; sous .tauri elle recouvre la bande de padding du haut — zone vide
-   par construction (sidebar et contenu décalés de 36/38px ci-dessous), et les
-   feux tricolores natifs restent au-dessus de la webview. */
-.appshell-dragstrip {
-  display: none;
+/* Téléphone : en-tête collant + barre d'onglets fixe, le document défile. */
+.shell-phone {
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--bg-primary);
 }
+.shell-phone .appshell-content {
+  --content-pad-x: 16px;
+  --content-pad-y: 4px;
+  padding: var(--content-pad-y) var(--content-pad-x) calc(96px + env(safe-area-inset-bottom));
+}
+
+/* ─── App Mac (Tauri) ───────────────────────────────────────────────────────
+   Barre de titre Overlay : les feux tricolores flottent au-dessus de la
+   sidebar, et la bande du haut n'est PAS déplaçable nativement (la webview
+   capte les événements) : .appshell-dragstrip sert de poignée. Masquée sur le
+   web (pas de classe .tauri). */
+.appshell-dragstrip { display: none; }
 
 .tauri .appshell-dragstrip {
   display: block;
@@ -58,85 +90,28 @@
   z-index: 40;
 }
 
-/* Si la Topbar (burger) est visible (≤599px — impossible aujourd'hui car
-   minWidth fenêtre = 700, garde-fou si un breakpoint bouge), on efface la
-   bande pour ne pas voler ses clics : la Topbar porte son propre
-   data-tauri-drag-region et reprend le rôle de poignée. */
+/* On pousse la colonne sous la bande de 36 px, sans quoi elle volerait les
+   clics du haut du contenu. iOS : l'encoche (~62 px) dépasse 36 px → max(). */
+.tauri .shell-main { padding-top: max(36px, env(safe-area-inset-top)); }
+
+/* Fenêtre étroite : l'en-tête du téléphone porte son propre
+   data-tauri-drag-region ; la bande volerait ses clics. */
 @media (max-width: 599px) {
-  .tauri .appshell-dragstrip {
-    display: none;
-  }
+  .tauri .appshell-dragstrip { display: none; }
+  .tauri .shell-main { padding-top: 0; }
 }
 
-/* App desktop (Tauri) : barre de titre macOS en mode Overlay — les feux
-   tricolores flottent en haut à gauche au-dessus de la sidebar. La bande du
-   haut n'est PAS nativement draggable (la webview capte les événements) :
-   c'est .appshell-dragstrip ci-dessus qui sert de poignée. On décale le
-   contenu pour ne rien glisser dessous. Web : pas de classe .tauri. */
-/* macOS : 36px pour les feux tricolores en overlay. iOS : l'encoche / Dynamic
-   Island (env safe-area, ~62px) dépasse 36px → max() couvre les deux sans
-   toucher au desktop (env vaut 0 hors iOS). */
-.tauri .sidebar {
-  padding-top: max(36px, env(safe-area-inset-top));
-}
-
-/* La Topbar occupe désormais le haut de la colonne principale. On pousse donc
-   la COLONNE sous la bande de déplacement de 36px, au lieu de compenser dans le
-   padding du contenu : sans ça la bande fixe (z-index 40) recouvrirait la barre
-   et volerait ses clics — recherche et fil d'ariane compris. */
-.tauri .appshell-main {
-  padding-top: max(36px, env(safe-area-inset-top));
-}
-
-.tauri .appshell-content {
-  --content-pad-y: 22px;
-}
-
-@media (max-width: 599px) {
-  .appshell-content {
-    --content-pad-x: 14px;
-    --content-pad-y: 14px;
-    padding: var(--content-pad-y) var(--content-pad-x) env(safe-area-inset-bottom);
-  }
-  .appshell-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: var(--scrim);
-    z-index: 90;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--d-fast) var(--ease);
-  }
-  .appshell-backdrop-visible {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .appshell-sidebar-wrap.sidebar-open .sidebar {
-    transform: translateX(0);
-  }
-}
-
-.pull-indicator {
+/* ─── Tirer pour rafraîchir (mode standalone) ─────────────────────────────── */
+.shell-pull {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-secondary);
-  font-size: 18px;
+  color: var(--violet);
   overflow: hidden;
   flex-shrink: 0;
 }
-
-.pull-icon {
-  display: inline-block;
-  transition: transform var(--d-fast) var(--ease);
-}
-
-.pull-spinning {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
+.shell-pull-spin { animation: shell-spin 0.8s linear infinite; display: inline-flex; }
+@keyframes shell-spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }

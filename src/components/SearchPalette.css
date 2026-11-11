@@ -1,3 +1,5 @@
+/* Palette ⌘K — surface flottante de la charte Premium (rayon 18, ombre à
+   deux couches, texte d'interface à la base de l'échelle). */
 .palette-backdrop {
   position: fixed;
   inset: 0;
@@ -6,87 +8,81 @@
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 48px;
+  padding: max(48px, env(safe-area-inset-top)) 16px 16px;
 }
 
 .palette {
-  width: min(480px, calc(100vw - 32px));
+  width: min(560px, 100%);
   background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-float);
   overflow: hidden;
 }
 
 .palette-input-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border);
 }
 
-.palette-loupe {
-  color: var(--text-tertiary);
-  font-size: 14px;
-}
+.palette-loupe { display: inline-flex; color: var(--text-tertiary); }
 
 .palette-input {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   outline: none;
-  color: var(--text-primary);
+  color: var(--text-bright);
   font-family: var(--font-family);
-  font-size: 13px;
+  font-size: 16px; /* 16 px : pas de zoom automatique de Safari iOS au focus */
 }
 
-.palette-input::placeholder {
-  color: var(--text-tertiary);
-}
+.palette-input::placeholder { color: var(--text-tertiary); }
 
 .palette-input-row kbd {
   background: var(--bg-soft);
   border: 1px solid var(--border);
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
   color: var(--text-tertiary);
-  font-family: var(--font-family);
+  font-family: var(--font-num);
 }
 
 .palette-results {
-  padding: 6px;
-  max-height: 320px;
+  padding: 8px;
+  max-height: min(420px, 60vh);
   overflow-y: auto;
 }
 
 .palette-result {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
+  min-height: 44px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: 12px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-family);
-  font-size: 11px;
+  font-size: var(--fs-3);
   text-align: left;
   cursor: pointer;
 }
 
 .palette-result-active {
-  background: var(--bg-soft);
-  color: var(--text-primary);
+  background: var(--violet-soft-bg);
+  color: var(--text-bright);
 }
+.palette-result-active .palette-icon { color: var(--violet); }
 
-.palette-icon {
-  width: 14px;
-  text-align: center;
-  opacity: 0.75;
-}
+.palette-icon { display: inline-flex; color: var(--text-tertiary); flex: none; }
 
 .palette-label {
   flex: 1;
@@ -96,15 +92,16 @@
 }
 
 .palette-kind {
-  font-size: 8px;
-  letter-spacing: 0.5px;
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
 .palette-empty {
-  padding: 14px;
-  font-size: 11px;
+  padding: 16px;
+  font-size: var(--fs-3);
   color: var(--text-tertiary);
   text-align: center;
 }

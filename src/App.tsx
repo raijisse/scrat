@@ -1,21 +1,20 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useLocation, useParams } from "react-router-dom";
 import { MotionConfig } from "framer-motion";
 import { AppShell } from "./components/AppShell";
-import { MobileShell } from "./components/mobile/MobileShell";
 import { ServerSetup } from "./components/ServerSetup";
 import { isTauri, isIOS } from "./platform";
 import { AppDataProvider, useAppData } from "./AppDataContext";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ComptesDetailPage } from "./pages/ComptesDetailPage";
-import { InvestissementsPage } from "./pages/InvestissementsPage";
-import { LivretsPage } from "./pages/LivretsPage";
-import { CryptoPage } from "./pages/CryptoPage";
-import { ImmobilierPage } from "./pages/ImmobilierPage";
+import { PatrimoinePage } from "./pages/PatrimoinePage";
+import { PropertyDetailPage } from "./pages/PropertyDetailPage";
+import { FiscalitePage } from "./pages/FiscalitePage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { FaireLePointPage } from "./pages/FaireLePointPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { CumulGate } from "./components/CumulGate";
+import { AccountRoute, DataRoute, ProfileRequired } from "./components/shell/ScopeGates";
+import { LEGACY_SECTION_GROUP, accountPath, patrimoinePath } from "./components/shell/routes";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
@@ -52,24 +51,44 @@ function AppOverlays() {
   );
 }
 
-function AppShellRoutes() {
+/** /comptes/:id → /patrimoine/:id, la requête éventuelle conservée. */
+function LegacyAccountRedirect() {
+  const { accountId = "" } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`${accountPath(accountId)}${search}`} replace />;
+}
+
+/**
+ * Routes de la refonte (spec §1). Les anciennes adresses redirigent : signets,
+ * PWA épinglée et liens internes pas encore migrés (/comptes/…, /settings)
+ * continuent de marcher.
+ *
+ * Gardes transitoires : la fiche compte et les objectifs historiques écrivent
+ * sans viser de profil ; en foyer, ils proposent d'ouvrir le bon profil. À
+ * retirer (foyerReady / ProfileRequired) quand ces pages passent par
+ * useWriteProfile().
+ */
+export function AppRoutes() {
   return (
     <Routes>
-      <Route element={isIOS ? <MobileShell /> : <AppShell />}>
+      <Route element={<AppShell />}>
         <Route index element={<DashboardPage />} />
-        <Route path="/investissements" element={<InvestissementsPage />} />
-        <Route path="/livrets" element={<LivretsPage />} />
-        <Route path="/crypto" element={<CryptoPage />} />
-        <Route path="/immobilier" element={<ImmobilierPage />} />
-        <Route path="/comptes/:accountId" element={<CumulGate><ComptesDetailPage /></CumulGate>} />
-        <Route path="/objectifs" element={<CumulGate><ObjectifsPage /></CumulGate>} />
-        <Route path="/point" element={<CumulGate><FaireLePointPage /></CumulGate>} />
-        <Route path="/settings" element={<CumulGate><SettingsPage /></CumulGate>} />
-        {/* Redirects for old/stale paths */}
+        <Route path="/patrimoine" element={<PatrimoinePage />} />
+        <Route path="/patrimoine/biens/:propertyId" element={<DataRoute><PropertyDetailPage /></DataRoute>} />
+        <Route path="/patrimoine/:accountId" element={<AccountRoute><ComptesDetailPage /></AccountRoute>} />
+        <Route path="/point" element={<ProfileRequired title="Faire le point"><FaireLePointPage /></ProfileRequired>} />
+        <Route path="/fiscalite" element={<FiscalitePage />} />
+        <Route path="/objectifs" element={<ProfileRequired title="Objectifs"><ObjectifsPage /></ProfileRequired>} />
+        <Route path="/reglages" element={<SettingsPage />} />
+        {/* Anciennes adresses */}
+        {Object.entries(LEGACY_SECTION_GROUP).map(([section, groupe]) => (
+          <Route key={section} path={`/${section}`} element={<Navigate to={patrimoinePath({ groupe })} replace />} />
+        ))}
+        <Route path="/comptes/:accountId" element={<LegacyAccountRedirect />} />
+        <Route path="/comptes" element={<Navigate to="/patrimoine" replace />} />
+        <Route path="/portfolio" element={<Navigate to={patrimoinePath({ groupe: "bourse" })} replace />} />
+        <Route path="/settings" element={<Navigate to="/reglages" replace />} />
         <Route path="/badges" element={<Navigate to="/objectifs" replace />} />
-        <Route path="/patrimoine" element={<Navigate to="/immobilier" replace />} />
-        <Route path="/comptes" element={<Navigate to="/investissements" replace />} />
-        <Route path="/portfolio" element={<Navigate to="/investissements" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
@@ -112,7 +131,7 @@ function App() {
               <AppOverlays />
               <TourProvider>
                 <OnboardingGate />
-                <AppShellRoutes />
+                <AppRoutes />
                 <TourPanel />
               </TourProvider>
               {serverModalOpen && (

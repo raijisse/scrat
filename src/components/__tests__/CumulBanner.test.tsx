@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { setOffline } from "../../utils/offline";
 
-const exitCumul = vi.fn();
 let mockData: Record<string, unknown>;
 
 vi.mock("../../AppDataContext", () => ({ useAppData: () => mockData }));
@@ -13,56 +12,40 @@ const base = {
   profiles: [{ id: "regis", name: "Régis" }, { id: "anna", name: "Anna" }],
   currentProfile: "regis",
   isCumul: true,
-  cumulProfiles: ["regis", "anna"],
-  cumulMissing: [] as string[],
-  cumulError: null as string | null,
-  exitCumul,
+  foyerMissing: [] as string[],
+  foyerError: null as string | null,
 };
 
-describe("CumulBanner", () => {
+describe("CumulBanner (foyer incomplet)", () => {
   beforeEach(() => {
-    exitCumul.mockClear();
     setOffline(false);
     mockData = { ...base };
   });
 
-  it("rien hors cumul", () => {
-    mockData = { ...base, isCumul: false, cumulProfiles: ["regis"] };
+  it("foyer complet : aucun bandeau (le foyer n'est plus une lecture seule)", () => {
     render(<CumulBanner />);
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("affiche les profils cumulés et la lecture seule", () => {
-    render(<CumulBanner />);
-    expect(screen.getByRole("status")).toHaveTextContent("Régis + Anna · vue cumulée, lecture seule");
-  });
-
-  it("le bouton revient au profil courant", () => {
-    render(<CumulBanner />);
-    fireEvent.click(screen.getByRole("button", { name: "Revenir à Régis" }));
-    expect(exitCumul).toHaveBeenCalledTimes(1);
-  });
-
-  it("mentionne les profils indisponibles hors ligne", () => {
+  it("mentionne les membres indisponibles hors ligne", () => {
     setOffline(true);
-    mockData = { ...base, cumulMissing: ["anna"] };
+    mockData = { ...base, foyerMissing: ["anna"] };
     render(<CumulBanner />);
-    expect(screen.getByRole("status")).toHaveTextContent("· données de Anna indisponibles hors ligne");
+    expect(screen.getByRole("status")).toHaveTextContent("Foyer incomplet : données de Anna indisponibles hors ligne");
   });
 
-  it("en ligne (erreur HTTP), un profil en échec est « indisponible » sans parler de hors-ligne", () => {
-    mockData = { ...base, cumulMissing: ["anna"] };
+  it("en ligne (erreur HTTP), un membre en échec est « indisponible » sans parler de hors-ligne", () => {
+    mockData = { ...base, foyerMissing: ["anna"] };
     render(<CumulBanner />);
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("· données de Anna indisponibles");
+    expect(status).toHaveTextContent("données de Anna indisponibles");
     expect(status).not.toHaveTextContent("hors ligne");
   });
 
-  it("affiche l'erreur de cumul seule (cumul retombé) et la ferme localement", () => {
-    mockData = { ...base, isCumul: false, cumulProfiles: ["regis"], cumulError: "Cumul impossible : Anna est en USD" };
+  it("affiche le refus de devise et le ferme localement", () => {
+    mockData = { ...base, isCumul: false, foyerError: "Foyer incomplet : Anna est en USD" };
     render(<CumulBanner />);
-    expect(screen.getByRole("status")).toHaveTextContent("Cumul impossible : Anna est en USD");
-    expect(screen.queryByRole("button", { name: /Revenir/ })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Anna est en USD");
     fireEvent.click(screen.getByRole("button", { name: "Fermer" }));
     expect(screen.queryByRole("status")).toBeNull();
   });

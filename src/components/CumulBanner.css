@@ -12,16 +12,6 @@
   background: var(--bg-primary);
 }
 
-.cumul-banner-btn {
-  font: inherit;
-  color: var(--text-primary);
-  background: none;
-  border: 1px solid var(--violet);
-  border-radius: 999px;
-  padding: 1px 10px;
-  cursor: pointer;
-}
-
 .cumul-banner-error {
   display: inline-flex;
   align-items: center;
