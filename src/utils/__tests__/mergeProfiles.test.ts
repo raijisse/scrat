@@ -91,14 +91,21 @@ describe("mergeProfiles", () => {
     expect(d.snapshots.map((s) => s.account_id)).toEqual(["regis:pea", "eva:pea"]);
   });
 
-  it("history en step-hold", () => {
+  it("history en step-hold, à partir du jour où tous les profils sont suivis", () => {
     const a = fixture({ history: [{ date: "2026-01-01", total: 100 }, { date: "2026-01-03", total: 120 }] });
     const b = fixture({ history: [{ date: "2026-01-02", total: 50 }] });
+    // Le 01/01, b n'est pas encore suivi : compter 0 dessinerait une marche
+    // fantôme à son arrivée (calc02). La série fusionnée démarre le 02/01.
     expect(merge(["regis", a], ["eva", b]).history).toEqual([
-      { date: "2026-01-01", total: 100 },
       { date: "2026-01-02", total: 150 },
       { date: "2026-01-03", total: 170 },
     ]);
+  });
+
+  it("history : un profil sans aucun point ne retarde pas le départ", () => {
+    const a = fixture({ history: [{ date: "2026-01-01", total: 100 }] });
+    const b = fixture({ history: [] });
+    expect(merge(["regis", a], ["eva", b]).history).toEqual([{ date: "2026-01-01", total: 100 }]);
   });
 
   it("net_worth sommé", () => {
@@ -160,30 +167,33 @@ describe("mergeProfiles", () => {
     const stat = (gain_eur: number, gain_pct: number | null): PerfStat => ({
       gain_eur, gain_pct, return_annualized: 0.1, return_cumulative: 0.1, return_span_days: 365,
     });
-    it("gain_eur sommé, gain_pct = Σgain/Σbase, annualisé null", () => {
+    it("XIRR du foyer recalculé sur l'union des comptes (même nature que chaque profil)", () => {
+      // regis : 1 000 € le 01/01/2025, 1 100 € un an plus tard (+10 %).
+      // eva : 1 000 € puis 1 300 € (+30 %). Foyer : 2 000 puis 2 400, soit +20 %.
+      const year = (from: number, to: number) => [
+        { date: "2025-01-01", total: from },
+        { date: "2026-01-01", total: to },
+      ];
+      const regis = fixture({ account_history: { pea: year(1000, 1100) }, period_perf: { ...emptyPerf, all: stat(100, 10) } });
+      const eva = fixture({ account_history: { pea: year(1000, 1300) }, period_perf: { ...emptyPerf, all: stat(300, 30) } });
+      const all = merge(["regis", regis], ["eva", eva]).period_perf.all!;
+      expect(all.gain_eur).toBeCloseTo(400, 6);
+      expect(all.return_cumulative!).toBeCloseTo(20, 3);
+      expect(all.return_annualized!).toBeCloseTo(20, 3);
+      expect(all.return_span_days).toBe(365);
+    });
+    it("XIRR impossible (compte d'investissement sans série) : gain sommé, % masqué", () => {
       const regis = fixture({ period_perf: { ...emptyPerf, y1: stat(100, 10) } });
       const eva = fixture({ period_perf: { ...emptyPerf, y1: stat(50, 5) } });
       const y1 = merge(["regis", regis], ["eva", eva]).period_perf.y1!;
       expect(y1.gain_eur).toBe(150);
-      expect(y1.gain_pct).toBeCloseTo(7.5, 10);
+      expect(y1.gain_pct).toBeNull();
       expect(y1.return_annualized).toBeNull();
       expect(y1.return_cumulative).toBeNull();
       expect(y1.return_span_days).toBeNull();
     });
-    it("période null chez tous → null", () => {
+    it("période null chez tous : null", () => {
       expect(merge(["regis", fixture()], ["eva", fixture()]).period_perf.m1).toBeNull();
-    });
-    it("pct 0 ou null chez un profil → exclu du ratio", () => {
-      const regis = fixture({ period_perf: { ...emptyPerf, m1: stat(100, 10) } });
-      const eva = fixture({ period_perf: { ...emptyPerf, m1: stat(50, null) } });
-      const m1 = merge(["regis", regis], ["eva", eva]).period_perf.m1!;
-      expect(m1.gain_eur).toBe(150);
-      expect(m1.gain_pct).toBeCloseTo(10, 10);
-    });
-    it("aucun profil exploitable → gain_pct null", () => {
-      const regis = fixture({ period_perf: { ...emptyPerf, m1: stat(100, 0) } });
-      const eva = fixture({ period_perf: { ...emptyPerf, m1: stat(50, null) } });
-      expect(merge(["regis", regis], ["eva", eva]).period_perf.m1!.gain_pct).toBeNull();
     });
   });
 
