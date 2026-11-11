@@ -93,7 +93,7 @@ export function PositionsCard({
     {
       key: "ligne",
       header: "Ligne",
-      width: showDay ? "26%" : "29%",
+      width: showDay ? "24%" : "29%",
       render: (r) => r.kind === "cash"
         ? <span className="pos-line"><b>Liquidités</b><small>espèces du compte</small></span>
         : <span className="pos-line"><b>{r.line.position.ticker}</b><small>{r.line.position.label}</small></span>,
@@ -103,7 +103,7 @@ export function PositionsCard({
       key: "cours",
       header: "Cours",
       numeric: true,
-      width: "15%",
+      width: showDay ? "14%" : "15%",
       hideBelow: "sm",
       render: (r) => r.kind === "cash" ? "" : (
         <Cell2
@@ -112,7 +112,7 @@ export function PositionsCard({
         />
       ),
     },
-    { key: "valeur", header: "Valeur", numeric: true, width: "18%", render: (r) => <Money value={r.kind === "cash" ? r.value : valueOf(r.line)} currency={currency} decimals={2} /> },
+    { key: "valeur", header: "Valeur", numeric: true, width: showDay ? "16%" : "18%", render: (r) => <Money value={r.kind === "cash" ? r.value : valueOf(r.line)} currency={currency} decimals={2} /> },
     {
       key: "poids",
       header: "Poids",
@@ -141,7 +141,7 @@ export function PositionsCard({
       key: "jour",
       header: "Jour",
       numeric: true,
-      width: "8%",
+      width: "9%",
       hideBelow: "md",
       render: (r) => r.kind === "cash" || r.line.change_pct == null ? "" : (
         <span className={r.line.change_pct > 0 ? "money-pos" : r.line.change_pct < 0 ? "money-neg" : ""}>{fmtPct(r.line.change_pct, { signed: true, decimals: 2 })}</span>
