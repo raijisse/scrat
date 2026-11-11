@@ -1,0 +1,79 @@
+/* Onglets : un filet sous la rangée, un trait violet de 2 px sous l'actif. La
+   rangée défile horizontalement sur mobile plutôt que de se replier. */
+.ui-tabs {
+  display: flex;
+  gap: var(--sp-5);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+.ui-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ui-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  height: 40px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ui-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  transition: var(--t-interactive);
+}
+.ui-tab:hover:not(:disabled):not(.on) {
+  color: var(--text-bright);
+}
+.ui-tab.on {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.ui-tab.on::after {
+  background: var(--violet);
+}
+.ui-tab:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+.ui-tab:focus-visible {
+  outline-offset: -2px;
+}
+.ui-tab-count {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-soft);
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  line-height: 18px;
+  text-align: center;
+  color: var(--text-tertiary);
+}
+.ui-tab.on .ui-tab-count {
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+
+@media (pointer: coarse) {
+  .ui-tab {
+    height: var(--tap);
+  }
+}

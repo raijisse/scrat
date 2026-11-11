@@ -772,3 +772,78 @@ textarea:focus-visible,
   }
 }
 
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Mise en page de la refonte : une grille de 12 colonnes à gouttière
+   --grid-gap, des piles verticales, et le rythme de page. Les cartes n'ont
+   AUCUNE marge propre (l'ancien `.card + .card` doublait l'espace dans les
+   grilles) : c'est le parent qui espace.
+   ───────────────────────────────────────────────────────────────────────────── */
+.ui-page {
+  max-width: calc(var(--page-max) + 2 * var(--page-pad-x));
+  margin: 0 auto;
+  padding: var(--sp-6) var(--page-pad-x) 56px;
+}
+.ui-page > * + * {
+  margin-top: var(--grid-gap);
+}
+.ui-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--grid-gap);
+  align-items: start;
+}
+/* Rangée à hauteurs égales : les cartes s'étirent (Card stretch). */
+.ui-grid--eqh {
+  align-items: stretch;
+}
+.ui-span-3 { grid-column: span 3; }
+.ui-span-4 { grid-column: span 4; }
+.ui-span-5 { grid-column: span 5; }
+.ui-span-6 { grid-column: span 6; }
+.ui-span-7 { grid-column: span 7; }
+.ui-span-8 { grid-column: span 8; }
+.ui-span-12 { grid-column: span 12; }
+.ui-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--grid-gap);
+  min-width: 0;
+}
+
+/* Une rangée 7/5 ou 8/4 (`.ui-grid--split`) passe en pleine largeur sous
+   1024 px ; les tiers et quarts en moitiés sous 900, tout en une colonne
+   sous 600. */
+@media (max-width: 1023px) {
+  .ui-grid--split > * { grid-column: span 12; }
+}
+@media (max-width: 899px) {
+  .ui-span-3, .ui-span-4 { grid-column: span 6; }
+}
+@media (max-width: 599px) {
+  .ui-grid > * { grid-column: span 12; }
+  .ui-page { padding-top: var(--sp-4); padding-bottom: var(--sp-6); }
+}
+
+/* Titre de section hors carte (mobile surtout) : 20 px, lien à droite. */
+.ui-section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-3);
+  margin: 28px 4px 12px;
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.01em;
+  color: var(--text-bright);
+}
+
+/* Rampe de texte en utilitaires, pour les morceaux de phrase. */
+.u-muted { color: var(--text-secondary); }
+.u-faint { color: var(--text-tertiary); }
+.u-strong { font-weight: var(--fw-strong); color: var(--text-bright); }
+.u-note {
+  font-size: var(--fs-2);
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}

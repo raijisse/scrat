@@ -1,0 +1,99 @@
+/* « À surveiller » : une liste à filets, sans cartes imbriquées. La tuile
+   d'icône porte le ton ; le texte reste dans la rampe neutre. */
+.ui-insights {
+  list-style: none;
+}
+.ui-insights > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.ui-insight {
+  display: flex;
+  gap: 14px;
+  padding: 16px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.ui-insights > li:first-child .ui-insight {
+  padding-top: 4px;
+}
+.ui-insight--link {
+  margin: 0 calc(-1 * var(--sp-2));
+  padding-inline: var(--sp-2);
+  border-radius: var(--r-control);
+}
+.ui-insight--link:hover {
+  background: var(--bg-soft);
+}
+[data-theme="geek"] .ui-insight--link:hover {
+  background: var(--bg-row-hover);
+}
+.ui-insight--link:focus-visible {
+  outline-offset: -2px;
+}
+
+.ui-insight-ic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: calc(var(--r-control) + 1px);
+}
+.ui-insight-ic--warn {
+  background: var(--amber-soft-bg);
+  color: var(--amber);
+}
+.ui-insight-ic--info,
+.ui-insight-ic--ok {
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.ui-insight-ic--ok {
+  box-shadow: inset 0 0 0 1px var(--violet-soft-border);
+}
+
+.ui-insight-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.ui-insight-title {
+  font-size: var(--fs-3);
+  font-weight: var(--fw-strong);
+  line-height: 1.35;
+  color: var(--text-bright);
+}
+.ui-insight-body {
+  margin-top: 3px;
+  font-size: var(--fs-3);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ui-insight-action {
+  margin-top: 6px;
+}
+.ui-insight-chev {
+  flex: none;
+  align-self: center;
+  color: var(--text-tertiary);
+  opacity: 0;
+  transition: var(--t-interactive);
+}
+.ui-insight--link:hover .ui-insight-chev,
+.ui-insight--link:focus-visible .ui-insight-chev {
+  opacity: 1;
+}
+.ui-insight-empty {
+  padding: var(--sp-3) 0;
+  font-size: var(--fs-3);
+  color: var(--text-tertiary);
+}
+
+/* Au doigt, pas de survol : le chevron reste visible pour dire « ouvrable ». */
+@media (pointer: coarse) {
+  .ui-insight-chev {
+    opacity: 1;
+  }
+}

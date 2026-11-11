@@ -1,0 +1,97 @@
+/* Chip : une pilule de lecture, jamais un bouton (pas d'état de survol). */
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.ui-chip--sm {
+  height: 22px;
+  padding: 0 8px;
+}
+.ui-chip--lg {
+  height: 30px;
+  padding: 0 12px;
+  font-size: var(--fs-3);
+}
+.ui-chip--num {
+  font-family: var(--font-num);
+  letter-spacing: var(--ls-num);
+}
+
+.ui-chip--neutral {
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+}
+.ui-chip--violet {
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+/* En clair, le violet de base sur son fond pâle reste à 6.3:1 ; le cran
+   profond le pose à 8:1 pour un texte de 12 px. */
+:root:not([data-theme="geek"]) .ui-chip--violet {
+  color: var(--violet-deep);
+}
+.ui-chip--pos {
+  background: var(--green-soft-bg);
+  color: var(--pos);
+}
+.ui-chip--neg {
+  background: var(--red-soft-bg);
+  color: var(--neg);
+}
+.ui-chip--warn {
+  background: var(--amber-soft-bg);
+  color: var(--warn);
+}
+
+/* Le montant d'une variation garde la couleur du texte vif : c'est le chiffre
+   lu, pas un méta. */
+.ui-delta-chip .num {
+  color: var(--text-bright);
+}
+
+.ui-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  letter-spacing: 0;
+  line-height: 1;
+}
+.ui-badge--accent {
+  background: var(--violet);
+  color: var(--violet-on);
+}
+.ui-badge--soft {
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.ui-badge--neutral {
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+}
+.ui-badge--warn {
+  background: var(--amber-soft-bg);
+  color: var(--warn);
+}
+/* Posé sur un aplat violet (bouton « Faire le point ») : un voile du texte
+   de l'aplat, qui suit le thème. */
+.ui-badge--on-accent {
+  background: color-mix(in srgb, var(--violet-on) 22%, transparent);
+  color: var(--violet-on);
+}

@@ -1,0 +1,26 @@
+.ui-callout {
+  display: flex;
+  gap: var(--sp-3);
+  padding: 14px var(--sp-4);
+  border-radius: calc(var(--r-control) + 4px);
+  background: var(--violet-soft-bg);
+  font-size: var(--fs-3);
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.ui-callout-ic {
+  flex: none;
+  margin-top: 1px;
+  color: var(--violet);
+}
+.ui-callout--warn {
+  background: var(--amber-soft-bg);
+}
+.ui-callout--warn .ui-callout-ic {
+  color: var(--warn);
+}
+.ui-callout-text b,
+.ui-callout-text strong {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}

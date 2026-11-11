@@ -1,0 +1,24 @@
+// Kit de la refonte « premium » : un seul point d'import pour les pages.
+// import { Card, CardHeader, Money, PerfStat, … } from "../components/ui";
+export { Money, splitCurrency, type MoneySize, type MoneyTone } from "../Money";
+export { AmountInput } from "./AmountInput";
+export { Avatar, AvatarStack } from "./Avatar";
+export { Button, IconButton, type ButtonVariant } from "./Button";
+export { Callout } from "./Callout";
+export { Card, CardFoot, CardHeader, type CardVariant } from "./Card";
+export { Badge, Chip, DeltaChip, type BadgeVariant, type ChipVariant } from "./Chip";
+export { Cell2, DataTable, type Column } from "./DataTable";
+export { EmptyState } from "./EmptyState";
+export { Gauge } from "./Gauge";
+export { Glyph, type GlyphName } from "./Glyph";
+export { InsightItem, InsightList } from "./InsightItem";
+export { KeyValueList, type KeyValueRow } from "./KeyValueList";
+export { KpiStrip, KpiTile, type Kpi } from "./KpiTile";
+export { PageHeader, type Crumb } from "./PageHeader";
+export { PerfStat } from "./PerfStat";
+export { ReadingDate } from "./ReadingDate";
+export { Narrative, RichText } from "./RichText";
+export { Segmented, type SegmentedOption } from "./Segmented";
+export { Sheet } from "./Sheet";
+export { GrowthSplit, Legend, StackedBar, type BarKind, type BarSegment, type LegendItem } from "./StackedBar";
+export { Tabs, type TabItem } from "./Tabs";

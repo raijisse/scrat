@@ -249,7 +249,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const label = name(m.account_id, m.envelope_type === "pea" ? "PEA" : "Assurance-vie");
     const yrs = m.maturity_years;
     const what = m.envelope_type === "assurance_vie"
-      ? "Ensuite, abattement annuel de 4 600 € sur les gains retirés (9 200 € pour un couple)."
+      ? "Ensuite, abattement annuel de 4 600 € sur les gains retirés (9 200 € pour un couple)."
       : m.envelope_type === "pea" || m.envelope_type === "pea_pme"
         ? "Ensuite, un retrait ne clôt plus le plan et les gains ne paient que les prélèvements sociaux."
         : "";

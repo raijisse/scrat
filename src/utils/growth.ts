@@ -373,6 +373,62 @@ export function splitParts(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "val
   return { epargne, ajoutes, valorisation, delta: Math.round(b.delta) };
 }
 
+// ─── Cascade « D'où vient la hausse » ───────────────────────────────────────
+
+export type BreakdownRowKey =
+  | "versements" | "capitalRembourse" | "ajoutes" | "marches" | "interetsLivrets" | "reval" | "crypto" | "autres";
+
+export interface BreakdownRow {
+  key: BreakdownRowKey;
+  /** Nature, pour la couleur : épargne (violet), ajout (hachuré), valorisation. */
+  group: "epargne" | "ajoutes" | "valorisation";
+  /** Montant arrondi à l'euro. */
+  value: number;
+  /** Estimation (réestimation immobilière) : hachurée, dite « estimée ». */
+  estimate?: boolean;
+}
+
+/**
+ * Les lignes de la cascade, arrondies DANS chaque groupe pour retomber sur les
+ * parts de splitParts() : la cascade et la barre du héros affichent les mêmes
+ * totaux à l'euro. Les lignes nulles sont omises.
+ */
+export function breakdownRows(b: PeriodBreakdown): BreakdownRow[] {
+  const p = splitParts(b);
+  const [versements, capitalRembourse] = roundParts([b.versements, b.capitalRembourse], p.epargne);
+  // Le résidu (0 sur un historique cohérent) rejoint les marchés, comme dans splitParts.
+  const [marches, interetsLivrets, reval, crypto, autres] = roundParts(
+    [b.marches + b.residu, b.interetsLivrets, b.reval, b.crypto, b.autres],
+    p.valorisation,
+  );
+  const rows: BreakdownRow[] = [
+    { key: "versements", group: "epargne", value: versements },
+    { key: "capitalRembourse", group: "epargne", value: capitalRembourse },
+    { key: "ajoutes", group: "ajoutes", value: p.ajoutes },
+    { key: "marches", group: "valorisation", value: marches },
+    { key: "interetsLivrets", group: "valorisation", value: interetsLivrets },
+    { key: "reval", group: "valorisation", value: reval, estimate: true },
+    { key: "crypto", group: "valorisation", value: crypto },
+    { key: "autres", group: "valorisation", value: autres },
+  ];
+  return rows.filter((r) => r.value !== 0);
+}
+
+/**
+ * Part de chaque nature dans la hausse, en % entiers qui somment à 100 (« ton
+ * épargne explique 42 % »). null si la variation n'est pas une hausse ou si une
+ * part est négative : un pourcentage d'une baisse ne se lit pas.
+ */
+export function breakdownShares(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): { epargne: number; ajoutes: number; valorisation: number } | null {
+  const p = splitParts(b);
+  if (p.delta <= 0 || p.epargne < 0 || p.ajoutes < 0 || p.valorisation < 0) return null;
+  const [epargne, ajoutes, valorisation] = roundParts(
+    [(p.epargne / p.delta) * 100, (p.ajoutes / p.delta) * 100, (p.valorisation / p.delta) * 100],
+    100,
+  );
+  return { epargne, ajoutes, valorisation };
+}
+
 // ─── Récit ───────────────────────────────────────────────────────────────────
 
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];

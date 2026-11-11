@@ -1,0 +1,137 @@
+/* Taille de la refonte posée sur les classes globales .btn-* : la couleur, le
+   survol et l'état désactivé restent définis à un seul endroit (styles.css). */
+.ui-btn {
+  min-height: var(--control-h);
+  padding: 0 16px;
+  border-radius: var(--r-control);
+}
+.ui-btn .ui-glyph {
+  flex: none;
+}
+.ui-btn--lg {
+  min-height: 52px;
+  padding: 0 22px;
+  border-radius: calc(var(--r-control) + 4px);
+  font-size: var(--fs-4);
+}
+.ui-btn--block {
+  width: 100%;
+}
+/* Secondaire de la refonte : posé sur la page, il garde le fond carte (en
+   transparent il se confondait avec le fond teinté). Le survol global gagne. */
+.ui-btn.btn-secondary {
+  background: var(--bg-card);
+  color: var(--text-bright);
+}
+[data-theme="geek"] .ui-btn.btn-secondary {
+  background: var(--bg-elevated);
+}
+
+/* Sur le bloc d'action violet : un bouton dans la couleur du texte de l'aplat,
+   le libellé en violet profond (clair) ou en texte vif (sombre). */
+.ui-btn--on-accent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  border: 1px solid transparent;
+  background: var(--cta-on);
+  color: var(--violet-deep);
+  font-family: var(--font-family);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-theme="geek"] .ui-btn--on-accent {
+  color: var(--text-bright);
+}
+.ui-btn--on-accent:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
+}
+.ui-btn--on-accent:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ui-btn--on-accent:focus-visible {
+  outline-color: var(--cta-on);
+}
+
+.ui-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ui-icon-btn--outline {
+  border-color: var(--border);
+  background: var(--bg-card);
+}
+.ui-icon-btn:hover:not(:disabled) {
+  background: var(--bg-row-hover);
+  color: var(--text-bright);
+}
+.ui-icon-btn[aria-pressed="true"] {
+  border-color: var(--violet-soft-border);
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.ui-icon-btn:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+
+/* Lien d'action dans un en-tête de carte : « Fiscalité › ». */
+.ui-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--violet);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-link:hover {
+  color: var(--violet-deep);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+[data-theme="geek"] .ui-link:hover {
+  color: var(--violet-lift);
+}
+
+/* Au doigt : 44 px de cible, quitte à déborder le dessin du bouton. */
+@media (pointer: coarse) {
+  .ui-btn,
+  .ui-btn--on-accent {
+    min-height: var(--tap);
+  }
+  .ui-btn--lg {
+    min-height: 52px;
+  }
+  .ui-icon-btn {
+    width: var(--tap);
+    height: var(--tap);
+  }
+  .ui-link {
+    position: relative;
+  }
+  .ui-link::before {
+    content: "";
+    position: absolute;
+    inset: -12px -8px;
+  }
+}

@@ -1,0 +1,93 @@
+/* Barre empilée : segments séparés par un jour de 3 px, arrondis à 3 px. Une
+   part minuscule (crypto à 0,6 %) garde 2 px pour exister. */
+.ui-bar {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  height: 10px;
+}
+.ui-bar--h4 { height: 4px; gap: 2px; }
+.ui-bar--h6 { height: 6px; gap: 2px; }
+.ui-bar--h12 { height: 12px; }
+.ui-bar--h14 { height: 14px; }
+
+.ui-bar-seg {
+  display: block;
+  flex: 1 1 0;
+  min-width: 2px;
+  border-radius: 3px;
+}
+.ui-bar--h14 .ui-bar-seg {
+  border-radius: 4px;
+}
+
+/* Couleurs par nature — partagées par la légende (.ui-swatch). */
+.ui-bar-seg--savings { background: var(--violet); }
+.ui-bar-seg--savings2 { background: var(--violet); opacity: 0.62; }
+.ui-bar-seg--added {
+  background: repeating-linear-gradient(-45deg, var(--hatch) 0 3px, transparent 3px 6px), var(--bg-row-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.ui-bar-seg--gain { background: var(--green); }
+.ui-bar-seg--loss { background: var(--red); }
+/* Une estimation se voit : la valorisation immobilière est hachurée. */
+.ui-bar-seg--estimate {
+  background:
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bg-card) 35%, transparent) 0 3px, transparent 3px 6px),
+    var(--green);
+}
+.ui-bar-seg--neutral { background: var(--text-bright); }
+.ui-bar-seg--seq-1 { background: var(--seq-1); }
+.ui-bar-seg--seq-2 { background: var(--seq-2); }
+.ui-bar-seg--seq-3 { background: var(--seq-3); }
+.ui-bar-seg--seq-4 { background: var(--seq-4); }
+.ui-bar-seg--seq-5 { background: var(--seq-5); }
+.ui-bar-seg--seq-6 { background: var(--seq-6); }
+
+.ui-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 10px;
+  list-style: none;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.ui-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.ui-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  min-width: 0;
+  border-radius: 3px;
+}
+.ui-swatch.ui-bar-seg--added {
+  background: repeating-linear-gradient(-45deg, var(--hatch) 0 2px, transparent 2px 4px), var(--bg-row-hover);
+}
+.ui-legend-num {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.ui-legend .ui-legend-num.money-pos {
+  color: var(--pos);
+}
+.ui-legend .ui-legend-num.money-neg {
+  color: var(--neg);
+}
+
+.ui-growth-split .ui-bar {
+  margin-top: 18px;
+}
+
+@media (max-width: 599px) {
+  .ui-legend {
+    gap: 6px 16px;
+  }
+}

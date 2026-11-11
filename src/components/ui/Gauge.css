@@ -1,0 +1,44 @@
+/* Piste en --bg-row-hover (clair) / --bg-elevated (sombre) : la plus visible
+   des surfaces sans devenir un trait. Le remplissage n'anime pas sa largeur
+   (propriété de layout, cf. système de motion). */
+.ui-gauge {
+  position: relative;
+  overflow: hidden;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-row-hover);
+}
+[data-theme="geek"] .ui-gauge {
+  background: var(--bg-elevated);
+}
+.ui-gauge--4 { height: 4px; }
+.ui-gauge--6 { height: 6px; }
+.ui-gauge--10 { height: 10px; }
+
+.ui-gauge > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--r-pill);
+  background: var(--violet);
+}
+.ui-gauge--full > i {
+  background: var(--amber);
+}
+
+.ui-gauge-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin-top: 6px;
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
+}
+.ui-gauge-meta .num {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.ui-gauge-end {
+  text-align: right;
+}

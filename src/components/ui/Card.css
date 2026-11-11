@@ -1,0 +1,111 @@
+/* Surface : la carte se détache par son fond et une ombre à deux couches en
+   clair ; en sombre l'ombre ne se voit plus, un filet --border la remplace. */
+.ui-card {
+  position: relative;
+  min-width: 0;
+  padding: var(--card-pad);
+  border-radius: var(--r-surface);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+[data-theme="geek"] .ui-card {
+  border: 1px solid var(--border);
+}
+
+.ui-card--flush {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Héros : le halo violet en haut à droite, seul décor de l'accueil. */
+.ui-card--hero {
+  overflow: hidden;
+  padding: var(--sp-6) var(--sp-6) var(--sp-5);
+  background-color: var(--bg-card);
+  background-image: var(--halo);
+}
+
+/* Bloc d'action (« Faire le point ») : dégradé violet, texte --cta-on, et un
+   reflet radial qui le distingue d'un simple bouton géant. */
+.ui-card--cta {
+  overflow: hidden;
+  border: 0;
+  background: var(--cta-bg);
+  color: var(--cta-on);
+  box-shadow: var(--shadow-card-hover);
+}
+[data-theme="geek"] .ui-card--cta {
+  border: 0;
+}
+.ui-card--cta::after {
+  content: "";
+  position: absolute;
+  right: -60px;
+  top: -80px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--cta-on) 18%, transparent), transparent);
+  pointer-events: none;
+}
+.ui-card--cta > * {
+  position: relative;
+  z-index: 1;
+}
+.ui-card--cta .label-micro,
+.ui-card--cta .eyebrow,
+.ui-card--cta .ui-card-sub {
+  color: var(--cta-sub);
+}
+.ui-card--cta .ui-card-title {
+  color: var(--cta-on);
+  font-size: var(--fs-5);
+}
+
+.ui-card--stretch {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ui-card-foot {
+  margin-top: auto;
+  padding-top: var(--sp-4);
+}
+
+/* Le contrôle de droite passe sous le titre quand la carte est étroite
+   (« Répartition » + « Enveloppes | Classes d'actifs » sur 358 px). */
+.ui-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-4);
+  margin-bottom: 20px;
+}
+.ui-card-head-text {
+  min-width: 0;
+}
+.ui-card-title {
+  font-size: var(--fs-4);
+  font-weight: var(--fw-strong);
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  color: var(--text-bright);
+}
+.ui-card-sub {
+  margin-top: 2px;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.ui-card-action {
+  flex: none;
+}
+
+@media (max-width: 599px) {
+  .ui-card--hero {
+    padding: var(--sp-5) var(--sp-4) var(--sp-4);
+  }
+  .ui-card-head {
+    margin-bottom: var(--sp-4);
+  }
+}

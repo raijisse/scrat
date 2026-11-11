@@ -1,0 +1,27 @@
+.ui-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-3);
+}
+.ui-kv-row:first-child {
+  border-top: 0;
+}
+.ui-kv-row dt {
+  color: var(--text-secondary);
+}
+.ui-kv-row dd {
+  text-align: right;
+  color: var(--text-bright);
+}
+.ui-kv-row--total,
+.ui-kv-row--total:first-child {
+  border-top: 1px solid var(--border-strong);
+}
+.ui-kv-row--total dt {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
