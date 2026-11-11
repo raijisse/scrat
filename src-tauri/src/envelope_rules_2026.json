@@ -1,5 +1,12 @@
 {
   "year": 2026,
+  "note": "Plafonds de versement et durées de maturité fiscale. Ils ne changent que par décret ou loi (Livret A inchangé depuis 2013, LEP depuis 2023) : les revérifier chaque année sur le cadre juridique de la Banque de France (mis à jour vers juin). pea_pme : 225 000 € cumulés avec le PEA du même titulaire (CMF L221-32-1), appliqué dans envelopes.rs. sources[].date = date de consultation.",
+  "sources": [
+    { "what": "plafonds Livret A, LDDS, LEP, PEL (mise à jour juin 2026)", "url": "https://www.banque-france.fr/system/files/2026-07/ER2025_A4_Cadre-juridique.pdf", "date": "2026-11-11" },
+    { "what": "PEA 150 000 €, PEA-PME 225 000 € cumulés avec le PEA (loi PACTE)", "url": "https://hayot-expertise.fr/blog/pea-pme-quelle-fiscalite-pour-vos-investissements", "date": "2026-11-11" },
+    { "what": "plafond commun PEA + PEA-PME", "url": "https://selectra.info/finance/guides/bourse/pea-pme", "date": "2026-11-11" },
+    { "what": "maturité fiscale PEA 5 ans, assurance-vie 8 ans", "url": "https://www.impots.gouv.fr/particulier/lassurance-vie-et-le-pea-0", "date": "2026-11-11" }
+  ],
   "envelopes": {
     "livret_a": { "label": "Livret A", "plafond": 22950,  "basis": "balance"  },
     "ldds":     { "label": "LDDS",     "plafond": 12000,  "basis": "balance"  },

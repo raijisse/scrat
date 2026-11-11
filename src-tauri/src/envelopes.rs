@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Plafonds réglementaires — update yearly by adding a new file
-/// and switching this include (a data diff, not a code change).
+/// Plafonds réglementaires, figés à la compilation. Revérifier chaque année
+/// (sources et `note` dans le JSON) ; un changement de plafond est un diff de
+/// données, pas de code. Pas de sélection par année : un seul millésime embarqué.
 const RULES_JSON: &str = include_str!("envelope_rules_2026.json");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -292,6 +293,19 @@ mod tests {
             assert!(keys.contains(&k), "missing key {k}");
         }
         assert_eq!(rules().len(), 11);
+    }
+
+    #[test]
+    fn test_rules_file_is_dated_and_sourced() {
+        let raw: serde_json::Value = serde_json::from_str(RULES_JSON).unwrap();
+        assert_eq!(raw["year"], 2026);
+        let sources = raw["sources"].as_array().expect("sources[] attendu");
+        assert!(!sources.is_empty());
+        for s in sources {
+            assert!(s["url"].as_str().is_some_and(|u| u.starts_with("https://")), "url manquante : {s}");
+            assert!(s["date"].as_str().is_some_and(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()),
+                "date AAAA-MM-JJ manquante : {s}");
+        }
     }
 
     #[test]
