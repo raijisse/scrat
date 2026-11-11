@@ -876,13 +876,22 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
 pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
-    let len_before = data.entries.len();
-    data.entries.retain(|e| e.id != entry_id);
-    let deleted = data.entries.len() < len_before;
-    if deleted {
-        save_data(profile, &data)?;
+    let Some(pos) = data.entries.iter().position(|e| e.id == entry_id) else {
+        return Ok(false);
+    };
+    let removed = data.entries.remove(pos);
+    // Miroir de add_entry : un versement positif avait été ajouté au Total versé
+    // saisi ; le retirer, sinon corriger une saisie (supprimer + ressaisir) le
+    // gonfle. Borné à 0 si l'utilisateur a entre-temps saisi un total plus bas.
+    if removed.contribution > 0.0 {
+        if let Some(account) = data.accounts.iter_mut().find(|a| a.id == removed.account_id) {
+            if let Some(ref mut td) = account.total_deposits {
+                *td = (*td - removed.contribution).max(0.0);
+            }
+        }
     }
-    Ok(deleted)
+    save_data(profile, &data)?;
+    Ok(true)
 }
 
 pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_targets: &[(String, f64)]) {
@@ -1966,6 +1975,46 @@ mod tests {
             update_account("regis", &a.id, "PER".into(), EnvelopeType::Per, None, 3750.0, None).unwrap();
             let data = load_data("regis").unwrap();
             assert_eq!(data.accounts.iter().find(|x| x.id == a.id).unwrap().total_deposits, None);
+        });
+    }
+
+    #[test]
+    fn delete_entry_reverts_its_total_deposits_increment() {
+        // add_entry ajoute un versement positif au « Total versé » ; le supprimer
+        // (saisie erronée, ou correction = suppression + nouvelle saisie) doit
+        // le retirer, sinon le versé gonfle à chaque correction.
+        with_temp_data_dir(|| {
+            let d = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+            let td = |id: &str| load_data("regis").unwrap().accounts.iter().find(|x| x.id == id).unwrap().total_deposits;
+            let a = add_account("regis", "PEA".into(), EnvelopeType::Pea, 0.0, 0.0, None, Some(1000.0)).unwrap();
+
+            let e = add_entry("regis", a.id.clone(), d, 500.0, 1500.0, false).unwrap();
+            assert_eq!(td(&a.id), Some(1500.0));
+            assert!(delete_entry("regis", &e.id).unwrap());
+            assert_eq!(td(&a.id), Some(1000.0));
+
+            // Correction : suppression puis nouvelle saisie → versé inchangé.
+            let e = add_entry("regis", a.id.clone(), d, 300.0, 1300.0, false).unwrap();
+            delete_entry("regis", &e.id).unwrap();
+            add_entry("regis", a.id.clone(), d, 300.0, 1300.0, false).unwrap();
+            assert_eq!(td(&a.id), Some(1300.0));
+
+            // Un retrait n'a jamais touché le versé : sa suppression non plus.
+            let w = add_entry("regis", a.id.clone(), d, -200.0, 1100.0, false).unwrap();
+            delete_entry("regis", &w.id).unwrap();
+            assert_eq!(td(&a.id), Some(1300.0));
+
+            // Valeur saisie à la main plus basse que le versement : bornée à 0.
+            let big = add_entry("regis", a.id.clone(), d, 5000.0, 6300.0, false).unwrap();
+            update_account("regis", &a.id, "PEA".into(), EnvelopeType::Pea, None, 0.0, Some(100.0)).unwrap();
+            delete_entry("regis", &big.id).unwrap();
+            assert_eq!(td(&a.id), Some(0.0));
+
+            // Sans Total versé saisi, rien n'est inventé.
+            let b = add_account("regis", "CTO".into(), EnvelopeType::Cto, 0.0, 0.0, None, None).unwrap();
+            let e = add_entry("regis", b.id.clone(), d, 400.0, 400.0, false).unwrap();
+            delete_entry("regis", &e.id).unwrap();
+            assert_eq!(td(&b.id), None);
         });
     }
 
