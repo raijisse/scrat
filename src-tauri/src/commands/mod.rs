@@ -122,7 +122,7 @@ pub async fn build_dashboard_data(
         }
     };
     let mut snapshot_created = false;
-    {
+    if let Some(last_day) = crate::history::month_end(&prev_month) {
         let mut missing_tickers: Vec<String> = Vec::new();
         let mut accounts_needing_snapshot: Vec<String> = Vec::new();
         for account in &data.accounts {
@@ -130,6 +130,9 @@ pub async fn build_dashboard_data(
                 .filter(|p| p.account_id == account.id)
                 .collect();
             if positions.is_empty() { continue; }
+            // No line held at month end (all typed in afterwards): nothing to
+            // observe, and no Yahoo fetch for it.
+            if positions.iter().all(|p| crate::history::held_at(p, last_day).is_none()) { continue; }
             let key = format!("{}_{}", prev_month, account.id);
             if data.portfolio_snapshots.contains_key(&key) { continue; }
             accounts_needing_snapshot.push(account.id.clone());
@@ -140,35 +143,20 @@ pub async fn build_dashboard_data(
             }
         }
         if !missing_tickers.is_empty() {
-            let last_day = chrono::NaiveDate::parse_from_str(
-                &format!("{}-01", prev_month), "%Y-%m-%d"
-            ).ok().and_then(|d| {
-                if d.month() == 12 {
-                    chrono::NaiveDate::from_ymd_opt(d.year() + 1, 1, 1)
-                } else {
-                    chrono::NaiveDate::from_ymd_opt(d.year(), d.month() + 1, 1)
+            let historical = quotes::fetch_historical_quotes(&missing_tickers, last_day).await;
+            if !historical.is_empty() {
+                let mut new_snapshots = std::collections::HashMap::new();
+                for account_id in &accounts_needing_snapshot {
+                    let positions: Vec<&Position> = data.positions.iter()
+                        .filter(|p| &p.account_id == account_id)
+                        .collect();
+                    if let Some(value) = crate::history::month_end_snapshot_value(&positions, &historical, last_day) {
+                        new_snapshots.insert(format!("{}_{}", prev_month, account_id), value);
+                    }
                 }
-            }).map(|d| d - chrono::Duration::days(1));
-
-            if let Some(last_day) = last_day {
-                let historical = quotes::fetch_historical_quotes(&missing_tickers, last_day).await;
-                if !historical.is_empty() {
-                    let mut new_snapshots = std::collections::HashMap::new();
-                    for account_id in &accounts_needing_snapshot {
-                        let value: f64 = data.positions.iter()
-                            .filter(|p| &p.account_id == account_id)
-                            .map(|p| {
-                                let price = historical.get(&p.ticker).copied().unwrap_or(p.avg_cost);
-                                p.shares * price
-                            })
-                            .sum();
-                        let key = format!("{}_{}", prev_month, account_id);
-                        new_snapshots.insert(key, value);
-                    }
-                    if scope == Scope::Owner {
-                        let _ = storage::insert_portfolio_snapshots(profile, new_snapshots);
-                        snapshot_created = true;
-                    }
+                if scope == Scope::Owner {
+                    let _ = storage::insert_portfolio_snapshots(profile, new_snapshots);
+                    snapshot_created = true;
                 }
             }
         }

@@ -104,8 +104,21 @@ pub(crate) fn equity_series(property_id: &str, data: &AppData) -> DatedSeries {
     DatedSeries::from_points(points)
 }
 
-/// Direct valuation: Σ shares_at(d) × close(d). None when any position's
-/// shares_history doesn't cover `d` (pre-feature past → use anchoring).
+/// First date at which an account's holdings are DATED: the earliest
+/// shares_history event over its positions. From there every line's quantity
+/// is known — a line whose first event is later did not exist yet
+/// (add_position records the creation day). None when a position has no
+/// history at all (legacy, not seeded yet): the anchored path applies.
+pub(crate) fn coverage_start(positions: &[Position]) -> Option<NaiveDate> {
+    if positions.iter().any(|p| p.shares_history.is_empty()) {
+        return None;
+    }
+    positions.iter().flat_map(|p| p.shares_history.iter().map(|s| s.date)).min()
+}
+
+/// Direct valuation: Σ shares_at(d) × close(d). None before the account's
+/// coverage start (pre-feature past → anchoring, or not grounded yet); inside
+/// the covered zone a line whose first event is later counts 0 shares.
 /// A position without price data values at shares × avg_cost (same fallback
 /// as build_portfolio_from_cache).
 ///
@@ -114,9 +127,14 @@ pub(crate) fn equity_series(property_id: &str, data: &AppData) -> DatedSeries {
 /// anchored path is never consulted there — a step can appear at the zone
 /// boundary if the boundary anchor differs from shares × avg_cost.
 pub(crate) fn direct_invest_value(positions: &[Position], prices: &PriceHistory, date: NaiveDate) -> Option<f64> {
+    if coverage_start(positions).is_none_or(|c| date < c) {
+        return None;
+    }
     let mut total = 0.0;
     for p in positions {
-        let shares = p.shares_at(date)?;
+        // Returning None for the whole account until its NEWEST line existed
+        // sent every purchase day to the anchored path (fabricated dips).
+        let shares = p.shares_at(date).unwrap_or(0.0);
         let unit = prices.close_on(&p.ticker, date).unwrap_or(p.avg_cost);
         total += shares * unit;
     }
@@ -245,7 +263,7 @@ pub struct PerfStat {
     /// Cumulative return over the window (percent). Derived from the raw XIRR rate, not from the percent-scaled return_annualized.
     #[serde(default)]
     pub return_cumulative: Option<f64>,
-    /// Days between the window's effective start (`w_start` / `grounded`) and `today`, when a return was computed. `None` when no window applies (e.g. the lifetime-only literal, before the `all` graft).
+    /// Days between the window's effective start (`w_start` / `grounded`) and `today`, when a return was computed. `None` when no window applies (the lifetime-only fallback of « Tout » when nothing is datable).
     #[serde(default)]
     pub return_span_days: Option<i64>,
 }
@@ -271,8 +289,34 @@ pub fn earliest_date(data: &AppData) -> Option<NaiveDate> {
     [entry_min, snap_min, prop_min].into_iter().flatten().min()
 }
 
+/// Quantity held at `day`: the dated history when there is one (a line typed
+/// in later held nothing then → None), current shares for a legacy undated line.
+pub(crate) fn held_at(p: &Position, day: NaiveDate) -> Option<f64> {
+    if p.shares_history.is_empty() { Some(p.shares) } else { p.shares_at(day) }
+}
+
+/// Value of an account's month-end snapshot: Σ quantity held at `last_day` ×
+/// close (avg_cost when unpriced). Snapshots are created lazily, often weeks
+/// later: current shares would persist a back-projection that later serves as
+/// an anchor. None when no line was held at month end — nothing was observed.
+pub(crate) fn month_end_snapshot_value(
+    positions: &[&Position],
+    closes: &HashMap<String, f64>,
+    last_day: NaiveDate,
+) -> Option<f64> {
+    if positions.iter().all(|p| held_at(p, last_day).is_none()) {
+        return None;
+    }
+    Some(
+        positions
+            .iter()
+            .map(|p| held_at(p, last_day).unwrap_or(0.0) * closes.get(&p.ticker).copied().unwrap_or(p.avg_cost))
+            .sum(),
+    )
+}
+
 /// Last day of the month encoded in a portfolio_snapshots key prefix "YYYY-MM".
-fn month_end(prefix: &str) -> Option<NaiveDate> {
+pub(crate) fn month_end(prefix: &str) -> Option<NaiveDate> {
     let first = NaiveDate::parse_from_str(&format!("{prefix}-01"), "%Y-%m-%d").ok()?;
     let next = if first.month() == 12 {
         NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)?
@@ -292,6 +336,7 @@ fn invest_anchors(
     data: &AppData,
     portfolio_values: &HashMap<String, f64>,
     today: NaiveDate,
+    coverage: Option<NaiveDate>,
 ) -> Vec<(NaiveDate, f64)> {
     let suffix = format!("_{account_id}");
     let mut anchors: Vec<(NaiveDate, f64)> = data
@@ -300,6 +345,10 @@ fn invest_anchors(
         .filter(|(k, _)| k.len() == 8 + account_id.len() && k.as_bytes().get(7) == Some(&b'_') && k.ends_with(&suffix))
         .filter_map(|(k, v)| month_end(&k[..7]).map(|d| (d, *v)))
         .filter(|(d, _)| *d < today)
+        // A month that ended before the first dated quantity was valued with the
+        // shares held when the snapshot was CREATED (often the day the lines were
+        // typed in, sometimes only some of them): a back-projection, not an anchor.
+        .filter(|(d, _)| coverage.is_none_or(|c| *d >= c))
         .collect();
     if let Some(live) = portfolio_values.get(account_id) {
         anchors.push((today, *live));
@@ -309,17 +358,25 @@ fn invest_anchors(
 }
 
 /// First date at which an account's value is grounded in real observations.
-/// - with positions: max(first entry, first month-end anchor) — both are needed
-///   (cash unknown before the first entry; position value unknown before the
-///   first anchor, since pre-anchor projection uses CURRENT shares).
+/// - with dated positions: max(first entry, coverage start) — entries older
+///   than the lines may hold the TOTAL account value (typed before any line
+///   existed), so cash + titres only means something from the coverage start.
+/// - with legacy (undated) positions: max(first entry, first month-end anchor)
+///   — position value unknown before the first anchor, since pre-anchor
+///   projection uses CURRENT shares.
 /// - without positions: first entry date.
 /// - None = undatable (no entries, no anchors): the account contributes its
 ///   initial_balance flat (legacy semantics — constant, no fabricated dynamics).
-fn grounded_from(account: &Account, data: &AppData, anchors: &[(NaiveDate, f64)]) -> Option<NaiveDate> {
+fn grounded_from(
+    account: &Account,
+    data: &AppData,
+    anchors: &[(NaiveDate, f64)],
+    coverage: Option<NaiveDate>,
+) -> Option<NaiveDate> {
     let first_entry = data.entries.iter().filter(|e| e.account_id == account.id).map(|e| e.date).min();
     let has_positions = data.positions.iter().any(|p| p.account_id == account.id);
     if has_positions {
-        let first_anchor = anchors.first().map(|(d, _)| *d);
+        let first_anchor = coverage.or_else(|| anchors.first().map(|(d, _)| *d));
         match (first_entry, first_anchor) {
             (Some(e), Some(a)) => Some(e.max(a)),
             (None, Some(a)) => Some(a),  // pure brokerage: cash treated as 0
@@ -343,20 +400,30 @@ pub fn compute_history(
     // Anchors and grounded dates come first: the series start is the earliest
     // grounded date (an account contributes 0 before its grounded date — no
     // invented values), and the cash series need that start.
+    let coverage_list: Vec<Option<NaiveDate>> = data
+        .accounts
+        .iter()
+        .map(|account| {
+            let positions: Vec<Position> =
+                data.positions.iter().filter(|p| p.account_id == account.id).cloned().collect();
+            coverage_start(&positions)
+        })
+        .collect();
     let anchors_list: Vec<Vec<(NaiveDate, f64)>> = data
         .accounts
         .iter()
-        .map(|account| invest_anchors(&account.id, data, portfolio_values, today))
+        .zip(&coverage_list)
+        .map(|(account, cov)| invest_anchors(&account.id, data, portfolio_values, today, *cov))
         .collect();
     let grounded_list: Vec<Option<NaiveDate>> = data
         .accounts
         .iter()
-        .zip(&anchors_list)
-        .map(|(account, anchors)| {
+        .zip(anchors_list.iter().zip(&coverage_list))
+        .map(|(account, (anchors, cov))| {
             // The live (today) anchor must not count as history: a brand-new
             // account would otherwise ground to today instead of its first entry.
             let past: Vec<_> = anchors.iter().copied().filter(|(d, _)| *d < today).collect();
-            grounded_from(account, data, &past)
+            grounded_from(account, data, &past, *cov)
         })
         .collect();
     let grounded_start = grounded_list.iter().flatten().copied().min();
@@ -462,9 +529,25 @@ pub fn compute_history(
         date += chrono::Duration::days(1);
     }
 
+    // Perf can't start before the first INVESTMENT observation: a livret may
+    // ground the global series months earlier, and compounding the XIRR over
+    // days where nothing was invested inflates the cumulative and the span.
+    // An undatable (flat) investment account is there from `start`.
+    let perf_start = {
+        let invest_grounded: Vec<Option<NaiveDate>> = contexts
+            .iter()
+            .filter(|c| c.account.envelope_type.is_investment())
+            .map(|c| c.grounded)
+            .collect();
+        if invest_grounded.iter().any(Option::is_none) {
+            start
+        } else {
+            invest_grounded.into_iter().flatten().min().map_or(start, |d| d.max(start))
+        }
+    };
     // Per-window perf: gain = V_end − V_start − versements(fenêtre).
     let window_perf = |raw_start: NaiveDate| -> Option<PerfStat> {
-        let w_start = raw_start.max(start); // clamp: window can't predate the data
+        let w_start = raw_start.max(perf_start); // clamp: no window before the first invested day
         let v_start = *invest_by_date.get(&w_start)?;
         let v_end = *invest_by_date.get(&today)?;
         let mut versements = 0.0;
@@ -517,26 +600,22 @@ pub fn compute_history(
     };
 
     let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
-    let lifetime = lifetime_only_perf(data, portfolio_values);
     let perf = PeriodPerf {
         m1: has_investments.then(|| today.checked_sub_months(Months::new(1)).and_then(|d| window_perf(d))).flatten(),
         m3: has_investments.then(|| today.checked_sub_months(Months::new(3)).and_then(|d| window_perf(d))).flatten(),
         y1: has_investments.then(|| today.checked_sub_months(Months::new(12)).and_then(|d| window_perf(d))).flatten(),
         ytd: has_investments.then(|| NaiveDate::from_ymd_opt(today.year(), 1, 1).and_then(|d| window_perf(d))).flatten(),
-        all: lifetime.all.map(|mut s| {
-            if let Some(w) = window_perf(start) {
-                s.return_annualized = w.return_annualized;
-                s.return_cumulative = w.return_cumulative;
-                s.return_span_days = w.return_span_days;
-            }
-            s
-        }),
+        // Same flows for the gain € and the XIRR: a lifetime gain next to a
+        // windowed rate showed opposite signs (Eva « +924 € · −12,0 % »). The
+        // lifetime « vs total versé » belongs to the account cards, labelled so.
+        all: has_investments.then(|| window_perf(perf_start)).flatten(),
     };
     (points, perf, account_history)
 }
 
-/// « Tout » replicates the existing lifetime perf EXACTLY (accountRows.ts):
-/// per investment account, versed = total_deposits ?? initial_balance + Σ contributions,
+/// Fallback « Tout » when nothing is datable (no grounded account, no dated
+/// data): the lifetime perf of accountRows.ts, gain only, no rate —
+/// versed = total_deposits ?? initial_balance + Σ contributions,
 /// current = latest cash balance + live portfolio value.
 fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -> PeriodPerf {
     let mut gain = 0.0;
@@ -570,7 +649,8 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
 /// Mêmes conventions que le rendement global : −valeur initiale à la date
 /// grounded, −versements datés (postérieurs à grounded), +valeur finale à
 /// `today`. Seuls les comptes d'investissement ; `return_*` = None si le XIRR
-/// n'est pas résoluble (série vide/mono-jour).
+/// n'est pas résoluble (série vide/mono-jour). Absent pour un compte sans
+/// ligne jamais réobservé après sa 1re saisie (rien de mesuré).
 pub fn account_returns(
     data: &AppData,
     account_history: &HashMap<String, Vec<DailyPoint>>,
@@ -581,6 +661,14 @@ pub fn account_returns(
         let Some(series) = account_history.get(&account.id) else { continue };
         let (Some(first), Some(last)) = (series.first(), series.last()) else { continue };
         let grounded = first.date;
+        // A balance never re-observed after its first entry (no newer entry,
+        // no line to price) has no measurable return: its flat step-hold value
+        // printed a fabricated « +0,0 % » (Eva's PER).
+        let has_positions = data.positions.iter().any(|p| p.account_id == account.id);
+        let reobserved = data.entries.iter().any(|e| e.account_id == account.id && e.date > grounded);
+        if !has_positions && !reobserved {
+            continue;
+        }
         let v0 = first.total;
         let v_end = last.total;
         let mut versements = 0.0;
@@ -1087,21 +1175,58 @@ mod tests {
     }
 
     #[test]
-    fn period_perf_all_matches_lifetime_formula() {
-        // INVARIANT: « Tout » = exactly the existing lifetime perf
-        // (gain / lifetimeVersed, with lifetimeVersed = total_deposits
-        //  ?? initial_balance + Σ contributions) — mirrors accountRows.ts.
+    fn period_perf_all_pairs_gain_and_rate_from_the_same_flows() {
+        // « Tout » = the window since the first investment observation, for
+        // BOTH the gain € and the XIRR: a lifetime gain (vs total versé) must
+        // never sit next to a windowed rate (Eva: « +924 € · −12,0 % »).
         let mut data = invest_data();
-        data.accounts[0].total_deposits = Some(1200.0);
-        data.entries.push(Entry {
-            id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
-            contribution: 200.0, balance: 1500.0, deductible: false,
-            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
-        });
+        data.accounts[0].total_deposits = Some(1200.0); // lifetime basis, ignored by « Tout »
+        data.entries.push(entry("e0", "pea", "2026-03-01", 0.0, 1300.0));
+        data.entries.push(entry("e1", "pea", "2026-06-01", 200.0, 1450.0));
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         let all = perf.all.unwrap();
-        assert!((all.gain_eur - (1500.0 - 1200.0)).abs() < 1e-9);
-        assert!((all.gain_pct.unwrap() - (300.0 / 1200.0 * 100.0)).abs() < 1e-9);
+        // window since 03-01: 1450 − 1300 − 200 = −50 (the lifetime formula would say +250)
+        assert!((all.gain_eur - (-50.0)).abs() < 1e-9, "{:?}", all);
+        assert!(all.return_cumulative.unwrap() < 0.0, "gain and rate must agree in sign: {:?}", all);
+        assert_eq!(all.return_span_days, Some(102));
+    }
+
+    #[test]
+    fn perf_span_starts_at_first_investment_observation() {
+        // Eva shape: a livret grounds the global series on 02-28, the first
+        // investment account only on 05-07. Compounding the XIRR over the 68
+        // empty days inflated the cumulative (−12,0 % instead of −9,0 %).
+        let mut data = base_data();
+        let mut livret = make_account("livret", 21_490.0);
+        livret.envelope_type = EnvelopeType::LivretA;
+        data.accounts.push(livret);
+        let mut pee = make_account("pee", 8_080.0);
+        pee.envelope_type = EnvelopeType::Pee;
+        data.accounts.push(pee);
+        data.entries.push(entry("l", "livret", "2026-02-28", 130.0, 21_620.0));
+        data.entries.push(entry("p1", "pee", "2026-05-07", 1_400.0, 9_480.0));
+        data.entries.push(entry("p2", "pee", "2026-10-03", 0.0, 9_533.65));
+        let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-11-11"));
+        let all = perf.all.unwrap();
+        assert_eq!(all.return_span_days, Some(188));
+        assert!((all.gain_eur - 53.65).abs() < 1e-6);
+        assert!((all.return_cumulative.unwrap() - 0.5659).abs() < 1e-3);
+        // 1A / YTD clamp to the same first investment observation.
+        assert_eq!(perf.y1.unwrap().return_span_days, Some(188));
+    }
+
+    #[test]
+    fn period_perf_all_falls_back_to_lifetime_only_when_nothing_is_datable() {
+        // No entry, no position: nothing grounds a window, the lifetime gain
+        // (vs total versé, without any rate) is all we can say.
+        let mut data = invest_data();
+        data.accounts[0].total_deposits = Some(800.0);
+        data.property_updates.clear();
+        let (points, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
+        assert!(points.is_empty());
+        let all = perf.all.unwrap();
+        assert!((all.gain_eur - 200.0).abs() < 1e-9);
+        assert!(all.return_annualized.is_none() && all.return_span_days.is_none());
     }
 
     #[test]
@@ -1197,57 +1322,46 @@ mod tests {
     #[test]
     fn perf_windows_ignore_the_fabricated_pre_data_past() {
         // Régis 2026-06-12 shape: initial_balance is an OLD TOTAL (12_500),
-        // single recent entry shows the real cash (1_606) + contributions,
-        // positions anchored from a month-end snapshot. The 1A window must
-        // NOT reach into the pre-entry fabricated zone.
+        // a recent entry shows the real cash (1_606), month-end snapshots exist
+        // for April/May, but quantities are only DATED from 2026-06-01.
+        // Snapshots before the first dated quantity are back-projections
+        // (valued with the shares held when they were created): not anchors.
         let mut data = invest_data();
         data.accounts[0].initial_balance = 12_500.0;
-        data.entries.push(Entry {
-            id: "e1".into(), account_id: "pea".into(), date: d("2026-05-30"),
-            contribution: 2_250.0, balance: 1_606.0, deductible: false,
-            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
-        });
-        data.positions = vec![pos("BNP.PA", 100.0, vec![(d("2026-06-12"), 100.0)])];
+        data.entries.push(entry("e1", "pea", "2026-05-30", 2_250.0, 1_606.0));
+        data.positions = vec![pos("BNP.PA", 100.0, vec![(d("2026-06-01"), 100.0)])];
         data.portfolio_snapshots.insert("2026-04_pea".into(), 5_300.0);
         data.portfolio_snapshots.insert("2026-05_pea".into(), 15_000.0);
-        let prices = prices_with("BNP.PA", &[("2026-04-01", 50.0), ("2026-04-30", 50.0), ("2026-05-31", 50.0), ("2026-06-11", 50.0)]);
+        let prices = prices_with("BNP.PA", &[("2026-04-01", 50.0), ("2026-05-29", 50.0), ("2026-06-01", 150.0), ("2026-06-11", 152.0)]);
         let mut live = HashMap::new();
         live.insert("pea".to_string(), 15_200.0);
         let today = d("2026-06-12");
 
         let (points, perf, _) = compute_history(&data, &prices, &live, today);
 
-        // Series starts at the account's grounded date (max(first entry, first anchor) = 2026-05-30),
-        // NOT at the snapshot month start (2026-04-01).
-        assert_eq!(points.first().unwrap().date, d("2026-05-30"));
-        // y1 window clamps to 2026-05-30: V_start = 1_606 + anchored(05-30);
-        // versements in (05-30, 06-12] = 0 (the 05-30 contribution is ON the boundary).
-        // gain must be small and positive-ish (live 15_200 vs anchored ~15_000-ish + flat cash),
-        // definitely NOT the -10% produced by the fabricated 12_500 cash.
+        // Grounded at the first dated quantity (06-01), not at a snapshot month.
+        assert_eq!(points.first().unwrap().date, d("2026-06-01"));
+        // y1 clamps to 06-01: V_start = 1_606 + 100 × 150 = 16_606 ;
+        // V_end = 1_606 + 15_200 → gain +200, never the −10 % of the fabricated 12_500.
         let y1 = perf.y1.unwrap();
-        assert!(y1.gain_pct.unwrap() > -1.0, "fabricated past leaked into the window: {:?}", y1);
+        assert!((y1.gain_eur - 200.0).abs() < 1e-6, "{:?}", y1);
     }
 
     #[test]
-    fn entries_predating_the_first_anchor_keep_real_cash_at_grounded_date() {
-        // grounded = first anchor (2026-04-30) postdates the first entry: the
-        // synthetic initial_balance point of the cash series must not land
-        // mid-series and shadow the real cash observed in January.
+    fn entries_predating_the_coverage_keep_real_cash_at_grounded_date() {
+        // grounded = first dated quantity (2026-04-01) postdates the first
+        // entry: the synthetic initial_balance point of the cash series must
+        // not land mid-series and shadow the real cash observed in January.
         let mut data = invest_data();
         data.accounts[0].initial_balance = 12_500.0;
-        data.entries.push(Entry {
-            id: "e1".into(), account_id: "pea".into(), date: d("2026-01-15"),
-            contribution: 0.0, balance: 1_000.0, deductible: false,
-            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
-        });
-        data.positions = vec![pos("BNP.PA", 100.0, vec![(d("2026-06-12"), 100.0)])];
-        data.portfolio_snapshots.insert("2026-04_pea".into(), 5_000.0);
+        data.entries.push(entry("e1", "pea", "2026-01-15", 0.0, 1_000.0));
+        data.positions = vec![pos("BNP.PA", 100.0, vec![(d("2026-04-01"), 100.0)])];
         let mut live = HashMap::new();
-        live.insert("pea".to_string(), 5_100.0);
+        live.insert("pea".to_string(), 1_100.0);
         let (points, _, _) = compute_history(&data, &PriceHistory::default(), &live, d("2026-06-12"));
-        assert_eq!(points.first().unwrap().date, d("2026-04-30"));
-        // cash at grounded = the real January balance clamped (1_000), not 12_500
-        assert!((points.first().unwrap().total - (1_000.0 + 5_000.0)).abs() < 1e-9);
+        assert_eq!(points.first().unwrap().date, d("2026-04-01"));
+        // cash = the real January balance held (1_000), not 12_500 ; titres = 100 × avg_cost 10
+        assert!((points.first().unwrap().total - (1_000.0 + 1_000.0)).abs() < 1e-9);
     }
 
     #[test]
@@ -1277,21 +1391,19 @@ mod tests {
     }
 
     #[test]
-    fn positions_without_any_anchor_ground_to_first_entry() {
+    fn positions_ground_at_their_first_dated_quantity() {
+        // An entry older than the lines themselves may be the TOTAL account
+        // value (balance typed before any position existed): cash + titres is
+        // only meaningful from the first dated quantity.
         let mut data = invest_data();
         data.accounts[0].initial_balance = 12_500.0;
-        data.entries.push(crate::storage::Entry {
-            id: "e1".into(), account_id: "pea".into(), date: d("2026-05-30"),
-            contribution: 0.0, balance: 1_606.0, deductible: false,
-            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
-        });
+        data.entries.push(entry("e1", "pea", "2026-05-30", 0.0, 1_606.0));
         data.positions = vec![pos("BNP.PA", 10.0, vec![(d("2026-06-12"), 10.0)])];
         // no snapshots, no live value
         let (points, _, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-12"));
-        assert_eq!(points.first().unwrap().date, d("2026-05-30"));
-        // cash is the real 1_606 from the entry, not the stale 12_500 total;
-        // invest contributes 0 (shares_history doesn't cover 05-30, no anchors)
-        assert!((points.first().unwrap().total - 1_606.0).abs() < 1e-9);
+        assert_eq!(points.first().unwrap().date, d("2026-06-12"));
+        // cash 1_606 held (not the stale 12_500 total) + 10 × avg_cost 10
+        assert!((points.first().unwrap().total - 1_706.0).abs() < 1e-9);
     }
 
     #[test]
@@ -1481,6 +1593,136 @@ mod tests {
         assert!(v > 1000.0 && v < 2000.0, "amplified out of the anchor band: {v}");
         // ~ linear path (1500) modulated by the ~5.5% index deviation below its line.
         assert!((v - 1418.0).abs() < 30.0, "unexpected value: {v}");
+    }
+
+    // --- valorisation datée (audit « rendement d'Eva », 2026-11-11) ---
+
+    fn entry(id: &str, acc: &str, date: &str, contribution: f64, balance: f64) -> Entry {
+        Entry {
+            id: id.into(), account_id: acc.into(), date: d(date), contribution, balance, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn pre_positions_total_is_not_double_counted_with_a_back_projected_snapshot() {
+        // Eva 2026-11 shape: the PEA was tracked as ONE balance (3_800 on 05-31 =
+        // cash + titres) until the lines were typed in on 06-15. The May snapshot
+        // was created that day, valuing the lines at the 05-29 close (1_711,34):
+        // grounding at 05-31 gave V0 = 3_800 + 1_711,34 = 5_511,34.
+        let mut data = invest_data();
+        data.accounts[0].initial_balance = 2_015.0;
+        data.entries.push(entry("a", "pea", "2026-02-28", 275.0, 2_290.0));
+        data.entries.push(entry("b", "pea", "2026-05-31", 0.0, 3_800.0));
+        data.entries.push(entry("c", "pea", "2026-06-15", 450.0, 4_250.0));
+        data.entries.push(entry("d", "pea", "2026-06-15", 0.0, 583.91));
+        data.positions = vec![pos("SEL.PA", 73.0, vec![(d("2026-06-15"), 73.0)])];
+        data.portfolio_snapshots.insert("2026-05_pea".into(), 73.0 * 23.443);
+        let prices = prices_with("SEL.PA", &[("2026-05-29", 23.443), ("2026-06-15", 23.594), ("2026-11-10", 25.105)]);
+        let mut live = HashMap::new();
+        live.insert("pea".to_string(), 73.0 * 25.105);
+        let today = d("2026-11-11");
+        let (_, _, ah) = compute_history(&data, &prices, &live, today);
+        let first = ah["pea"].first().unwrap();
+        assert_eq!(first.date, d("2026-06-15"));
+        assert!((first.total - (583.91 + 73.0 * 23.594)).abs() < 1e-6, "V0 = {}", first.total);
+        let r = &account_returns(&data, &ah, today)["pea"];
+        assert!((r.gain_eur - 73.0 * (25.105 - 23.594)).abs() < 1e-6, "{:?}", r); // +110,30 €
+        assert!(r.return_cumulative.unwrap() > 0.0);
+    }
+
+    #[test]
+    fn line_created_after_coverage_held_zero_before_no_fabricated_dip() {
+        // Régis shape: a new line bought on 06-20 (cash −100 the same day).
+        // Direct valuation used to return None for the WHOLE account until the
+        // newest line's first event, so the curve fell back to anchors and showed
+        // a dip on each purchase day (cash down, titres not up).
+        let mut data = invest_data();
+        data.entries.push(entry("a", "pea", "2026-06-01", 0.0, 1_000.0));
+        data.entries.push(entry("b", "pea", "2026-06-20", 0.0, 900.0));
+        data.positions = vec![
+            pos("A", 10.0, vec![(d("2026-06-01"), 10.0)]),
+            pos("B", 5.0, vec![(d("2026-06-20"), 5.0)]),
+        ];
+        let mut prices = prices_with("A", &[("2026-06-01", 10.0)]);
+        prices.merge_prices("B", [(d("2026-06-01"), 20.0)].into_iter().collect());
+        assert_eq!(direct_invest_value(&data.positions, &prices, d("2026-06-10")), Some(100.0)); // B = 0
+        assert_eq!(direct_invest_value(&data.positions, &prices, d("2026-05-31")), None); // pre-coverage
+        let (_, _, ah) = compute_history(&data, &prices, &HashMap::new(), d("2026-06-30"));
+        let v = |s: &str| ah["pea"].iter().find(|p| p.date == d(s)).unwrap().total;
+        assert!((v("2026-06-19") - 1_100.0).abs() < 1e-9);
+        assert!((v("2026-06-20") - 1_100.0).abs() < 1e-9, "purchase must be value-neutral");
+    }
+
+    #[test]
+    fn account_never_reobserved_has_no_rate() {
+        // Eva's PER: one entry on 05-31, nothing since → no « +0,0 % » rendement.
+        let mut data = invest_data();
+        data.accounts[0].envelope_type = EnvelopeType::Per;
+        data.entries.push(entry("a", "pea", "2026-05-31", 0.0, 3_000.0));
+        let today = d("2026-11-11");
+        let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        assert!(!account_returns(&data, &ah, today).contains_key("pea"));
+        // Re-observed later, even unchanged: the flat value is now a real 0 %.
+        data.entries.push(entry("b", "pea", "2026-10-31", 0.0, 3_000.0));
+        let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        assert!(account_returns(&data, &ah, today).contains_key("pea"));
+    }
+
+    #[test]
+    fn same_day_entries_resolve_by_insertion_order_not_modified_at() {
+        // One rule shared with the front (lastCash): among same-day entries the
+        // last one in the vector wins — an edit keeps its slot, so correcting the
+        // morning entry afterwards must not promote it over the evening one.
+        let mut data = invest_data();
+        let mut morning = entry("a", "pea", "2026-06-15", 0.0, 4_250.0);
+        morning.modified_at = chrono::DateTime::<chrono::Utc>::from_timestamp(1_781_000_000, 0).unwrap();
+        data.entries.push(morning);
+        data.entries.push(entry("b", "pea", "2026-06-15", 0.0, 583.91));
+        let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-20"));
+        assert!((ah["pea"].last().unwrap().total - 583.91).abs() < 1e-9);
+        assert!((crate::storage::latest_balance(&data, &data.accounts[0]) - 583.91).abs() < 1e-9);
+    }
+
+    // --- snapshots de fin de mois (création paresseuse, commands/mod.rs) ---
+
+    #[test]
+    fn snapshot_skips_month_before_first_dated_quantity() {
+        // Lines typed in on 06-15: the May snapshot, created on 06-15, used to
+        // value them at the 05-29 close as if they had been held then.
+        let a = pos("SEL.PA", 73.0, vec![(d("2026-06-15"), 73.0)]);
+        let b = pos("ESE.PA", 22.0, vec![(d("2026-06-15"), 22.0)]);
+        let closes: HashMap<String, f64> = [("SEL.PA".to_string(), 23.443), ("ESE.PA".to_string(), 29.0)].into();
+        assert_eq!(month_end_snapshot_value(&[&a, &b], &closes, d("2026-05-31")), None);
+        assert!(month_end_snapshot_value(&[&a, &b], &closes, d("2026-06-30")).is_some());
+    }
+
+    #[test]
+    fn snapshot_values_shares_held_at_month_end() {
+        // Bought 5 more on 06-02 and a new line on 06-10, before the June visit
+        // that creates the May snapshot: May must use the quantities of 05-31.
+        let a = pos("A", 15.0, vec![(d("2026-03-01"), 10.0), (d("2026-06-02"), 15.0)]);
+        let b = pos("B", 4.0, vec![(d("2026-06-10"), 4.0)]); // not held yet → 0
+        let legacy = pos("L", 3.0, vec![]); // undated → current shares (legacy)
+        let closes: HashMap<String, f64> = [("A".to_string(), 20.0), ("B".to_string(), 30.0)].into();
+        let v = month_end_snapshot_value(&[&a, &b, &legacy], &closes, d("2026-05-31")).unwrap();
+        // 10 × 20 + 0 × 30 + 3 × avg_cost 10 (unpriced)
+        assert!((v - 230.0).abs() < 1e-9, "{v}");
+    }
+
+    #[test]
+    fn legacy_undated_positions_keep_the_anchored_path() {
+        // A line without any shares_history (legacy, not seeded yet) leaves the
+        // account undated: the month-end snapshots stay anchors, as before.
+        let mut data = invest_data();
+        data.entries.push(entry("a", "pea", "2026-04-15", 0.0, 100.0));
+        data.positions = vec![pos("A", 10.0, vec![(d("2026-06-01"), 10.0)]), pos("L", 3.0, vec![])];
+        data.portfolio_snapshots.insert("2026-04_pea".into(), 500.0);
+        assert_eq!(coverage_start(&data.positions), None);
+        let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-30"));
+        let first = ah["pea"].first().unwrap();
+        assert_eq!(first.date, d("2026-04-30"));
+        assert!((first.total - (100.0 + 500.0)).abs() < 1e-9);
     }
 
     #[test]

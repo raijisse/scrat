@@ -75,6 +75,30 @@ pub struct Projection {
     pub estimated_target_date: Option<NaiveDate>,
 }
 
+/// Les PACE_WINDOW mois CALENDAIRES complets avant `today` (mois courant partiel
+/// exclu), sans remonter avant `first_month` (1er mois observé du compte), du
+/// plus ancien au plus récent. Un mois sans saisie y compte pour 0 versé : les
+/// saisies sont espacées, une moyenne sur les seuls mois saisis surestime le rythme.
+fn pace_window(today: NaiveDate, first_month: &str) -> Vec<String> {
+    let mut months = Vec::with_capacity(PACE_WINDOW);
+    let (mut year, mut month) = (today.year(), today.month());
+    for _ in 0..PACE_WINDOW {
+        if month == 1 {
+            year -= 1;
+            month = 12;
+        } else {
+            month -= 1;
+        }
+        let key = format!("{year}-{month:02}");
+        if key.as_str() < first_month {
+            break;
+        }
+        months.push(key);
+    }
+    months.reverse();
+    months
+}
+
 fn add_months(date: NaiveDate, months: u32) -> NaiveDate {
     let total_months = date.month0() + months;
     let year = date.year() + (total_months / 12) as i32;
@@ -112,17 +136,14 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
             .unwrap_or(account.initial_balance)
             + portfolio_value;
 
-        let current_month = today.format("%Y-%m").to_string();
+        // Fenêtre calendaire (cf. pace_window) ; les mois sans saisie valent 0.
+        let first_month = account_snapshots.first().map(|s| s.month.as_str());
+        let window: Vec<String> = first_month.map(|f| pace_window(today, f)).unwrap_or_default();
+        let by_month: HashMap<&str, &MonthlySnapshot> =
+            account_snapshots.iter().map(|s| (s.month.as_str(), *s)).collect();
+        let contribution_of = |month: &str| by_month.get(month).map_or(0.0, |s| s.total_contributions);
 
-        // Fenêtre : les PACE_WINDOW derniers mois complets (mois courant partiel exclu).
-        let window: Vec<&&MonthlySnapshot> = account_snapshots
-            .iter()
-            .filter(|s| s.month != current_month)
-            .rev()
-            .take(PACE_WINDOW)
-            .collect();
-
-        let contribs: Vec<f64> = window.iter().map(|s| s.total_contributions).collect();
+        let contribs: Vec<f64> = window.iter().map(|m| contribution_of(m)).collect();
         let detect = contribs.len() >= MIN_PACE_SAMPLE;
         let (med, mad_val) = if detect {
             let m = median(&contribs);
@@ -134,20 +155,21 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
         // Métadonnée par mois. `excluded` = override utilisateur si présent, sinon `auto`.
         let mut pace_months: Vec<PaceMonth> = window
             .iter()
-            .map(|s| {
-                let auto = detect && is_high_outlier(s.total_contributions, med, mad_val, OUTLIER_K);
+            .map(|month| {
+                let contribution = contribution_of(month);
+                let auto = detect && is_high_outlier(contribution, med, mad_val, OUTLIER_K);
                 let override_incl = data
                     .pace_overrides
                     .iter()
-                    .find(|o| o.account_id == account.id && o.month == s.month)
+                    .find(|o| o.account_id == account.id && &o.month == month)
                     .map(|o| o.included);
                 let excluded = match override_incl {
                     Some(included) => !included, // l'override gagne
                     None => auto,
                 };
                 PaceMonth {
-                    month: s.month.clone(),
-                    contribution: s.total_contributions,
+                    month: month.clone(),
+                    contribution,
                     excluded,
                     auto,
                 }
@@ -167,26 +189,25 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
             .map(|p| p.month.clone())
             .collect();
 
-        let retained: Vec<&&MonthlySnapshot> = window
-            .iter()
-            .filter(|s| !excluded_set.contains(&s.month))
-            .cloned()
-            .collect();
-        let recent_count = retained.len() as f64;
+        let retained: Vec<&String> = window.iter().filter(|m| !excluded_set.contains(*m)).collect();
 
-        let monthly_avg_contribution = if recent_count > 0.0 {
-            retained.iter().map(|s| s.total_contributions).sum::<f64>() / recent_count
-        } else {
+        let monthly_avg_contribution = if retained.is_empty() {
             0.0
+        } else {
+            retained.iter().map(|m| contribution_of(m)).sum::<f64>() / retained.len() as f64
         };
 
+        // Gain moyen sur les mois où il est observé : le 1er snapshot mesure l'écart
+        // à initial_balance, non daté (durée inconnue) — pas un gain mensuel (PER
+        // d'Eva : +250 € « par mois » à perpétuité).
+        let gain_months: Vec<&&String> =
+            retained.iter().filter(|m| Some(m.as_str()) != first_month).collect();
         // Pour les comptes titres, capital_gain n'est pas fiable → 0 (conservateur).
-        let monthly_avg_gain = if portfolio_value > 0.0 {
+        let monthly_avg_gain = if portfolio_value > 0.0 || gain_months.is_empty() {
             0.0
-        } else if recent_count > 0.0 {
-            retained.iter().map(|s| s.capital_gain).sum::<f64>() / recent_count
         } else {
-            0.0
+            gain_months.iter().map(|m| by_month.get(m.as_str()).map_or(0.0, |s| s.capital_gain)).sum::<f64>()
+                / gain_months.len() as f64
         };
 
         let monthly_growth = monthly_avg_contribution + monthly_avg_gain;
@@ -419,6 +440,137 @@ mod tests {
         assert_eq!(ap.current_balance, 15200.0);
         // Average should only use Jan (1382) and Feb (800), not March (0)
         assert!((ap.monthly_avg_contribution - 1091.0).abs() < 1.0);
+    }
+
+    // --- rythme sur mois calendaires (audit calc00, 2026-11-11) ---
+
+    fn ymd(s: &str) -> NaiveDate { NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap() }
+
+    fn entry(id: &str, acc: &str, date: &str, contribution: f64, balance: f64) -> Entry {
+        Entry {
+            id: id.into(), account_id: acc.into(), date: ymd(date), contribution, balance, deductible: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        }
+    }
+
+    fn account(id: &str, envelope_type: EnvelopeType, initial_balance: f64) -> Account {
+        Account {
+            id: id.into(), label: id.into(), initial_balance, target: 0.0, color: "#fff".into(),
+            target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
+            needs_typing: false, legacy_category: None, asset_class: None,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        }
+    }
+
+    fn pace_of<'a>(proj: &'a Projection, id: &str) -> &'a AccountProjection {
+        proj.per_account.iter().find(|a| a.account_id == id).unwrap()
+    }
+
+    #[test]
+    fn pace_counts_calendar_months_without_entry_as_zero() {
+        // Eva's Livret A: saisies en février, avril et août seulement. 1 460 € versés
+        // sur 9 mois complets = 162 €/mois, pas 487 (moyenne des 3 mois saisis).
+        let mut data = make_data(vec![
+            entry("1", "livret", "2026-02-28", 130.0, 21_620.0),
+            entry("2", "livret", "2026-04-30", 1_330.0, 22_950.0),
+            entry("3", "livret", "2026-08-31", 0.0, 22_950.0),
+        ]);
+        data.accounts = vec![account("livret", EnvelopeType::LivretA, 21_490.0)];
+        let proj = compute_projection(&data, ymd("2026-11-11"), &HashMap::new());
+        let ap = pace_of(&proj, "livret");
+        assert!((ap.monthly_avg_contribution - 1_460.0 / 9.0).abs() < 1e-9, "{}", ap.monthly_avg_contribution);
+        // One PaceMonth per calendar month of the window, zeros included…
+        let months: Vec<&str> = ap.pace_months.iter().map(|p| p.month.as_str()).collect();
+        assert_eq!(months, ["2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"]);
+        assert_eq!(ap.pace_months[1].contribution, 0.0);
+        // …so the pace is exactly the mean of the retained months.
+        let kept: Vec<f64> = ap.pace_months.iter().filter(|p| !p.excluded).map(|p| p.contribution).collect();
+        assert!((ap.monthly_avg_contribution - kept.iter().sum::<f64>() / kept.len() as f64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pace_window_starts_at_first_observed_month() {
+        // Régis's Livret A: −900 en mai, −300 en juin, rien après → −1 200 € sur
+        // 6 mois (mai → octobre) = −200 €/mois, pas −400 (3 mois saisis).
+        let mut data = make_data(vec![
+            entry("1", "livret", "2026-05-30", -900.0, 17_800.0),
+            entry("2", "livret", "2026-06-23", -300.0, 17_500.0),
+            entry("3", "livret", "2026-08-31", 0.0, 17_500.0),
+        ]);
+        data.accounts = vec![account("livret", EnvelopeType::LivretA, 18_700.0)];
+        let proj = compute_projection(&data, ymd("2026-11-11"), &HashMap::new());
+        let ap = pace_of(&proj, "livret");
+        assert!((ap.monthly_avg_contribution - (-200.0)).abs() < 1e-9, "{}", ap.monthly_avg_contribution);
+        assert_eq!(ap.pace_months.first().unwrap().month, "2026-05");
+        assert_eq!(ap.pace_months.len(), 6);
+    }
+
+    #[test]
+    fn pace_window_is_the_last_twelve_calendar_months() {
+        // Sparse saisies over 18 months: the window is the 12 complete calendar
+        // months (2025-06 → 2026-05), not the 12 last months that had a saisie.
+        let data = make_data(vec![
+            entry("1", "pea", "2025-01-15", 1_200.0, 13_700.0),
+            entry("2", "pea", "2025-09-15", 600.0, 14_300.0),
+            entry("3", "pea", "2026-03-15", 600.0, 14_900.0),
+        ]);
+        let proj = compute_projection(&data, ymd("2026-06-10"), &HashMap::new());
+        let ap = pace_of(&proj, "pea");
+        assert!((ap.monthly_avg_contribution - 1_200.0 / 12.0).abs() < 1e-9, "{}", ap.monthly_avg_contribution);
+        assert_eq!(ap.pace_months.len(), 12);
+        assert_eq!(ap.pace_months.first().unwrap().month, "2025-06");
+    }
+
+    #[test]
+    fn pace_eva_profile_calendar_total() {
+        // Eva 2026-11 (audit calc.out.json) : rythme affiché 1 507 €/mois, rythme
+        // calendaire ≈ 636 €/mois (Livret A 162 + PEA 240 + PEE 233 + PER 0).
+        let mut data = make_data(vec![
+            entry("l1", "livret", "2026-02-28", 130.0, 21_620.0),
+            entry("l2", "livret", "2026-04-30", 1_330.0, 22_950.0),
+            entry("l3", "livret", "2026-08-31", 0.0, 22_950.0),
+            entry("a1", "pea", "2026-02-28", 275.0, 2_290.0),
+            entry("a2", "pea", "2026-04-30", 960.0, 3_250.0),
+            entry("a3", "pea", "2026-05-31", -115.0, 3_800.0),
+            entry("a4", "pea", "2026-06-15", 450.0, 583.91),
+            entry("a5", "pea", "2026-07-04", 2_650.0, 1_183.91),
+            entry("a6", "pea", "2026-08-01", 0.0, 1_000.0),
+            entry("a7", "pea", "2026-10-03", 350.0, 1_100.0),
+            entry("a8", "pea", "2026-11-02", 1_000.0, 1_154.96),
+            entry("e1", "pee", "2026-05-07", 1_400.0, 9_480.0),
+            entry("e2", "pee", "2026-10-03", 0.0, 9_533.65),
+            entry("p1", "per", "2026-05-31", 0.0, 3_000.0),
+        ]);
+        data.accounts = vec![
+            account("livret", EnvelopeType::LivretA, 21_490.0),
+            account("pea", EnvelopeType::Pea, 2_015.0),
+            account("pee", EnvelopeType::Pee, 8_080.0),
+            account("per", EnvelopeType::Per, 2_750.0),
+        ];
+        let live: HashMap<String, f64> = [("pea".to_string(), 7_050.52)].into();
+        let proj = compute_projection(&data, ymd("2026-11-11"), &live);
+        let c = |id: &str| pace_of(&proj, id).monthly_avg_contribution;
+        assert!((c("livret") - 1_460.0 / 9.0).abs() < 1e-9);
+        assert!((c("pea") - 1_920.0 / 8.0).abs() < 1e-9, "PEA {}", c("pea")); // juillet exclu (pic)
+        assert!(pace_of(&proj, "pea").pace_months.iter().any(|p| p.month == "2026-07" && p.excluded));
+        assert!((c("pee") - 1_400.0 / 6.0).abs() < 1e-9);
+        assert_eq!(c("per"), 0.0);
+        let total: f64 = proj.per_account.iter().map(|a| a.monthly_avg_contribution).sum();
+        assert!((total - 635.56).abs() < 0.01, "total {total}");
+    }
+
+    #[test]
+    fn pace_gain_ignores_the_first_snapshot_against_initial_balance() {
+        // Eva's PER: initial_balance 2 750 (undated), one saisie at 3 000 on 05-31.
+        // That +250 covers an unknown duration: it is not a monthly gain.
+        let mut data = make_data(vec![entry("1", "per", "2026-05-31", 0.0, 3_000.0)]);
+        data.accounts = vec![account("per", EnvelopeType::Per, 2_750.0)];
+        let proj = compute_projection(&data, ymd("2026-11-11"), &HashMap::new());
+        assert_eq!(pace_of(&proj, "per").monthly_avg_gain, 0.0);
+        // Re-observed in August: +60 over the 5 months observed since (juin → oct.).
+        data.entries.push(entry("2", "per", "2026-08-31", 0.0, 3_060.0));
+        let proj = compute_projection(&data, ymd("2026-11-11"), &HashMap::new());
+        assert!((pace_of(&proj, "per").monthly_avg_gain - 12.0).abs() < 1e-9);
     }
 
     #[test]
