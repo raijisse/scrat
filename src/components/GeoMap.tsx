@@ -51,9 +51,11 @@ export function GeoMap({ breakdown }: Props) {
       const id = String(f.id ?? i);
       const zone = countryZone[id] ?? null;
       const pct = zone ? pctByZone.get(zone) ?? 0 : 0;
-      const opacity = pct > 0 ? Math.min(0.15 + (pct / 100) * 0.85, 1) : 0;
-      const fill = opacity > 0 ? `rgba(124, 58, 237, ${opacity.toFixed(3)})` : "var(--bg-soft)";
-      return { key: id + "-" + i, d: pathGen(f) ?? "", fill, zone, pct };
+      const opacity = pct > 0 ? Math.min(0.15 + (pct / 100) * 0.85, 1) : 1;
+      // Teinte du plus lourd de l'échelle géo (comme le donut), modulée en
+      // opacité : un violet en dur restait terne sur le fond sombre.
+      const fill = pct > 0 ? "var(--data-seq-1)" : "var(--bg-soft)";
+      return { key: id + "-" + i, d: pathGen(f) ?? "", fill, opacity, zone, pct };
     });
   }, [geo, countryZone, pctByZone]);
 
@@ -67,6 +69,7 @@ export function GeoMap({ breakdown }: Props) {
             key={p.key}
             d={p.d}
             fill={p.fill}
+            fillOpacity={p.opacity}
             stroke="var(--border)"
             strokeWidth={0.4}
             onMouseEnter={() => p.zone && setHover(`${p.zone} — ${fmtPct(p.pct)}`)}

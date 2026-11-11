@@ -8,21 +8,23 @@ import { useReadOnly } from "../utils/offline";
 import { fmtPct } from "../utils/format";
 import "./AssetAllocationCard.css";
 
-// Palette FIXE par classe (l'ordre des tranches suit les montants, pas les couleurs).
-// Même esprit que GeoDonut : violets pour le risqué, froids pour le sécurisé,
-// gris pour « À classer ».
+// Couleur FIXE par classe (l'ordre des tranches suit les montants, pas les
+// couleurs), en tokens : une classe qui a sa section prend la couleur de la
+// section, comme dans la barre de répartition juste au-dessus (l'immobilier y
+// était violet, et ambre ici). Les autres puisent dans la palette --data-*,
+// validée à 3:1 sur la carte dans les deux thèmes.
 const CLASS_COLORS: Record<AssetClass, string> = {
-  stocks: "#7c3aed",
-  bonds: "#00d4ff",
-  funds_euro: "#20b2aa",
-  money_market: "#9061f9",
-  cash: "#a78bfa",
-  real_estate: "#ffb300",
-  crypto: "#f472b6",
-  commodities: "#eab308",
-  private_equity: "#6d28d9",
+  stocks: "var(--data-invest)",
+  cash: "var(--data-livrets)",
+  real_estate: "var(--data-immo)",
+  crypto: "var(--data-crypto)",
+  money_market: "var(--data-1)",
+  bonds: "var(--data-2)",
+  funds_euro: "var(--data-3)",
+  commodities: "var(--data-4)",
+  private_equity: "var(--data-5)",
 };
-const UNCLASSIFIED_COLOR = "#9ca3af";
+const UNCLASSIFIED_COLOR = "var(--data-muted)";
 
 interface DonutSlice {
   key: string;
