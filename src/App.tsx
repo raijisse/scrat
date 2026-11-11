@@ -20,7 +20,7 @@ import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
 import { applyTheme, getStoredTheme } from "./utils/theme";
-import { applyFont, getStoredFont, applyScale, getStoredScale } from "./utils/appearance";
+import { applyScale, getStoredScale } from "./utils/appearance";
 import { PrivacyProvider } from "./PrivacyContext";
 import { PerfUnitProvider } from "./PerfUnitContext";
 import { OnboardingGate } from "./components/OnboardingGate";
@@ -30,7 +30,6 @@ import "./App.css";
 
 // Apply theme + appearance before first paint
 applyTheme(getStoredTheme());
-applyFont(getStoredFont());
 applyScale(getStoredScale());
 
 function AppOverlays() {

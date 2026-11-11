@@ -1,42 +1,16 @@
-export type Font = "space-grotesk" | "inter" | "manrope" | "dm-sans" | "ibm-plex-sans";
+/* Réglages d'apparence propres à l'appareil (localStorage).
+   Plus de choix de police : la charte « Nuit Instrument » fixe Instrument Sans +
+   Martian Mono, auto-hébergées. Le sélecteur posait une police jamais chargée et
+   faisait retomber tout le texte sur Helvetica ; l'ancienne clé `scrat-font`
+   est simplement ignorée. */
 export type UiScale = "compact" | "normal" | "grand";
 
-export const FONT_KEY = "scrat-font";
 export const SCALE_KEY = "scrat-ui-scale";
-
-export const FONT_STACKS: Record<Font, string> = {
-  "space-grotesk": "'Space Grotesk', sans-serif",
-  inter: "'Inter', sans-serif",
-  manrope: "'Manrope', sans-serif",
-  "dm-sans": "'DM Sans', sans-serif",
-  "ibm-plex-sans": "'IBM Plex Sans', sans-serif",
-};
-
-export const FONT_LABELS: Record<Font, string> = {
-  "space-grotesk": "Space Grotesk",
-  inter: "Inter",
-  manrope: "Manrope",
-  "dm-sans": "DM Sans",
-  "ibm-plex-sans": "IBM Plex Sans",
-};
 
 export const SCALE_VALUES: Record<UiScale, number> = { compact: 0.92, normal: 1, grand: 1.1 };
 export const SCALE_LABELS: Record<UiScale, string> = { compact: "Compact", normal: "Normal", grand: "Grand" };
 
-const FONTS = Object.keys(FONT_STACKS) as Font[];
 const SCALES = Object.keys(SCALE_VALUES) as UiScale[];
-
-export function getStoredFont(): Font {
-  if (typeof localStorage === "undefined") return "space-grotesk";
-  const raw = localStorage.getItem(FONT_KEY);
-  return FONTS.includes(raw as Font) ? (raw as Font) : "space-grotesk";
-}
-export function setStoredFont(font: Font): void {
-  localStorage.setItem(FONT_KEY, font);
-}
-export function applyFont(font: Font): void {
-  document.documentElement.style.setProperty("--font-family", FONT_STACKS[font]);
-}
 
 export function getStoredScale(): UiScale {
   if (typeof localStorage === "undefined") return "normal";

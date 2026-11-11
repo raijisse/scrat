@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -131,7 +131,26 @@ describe("charte — cohérence entre les deux thèmes", () => {
   it("une seule paire de familles typographiques, et la même des deux côtés", () => {
     expect(GEEK["font-family"]).toBe(HALO["font-family"]);
     expect(GEEK["font-num"]).toBe(HALO["font-num"]);
-    const families = [...css.matchAll(/family=([A-Za-z+]+)/g)].map((m) => m[1]);
-    expect(families).toEqual(["Instrument+Sans", "Martian+Mono"]);
+    const families = [...new Set([...css.matchAll(/@font-face\s*\{[^}]*font-family:\s*'([^']+)'/g)].map((m) => m[1]))];
+    expect(families).toEqual(["Instrument Sans", "Martian Mono"]);
+  });
+
+  // La police déclarée doit être une police CHARGÉE : pendant deux mois le thème
+  // nommait une famille qu'aucune @font-face ne fournissait, et tout le texte
+  // retombait sur Helvetica sans qu'aucun test ne bronche.
+  it("--font-family et --font-num désignent une @font-face auto-hébergée, fichiers présents", () => {
+    for (const token of ["font-family", "font-num"]) {
+      const first = HALO[token].split(",")[0].replace(/['"]/g, "").trim();
+      expect(css).toMatch(new RegExp(`@font-face\\s*\\{[^}]*font-family:\\s*'${first}'`));
+    }
+    const urls = [...css.matchAll(/url\('(\/fonts\/[^']+)'\)/g)].map((m) => m[1]);
+    expect(urls.length).toBeGreaterThanOrEqual(2);
+    for (const u of urls) expect(existsSync(resolve(__dirname, "../../public", `.${u}`))).toBe(true);
+  });
+
+  it("aucune police n'est chargée depuis un service tiers", () => {
+    const declarations = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(declarations).not.toMatch(/@import/);
+    expect(declarations).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
   });
 });

@@ -6,21 +6,16 @@ import { ThemeSwitch } from "../components/ThemeSwitch";
 import { useTour } from "../components/tour/TourProvider";
 import { getPeer, setPeer, clearPeer } from "../utils/peer";
 import { isIOS } from "../platform";
-import {
-  getStoredFont, setStoredFont, applyFont, FONT_LABELS, type Font,
-  getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale,
-} from "../utils/appearance";
+import { getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale } from "../utils/appearance";
 import "./SettingsPage.css";
 
 const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "CAD", "JPY"];
-const FONT_ORDER: Font[] = ["space-grotesk", "inter", "manrope", "dm-sans", "ibm-plex-sans"];
 const SCALE_ORDER: UiScale[] = ["compact", "normal", "grand"];
 
 export function SettingsPage() {
   const { currency, reload, currentProfile } = useAppData();
   const { hidden, toggle } = usePrivacy();
   const tour = useTour();
-  const [font, setFont] = useState<Font>(() => getStoredFont());
   const [scale, setScale] = useState<UiScale>(() => getStoredScale());
   const [srvUrl, setSrvUrl] = useState<string>(() => getPeer()?.url ?? "");
   const [srvToken, setSrvToken] = useState<string>(() => getPeer()?.token ?? "");
@@ -31,7 +26,6 @@ export function SettingsPage() {
   };
   const forgetServer = () => { clearPeer(); setSrvUrl(""); setSrvToken(""); setSrvSaved(false); };
 
-  const onFont = (f: Font) => { setFont(f); setStoredFont(f); applyFont(f); };
   const onScale = (s: UiScale) => { setScale(s); setStoredScale(s); applyScale(s); };
   const onCurrency = async (c: string) => { await invoke("set_currency", { currency: c }); await reload(); };
 
@@ -44,12 +38,6 @@ export function SettingsPage() {
         <div className="settings-row">
           <span className="settings-label">Thème</span>
           <ThemeSwitch />
-        </div>
-        <div className="settings-row">
-          <label className="settings-label" htmlFor="settings-font">Police</label>
-          <select id="settings-font" className="form-input" value={font} onChange={(e) => onFont(e.target.value as Font)}>
-            {FONT_ORDER.map((f) => <option key={f} value={f}>{FONT_LABELS[f]}</option>)}
-          </select>
         </div>
         <div className="settings-row">
           <span className="settings-label">Taille de l'interface</span>
