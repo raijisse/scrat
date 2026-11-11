@@ -1,8 +1,13 @@
-import type { DailyPoint, Projection, Property, PropertyUpdate } from "../types";
+import type { DailyPoint, DashboardData, Projection, Property, PropertyUpdate } from "../types";
+import { decompose } from "./growth";
 
 export interface YearlyCheckpoint {
   year: number;
+  /** Patrimoine projeté en fin d'année — ou au mois où la cible est franchie. */
   projected: number;
+  /** La cible est franchie cette année-là : on affiche « objectif atteint », pas
+   *  un montant (l'ancien Math.min affichait la cible comme une projection). */
+  reached?: boolean;
 }
 
 export interface ProjectionStreams {
@@ -20,10 +25,9 @@ export interface ProjectionStreams {
   annualRate?: number;
 }
 
-export function computeYearlyCheckpoints(inputs: ProjectionStreams): YearlyCheckpoint[] {
+export function computeYearlyCheckpoints(inputs: ProjectionStreams, now = new Date()): YearlyCheckpoint[] {
   const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
   const annualRate = inputs.annualRate ?? 0;
-  const now = new Date();
   const currentYear = now.getFullYear();
   const checkpoints: YearlyCheckpoint[] = [];
   const rm = annualRate > 0 ? Math.pow(1 + annualRate, 1 / 12) - 1 : 0;
@@ -40,8 +44,9 @@ export function computeYearlyCheckpoints(inputs: ProjectionStreams): YearlyCheck
       realEstate += realEstateMonthly;
       if (financial + realEstate >= target) break;
     }
-    checkpoints.push({ year, projected: Math.min(financial + realEstate, target) });
-    if (financial + realEstate >= target) break;
+    const reached = financial + realEstate >= target;
+    checkpoints.push(reached ? { year, projected: financial + realEstate, reached } : { year, projected: financial + realEstate });
+    if (reached) break;
     startMonth = 0;
   }
   return checkpoints;
@@ -70,27 +75,33 @@ export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | 
   return null;
 }
 
-export function computeMonthlyCrdDelta(
-  properties: Property[],
-  updates: PropertyUpdate[],
-): number {
-  let totalMonthlyDelta = 0;
-  for (const prop of properties) {
-    const propUpdates = updates
-      .filter((u) => u.property_id === prop.id)
-      .sort((a, b) => a.date.localeCompare(b.date));
-    if (propUpdates.length < 2) continue;
-    const prev = propUpdates[propUpdates.length - 2];
-    const last = propUpdates[propUpdates.length - 1];
-    const crdDrop = prev.crd - last.crd;
-    if (crdDrop <= 0) continue;
-    const d0 = new Date(prev.date);
-    const d1 = new Date(last.date);
-    const months = (d1.getFullYear() - d0.getFullYear()) * 12 + (d1.getMonth() - d0.getMonth());
-    if (months <= 0) continue;
-    totalMonthlyDelta += (crdDrop / months) * prop.share;
-  }
-  return totalMonthlyDelta;
+/**
+ * Baisse mensuelle du capital restant dû d'UN bien (sans quote-part) : pente
+ * en jours sur les mises à jour des 12 mois qui précèdent la dernière. Deux
+ * relevés le même mois, ou une réestimation à CRD constant, ne l'annulent
+ * plus (l'ancienne version ne lisait que les deux dernières, en mois civils).
+ * 0 sans prêt connu (moins de deux dates) ou si le CRD a monté (renégociation).
+ */
+export function crdMonthlyDrop(updates: PropertyUpdate[]): number {
+  const ups = [...updates].sort((a, b) => a.date.localeCompare(b.date));
+  if (ups.length < 2) return 0;
+  const last = ups[ups.length - 1];
+  const from = addMonthsIso(last.date, -12);
+  const win = ups.filter((u) => u.date >= from);
+  // Rien d'autre dans l'année : on garde le relevé précédent, même ancien.
+  const first = win.length >= 2 ? win[0] : ups[ups.length - 2];
+  const days = isoDayNumber(last.date) - isoDayNumber(first.date);
+  const drop = first.crd - last.crd;
+  if (days <= 0 || drop <= 0) return 0;
+  return (drop / days) * DAYS_PER_MONTH;
+}
+
+/** Remboursement mensuel du capital, quote-part comprise, sur tous les biens. */
+export function computeMonthlyCrdDelta(properties: Property[], updates: PropertyUpdate[]): number {
+  return properties.reduce(
+    (sum, prop) => sum + crdMonthlyDrop(updates.filter((u) => u.property_id === prop.id)) * prop.share,
+    0,
+  );
 }
 
 /** Rythme mensuel du SEUL capital financier (versements + gains), hors immo. */
@@ -177,6 +188,9 @@ function linearTrend(history: DailyPoint[], today: Date): { monthlyRate: number;
 }
 
 /**
+ * @deprecated Intègre les marches fantômes des comptes ajoutés (calc01) :
+ * utiliser impliedReturn(). Gardée tant que l'accueil l'importe.
+ *
  * Rendement implicite des 12 derniers mois, annualisé (composé), calculé sur le
  * SEUL patrimoine financier (cf. financialHistory) : ce que sa tendance a pris en
  * plus des versements, rapporté à son niveau moyen sur la fenêtre. Repère à côté
@@ -267,4 +281,66 @@ export function projectCompound(
  *  L'écart entre les deux = intérêts composés cumulés. */
 export interface CompoundPoint extends DailyPoint {
   contributed: number;
+}
+
+type TrendData = Pick<DashboardData, "history" | "accounts" | "entries" | "account_history" | "properties" | "property_updates">;
+
+/**
+ * L'historique sans « marches fantômes » (calc01) : le serveur vaut 0 un
+ * compte avant sa première saisie, si bien qu'un compte ajouté au suivi dessine
+ * une marche que la pente prenait pour de l'épargne (+3 527 €/mois au lieu de
+ * 916). On reporte chaque compte (et bien) ajouté sur les dates antérieures à
+ * son entrée : la courbe garde sa valeur du jour, sa pente ne garde que les flux.
+ */
+export function trendHistory(data: TrendData): DailyPoint[] {
+  const h = data.history;
+  if (h.length === 0) return h;
+  const start = h[0].date;
+  const steps: { date: string; amount: number }[] = [];
+  for (const acc of data.accounts) {
+    const s = data.account_history[acc.id];
+    if (!s?.length || s[0].date <= start) continue;
+    const sameDay = data.entries
+      .filter((e) => e.account_id === acc.id && e.date === s[0].date)
+      .reduce((t, e) => t + e.contribution, 0);
+    steps.push({ date: s[0].date, amount: s[0].total - sameDay });
+  }
+  for (const p of data.properties) {
+    const ups = data.property_updates.filter((u) => u.property_id === p.id).sort((a, b) => a.date.localeCompare(b.date));
+    if (!ups.length || ups[0].date <= start) continue;
+    steps.push({ date: ups[0].date, amount: p.share * (ups[0].estimated_value - ups[0].crd) });
+  }
+  if (steps.length === 0) return h;
+  return h.map((pt) => ({
+    date: pt.date,
+    total: pt.total + steps.reduce((t, st) => (pt.date < st.date ? t + st.amount : t), 0),
+  }));
+}
+
+/**
+ * Rendement implicite des 12 derniers mois (calc01) : effet marché des
+ * comptes financiers (cours, intérêts, crypto — hors versements, comptes
+ * ajoutés et immobilier, via decompose) rapporté à leur capital moyen sur la
+ * fenêtre, pondéré par le temps. null sous 12 mois d'historique : sur quelques
+ * semaines le chiffre est du bruit (« +67 %/an » pour un compte saisi en mai).
+ */
+export function impliedReturn(data: TrendData, today = new Date()): number | null {
+  const h = data.history;
+  if (h.length === 0) return null;
+  const to = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
+  const from = addMonthsIso(to, -LINEAR_WINDOW_MONTHS);
+  if (h[0].date > from) return null;
+  const b = decompose(data, from, to);
+  const market = b.marches + b.interetsLivrets + b.crypto + b.autres + b.residu;
+  const fin = financialHistory(h.filter((p) => p.date >= from && p.date <= to), data.properties, data.property_updates);
+  let weighted = 0;
+  let days = 0;
+  for (let i = 0; i < fin.length; i++) {
+    const next = i + 1 < fin.length ? fin[i + 1].date : to;
+    const d = isoDayNumber(next) - isoDayNumber(fin[i].date);
+    weighted += fin[i].total * d;
+    days += d;
+  }
+  const mean = days > 0 ? weighted / days : 0;
+  return mean > 0 ? market / mean : null;
 }
