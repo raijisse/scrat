@@ -1,0 +1,174 @@
+import { describe, it, expect } from "vitest";
+import type { Account, Entry, Position, Property, PropertyUpdate } from "../../../types";
+import { countPointItems } from "../../shell/pointItems";
+import {
+  buildPointSteps, estimateMinutes, formatElapsed, interpretation, lastPointDate, nextAvgCost, pointTitle,
+  portfolioValue, recapTiles, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
+} from "../pointModel";
+
+const NOW = new Date(2026, 10, 12); // 12 nov. 2026
+
+const acc = (id: string, envelope_type: Account["envelope_type"], extra: Partial<Account> = {}): Account => ({
+  id, label: id, initial_balance: 0, target: 0, color: "", target_history: {}, envelope_type, ...extra,
+});
+const entry = (account_id: string, date: string, balance: number, contribution = 0): Entry => ({
+  id: `${account_id}@${date}`, account_id, date, balance, contribution,
+});
+
+function foyerInput(): PointInput {
+  const accounts = [
+    acc("sam:cto", "cto"), acc("camille:pea", "pea"), acc("camille:livret-a", "livret_a"),
+    acc("sam:livret-a", "livret_a"), acc("camille:av", "assurance_vie"), acc("camille:fresh", "ldds"),
+  ];
+  const entries = [
+    entry("sam:cto", "2026-10-03", 75), entry("camille:pea", "2026-10-03", 130),
+    entry("camille:livret-a", "2026-10-03", 20654.8), entry("sam:livret-a", "2026-10-03", 16728.8),
+    entry("camille:av", "2026-09-03", 19959.99), entry("camille:fresh", "2026-11-05", 500),
+  ];
+  const positions: Position[] = [
+    { id: "camille:p1", account_id: "camille:pea", ticker: "CW8.PA", label: "MSCI World", shares: 25, avg_cost: 400, shares_history: [] },
+    { id: "sam:p2", account_id: "sam:cto", ticker: "VWCE.DE", label: "All-World", shares: 62, avg_cost: 100, shares_history: [] },
+  ];
+  const properties: Property[] = [
+    { id: "camille:apt", label: "Appartement Lyon 7e", purchase_price: 298000, share: 0.5 },
+    { id: "sam:apt", label: "Appartement Lyon 7e", purchase_price: 298000, share: 0.5 },
+  ];
+  const propertyUpdates: PropertyUpdate[] = [
+    { id: "u1", property_id: "camille:apt", date: "2026-07-01", estimated_value: 321000, crd: 201580 },
+    { id: "u2", property_id: "camille:apt", date: "2026-10-01", estimated_value: 322500, crd: 199510 },
+    { id: "u3", property_id: "sam:apt", date: "2026-10-01", estimated_value: 322500, crd: 199510 },
+  ];
+  return {
+    accounts, entries, positions, properties, propertyUpdates,
+    portfolios: {
+      "camille:pea": { lines: [{ position: positions[0], current_price: 711.81, change_pct: null, market_value: null, unrealized_gain: null, unrealized_gain_pct: null }], total_cost: 0, total_value: 0, total_gain: 0, total_gain_pct: 0 },
+    },
+    envelopeSummaries: [{ account_id: "camille:livret-a", envelope_type: "livret_a", label: "", plafond: 22950, basis: "balance", basis_amount: 20654.8, remaining: 0, pct: 90, near_limit: true }],
+    projection: { per_account: [{ account_id: "camille:av", current_balance: 0, target: 0, monthly_avg_contribution: 150, monthly_avg_gain: 0, estimated_target_date: null, on_track: true }], total_current: 0, total_target: 0, estimated_target_date: null },
+  };
+}
+
+const FOYER: OwnerCtx = { isFoyer: true, profileId: "camille", memberOrder: ["camille", "sam"] };
+
+describe("buildPointSteps", () => {
+  it("garde les comptes périmés de chaque profil, puis le bien commun en une étape", () => {
+    const steps = buildPointSteps(foyerInput(), FOYER, NOW);
+    expect(steps.map((s) => s.key)).toEqual([
+      "camille:livret-a", "camille:pea", "camille:av", "sam:livret-a", "sam:cto", "bien:appartement lyon 7e",
+    ]);
+  });
+
+  it("compte exactement ce que compte le badge de la sidebar (même règle)", () => {
+    const input = foyerInput();
+    const steps = buildPointSteps(input, FOYER, NOW);
+    expect(steps.length).toBe(countPointItems(input, NOW).total);
+  });
+
+  it("type les étapes : positions → portefeuille au cours du jour, sinon solde ; bien → valeur + CRD", () => {
+    const steps = buildPointSteps(foyerInput(), FOYER, NOW);
+    const pea = steps.find((s) => s.key === "camille:pea") as PortfolioStep;
+    expect(pea.kind).toBe("portfolio");
+    expect(pea.localId).toBe("pea");
+    expect(pea.positions[0]).toMatchObject({ localId: "p1", price: 711.81, shares: 25 });
+    expect(pea.value).toBeCloseTo(130 + 25 * 711.81);
+    const livret = steps.find((s) => s.key === "camille:livret-a") as CashStep;
+    expect(livret).toMatchObject({ kind: "cash", profileId: "camille", localId: "livret-a", ceilingPct: 90, ambiguous: false });
+    const apt = steps[steps.length - 1] as PropertyStep;
+    expect(apt.refs.map((r) => [r.profileId, r.localId])).toEqual([["camille", "apt"], ["sam", "apt"]]);
+    expect(apt.share).toBe(1);
+    expect(apt.owners).toEqual(["camille", "sam"]);
+    expect(apt.crdMonthly).toBeGreaterThan(0);
+  });
+
+  it("une AV est ambiguë (écart = versements + marché) ; un livret ne l'est qu'en passant le 1er janvier", () => {
+    const steps = buildPointSteps(foyerInput(), FOYER, NOW);
+    expect((steps.find((s) => s.key === "camille:av") as CashStep).ambiguous).toBe(true);
+    const jan = buildPointSteps(foyerInput(), FOYER, new Date(2027, 0, 8));
+    expect((jan.find((s) => s.key === "camille:livret-a") as CashStep).ambiguous).toBe(true);
+  });
+
+  it("`all` reprend aussi ce qui est à jour (refaire le point)", () => {
+    expect(buildPointSteps(foyerInput(), FOYER, NOW, true).map((s) => s.key)).toContain("camille:fresh");
+  });
+
+  it("en périmètre profil, les ids restent bruts et le profil est celui affiché", () => {
+    const input: PointInput = { ...foyerInput(), accounts: [acc("pea", "pea")], entries: [], positions: [], properties: [], propertyUpdates: [], portfolios: {} };
+    const [s] = buildPointSteps(input, { isFoyer: false, profileId: "regis", memberOrder: ["regis"] }, NOW) as CashStep[];
+    expect(s).toMatchObject({ profileId: "regis", localId: "pea", lastDate: null });
+  });
+});
+
+describe("pré-remplissages", () => {
+  const steps = buildPointSteps(foyerInput(), FOYER, NOW);
+  const livret = steps.find((s) => s.key === "camille:livret-a") as CashStep;
+  const av = steps.find((s) => s.key === "camille:av") as CashStep;
+  const pea = steps.find((s) => s.key === "camille:pea") as PortfolioStep;
+  const apt = steps[steps.length - 1] as PropertyStep;
+
+  it("livret : tout l'écart est un versement (ou un retrait)", () => {
+    expect(suggestCashContribution(livret, 20954.8, "2026-11-12")).toEqual({ ecart: 300, contribution: 300 });
+    expect(suggestCashContribution(livret, 20454.8, "2026-11-12")).toEqual({ ecart: -200, contribution: -200 });
+    expect(suggestCashContribution(livret, 20654.8, "2026-11-12")).toEqual({ ecart: 0, contribution: 0 });
+  });
+
+  it("écart ambigu : le versement habituel sur la période, pas l'écart", () => {
+    // 3 sept. → 12 nov. ≈ 2 mois × 150 €
+    expect(suggestCashContribution(av, 20400, "2026-11-12")).toEqual({ ecart: 440.01, contribution: 300 });
+    expect(suggestCashContribution(av, 19959.99, "2026-11-12").contribution).toBe(0);
+  });
+
+  it("portefeuille : versé = hausse des liquidités + achats au cours du jour", () => {
+    expect(suggestPortfolioContribution(pea, 657, [25])).toBe(527);
+    expect(suggestPortfolioContribution(pea, 657, [26])).toBeCloseTo(527 + 711.81);
+    // Achat payé par les liquidités : rien de versé.
+    expect(suggestPortfolioContribution(pea, 130 - 711.81, [26])).toBe(0);
+    expect(portfolioValue(657, pea.positions, [26])).toBeCloseTo(657 + 26 * 711.81);
+  });
+
+  it("PRU : un renfort au cours du jour, une vente ne le change pas", () => {
+    const p = pea.positions[0];
+    expect(nextAvgCost(p, 26)).toBeCloseTo((25 * 400 + 711.81) / 26);
+    expect(nextAvgCost(p, 20)).toBe(400);
+  });
+
+  it("pas du stepper : une part, ou la décimale saisie", () => {
+    expect(shareStep(25)).toBe(1);
+    expect(shareStep(0.024)).toBeCloseTo(0.001);
+  });
+
+  it("CRD : dernier relevé moins le remboursement mensuel depuis", () => {
+    // 2 070 € remboursés en 92 jours → ≈ 937 € en 42 jours
+    const crd = suggestCrd(apt, "2026-11-12");
+    expect(crd).toBeLessThan(199510);
+    expect(crd).toBeGreaterThan(199510 - 1100);
+  });
+});
+
+describe("intro et récap", () => {
+  it("dernier point = la saisie la plus récente avant le mois", () => {
+    expect(lastPointDate(foyerInput(), NOW)).toBe("2026-10-03");
+  });
+
+  it("durée et titre", () => {
+    expect(estimateMinutes(11)).toBe(3);
+    expect(estimateMinutes(1)).toBe(1);
+    expect(pointTitle(NOW)).toBe("Point de novembre");
+    expect(pointTitle(new Date(2026, 9, 1))).toBe("Point d'octobre");
+    expect(pointTitle(new Date(2026, 7, 1))).toBe("Point d'août");
+    expect(formatElapsed(108_000)).toBe("1 min 48 s");
+    expect(formatElapsed(4_200)).toBe("4 s");
+  });
+
+  it("tuiles = parts de la phrase récit (même arrondi), comptes ajoutés seulement s'il y en a", () => {
+    const b = { epargne: 927.4, ajoutes: 0, valorisation: 173.8, residu: 0, delta: 1101.2 };
+    expect(recapTiles(b)).toEqual([{ key: "epargne", value: 927 }, { key: "marche", value: 174 }]);
+    expect(recapTiles({ ...b, ajoutes: 500, delta: 1601.2 }).map((t) => t.key)).toEqual(["epargne", "marche", "ajoutes"]);
+  });
+
+  it("une lecture seulement quand une cause domine", () => {
+    expect(interpretation({ epargne: 1342, ajoutes: 0, valorisation: 34, residu: 0, delta: 1376 })?.join("")).toMatch(/ton épargne/);
+    expect(interpretation({ epargne: 600, ajoutes: 0, valorisation: 500, residu: 0, delta: 1100 })).toBeNull();
+    expect(interpretation({ epargne: 300, ajoutes: 0, valorisation: -500, residu: 0, delta: -200 })?.join("")).toMatch(/amorti/);
+  });
+});

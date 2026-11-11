@@ -16,8 +16,11 @@ export interface ReviewState {
   /** Comptes MANUELS d'abord (le plus ancien d'abord, jamais-saisi en tête),
    *  puis comptes à positions live (rangés après, ordre alphabétique). */
   perAccount: AccountRecency[];
-  /** min(daysSince) sur tous les comptes = entry la plus récente, null si aucune. */
+  /** Ancienneté du relevé MANUEL le plus ancien (comptes sans positions) :
+   *  c'est lui qui déclenche le rappel. null si aucun compte manuel saisi. */
   lastReviewDaysSince: number | null;
+  /** Comptes manuels dont le relevé dépasse REVIEW_THRESHOLD_DAYS. */
+  staleCount: number;
   staleForNudge: boolean;
 }
 
@@ -65,12 +68,17 @@ export function computeReviewState(
     .filter((r) => r.hasLivePositions)
     .sort((a, b) => a.accountId.localeCompare(b.accountId));
 
-  const allDays = recencies.map((r) => r.daysSince).filter((d): d is number => d !== null);
-  const lastReviewDaysSince = allDays.length ? Math.min(...allDays) : null;
+  // Un compte manuel périmé compte même si un autre vient d'être saisi
+  // (calc07) : l'ancienne règle prenait le min sur TOUS les comptes, si bien
+  // qu'un PEA saisi avant-hier masquait un PER à 164 jours.
+  const manualDays = manual.map((r) => r.daysSince).filter((d): d is number => d !== null);
+  const lastReviewDaysSince = manualDays.length ? Math.max(...manualDays) : null;
+  const staleCount = manualDays.filter((d) => d >= REVIEW_THRESHOLD_DAYS).length;
 
   return {
     perAccount: [...manual, ...live],
     lastReviewDaysSince,
-    staleForNudge: lastReviewDaysSince !== null && lastReviewDaysSince >= REVIEW_THRESHOLD_DAYS,
+    staleCount,
+    staleForNudge: staleCount > 0,
   };
 }
