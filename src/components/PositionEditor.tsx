@@ -3,6 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { AssetClass, Position } from "../types";
 import { CLASS_LABELS } from "../utils";
 import { useMoney } from "../utils/money";
+import { todayLocalIso } from "../utils/dates";
 import "./PositionEditor.css";
 
 type Mode = "buy" | "sell" | "correct";
@@ -53,7 +54,7 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
     setBusy(true);
     setError(null);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayLocalIso();
 
     if (mode === "correct") {
       try {

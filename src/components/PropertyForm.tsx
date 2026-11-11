@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Property } from "../types";
+import { todayLocalIso } from "../utils/dates";
 import "./PropertyForm.css";
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export function PropertyForm({ properties, onUpdated, initialMode, initialPropertyId }: Props) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayLocalIso();
   const [mode, setMode] = useState<"update" | "new">(initialMode ?? (properties.length > 0 ? "update" : "new"));
   const [propertyId, setPropertyId] = useState(initialPropertyId ?? properties[0]?.id ?? "");
   const [date, setDate] = useState(today);

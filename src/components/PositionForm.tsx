@@ -4,6 +4,7 @@ import { useAppData } from "../AppDataContext";
 import type { Account, Portfolio, Position, SearchResult } from "../types";
 import { lastCash } from "../utils/cash";
 import { useMoney } from "../utils/money";
+import { todayLocalIso } from "../utils/dates";
 import "./PositionForm.css";
 
 interface Props {
@@ -137,7 +138,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
         }
       }
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayLocalIso();
       try {
         let cash = currentCash;
         if (needsDeposit) {

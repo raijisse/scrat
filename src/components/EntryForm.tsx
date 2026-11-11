@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account } from "../types";
 import { useReadOnly } from "../utils/offline";
+import { todayLocalIso } from "../utils/dates";
 import "./EntryForm.css";
 
 interface Props {
@@ -10,7 +11,7 @@ interface Props {
 }
 
 export function EntryForm({ accounts, onEntryAdded }: Props) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayLocalIso();
   const [date, setDate] = useState(today);
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
 
