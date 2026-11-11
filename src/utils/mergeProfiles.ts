@@ -1,6 +1,7 @@
 import type {
   Allocation,
   AllocationSlice,
+  DailyPoint,
   DashboardData,
   PerfStat,
   PeriodPerf,
@@ -8,6 +9,7 @@ import type {
 } from "../types";
 import { deaccent } from "./profileId";
 import { sumStepHold } from "./stepHold";
+import { computePeriodPerf } from "./householdPerf";
 
 export type ProfilePart = { profileId: string; data: DashboardData };
 
@@ -120,21 +122,31 @@ function mergeAllocation(parts: DashboardData[]): Allocation | undefined {
   return { slices, unclassified: allocs.flatMap((a) => a.unclassified), total };
 }
 
-function mergePeriod(stats: (PerfStat | null)[]): PerfStat | null {
+/** Repli quand le XIRR du foyer n'est pas calculable (cf. computePeriodPerf) :
+ *  le gain en € s'additionne, un % ne s'additionne pas → masqué plutôt
+ *  qu'un ratio d'une autre nature que celui des profils (finding calc08). */
+function sumGainOnly(stats: (PerfStat | null)[]): PerfStat | null {
   const present = stats.filter((s): s is PerfStat => !!s);
   if (present.length === 0) return null;
-  // base_i = gain_i / pct_i ; seuls les profils à pct non nul entrent dans le ratio
-  const usable = present.filter((s) => s.gain_pct != null && s.gain_pct !== 0);
-  const gain = usable.reduce((t, s) => t + s.gain_eur, 0);
-  const base = usable.reduce((t, s) => t + s.gain_eur / (s.gain_pct! / 100), 0);
   return {
     gain_eur: present.reduce((t, s) => t + s.gain_eur, 0),
-    gain_pct: usable.length > 0 && base !== 0 ? (gain / base) * 100 : null,
-    // non additifs en cumul
+    gain_pct: null,
     return_annualized: null,
     return_cumulative: null,
     return_span_days: null,
   };
+}
+
+/** Somme step-hold des historiques, à partir du jour où TOUS les profils ont
+ *  un point : avant, un profil pas encore suivi comptait 0 et son arrivée
+ *  dessinait une marche fantôme (+87 k€ en un jour, finding calc02). */
+export function mergeHistories(series: DailyPoint[][]): DailyPoint[] {
+  const firsts = series
+    .filter((s) => s.length > 0)
+    .map((s) => s.reduce((m, p) => (p.date < m ? p.date : m), s[0].date));
+  if (firsts.length === 0) return [];
+  const from = firsts.reduce((a, b) => (a > b ? a : b));
+  return sumStepHold(series).filter((p) => p.date >= from);
 }
 
 /** Fusionne plusieurs DashboardData (cumul de profils). `parts[0]` = profil
@@ -153,6 +165,12 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
   const merge = <T>(pick: (d: DashboardData) => Record<string, T>) =>
     Object.assign({}, ...ds.map(pick)) as Record<string, T>;
 
+  const accounts = cat((d) => d.accounts);
+  const entries = cat((d) => d.entries);
+  const accountHistory = merge((d) => d.account_history);
+  // Même calcul que le serveur, sur l'union des comptes (cf. householdPerf.ts).
+  const foyerPerf = computePeriodPerf({ accounts, entries, account_history: accountHistory });
+
   return {
     ok: true,
     data: {
@@ -166,8 +184,8 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       ceiling_status: cat((d) => d.ceiling_status),
       currency: base,
 
-      accounts: cat((d) => d.accounts),
-      entries: cat((d) => d.entries),
+      accounts,
+      entries,
       snapshots: cat((d) => d.snapshots),
       properties: cat((d) => d.properties),
       positions: cat((d) => d.positions),
@@ -177,7 +195,7 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       dividends_received: cat((d) => d.dividends_received),
       portfolios: merge((d) => d.portfolios),
       portfolio_snapshots: merge((d) => d.portfolio_snapshots),
-      account_history: merge((d) => d.account_history),
+      account_history: accountHistory,
       account_returns: merge((d) => d.account_returns),
 
       projection: {
@@ -194,9 +212,9 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
         properties: mergeProperties(ds),
       },
       allocation: mergeAllocation(ds),
-      history: sumStepHold(ds.map((d) => d.history)),
+      history: mergeHistories(ds.map((d) => d.history)),
       period_perf: Object.fromEntries(
-        PERIODS.map((k) => [k, mergePeriod(ds.map((d) => d.period_perf[k]))]),
+        PERIODS.map((k) => [k, foyerPerf?.[k] ?? sumGainOnly(ds.map((d) => d.period_perf[k]))]),
       ) as unknown as PeriodPerf,
     },
   };

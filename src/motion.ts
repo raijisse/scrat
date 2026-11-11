@@ -51,7 +51,7 @@ export function staggerDelay(index: number): number {
  */
 export function routeDepth(pathname: string): number {
   if (pathname === "/") return 0;
-  if (pathname.startsWith("/comptes/")) return 2;
+  if (pathname.startsWith("/comptes/") || pathname.startsWith("/patrimoine/")) return 2;
   return 1;
 }
 

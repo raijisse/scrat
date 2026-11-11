@@ -1,0 +1,50 @@
+import { NavLink } from "react-router-dom";
+import { ShellIcon, type ShellIconName } from "./ShellIcon";
+import "./TabBar.css";
+
+interface Tab {
+  to: string;
+  label: string;
+  icon: ShellIconName;
+  end?: boolean;
+}
+
+/** Les cinq destinations du téléphone. Réglages n'y est pas : il vit dans la
+ *  feuille du périmètre (pilule en haut à gauche). */
+export const PHONE_TABS: Tab[] = [
+  { to: "/", label: "Accueil", icon: "home", end: true },
+  { to: "/patrimoine", label: "Patrimoine", icon: "layers" },
+  { to: "/point", label: "Point", icon: "point" },
+  { to: "/fiscalite", label: "Fiscalité", icon: "fiscal" },
+  { to: "/objectifs", label: "Objectifs", icon: "target" },
+];
+
+/** Barre d'onglets fixe (< 600 px). « Point » est le bouton central en
+ *  accent, avec le nombre d'éléments à mettre à jour. */
+export function TabBar({ pointCount }: { pointCount: number }) {
+  return (
+    <nav className="tabbar" aria-label="Navigation principale">
+      {PHONE_TABS.map((t) =>
+        t.to === "/point" ? (
+          <NavLink
+            key={t.to}
+            to={t.to}
+            className={({ isActive }) => `tab tab-point${isActive ? " tab-on" : ""}`}
+            aria-label={pointCount > 0 ? `Faire le point, ${pointCount} à mettre à jour` : "Faire le point"}
+          >
+            <span className="tab-fab">
+              <ShellIcon name="point" size={26} />
+              {pointCount > 0 && <b className="tab-fab-badge" aria-hidden="true">{pointCount}</b>}
+            </span>
+            <span className="tab-label" aria-hidden="true">{t.label}</span>
+          </NavLink>
+        ) : (
+          <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => `tab${isActive ? " tab-on" : ""}`}>
+            <ShellIcon name={t.icon} size={24} />
+            <span className="tab-label">{t.label}</span>
+          </NavLink>
+        ),
+      )}
+    </nav>
+  );
+}

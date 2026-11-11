@@ -1,447 +1,195 @@
-.sidebar {
-  width: 208px;
-  flex-shrink: 0;
-  background: var(--bg-sidebar);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  padding: 14px 8px;
-  gap: 2px;
-  overflow-y: auto;
-}
-
-.sidebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px 16px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 10px;
-}
-
-.sidebar-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 5px rgba(124, 58, 237, 0.3);
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-.sidebar-mark svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.sidebar-loupe {
-  background: transparent;
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 15px;
-  cursor: pointer;
-  padding: 0;
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-family);
-  line-height: 1;
-  flex-shrink: 0;
-  border-radius: 4px;
-  transition: color var(--d-fast) var(--ease);
-}
-
-.sidebar-loupe:hover {
-  color: var(--violet);
-}
-
-.sidebar-loupe:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
-}
-
-/* Brand row: logo left, theme + privacy toggles, loupe pushed to the far right. */
-.sidebar-brand .sidebar-loupe { margin-left: auto; }
-.sidebar-brand .theme-toggle {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  font-size: 15px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.sidebar-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sidebar-item {
-  padding: 7px 10px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-secondary);
-  text-decoration: none;
-  font-family: var(--font-family);
-}
-
-.sidebar-item:hover {
-  background: var(--bg-soft);
-  color: var(--text-primary);
-}
-
-.sidebar-item-active {
-  background: var(--violet);
-  color: var(--violet-on);
-  font-weight: 600;
-  box-shadow: var(--shadow-sidebar-active);
-}
-
-.sidebar-icon {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  opacity: 0.75;
-}
-
-/* Icône en currentColor : suit la couleur du lien (gris inactif → blanc sur la
-   pastille violette active). */
-.sidebar-icon .nav-icon { display: block; }
-
-.sidebar-item-active .sidebar-icon {
-  opacity: 1;
-}
-
-.sidebar-label {
-  flex: 1;
-}
-
-.sidebar-count {
-  font-size: 9px;
-  color: var(--text-tertiary);
-  background: var(--bg-soft);
-  padding: 1px 6px;
-  border-radius: 8px;
-}
-
-.sidebar-item-active .sidebar-count {
-  background: rgba(255, 255, 255, 0.2);
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.sidebar-section-label {
-  font-size: 8px;
-  letter-spacing: 1.5px;
-  padding: 14px 10px 4px;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
-  font-weight: 600;
-}
-
-/* Ligne de profil : le bouton (bascule) + la case de cumul, côte à côte —
-   pas d'élément interactif imbriqué. */
-.sidebar-profile-row {
-  display: flex;
-  align-items: center;
-}
-.sidebar-profile-row .sidebar-profile {
-  flex: 1;
-  min-width: 0;
-}
-.sidebar-profile-check {
-  flex-shrink: 0;
-  margin: 0 6px 0 0;
-  accent-color: var(--violet);
-  cursor: pointer;
-  opacity: 0;
-}
-/* Visible au survol de la ligne, au focus clavier, ou dès qu'elle est cochée. */
-.sidebar-profile-row:hover .sidebar-profile-check,
-.sidebar-profile-row:focus-within .sidebar-profile-check,
-.sidebar-profile-cumul .sidebar-profile-check {
-  opacity: 1;
-}
-.sidebar-profile-check:disabled {
-  cursor: default;
-}
-/* Tactile (pas de survol : web mobile / PWA, panneau coulissant ≤ 599px) :
-   la case reste visible, sinon impossible de deviner qu'on peut cumuler. */
-@media (hover: none) {
-  .sidebar-profile-check { opacity: 1; }
-}
-.sidebar-profile-cumul .sidebar-profile {
-  color: var(--text-primary);
-}
-
-.sidebar-profile {
-  padding: 6px 10px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 10px;
-  color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font-family: var(--font-family);
-  text-align: left;
-}
-
-.sidebar-profile:hover {
-  background: var(--bg-soft);
-  color: var(--text-primary);
-}
-
-.sidebar-profile-active {
-  color: var(--text-primary);
-}
-
-.sidebar-avatar {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--bg-soft);
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 9px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.sidebar-profile-active .sidebar-avatar {
-  color: var(--violet-on);
-}
-
-.sidebar-add-profile {
-  color: var(--text-tertiary);
-}
-
-.sidebar-add-profile:hover {
-  color: var(--text-primary);
-}
-
-.sidebar-add-avatar {
-  font-weight: 700;
-  background: transparent;
-  border: 1px dashed var(--border-strong);
-}
-
-.sidebar-add-profile-form {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-}
-
-.sidebar-add-profile-error {
-  font-size: 10px;
-  color: var(--red);
-  margin: 0 10px 4px;
-}
-
-.sidebar-add-profile-input {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-family);
-  font-size: 11px;
-  padding: 5px 7px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg-soft);
-  color: var(--text-primary);
-}
-
-.sidebar-add-profile-confirm,
-.sidebar-add-profile-cancel {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-family: var(--font-family);
-  font-size: 11px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sidebar-add-profile-confirm {
-  color: var(--violet);
-  border-color: var(--violet-soft-border);
-}
-
-.sidebar-add-profile-confirm:hover,
-.sidebar-add-profile-cancel:hover {
-  background: var(--bg-soft);
-}
-
-.sidebar-foot {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+/* Sidebar du bureau — maquette Premium 3a. La colonne blanche est peinte par
+   le fond de .shell (dégradé à arrêts nets, cf. AppShell.css), pas ici : la
+   sidebar est sticky et ne couvre que la hauteur de l'écran. */
+.sb {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  align-self: start;
+  height: 100vh;
+  height: 100dvh;
+  width: var(--sidebar-w);
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 20px 16px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-sidebar);
 }
+.tauri .sb { padding-top: max(36px, env(safe-area-inset-top)); }
 
-.sidebar-refresh {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-family: var(--font-family);
-  font-size: 16px;
-  display: inline-flex;
+.sb-brand {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  gap: 10px;
+  padding: 4px 8px 14px;
+  font-weight: var(--fw-strong);
+  font-size: 18px;
+  color: var(--text-bright);
+  letter-spacing: -0.01em;
+}
+.sb-brand svg { flex: none; }
+
+.sb-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--fs-3);
+  text-align: left;
+  cursor: pointer;
   transition: var(--t-interactive);
 }
-
-.sidebar-refresh:hover {
-  color: var(--violet);
-  border-color: var(--violet-soft-border);
-  background: var(--violet-soft-bg);
+.sb-search:hover { border-color: var(--border-strong); color: var(--text-secondary); }
+.sb-search kbd {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  font-family: var(--font-num);
+  font-size: 10px;
+  color: var(--text-tertiary);
 }
 
-.sidebar-refresh:disabled {
-  cursor: default;
-  opacity: 0.6;
+.sb-point {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  margin: 10px 0 6px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--violet);
+  color: var(--violet-on);
+  font-weight: var(--fw-strong);
+  text-decoration: none;
+  transition: var(--t-interactive);
 }
-
-.sidebar-refresh-spinning {
-  animation: sidebar-spin 0.8s linear infinite;
-  pointer-events: none;
+.sb-point:hover { background: var(--violet-deep); }
+[data-theme="geek"] .sb-point:hover { background: var(--violet-lift); }
+.sb-point-on { box-shadow: 0 0 0 3px var(--violet-soft-border); }
+.sb-badge {
+  margin-left: auto;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.22);
+  font-family: var(--font-num);
+  font-size: 11px;
 }
+[data-theme="geek"] .sb-badge { background: rgba(21, 16, 31, 0.18); }
 
-@keyframes sidebar-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+.sb-nav { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+
+.sb-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  color: var(--text-secondary);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+  transition: var(--t-interactive);
 }
+.sb-link .shell-ic { color: var(--text-tertiary); flex: none; }
+.sb-link:hover { background: var(--bg-row-hover); color: var(--text-bright); }
+.sb-link-on,
+.sb-link-on:hover { background: var(--violet-soft-bg); color: var(--violet); font-weight: var(--fw-strong); }
+.sb-link-on .shell-ic { color: var(--violet); }
 
-@media (max-width: 899px) {
-  .sidebar {
-    width: 56px;
-    padding: 14px 6px;
-  }
-  .sidebar-label,
-  .sidebar-count,
-  .sidebar-section-label,
-  .sidebar-profile span:last-child {
-    display: none;
-  }
-  /* Rail d'icônes (56px) : pas la place pour la case de cumul. */
-  .sidebar-profile-check { display: none; }
-  /* Icon rail: stack the brand controls (logo + theme + privacy) vertically. */
-  .sidebar-brand { flex-direction: column; align-items: center; gap: 6px; }
-  .sidebar-loupe { display: none; }
-}
+.sb-search:focus-visible,
+.sb-point:focus-visible,
+.sb-link:focus-visible,
+.sb-theme-opt:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 
-@media (max-width: 599px) {
-  .sidebar {
-    position: fixed;
-    top: 0; bottom: 0; left: 0;
-    transform: translateX(-100%);
-    transition: transform var(--d-fast) var(--ease);
-    z-index: 100;
-    width: 220px;
-    padding: 14px 8px;
-    /* Panneau plein écran : dégager aussi la barre d'accueil iOS en bas
-       (env vaut 0 sur web/desktop → comportement inchangé ailleurs). */
-    padding-bottom: max(14px, env(safe-area-inset-bottom));
-  }
-  .sidebar-label,
-  .sidebar-count,
-  .sidebar-section-label,
-  .sidebar-profile span:last-child {
-    display: inline;
-  }
-  .sidebar-profile-check { display: inline-block; }
-  /* Full slide-in panel (220px): brand controls back on one row. */
-  .sidebar-brand { flex-direction: row; align-items: center; }
-  .sidebar-refresh { display: none; }
-  .sidebar-loupe { display: inline-flex; }
-}
-
-/* ─────────────────────────────────────────────────────────────────────────────
-   Navigation groupée et chiffrée (refonte Nuit Instrument).
-   ───────────────────────────────────────────────────────────────────────────── */
-
-.sidebar-wordmark {
-  font-size: var(--fs-4);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  color: var(--text-bright);
-  margin-right: auto;
-}
-
-.sidebar-group {
+.sb-foot {
+  margin-top: auto;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
-.sidebar-group + .sidebar-group {
-  margin-top: var(--sp-4);
+.sb-theme {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
 }
-
-/* Le micro-label en capitales espacées : c'est le seul endroit où la largeur
-   de Martian Mono devient une qualité. */
-.sidebar-group-head {
-  font-family: var(--font-num);
-  font-size: var(--fs-1);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
+.sb-theme-opt {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
   color: var(--text-tertiary);
-  padding: 0 var(--sp-2) 6px;
+  font: inherit;
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: var(--t-interactive);
+}
+.sb-theme-on { background: var(--bg-card); color: var(--text-bright); box-shadow: var(--shadow-card); }
+[data-theme="geek"] .sb-theme-on { background: var(--bg-elevated); }
+
+/* Écran bas : la sidebar défile plutôt que de tasser son pied sur la nav. */
+@media (max-height: 560px) {
+  .sb { overflow-y: auto; }
 }
 
-/* Le montant à droite de l'entrée. C'est lui qui transforme une liste de liens
-   en tableau de bord — et les chiffres étaient déjà calculés. */
-.sidebar-amount {
-  margin-left: auto;
-  font-size: var(--fs-1);
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-
-/* L'entrée active est un aplat --violet : le montant doit donc passer en
-   --violet-on comme son libellé. Un premier jet le laissait en --violet-lift,
-   soit du violet clair sur du violet — illisible. Il reste secondaire par sa
-   taille et sa police, pas par une transparence qui rognait le contraste. */
-.sidebar-item-active .sidebar-amount,
-.sidebar-item-active .sidebar-amount .cur {
-  /* Le « € » prend --text-tertiary partout ailleurs : sur l'aplat violet il
-     tomberait à 1,25:1. */
-  color: var(--violet-on);
-}
-
-/* Le libellé cède la place au montant plutôt que de le pousser dehors. */
-.sidebar-item .sidebar-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* ─── Rail de 72 px (600 à 1199 px) ────────────────────────────────────────
+   Libellés masqués visuellement mais gardés pour les lecteurs d'écran ; le
+   `title` de chaque entrée sert d'info-bulle. */
+@media (max-width: 1199px) {
+  .sb { padding: 20px 12px; align-items: stretch; }
+  .sb .sb-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sb-brand { justify-content: center; padding: 4px 0 14px; }
+  .sb .sb-scope { justify-content: center; padding: 8px 4px; }
+  .sb .sb-scope-text,
+  .sb .sb-scope-chev { display: none; }
+  .sb .scope-av-stack .scope-av + .scope-av { margin-left: -12px; }
+  .sb-search { justify-content: center; padding: 0; }
+  .sb-point { justify-content: center; padding: 0; }
+  .sb-badge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    background: var(--bg-card);
+    color: var(--violet);
+    font-size: 10px;
+    box-shadow: 0 0 0 1.5px var(--violet-soft-border);
+  }
+  [data-theme="geek"] .sb-badge { background: var(--bg-card); }
+  .sb-link { justify-content: center; padding: 0; }
+  .sb-theme { grid-template-columns: 1fr; }
 }

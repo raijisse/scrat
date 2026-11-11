@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { useIsCumul } from "./cumulStore";
+import { useMergedView } from "./scopeStore";
 
 /** Global "Mac unreachable → read-only" flag. Set by the iOS invoke layer
  *  (src/ios-invoke.ts) on network failure, cleared on the next successful
@@ -27,11 +27,12 @@ export function useOffline(): boolean {
   return useSyncExternalStore(subscribeOffline, getOffline, () => false);
 }
 
-/** Lecture seule : offline OU vue cumulée (plusieurs profils cochés, ou
- *  données fusionnées encore affichées — cf. `getDataMerged`). Point de
- *  passage unique pour tous les boutons d'ajout / édition. */
+/** Lecture seule : offline OU périmètre foyer (données fusionnées, ids
+ *  préfixés : une écriture partirait vers un compte inconnu du serveur). Point
+ *  de passage des anciens boutons d'ajout / édition ; le nouveau code passe
+ *  par useWriteProfile() (ScopeContext), qui propose « Choisir le profil ». */
 export function useReadOnly(): boolean {
   const offline = useOffline();
-  const cumul = useIsCumul();
-  return offline || cumul;
+  const merged = useMergedView();
+  return offline || merged;
 }

@@ -1,35 +1,45 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
-import { SearchPalette } from "./SearchPalette";
+import { SearchPalette, type AddAccountSection } from "./SearchPalette";
+import { AccountForm } from "./AccountForm";
 import { RouteTransition } from "./RouteTransition";
-import { useAppData } from "../AppDataContext";
-import { computeSectionTotals } from "../utils/sectionTotals";
-import { buildCrumbs } from "../utils/crumbs";
-import { useReviewReminder } from "../utils/reviewReminder";
 import { StatusBanners } from "./StatusBanners";
+import { OfflineNoData } from "./OfflineNoData";
+import { TabBar } from "./shell/TabBar";
+import { ShellIcon } from "./shell/ShellIcon";
+import { countPointItems } from "./shell/pointItems";
+import { useStandaloneGestures } from "./shell/useStandaloneGestures";
+import { useThemeColorMeta } from "./shell/useThemeColorMeta";
+import { useAppData } from "../AppDataContext";
+import { useIsPhone } from "../platform";
+import { useReviewReminder } from "../utils/reviewReminder";
 import "./AppShell.css";
-import { Icon } from "./icons/Icon";
 
-const isTouchDevice = typeof window !== "undefined"
-  && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
-
+/**
+ * Le shell unique, responsive (spec §1) : sidebar de 256 px (rail de 72 px
+ * entre 600 et 1199 px), et sous 600 px un en-tête compact + une barre
+ * d'onglets. Le DOCUMENT défile dans tous les cas — plus de conteneur à
+ * 100dvh, ce qui rend au téléphone sa barre d'adresse qui se replie, le
+ * retour en haut par la barre d'état et la restauration du défilement.
+ */
 export function AppShell() {
-  const { profiles, currentProfile, switchProfile, addProfile, accounts, loading, reload,
-          projection, snapshots, netWorth, currency, cumulProfiles, toggleProfileInCumul } = useAppData();
-  // Même calcul que le dashboard (utils/sectionTotals), jamais un second calcul
-  // local : deux calculs du même chiffre finissent par diverger en silence.
-  const sectionTotals = computeSectionTotals(accounts, projection?.per_account ?? [], snapshots, netWorth);
-  // Le fil d'ariane est construit ici : seul AppShell connaît les comptes, et la
-  // Topbar reste ainsi présentable sans contexte de données.
+  const { accounts, entries, properties, propertyUpdates, reload, offlineNoData } = useAppData();
+  const isPhone = useIsPhone();
   const { pathname } = useLocation();
-  const crumbs = buildCrumbs(pathname, accounts);
-  useReviewReminder();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [pullDistance, setPullDistance] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [adding, setAdding] = useState<AddAccountSection | null>(null);
+  useReviewReminder();
+  useThemeColorMeta();
+
+  // Le badge du point : recalculé quand les données changent, figé dans la
+  // journée (une date par rendu ferait varier le compte à minuit pile).
+  const today = new Date().toDateString();
+  const pointCount = useMemo(
+    () => countPointItems({ accounts, entries, properties, propertyUpdates }, new Date(today)).total,
+    [accounts, entries, properties, propertyUpdates, today],
+  );
 
   // ⌘K / Ctrl+K ouvre/ferme la palette.
   useEffect(() => {
@@ -48,52 +58,25 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Changer de page repart du haut : le document défile, sa position
+  // survivrait sinon d'une page à l'autre. Les filtres (?groupe=…) non.
+  useEffect(() => {
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+  }, [pathname]);
+
   const closeSearch = useCallback(() => setSearchOpen(false), []);
-
-  const touchStartY = useRef(0);
-  const isPulling = useRef(false);
-  const contentRef = useRef<HTMLElement>(null);
-
-  const onTouchStart = useCallback((e: React.TouchEvent) => {
-    const el = contentRef.current;
-    if (el && el.scrollTop <= 0) {
-      touchStartY.current = e.touches[0].clientY;
-      isPulling.current = true;
-    }
-  }, []);
-
-  const onTouchMove = useCallback((e: React.TouchEvent) => {
-    if (!isPulling.current) return;
-    const delta = e.touches[0].clientY - touchStartY.current;
-    if (delta > 0) {
-      setPullDistance(Math.min(delta * 0.4, 80));
-    }
-  }, []);
-
-  const onTouchEnd = useCallback(async () => {
-    if (!isPulling.current) return;
-    isPulling.current = false;
-    if (pullDistance > 50) {
-      setRefreshing(true);
-      setPullDistance(40);
-      await reload();
-      setRefreshing(false);
-    }
-    setPullDistance(0);
-  }, [pullDistance, reload]);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const refresh = useCallback(() => reload(), [reload]);
+  const { pull, refreshing } = useStandaloneGestures(isPhone, refresh);
 
   return (
-    <div className="appshell">
+    <div className={`shell${isPhone ? " shell-phone" : ""}`}>
       {/* Poignée de déplacement de la fenêtre macOS (barre de titre Overlay).
-          La bande du haut n'est que du padding (Topbar masquée sur desktop) :
-          sans cet élément, la fenêtre est indéplaçable. Affichée uniquement
-          sous .tauri (cf. AppShell.css) — inerte sur le web.
-          Le handler MANUEL startDragging est LE mécanisme qui fonctionne :
-          le script injecté par l'attribut data-tauri-drag-region ne se
-          déclenche pas dans ce setup (vérifié par instrumentation 2026-07-07 ;
-          l'attribut est conservé à toutes fins utiles). La permission
-          core:window:allow-start-dragging (capabilities/default.json) reste
-          requise pour cet invoke. */}
+          Affichée uniquement sous .tauri (cf. AppShell.css) — inerte sur le
+          web. Le handler MANUEL startDragging est LE mécanisme qui fonctionne :
+          le script injecté par data-tauri-drag-region ne se déclenche pas dans
+          ce montage (vérifié 2026-07-07). La permission
+          core:window:allow-start-dragging reste requise pour cet invoke. */}
       <div
         className="appshell-dragstrip"
         data-tauri-drag-region
@@ -105,60 +88,30 @@ export function AppShell() {
             .catch(() => {}); // hors Tauri (web) : import/invoke échouent, la bande est de toute façon display:none
         }}
       />
-      <div
-        className={`appshell-backdrop${sidebarOpen ? " appshell-backdrop-visible" : ""}`}
-        onClick={() => setSidebarOpen(false)}
-      />
-      <div className={`appshell-sidebar-wrap${sidebarOpen ? " sidebar-open" : ""}`}>
-        <Sidebar
-          profiles={profiles}
-          currentProfile={currentProfile}
-          onProfileSwitch={(id) => { switchProfile(id); setSidebarOpen(false); }}
-          onAddProfile={(name) => addProfile(name)}
-          cumulProfiles={cumulProfiles}
-          onToggleCumul={toggleProfileInCumul}
-          accountsCount={accounts.length}
-          onRefresh={() => reload()}
-          loading={loading}
-          totals={sectionTotals}
-          currency={currency}
-        />
-      </div>
-      <div className="appshell-main">
-        <Topbar
-          crumbs={crumbs}
-          onBurgerClick={() => setSidebarOpen(true)}
-          loading={loading}
-          sidebarOpen={sidebarOpen}
-          onRefresh={() => reload()}
-          onSearchClick={() => setSearchOpen(true)}
-        />
-        {pullDistance > 0 && (
-          <div className="pull-indicator" style={{ height: pullDistance }}>
-            <span
-              className={`pull-icon ${refreshing ? "pull-spinning" : ""}`}
-              style={{
-                transform: refreshing ? undefined : `rotate(${Math.min(pullDistance / 50, 1) * 180}deg)`,
-              }}
-            >
-              <Icon name="refresh" />
+      {!isPhone && <Sidebar onSearchClick={openSearch} pointCount={pointCount} />}
+      <div className="shell-main">
+        {isPhone && <Topbar onSearchClick={openSearch} />}
+        {pull > 0 && (
+          <div className="shell-pull" style={{ height: pull }} aria-hidden="true">
+            <span className={`shell-pull-icon${refreshing ? " shell-pull-spin" : ""}`}>
+              <ShellIcon name="point" size={18} />
             </span>
           </div>
         )}
-        <main
-          className="appshell-content"
-          ref={contentRef}
-          onTouchStart={isTouchDevice ? onTouchStart : undefined}
-          onTouchMove={isTouchDevice ? onTouchMove : undefined}
-          onTouchEnd={isTouchDevice ? onTouchEnd : undefined}
-        >
+        <main className="appshell-content">
           <StatusBanners />
-          <RouteTransition>
-            <Outlet />
-          </RouteTransition>
+          {offlineNoData ? (
+            <OfflineNoData onRetry={() => reload()} />
+          ) : (
+            <RouteTransition>
+              <Outlet />
+            </RouteTransition>
+          )}
         </main>
       </div>
-      <SearchPalette open={searchOpen} onClose={closeSearch} />
+      {isPhone && <TabBar pointCount={pointCount} />}
+      <SearchPalette open={searchOpen} onClose={closeSearch} onAddAccount={setAdding} />
+      {adding && <AccountForm section={adding} onClose={() => { setAdding(null); reload(); }} />}
     </div>
   );
 }

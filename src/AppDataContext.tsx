@@ -1,11 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "./invoke-adapter";
-import { isIOS } from "./platform";
+import { isIOS, isTauri } from "./platform";
 import { useOffline } from "./utils/offline";
-import { getExtraProfiles, setExtraProfiles, getDataMerged, setDataMerged, useDataMerged, useExtraProfiles } from "./utils/cumulStore";
-import { mergeProfiles } from "./utils/mergeProfiles";
+import { mergeProfiles, normalizeLabel, type ProfilePart } from "./utils/mergeProfiles";
 import { computeOfflineNoData } from "./utils/offlineNoData";
+import { shouldReloadOnForeground } from "./utils/foregroundReload";
 import { uniqueProfileId, nextProfileColor, resolveCurrentProfile } from "./utils/profileId";
+import { readStoredScope, writeStoredScope, setAppliedScope, type Scope } from "./utils/scopeStore";
+import {
+  ScopeContext, foyerHouseholds, resolveScope, scopeMemberIds,
+  type ProfileSummary, type ScopeValue,
+} from "./ScopeContext";
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
@@ -17,9 +22,14 @@ interface AppData {
   /** true once the profile list has been fetched at least once (a fresh
    *  install then has `profiles.length === 0` → onboarding). */
   profilesLoaded: boolean;
+  /** Profil qui reçoit les écritures (mémorisé par le serveur / l'appareil).
+   *  En périmètre profil, c'est le profil affiché ; en foyer, le dernier choisi. */
   currentProfile: string;
   /** Profile whose data is currently applied (null before the first load). */
   loadedProfile: string | null;
+  /** Vrai après le 1er chargement réussi : avant, une liste vide ne prouve
+   *  rien (un lien profond ne doit pas rediriger sur des données absentes). */
+  everLoaded: boolean;
   accounts: Account[];
   entries: Entry[];
   projection: Projection | null;
@@ -52,6 +62,7 @@ interface AppData {
   setShowNewYear: (v: boolean) => void;
   lastChangedAccountId: string | null;
   clearLastChanged: () => void;
+  /** Bascule sur un profil seul (= périmètre profil). */
   switchProfile: (profileId: string) => Promise<void>;
   addProfile: (name: string) => Promise<void>;
   /** Like addProfile, but returns the created profile; `switchTo: false`
@@ -62,18 +73,13 @@ interface AppData {
   refreshProfiles: () => Promise<void>;
   reload: (accountIdForMilestone?: string) => Promise<{ accounts: Account[]; projection: Projection | null }>;
   deleteEntry: (entryId: string) => Promise<void>;
-  /** Vue cumulée : au moins un profil coché en plus du courant (→ lecture seule). */
+  /** @deprecated alias de « périmètre foyer appliqué » (données fusionnées,
+   *  ids préfixés) ; le nouveau code lit useScope().isFoyer. */
   isCumul: boolean;
-  /** Profils affichés : le courant d'abord, puis les extras cochés. */
-  cumulProfiles: string[];
-  /** Ajoute / retire un profil du cumul. Sans effet sur le profil courant. */
-  toggleProfileInCumul: (id: string) => void;
-  /** Vide les extras : retour au profil courant seul. */
-  exitCumul: () => void;
-  /** Extras exclus du total faute de données (fetch et cache en échec). */
-  cumulMissing: string[];
-  /** Message du dernier refus de cumul (devise différente), sinon null. */
-  cumulError: string | null;
+  /** Membres du foyer exclus de la fusion faute de données (fetch en échec). */
+  foyerMissing: string[];
+  /** Message du dernier refus de fusion (devise différente), sinon null. */
+  foyerError: string | null;
 }
 
 const AppDataCtx = createContext<AppData | null>(null);
@@ -84,53 +90,81 @@ export function useAppData(): AppData {
   return ctx;
 }
 
-/** Extras exploitables : ni le profil courant, ni un id inconnu (profil
- *  supprimé). Tant que la liste des profils n'est pas connue (offline à froid),
- *  on ne peut pas trier les inconnus : leur fetch échouera et sera signalé. */
-function validExtras(extras: string[], current: string, profiles: Profile[]): string[] {
-  if (!current) return [];
-  return extras.filter((id) => id !== current && (profiles.length === 0 || profiles.some((p) => p.id === id)));
-}
+type Fetch = (profileId: string) => Promise<DashboardData>;
 
-interface CumulLoad {
+export interface ScopeLoad {
+  scope: Scope;
   data: DashboardData;
-  /** false : tous les extras ont été refusés (devise) → données brutes du courant. */
-  cumul: boolean;
+  /** Données BRUTES (non préfixées) lues, une par profil. */
+  parts: ProfilePart[];
   missing: string[];
   rejected: { profileId: string; currency: string }[];
 }
 
-/** Charge courant + extras en parallèle puis fusionne. L'échec du courant fait
- *  échouer le reload (comme en mono-profil) ; un extra en échec est exclu et
- *  signalé ; un extra dans une autre devise est refusé et retiré de la fusion. */
-async function loadCumul(current: string, extras: string[]): Promise<CumulLoad> {
+/**
+ * Charge les données d'un périmètre. Sans la liste des foyers (1er
+ * chargement), on lit d'abord un profil — elle arrive avec ses données —
+ * puis on complète le foyer : un seul aller-retour de plus, sans afficher
+ * entre-temps une vue profil qui basculerait aussitôt.
+ * Foyer : membres lus en parallèle ; un membre en échec est exclu et signalé,
+ * un membre dans une autre devise est refusé ; tous en échec = échec.
+ */
+export async function loadScope(o: {
+  requested: Scope | null;
+  current: string;
+  profiles: Profile[];
+  households: Household[] | null;
+  fetch: Fetch;
+}): Promise<ScopeLoad> {
+  let households = o.households;
+  let scope = resolveScope(o.requested, households, o.profiles, o.current);
+  const fetched = new Map<string, DashboardData>();
+  if (!(scope.kind === "foyer" && households)) {
+    const first = scope.kind === "profile" ? scope.id : o.current;
+    fetched.set(first, await o.fetch(first));
+    households = fetched.get(first)!.households ?? [];
+    scope = resolveScope(o.requested, households, o.profiles, o.current);
+    if (scope.kind === "profile") {
+      if (!fetched.has(scope.id)) fetched.set(scope.id, await o.fetch(scope.id));
+      const data = fetched.get(scope.id)!;
+      return { scope, data, parts: [{ profileId: scope.id, data }], missing: [], rejected: [] };
+    }
+  }
+  // Le profil courant d'abord : mergeProfiles prend parts[0] pour référence.
+  const ids = scopeMemberIds(scope, households, o.profiles);
+  const members = ids.includes(o.current) ? [o.current, ...ids.filter((id) => id !== o.current)] : ids;
   const settled = await Promise.allSettled(
-    [current, ...extras].map((profileId) => invoke<DashboardData>("get_all_data", { profileId })),
+    members.map((id) => (fetched.has(id) ? Promise.resolve(fetched.get(id)!) : o.fetch(id))),
   );
-  const [head, ...rest] = settled;
-  if (head.status === "rejected") throw head.reason;
-  let parts = [{ profileId: current, data: head.value }];
+  let parts: ProfilePart[] = [];
   const missing: string[] = [];
-  rest.forEach((r, i) => {
-    if (r.status === "fulfilled") parts.push({ profileId: extras[i], data: r.value });
-    else missing.push(extras[i]);
+  let firstError: unknown = null;
+  settled.forEach((r, i) => {
+    if (r.status === "fulfilled") parts.push({ profileId: members[i], data: r.value });
+    else { missing.push(members[i]); firstError ??= r.reason; }
   });
-  const rejected: CumulLoad["rejected"] = [];
+  if (parts.length === 0) throw firstError ?? new Error("foyer sans membre");
+  const raw = parts;
+  const rejected: ScopeLoad["rejected"] = [];
   for (;;) {
     const merged = mergeProfiles(parts);
-    if (merged.ok) {
-      // Plus aucun extra (tous refusés) : chemin mono-profil, ids non préfixés.
-      const cumul = parts.length > 1 || missing.length > 0;
-      return { data: cumul ? merged.data : head.value, cumul, missing, rejected };
-    }
+    if (merged.ok) return { scope, data: merged.data, parts: raw, missing, rejected };
     rejected.push({ profileId: merged.profileId, currency: merged.currency });
     parts = parts.filter((p) => p.profileId !== merged.profileId);
   }
 }
 
-function cumulErrorMessage(rejected: CumulLoad["rejected"], profiles: Profile[]): string {
+function rejectionMessage(rejected: ScopeLoad["rejected"], profiles: Profile[]): string {
   const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
-  return `Cumul impossible : ${rejected.map((r) => `${name(r.profileId)} est en ${r.currency}`).join(", ")}`;
+  return `Foyer incomplet : ${rejected.map((r) => `${name(r.profileId)} est en ${r.currency}`).join(", ")}`;
+}
+
+function summarize(data: DashboardData): ProfileSummary {
+  return {
+    net: data.net_worth?.total ?? 0,
+    accounts: data.accounts?.length ?? 0,
+    propertyKeys: (data.properties ?? []).map((p) => normalizeLabel(p.label)),
+  };
 }
 
 interface ProviderProps {
@@ -181,26 +215,42 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   onMilestoneRef.current = onMilestone;
   onCelebrateRef.current = onCoinCelebrate;
 
-  // --- Cumul de profils ---
-  const extras = useExtraProfiles();
-  const dataMerged = useDataMerged();
-  const [cumulMissing, setCumulMissing] = useState<string[]>([]);
-  const [cumulError, setCumulError] = useState<string | null>(null);
-  // reload() est stable ([] deps) : il lit courant / profils via refs, mises à
-  // jour au rendu ET juste avant chaque reload (loadAll, switchProfile).
+  // --- Périmètre (foyer | profil) ---
+  const [requestedScope, setRequestedScope] = useState<Scope | null>(() => readStoredScope());
+  const [appliedScope, setAppliedScopeState] = useState<Scope | null>(null);
+  const [foyerMissing, setFoyerMissing] = useState<string[]>([]);
+  const [foyerError, setFoyerError] = useState<string | null>(null);
+  const [summaries, setSummaries] = useState<Record<string, ProfileSummary>>({});
+  const [chooserOpen, setChooserOpen] = useState(false);
+  // reload() est stable ([] deps) : il lit courant / profils / périmètre via
+  // refs, mises à jour au rendu ET juste avant chaque reload.
   const currentRef = useRef(currentProfile);
   const profilesRef = useRef(profiles);
+  const requestedRef = useRef(requestedScope);
   currentRef.current = currentProfile;
   profilesRef.current = profiles;
-  // Seul le dernier reload lancé applique ses données (un reload mono-profil
-  // lent ne doit pas écraser la vue cumulée qu'on vient d'ouvrir, et inversement).
+  requestedRef.current = requestedScope;
+  // Foyers connus (null = jamais lus) : fixent la composition du foyer sans
+  // relire un profil d'abord.
+  const householdsRef = useRef<Household[] | null>(null);
+  const lastLoadedAt = useRef<number | null>(null);
+  // Seul le dernier reload lancé applique ses données (passer du foyer à un
+  // profil pendant un chargement lent ne doit pas réafficher le foyer).
   const reloadSeq = useRef(0);
-  // Clé de sélection déjà reflétée par les données : évite de relancer un
-  // reload quand c'est le contexte lui-même qui purge le store.
-  const loadedExtrasKey = useRef(extras.join("|"));
-  const writeExtrasSilently = useCallback((ids: string[]) => {
-    setExtraProfiles(ids);
-    loadedExtrasKey.current = getExtraProfiles().join("|");
+
+  const fetchProfile = useCallback<Fetch>(
+    (profileId) => (profileId === currentRef.current
+      ? invoke<DashboardData>("get_all_data")
+      : invoke<DashboardData>("get_all_data", { profileId })),
+    [],
+  );
+
+  const rememberSummaries = useCallback((parts: ProfilePart[]) => {
+    setSummaries((prev) => {
+      const next = { ...prev };
+      for (const p of parts) next[p.profileId] = summarize(p.data);
+      return next;
+    });
   }, []);
 
   const reload = useCallback(async (accountIdForMilestone?: string) => {
@@ -211,25 +261,19 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     setLoading(true);
     const seq = ++reloadSeq.current;
     try {
-      const cumulExtras = validExtras(getExtraProfiles(), currentRef.current, profilesRef.current);
-      let data: DashboardData;
-      let inCumul = false;
-      if (cumulExtras.length > 0) {
-        const c = await loadCumul(currentRef.current, cumulExtras);
-        if (seq !== reloadSeq.current) return { accounts: c.data.accounts, projection: c.data.projection };
-        if (c.rejected.length > 0) {
-          const refused = new Set(c.rejected.map((r) => r.profileId));
-          writeExtrasSilently(getExtraProfiles().filter((id) => !refused.has(id)));
-          setCumulError(cumulErrorMessage(c.rejected, profilesRef.current));
-        }
-        setCumulMissing(c.missing);
-        data = c.data;
-        inCumul = c.cumul;
-      } else {
-        data = await invoke<DashboardData>("get_all_data");
-        if (seq !== reloadSeq.current) return { accounts: data.accounts, projection: data.projection };
-        setCumulMissing([]);
-      }
+      const r = await loadScope({
+        requested: requestedRef.current,
+        current: currentRef.current,
+        profiles: profilesRef.current,
+        households: householdsRef.current,
+        fetch: fetchProfile,
+      });
+      const data = r.data;
+      if (seq !== reloadSeq.current) return { accounts: data.accounts, projection: data.projection };
+      householdsRef.current = data.households ?? [];
+      rememberSummaries(r.parts);
+      setFoyerMissing(r.missing);
+      setFoyerError(r.rejected.length > 0 ? rejectionMessage(r.rejected, profilesRef.current) : null);
       setAccounts(data.accounts);
       setEntries(data.entries);
       setProjection(data.projection);
@@ -253,19 +297,18 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setAccountReturns(data.account_returns ?? {});
       setPeriodPerf(data.period_perf ?? null);
       setDividendsReceived(data.dividends_received ?? []);
-      // households now ship via the DashboardData payload (/api/all), so they're
-      // populated on web too — driving the read-only foyer view. The standalone
-      // get_households command stays registered for direct API use.
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
+      lastLoadedAt.current = Date.now();
       setLoadedProfile(currentRef.current);
-      // Publie l'origine des données APPLIQUÉES (fusion → ids préfixés). En cas
-      // d'échec (catch), l'état précédent est conservé, drapeau compris.
-      setDataMerged(inCumul);
-      // Vue cumulée : ni rappel « nouvelle année » ni jalons (propres à un profil,
-      // et appellent une saisie impossible en lecture seule).
-      if (inCumul) {
+      // Publie le périmètre des données APPLIQUÉES (foyer → ids préfixés,
+      // écritures bloquées). En cas d'échec (catch), l'état précédent reste.
+      setAppliedScopeState(r.scope);
+      setAppliedScope(r.scope);
+      // Vue foyer : ni rappel « nouvelle année » ni jalons (propres à un
+      // profil, et appellent une saisie qui demande de choisir le profil).
+      if (r.scope.kind === "foyer") {
         setShowNewYear(false);
         return { accounts: data.accounts, projection: data.projection };
       }
@@ -311,22 +354,32 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       if (seq === reloadSeq.current) setLoading(false);
     }
     return result;
-  }, [writeExtrasSilently]);
+  }, [fetchProfile, rememberSummaries]);
 
   const deleteEntry = useCallback(async (entryId: string) => {
     await invoke("delete_entry", { entryId });
     await reload();
   }, [reload]);
 
-  const switchProfile = useCallback(async (profileId: string) => {
-    await invoke("set_current_profile", { profileId });
-    setCurrentProfile(profileId);
-    currentRef.current = profileId;
-    // Choisir un profil seul vide le cumul (cf. spec : clic = sélection seule).
-    if (getExtraProfiles().length > 0) writeExtrasSilently([]);
-    setCumulError(null);
+  /** Change de périmètre. Un profil devient aussi le profil courant (celui
+   *  qui reçoit les écritures) : « périmètre profil ⇒ courant = ce profil ». */
+  const setScope = useCallback(async (scope: Scope) => {
+    writeStoredScope(scope);
+    requestedRef.current = scope;
+    setRequestedScope(scope);
+    setFoyerError(null);
+    if (scope.kind === "profile" && scope.id !== currentRef.current) {
+      await invoke("set_current_profile", { profileId: scope.id });
+      setCurrentProfile(scope.id);
+      currentRef.current = scope.id;
+    }
     await reload();
-  }, [reload, writeExtrasSilently]);
+  }, [reload]);
+
+  const switchProfile = useCallback(
+    (profileId: string) => setScope({ kind: "profile", id: profileId }),
+    [setScope],
+  );
 
   /** Creates a brand-new, fully separate profile (e.g. a second household
    *  member's own accounts/portfolio) and, by default, switches to it. Id +
@@ -369,15 +422,23 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     return resolved;
   }, []);
 
+  /** Un périmètre profil mémorisé sur l'appareil l'emporte sur le profil
+   *  courant du serveur : c'est le dernier choix fait dans cette interface. */
+  const alignCurrentWithScope = useCallback(async () => {
+    const req = requestedRef.current;
+    if (req?.kind !== "profile" || req.id === currentRef.current) return;
+    if (!profilesRef.current.some((p) => p.id === req.id)) return;
+    await invoke("set_current_profile", { profileId: req.id }).catch(() => undefined);
+    setCurrentProfile(req.id);
+    currentRef.current = req.id;
+  }, []);
+
   const refreshProfiles = useCallback(async () => {
     const before = currentRef.current;
     const profs = await invoke<Profile[]>("get_profiles");
     const resolved = await applyProfiles(profs, before);
-    if (resolved !== before) {
-      if (getExtraProfiles().length > 0) writeExtrasSilently([]);
-      await reload();
-    }
-  }, [applyProfiles, reload, writeExtrasSilently]);
+    if (resolved !== before) await reload();
+  }, [applyProfiles, reload]);
 
   const loadAll = useCallback(async () => {
     // The remembered profile is local (no network); the list may fail when
@@ -392,20 +453,24 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       console.error("[scrat] profils indisponibles (offline ?)", e);
     }
     await applyProfiles(profs, current ?? "");
+    await alignCurrentWithScope();
     await reload();
-  }, [applyProfiles, reload]);
+  }, [applyProfiles, alignCurrentWithScope, reload]);
 
   // Initial load
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  // iOS thin-client : au retour au premier plan, re-charger profils + données.
-  // Sort de l'état "collé en offline" quand le Mac redevient joignable
-  // (le pull-to-refresh ne recharge que get_all_data, pas les profils).
+  // Retour au premier plan : profils + données relus (iOS : toujours, pour
+  // sortir de l'état « collé hors ligne » ; web : si les données ont plus de
+  // 2 min — cf. foregroundReload.ts). Rien sur l'app Mac, données locales.
   useEffect(() => {
-    if (!isIOS) return;
-    const onVisible = () => { if (document.visibilityState === "visible") loadAll(); };
+    if (isTauri && !isIOS) return;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (shouldReloadOnForeground({ isTauri, isIOS, lastLoadedAt: lastLoadedAt.current, now: Date.now() })) loadAll();
+    };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [loadAll]);
@@ -417,57 +482,56 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     return () => clearInterval(interval);
   }, [portfolios, reload]);
 
-  // Relance le chargement quand la sélection cumulée change (case cochée).
-  const extrasKey = extras.join("|");
-  useEffect(() => {
-    if (loadedExtrasKey.current === extrasKey) return;
-    loadedExtrasKey.current = extrasKey;
-    reload();
-  }, [extrasKey, reload]);
-
-  // Une fois les profils connus : purge du store les ids inconnus (profil
-  // supprimé) et le profil courant. reload() les avait déjà écartés.
-  useEffect(() => {
-    if (!currentProfile || profiles.length === 0) return;
-    const cleaned = validExtras(extras, currentProfile, profiles);
-    if (cleaned.length !== extras.length) writeExtrasSilently(cleaned);
-  }, [extras, currentProfile, profiles, writeExtrasSilently]);
-
-  const toggleProfileInCumul = useCallback((id: string) => {
-    if (id === currentRef.current) return;
-    const cur = getExtraProfiles();
-    setCumulError(null);
-    setExtraProfiles(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
-  }, []);
-
-  const exitCumul = useCallback(() => {
-    setCumulError(null);
-    // Sélection déjà vide mais données encore fusionnées (le reload de sortie a
-    // échoué) : rien ne relancerait le chargement → on le retente ici.
-    if (getExtraProfiles().length === 0 && getDataMerged()) {
-      reload();
-      return;
-    }
-    setExtraProfiles([]);
-  }, [reload]);
-
-  const activeExtras = validExtras(extras, currentProfile, profiles);
-  // Les données encore fusionnées (sortie de cumul en cours ou en échec)
-  // gardent la vue cumulée : bandeau, liens désactivés, lecture seule.
-  const isCumul = activeExtras.length > 0 || dataMerged;
-  const cumulProfiles = currentProfile ? [currentProfile, ...activeExtras] : [];
+  const summariesRef = useRef(summaries);
+  summariesRef.current = summaries;
+  /** Résumés des profils pas encore lus (sélecteur de périmètre) : lus en
+   *  arrière-plan, sans toucher aux données affichées ; un échec est ignoré. */
+  const loadSummaries = useCallback(() => {
+    const missing = profilesRef.current.map((p) => p.id).filter((id) => !(id in summariesRef.current));
+    if (missing.length === 0) return;
+    void Promise.allSettled(missing.map((id) => fetchProfile(id).then((data) => ({ profileId: id, data }))))
+      .then((rs) => rememberSummaries(rs.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))));
+  }, [fetchProfile, rememberSummaries]);
 
   const offlineNoData = computeOfflineNoData({ isIOS, offline, everLoaded, loading });
 
+  const effectiveScope = appliedScope ?? resolveScope(requestedScope, householdsRef.current, profiles, currentProfile);
+  const scopeValue = useMemo<ScopeValue>(() => {
+    const memberIds = scopeMemberIds(effectiveScope, households, profiles);
+    return {
+      scope: effectiveScope,
+      isFoyer: effectiveScope.kind === "foyer",
+      household: effectiveScope.kind === "foyer"
+        ? households.find((h) => h.id === effectiveScope.householdId) ?? null
+        : null,
+      // Ordre des profils (et non des déclarants) : mêmes pastilles partout.
+      members: memberIds
+        .map((id) => profiles.find((p) => p.id === id) ?? { id, name: id, color: "" })
+        .sort((a, b) => profiles.indexOf(a) - profiles.indexOf(b)),
+      foyers: foyerHouseholds(households, profiles),
+      setScope,
+      summaries,
+      loadSummaries,
+      chooserOpen,
+      openChooser: () => setChooserOpen(true),
+      closeChooser: () => setChooserOpen(false),
+    };
+  }, [effectiveScope, households, profiles, setScope, summaries, loadSummaries, chooserOpen]);
+
   const value: AppData = {
-    profiles, profilesLoaded, currentProfile, loadedProfile, accounts, entries, projection, snapshots,
+    profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
     allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,
-    isCumul, cumulProfiles, toggleProfileInCumul, exitCumul, cumulMissing, cumulError,
+    isCumul: appliedScope?.kind === "foyer",
+    foyerMissing, foyerError,
   };
 
-  return <AppDataCtx.Provider value={value}>{children}</AppDataCtx.Provider>;
+  return (
+    <AppDataCtx.Provider value={value}>
+      <ScopeContext.Provider value={scopeValue}>{children}</ScopeContext.Provider>
+    </AppDataCtx.Provider>
+  );
 }

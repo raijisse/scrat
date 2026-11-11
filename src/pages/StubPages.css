@@ -1,0 +1,39 @@
+/* Pages provisoires du shell (Patrimoine, Fiscalité, fiche bien) : juste de
+   quoi vérifier routes et liens. Remplacées par les pages de la refonte. */
+.stub-page { display: flex; flex-direction: column; gap: 24px; }
+.stub-head h1 {
+  margin: 6px 0 0;
+  font-size: var(--fs-6);
+  line-height: 1.15;
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+  letter-spacing: -0.015em;
+}
+.stub-eyebrow {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.stub-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  border-radius: 20px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+.stub-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.stub-row:hover { background: var(--bg-row-hover); }
+.stub-muted { color: var(--text-tertiary); font-size: var(--fs-2); }

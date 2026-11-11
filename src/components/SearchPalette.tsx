@@ -1,28 +1,52 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
+import { usePrivacy } from "../PrivacyContext";
+import { joinNames, useScope, useWriteProfile } from "../ScopeContext";
+import { useTheme } from "../utils/theme";
+import { ShellIcon, type ShellIconName } from "./shell/ShellIcon";
+import { accountPath, patrimoinePath, propertyPath, type PatrimoineGroup } from "./shell/routes";
 import "./SearchPalette.css";
-import { Icon } from "./icons/Icon";
+
+export type AddAccountSection = "investissements" | "livrets" | "crypto";
 
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** Ouvre le formulaire de création de compte (monté par le shell). */
+  onAddAccount?: (section: AddAccountSection) => void;
 }
+
+type Kind = "page" | "compte" | "position" | "bien" | "action" | "périmètre";
 
 interface PaletteItem {
   id: string;
-  icon: string;
+  icon: ShellIconName;
   label: string;
-  kind: "page" | "compte" | "position" | "bien";
-  to: string;
+  kind: Kind;
+  /** Aller à une route… */
+  to?: string;
+  /** …ou exécuter une action. */
+  run?: () => void;
+  /** Montré sans saisie (sinon seulement quand la requête le trouve). */
+  pinned?: boolean;
 }
 
-const PAGE_ITEMS: PaletteItem[] = [
-  { id: "page-dashboard", icon: "◆", label: "Dashboard", kind: "page", to: "/" },
-  { id: "page-investissements", icon: "≡", label: "Actions & Fonds", kind: "page", to: "/investissements" },
-  { id: "page-livrets", icon: "▣", label: "Livrets", kind: "page", to: "/livrets" },
-  { id: "page-immobilier", icon: "⌂", label: "Immobilier", kind: "page", to: "/immobilier" },
-  { id: "page-objectifs", icon: "◎", label: "Objectifs", kind: "page", to: "/objectifs" },
+const PAGES: PaletteItem[] = [
+  { id: "page-accueil", icon: "home", label: "Accueil", kind: "page", to: "/", pinned: true },
+  { id: "page-patrimoine", icon: "layers", label: "Patrimoine", kind: "page", to: "/patrimoine", pinned: true },
+  { id: "page-fiscalite", icon: "fiscal", label: "Fiscalité & foyer", kind: "page", to: "/fiscalite", pinned: true },
+  { id: "page-objectifs", icon: "target", label: "Objectifs", kind: "page", to: "/objectifs", pinned: true },
+  { id: "page-reglages", icon: "settings", label: "Réglages", kind: "page", to: "/reglages", pinned: true },
+];
+
+const GROUPS: [PatrimoineGroup, string][] = [
+  ["livrets", "Épargne réglementée"],
+  ["bourse", "Bourse"],
+  ["av", "Assurance-vie"],
+  ["retraite", "Retraite & épargne salariale"],
+  ["crypto", "Crypto"],
+  ["immo", "Immobilier"],
 ];
 
 const MAX_RESULTS = 8;
@@ -32,29 +56,80 @@ function fold(s: string): string {
   return s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
 
-export function SearchPalette({ open, onClose }: Props) {
-  const { accounts, allPositions, properties } = useAppData();
+/**
+ * Palette ⌘K : aller à une page, un compte, une position (→ sa fiche
+ * compte), un bien, ou lancer une action (faire le point, ajouter un compte,
+ * thème, confidentialité, périmètre). Sans saisie : pages et actions.
+ */
+export function SearchPalette({ open, onClose, onAddAccount }: Props) {
+  const { accounts, allPositions, properties, profiles } = useAppData();
+  const { foyers, setScope, openChooser } = useScope();
+  const write = useWriteProfile();
+  const { hidden, toggle: togglePrivacy } = usePrivacy();
+  const [theme, setTheme] = useTheme();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
 
+  const actions = useMemo<PaletteItem[]>(() => {
+    // En foyer, « ajouter » n'a pas de destinataire : on ouvre le choix du profil.
+    const add = (section: AddAccountSection) => () => {
+      if (write.canWrite) onAddAccount?.(section);
+      else if (write.reason === "foyer") write.chooseProfile();
+    };
+    const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
+    return [
+      { id: "action-point", icon: "point", label: "Faire le point", kind: "action", to: "/point", pinned: true },
+      ...(onAddAccount ? ([
+        { id: "action-add-invest", icon: "plus", label: "Ajouter un compte : placement (PEA, CTO, AV, PER…)", kind: "action", run: add("investissements"), pinned: true },
+        { id: "action-add-livret", icon: "plus", label: "Ajouter un compte : livret", kind: "action", run: add("livrets") },
+        { id: "action-add-crypto", icon: "plus", label: "Ajouter un compte : crypto", kind: "action", run: add("crypto") },
+      ] satisfies PaletteItem[]) : []),
+      {
+        id: "action-theme", icon: theme === "geek" ? "sun" : "moon", kind: "action", pinned: true,
+        label: theme === "geek" ? "Passer en thème clair" : "Passer en thème sombre",
+        run: () => setTheme(theme === "geek" ? "halo" : "geek"),
+      },
+      {
+        id: "action-privacy", icon: hidden ? "eye" : "eye-off", kind: "action", pinned: true,
+        label: hidden ? "Afficher les montants" : "Masquer les montants (mode confidentialité)",
+        run: togglePrivacy,
+      },
+      { id: "action-scope", icon: "users", label: "Changer de périmètre…", kind: "action", run: openChooser, pinned: true },
+      ...foyers.map((h): PaletteItem => ({
+        id: `scope-foyer-${h.id}`, icon: "users", kind: "périmètre",
+        label: `Afficher le foyer ${joinNames(h.declarants.map((d) => name(d.profile_id)))}`,
+        run: () => { void setScope({ kind: "foyer", householdId: h.id }); },
+      })),
+      ...profiles.map((p): PaletteItem => ({
+        id: `scope-profile-${p.id}`, icon: "users", kind: "périmètre", label: `Afficher le profil de ${p.name}`,
+        run: () => { void setScope({ kind: "profile", id: p.id }); },
+      })),
+    ];
+  }, [write, onAddAccount, theme, setTheme, hidden, togglePrivacy, openChooser, foyers, profiles, setScope]);
+
   const items = useMemo<PaletteItem[]>(() => {
     const q = fold(query.trim());
-    if (!q) return PAGE_ITEMS;
+    if (!q) return [...PAGES, ...actions].filter((i) => i.pinned);
     const all: PaletteItem[] = [
       ...accounts.map((a): PaletteItem => ({
-        id: `compte-${a.id}`, icon: "▣", label: a.label, kind: "compte", to: `/comptes/${a.id}`,
+        id: `compte-${a.id}`, icon: "layers", label: a.label, kind: "compte", to: accountPath(a.id),
       })),
+      // Une position ouvre la fiche du compte qui la porte (ux-d17).
       ...allPositions.map((p): PaletteItem => ({
-        id: `position-${p.id}`, icon: "≡", label: `${p.ticker} — ${p.label}`, kind: "position", to: "/investissements",
+        id: `position-${p.id}`, icon: "layers", label: `${p.ticker} — ${p.label}`, kind: "position", to: accountPath(p.account_id),
       })),
       ...properties.map((p): PaletteItem => ({
-        id: `bien-${p.id}`, icon: "⌂", label: p.label, kind: "bien", to: "/immobilier",
+        id: `bien-${p.id}`, icon: "home", label: p.label, kind: "bien", to: propertyPath(p.id),
       })),
-      ...PAGE_ITEMS,
+      ...PAGES,
+      ...GROUPS.map(([groupe, label]): PaletteItem => ({
+        id: `groupe-${groupe}`, icon: "layers", label, kind: "page", to: patrimoinePath({ groupe }),
+      })),
+      ...actions,
     ];
     return all.filter((item) => fold(item.label).includes(q)).slice(0, MAX_RESULTS);
-  }, [query, accounts, allPositions, properties]);
+  }, [query, accounts, allPositions, properties, actions]);
 
   // Fix #1+#2: derive clamped index synchronously to avoid stale-index frame.
   const clampedSelected = items.length === 0 ? 0 : Math.min(selected, items.length - 1);
@@ -70,7 +145,7 @@ export function SearchPalette({ open, onClose }: Props) {
   // La sélection repart en haut quand la requête change.
   useEffect(() => { setSelected(0); }, [query]);
 
-  // Fix #3: document-level Escape handler so Escape works even when focus is on a result button.
+  // Escape au niveau du document : marche aussi quand le focus est sur un résultat.
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
@@ -83,8 +158,9 @@ export function SearchPalette({ open, onClose }: Props) {
   if (!open) return null;
 
   const go = (item: PaletteItem) => {
-    navigate(item.to);
     onClose();
+    if (item.to) navigate(item.to);
+    else item.run?.();
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -115,7 +191,7 @@ export function SearchPalette({ open, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="palette-input-row">
-          <span className="palette-loupe"><Icon name="search" /></span>
+          <span className="palette-loupe"><ShellIcon name="search" size={18} /></span>
           <input
             className="palette-input"
             role="combobox"
@@ -124,7 +200,7 @@ export function SearchPalette({ open, onClose }: Props) {
             aria-haspopup="listbox"
             aria-autocomplete="list"
             aria-activedescendant={items[clampedSelected]?.id}
-            placeholder="Compte, position, bien, page…"
+            placeholder="Compte, position, page, action…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
@@ -145,7 +221,7 @@ export function SearchPalette({ open, onClose }: Props) {
               onClick={() => go(item)}
               onMouseEnter={() => setSelected(i)}
             >
-              <span className="palette-icon">{item.icon}</span>
+              <span className="palette-icon"><ShellIcon name={item.icon} size={16} /></span>
               <span className="palette-label">{item.label}</span>
               <span className="palette-kind">{item.kind}</span>
             </button>

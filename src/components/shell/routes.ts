@@ -1,0 +1,57 @@
+/**
+ * Routes de la refonte (spec §1) et leurs paramètres. Les pages construisent
+ * leurs liens avec ces helpers plutôt qu'à la main : une seule source pour
+ * les chemins et les filtres de /patrimoine.
+ */
+
+export type PatrimoineGroup = "livrets" | "bourse" | "av" | "retraite" | "crypto" | "immo";
+export const PATRIMOINE_GROUPS: readonly PatrimoineGroup[] = ["livrets", "bourse", "av", "retraite", "crypto", "immo"];
+
+export type PatrimoinePar = "enveloppe" | "classe";
+
+export interface PatrimoineFilters {
+  /** Groupe affiché seul ; null = tous. */
+  groupe: PatrimoineGroup | null;
+  /** Regroupement : par enveloppe (défaut) ou par classe d'actifs. */
+  par: PatrimoinePar;
+  /** « tous » ou l'id d'un profil (filtre du foyer). */
+  qui: string;
+}
+
+/** Lit ?groupe= ?par= ?qui= ; une valeur inconnue retombe sur le défaut. */
+export function readPatrimoineFilters(params: URLSearchParams): PatrimoineFilters {
+  const g = params.get("groupe");
+  const p = params.get("par");
+  return {
+    groupe: PATRIMOINE_GROUPS.includes(g as PatrimoineGroup) ? (g as PatrimoineGroup) : null,
+    par: p === "classe" ? "classe" : "enveloppe",
+    qui: params.get("qui") || "tous",
+  };
+}
+
+/** /patrimoine avec les seuls filtres qui diffèrent du défaut. */
+export function patrimoinePath(f: Partial<PatrimoineFilters> = {}): string {
+  const q = new URLSearchParams();
+  if (f.groupe) q.set("groupe", f.groupe);
+  if (f.par && f.par !== "enveloppe") q.set("par", f.par);
+  if (f.qui && f.qui !== "tous") q.set("qui", f.qui);
+  const s = q.toString();
+  return s ? `/patrimoine?${s}` : "/patrimoine";
+}
+
+// « : » est permis dans un segment de chemin : on le garde lisible
+// (/patrimoine/camille:pea plutôt que camille%3Apea).
+const seg = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ":");
+
+/** Fiche compte. En foyer, l'id est préfixé par le profil (camille:pea). */
+export const accountPath = (accountId: string) => `/patrimoine/${seg(accountId)}`;
+export const propertyPath = (propertyId: string) => `/patrimoine/biens/${seg(propertyId)}`;
+
+/** Anciennes sections → groupe de /patrimoine. « Actions & Fonds » devient la
+ *  Bourse : AV et retraite ont désormais leurs propres groupes. */
+export const LEGACY_SECTION_GROUP: Record<string, PatrimoineGroup> = {
+  investissements: "bourse",
+  livrets: "livrets",
+  crypto: "crypto",
+  immobilier: "immo",
+};
