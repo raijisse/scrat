@@ -1,317 +1,324 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Hero } from "../components/Hero";
-import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
-import { UltimateTargetCard } from "../components/UltimateTargetCard";
-import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
-import { PeriodTabs } from "../components/PeriodTabs";
-import { ProjectionTabs, type ProjectionHorizon } from "../components/ProjectionTabs";
-import { computeMonthlyContributions, computeMonthlyCrdDelta, financialHistory, impliedAnnualReturn, projectCompound, projectLinear } from "../utils/projections";
-import { MonthlyReviewNudge } from "../components/MonthlyReviewNudge";
-import { AssetAllocationCard } from "../components/AssetAllocationCard";
 import { useAppData } from "../AppDataContext";
-import { sidebarSection, computeAnnualProgress } from "../utils";
-import { useMoney } from "../utils/money";
-import { buildAccountRows } from "../utils/accountRows";
+import { joinNames, useScope, useWriteProfile } from "../ScopeContext";
+import { useIsPhone } from "../platform";
+import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
+import { AccountForm } from "../components/AccountForm";
+import { PrivacyToggle } from "../components/PrivacyToggle";
+import { Button, Card, EmptyState, PageHeader, RichText, Sheet } from "../components/ui";
+import { ApportsChart } from "../components/home/ApportsChart";
+import { NetWorthHero } from "../components/home/NetWorthHero";
+import { breakdownTitle, GrowthBreakdown } from "../components/home/GrowthBreakdown";
+import { PointCta } from "../components/home/PointCta";
+import { SeeAllLink, WatchCard } from "../components/home/WatchCard";
+import { AllocationCard } from "../components/home/AllocationCard";
+import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
+import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
 import {
-  buildChartPoints,
-  withProjection,
-  clampedPeriods,
-  downsample,
-  periodDeltaLabel,
-  periodKey,
-  sliceByDate,
-} from "../utils/chartSeries";
-import type { Period } from "../components/PeriodTabs";
+  addedEvents,
+  alignPropertyUpdates,
+  classRows,
+  envelopeRows,
+  HOME_PERIODS,
+  homeWindow,
+  longDate,
+  periodComplement,
+  pointBaseline,
+  pointSummary,
+  sinceLabel,
+} from "../components/home/homeModel";
+import { buildInsights } from "../utils/alerts";
+import { todayLocalIso } from "../utils/dates";
+import {
+  apportsSeries,
+  decompose,
+  frenchDay,
+  narrative,
+  PERF_KEY,
+  splitParts,
+  valuationKind,
+  type GrowthPeriod,
+} from "../utils/growth";
+import type { Projection, UltimateTarget } from "../types";
 import "./DashboardPage.css";
-import { Money } from "../components/Money";
-import { fmtPct } from "../utils/format";
 
-const HORIZON_KEY = "scrat.projection.horizon";
-const HORIZONS: ProjectionHorizon[] = [0, 12, 24, 36, 60, 120];
+const PERIOD_KEY = "scrat.home.period";
+const EMPTY_PROJECTION: Projection = { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null };
 
-function readHorizon(): ProjectionHorizon {
+function readPeriod(): GrowthPeriod {
   try {
-    const n = Number(localStorage.getItem(HORIZON_KEY));
-    return (HORIZONS as number[]).includes(n) ? (n as ProjectionHorizon) : 0;
+    const v = localStorage.getItem(PERIOD_KEY) as GrowthPeriod | null;
+    return v && HOME_PERIODS.includes(v) ? v : "YTD";
   } catch {
-    return 0;
+    return "YTD";
   }
 }
 
+/**
+ * L'accueil (spec premium §4) : le patrimoine net et d'où vient sa variation,
+ * la courbe valeur / apports, le point du mois, ce qu'il faut surveiller, la
+ * répartition et les objectifs. Fonctionne en périmètre foyer comme profil ;
+ * les écritures passent par useWriteProfile().
+ */
 export function DashboardPage() {
-  const money = useMoney();
-  const navigate = useNavigate();
+  const app = useAppData();
   const {
-    accounts,
-    entries,
-    projection,
-    snapshots,
-    portfolioSnapshots,
-    allPositions,
-    currency,
-    netWorth,
-    ultimateTarget,
-    projectionInterestEnabled,
-    projectionInterestRate,
-    properties,
-    propertyUpdates,
-    profiles,
-    currentProfile,
-    history,
-    periodPerf,
-    allocation,
-    reload,
-    isCumul,
-  } = useAppData();
+    accounts, entries, history, accountHistory, properties, propertyUpdates, netWorth, projection, periodPerf,
+    allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
+    currentProfile, ultimateTarget, currency, everLoaded, loading, reload,
+  } = app;
+  const { isFoyer, members, summaries } = useScope();
+  const write = useWriteProfile();
+  const isPhone = useIsPhone();
+  const navigate = useNavigate();
+  const today = todayLocalIso();
 
-  // « Tout » par défaut : le rendement depuis l'origine est le chiffre qu'on
-  // veut voir en ouvrant l'app. Il était auparavant dupliqué en permanence par
-  // une ligne « Depuis l'origine » sous la ligne de perf — l'onglet le porte
-  // désormais seul (cf. 2df22d4).
-  const [period, setPeriod] = useState<Period>("Tout");
-
-  // Horizon de projection (Off par défaut), persisté. En cumul, `history` est
-  // déjà l'historique fusionné : rien de spécial à faire.
-  const [horizon, setHorizonState] = useState<ProjectionHorizon>(readHorizon);
-  const setHorizon = (h: ProjectionHorizon) => {
-    setHorizonState(h);
-    try { localStorage.setItem(HORIZON_KEY, String(h)); } catch { /* stockage indisponible */ }
-  };
-  // Onglets grisés quand l'historique est trop court pour projeter (testé avec
-  // un horizon positif quelconque, indépendamment de la sélection).
-  const projectionAvailable = useMemo(() => projectLinear(history, 12) !== null, [history]);
-  // Lié au toggle « intérêts composés » de l'objectif long terme : activé, on
-  // capitalise les versements seuls au taux choisi (même modèle que la date
-  // d'atteinte) ; sinon, on prolonge la tendance des 12 derniers mois, qui
-  // contient déjà la performance passée — d'où aucun taux dans ce cas.
-  const compoundRate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
-  const streams = useMemo(() => ({
-    realEstateStart: netWorth?.total_equity ?? 0,
-    realEstateMonthly: computeMonthlyCrdDelta(properties, propertyUpdates),
-    monthlyContribution: computeMonthlyContributions(projection),
-  }), [netWorth, properties, propertyUpdates, projection]);
-  const proj = useMemo(() => {
-    if (compoundRate === null) {
-      const p = projectLinear(history, horizon);
-      return p && { points: p.points, monthly: p.monthlyRate, rate: null };
+  const [period, setPeriodState] = useState<GrowthPeriod>(readPeriod);
+  const setPeriod = (p: GrowthPeriod) => {
+    setPeriodState(p);
+    try {
+      localStorage.setItem(PERIOD_KEY, p);
+    } catch {
+      /* stockage indisponible */
     }
-    const p = projectCompound(history, horizon, { ...streams, annualRate: compoundRate });
-    return p && { points: p.points, monthly: p.monthlyContribution, rate: compoundRate };
-  }, [history, horizon, compoundRate, streams]);
-  // Repère « ta dernière année » face à l'hypothèse : explique pourquoi les deux
-  // modes divergent (une année meilleure que le taux → projection composée plus basse).
-  // Sur le seul financier : une réévaluation immo n'est pas du rendement.
-  const implied = useMemo(
-    () => (proj ? impliedAnnualReturn(financialHistory(history, properties, propertyUpdates), streams.monthlyContribution) : null),
-    [proj, history, properties, propertyUpdates, streams],
+  };
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<AddSection | null>(null);
+  const [cascadeOpen, setCascadeOpen] = useState(false);
+
+  const firstDate = history[0]?.date;
+  const heldUpdates = useMemo(() => alignPropertyUpdates(propertyUpdates, firstDate), [propertyUpdates, firstDate]);
+  const data = useMemo(
+    () => ({ accounts, entries, history, account_history: accountHistory, properties, property_updates: heldUpdates }),
+    [accounts, entries, history, accountHistory, properties, heldUpdates],
+  );
+  const { from, to } = homeWindow(period, today, firstDate);
+  const b = useMemo(() => (history.length ? decompose(data, from, to) : null), [data, from, to, history.length]);
+  const series = useMemo(() => (history.length >= 2 ? apportsSeries(data, from, to) : []), [data, from, to, history.length]);
+  const events = useMemo(
+    () => (b ? addedEvents(b, accounts, accountHistory, properties, heldUpdates) : []),
+    [b, accounts, accountHistory, properties, heldUpdates],
   );
 
-  // ── Net-worth value ──────────────────────────────────────────────────────────
-  const netWorthValue = netWorth?.total ?? projection?.total_current ?? 0;
+  // La phrase récit part du dernier point fait avant ce mois-ci.
+  const story = useMemo(() => {
+    const base = pointBaseline(entries, propertyUpdates, today);
+    if (!base || !history.length || base >= today) return null;
+    return narrative(decompose(data, base, today), `Depuis ton point du ${frenchDay(base, base.slice(0, 4) !== today.slice(0, 4))}`);
+  }, [data, entries, propertyUpdates, history.length, today]);
 
-  // ── Annual progression (shared with the Objectifs page) ──────────────────────
-  const annual = computeAnnualProgress(accounts, projection, snapshots, portfolioSnapshots, allPositions);
-  const annualPctText = annual ? fmtPct(annual.pct, { decimals: 0 }) : "—";
-
-  // ── Daily chart series (period-driven) ───────────────────────────────────────
-  // useMemo: buildChartPoints runs toLocaleDateString over up to ~3650 points.
-  const chartData = useMemo(() => {
-    const pts = sliceByDate(buildChartPoints(history), period);
-    return period === "Tout" ? downsample(pts) : pts;
-  }, [history, period]);
-
-  const chartSeries = useMemo(() => withProjection(chartData, proj?.points ?? null), [chartData, proj]);
-  const projectionText = (() => {
-    if (!proj || proj.points.length === 0) return undefined;
-    const last = proj.points[proj.points.length - 1];
-    const [y, m, d] = last.date.split("-").map(Number);
-    const when = new Date(y, m - 1, d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
-    const sign = proj.monthly < 0 ? "-" : "+";
-    const pace = `${sign}${money(Math.abs(proj.monthly), currency)}/mois`;
-    const head = `≈ ${money(last.total, currency)} en ${when}`;
-    // Le taux s'affiche sur la ligne du rendement implicite, face à lui.
-    if (proj.rate === null) return `${head} · rythme ${pace}`;
-    const interest = "contributed" in last ? last.total - (last.contributed as number) : 0;
-    return `${head} · versements ${pace} · dont ${money(interest, currency)} d'intérêts`;
-  })();
-
-  // ── Performance over the selected period (backend period_perf) ───────────────
-  // The € + % headline come from the SAME source so they never contradict
-  // (replaces the old net-worth-curve delta, which mixed scopes/horizons).
-  const perf = periodPerf?.[periodKey(period)] ?? null;
-  const clamped = clampedPeriods(periodPerf);
-
-  // ── YTD savings (net contributions this calendar year, all accounts) ─────────
-  const ytdStart = `${new Date().getFullYear()}-01-01`;
-  const ytdSavings = entries
-    .filter((e) => e.date >= ytdStart)
-    .reduce((sum, e) => sum + e.contribution, 0);
-
-  // ── Per-section répartition ──────────────────────────────────────────────────
-  const ownerName = profiles.find((p) => p.id === currentProfile)?.name ?? "";
-  const perAccount = projection?.per_account ?? [];
-
-  const invAccounts = accounts.filter(
-    (a) => sidebarSection(a) === "investissements",
+  const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
+  const insights = useMemo(
+    () =>
+      buildInsights(
+        {
+          accounts, entries, positions: allPositions, envelope_summaries: envelopeSummaries, maturities,
+          ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION,
+        },
+        { today, profiles, limit: isPhone ? 3 : 4 },
+      ),
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, today, profiles, isPhone],
   );
-  const invRows = buildAccountRows(invAccounts, perAccount, snapshots, ownerName);
-
-  const livretAccounts = accounts.filter(
-    (a) => sidebarSection(a) === "livrets",
+  const point = useMemo(
+    () => pointSummary({ accounts, entries, properties, propertyUpdates }, new Date(`${today}T12:00:00`), today),
+    [accounts, entries, properties, propertyUpdates, today],
   );
-  const livretRows = buildAccountRows(livretAccounts, perAccount, snapshots, ownerName);
-
-  const cryptoAccounts = accounts.filter(
-    (a) => sidebarSection(a) === "crypto",
+  const envelopes = useMemo(
+    () => envelopeRows(accounts, projection?.per_account ?? [], netWorth?.total_equity ?? 0),
+    [accounts, projection, netWorth],
   );
-  const cryptoRows = buildAccountRows(cryptoAccounts, perAccount, snapshots, ownerName);
+  const classes = useMemo(() => classRows(allocation), [allocation]);
 
-  const sectionInvestTotal = invRows.reduce((s, r) => s + r.currentBalance, 0);
-  const sectionLivretTotal = livretRows.reduce((s, r) => s + r.currentBalance, 0);
-  const sectionImmobilierTotal = netWorth?.total_equity ?? 0;
-  // Crypto accounts are already excluded from invRows/livretRows (sidebarSection,
-  // C2) — adding sectionCryptoTotal here does not double-count them.
-  const sectionCryptoTotal = cryptoRows.reduce((s, r) => s + r.currentBalance, 0);
+  // Objectifs : le profil courant est connu des données fusionnées ; en foyer
+  // les autres déclarants sont lus à part.
+  const goalIds = isFoyer ? members.map((m) => m.id) : [currentProfile];
+  const known: Record<string, UltimateTarget | null> = { [currentProfile]: ultimateTarget };
+  const targets = useMemberTargets(isFoyer ? goalIds : [], known, netWorth?.total);
+  const goalRows: GoalRow[] = isFoyer
+    ? members.map((m) => ({ id: m.id, name: m.name, current: summaries[m.id]?.net ?? 0, target: targets[m.id] }))
+    : [{ id: currentProfile, name: memberNames[0] ?? "", current: netWorth?.total ?? 0, target: ultimateTarget }];
 
-  const sectionTotal = sectionInvestTotal + sectionLivretTotal + sectionImmobilierTotal + sectionCryptoTotal;
+  const total = netWorth?.total ?? projection?.total_current ?? 0;
+  const tax = netWorth?.latent_exit_tax ?? 0;
+  const perf = periodPerf?.[PERF_KEY[period]] ?? null;
+  const hasPlacements = accounts.some((a) => valuationKind(a) === "placements");
+  const greeting = memberNames.length ? `Bonjour ${joinNames(memberNames)}` : "Bonjour";
 
-  const SECTIONS = [
-    {
-      key: "investissements",
-      label: "Actions & Fonds",
-      total: sectionInvestTotal,
-      color: "var(--section-invest)",
-      path: "/investissements",
-    },
-    {
-      key: "livrets",
-      label: "Livrets",
-      total: sectionLivretTotal,
-      color: "var(--section-livrets)",
-      path: "/livrets",
-    },
-    {
-      key: "immobilier",
-      label: "Immobilier",
-      total: sectionImmobilierTotal,
-      color: "var(--section-immo)",
-      path: "/immobilier",
-    },
-    // Unlike the three sections above (always shown, even at 0€), Crypto is opt-in:
-    // the row-list render below is unconditional (no total>0 filter, cf. Immobilier
-    // at 0€ in existing fixtures), so we only include Crypto here when it has a
-    // balance — that's how an empty Crypto section stays hidden.
-    ...(sectionCryptoTotal > 0
-      ? [
-          {
-            key: "crypto",
-            label: "Crypto",
-            total: sectionCryptoTotal,
-            color: "var(--section-crypto)",
-            path: "/crypto",
-          },
-        ]
-      : []),
-  ];
+  const addButton = (
+    <Button variant="secondary" icon="plus" onClick={() => setAdding(true)} disabled={write.reason === "offline"}>
+      Ajouter un compte
+    </Button>
+  );
+  const overlays = (
+    <>
+      <AddAccountSheet open={adding} onClose={() => setAdding(false)} onPick={setForm} />
+      {form && (
+        <AccountForm
+          section={form}
+          onClose={() => {
+            setForm(null);
+            void reload();
+          }}
+        />
+      )}
+    </>
+  );
+  const header = !isPhone && (
+    <PageHeader
+      eyebrow={longDate(new Date(`${today}T12:00:00`))}
+      title={greeting}
+      actions={
+        <>
+          <PrivacyToggle />
+          {addButton}
+        </>
+      }
+    />
+  );
+
+  // ── Premier chargement ──
+  if (!everLoaded && loading) {
+    return (
+      <div className="home" aria-busy="true">
+        <h1 className="sr-only">Accueil</h1>
+        <Card variant="hero" className="home-skeleton">
+          <span className="home-sk home-sk--label" />
+          <span className="home-sk home-sk--num" />
+          <span className="home-sk home-sk--bar" />
+          <span className="home-sk home-sk--chart" />
+        </Card>
+      </div>
+    );
+  }
+
+  // ── Nouvel utilisateur : aucun compte, aucun bien ──
+  if (accounts.length === 0 && properties.length === 0) {
+    return (
+      <div className={isPhone ? "home home--phone" : "home"}>
+        {header || <h1 className="sr-only">Accueil</h1>}
+        <Card className="home-empty">
+          <EmptyState
+            icon="spark"
+            title="Commence par ajouter un compte"
+            body="Un livret, un PEA, une assurance-vie… Scrat suit ensuite ce que tu épargnes et ce que ton argent rapporte. Tu peux aussi reprendre un historique depuis un fichier CSV."
+            action={
+              <div className="home-empty-actions">
+                <Button variant="primary" icon="plus" onClick={() => setAdding(true)} disabled={write.reason === "offline"}>
+                  Ajouter un compte
+                </Button>
+                <Button variant="secondary" icon="upload" onClick={() => navigate("/reglages")}>
+                  Importer un CSV
+                </Button>
+              </div>
+            }
+          />
+        </Card>
+        {overlays}
+      </div>
+    );
+  }
+
+  const parts = b ? splitParts(b) : null;
+  const ctx = { accounts, properties, propertyUpdates: heldUpdates, profiles };
+  const chart =
+    series.length >= 2 ? (
+      <ApportsChart series={series} events={events} height={isPhone ? 170 : 250} compact={isPhone} currency={currency} />
+    ) : (
+      <EmptyState
+        compact
+        icon="trend"
+        title="Fais ton premier point pour voir ta courbe"
+        body="La courbe se dessine dès ton deuxième relevé."
+        action={
+          <Button variant="secondary" onClick={() => navigate("/point")}>
+            Faire le point
+          </Button>
+        }
+      />
+    );
+  const hero = (
+    <NetWorthHero
+      total={total}
+      currency={currency}
+      isFoyer={isFoyer}
+      period={period}
+      onPeriodChange={setPeriod}
+      parts={parts}
+      sinceText={sinceLabel(from, to)}
+      perf={perf}
+      showPerf={hasPlacements}
+      perfPeriodLabel={period === "YTD" ? `en ${today.slice(0, 4)}` : periodComplement(period, from, to)}
+      asOf={today}
+      netExit={tax > 0 ? { value: total - tax, tax } : null}
+      story={story}
+      chart={chart}
+      phone={isPhone}
+      onSplitOpen={isPhone && b ? () => setCascadeOpen(true) : undefined}
+    />
+  );
+  const allocationCard = (cls?: string) =>
+    envelopes.length > 0 && (
+      <AllocationCard
+        envelopes={envelopes}
+        classes={classes}
+        unclassified={allocation?.unclassified ?? []}
+        currency={currency}
+        onChanged={() => void reload()}
+        phone={isPhone}
+        className={cls}
+      />
+    );
+
+  if (isPhone) {
+    return (
+      <div className="home home--phone">
+        <h1 className="sr-only">Accueil</h1>
+        {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
+        {hero}
+        <PointCta summary={point} names={memberNames} today={today} phone />
+        <h2 className="ui-section-title">
+          À surveiller <SeeAllLink to="/fiscalite">Tout voir</SeeAllLink>
+        </h2>
+        <WatchCard items={insights} currency={currency} phone />
+        {envelopes.length > 0 && <h2 className="ui-section-title">Répartition</h2>}
+        {allocationCard()}
+        <h2 className="ui-section-title">
+          Objectifs long terme <SeeAllLink to="/objectifs">Projeter</SeeAllLink>
+        </h2>
+        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} phone />
+        {b && (
+          <Sheet
+            open={cascadeOpen}
+            onClose={() => setCascadeOpen(false)}
+            title={<RichText parts={breakdownTitle(b, period)} currency={currency} />}
+            description="Ce que tu as mis, ce qui a été ajouté, ce que ton argent a rapporté."
+          >
+            <GrowthBreakdown b={b} period={period} ctx={ctx} accountHistory={accountHistory} currency={currency} embedded />
+          </Sheet>
+        )}
+        {overlays}
+      </div>
+    );
+  }
 
   return (
-    <div className="dashboard-page">
-      {/* Titre pour le plan du document : le hero porte déjà « Patrimoine net ». */}
-      <h1 className="sr-only">Dashboard</h1>
-      {!isCumul && <MonthlyReviewNudge />}
-      {/* ── Hero (chart as background layer, one period selector) ── */}
-      <Hero
-        netWorth={netWorthValue}
-        latentExitTax={netWorth?.latent_exit_tax ?? 0}
-        currency={currency}
-        annualPctText={annualPctText}
-        annualTargetText={projection ? money(projection.total_target, currency) : undefined}
-        perf={perf}
-        perfLabel={periodDeltaLabel(period, chartData)}
-        ytdSavings={ytdSavings}
-        chart={<NetWorthAreaChart data={chartSeries} currency={currency} background />}
-        periodTabs={<PeriodTabs value={period} onChange={setPeriod} clamped={clamped} />}
-        projectionTabs={<ProjectionTabs value={projectionAvailable ? horizon : 0} onChange={setHorizon} disabled={!projectionAvailable} />}
-        projectionText={projectionText}
-        projectionReturn={implied === null ? undefined : { implied, hypothesis: proj?.rate ?? null }}
-      />
-
-      {/* ── EnvelopeTypingBanner ── */}
-      {!isCumul && <EnvelopeTypingBanner accounts={accounts} onChanged={() => reload()} />}
-
-      {/* ── Projection de l'objectif long terme (édition centralisée sur /objectifs) ── */}
-      {ultimateTarget && !isCumul && (
-        <section className="dashboard-section">
-          <header className="dashboard-divider"><span>Objectif long terme</span></header>
-          <UltimateTargetCard
-            ultimateTarget={ultimateTarget}
-            netWorth={netWorth}
-            projection={projection}
-            properties={properties}
-            propertyUpdates={propertyUpdates}
-            onTargetSet={() => reload()}
-            currency={currency}
-            interestEnabled={projectionInterestEnabled}
-            interestRate={projectionInterestRate}
-          />
-        </section>
-      )}
-
-      {/* ── Per-section répartition ── */}
-      {sectionTotal > 0 && (
-        <section className="dashboard-section">
-          {/* Proportional bar */}
-          <div className="dashboard-repartition">
-            {SECTIONS.filter((s) => s.total > 0).map((s) => (
-              <div
-                key={s.key}
-                className="dashboard-repartition-segment"
-                style={{
-                  flex: s.total / sectionTotal,
-                  background: s.color,
-                }}
-                title={`${s.label} · ${money(s.total, currency)}`}
-              />
-            ))}
-          </div>
-          {/* Clickable section rows */}
-          <div className="dashboard-sections">
-            {SECTIONS.map((s) => (
-              <button
-                key={s.key}
-                className="dashboard-section-row"
-                onClick={() => navigate(s.path)}
-                aria-label={s.label}
-                type="button"
-              >
-                <span
-                  className="dashboard-section-dot"
-                  style={{ background: s.color }}
-                />
-                <span className="dashboard-section-label">{s.label}</span>
-                <span className="dashboard-section-total"><Money value={s.total} currency={currency} className="num-sm" /></span>
-                <span className="dashboard-section-pct num">
-                  {fmtPct((s.total / sectionTotal) * 100, { decimals: 0 })}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ── Répartition par classes d'actifs ── */}
-      {allocation && allocation.total > 0 && (
-        <section className="dashboard-section">
-          <header className="dashboard-divider"><span>Classes d'actifs</span></header>
-          <AssetAllocationCard
-            allocation={allocation}
-            currency={currency}
-            onChanged={() => reload()}
-          />
-        </section>
-      )}
-
+    <div className="home">
+      {header}
+      {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
+      {hero}
+      <div className="ui-grid ui-grid--split ui-grid--eqh">
+        {b && <GrowthBreakdown b={b} period={period} ctx={ctx} accountHistory={accountHistory} currency={currency} className="ui-span-7" />}
+        <div className={`ui-stack home-side ${b ? "ui-span-5" : "ui-span-12"}`}>
+          <PointCta summary={point} names={memberNames} today={today} />
+          <WatchCard items={insights} currency={currency} />
+        </div>
+      </div>
+      <div className="ui-grid ui-grid--split ui-grid--eqh">
+        {allocationCard(envelopes.length > 0 ? "ui-span-7" : undefined)}
+        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className={envelopes.length > 0 ? "ui-span-5" : "ui-span-12"} />
+      </div>
+      {overlays}
     </div>
   );
 }

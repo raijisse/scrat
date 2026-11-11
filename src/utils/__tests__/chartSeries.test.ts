@@ -2,16 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildChartPoints,
   withProjection,
-  clampedPeriods,
   downsample,
   formatAnnualized,
   formatCumulative,
-  formatPerfStat,
-  isShortSpan,
-  PERIOD_DELTA_LABEL,
   periodCutoffIso,
-  periodDeltaLabel,
-  periodKey,
   returnSpanLabel,
   showAnnualized,
   sliceByDate,
@@ -50,26 +44,6 @@ describe("chartSeries", () => {
     expect(ds[ds.length - 1]).toEqual(pts[pts.length - 1]);
   });
 
-  it("periodKey maps tabs to PeriodPerf keys", () => {
-    expect(periodKey("1M")).toBe("m1");
-    expect(periodKey("3M")).toBe("m3");
-    expect(periodKey("1A")).toBe("y1");
-    expect(periodKey("Tout")).toBe("all");
-  });
-
-  it("formatPerfStat renders both units and handles null", () => {
-    const money = (n: number) => `${n.toFixed(0)} €`;
-    const stat: PerfStat = { gain_eur: 250, gain_pct: 5.25 };
-    expect(formatPerfStat(stat, "eur", money, "EUR")).toBe("+250 €");
-    expect(formatPerfStat(stat, "pct", money, "EUR")).toBe("+5,3 %");
-    expect(formatPerfStat(null, "pct", money, "EUR")).toBeUndefined();
-    expect(formatPerfStat({ gain_eur: 250, gain_pct: null }, "pct", money, "EUR")).toBe("+250 €");
-  });
-
-  it("PERIOD_DELTA_LABEL covers every period", () => {
-    expect(Object.keys(PERIOD_DELTA_LABEL)).toEqual(["1M", "3M", "1A", "Tout"]);
-  });
-
   it("buildChartPoints labels use the calendar date regardless of timezone", () => {
     const pts = buildChartPoints([{ date: "2026-06-12", total: 1 }]);
     expect(pts[0].label).toMatch(/12/); // would be "11 juin" west of UTC with UTC parsing
@@ -89,30 +63,8 @@ describe("chartSeries", () => {
     expect(periodCutoffIso("Tout", new Date(2026, 5, 12))).toBeNull();
   });
 
-  it("periodDeltaLabel says « depuis le … » when history is shorter than the window", () => {
-    const today = new Date(2026, 5, 12); // 2026-06-12
-    const pts = buildChartPoints(mkHistory(14, "2026-05-30")); // first point 30 mai
-    expect(periodDeltaLabel("1A", pts, today)).toBe(`depuis le ${pts[0].label}`);
-    expect(periodDeltaLabel("1A", pts, today)).toMatch(/^depuis le 30/);
-    expect(periodDeltaLabel("3M", pts, today)).toMatch(/^depuis le 30/);
-  });
-
-  it("periodDeltaLabel keeps the standard labels when history covers the window", () => {
-    const today = new Date(2026, 5, 12);
-    const pts = buildChartPoints(mkHistory(400, "2025-05-01"));
-    expect(periodDeltaLabel("1M", sliceByDate(pts, "1M", today), today)).toBe("sur 1 mois");
-    expect(periodDeltaLabel("1A", sliceByDate(pts, "1A", today), today)).toBe("sur 1 an");
-    expect(periodDeltaLabel("Tout", pts, today)).toBe("depuis l'origine");
-  });
-
-  it("periodDeltaLabel falls back to the standard label on empty data", () => {
-    expect(periodDeltaLabel("1A", [], new Date(2026, 5, 12))).toBe("sur 1 an");
-  });
-
   const s = (o: Partial<PerfStat>): PerfStat => ({ gain_eur: 0, gain_pct: null, ...o });
-  it("isShortSpan / showAnnualized au seuil 365", () => {
-    expect(isShortSpan(s({ return_span_days: 364 }))).toBe(true);
-    expect(isShortSpan(s({ return_span_days: 365 }))).toBe(false);
+  it("showAnnualized au seuil 365", () => {
     expect(showAnnualized(s({ return_span_days: 365, return_annualized: 8 }))).toBe(false);
     expect(showAnnualized(s({ return_span_days: 366, return_annualized: 8 }))).toBe(true);
     expect(showAnnualized(s({ return_span_days: 800, return_annualized: null }))).toBe(false);
@@ -128,13 +80,6 @@ describe("chartSeries", () => {
     expect(returnSpanLabel(s({ return_span_days: 730 }))).toBe("2 ans");
     expect(returnSpanLabel(s({ return_span_days: null }))).toBeUndefined();
   });
-  it("clampedPeriods marque 1M/3M/1A ramenés au span de Tout", () => {
-    const pp = { m1: s({ return_span_days: 62 }), m3: s({ return_span_days: 62 }),
-                 y1: s({ return_span_days: 62 }), ytd: null, all: s({ return_span_days: 62 }) };
-    const c = clampedPeriods(pp as any);
-    expect(c.has("1M")).toBe(true); expect(c.has("1A")).toBe(true);
-  });
-
   it("buildChartPoints pose t = minuit local en ms", () => {
     const pts = buildChartPoints([{ date: "2026-06-12", total: 1 }]);
     expect(pts[0].t).toBe(new Date(2026, 5, 12).getTime());

@@ -1,0 +1,33 @@
+.pcta.ui-card {
+  padding: 26px var(--card-pad);
+}
+.pcta-title {
+  margin: 8px 0 4px;
+  font-size: var(--fs-5);
+  letter-spacing: -0.01em;
+}
+.pcta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+}
+.pcta-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-2);
+  color: var(--cta-sub);
+}
+.pcta .ui-btn--on-accent {
+  height: 44px;
+  padding: 0 18px;
+}
+
+@media (max-width: 599px) {
+  .pcta.ui-card {
+    padding: 22px 20px;
+  }
+}

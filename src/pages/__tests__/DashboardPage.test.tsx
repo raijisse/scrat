@@ -1,411 +1,332 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { PerfUnitProvider } from "../../PerfUnitContext";
-import { sidebarSection } from "../../utils";
-import type { Household, MaturityStatus } from "../../types";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import type { DashboardData, Profile } from "../../types";
+import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
+import samJson from "../../utils/__tests__/fixtures/sam.all.json";
+import { mergeProfiles } from "../../utils/mergeProfiles";
+import { ScopeContext, type ScopeValue } from "../../ScopeContext";
+import { PrivacyProvider, PRIVACY_KEY } from "../../PrivacyContext";
+
+// Foyer FICTIF de démo (Camille & Sam), mêmes chiffres que la maquette.
+const camille = camilleJson as unknown as DashboardData;
+const sam = samJson as unknown as DashboardData;
+const foyer = (() => {
+  const r = mergeProfiles([{ profileId: "camille", data: camille }, { profileId: "sam", data: sam }]);
+  if (!r.ok) throw new Error("fusion impossible");
+  return r.data;
+})();
+const PROFILES: Profile[] = [
+  { id: "camille", name: "Camille", color: "#8b5cf6" },
+  { id: "sam", name: "Sam", color: "#06b6d4" },
+];
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
 
-const YEAR = new Date().getFullYear();
-
-/** ISO date `offsetDays` days before today (history fixtures stay inside period windows). */
-function daysAgo(offsetDays: number): string {
-  const t = new Date();
-  t.setDate(t.getDate() - offsetDays);
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+function appData(d: DashboardData, over: Record<string, unknown> = {}) {
+  return {
+    profiles: PROFILES,
+    currentProfile: "camille",
+    everLoaded: true,
+    loading: false,
+    accounts: d.accounts,
+    entries: d.entries,
+    history: d.history,
+    accountHistory: d.account_history,
+    properties: d.properties,
+    propertyUpdates: d.property_updates,
+    netWorth: d.net_worth,
+    projection: d.projection,
+    periodPerf: d.period_perf,
+    allocation: d.allocation ?? null,
+    envelopeSummaries: d.envelope_summaries,
+    maturities: d.maturities,
+    ceilingStatus: d.ceiling_status,
+    taxSavings: d.tax_savings,
+    households: d.households,
+    allPositions: d.positions,
+    ultimateTarget: d.ultimate_target,
+    snapshots: d.snapshots,
+    currency: "EUR",
+    reload,
+    ...over,
+  };
 }
 
-const baseAppData = {
-  profiles: [{ id: "regis", name: "Régis" }],
-  currentProfile: "regis",
-  accounts: [
-    {
-      id: "livret-a",
-      label: "Livret A",
-      initial_balance: 5000,
-      target: 10000,
-      color: "#00d4ff",
-      target_history: {},
-      category: "savings",
-      envelope_type: "livret_a" as const,
-    },
-    {
-      id: "pea-1",
-      label: "PEA Croissance",
-      initial_balance: 8000,
-      target: 20000,
-      color: "#ffc000",
-      target_history: {},
-      category: "market",
-      envelope_type: "pea" as const,
-      total_deposits: 7000,
-    },
-    {
-      id: "pel-1",
-      label: "PEL Complété",
-      initial_balance: 61200,
-      target: 61200,
-      color: "#00ff88",
-      target_history: {},
-      category: "savings",
-      envelope_type: "pel" as const,
-    },
-  ],
-  entries: [
-    { id: "y1", account_id: "pea-1", date: `${YEAR}-03-15`, contribution: 8400, balance: 9000 },
-    { id: "y0", account_id: "pea-1", date: `${YEAR - 1}-11-01`, contribution: 500, balance: 600 },
-  ],
-  projection: {
-    // total_current = Σ per_account.current_balance = 5500 + 9000 + 61200
-    total_current: 75700,
-    total_target: 91200,
-    per_account: [
-      {
-        account_id: "livret-a",
-        current_balance: 5500,
-        target: 10000,
-        progress_pct: 55,
-        monthly_avg_contribution: 100,
-        monthly_avg_gain: 0,
-        estimated_target_date: null,
-        on_track: true,
-      },
-      {
-        account_id: "pea-1",
-        current_balance: 9000,
-        target: 20000,
-        progress_pct: 45,
-        monthly_avg_contribution: 200,
-        monthly_avg_gain: 50,
-        estimated_target_date: null,
-        on_track: false,
-      },
-      {
-        account_id: "pel-1",
-        current_balance: 61200,
-        target: 61200,
-        progress_pct: 100,
-        monthly_avg_contribution: 0,
-        monthly_avg_gain: 0,
-        estimated_target_date: null,
-        on_track: true,
-      },
-    ],
-    estimated_target_date: null,
-  },
-  snapshots: [
-    { month: "2026-03", account_id: "livret-a", balance: 5200, total_contributions: 200 },
-    { month: "2026-03", account_id: "pea-1", balance: 7800, total_contributions: 300 },
-    { month: "2026-04", account_id: "livret-a", balance: 5400, total_contributions: 200 },
-    { month: "2026-04", account_id: "pea-1", balance: 7900, total_contributions: 300 },
-    { month: "2026-05", account_id: "livret-a", balance: 5500, total_contributions: 100 },
-    { month: "2026-05", account_id: "pea-1", balance: 8000, total_contributions: 100 },
-  ],
-  portfolios: {},
-  portfolioSnapshots: {},
-  allPositions: [],
-  properties: [],
-  propertyUpdates: [],
-  // total_savings = Σ per_account.current_balance (no properties in this fixture)
-  // total_equity = 0 (no properties) → total = total_savings + total_equity
-  netWorth: { total: 75700, total_savings: 75700, total_equity: 0, properties: [] },
-  ultimateTarget: null,
-  history: [
-    { date: daysAgo(40), total: 70000 },
-    { date: daysAgo(10), total: 75000 },
-    { date: daysAgo(0), total: 75700 },
-  ],
-  periodPerf: {
-    m1: { gain_eur: 700, gain_pct: 0.9 },
-    m3: { gain_eur: 2000, gain_pct: 2.7 },
-    y1: { gain_eur: 5700, gain_pct: 8.1 },
-    ytd: { gain_eur: 1250, gain_pct: 3.2 },
-    all: { gain_eur: 15700, gain_pct: 26.2 },
-  },
-  envelopeSummaries: [],
-  households: [] as Household[],
-  taxSavings: [],
-  ceilingStatus: [],
-  maturities: [] as MaturityStatus[],
-  currency: "EUR",
-  loading: false,
-  showNewYear: false,
-  setShowNewYear: vi.fn(),
-  lastChangedAccountId: null,
-  clearLastChanged: vi.fn(),
-  switchProfile: vi.fn().mockResolvedValue(undefined),
-  reload,
-  deleteEntry: vi.fn().mockResolvedValue(undefined),
-};
+let mockAppData: ReturnType<typeof appData> = appData(foyer);
+vi.mock("../../AppDataContext", () => ({ useAppData: () => mockAppData }));
 
-let mockAppData = { ...baseAppData };
+const invokeMock = vi.fn();
+vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
-vi.mock("../../AppDataContext", () => ({
-  useAppData: () => mockAppData,
-}));
-
-vi.mock("../../components/MonthlyReviewNudge", () => ({ MonthlyReviewNudge: () => null }));
+let phone = false;
+vi.mock("../../platform", async (orig) => ({ ...(await orig<typeof import("../../platform")>()), useIsPhone: () => phone }));
 
 import { DashboardPage } from "../DashboardPage";
 
-function renderDashboard() {
+const setScope = vi.fn().mockResolvedValue(undefined);
+function scopeValue(kind: "foyer" | "camille"): ScopeValue {
+  const foyerScope = kind === "foyer";
+  return {
+    scope: foyerScope ? { kind: "foyer", householdId: "foyer-demo" } : { kind: "profile", id: "camille" },
+    isFoyer: foyerScope,
+    household: foyerScope ? foyer.households[0] : null,
+    members: foyerScope ? PROFILES : [PROFILES[0]],
+    foyers: foyer.households,
+    setScope,
+    summaries: { camille: { net: camille.net_worth.total, accounts: 5, propertyKeys: [] }, sam: { net: sam.net_worth.total, accounts: 5, propertyKeys: [] } },
+    loadSummaries: vi.fn(),
+    chooserOpen: false,
+    openChooser: vi.fn(),
+    closeChooser: vi.fn(),
+  };
+}
+
+function Where() {
+  const { pathname } = useLocation();
+  return <p data-testid="where">{pathname}</p>;
+}
+
+function renderHome(kind: "foyer" | "camille" = "foyer") {
   return render(
     <MemoryRouter>
-      <PerfUnitProvider>
-        <DashboardPage />
-      </PerfUnitProvider>
-    </MemoryRouter>
+      <PrivacyProvider>
+        <ScopeContext.Provider value={scopeValue(kind)}>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </ScopeContext.Provider>
+      </PrivacyProvider>
+    </MemoryRouter>,
   );
 }
 
-describe("DashboardPage", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    reload.mockClear();
-    mockAppData = { ...baseAppData };
+// <Money> isole le « € » dans son propre span : on remet l'espace pour lire le texte.
+const norm = (s: string | null | undefined) => (s ?? "").replace(/[\u202f\u00a0]/g, " ").replace(/(\d)€/g, "$1 €");
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-11T12:00:00"));
+  localStorage.clear();
+  reload.mockClear();
+  setScope.mockClear();
+  invokeMock.mockReset();
+  invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string }) =>
+    cmd === "get_all_data" ? (args?.profileId === "sam" ? sam : camille) : null,
+  );
+  phone = false;
+  mockAppData = appData(foyer);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("Accueil — héros", () => {
+  it("salue le foyer et affiche le patrimoine net du foyer", () => {
+    renderHome();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bonjour Camille & Sam");
+    expect(screen.getByText("Patrimoine net du foyer")).toBeInTheDocument();
+    const hero = document.querySelector('[data-tour="dashboard-perf"]')!;
+    expect(norm(hero.textContent)).toContain("251 141");
   });
 
-  it("renders hero label 'Patrimoine net'", () => {
-    renderDashboard();
-    expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
+  it("la variation de l'année est neutre et décomposée en trois parts (règle n° 1)", () => {
+    renderHome();
+    const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
+    expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
+    expect(norm(hero.querySelector(".ui-delta-chip")?.textContent)).toBe("+48 926 €");
+    expect(hero.querySelector(".ui-delta-chip .money-pos")).toBeNull();
+    expect(within(hero).getByText("depuis le 1er janvier, dont :")).toBeInTheDocument();
+    const legend = norm(hero.querySelector(".ui-legend")?.textContent);
+    expect(legend).toContain("Épargne versée20 754 €");
+    expect(legend).toContain("Comptes ajoutés16 853 €");
+    expect(legend).toContain("Valorisation+11 319 €");
   });
 
-  it("renders the unified perf line (€ · %) from period_perf (default Tout → all)", () => {
-    // Le dashboard ouvre sur « Tout » : le rendement depuis l'origine est le
-    // chiffre qu'on veut voir en arrivant (il n'est plus dupliqué par une ligne
-    // « Depuis l'origine » permanente).
-    renderDashboard();
-    // all = { gain_eur: 15700, gain_pct: 26.2 } → "+15 700 € · +26,2 %"
-    expect(screen.getByText(/\+15\s*700/)).toBeInTheDocument();
-    expect(screen.getByText(/\+26,2\s*%/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Tout" })).toHaveClass("on");
+  it("raconte ce qui a changé depuis le dernier point (phrase récit)", () => {
+    renderHome();
+    const story = document.querySelector(".nwh-story");
+    expect(norm(story?.textContent)).toMatch(/^Depuis ton point du 3 octobre, ton patrimoine/);
   });
 
-  it("bascule sur la perf de la période quand on change d'onglet", () => {
-    renderDashboard();
-    fireEvent.click(screen.getByRole("button", { name: "1A" }));
-    // y1 = { gain_eur: 5700, gain_pct: 8.1 }
-    expect(screen.getByText(/\+5\s*700/)).toBeInTheDocument();
-    expect(screen.getByText(/\+8,1\s*%/)).toBeInTheDocument();
+  it("change de période : variation, rendement et libellés suivent, le choix est mémorisé", () => {
+    renderHome();
+    fireEvent.click(screen.getByRole("tab", { name: "Tout" }));
+    const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
+    expect(within(hero).getByText("depuis le 3 janvier 2025, dont :")).toBeInTheDocument();
+    expect(localStorage.getItem("scrat.home.period")).toBe("Tout");
+    // Le rendement dit toujours sa période réelle, jamais « depuis l'origine ».
+    expect(hero.querySelector(".ui-perf")?.textContent).toMatch(/cumulé depuis le/);
+    expect(hero.textContent).not.toMatch(/origine/);
   });
 
-  it("does NOT render the perf line when periodPerf is null", () => {
-    mockAppData = {
-      ...baseAppData,
-      periodPerf: null,
-    } as unknown as typeof baseAppData;
-    renderDashboard();
-    // the perf line is the only place a middot separator appears
-    expect(screen.queryByText(/·/)).toBeNull();
-    expect(screen.queryByText(/\+8,1\s*%/)).toBeNull();
+  it("remplace la bascule Brut/Net* par un lien explicite vers la fiscalité", () => {
+    renderHome();
+    expect(screen.queryByRole("button", { name: /Net\*/ })).toBeNull();
+    const link = screen.getByRole("link", { name: /Net de sortie/ });
+    expect(norm(link.textContent)).toMatch(/Net de sortie 249 289 € · après 1 851 € d'impôt latent estimé/);
+    fireEvent.click(link);
+    expect(screen.getByTestId("where")).toHaveTextContent("/fiscalite");
   });
 
-  it("uses an honest 'depuis le …' label when daily history is shorter than the window", () => {
-    localStorage.clear();
-    renderDashboard();
-    // L'onglet par défaut est « Tout » (fenêtre non bornée) : il faut choisir 1A
-    // pour exercer le bornage. History spans 40 days < 1A window
-    // → periodDeltaLabel retombe sur le début de courbe.
-    fireEvent.click(screen.getByRole("button", { name: "1A" }));
-    expect(screen.getByText(/depuis le/)).toBeInTheDocument();
-    expect(screen.queryByText(/sur 1 an/)).toBeNull();
+  it("sans impôt latent, pas de lien de net de sortie", () => {
+    mockAppData = appData(foyer, { netWorth: { ...foyer.net_worth, latent_exit_tax: 0 } });
+    renderHome();
+    expect(screen.queryByRole("link", { name: /Net de sortie/ })).toBeNull();
   });
 
-  it("keeps the standard period label when daily history covers the window", () => {
-    localStorage.clear();
-    mockAppData = {
-      ...baseAppData,
-      history: Array.from({ length: 400 }, (_, i) => ({
-        date: daysAgo(399 - i),
-        total: 70000 + i,
-      })),
-    } as unknown as typeof baseAppData;
-    renderDashboard();
-    fireEvent.click(screen.getByRole("button", { name: "1A" })); // défaut = Tout
-    expect(screen.getByText(/sur 1 an/)).toBeInTheDocument();
+  it("masque tous les montants en mode confidentialité, axe de la courbe compris", () => {
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    renderHome();
+    const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
+    expect(hero.textContent).not.toMatch(/251/);
+    expect(hero.textContent).toContain("••••");
+    expect(document.querySelector(".apc-y")).toBeNull();
+  });
+});
+
+describe("Accueil — cartes", () => {
+  it("la cascade reprend les mêmes totaux que la barre du héros", () => {
+    renderHome();
+    const card = document.querySelector(".gb-card") as HTMLElement;
+    expect(norm(card.querySelector(".ui-card-title")?.textContent)).toBe("D'où viennent les +48 926 € de 2026 ?");
+    expect(within(card).getByText("Comptes ajoutés au suivi")).toBeInTheDocument();
+    expect(within(card).getByText("LDDS de Camille, LEP de Sam")).toBeInTheDocument();
+    expect(norm(card.textContent)).toContain("+48 926 €");
+    expect(card.querySelector(".gb-foot")?.textContent).toMatch(/Ton épargne explique 42 %/);
   });
 
-  it("still renders the perf line (from period_perf) even with a single history point", () => {
-    // The perf no longer depends on the curve length — it comes from period_perf.
-    mockAppData = {
-      ...baseAppData,
-      history: [{ date: daysAgo(10), total: 75000 }],
-    } as unknown as typeof baseAppData;
-    renderDashboard();
-    fireEvent.click(screen.getByRole("button", { name: "1A" })); // défaut = Tout
-    expect(screen.getByText(/\+8,1\s*%/)).toBeInTheDocument();
-    expect(screen.queryByText(/sur 1 an/)).toBeNull();
+  it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
+    renderHome();
+    expect(screen.getByRole("heading", { name: "Point de novembre" })).toBeInTheDocument();
+    expect(screen.getByText(/11 soldes à mettre à jour · environ 3 min\. Dernier point le 3 oct\.$/)).toBeInTheDocument();
+    expect(screen.getByText("10 comptes · 1 bien")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/point");
   });
 
-  it("shows the annual objective amount under the progress %", () => {
-    renderDashboard();
-    // projection.total_target = 91200 → "91 200 €" rendered under the KPI
-    expect(screen.getByText(/91\s*200/)).toBeInTheDocument();
+  it("« À surveiller » : au plus 4 éléments et un lien vers la fiscalité", () => {
+    renderHome();
+    const card = document.querySelector(".home-watch") as HTMLElement;
+    expect(card.querySelectorAll(".ui-insights > li").length).toBeLessThanOrEqual(4);
+    expect(within(card).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite");
   });
 
-  it("renders period tabs for the chart", () => {
-    renderDashboard();
-    expect(screen.getByRole("group", { name: /période/i })).toBeTruthy();
+  it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {
+    renderHome();
+    const card = document.querySelector(".alloc") as HTMLElement;
+    const rows = [...card.querySelectorAll(".alloc-row")].map((r) => norm(r.textContent));
+    expect(rows[0]).toMatch(/^Immobilier122 990 €49,0 %$/);
+    expect(rows).toHaveLength(6);
+    expect(card.querySelector(".alloc-row")).toHaveAttribute("href", "/patrimoine?groupe=immo");
+    fireEvent.click(within(card).getByRole("tab", { name: "Classes d'actifs" }));
+    expect(within(card).getByText("Actions")).toBeInTheDocument();
+    expect(within(card).getByText("À classer")).toBeInTheDocument();
+    // En foyer, classer demande d'abord le profil.
+    expect(within(card).queryByLabelText(/^Classer /)).toBeNull();
+    expect(within(card).getAllByRole("button", { name: "Choisir le profil" }).length).toBeGreaterThan(0);
   });
 
-  it("shows the long-term objective projection, but not the per-account recap (recap moved to /objectifs)", () => {
-    mockAppData = { ...baseAppData, ultimateTarget: { amount: 500000, target_date: null } } as unknown as typeof baseAppData;
-    renderDashboard();
-    expect(screen.getByText(/Objectif long.terme/i)).toBeInTheDocument();
-    expect(screen.queryByText("Mes objectifs annuels")).toBeNull();
+  it("en foyer, un objectif par personne (lu par profil) et leur somme", async () => {
+    renderHome();
+    const card = document.querySelector(".goals") as HTMLElement;
+    await waitFor(() => expect(norm(card.textContent)).toContain("113 650 € sur 200 000 €"));
+    expect(norm(card.textContent)).toContain("137 491 € sur 250 000 €");
+    expect(card.textContent).toContain("fin 2032");
+    expect(norm(card.querySelector(".ui-callout")?.textContent)).toMatch(/Ensemble : 251 141 € sur 450 000 €, soit 56 %/);
+    expect(invokeMock).toHaveBeenCalledWith("get_all_data", { profileId: "sam" });
+    expect(within(card).getByRole("link", { name: /Projeter/ })).toHaveAttribute("href", "/objectifs");
   });
 
-  it("does NOT render objectif long terme when ultimateTarget is null", () => {
-    renderDashboard();
-    expect(screen.queryByText(/Objectif long.terme/i)).toBeNull();
-    expect(screen.queryByText(/Projections au rythme actuel/i)).toBeNull();
+  it("n'affiche plus d'objectif annuel (un seul chiffre d'objectif : le long terme)", () => {
+    renderHome();
+    expect(screen.queryByText(/objectif annuel/i)).toBeNull();
+  });
+});
+
+describe("Accueil — périmètre profil", () => {
+  it("salue le profil, un seul objectif, sans lecture d'un autre profil", () => {
+    mockAppData = appData(camille);
+    renderHome("camille");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bonjour Camille");
+    const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
+    expect(within(hero).getAllByText("Patrimoine net")[0]).toHaveClass("label-micro");
+    const card = document.querySelector(".goals") as HTMLElement;
+    expect(within(card).getByText("Ton objectif")).toBeInTheDocument();
+    expect(card.querySelector(".ui-callout")).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
-  it("renders per-section répartition with Actions & Fonds, Livrets, Immobilier", () => {
-    renderDashboard();
-    expect(screen.getByText("Actions & Fonds")).toBeInTheDocument();
-    expect(screen.getByText("Livrets")).toBeInTheDocument();
-    expect(screen.getByText("Immobilier")).toBeInTheDocument();
+  it("classe un avoir sans classe directement", async () => {
+    mockAppData = appData(sam, { currentProfile: "sam" });
+    render(
+      <MemoryRouter>
+        <ScopeContext.Provider value={{ ...scopeValue("camille"), scope: { kind: "profile", id: "sam" }, members: [PROFILES[1]] }}>
+          <DashboardPage />
+        </ScopeContext.Provider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Classes d'actifs" }));
+    fireEvent.change(screen.getByLabelText("Classer PEE Amundi"), { target: { value: "funds_euro" } });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "pee", assetClass: "funds_euro" }),
+    );
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+});
+
+describe("Accueil — ajouter un compte", () => {
+  it("en foyer, demande d'abord le profil titulaire", () => {
+    renderHome();
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/à qui est-il/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Sam/ }));
+    expect(setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
   });
 
-  it("section répartition rows are clickable (role=button or link)", () => {
-    renderDashboard();
-    // Each section row should be a button
-    const actionsBtn = screen.getByRole("button", { name: /actions & fonds/i });
-    expect(actionsBtn).toBeInTheDocument();
-    const livretsBtn = screen.getByRole("button", { name: /livrets/i });
-    expect(livretsBtn).toBeInTheDocument();
-    const immobilierBtn = screen.getByRole("button", { name: /immobilier/i });
-    expect(immobilierBtn).toBeInTheDocument();
+  it("en profil, propose les types de compte", () => {
+    mockAppData = appData(camille);
+    renderHome("camille");
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /Livret ou épargne réglementée/ })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: /Importer un CSV/ })).toBeInTheDocument();
+  });
+});
+
+describe("Accueil — états vides et téléphone", () => {
+  it("nouvel utilisateur : invitation à ajouter un compte ou importer un CSV", () => {
+    mockAppData = appData(camille, {
+      accounts: [], entries: [], history: [], accountHistory: {}, properties: [], propertyUpdates: [],
+      netWorth: { total: 0, total_savings: 0, total_equity: 0, latent_exit_tax: 0, properties: [] },
+      periodPerf: null, allocation: null, envelopeSummaries: [], maturities: [], ultimateTarget: null,
+    });
+    renderHome("camille");
+    expect(screen.getByText("Commence par ajouter un compte")).toBeInTheDocument();
+    expect(screen.queryByText("Patrimoine net")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Tout" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Importer un CSV" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/reglages");
   });
 
-  it("does NOT render per-account list (no AccountRowGroup category labels)", () => {
-    renderDashboard();
-    // Category labels that AccountRowGroup would render
-    expect(screen.queryByText(/^Sécurisé$/)).toBeNull();
-    expect(screen.queryByText(/^Marché$/)).toBeNull();
-    expect(screen.queryByText(/^Retraite$/)).toBeNull();
+  it("historique trop court : la courbe laisse place à une invitation", () => {
+    mockAppData = appData(camille, { history: camille.history.slice(-1) });
+    renderHome("camille");
+    expect(screen.getByText("Fais ton premier point pour voir ta courbe")).toBeInTheDocument();
   });
 
-  it("does NOT render MetricToggle group", () => {
-    renderDashboard();
-    expect(screen.queryByRole("group", { name: /métrique/i })).toBeNull();
-  });
-
-  it("does not render a balance list, and no longer shows the annual-objectives recap (moved to /objectifs)", () => {
-    renderDashboard();
-    // The objectives section was moved to /objectifs
-    expect(screen.queryByText("Mes objectifs annuels")).toBeNull();
-    expect(screen.queryByText("PEL Complété")).toBeNull();
-  });
-
-  it("section répartition totals (Actions & Fonds + Livrets + Immobilier) sum to netWorth.total", () => {
-    renderDashboard();
-    // Fixture: PEA=9000 (investissements), Livret A+PEL=5500+61200=66700 (livrets), immobilier equity=0
-    // sectionInvestTotal + sectionLivretTotal + sectionImmobilierTotal = 9000 + 66700 + 0 = 75700
-    // netWorth.total = total_savings + total_equity = 75700 + 0 = 75700
-    const { netWorth, projection, accounts: accs } = mockAppData;
-    const perAccount = projection?.per_account ?? [];
-
-    // Compute section totals using the real sidebarSection utility
-    const livretIds = accs
-      .filter((a: Parameters<typeof sidebarSection>[0] & { id: string }) =>
-        sidebarSection(a) === "livrets"
-      )
-      .map((a: { id: string }) => a.id);
-    const investIds = accs
-      .filter((a: Parameters<typeof sidebarSection>[0] & { id: string }) =>
-        sidebarSection(a) === "investissements"
-      )
-      .map((a: { id: string }) => a.id);
-
-    const sectionLivretTotal = perAccount
-      .filter((p: { account_id: string }) => livretIds.includes(p.account_id))
-      .reduce((s: number, p: { current_balance: number }) => s + p.current_balance, 0);
-    const sectionInvestTotal = perAccount
-      .filter((p: { account_id: string }) => investIds.includes(p.account_id))
-      .reduce((s: number, p: { current_balance: number }) => s + p.current_balance, 0);
-    const sectionImmobilierTotal = netWorth?.total_equity ?? 0;
-
-    expect(sectionLivretTotal + sectionInvestTotal + sectionImmobilierTotal).toBe(netWorth?.total);
-  });
-
-  it("shows a 'Cette année' line with savings YTD only (perf % coupée en v2)", () => {
-    renderDashboard();
-    // only the YEAR-03-15 entry (8400) is this year; YEAR-1 entry excluded
-    expect(screen.getByText(/Cette année/i)).toBeInTheDocument();
-    expect(screen.getByText(/\+8\s*400/)).toBeInTheDocument();   // épargné
-    expect(screen.queryByText(/\+3,2\s*%/)).toBeNull();          // perf YTD supprimée (v2)
-  });
-
-  it("shows savings-only on the 'Cette année' line when perf YTD is null", () => {
-    mockAppData = {
-      ...baseAppData,
-      periodPerf: { ...baseAppData.periodPerf, ytd: null },
-    } as unknown as typeof baseAppData;
-    renderDashboard();
-    expect(screen.getByText(/Cette année/i)).toBeInTheDocument();
-    expect(screen.getByText(/\+8\s*400/)).toBeInTheDocument();
-  });
-
-  it("hides the 'Cette année' line when there are no contributions this year and no perf YTD", () => {
-    mockAppData = {
-      ...baseAppData,
-      entries: [],
-      periodPerf: { ...baseAppData.periodPerf, ytd: null },
-    } as unknown as typeof baseAppData;
-    renderDashboard();
-    expect(screen.queryByText(/Cette année/i)).toBeNull();
-  });
-
-  it("shows a 'Crypto' section with its total when a crypto account exists (not double-counted in Actions & Fonds)", () => {
-    mockAppData = {
-      ...baseAppData,
-      accounts: [
-        ...baseAppData.accounts,
-        {
-          id: "crypto-1",
-          label: "Coinbase",
-          initial_balance: 2000,
-          target: 0,
-          color: "#ffc000",
-          target_history: {},
-          category: "market",
-          envelope_type: "other" as const,
-          asset_class: "crypto" as const,
-        },
-      ],
-      projection: {
-        ...baseAppData.projection,
-        per_account: [
-          ...baseAppData.projection.per_account,
-          {
-            account_id: "crypto-1",
-            current_balance: 2000,
-            target: 0,
-            progress_pct: 0,
-            monthly_avg_contribution: 0,
-            monthly_avg_gain: 0,
-            estimated_target_date: null,
-            on_track: true,
-          },
-        ],
-      },
-    } as unknown as typeof baseAppData;
-    renderDashboard();
-    expect(screen.getByText("Crypto")).toBeInTheDocument();
-    // Crypto total (2000) shown once, and NOT folded into the Actions & Fonds section
-    // (pea-1 alone = 9000, from the base fixture's per_account current_balance).
-    const cryptoBtn = screen.getByRole("button", { name: /crypto/i });
-    expect(cryptoBtn.textContent).toMatch(/2\s*000/);
-    const actionsBtn = screen.getByRole("button", { name: /actions & fonds/i });
-    expect(actionsBtn.textContent).toMatch(/9\s*000/);
-    expect(actionsBtn.textContent).not.toMatch(/11\s*000/);
-  });
-
-  it("does NOT show a 'Crypto' section when there are no crypto accounts", () => {
-    renderDashboard();
-    expect(screen.queryByText("Crypto")).toBeNull();
+  it("téléphone : sections titrées, cascade dans une feuille au toucher de la barre", () => {
+    phone = true;
+    renderHome();
+    expect(screen.queryByRole("heading", { level: 1, name: /Bonjour/ })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: /À surveiller/ })).toBeInTheDocument();
+    expect(document.querySelectorAll(".home-watch .ui-insights > li").length).toBeLessThanOrEqual(3);
+    expect(document.querySelector(".gb-card")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Voir d'où vient la variation" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Comptes ajoutés au suivi")).toBeInTheDocument();
   });
 });

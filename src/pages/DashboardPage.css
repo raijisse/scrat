@@ -1,13 +1,59 @@
-.dashboard-page {
+/* Accueil : le shell pose déjà padding et largeur ; ici, le seul rythme
+   vertical (24 px entre rangées, 28 px sous l'en-tête via .ui-ph). */
+.home {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--grid-gap);
+}
+.home > .ui-ph {
+  margin-bottom: 4px;
 }
 
-/* Une section est une SURFACE, pas une suite de lignes posées sur le fond.
-   Avant, tout le dashboard flottait directement sur --bg-primary et c'étaient
-   des bordures qui faisaient la séparation — d'où l'impression d'empilement
-   sans hiérarchie. Le fond de carte groupe, la bordure n'a plus à le faire. */
+/* Colonne de droite : le point en haut, « À surveiller » remplit le reste.
+   Rien ne rétrécit : le bloc d'action (overflow caché) perdait son bouton. */
+.home-side > * {
+  flex-shrink: 0;
+}
+.home-side > .home-watch {
+  flex: 1 0 auto;
+}
+
+/* Téléphone : sections titrées hors carte (28 px au-dessus, 12 dessous). */
+.home--phone > .ui-section-title {
+  margin: 16px 4px 0;
+}
+
+.home-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-3);
+}
+
+/* Premier chargement : la silhouette du héros, sans chiffres inventés. */
+.home-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 420px;
+}
+.home-sk {
+  display: block;
+  border-radius: var(--r-xs);
+  background: var(--bg-row-hover);
+  animation: home-sk-pulse 1.4s ease-in-out infinite;
+}
+.home-sk--label { width: 180px; height: 12px; }
+.home-sk--num { width: min(360px, 80%); height: 56px; }
+.home-sk--bar { width: min(560px, 100%); height: 10px; }
+.home-sk--chart { flex: 1; min-height: 200px; }
+@keyframes home-sk-pulse {
+  50% { opacity: 0.55; }
+}
+
+/* ── Hérité de l'ancien tableau de bord ───────────────────────────────────
+   Encore utilisé par AnnualObjectives (page Objectifs) : à déplacer avec lui
+   ou à supprimer quand la page Objectifs passe au kit. */
 .dashboard-section {
   display: flex;
   flex-direction: column;
@@ -16,101 +62,10 @@
   border-radius: 12px;
   padding: 14px 16px;
 }
-
-/* ── Section divider header ───────────────────────── */
 .dashboard-divider {
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 1.5px;
   color: var(--text-tertiary);
   font-weight: 600;
-  /* Plus de border-bottom : la surface sépare déjà. Une bordure ici ferait
-     doublon et c'est exactement ce que la refonte enlève. */
-}
-
-/* ── Répartition bar ──────────────────────────────── */
-.dashboard-repartition {
-  display: flex;
-  height: 6px;
-  border-radius: 4px;
-  overflow: hidden;
-  gap: 2px;
-}
-
-.dashboard-repartition-segment {
-  border-radius: 3px;
-  min-width: 4px;
-  /* Pas de transition sur `flex` : c'est une propriété de layout, donc un
-     recalcul complet à chaque frame — le même défaut que `width`, que
-     l'audit ne signale pas parce qu'il ne cherche pas ce nom-là. La barre ne
-     change qu'au rechargement des données, où le saut est invisible. */
-}
-
-/* ── Per-section clickable rows ───────────────────── */
-.dashboard-sections {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dashboard-section-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: none;
-  border: none;
-  padding: 8px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  text-align: left;
-  width: 100%;
-  color: var(--text-primary);
-  transition: background-color var(--d-fast) var(--ease);
-}
-
-/* La section est désormais --bg-card, donc le survol se décale d'un cran
-   plutôt que de virer au violet : le violet reste réservé à l'état actif.
-   --bg-row-hover et non --bg-elevated, qui vaut blanc comme la carte en
-   thème clair et donnerait un survol invisible. */
-.dashboard-section-row:hover {
-  background: var(--bg-row-hover);
-}
-
-.dashboard-section-row:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
-}
-
-.dashboard-section-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.dashboard-section-label {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.dashboard-section-total {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.dashboard-section-pct {
-  font-size: 11px;
-  color: var(--text-secondary);
-  min-width: 34px;
-  text-align: right;
-}
-
-/* Au doigt, ces lignes SONT la navigation : 32px passe le plancher AA de 24px
-   mais reste loin des 44pt recommandés pour une cible tactile primaire. */
-@media (max-width: 700px) {
-  .dashboard-section-row {
-    min-height: 44px;
-  }
 }

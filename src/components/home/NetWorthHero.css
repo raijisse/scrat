@@ -1,0 +1,147 @@
+/* Héros de l'accueil (maquette 1-accueil : padding 32/32/24, colonne de
+   droite alignée à droite, courbe pleine largeur dessous). */
+.nwh.ui-card--hero {
+  padding: var(--sp-6) var(--sp-6) var(--sp-5);
+}
+.nwh-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--sp-6);
+}
+.nwh-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.nwh-num {
+  display: block;
+  margin: 14px 0 0;
+}
+.nwh-story {
+  max-width: 600px;
+  margin-top: 14px;
+  color: var(--text-secondary);
+}
+.nwh-delta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.nwh-split {
+  max-width: 600px;
+}
+.nwh-split--tap {
+  margin: 0 -6px;
+  padding: 0 6px 4px;
+  border-radius: var(--r-control);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nwh-split--tap:focus {
+  outline: none;
+}
+.nwh-split--tap:focus-visible {
+  outline: 2px solid var(--violet);
+}
+
+.nwh-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-4);
+  max-width: 380px;
+  text-align: right;
+}
+
+/* En ligne : au téléphone la phrase se replie et le chevron suit le dernier mot. */
+.nwh-net {
+  display: inline;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.nwh-net .num {
+  font-size: var(--fs-2);
+  color: var(--text-bright);
+}
+.nwh-net-end {
+  white-space: nowrap;
+}
+.nwh-net .ui-glyph {
+  margin-left: 4px;
+  vertical-align: -2px;
+  color: var(--text-tertiary);
+}
+.nwh-net:hover {
+  color: var(--violet);
+}
+.nwh-net:hover .ui-glyph {
+  color: var(--violet);
+}
+
+.nwh-chart {
+  margin-top: 22px;
+}
+
+/* Rail (900–1199 px) et tablette : la colonne de droite passe sous le chiffre. */
+@media (max-width: 899px) {
+  .nwh-top {
+    flex-direction: column;
+    gap: var(--sp-5);
+  }
+  .nwh-side {
+    align-items: flex-start;
+    max-width: none;
+    text-align: left;
+  }
+  .nwh-side .ui-perf--end {
+    align-items: flex-start;
+    text-align: left;
+  }
+}
+
+/* ─── Téléphone : le héros est posé sur le fond, la courbe dans sa carte ─── */
+.nwh-phone {
+  padding: 14px 4px 0;
+}
+.nwh-phone .nwh-num {
+  margin-top: 10px;
+}
+.nwh-phone .nwh-story {
+  margin-top: 12px;
+  font-size: var(--fs-3);
+}
+.nwh-phone .nwh-delta {
+  margin-top: 14px;
+}
+.nwh-phone .nwh-split {
+  max-width: none;
+}
+.nwh-phone .nwh-net {
+  display: block;
+  margin-top: 12px;
+}
+
+.nwh-chart-card.ui-card {
+  padding: 16px 16px 14px;
+}
+.nwh-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.nwh-chart-head .ui-perf--inline .ui-perf-pct {
+  font-size: 15px;
+}
+.nwh-chart-card .nwh-seg {
+  margin-top: 12px;
+}

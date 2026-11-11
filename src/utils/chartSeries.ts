@@ -1,5 +1,8 @@
-import type { DailyPoint, PerfStat, PeriodPerf } from "../types";
-import type { Period } from "../components/PeriodTabs";
+import type { DailyPoint, PerfStat } from "../types";
+
+/** Fenêtre de la courbe de projection (page Objectifs). L'accueil a ses
+ *  propres périodes (utils/growth : GrowthPeriod). */
+export type Period = "1M" | "3M" | "1A" | "Tout";
 
 export interface ChartPoint {
   /** Timestamp ms, minuit local : abscisse temporelle du graphe. */
@@ -91,45 +94,9 @@ export function downsample(points: ChartPoint[], maxPoints = 1500): ChartPoint[]
   return sampled;
 }
 
-export function periodKey(period: Period): keyof PeriodPerf {
-  return ({ "1M": "m1", "3M": "m3", "1A": "y1", Tout: "all" } as const)[period];
-}
-
-export const PERIOD_DELTA_LABEL: Record<Period, string> = {
-  "1M": "sur 1 mois",
-  "3M": "sur 3 mois",
-  "1A": "sur 1 an",
-  Tout: "depuis l'origine",
-};
-
-/** Delta label for the selected period; « depuis le D mmm » when the data
- *  is shorter than the window (the backend clamps the perf the same way). */
-export function periodDeltaLabel(period: Period, points: ChartPoint[], today = new Date()): string {
-  const cutoff = periodCutoffIso(period, today);
-  if (cutoff == null || points.length === 0) return PERIOD_DELTA_LABEL[period];
-  if (points[0].date > cutoff) return `depuis le ${points[0].label}`;
-  return PERIOD_DELTA_LABEL[period];
-}
-
-export function formatPerfStat(
-  stat: PerfStat | null | undefined,
-  unit: "pct" | "eur",
-  money: (n: number, c?: string) => string,
-  currency: string,
-): string | undefined {
-  if (!stat) return undefined;
-  if (unit === "eur" || stat.gain_pct == null) {
-    return `${stat.gain_eur >= 0 ? "+" : ""}${money(stat.gain_eur, currency)}`;
-  }
-  return `${stat.gain_pct >= 0 ? "+" : ""}${stat.gain_pct.toFixed(1).replace(".", ",")} %`;
-}
-
 const fmtPct = (v: number, suffix: string) =>
   `${v >= 0 ? "+" : ""}${v.toFixed(1).replace(".", ",")}${suffix}`;
 
-export function isShortSpan(stat: PerfStat | null | undefined): boolean {
-  return stat?.return_span_days != null && stat.return_span_days < 365;
-}
 export function showAnnualized(stat: PerfStat | null | undefined): boolean {
   return stat?.return_span_days != null && stat.return_span_days > 365 && stat.return_annualized != null;
 }
@@ -149,14 +116,4 @@ export function formatAnnualized(stat: PerfStat | null | undefined): string | un
   const r = stat?.return_annualized;
   if (r == null) return undefined;
   return `≈ ${r >= 0 ? "+" : ""}${Math.round(r)} %/an`;
-}
-export function clampedPeriods(pp: PeriodPerf | null | undefined): Set<Period> {
-  const out = new Set<Period>();
-  const all = pp?.all?.return_span_days;
-  if (pp == null || all == null) return out;
-  (["1M", "3M", "1A"] as Period[]).forEach((p) => {
-    const dd = pp[periodKey(p)]?.return_span_days;
-    if (dd != null && dd === all) out.add(p);
-  });
-  return out;
 }
