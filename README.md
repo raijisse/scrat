@@ -1,341 +1,168 @@
 <p align="center">
-  <img src="public/scrat.png" width="120" alt="Scrat">
+  <img src="public/scrat.png" width="96" alt="">
 </p>
 
 <h1 align="center">Scrat</h1>
 
 <p align="center">
-  Personal savings tracker inspired by everyone's favorite acorn-obsessed squirrel.
-  <br>Built with <strong>Tauri 2</strong> (Rust) + <strong>React 19</strong> (TypeScript).
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Tauri-2.0-blue?logo=tauri" alt="Tauri 2">
-  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React 19">
-  <img src="https://img.shields.io/badge/Rust-2021-orange?logo=rust" alt="Rust">
-  <img src="https://img.shields.io/badge/Platform-macOS-lightgrey?logo=apple" alt="macOS">
+  Le suivi de patrimoine <strong>auto-hébergé</strong>, pensé pour l'épargne et la fiscalité françaises.<br>
+  Tes chiffres restent chez toi : un serveur, un dossier de données, aucun compte à créer nulle part.
 </p>
 
 ---
 
-## Features
+## En bref
 
-- **Savings tracking** — Monitor multiple investment accounts (Livret A, PEA, PER, PEE) toward yearly targets
-- **Portfolio tracking** — Live stock positions with Yahoo Finance quotes, gain/loss per line
-- **Projections** — Estimated target date based on contribution + capital gain trends
-- **Savings simulator** — "What if" slider to project target dates at different monthly amounts
-- **Monthly evolution** — Stacked area chart with contributions vs. gains breakdown
-- **Real estate** — Property tracking with estimated value, remaining mortgage (CRD), and equity
-- **Net worth** — Consolidated view: savings + portfolio value + property equity
-- **Ultimate target** — Long-term financial goal with progress tracking
-- **Multi-profile** — Separate profiles (e.g. couple), with per-property ownership shares
-- **Gamification** — Badges, milestones, streaks, and coin celebrations
-- **5 themes** — Midnight (neon), Charcoal (muted), Ink (light), Glacier (icy dark), Tundra (snowy light)
-- **Remote server** — `scrat-server` (Axum, port 3001) déployé sur une VM, exposé via Tailscale (voir Déploiement)
-- **iOS integration** — Static HTML dashboard via iCloud Drive + Siri Shortcuts
-- **Pull-to-refresh** — Touch-friendly mobile UX with loading indicators
+Scrat suit ton épargne **en saisie manuelle** : un solde de temps en temps, et l'app calcule le reste.
 
-## Architecture
+- **Livrets, PEA, PER, PEE, assurance-vie, CTO, immobilier** : chaque compte avec son enveloppe fiscale.
+- **Performance** : rendement par compte et global (TRI), part versée contre part gagnée, courbe du patrimoine.
+- **Titres** : positions avec cours Yahoo Finance, plus-values latentes, fiscalité de sortie estimée.
+- **Objectifs** : cibles annuelles par compte, objectif long terme, projection avec ou sans intérêts composés.
+- **Fiscalité française** : économie d'impôt des versements PER, plafonds, ancienneté des enveloppes.
+- **Foyer** : un profil par personne (le couple, un enfant), foyer fiscal commun, vue cumulée.
+- **Mode discret** : un clic masque tous les montants, pour montrer l'app sans dévoiler tes chiffres.
+- **Portabilité** : export complet en un fichier, restauration, import d'opérations en CSV.
 
-```mermaid
-graph TB
-    subgraph Frontend ["Frontend — React 19 + TypeScript"]
-        App[App.tsx]
-        WEB[WebApp.tsx]
-        AC[AccountCard]
-        TC[TotalCard]
-        MC[MonthlyChart]
-        PC[PropertyCard]
-        NWC[NetWorthCard]
-        UTC[UltimateTargetCard]
-        TF[TabbedForm]
-        EF[EntryForm]
-        PF[PropertyForm]
-        BDG[BadgesSection]
-        TT[ThemeToggle]
-        NYB[NewYearBanner]
+Interface en français, sur ordinateur comme sur téléphone (page web à ajouter à l'écran d'accueil).
 
-        App --> AC & TC & MC & PC & NWC & UTC & TF & BDG & TT & NYB
-        WEB --> AC & TC & MC & PC & NWC & UTC & BDG & TT
-        TF --> EF & PF
-    end
+> Captures d'écran : à venir.
 
-    subgraph Backend ["Backend — Rust"]
-        CMD[commands.rs<br>Tauri commands]
-        STR[storage.rs<br>JSON persistence]
-        AGG[aggregation.rs<br>Monthly snapshots]
-        PRJ[projection.rs<br>Target estimation]
-        NW[net_worth.rs<br>Equity calculation]
-        QT[quotes.rs<br>Yahoo Finance quotes]
-        DSH[dashboard.rs<br>HTML generation]
-        WS[web_server.rs<br>Mobile web server]
-        CMD --> STR & AGG & PRJ & NW & QT
-        STR --> DSH
-        WS --> STR & QT
-    end
+## Installation (Docker, 3 commandes)
 
-    subgraph Storage ["Storage — iCloud Drive"]
-        PRF[profiles.json]
-        DATA1[regis/data.json]
-        DATA2[eva/data.json]
-        HTML[dashboard.html]
-        ICN[icon.png]
-    end
-
-    App -- "invoke()" --> CMD
-    WEB -- "web-api.ts" --> WS
-    STR -- "read/write" --> PRF & DATA1 & DATA2
-    DSH -- "generates" --> HTML
-    HTML -. "iOS Quick Look" .-> iPhone[iPhone]
-    ICN -. "Shortcut icon" .-> iPhone
-```
-
-## Data Model
-
-```mermaid
-erDiagram
-    PROFILE ||--o{ APP_DATA : has
-    APP_DATA ||--o{ ACCOUNT : contains
-    APP_DATA ||--o{ ENTRY : contains
-    APP_DATA ||--o{ POSITION : contains
-    APP_DATA ||--o{ PROPERTY : contains
-    APP_DATA ||--o{ PROPERTY_UPDATE : contains
-
-    PROFILE {
-        string id
-        string name
-        string color
-    }
-    ACCOUNT {
-        string id
-        string label
-        float initial_balance
-        float target
-        string color
-        map target_history
-    }
-    ENTRY {
-        string id
-        string account_id
-        date date
-        float contribution
-        float balance
-    }
-    POSITION {
-        string id
-        string account_id
-        string ticker
-        float shares
-        float avg_cost
-    }
-    PROPERTY {
-        string id
-        string label
-        float purchase_price
-        float share
-    }
-    PROPERTY_UPDATE {
-        string id
-        string property_id
-        date date
-        float estimated_value
-        float crd
-    }
-```
-
-## Project Structure
-
-```
-scrat/
-├── src/                          # React frontend
-│   ├── App.tsx                   # Main desktop app
-│   ├── WebApp.tsx                # Mobile web app variant
-│   ├── web-main.tsx              # Web app entry point
-│   ├── web-api.ts                # HTTP API client for web version
-│   ├── invoke-adapter.ts         # Tauri invoke abstraction
-│   ├── types.ts                  # TypeScript interfaces
-│   ├── utils.ts                  # Currency formatting + theme helpers
-│   └── components/
-│       ├── AccountCard.tsx        # Account balance, progress, sparkline, portfolio
-│       ├── TotalCard.tsx          # Total savings + projection date
-│       ├── MonthlyChart.tsx       # Stacked area chart (Recharts)
-│       ├── PropertyCard.tsx       # Property value, CRD, equity
-│       ├── NetWorthCard.tsx       # Savings + equity = net worth
-│       ├── UltimateTargetCard.tsx # Long-term financial target
-│       ├── BadgesSection.tsx      # Gamification badges & achievements
-│       ├── CoinCelebration.tsx    # Coin animation on milestones
-│       ├── MilestoneToast.tsx     # Toast notification for milestones
-│       ├── NewYearBanner.tsx      # Yearly target update prompt
-│       ├── ThemeToggle.tsx        # Theme switcher (5 themes)
-│       ├── TabbedForm.tsx         # Entry / Property form tabs
-│       ├── EntryForm.tsx          # Add savings entry
-│       ├── PropertyForm.tsx       # Add property or valuation update
-│       ├── ProgressBar.tsx        # Gradient progress bar
-│       └── Sparkline.tsx          # Inline area chart with gradient fill
-├── public/
-│   ├── scrat.png                 # In-app header logo (3D acorn)
-│   └── scrat-icon.png            # macOS app icon (acorn on glacier bg)
-├── src-tauri/                    # Rust backend
-│   ├── Cargo.toml
-│   ├── src/
-│   │   ├── main.rs               # Entry point
-│   │   ├── lib.rs                # Tauri setup + command registration
-│   │   ├── commands.rs           # Tauri command handlers
-│   │   ├── storage.rs            # JSON file I/O, profile management
-│   │   ├── aggregation.rs        # Monthly snapshot computation
-│   │   ├── projection.rs         # Target date estimation
-│   │   ├── net_worth.rs          # Net worth calculation
-│   │   ├── quotes.rs             # Yahoo Finance quote fetching (with retry)
-│   │   ├── dashboard.rs          # Static HTML dashboard generator
-│   │   └── web_server.rs         # Axum web server (port 3001), lancé par bin/scrat-server
-│   └── icons/                    # App icons (all generated from scrat-icon.png)
-└── templates/                    # iOS Shortcuts integration
-    ├── dashboard-template.html    # JS-powered dashboard for Shortcuts
-    ├── data-partner.json          # Partner profile template
-    └── SHORTCUT-SETUP.md         # iOS Shortcut setup guide
-```
-
-## Getting Started
-
-### Prerequisites
-
-- [Rust](https://rustup.rs/) (stable)
-- [Node.js](https://nodejs.org/) (v20+)
-- [Tauri CLI](https://v2.tauri.app/start/create-project/)
-
-### Install & Run
+Il te faut une machine avec [Docker](https://docs.docker.com/get-docker/) : un ordinateur, un NAS,
+un Raspberry Pi 4/5 ou un petit serveur.
 
 ```bash
-# Install frontend dependencies
-npm install
-
-# Run in development mode (hot-reload)
-npm run tauri dev
-
-# Build for production
-npm run tauri build
+git clone <url-du-dépôt> scrat && cd scrat
+docker compose up -d --build
+docker compose logs scrat | grep "Première connexion"
+# → Première connexion : http://localhost:3001/?token=8f3c…
 ```
 
-### Run Tests
+Ouvre ce lien **une fois** : le navigateur mémorise ton code d'accès, puis Scrat te demande ton prénom
+(et celui de ton/ta conjoint·e si vous suivez votre patrimoine à deux) et t'aide à créer tes comptes.
+Le lien ne s'affiche qu'au tout premier démarrage ; le code reste lisible dans `data/config.json`.
+
+La première construction de l'image compile Scrat (quelques minutes, une seule fois par version).
+
+### Mettre à jour
 
 ```bash
-cargo test --manifest-path src-tauri/Cargo.toml
+git pull && docker compose up -d --build
 ```
 
-## Storage
+Fais un export (Réglages › Données) avant une mise à jour. Si tu reviens ensuite à une version
+plus ancienne, Scrat refuse les fichiers écrits par la version plus récente au lieu de les tronquer.
 
-Data is stored as JSON files in iCloud Drive for cross-device sync:
+## Accès depuis ton téléphone
 
-```
-~/Library/Mobile Documents/com~apple~CloudDocs/scrat/
-├── profiles.json           # Profile definitions
-├── dashboard.html          # Generated HTML dashboard (Glacier theme)
-├── icon.png                # App icon for iOS Shortcuts
-├── regis/
-│   └── data.json           # Accounts, entries, positions, properties
-└── eva/
-    └── data.json
-```
+Par défaut Scrat n'écoute que sur la machine qui l'héberge (`127.0.0.1:3001`) : rien n'est exposé
+sur internet. Pour y accéder depuis ton téléphone, le plus simple est [Tailscale](https://tailscale.com),
+un réseau privé entre tes appareils :
 
-## Themes
-
-| Theme | Style |
-|-------|-------|
-| **Midnight** | Dark with neon accents |
-| **Charcoal** | Dark with muted tones |
-| **Ink** | Light with high contrast |
-| **Glacier** | Dark icy blues and cyan (default) |
-| **Tundra** | Light snowy whites and soft blues |
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Desktop shell | [Tauri 2](https://v2.tauri.app/) |
-| Backend | Rust 2021 edition |
-| Frontend | React 19 + TypeScript 5.8 |
-| Bundler | Vite 7 |
-| Charts | Recharts 3 |
-| Web server | Axum (embedded + standalone) |
-| Stock quotes | Yahoo Finance API (with retry) |
-| Serialization | serde + serde_json |
-| Date handling | chrono |
-| Font | JetBrains Mono |
-
-## Auto-hébergement (Scaleway)
-
-Scrat s'auto-héberge sur une petite VM Scaleway (~**1,4 €/mois**) en **IPv6-only**, joignable **uniquement via Tailscale** (rien d'exposé sur l'internet public). Modèle : **un seul serveur** (le binaire Axum `scrat-server`, packagé par `deploy/Dockerfile`) + des **clients fins** (navigateur, app macOS, app iOS) qui pointent tous vers lui.
-
-> **⚠️ Pièges rencontrés au 1er déploiement — à connaître :**
-> - **cloud-init ne fait PAS l'install réseau en IPv6-only** : au 1er boot, pas d'IPv4/DHCP → métadonnées Scaleway injoignables (`DataSourceNone`) → les `runcmd` réseau échouent. L'IPv6 monte ensuite via SLAAC/RA (noyau), trop tard pour cloud-init. → **bootstrap manuel** (§5).
-> - **L'URL du serveur doit inclure `https://`** côté client (sinon l'app repart sur une URL relative → écran vide, pris à tort pour un souci de token). Le champ tolère désormais l'absence de schéma, mais mets `https://` par sécurité.
-> - **`tauri ios build` doit tourner HORS d'un shell sandboxé** (il utilise un socket localhost interne ; sandboxé → `WebSocket ConnectionRefused` → `ARCHIVE FAILED`).
-> - **Le DMG repollue Spotlight** : chaque build DMG monte un `/Volumes/dmg.*` → enregistrement fantôme dans LaunchServices → l'app disparaît de la recherche. Purge : `lsregister -u <path>` en boucle (le `-kill` a été retiré de macOS) puis `sudo mdutil -E /`.
-
-### 1. Prérequis (Mac)
 ```bash
-rustup target add x86_64-unknown-linux-gnu
-cargo install cargo-zigbuild
-brew install zig
+tailscale serve --bg 3001
+# → https://<ta-machine>.<ton-tailnet>.ts.net
 ```
-+ Docker Desktop lancé (BuildKit activé par défaut — **obligatoire**, cf. §7).
 
-### 2. Provisioning Scaleway
-Compte Scaleway **perso** (jamais Pictarine) :
-- Instance **Stardust1-S**, zone **fr-par-1**, image **Ubuntu 24.04**.
-- Réseau : **décocher l'IPv4 publique** (IPv6 seul → 0 € d'IP ; l'egress IPv6 joint bien Yahoo Finance + Tailscale).
-- Stockage : le **volume de boot** (Block Storage, ~10-20 Go). Il est **persistant + snapshotable** → `/var/lib/scrat` est un simple dossier dessus, **pas de 2ᵉ volume ni de `mkfs`**.
-- User-data : coller `deploy/cloud-init.yaml` après avoir remplacé `CHANGE_ME_console_password` par un mot de passe root (sert **uniquement** à la console série). Ce cloud-init ne fait que le non-réseau (mot de passe + `docker-compose.yml` + `mkdir /var/lib/scrat`) ; tout le réseau vient en §5.
+Installe Tailscale sur le téléphone, ouvre cette adresse, puis « Ajouter à l'écran d'accueil ».
+Pour que le lien de première connexion affiche directement cette adresse, renseigne
+`SCRAT_PUBLIC_URL` dans `compose.yaml`.
 
-### 3. Security Group Scaleway
-Entrant : **DROP total**, aucune règle. Tailscale n'a besoin d'aucun port entrant public — ceinture de sécurité en plus de l'`ufw` (posé en §5).
+Derrière un reverse proxy (Caddy, Traefik, NAS…), sers Scrat en HTTPS uniquement : c'est un outil
+financier, et le code d'accès circule dans chaque requête.
 
-### 4. Tailscale
-- Appliquer une policy ACL (cf. `deploy/tailscale-acl.example.json`) définissant `tag:scrat` + l'accès des 2 utilisateurs. Version minimale robuste : `acls` allow-all entre appareils du tailnet, `tagOwners: {"tag:scrat": ["autogroup:admin"]}`, bloc `ssh` autorisant `autogroup:member → tag:scrat` en `root`.
-- Générer une **auth key taguée `tag:scrat`** (console → Settings → Keys) — c'est elle qui **tague** la VM (l'ACL SSH ne vise que les nœuds tagués).
+Variante avancée, une petite VM joignable seulement via Tailscale :
+[docs/deploiement-vm-tailscale.md](docs/deploiement-vm-tailscale.md).
 
-### 5. Bootstrap (manuel — cloud-init ne le fait pas en IPv6-only)
-**a. Console série Scaleway** (instance → onglet *Console*), login `root` + le mot de passe du cloud-init → installer et joindre Tailscale :
+## Sauvegarde et restauration
+
+- **Tout est dans `./data`.** Sauvegarder Scrat = copier ce dossier (Scrat arrêté ou non : chaque
+  fichier est écrit de façon atomique).
+- **Réglages › Données › Exporter** télécharge un fichier JSON avec tous les profils, comptes,
+  opérations et foyers. Il ne contient **ni ton code d'accès ni les liens de partage**.
+- **Restaurer** remplace les données du serveur par celles d'un export. Avant d'écrire, Scrat copie
+  l'état actuel dans `data/_backups/`. Un profil supprimé part dans `data/_trash/` : rien n'est effacé.
+
+Détails du format et de ce qui est exclu : [docs/donnees-et-sauvegarde.md](docs/donnees-et-sauvegarde.md).
+
+## Importer ton historique (CSV)
+
+Réglages › Données › Importer des opérations. Une ligne par relevé :
+
+```csv
+date;compte;versement;solde
+31/01/2026;Livret A;100;12 450,30
+31/01/2026;PEA;300;8 912,10
+```
+
+L'en-tête est facultatif, les colonnes peuvent être dans n'importe quel ordre, le séparateur peut être
+`;` ou `,` (avec `,`, mets entre guillemets les montants à virgule). Tu associes ensuite chaque nom de
+compte du fichier à un compte de Scrat ; les lignes déjà saisies (même compte, même date, même solde)
+sont repérées et ignorées.
+
+## Ce qui sort de ton serveur
+
+Scrat n'envoie **aucune** donnée personnelle et n'a **aucune** télémétrie. Deux appels sortants existent :
+
+| Vers | Quoi | Quand |
+|------|------|-------|
+| Yahoo Finance (`query1.finance.yahoo.com`) | les **symboles** des titres et devises que tu suis (ex. `CW8.PA`, `EURUSD=X`) et tes recherches de titres | toutes les minutes tant que le serveur tourne (si tu suis des titres), et à l'ouverture de l'app |
+| Google Fonts | le téléchargement des polices par ton navigateur | au chargement de la page |
+
+Ni tes montants, ni tes comptes, ni ton nom ne partent avec ces requêtes. L'adresse IP du serveur
+(pour Yahoo) et celle de ton navigateur (pour Google Fonts) sont visibles de ces services.
+
+## Accès et partage
+
+Une instance Scrat = **un foyer de confiance**. Le code d'accès (dans `data/config.json`) donne
+l'écriture sur tous les profils de l'instance. Des liens de partage en **lecture seule** existent côté
+serveur (`/api/shares`) ; attention, ils donnent pour l'instant accès à **tous** les profils.
+
+## Configuration
+
+| Variable | Défaut | Rôle |
+|----------|--------|------|
+| `SCRAT_DATA_DIR` | — (obligatoire ; `/data` dans l'image) | dossier des données |
+| `SCRAT_BIND` | `127.0.0.1` (`0.0.0.0` dans l'image) | interface d'écoute |
+| `SCRAT_PORT` | port de `config.json` (`3001`) | port d'écoute |
+| `SCRAT_PUBLIC_URL` | `http://localhost:<port>` | adresse affichée dans le lien de première connexion |
+| `SCRAT_CACHE_DIR` | cache système (`/data/cache` dans l'image) | historique des cours (recalculable) |
+| `TZ` | `UTC` | fuseau horaire (`Europe/Paris` dans `compose.yaml`) |
+
+`GET /healthz` répond sans code d'accès (supervision) ; l'image Docker l'utilise pour son `HEALTHCHECK`.
+
+## Développement
+
+Prérequis : [Node.js](https://nodejs.org) 22, [Rust](https://rustup.rs) stable.
+
 ```bash
-curl -fsSL https://tailscale.com/install.sh | sh
-tailscale up --ssh --hostname=scrat --authkey=<auth-key-taguée>
+npm ci
+npm run build                     # le serveur sert ./dist
+SCRAT_DATA_DIR=./.dev-data cargo run --manifest-path src-tauri/Cargo.toml \
+  --no-default-features --bin scrat-server
+# → le lien de première connexion s'affiche (http://localhost:3001/?token=…)
 ```
-Vérifier que `scrat` apparaît (avec `tag:scrat`) dans la console Tailscale (*Machines*).
 
-**b. Depuis le Mac**, une fois `scrat` joignable en SSH (`ssh root@scrat`, ou via l'IPv6 + clé) — installer Docker + `ufw` + le répertoire de données :
+Tests :
+
 ```bash
-SCRAT_VM=root@scrat ./deploy/bootstrap.sh
+npx tsc --noEmit
+npm test
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features -- --test-threads=1
 ```
 
-### 6. Migration des données
-Copie propre (config + profils, sans les `.bak`/`dashboard.html`) du dataset JSON (Mac/iCloud) → `/var/lib/scrat` :
-```bash
-SRC="$HOME/Library/Mobile Documents/com~apple~CloudDocs/scrat"
-( cd "$SRC" && tar czf - config.json profiles.json households.json */data.json ) \
-  | ssh root@scrat 'tar xzf - -C /var/lib/scrat'
-```
-Le token d'accès est dans `/var/lib/scrat/config.json` (`web_token`).
+Conventions : interface en français ; commits au format conventionnel (`feat(…)`, `fix(…)`) ;
+un test pour toute logique de calcul. Chaque commande appelée par le
+front se câble sur ses couches (`command-map.ts` typé, `web-invoke.ts`, `web-api.ts`, route dans
+`web_server.rs`) : `src/__tests__/command-wiring.test.ts` vérifie la cohérence.
 
-### 7. Déploiement (depuis le Mac)
-```bash
-SCRAT_VM=root@scrat ./deploy/deploy.sh
-```
-`deploy.sh` : build front + cross-compile `scrat-server` (zigbuild) + image (`DOCKER_BUILDKIT=1` **obligatoire** pour honorer `deploy/Dockerfile.dockerignore` — sinon ~9,7 Go de contexte) + expédition sans registry (`docker save | ssh 'docker load'`) + `docker compose up -d` + `tailscale serve --https=443 → 127.0.0.1:3001`. Le conteneur tourne en `network_mode: host` sans `ports:` publiés (car `scrat-server` bind toujours `127.0.0.1`).
+Le dossier `src-tauri` contient aussi une app macOS (Tauri) qui n'est qu'un client léger du même
+serveur ; le navigateur suffit.
 
-### 8. Clients
-- **Navigateur** : `https://scrat.<tailnet>.ts.net` + token.
-- **App macOS** : `npm run tauri build` → installer `Scrat.app` (`ditto ... /Applications/Scrat.app`, ou depuis le `.dmg` si `targets` inclut `dmg`). Au lancement → menu **Scrat → Serveur… (⌘,)** → URL `https://…` + token (le modal affiche/édite la config courante).
-- **App iPhone** — build **hors sandbox** :
-  ```bash
-  APPLE_DEVELOPMENT_TEAM=B8B75S8243 npm run tauri ios build -- --debug --export-method debugging
-  xcrun devicectl device install app --device <device-id> \
-    src-tauri/gen/apple/build/arm64/Scrat.ipa
-  ```
-  Sur l'iPhone : approuver le profil dev (Réglages → VPN et gestion de l'appareil) + Mode développeur + **Tailscale connecté** → dans l'app, URL `https://…` + token.
+Architecture : [docs/architecture.md](docs/architecture.md).
 
-### 9. Durabilité
-Pas de backup nocturne : le disque de boot (Block Storage) est **persistant + snapshotable**. Recommandé : **snapshot planifié** du volume dans la console Scaleway. Backup offsite optionnel : `deploy/backup.sh` (rclone → Object Storage) reste dans le repo, à rebrancher via un cron + un remote rclone `scw` si besoin d'une copie hors-Scaleway.
+## Licence
 
-## License
-
-Private project.
+À venir. Tant qu'aucune licence n'est publiée, le code reste sous droit d'auteur, tous droits réservés.

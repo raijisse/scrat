@@ -8,6 +8,7 @@ import { AccountForm } from "./AccountForm";
 import { AccountEditModal } from "./AccountEditModal";
 import { DeleteAccountModal } from "./DeleteAccountModal";
 import { HouseholdModal } from "./HouseholdModal";
+import { FirstProfileForm, type FirstProfileValues } from "./onboarding/FirstProfileForm";
 import "./OnboardingWizard.css";
 import { Icon } from "./icons/Icon";
 
@@ -16,13 +17,16 @@ const STEPS: Step[] = ["welcome", "accounts", "foyer", "objective"];
 
 interface Props {
   onDone: () => void;
+  /** Installation neuve : aucun profil encore. L'accueil demande le prénom
+   *  (et celui du/de la conjoint·e) et crée le(s) profil(s). */
+  needsProfile?: boolean;
 }
 
-export function OnboardingWizard({ onDone }: Props) {
-  const { accounts, profiles, reload, currentProfile } = useAppData();
+export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
+  const { accounts, profiles, reload, currentProfile, createProfile } = useAppData();
   const tour = useTour();
   const [step, setStep] = useState<Step>("welcome");
-  const [mode, setMode] = useState<null | "fresh" | "examples">(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [addingSection, setAddingSection] = useState<null | "investissements" | "livrets">(null);
   const [editing, setEditing] = useState<Account | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
@@ -34,12 +38,22 @@ export function OnboardingWizard({ onDone }: Props) {
   const index = STEPS.indexOf(step);
   const back = () => { if (index > 0) setStep(STEPS[index - 1]); };
 
-  const clearDemo = async () => {
+  const begin = (profileId: string) => {
+    if (!isTourDone()) tour.start(profileId);
+    setStep("accounts");
+  };
+
+  /** Crée le profil de la personne (ouvert) puis celui du/de la conjoint·e
+   *  (sans basculer dessus), puis enchaîne comme « C'est parti ». */
+  const createFirstProfiles = async ({ name, partner }: FirstProfileValues) => {
     setBusy(true);
+    setProfileError(null);
     try {
-      for (const a of accounts) await invoke("delete_account", { accountId: a.id });
-      await reload();
-      setMode("fresh");
+      const me = await createProfile(name);
+      if (partner) await createProfile(partner, { switchTo: false });
+      begin(me.id);
+    } catch (e) {
+      setProfileError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -79,46 +93,39 @@ export function OnboardingWizard({ onDone }: Props) {
                 Scrat suit la <b>performance</b> de ton épargne et la <b>progression vers tes objectifs</b> —
                 de quoi rester motivé. Configurons tes comptes en deux minutes.
               </p>
-              <div className="onboarding-actions">
-                <button className="onboarding-primary" onClick={() => { if (!isTourDone()) tour.start(currentProfile); setStep("accounts"); }}>C'est parti</button>
-              </div>
+              {needsProfile && profiles.length === 0 ? (
+                <FirstProfileForm busy={busy} error={profileError} submitLabel="C'est parti" onSubmit={createFirstProfiles} />
+              ) : (
+                <div className="onboarding-actions">
+                  <button className="onboarding-primary" onClick={() => begin(currentProfile)}>C'est parti</button>
+                </div>
+              )}
             </div>
           )}
 
           {step === "accounts" && (
             <div className="onboarding-step">
               <h2 className="onboarding-step-title">Tes comptes</h2>
-              {mode === null ? (
-                <>
-                  <p className="onboarding-lead">Les comptes affichés sont des exemples. Comment démarrer ?</p>
-                  <div className="onboarding-actions">
-                    <button className="onboarding-primary" disabled={busy} onClick={clearDemo}>Repartir de zéro</button>
-                    <button className="onboarding-secondary" onClick={() => setMode("examples")}>Partir des exemples et adapter</button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <ul className="onboarding-account-list">
-                    {accounts.map((a) => (
-                      <li key={a.id} className="onboarding-account-row">
-                        <span>{a.label}</span>
-                        <span className="onboarding-account-actions">
-                          <button className="edit-btn" aria-label={`Éditer ${a.label}`} onClick={() => setEditing(a)}><Icon name="edit" /></button>
-                          <button className="edit-btn" aria-label={`Supprimer ${a.label}`} onClick={() => setDeleting(a)}><Icon name="close" /></button>
-                        </span>
-                      </li>
-                    ))}
-                    {accounts.length === 0 && <li className="onboarding-empty">Aucun compte — ajoute les tiens.</li>}
-                  </ul>
-                  <div className="onboarding-add-row">
-                    <button className="onboarding-secondary" onClick={() => setAddingSection("investissements")}>+ Compte d'investissement</button>
-                    <button className="onboarding-secondary" onClick={() => setAddingSection("livrets")}>+ Livret</button>
-                  </div>
-                  <div className="onboarding-actions">
-                    <button className="onboarding-primary" onClick={() => setStep("foyer")}>Continuer</button>
-                  </div>
-                </>
-              )}
+              <p className="onboarding-lead">Ajoute tes livrets et tes comptes d'investissement, avec leur solde du jour.</p>
+              <ul className="onboarding-account-list">
+                {accounts.map((a) => (
+                  <li key={a.id} className="onboarding-account-row">
+                    <span>{a.label}</span>
+                    <span className="onboarding-account-actions">
+                      <button className="edit-btn" aria-label={`Éditer ${a.label}`} onClick={() => setEditing(a)}><Icon name="edit" /></button>
+                      <button className="edit-btn" aria-label={`Supprimer ${a.label}`} onClick={() => setDeleting(a)}><Icon name="close" /></button>
+                    </span>
+                  </li>
+                ))}
+                {accounts.length === 0 && <li className="onboarding-empty">Aucun compte — ajoute les tiens.</li>}
+              </ul>
+              <div className="onboarding-add-row">
+                <button className="onboarding-secondary" onClick={() => setAddingSection("investissements")}>+ Compte d'investissement</button>
+                <button className="onboarding-secondary" onClick={() => setAddingSection("livrets")}>+ Livret</button>
+              </div>
+              <div className="onboarding-actions">
+                <button className="onboarding-primary" onClick={() => setStep("foyer")}>Continuer</button>
+              </div>
             </div>
           )}
 

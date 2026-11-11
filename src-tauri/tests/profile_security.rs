@@ -27,6 +27,7 @@ const PROFILE_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/portfolio/{p}/acc"),
     ("POST", "/api/currency/{p}"),
     ("POST", "/api/entry/{p}"),
+    ("POST", "/api/entries/{p}"),
     ("DELETE", "/api/entry/{p}/e1"),
     ("DELETE", "/api/account/{p}/a1"),
     ("PUT", "/api/account/{p}/a1"),
@@ -109,7 +110,7 @@ async fn every_profile_route_rejects_unsafe_ids_with_400() {
             let uri = path.replace("{p}", bad);
             let (status, body) = send(request(method, &uri, OWNER)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {uri} → {status} {body}");
-            assert!(body.contains("identifiant de profil invalide"), "{method} {uri} → {body}");
+            assert!(body.to_lowercase().contains("identifiant de profil invalide"), "{method} {uri} → {body}");
         }
     }
     assert!(!dir.join("escaped").exists());
@@ -143,9 +144,11 @@ async fn readonly_get_of_unknown_profile_creates_nothing() {
 
 #[tokio::test]
 async fn readonly_get_of_known_profile_without_data_writes_nothing() {
-    // « regis » est connu (liste par défaut) mais n'a pas encore de data.json :
-    // la lecture renvoie les données par défaut sans les écrire.
+    // « regis » est connu (listé dans profiles.json : premier lancement neutre,
+    // plus de liste par défaut) mais n'a pas encore de data.json : la lecture
+    // renvoie des données vides sans les écrire.
     let (dir, _guard) = common::set_temp_data_dir("sec-ro-known");
+    storage::add_profile(storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
     let share = storage::add_share("Marie".into(), None).unwrap();
     let before = files_under(&dir);
     let (status, body) = send(request("GET", "/api/all/regis", &share.token)).await;
@@ -157,6 +160,8 @@ async fn readonly_get_of_known_profile_without_data_writes_nothing() {
 #[tokio::test]
 async fn owner_write_to_known_profile_still_creates_its_data() {
     let (dir, _guard) = common::set_temp_data_dir("sec-owner-write");
+    // Profil créé par l'onboarding (aucun profil implicite au premier lancement).
+    storage::add_profile(storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
     let body = r#"{"account_id":"livret-a","date":"2026-11-11","contribution":0.0,"balance":100.0}"#;
     let req = Request::builder()
         .method("POST").uri("/api/entry/regis")

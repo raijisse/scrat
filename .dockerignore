@@ -1,0 +1,16 @@
+# Contexte de build du Dockerfile racine. (deploy/Dockerfile a son propre
+# deploy/Dockerfile.dockerignore, prioritaire avec BuildKit.)
+.git
+.claude
+.superpowers
+node_modules
+dist
+dist-web
+data
+*.log
+src-tauri/target
+src-tauri/gen
+src/__harness__
+docs
+deploy
+templates

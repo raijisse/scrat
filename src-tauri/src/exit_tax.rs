@@ -206,7 +206,7 @@ mod tests {
     }
 
     fn data(accounts: Vec<Account>, entries: Vec<Entry>) -> AppData {
-        let mut d = AppData::default_data();
+        let mut d = AppData::sample_data();
         d.accounts = accounts;
         d.entries = entries;
         d

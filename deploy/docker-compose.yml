@@ -2,9 +2,10 @@ services:
   scrat:
     image: scrat:${SCRAT_TAG:-latest}
     restart: unless-stopped
-    # `scrat-server` bind TOUJOURS 127.0.0.1 (jamais 0.0.0.0 — cf.
-    # src-tauri/src/web_server.rs `let addr = format!("127.0.0.1:{}", port)`,
-    # aucune variable d'env ne permet de changer ça). Avec le bridge Docker
+    # `scrat-server` bind 127.0.0.1 par défaut (SCRAT_BIND non défini ici —
+    # l'image publique du Dockerfile racine, elle, met SCRAT_BIND=0.0.0.0 et
+    # publie le port ; ce déploiement-ci garde le modèle loopback + host,
+    # inchangé). Avec le bridge Docker
     # par défaut, un `ports: "127.0.0.1:3001:3001"` NE PEUT PAS atteindre ce
     # socket : le NAT du port-publish arrive sur l'interface eth0 du
     # conteneur, jamais sur son loopback interne — la connexion reste sans

@@ -7,6 +7,8 @@ import { useTour } from "../components/tour/TourProvider";
 import { getPeer, setPeer, clearPeer } from "../utils/peer";
 import { isIOS } from "../platform";
 import { getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale } from "../utils/appearance";
+import { ProfilesSettings } from "../components/settings/ProfilesSettings";
+import { DataSettings } from "../components/settings/DataSettings";
 import "./SettingsPage.css";
 
 const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "CAD", "JPY"];
@@ -110,6 +112,9 @@ export function SettingsPage() {
           {srvSaved && <p className="settings-hint settings-hint-ok">Enregistré ✓ — relance l'app pour recharger.</p>}
         </section>
       )}
+
+      <ProfilesSettings />
+      <DataSettings />
 
       <section className="settings-card">
         <h2 className="settings-section-title">Aide</h2>

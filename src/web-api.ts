@@ -53,7 +53,12 @@ async function handleResponse<T>(res: Response): Promise<T> {
     window.dispatchEvent(new CustomEvent("scrat-unauthorized"));
     throw new Error("Unauthorized");
   }
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    // The server answers business errors with a user-facing French message
+    // (e.g. "Impossible de supprimer le dernier profil"): surface it.
+    const detail = typeof res.text === "function" ? await res.text().catch(() => "") : "";
+    throw new Error(detail.trim() || `${res.status} ${res.statusText}`);
+  }
   return res.json();
 }
 
@@ -77,6 +82,48 @@ export function getProfiles(): Promise<Profile[]> {
 
 export function addProfile(id: string, name: string, color: string): Promise<Profile> {
   return postJson("/api/profiles", { id, name, color });
+}
+
+/** Renames a profile (display name only — the id never changes). */
+export function renameProfile(id: string, name: string): Promise<Profile> {
+  return fetch(`${_apiBase}/api/profiles/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ name }),
+  }).then((r) => handleResponse(r));
+}
+
+/** Deletes a profile: the server moves its folder to a dated trash
+ *  (nothing is erased) and refuses to delete the last profile. */
+export function deleteProfile(id: string): Promise<{ deleted: string; trash: string }> {
+  return fetch(`${_apiBase}/api/profiles/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  }).then((r) => handleResponse(r));
+}
+
+/** Whole instance as one versioned JSON object (`format: "scrat-export"`).
+ *  Excludes the access code and share links. Owner token only. */
+export function exportData(): Promise<unknown> {
+  return get("/api/export");
+}
+
+/** Restores an export (replaces profiles, data, households). The server
+ *  validates it, refuses a file from a newer Scrat, and keeps a copy of
+ *  the previous state in `_backups/`. */
+export function importData(bundle: unknown): Promise<{ profiles: number; backup: string }> {
+  return postJson("/api/import", bundle);
+}
+
+/** Batch of operations (CSV import) in one atomic write; duplicates
+ *  (account, date, balance to the cent) are skipped server-side. */
+export function importEntries(
+  profile: string,
+  entries: { accountId: string; date: string; contribution: number; balance: number }[],
+): Promise<{ added: number; skipped: number }> {
+  return postJson(`/api/entries/${profile}`, {
+    entries: entries.map((e) => ({ account_id: e.accountId, date: e.date, contribution: e.contribution, balance: e.balance })),
+  });
 }
 
 export function getAccounts(profile: string): Promise<Account[]> {

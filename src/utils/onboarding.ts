@@ -1,21 +1,20 @@
-import type { Account, Entry, Position, UltimateTarget } from "../types";
+import type { Account, Entry, Position, Property, UltimateTarget } from "../types";
 
-// The 4 demo accounts seeded by the backend default_data().
-const SEEDED_IDS = ["livret-a", "per", "pee", "pea"];
-
-/** True when this profile's data is the untouched seeded demo (per-profile signals
- *  only — households live in a global file, so they are deliberately not checked). */
-export function isUntouchedDemo(
+/** True when this profile holds nothing yet: a brand-new profile (the server
+ *  no longer seeds demo accounts). Per-profile signals only — households live
+ *  in a global file, so they are deliberately not checked. */
+export function isBlankProfile(
   accounts: Account[],
   entries: Entry[],
   allPositions: Position[],
   ultimateTarget: UltimateTarget | null,
+  properties: Property[] = [],
 ): boolean {
   return ultimateTarget == null
+    && accounts.length === 0
     && entries.length === 0
     && allPositions.length === 0
-    && accounts.length === SEEDED_IDS.length
-    && accounts.every((a) => SEEDED_IDS.includes(a.id));
+    && properties.length === 0;
 }
 
 export function onboardingKey(profile: string): string {

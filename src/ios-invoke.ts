@@ -26,6 +26,7 @@ const WRITES = new Set([
   "delete_entry", "delete_account", "add_account", "update_account",
   "set_currency", "set_household", "delete_household",
   "set_pace_override", "set_projection_interest", "add_profile",
+  "rename_profile", "delete_profile", "import_data", "import_entries",
   "set_account_asset_class", "set_position_asset_class",
 ]);
 

@@ -41,6 +41,10 @@
 .onboarding-empty { color: var(--text-secondary); font-size: 13px; padding: 8px 0; }
 .onboarding-add-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .onboarding-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; margin-bottom: 12px; color: var(--text-secondary); }
+.onboarding-profile-form { display: flex; flex-direction: column; }
+.onboarding-checkbox { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; cursor: pointer; }
+.onboarding-checkbox input { margin-top: 2px; accent-color: var(--violet); }
+.onboarding-error { color: var(--red); font-size: 12px; margin: 0; }
 
 .onboarding-progress { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
 .onboarding-back { background: transparent; border: none; color: var(--text-secondary); font-family: var(--font-family); font-size: 12px; cursor: pointer; padding: 0; }

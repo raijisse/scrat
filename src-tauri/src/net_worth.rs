@@ -89,6 +89,7 @@ mod tests {
 
     fn base_data() -> AppData {
         AppData {
+            schema_version: 0,
             accounts: vec![Account {
                 id: "pea".into(),
                 label: "PEA".into(),

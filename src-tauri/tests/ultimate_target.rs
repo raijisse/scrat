@@ -8,7 +8,7 @@ fn clear_ultimate_target_removes_it() {
     let (_tmp, _guard) = common::set_temp_data_dir("clear-ultimate");
     let profile = "test";
 
-    let mut data = AppData::default_data();
+    let mut data = AppData::sample_data();
     data.ultimate_target = Some(UltimateTarget {
         amount: 500000.0,
         target_date: NaiveDate::from_ymd_opt(2040, 12, 31),

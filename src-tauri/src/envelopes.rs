@@ -217,7 +217,7 @@ mod tests {
     }
 
     fn data_with(acc: Account, entries: Vec<Entry>) -> AppData {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![acc];
         data.entries = entries;
         data
@@ -295,7 +295,7 @@ mod tests {
     fn test_pea_pme_ceiling_is_shared_with_pea() {
         // Loi PACTE (CMF L221-32-1) : 225 000 € de versements cumulés PEA + PEA-PME.
         // PEA plein à 150 000 → il ne reste que 75 000 sur le PEA-PME.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![
             deposits_account("pea", EnvelopeType::Pea, 150_000.0),
             deposits_account("pme", EnvelopeType::PeaPme, 0.0),
@@ -313,7 +313,7 @@ mod tests {
     fn test_pea_remaining_bounded_by_shared_ceiling() {
         // PEA-PME déjà à 200 000 : le PEA (10 000 versés) ne peut plus recevoir que
         // 15 000, pas 140 000.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![
             deposits_account("pea", EnvelopeType::Pea, 10_000.0),
             deposits_account("pme", EnvelopeType::PeaPme, 200_000.0),
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn test_pea_pme_alone_keeps_its_own_ceiling() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![deposits_account("pme", EnvelopeType::PeaPme, 25_000.0)];
         data.entries = vec![];
         let all = compute_envelope_summaries(&data);
@@ -410,7 +410,7 @@ mod tests {
     }
 
     fn data_with_account(acc: Account) -> AppData {
-        let mut d = AppData::default_data();
+        let mut d = AppData::sample_data();
         d.accounts = vec![acc];
         d.entries = vec![];
         d

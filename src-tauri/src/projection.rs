@@ -263,6 +263,7 @@ mod tests {
 
     fn make_data(entries: Vec<Entry>) -> AppData {
         AppData {
+            schema_version: 0,
             accounts: vec![Account {
                 id: "pea".into(), label: "PEA".into(),
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),

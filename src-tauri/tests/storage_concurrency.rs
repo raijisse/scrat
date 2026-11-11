@@ -6,7 +6,7 @@ use std::env;
 #[test]
 fn save_data_is_atomic_and_roundtrips() {
     let (dir, _env) = common::set_temp_data_dir("atomic");
-    let mut data = storage::AppData::default_data();
+    let mut data = storage::AppData::sample_data();
     data.currency = "USD".to_string();
 
     storage::save_data("regis", &data).expect("save should succeed");
@@ -84,7 +84,7 @@ fn save_data_backs_up_previous_version_before_overwrite() {
     // erroneous overwrite (e.g. default data over real data) stays recoverable.
     let (dir, _env) = common::set_temp_data_dir("backup");
 
-    let mut real = storage::AppData::default_data();
+    let mut real = storage::AppData::sample_data();
     real.currency = "EUR".to_string();
     real.entries.push(storage::Entry {
         id: "keep-me".to_string(),
@@ -98,7 +98,7 @@ fn save_data_backs_up_previous_version_before_overwrite() {
     storage::save_data("regis", &real).expect("first save should succeed");
 
     // Simulate the destructive overwrite with fresh default data.
-    let mut clobber = storage::AppData::default_data();
+    let mut clobber = storage::AppData::sample_data();
     clobber.currency = "USD".to_string();
     storage::save_data("regis", &clobber).expect("second save should succeed");
 

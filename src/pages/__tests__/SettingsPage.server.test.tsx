@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { getPeer } from "../../utils/peer";
 
 vi.mock("../../platform", () => ({ isTauri: true, isIOS: true }));
-vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload: vi.fn(), currentProfile: "regis" }) }));
+vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload: vi.fn(), currentProfile: "regis", profiles: [], households: [] }) }));
 vi.mock("../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden: false, toggle: vi.fn() }) }));
 vi.mock("../../components/tour/TourProvider", () => ({ useTour: () => ({ start: vi.fn() }) }));
 vi.mock("../../invoke-adapter", () => ({ invoke: vi.fn().mockResolvedValue("EUR") }));

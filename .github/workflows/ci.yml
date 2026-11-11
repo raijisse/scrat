@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  front:
+    name: Front (tsc + vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  server:
+    name: Serveur (cargo test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # Serveur seul (sans l'app Tauri ni ses dépendances système). Les tests
+      # pointent chacun SCRAT_DATA_DIR vers un dossier temporaire ; un seul
+      # thread car ils modifient des variables d'environnement.
+      - run: cargo test --locked --no-default-features -- --test-threads=1
+      - run: cargo build --locked --no-default-features --bin scrat-server

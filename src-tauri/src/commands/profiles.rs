@@ -10,9 +10,18 @@ pub fn get_profiles() -> Result<Vec<Profile>, String> {
     Ok(config.profiles)
 }
 
+/// Current profile, or the instance's first profile when none was chosen yet
+/// ("" on a fresh install: the onboarding creates the first one).
 #[tauri::command]
 pub fn get_current_profile(state: State<'_, AppState>) -> String {
-    state.current_profile.lock().unwrap().clone()
+    let current = state.current_profile.lock().unwrap().clone();
+    if !current.is_empty() {
+        return current;
+    }
+    storage::load_profiles()
+        .ok()
+        .and_then(|c| c.profiles.first().map(|p| p.id.clone()))
+        .unwrap_or_default()
 }
 
 #[tauri::command]

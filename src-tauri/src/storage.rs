@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -10,7 +10,7 @@ use uuid::Uuid;
 /// Process-global write lock. Serializes the load→mutate→save critical section
 /// of every mutating function so concurrent writers cannot lose updates.
 /// NOTE: never call this from inside load_data/save_data — std Mutex is not reentrant.
-fn write_lock() -> MutexGuard<'static, ()> {
+pub(crate) fn write_lock() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
@@ -38,6 +38,13 @@ pub enum StorageError {
     /// Id de profil hors du motif sûr (cf. validate_profile_id) : il deviendrait
     /// un chemin disque arbitraire. Le serveur répond 400.
     InvalidProfile(String),
+    /// Malformed input (empty name, bad import file…). User-facing message. → 400.
+    Invalid(String),
+    /// Unknown resource (profile…). User-facing message. → 404.
+    NotFound(String),
+    /// A data file written by a newer Scrat (higher `schema_version`): refused
+    /// rather than silently dropping the fields this binary doesn't know. → 409.
+    TooNew { found: u32, supported: u32 },
 }
 
 impl fmt::Display for StorageError {
@@ -46,7 +53,14 @@ impl fmt::Display for StorageError {
             StorageError::Io(e) => write!(f, "I/O error: {}", e),
             StorageError::Json(e) => write!(f, "JSON error: {}", e),
             StorageError::Conflict(msg) => write!(f, "{}", msg),
-            StorageError::InvalidProfile(id) => write!(f, "identifiant de profil invalide : {id:?}"),
+            StorageError::InvalidProfile(id) => write!(f, "Identifiant de profil invalide : « {id} »"),
+            StorageError::Invalid(msg) => write!(f, "{}", msg),
+            StorageError::NotFound(msg) => write!(f, "{}", msg),
+            StorageError::TooNew { found, supported } => write!(
+                f,
+                "Données au format {found}, écrites par une version plus récente de Scrat \
+                 (ce serveur lit jusqu'au format {supported}) : mets Scrat à jour."
+            ),
         }
     }
 }
@@ -86,7 +100,7 @@ pub enum EnvelopeType {
 }
 
 impl EnvelopeType {
-    /// Derived grouping kept for TotalCard / dashboard répartition
+    /// Derived grouping (safe / market / retirement) for the répartition views
     /// (replaces the old free-text `category` field).
     /// PEE = épargne salariale investie en fonds → marché (Régis 2026-06-12).
     pub fn category(&self) -> &'static str {
@@ -273,8 +287,17 @@ pub struct PaceOverride {
     pub included: bool,  // true = force-inclure un mois que l'auto-détection exclut
 }
 
+/// Version of the on-disk data format (`data.json` and export bundles).
+/// Files written before versioning have no key → read as 0, which is
+/// compatible with 1 (v1 only added the key itself). Bump it — and add a
+/// step to `migrate_schema` — whenever a change is not backward compatible.
+pub const SCHEMA_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
+    /// See `SCHEMA_VERSION`. 0 = legacy file without the key.
+    #[serde(default)]
+    pub schema_version: u32,
     pub accounts: Vec<Account>,
     pub entries: Vec<Entry>,
     #[serde(default)]
@@ -324,18 +347,17 @@ fn epoch() -> DateTime<Utc> {
 }
 
 impl AppData {
-    pub fn default_data() -> Self {
+    /// Data of a brand-new profile: nothing at all. A new user (or a second
+    /// household member) starts from a blank slate — no seeded accounts.
+    pub fn empty() -> Self {
+        let year = chrono::Local::now().date_naive().year();
         AppData {
-            accounts: vec![
-                Account { id: "livret-a".into(), label: "Livret A".into(), initial_balance: 18700.0, target: 22250.0, color: "#00ff9f".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::LivretA, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-                Account { id: "per".into(), label: "PER".into(), initial_balance: 3750.0, target: 6000.0, color: "#b388ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Per, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-                Account { id: "pee".into(), label: "PEE Picta".into(), initial_balance: 2100.0, target: 6000.0, color: "#ffb300".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pee, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-                Account { id: "pea".into(), label: "PEA".into(), initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(), target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch() },
-            ],
+            schema_version: SCHEMA_VERSION,
+            accounts: vec![],
             entries: vec![],
             properties: vec![],
             property_updates: vec![],
-            objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            objective_deadline: NaiveDate::from_ymd_opt(year, 12, 31).unwrap(),
             badges: HashMap::new(),
             ultimate_target: None,
             currency: "EUR".into(),
@@ -348,6 +370,38 @@ impl AppData {
             modified_at: epoch(),
         }
     }
+
+    /// Test fixture: four typical French envelopes with round, fictitious
+    /// amounts. Never written for a real profile (see `empty()`); kept `pub`
+    /// because the integration tests under `tests/` link the library as-is.
+    pub fn sample_data() -> Self {
+        let acc = |id: &str, label: &str, initial: f64, target: f64, color: &str, envelope_type: EnvelopeType| Account {
+            id: id.into(), label: label.into(), initial_balance: initial, target, color: color.into(),
+            target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
+            needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch(),
+        };
+        AppData {
+            accounts: vec![
+                acc("livret-a", "Livret A", 18700.0, 22250.0, "#00ff9f", EnvelopeType::LivretA),
+                acc("per", "PER", 3750.0, 6000.0, "#b388ff", EnvelopeType::Per),
+                acc("pee", "PEE", 2100.0, 6000.0, "#ffb300", EnvelopeType::Pee),
+                acc("pea", "PEA", 12500.0, 23000.0, "#00d4ff", EnvelopeType::Pea),
+            ],
+            objective_deadline: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            ..AppData::empty()
+        }
+    }
+}
+
+/// Validates the schema version of a freshly parsed file and brings it up to
+/// `SCHEMA_VERSION` in memory. Refuses files from a newer Scrat.
+pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
+    if data.schema_version > SCHEMA_VERSION {
+        return Err(StorageError::TooNew { found: data.schema_version, supported: SCHEMA_VERSION });
+    }
+    // 0 → 1: the key did not exist yet; nothing else changed.
+    data.schema_version = SCHEMA_VERSION;
+    Ok(())
 }
 
 // --- Web config ---
@@ -368,17 +422,24 @@ fn config_file_path() -> PathBuf {
 }
 
 pub fn load_config() -> Result<WebConfig, StorageError> {
+    load_or_init_config().map(|(config, _)| config)
+}
+
+/// Reads config.json, creating it (with a fresh access code) on the very
+/// first start. The bool is true when it was just created — the server then
+/// prints the first-login link once.
+pub fn load_or_init_config() -> Result<(WebConfig, bool), StorageError> {
     let path = config_file_path();
     if path.exists() {
         let content = fs::read_to_string(&path)?;
-        Ok(serde_json::from_str(&content)?)
+        Ok((serde_json::from_str(&content)?, false))
     } else {
         let config = WebConfig {
             web_token: Uuid::new_v4().to_string().replace("-", ""),
             port: 3001,
         };
         save_config(&config)?;
-        Ok(config)
+        Ok((config, true))
     }
 }
 
@@ -530,7 +591,7 @@ pub struct ProfilesConfig {
     pub profiles: Vec<Profile>,
 }
 
-fn base_dir() -> PathBuf {
+pub(crate) fn base_dir() -> PathBuf {
     resolve_base_dir().unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -599,77 +660,68 @@ fn profiles_file_path() -> PathBuf {
     base_dir().join("profiles.json")
 }
 
-/// Noms d'entrées de base_dir qui ne sont pas des profils (le cache de cours
-/// vit dans /data/cache sur la VM, cf. deploy/Dockerfile).
-const RESERVED_PROFILE_IDS: &[&str] = &["cache"];
-
-/// L'id de profil vient du chemin HTTP et devient un nom de dossier : seul un
-/// slug sûr passe (`^[a-z0-9][a-z0-9_-]{0,63}$`, hors noms réservés), ce qui
-/// exclut séparateurs, « .. », chemins absolus et collisions avec base_dir.
-/// Même alphabet que slugify() côté front (src/utils/profileId.ts).
-pub fn validate_profile_id(id: &str) -> Result<(), StorageError> {
-    let bytes = id.as_bytes();
-    let valid = !bytes.is_empty()
-        && bytes.len() <= 64
-        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
-        && bytes.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-        && !RESERVED_PROFILE_IDS.contains(&id);
-    if valid { Ok(()) } else { Err(StorageError::InvalidProfile(id.to_string())) }
-}
-
-/// Un profil existe s'il est listé dans profiles.json (ou la liste par défaut
-/// tant que le fichier n'existe pas) ou s'il a déjà un data.json. Lecture pure.
-pub fn profile_exists(id: &str) -> Result<bool, StorageError> {
-    validate_profile_id(id)?;
-    if data_file_path(id).exists() {
-        return Ok(true);
-    }
-    let config = read_profiles()?.unwrap_or_else(default_profiles);
-    Ok(config.profiles.iter().any(|p| p.id == id))
-}
-
-fn profile_dir(profile: &str) -> PathBuf {
+pub(crate) fn profile_dir(profile: &str) -> PathBuf {
     base_dir().join(profile)
+}
+
+/// Names that live next to the profile folders in the data dir and must
+/// never be taken as a profile id (`cache` = SCRAT_CACHE_DIR in Docker,
+/// /data/cache on the VM). `_trash` / `_backups` are excluded by the pattern.
+const RESERVED_PROFILE_IDS: &[&str] = &["cache", "config", "profiles", "households", "shares"];
+
+/// Single source of truth for profile ids. The id comes from the HTTP path and
+/// becomes a folder name under the data dir: lowercase slug only
+/// (`^[a-z0-9][a-z0-9_-]{0,63}$`), never a reserved name — which excludes
+/// separators, `..`, absolute paths and collisions with the data dir's files.
+/// The front builds ids with `uniqueProfileId` (same alphabet,
+/// src/utils/profileId.ts). Rejected ids → `InvalidProfile` (HTTP 400).
+pub fn validate_profile_id(id: &str) -> Result<(), StorageError> {
+    let mut chars = id.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    if !first_ok || !rest_ok || id.len() > 64 || RESERVED_PROFILE_IDS.contains(&id) {
+        return Err(StorageError::InvalidProfile(id.to_string()));
+    }
+    Ok(())
+}
+
+/// Display names: trimmed, non-empty, at most 60 characters.
+pub(crate) fn clean_profile_name(name: &str) -> Result<String, StorageError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(StorageError::Invalid("Le nom du profil ne peut pas être vide".into()));
+    }
+    if name.chars().count() > 60 {
+        return Err(StorageError::Invalid("Le nom du profil est trop long (60 caractères max.)".into()));
+    }
+    Ok(name.to_string())
 }
 
 fn data_file_path(profile: &str) -> PathBuf {
     profile_dir(profile).join("data.json")
 }
 
-pub fn dashboard_file_path(profile: &str) -> PathBuf {
-    profile_dir(profile).join("dashboard.html")
-}
-
-pub fn unified_dashboard_path() -> PathBuf {
-    base_dir().join("dashboard.html")
-}
-
-fn default_profiles() -> ProfilesConfig {
-    ProfilesConfig {
-        profiles: vec![
-            Profile { id: "regis".into(), name: "Régis".into(), color: "#00ff9f".into() },
-        ],
-    }
-}
-
-fn read_profiles() -> Result<Option<ProfilesConfig>, StorageError> {
-    let path = profiles_file_path();
-    if !path.exists() {
-        return Ok(None);
-    }
-    let content = fs::read_to_string(&path)?;
-    Ok(Some(serde_json::from_str(&content)?))
-}
-
+/// Profiles of this instance. A fresh install has none (and nothing is
+/// written here): the first profile is created by the onboarding.
 pub fn load_profiles() -> Result<ProfilesConfig, StorageError> {
-    match read_profiles()? {
-        Some(config) => Ok(config),
-        None => {
-            let config = default_profiles();
-            save_profiles(&config)?;
-            Ok(config)
-        }
+    let path = profiles_file_path();
+    if path.exists() {
+        let content = fs::read_to_string(&path)?;
+        Ok(serde_json::from_str(&content)?)
+    } else {
+        Ok(ProfilesConfig { profiles: vec![] })
     }
+}
+
+/// A profile exists if profiles.json lists it, or if it already has a
+/// data.json (legacy profile missing from the list). No profile is implied:
+/// a fresh install has none. Pure read.
+pub fn profile_exists(id: &str) -> Result<bool, StorageError> {
+    validate_profile_id(id)?;
+    if data_file_path(id).exists() {
+        return Ok(true);
+    }
+    Ok(load_profiles()?.profiles.iter().any(|p| p.id == id))
 }
 
 pub fn save_profiles(config: &ProfilesConfig) -> Result<(), StorageError> {
@@ -738,26 +790,10 @@ pub fn remove_share(id: &str) -> Result<bool, StorageError> {
     Ok(removed)
 }
 
-/// Migrate from flat layout (data.json at root) to profile layout (regis/data.json).
-fn migrate_to_profiles_if_needed() {
-    let old_data = base_dir().join("data.json");
-    let new_data = data_file_path("regis");
-    if old_data.exists() && !new_data.exists() {
-        fs::create_dir_all(profile_dir("regis")).ok();
-        fs::rename(&old_data, &new_data).ok();
-        // Move dashboard too
-        let old_dash = base_dir().join("dashboard.html");
-        if old_dash.exists() {
-            fs::rename(&old_dash, dashboard_file_path("regis")).ok();
-        }
-    }
-}
-
 // --- Data loading/saving (profile-aware) ---
 
 pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
     validate_profile_id(profile)?;
-    migrate_to_profiles_if_needed();
     let path = data_file_path(profile);
     if path.exists() {
         let content = fs::read_to_string(&path)?;
@@ -765,12 +801,13 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
         // Cheap in-memory probe: does this file need migration at all?
         // If not, skip the lock entirely (common fast path after first migration).
         let mut probe: AppData = serde_json::from_str(&content)?;
+        migrate_schema(&mut probe)?;
         if !migrate_envelope_types(&mut probe) {
             return Ok(probe);
         }
 
         // Migration is needed. Acquire the lock so that concurrent unlocked
-        // readers (dashboard refresh, web server, UI startup) cannot race:
+        // readers (web server, quote loop, UI startup) cannot race:
         //   - two threads must not both see bak.exists()==false and then
         //     race to copy the file; the second would snapshot post-migration
         //     content into the backup.
@@ -780,6 +817,7 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
         // persisted. Re-parse from disk to get the authoritative state.
         let content = fs::read_to_string(&path)?;
         let mut data: AppData = serde_json::from_str(&content)?;
+        migrate_schema(&mut data)?;
         if !migrate_envelope_types(&mut data) {
             // Another thread beat us here; file is already migrated.
             return Ok(data);
@@ -801,19 +839,24 @@ pub fn load_data(profile: &str) -> Result<AppData, StorageError> {
             // round-trips (skip_serializing_if = None), so any intermediate save
             // keeps the `category` key intact on disk. The migration will retry on
             // the next load that successfully creates the backup.
-            Ok(serde_json::from_str(&content)?)
+            let mut pristine: AppData = serde_json::from_str(&content)?;
+            migrate_schema(&mut pristine)?;
+            Ok(pristine)
         }
     } else {
-        // Lecture pure : un GET (même avec un lien de partage en lecture seule)
-        // ne crée ni dossier ni data.json. default_data() est déterministe, donc
-        // la première écriture persiste exactement ce que les lectures ont montré.
-        // L'existence du profil est vérifiée en amont (web_server::profile_guard).
-        Ok(AppData::default_data())
+        // Unknown or never-written profile: blank data, and NOTHING is written
+        // on a read — not even with a read-only share link (the first mutation
+        // creates the file). Over HTTP, unknown profiles are already refused
+        // upstream (web_server::profile_guard → 404).
+        Ok(AppData::empty())
     }
 }
 
 pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
     validate_profile_id(profile)?;
+    if data.schema_version > SCHEMA_VERSION {
+        return Err(StorageError::TooNew { found: data.schema_version, supported: SCHEMA_VERSION });
+    }
     let path = data_file_path(profile);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -871,6 +914,77 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
     data.entries.push(entry.clone());
     save_data(profile, &data)?;
     Ok(entry)
+}
+
+/// One operation of a batch import (CSV): same fields as `add_entry`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewEntry {
+    pub account_id: String,
+    pub date: NaiveDate,
+    #[serde(default)]
+    pub contribution: f64,
+    pub balance: f64,
+    #[serde(default)]
+    pub deductible: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchReport {
+    pub added: usize,
+    /// Duplicates of an existing entry, or of an earlier line of the batch.
+    pub skipped: usize,
+}
+
+/// Duplicate key of an operation: same account, same date, same balance to
+/// the cent (the front computes the very same key for its preview).
+fn entry_key(account_id: &str, date: NaiveDate, balance: f64) -> (String, NaiveDate, i64) {
+    (account_id.to_string(), date, (balance * 100.0).round() as i64)
+}
+
+/// Adds a batch of operations in ONE write: either the whole batch is valid
+/// (known accounts, finite numbers) and every non-duplicate line is added,
+/// or nothing is written. `total_deposits` follows contributions like
+/// `add_entry`.
+pub fn add_entries(profile: &str, entries: Vec<NewEntry>) -> Result<BatchReport, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    for e in &entries {
+        if !data.accounts.iter().any(|a| a.id == e.account_id) {
+            return Err(StorageError::Invalid(format!("Compte inconnu dans l'import : « {} »", e.account_id)));
+        }
+        if !e.balance.is_finite() || !e.contribution.is_finite() {
+            return Err(StorageError::Invalid(format!("Montant invalide le {} dans l'import", e.date)));
+        }
+    }
+    let mut seen: std::collections::HashSet<_> =
+        data.entries.iter().map(|e| entry_key(&e.account_id, e.date, e.balance)).collect();
+    let mut report = BatchReport { added: 0, skipped: 0 };
+    let now = Utc::now();
+    for e in entries {
+        if !seen.insert(entry_key(&e.account_id, e.date, e.balance)) {
+            report.skipped += 1;
+            continue;
+        }
+        if e.contribution > 0.0 {
+            if let Some(td) = data.accounts.iter_mut().find(|a| a.id == e.account_id).and_then(|a| a.total_deposits.as_mut()) {
+                *td += e.contribution;
+            }
+        }
+        data.entries.push(Entry {
+            id: Uuid::new_v4().to_string(),
+            account_id: e.account_id,
+            date: e.date,
+            contribution: e.contribution,
+            balance: e.balance,
+            deductible: e.deductible,
+            modified_at: now,
+        });
+        report.added += 1;
+    }
+    if report.added > 0 {
+        save_data(profile, &data)?;
+    }
+    Ok(report)
 }
 
 pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError> {
@@ -1289,8 +1403,9 @@ pub fn unlock_badge(profile: &str, badge_id: String, date: NaiveDate) -> Result<
     Ok(true)
 }
 
-pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
+pub fn add_profile(mut profile: Profile) -> Result<(), StorageError> {
     validate_profile_id(&profile.id)?;
+    profile.name = clean_profile_name(&profile.name)?;
     let _guard = write_lock();
     let mut config = load_profiles()?;
     // Single chokepoint for both the Tauri command and the HTTP handler: the
@@ -1303,6 +1418,85 @@ pub fn add_profile(profile: Profile) -> Result<(), StorageError> {
     config.profiles.push(profile);
     save_profiles(&config)?;
     Ok(())
+}
+
+fn profile_not_found(id: &str) -> StorageError {
+    StorageError::NotFound(format!("Profil introuvable : « {id} »"))
+}
+
+/// Changes a profile's display name. The id (= folder name, referenced by
+/// households and by every client) never changes.
+pub fn rename_profile(id: &str, name: &str) -> Result<Profile, StorageError> {
+    validate_profile_id(id)?;
+    let name = clean_profile_name(name)?;
+    let _guard = write_lock();
+    let mut config = load_profiles()?;
+    let profile = config.profiles.iter_mut().find(|p| p.id == id).ok_or_else(|| profile_not_found(id))?;
+    profile.name = name;
+    let renamed = profile.clone();
+    save_profiles(&config)?;
+    Ok(renamed)
+}
+
+/// Folder (inside the data dir) where deleted profiles and pre-restore
+/// states are moved. Never purged automatically. `_` cannot start a profile id.
+pub const TRASH_DIR: &str = "_trash";
+
+/// `_trash/<YYYY-MM-DD_HHMMSS>-<name>`, made unique if needed.
+pub(crate) fn new_trash_slot(name: &str) -> PathBuf {
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
+    let trash = base_dir().join(TRASH_DIR);
+    let mut slot = trash.join(format!("{stamp}-{name}"));
+    let mut n = 2;
+    while slot.exists() {
+        slot = trash.join(format!("{stamp}-{name}-{n}"));
+        n += 1;
+    }
+    slot
+}
+
+/// Removes a profile from the instance. Nothing is erased: its folder moves to
+/// `_trash/<date>-<id>/` (with a `profile.json` keeping its name and color), so
+/// it can be restored by hand. The last profile cannot be deleted.
+/// Returns the trash location, relative to the data dir.
+///
+/// Households that reference the profile are left as they are (a declarant
+/// without data counts as zero); the UI warns about it.
+pub fn delete_profile(id: &str) -> Result<String, StorageError> {
+    validate_profile_id(id)?;
+    let _guard = write_lock();
+    let mut config = load_profiles()?;
+    let index = config.profiles.iter().position(|p| p.id == id).ok_or_else(|| profile_not_found(id))?;
+    if config.profiles.len() == 1 {
+        return Err(StorageError::Conflict("Impossible de supprimer le dernier profil".into()));
+    }
+    let removed = config.profiles.remove(index);
+
+    // Trash first (a failure leaves everything as it was), then the list.
+    let slot = new_trash_slot(id);
+    let source = profile_dir(id);
+    let had_folder = source.exists();
+    if had_folder {
+        fs::create_dir_all(slot.parent().expect("trash slot has a parent"))?;
+        fs::rename(&source, &slot)?;
+    } else {
+        fs::create_dir_all(&slot)?;
+    }
+    let saved = fs::write(slot.join("profile.json"), serde_json::to_string_pretty(&removed)?)
+        .map_err(StorageError::from)
+        .and_then(|_| save_profiles(&config));
+    if let Err(e) = saved {
+        // Put the folder back so the profile list and the disk stay consistent.
+        let _ = fs::remove_file(slot.join("profile.json"));
+        if had_folder {
+            let _ = fs::rename(&slot, &source);
+        } else {
+            let _ = fs::remove_dir(&slot);
+        }
+        return Err(e);
+    }
+    let relative = slot.strip_prefix(base_dir()).unwrap_or(&slot).to_string_lossy().replace('\\', "/");
+    Ok(relative)
 }
 
 // --- Envelope type migration ---
@@ -1419,7 +1613,7 @@ mod tests {
             ("PEA-PME Bourso",      Some(EnvelopeType::PeaPme)),
             ("PEA",                 Some(EnvelopeType::Pea)),
             ("Mon pér",             Some(EnvelopeType::Per)),
-            ("PEE Picta",           Some(EnvelopeType::Pee)),
+            ("PEE entreprise",      Some(EnvelopeType::Pee)),
             // --- negative cases: must NOT match any known type ---
             ("Super livret",        None),
             ("Compte perso",        None),
@@ -1429,7 +1623,7 @@ mod tests {
             ("Assurance vie",       Some(EnvelopeType::AssuranceVie)),
         ];
         for (label, expected_type) in cases {
-            let mut data = AppData::default_data();
+            let mut data = AppData::sample_data();
             data.accounts = vec![legacy_account(label, "safe")];
             assert!(migrate_envelope_types(&mut data));
             match expected_type {
@@ -1450,7 +1644,7 @@ mod tests {
 
     #[test]
     fn test_migration_category_fallback() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![
             legacy_account("Retraite douce", "retirement"),
             legacy_account("Compte mystère", "safe"),
@@ -1468,7 +1662,7 @@ mod tests {
 
     #[test]
     fn test_migration_idempotent() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![legacy_account("Livret A", "safe")];
         assert!(migrate_envelope_types(&mut data));   // first run migrates
         assert!(!migrate_envelope_types(&mut data));  // second run is a no-op
@@ -1477,14 +1671,14 @@ mod tests {
     #[test]
     fn test_migration_no_legacy_keys_is_noop() {
         // No legacy_category anywhere → nothing to do
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         assert!(!migrate_envelope_types(&mut data));
     }
 
     #[test]
     fn test_migration_label_beats_category() {
         // Label "PEA" must win over the "retirement" category fallback.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![legacy_account("PEA", "retirement")];
         assert!(migrate_envelope_types(&mut data));
         assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Pea,
@@ -1496,7 +1690,7 @@ mod tests {
     fn test_migration_never_overwrites_explicit_type() {
         // A file carrying BOTH keys (hand-edited or partially migrated): the
         // already-typed envelope wins; only legacy_category is cleared.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         let mut acc = legacy_account("Livret A", "safe");
         acc.envelope_type = EnvelopeType::Ldds; // explicitly typed
         data.accounts = vec![acc];
@@ -1518,8 +1712,15 @@ mod tests {
     }
 
     #[test]
-    fn test_default_data_has_four_accounts() {
-        let data = AppData::default_data();
+    fn test_empty_data_has_no_accounts() {
+        let data = AppData::empty();
+        assert!(data.accounts.is_empty() && data.entries.is_empty());
+        assert_eq!(data.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn test_sample_data_has_four_accounts() {
+        let data = AppData::sample_data();
         assert_eq!(data.accounts.len(), 4);
         assert_eq!(data.accounts[0].id, "livret-a");
         assert_eq!(data.accounts[3].id, "pea");
@@ -1527,7 +1728,7 @@ mod tests {
 
     #[test]
     fn test_serde_roundtrip() {
-        let data = AppData::default_data();
+        let data = AppData::sample_data();
         let json = serde_json::to_string_pretty(&data).unwrap();
         let parsed: AppData = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.accounts.len(), 4);
@@ -1610,7 +1811,7 @@ mod tests {
 
     #[test]
     fn test_badges_serde_roundtrip() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.badges.insert("premier_pas".into(), BadgeUnlock {
             unlocked_at: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
         });
@@ -1628,7 +1829,7 @@ mod tests {
 
     #[test]
     fn test_set_yearly_targets_archives_old() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         let old_target = data.accounts[0].target;
         set_yearly_targets_in_memory(&mut data, 2026, &[
             ("livret-a".into(), 25000.0),
@@ -1733,7 +1934,7 @@ mod tests {
             "legacy key must survive the round-trip");
 
         // Step 3: migration now succeeds — label doesn't match, so Other + needs_typing.
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts = vec![reparsed];
         assert!(migrate_envelope_types(&mut data), "migration must run on retry");
         assert_eq!(data.accounts[0].envelope_type, EnvelopeType::Other);
@@ -1829,7 +2030,7 @@ mod tests {
 
     #[test]
     fn test_set_account_envelope_in_memory() {
-        let mut data = AppData::default_data();
+        let mut data = AppData::sample_data();
         data.accounts[0].needs_typing = true;
         set_account_envelope_in_memory(
             &mut data, "livret-a", EnvelopeType::Ldds,
@@ -2098,7 +2299,7 @@ mod tests {
         }
         let too_long = "a".repeat(65);
         for bad in ["", "..", ".", "../x", "..\\x", "a/b", "/abs", "Eva", "éva", "-x", "_x", " x", "x ",
-                    "a.b", "cache", too_long.as_str()] {
+                    "a.b", "cache", "config", "profiles", "households", "shares", "_trash", too_long.as_str()] {
             assert!(
                 matches!(validate_profile_id(bad), Err(StorageError::InvalidProfile(_))),
                 "{bad:?} doit être refusé"
@@ -2111,9 +2312,10 @@ mod tests {
     fn load_data_never_writes_and_rejects_unsafe_ids() {
         with_temp_data_dir(|| {
             let base = resolve_base_dir().unwrap();
-            // Profil sans fichier : données par défaut en mémoire, rien sur disque.
+            // Profil sans fichier : données vides (premier lancement neutre) en
+            // mémoire, rien sur disque.
             let data = load_data("zzz").unwrap();
-            assert_eq!(data.accounts.len(), AppData::default_data().accounts.len());
+            assert!(data.accounts.is_empty(), "aucun compte semé");
             assert!(!base.join("zzz").exists(), "une lecture ne doit pas créer de dossier");
             assert!(matches!(load_data("../escaped"), Err(StorageError::InvalidProfile(_))));
             assert!(!base.join("../escaped").exists());
@@ -2126,12 +2328,17 @@ mod tests {
     fn profile_exists_reads_without_writing() {
         with_temp_data_dir(|| {
             let base = resolve_base_dir().unwrap();
-            // Sans profiles.json, la liste par défaut (« regis ») fait foi, sans être écrite.
-            assert!(profile_exists("regis").unwrap());
+            // Sans profiles.json, aucun profil n'est implicite (premier lancement
+            // neutre : pas de « regis » par défaut), et rien n'est écrit.
+            assert!(!profile_exists("regis").unwrap());
             assert!(!profile_exists("zzz").unwrap());
             assert!(!base.join("profiles.json").exists());
+            // Listé dans profiles.json, sans data.json : existe.
+            add_profile(Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+            assert!(profile_exists("eva").unwrap());
+            assert!(!base.join("eva").exists());
             // Un dossier de données existant suffit (profil hérité absent de profiles.json).
-            save_data("legacy", &AppData::default_data()).unwrap();
+            save_data("legacy", &AppData::empty()).unwrap();
             assert!(profile_exists("legacy").unwrap());
             assert!(matches!(profile_exists("../x"), Err(StorageError::InvalidProfile(_))));
         });

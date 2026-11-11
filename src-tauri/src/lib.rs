@@ -1,7 +1,7 @@
 pub mod aggregation;
 pub mod allocation;
+pub mod backup;
 pub mod commands;
-pub mod dashboard;
 pub mod envelopes;
 pub mod exit_tax;
 pub mod history;
@@ -36,7 +36,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(AppState {
-            current_profile: Mutex::new("regis".into()),
+            // Empty = "first profile of the instance" (see get_current_profile).
+            current_profile: Mutex::new(String::new()),
             quote_cache: shared_cache,
         })
         .setup(|_app| {

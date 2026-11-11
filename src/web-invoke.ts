@@ -15,12 +15,39 @@ type Handlers = {
   [C in WebCommand]: (args: CommandMap[C]) => Promise<any>;
 };
 
+/** localStorage key of the profile chosen on this device. */
+export const CURRENT_PROFILE_KEY = "scrat-current-profile";
+
+/** Reads the persisted profile choice; "" when none (or storage unavailable:
+ *  private browsing, blocked site data…). */
+function readStoredProfile(store: Storage | undefined): string {
+  try {
+    return store?.getItem(CURRENT_PROFILE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredProfile(store: Storage | undefined, id: string): void {
+  try {
+    if (id) store?.setItem(CURRENT_PROFILE_KEY, id);
+    else store?.removeItem(CURRENT_PROFILE_KEY);
+  } catch {
+    // Storage unavailable: the choice lives in memory for this session only.
+  }
+}
+
 /** Builds the invoke implementation that maps Tauri command names to the
  *  HTTP web-api functions. Shared by the web entry point and the iOS
  *  thin-client (which wraps it with an offline cache layer).
- *  Holds the current-profile selection in a closure (no Rust call on web/iOS). */
-export function createWebApiInvoke(api: Api): { invoke: InvokeFn; currentProfile: () => string } {
-  let _currentProfile = "regis";
+ *  Holds the current-profile selection in a closure (no Rust call on web/iOS),
+ *  persisted per device so a reload keeps the same profile. "" = not chosen
+ *  yet: AppDataContext then falls back to the first profile (or onboarding). */
+export function createWebApiInvoke(
+  api: Api,
+  store: Storage | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
+): { invoke: InvokeFn; currentProfile: () => string } {
+  let _currentProfile = readStoredProfile(store);
 
   const handlers: Handlers = {
     get_profiles: () => api.getProfiles(),
@@ -28,10 +55,23 @@ export function createWebApiInvoke(api: Api): { invoke: InvokeFn; currentProfile
     set_current_profile: (args) => {
       const id = args.profileId;
       _currentProfile = id;
+      writeStoredProfile(store, id);
       return Promise.resolve(id);
     },
     add_profile: (args) => api.addProfile(args.id, args.name, args.color),
+    rename_profile: (args) => api.renameProfile(args.profileId, args.name),
+    delete_profile: async (args) => {
+      const res = await api.deleteProfile(args.profileId);
+      if (_currentProfile === args.profileId) {
+        _currentProfile = "";
+        writeStoredProfile(store, "");
+      }
+      return res;
+    },
     get_all_data: (args) => api.getAllData(args?.profileId ?? _currentProfile),
+    export_data: () => api.exportData(),
+    import_data: (args) => api.importData(args.bundle),
+    import_entries: (args) => api.importEntries(_currentProfile, args.entries),
     add_entry: (args) =>
       api.addEntry(_currentProfile, args.accountId, args.date, args.contribution, args.balance, args.deductible ?? false),
     simulate_per_contribution: (args) => api.simulatePerContribution(_currentProfile, args.householdId, args.extra),

@@ -20,9 +20,21 @@ export interface CommandMap {
   get_current_profile: undefined;
   set_current_profile: { profileId: string };
   add_profile: { id: string; name: string; color: string };
+  /** Display name only — the id never changes. */
+  rename_profile: { profileId: string; name: string };
+  /** Server moves the folder to a dated trash; refuses the last profile. */
+  delete_profile: { profileId: string };
 
   // dashboard
   get_all_data: { profileId?: string } | undefined;
+
+  // data portability (Réglages › Données)
+  /** Whole instance as one versioned JSON (no access code, no share links). */
+  export_data: undefined;
+  /** Full restore of an export; the server keeps a copy of the previous state. */
+  import_data: { bundle: unknown };
+  /** CSV import: batch of operations for the current profile, one write. */
+  import_entries: { entries: { accountId: string; date: string; contribution: number; balance: number }[] };
 
   // accounts / entries
   add_entry: {
@@ -116,7 +128,12 @@ export const WEB_COMMANDS = [
   "get_current_profile",
   "set_current_profile",
   "add_profile",
+  "rename_profile",
+  "delete_profile",
   "get_all_data",
+  "export_data",
+  "import_data",
+  "import_entries",
   "add_entry",
   "delete_entry",
   "delete_account",
