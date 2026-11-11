@@ -95,22 +95,12 @@
 }
 
 .dashboard-section-total {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .dashboard-section-pct {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--text-secondary);
   min-width: 34px;

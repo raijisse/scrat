@@ -3,10 +3,9 @@
    Elle tenait dans une colonne de 720px où le donut géographique avait le même
    poids visuel que le solde. La largeur est ce qui rend l'étage 2 possible.
    ───────────────────────────────────────────────────────────────────────────── */
+/* Largeur : celle de toutes les pages (--page-max, posée sur .route-transition). */
 .compte-detail {
   padding: 0;
-  max-width: 1120px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
@@ -24,7 +23,7 @@
   font-size: 13px;
 }
 .compte-detail-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.compte-detail-head h1 { font-size: 20px; margin: 0; }
+.compte-detail-head h1 { font-size: var(--fs-5); font-weight: var(--fw-strong); margin: 0; }
 .compte-detail-head .account-dot { align-self: center; }
 .compte-detail-head .compte-detail-maturity { font-size: 12px; color: var(--text-secondary); margin: 0; }
 .compte-detail-envelope-btn { margin-left: auto; flex-shrink: 0; }
@@ -104,11 +103,15 @@
 .compte-detail-hero .edit-btn { pointer-events: auto; }
 .compte-detail-ops-title { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-secondary); margin: 16px 0 8px; }
 .compte-detail-ops { list-style: none; margin: 0; padding: 0; }
-.compte-detail-op { display: grid; grid-template-columns: 1fr 1fr 1fr auto; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border, #1a1a2e); font-size: 13px; }
+.compte-detail-op { display: grid; grid-template-columns: 1fr 1fr 1fr auto; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .op-date { color: var(--text-secondary); }
 .op-balance { text-align: right; font-weight: 600; }
 .op-delete, .op-confirm-yes, .op-confirm-no { background: none; border: none; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-.op-confirm-yes { color: var(--red, #ff5555); font-weight: 600; }
+/* Corbeille : une icône au trait (et non l'emoji 🗑 en couleur, rendu 35 fois
+   par écran), discrète jusqu'au survol. */
+.op-delete, .op-confirm-no { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; border-radius: var(--r-xs); color: var(--text-tertiary); }
+.op-delete:hover { color: var(--red); background: var(--bg-row-hover); }
+.op-confirm-yes { color: var(--red); font-weight: 600; }
 .op-confirm { display: inline-flex; gap: 6px; }
 .compte-detail-empty { color: var(--text-secondary); font-size: 13px; }
 
@@ -161,7 +164,7 @@ details[open] .compte-detail-portfolio-toggle::before { transform: rotate(90deg)
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--text-tertiary, var(--text-secondary));
+  color: var(--text-tertiary);
   padding: 8px 0 4px;
 }
 .pf-num { text-align: right; }

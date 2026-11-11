@@ -1,0 +1,13 @@
+/* Un montant se lit en colonne : chiffres à chasse fixe, sans changer la police. */
+.amount-input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Au doigt : 16 px, en dessous Safari iOS zoome la page au focus ; 44 px de
+   haut, la cible tactile minimale. `input.` pour l'emporter sur .form-input. */
+@media (pointer: coarse) {
+  input.amount-input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+}

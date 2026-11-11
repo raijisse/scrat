@@ -4,6 +4,7 @@ import type { Household, TaxSaving, Profile, SimResult, CeilingStatus } from "..
 import { useMoney } from "../utils/money";
 import "./FoyerPanel.css";
 import { Icon } from "./icons/Icon";
+import { fmtNumber, fmtPct } from "../utils/format";
 
 interface Props {
   household: Household;
@@ -44,7 +45,7 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling, onE
   return (
     <section className="foyer-panel">
       <header className="foyer-head">
-        <span className="foyer-title">{household.label} · {household.parts} parts</span>
+        <span className="foyer-title">{household.label} · {fmtNumber(household.parts)} parts</span>
         {isCouple && (
           <button className="foyer-toggle" onClick={toggle}>
             {integrated ? "Vue intégrée" : "Vue cloisonnée"}
@@ -60,14 +61,14 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling, onE
         <>
           <div className="foyer-saving">− {money(saving.total_saving, currency)}</div>
           <div className="foyer-sub">
-            via {money(saving.total_deductible, currency)} versés en déductible · TMI {(saving.marginal_rate * 100).toFixed(0)}%
+            via {money(saving.total_deductible, currency)} versés en déductible · TMI {fmtPct(saving.marginal_rate, { ratio: true, decimals: 0 })}
           </div>
         </>
       )}
       {isCouple && integrated && (
         <ul className="foyer-breakdown">
           {saving.per_declarant.map((d) => (
-            <li key={d.profile_id}>{nameOf(d.profile_id)} · {money(d.deductible, currency)} → − {money(d.saving, currency)}</li>
+            <li key={d.profile_id}>{nameOf(d.profile_id)} · {money(d.deductible, currency)} → {d.saving >= 0.5 ? "− " : ""}{money(d.saving, currency)}</li>
           ))}
         </ul>
       )}
@@ -106,7 +107,7 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling, onE
         />
         {sim != null && extra > 0 && (
           <span className="foyer-sim-result">
-            → + {money(sim.saving, currency)} d'économie · tranche {(sim.marginal_rate * 100).toFixed(0)}%
+            → + {money(sim.saving, currency)} d'économie · tranche {fmtPct(sim.marginal_rate, { ratio: true, decimals: 0 })}
             {sim.deductible_capped && <span className="foyer-sim-cap"> · au-delà de ton plafond, plus d'économie</span>}
           </span>
         )}

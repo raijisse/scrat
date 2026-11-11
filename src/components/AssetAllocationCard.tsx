@@ -5,23 +5,29 @@ import type { Allocation, AssetClass, UnclassifiedItem } from "../types";
 import { CLASS_LABELS } from "../utils";
 import { useMoney } from "../utils/money";
 import { useReadOnly } from "../utils/offline";
+import { fmtPct } from "../utils/format";
+import { Money } from "./Money";
 import "./AssetAllocationCard.css";
 
-// Palette FIXE par classe (l'ordre des tranches suit les montants, pas les couleurs).
-// Même esprit que GeoDonut : violets pour le risqué, froids pour le sécurisé,
-// gris pour « À classer ».
+// Couleur FIXE par classe (l'ordre des tranches suit les montants, pas les
+// couleurs), en tokens : une classe qui a sa section prend la couleur de la
+// section, comme dans la barre de répartition juste au-dessus (l'immobilier y
+// était violet, et ambre ici). Les autres puisent dans la palette --data-*,
+// validée à 3:1 sur la carte dans les deux thèmes.
+// money_market = la classe des livrets (allocation.rs, cash_class) ; cash = le
+// cash d'un PEA ou d'un CTO.
 const CLASS_COLORS: Record<AssetClass, string> = {
-  stocks: "#7c3aed",
-  bonds: "#00d4ff",
-  funds_euro: "#20b2aa",
-  money_market: "#9061f9",
-  cash: "#a78bfa",
-  real_estate: "#ffb300",
-  crypto: "#f472b6",
-  commodities: "#eab308",
-  private_equity: "#6d28d9",
+  stocks: "var(--data-invest)",
+  money_market: "var(--data-livrets)",
+  real_estate: "var(--data-immo)",
+  crypto: "var(--data-crypto)",
+  cash: "var(--data-1)",
+  bonds: "var(--data-2)",
+  funds_euro: "var(--data-3)",
+  commodities: "var(--data-4)",
+  private_equity: "var(--data-5)",
 };
-const UNCLASSIFIED_COLOR = "#9ca3af";
+const UNCLASSIFIED_COLOR = "var(--data-muted)";
 
 interface DonutSlice {
   key: string;
@@ -94,7 +100,7 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
                     <span className="alloc-swatch" style={{ background: s.color }} />
                     <strong>{s.label}</strong>
                     <span>{money(s.value, currency)}</span>
-                    <span className="alloc-tooltip-pct">{s.pct.toFixed(1)} %</span>
+                    <span className="alloc-tooltip-pct">{fmtPct(s.pct)}</span>
                   </div>
                 );
               }}
@@ -112,8 +118,8 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
           <li key={s.key} className="alloc-legend-row">
             <span className="alloc-swatch" style={{ background: s.color }} />
             <span className="alloc-legend-label">{s.label}</span>
-            <span className="alloc-legend-pct">{s.pct.toFixed(1)} %</span>
-            <span className="alloc-legend-amount">{money(s.value, currency)}</span>
+            <span className="alloc-legend-pct num">{fmtPct(s.pct)}</span>
+            <Money value={s.value} currency={currency} className="alloc-legend-amount num-sm" />
           </li>
         ))}
       </ul>
@@ -126,7 +132,7 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
             {allocation.unclassified.map((u) => (
               <li key={u.id} className="alloc-unclassified-row">
                 <span className="alloc-unclassified-label">{u.label}</span>
-                <span className="alloc-unclassified-amount">{money(u.amount, currency)}</span>
+                <Money value={u.amount} currency={currency} className="alloc-unclassified-amount num-sm" />
                 {!readOnly && (
                   <select
                     className="alloc-classify"

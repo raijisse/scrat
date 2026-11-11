@@ -45,14 +45,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-primary, #e0e0e0);
+  color: var(--text-primary);
   text-align: left;
   width: 100%;
 }
 
 .account-row-owner {
   font-size: 9px;
-  color: var(--text-secondary, #888);
+  color: var(--text-secondary);
 }
 
 /* Ces trois-là sont des <button> : le libellé ouvre le compte, les deux autres
@@ -62,11 +62,9 @@
 .account-row-name,
 .account-row-value,
 .account-row-perf {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
+  /* Les chiffres portent eux-mêmes la classe .num (<Money>, pourcentages) : ce
+     bloc mono était appliqué aussi au NOM du compte, en sans à -0.06em, d'où
+     des libellés tassés. */
   appearance: none;
   -webkit-appearance: none;
   background: none;
@@ -78,15 +76,10 @@
 }
 
 .account-row-value {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   flex: 0 0 96px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-primary, #e0e0e0);
+  color: var(--text-primary);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -114,7 +107,7 @@
   display: block;
   height: 100%;
   width: 100%;
-  background: var(--violet, #7c3aed);
+  background: var(--violet);
   border-radius: 2px;
   /* scaleX et non width : la jauge est d'une seule couleur, donc rien à
      déformer, et le transform ne déclenche aucun calcul de layout. */
@@ -123,11 +116,6 @@
 }
 
 .account-row-pct {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   font-size: 10px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -149,11 +137,11 @@
 }
 
 .account-row-perf.positive {
-  color: var(--green, #22c55e);
+  color: var(--green);
 }
 
 .account-row-perf.negative {
-  color: var(--red, #ef4444);
+  color: var(--red);
 }
 
 /* Un groupe de comptes est une surface, comme les sections du dashboard :
@@ -175,20 +163,15 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-secondary, #888);
+  color: var(--text-secondary);
   background: var(--bg-soft);
   border-bottom: 1px solid var(--border);
 }
 
 .account-group-head-subtotal {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-primary, #e0e0e0);
+  color: var(--text-primary);
   text-transform: none;
   letter-spacing: 0;
 }
@@ -217,9 +200,6 @@
 .sparkline-empty { display: inline-block; width: 54px; height: 18px; }
 
 .account-row-weight {
-  font-family: var(--font-num);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.06em;
   font-size: var(--fs-1);
   color: var(--text-tertiary);
   min-width: 30px;

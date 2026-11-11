@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -103,13 +103,41 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
     },
   );
 
-  // Performance : du texte, donc 4.5:1.
-  it.each(["green", "red", "violet"])("--%s tient 4.5:1 sur --bg-card", (token) => {
-    expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
+  // Performance et alertes : du texte, donc 4.5:1 — et pas seulement sur la
+  // carte : les positions et l'indice géographique se posent sur le fond de
+  // page, où le rouge tombait à 4.17:1.
+  it.each(["green", "red", "amber", "violet"])("--%s tient 4.5:1 sur le fond le plus exigeant", (token) => {
+    expect(ratio(T[token], worst)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Graphiques (WCAG 1.4.11) : chaque couleur de donnée se détache de la carte.
+  // Les anciens hex en dur (#00d4ff, #ffb300) tombaient à 1.8:1 sur blanc.
+  const dataTokens = Object.keys(T).filter((k) => k.startsWith("data-"));
+  it("la palette de données est complète (8 catégorielles, 5 séquentielles, 1 neutre)", () => {
+    expect(dataTokens.length).toBe(14);
+  });
+  it.each(dataTokens)("--%s tient 3:1 sur --bg-card", (token) => {
+    expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(3);
+  });
+
+  it("--data-seq-* descend en luminosité du plus lourd au plus léger, à pas visible", () => {
+    const seq = [1, 2, 3, 4, 5].map((i) => T[`data-seq-${i}`]);
+    for (let i = 0; i + 1 < seq.length; i++) expect(ratio(seq[i], seq[i + 1])).toBeGreaterThanOrEqual(1.2);
+    // Plus lourd = plus contrasté avec la carte, dans les deux thèmes.
+    expect(ratio(seq[0], T["bg-card"])).toBeGreaterThan(ratio(seq[4], T["bg-card"]));
   });
 
   it("--violet-on est lisible sur un aplat --violet", () => {
     expect(ratio(T["violet-on"], T["violet"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Le libellé d'un bouton primaire au survol (aplat --violet-lift).
+  it("--violet-on reste lisible sur --violet-lift (survol du bouton primaire)", () => {
+    expect(ratio(T["violet-on"], T["violet-lift"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("--red-on est lisible sur un aplat --red (bouton Supprimer)", () => {
+    expect(ratio(T["red-on"], T["red"])).toBeGreaterThanOrEqual(4.5);
   });
 
   it("la carte se détache du fond", () => {
@@ -131,7 +159,26 @@ describe("charte — cohérence entre les deux thèmes", () => {
   it("une seule paire de familles typographiques, et la même des deux côtés", () => {
     expect(GEEK["font-family"]).toBe(HALO["font-family"]);
     expect(GEEK["font-num"]).toBe(HALO["font-num"]);
-    const families = [...css.matchAll(/family=([A-Za-z+]+)/g)].map((m) => m[1]);
-    expect(families).toEqual(["Instrument+Sans", "Martian+Mono"]);
+    const families = [...new Set([...css.matchAll(/@font-face\s*\{[^}]*font-family:\s*'([^']+)'/g)].map((m) => m[1]))];
+    expect(families).toEqual(["Instrument Sans", "Martian Mono"]);
+  });
+
+  // La police déclarée doit être une police CHARGÉE : pendant deux mois le thème
+  // nommait une famille qu'aucune @font-face ne fournissait, et tout le texte
+  // retombait sur Helvetica sans qu'aucun test ne bronche.
+  it("--font-family et --font-num désignent une @font-face auto-hébergée, fichiers présents", () => {
+    for (const token of ["font-family", "font-num"]) {
+      const first = HALO[token].split(",")[0].replace(/['"]/g, "").trim();
+      expect(css).toMatch(new RegExp(`@font-face\\s*\\{[^}]*font-family:\\s*'${first}'`));
+    }
+    const urls = [...css.matchAll(/url\('(\/fonts\/[^']+)'\)/g)].map((m) => m[1]);
+    expect(urls.length).toBeGreaterThanOrEqual(2);
+    for (const u of urls) expect(existsSync(resolve(__dirname, "../../public", `.${u}`))).toBe(true);
+  });
+
+  it("aucune police n'est chargée depuis un service tiers", () => {
+    const declarations = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(declarations).not.toMatch(/@import/);
+    expect(declarations).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
   });
 });

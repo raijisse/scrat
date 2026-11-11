@@ -146,9 +146,12 @@ export function computeAnnualProgress(
 
 export function formatCurrency(n: number, currency: string = "EUR"): string {
   const locale = currency === "USD" ? "en-US" : currency === "GBP" ? "en-GB" : currency === "JPY" ? "ja-JP" : "fr-FR";
+  // Tout ce qui s'arrondit à 0 devient un vrai 0 : Intl garde le signe de -0
+  // (somme Rust d'une liste vide) et de -0,4, d'où des « −0 € ».
+  const value = Math.abs(n) < 0.5 ? 0 : n;
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     maximumFractionDigits: 0,
-  }).format(n);
+  }).format(value);
 }

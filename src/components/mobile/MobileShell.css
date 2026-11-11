@@ -4,7 +4,7 @@
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  background: var(--bg, #0a0a0f);
+  background: var(--bg-primary);
 }
 .mobile-content {
   flex: 1;
@@ -13,6 +13,6 @@
   padding: 12px 14px 16px;
 }
 .mobile-pull { display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
-.mobile-pull-icon { color: var(--text-secondary, #9090a8); font-size: 18px; }
+.mobile-pull-icon { color: var(--text-secondary); font-size: 18px; }
 .mobile-pull-spin { animation: mobile-pull-spin 0.8s linear infinite; }
 @keyframes mobile-pull-spin { to { transform: rotate(360deg); } }

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { FONT_KEY } from "../../utils/appearance";
 import { TourProvider } from "../../components/tour/TourProvider";
 import { TourPanel } from "../../components/tour/TourPanel";
 
@@ -26,11 +25,13 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Régional")).toBeInTheDocument();
   });
 
-  it("changing the font persists it and applies --font-family", () => {
+  // La charte fixe la police : plus de sélecteur, et une ancienne préférence
+  // stockée ne doit plus rien poser en inline sur <html>.
+  it("ne propose plus de choix de police et ignore l'ancienne clé scrat-font", () => {
+    localStorage.setItem("scrat-font", "inter");
     render(<SettingsPage />);
-    fireEvent.change(screen.getByLabelText("Police"), { target: { value: "inter" } });
-    expect(localStorage.getItem(FONT_KEY)).toBe("inter");
-    expect(document.documentElement.style.getPropertyValue("--font-family")).toContain("Inter");
+    expect(screen.queryByLabelText("Police")).not.toBeInTheDocument();
+    expect(document.documentElement.style.getPropertyValue("--font-family")).toBe("");
   });
 
   it("changing the currency invokes set_currency then reloads", async () => {

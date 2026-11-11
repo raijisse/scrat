@@ -103,8 +103,10 @@
   font-weight: 600;
 }
 
-.period-tabs button.period-tab-clamp {
-  opacity: .7;
+/* Onglet borné par l'historique : en retrait par la rampe de texte et non
+   par l'opacité, qui le faisait tomber à 3,2:1. */
+.period-tabs button.period-tab-clamp:not(.on) {
+  color: var(--text-tertiary);
 }
 
 /* Au doigt, les onglets de période sont le contrôle le plus utilisé du

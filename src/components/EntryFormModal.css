@@ -17,7 +17,7 @@
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--scrim);
   z-index: 200;
   animation: fadeIn var(--d-fast) var(--ease);
 }

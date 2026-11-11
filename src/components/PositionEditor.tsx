@@ -3,6 +3,8 @@ import { invoke } from "../invoke-adapter";
 import type { AssetClass, Position } from "../types";
 import { CLASS_LABELS } from "../utils";
 import { useMoney } from "../utils/money";
+import { todayLocalIso } from "../utils/dates";
+import { fmtNumber } from "../utils/format";
 import "./PositionEditor.css";
 
 type Mode = "buy" | "sell" | "correct";
@@ -53,7 +55,7 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
     setBusy(true);
     setError(null);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayLocalIso();
 
     if (mode === "correct") {
       try {
@@ -143,10 +145,10 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
           </select></label>
       )}
 
-      {oversell && <p className="pe-error">Tu ne détiens que {position!.shares} parts.</p>}
+      {oversell && <p className="pe-error">Tu ne détiens que {fmtNumber(position!.shares, { maxDecimals: 6 })} parts.</p>}
       {error && <p className="pe-error">{error}</p>}
       <div className="pe-actions">
-        <button type="button" className="form-submit" onClick={run} disabled={invalid}>{mode === "correct" ? "ENREGISTRER" : "CONFIRMER"}</button>
+        <button type="button" className="form-submit" onClick={run} disabled={invalid}>{mode === "correct" ? "Enregistrer" : "Confirmer"}</button>
         <button type="button" className="form-cancel" onClick={onClose}>Annuler</button>
       </div>
     </div>

@@ -4,6 +4,8 @@ import { useAppData } from "../AppDataContext";
 import type { Account, Portfolio, Position, SearchResult } from "../types";
 import { lastCash } from "../utils/cash";
 import { useMoney } from "../utils/money";
+import { todayLocalIso } from "../utils/dates";
+import { fmtNumber } from "../utils/format";
 import "./PositionForm.css";
 
 interface Props {
@@ -137,7 +139,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
         }
       }
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayLocalIso();
       try {
         let cash = currentCash;
         if (needsDeposit) {
@@ -224,7 +226,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
           )}
           <div className="pf-funding-actions">
             <button type="button" className="form-submit" onClick={confirmAdd} disabled={confirming || depositInvalid}>
-              CONFIRMER
+              Confirmer
             </button>
             <button type="button" className="form-cancel" onClick={() => setStep("form")}>
               Retour
@@ -313,13 +315,13 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
             >
               {allPositions.map((pos) => (
                 <option key={pos.id} value={pos.id}>
-                  {pos.ticker} — {pos.label} ({pos.shares} parts)
+                  {pos.ticker} — {pos.label} ({fmtNumber(pos.shares, { maxDecimals: 6 })} parts)
                 </option>
               ))}
             </select>
           </div>
           <button type="submit" className="form-submit form-submit-danger" disabled={deleting || !deletePositionId}>
-            {deleting ? "..." : "SUPPRIMER"}
+            {deleting ? "…" : "Supprimer"}
           </button>
         </form>
       )}

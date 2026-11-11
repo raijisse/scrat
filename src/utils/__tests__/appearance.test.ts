@@ -1,26 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import * as appearance from "../appearance";
 import {
-  getStoredFont, setStoredFont, applyFont, FONT_KEY, FONT_STACKS, type Font,
   getStoredScale, setStoredScale, applyScale, SCALE_KEY, SCALE_VALUES, type UiScale,
 } from "../appearance";
 
-describe("font preference", () => {
-  beforeEach(() => { localStorage.clear(); document.documentElement.removeAttribute("style"); });
-
-  it("defaults to space-grotesk when nothing stored or value unknown", () => {
-    expect(getStoredFont()).toBe<Font>("space-grotesk");
-    localStorage.setItem(FONT_KEY, "comic-sans");
-    expect(getStoredFont()).toBe<Font>("space-grotesk");
-  });
-
-  it("round-trips a stored font", () => {
-    setStoredFont("inter");
-    expect(getStoredFont()).toBe<Font>("inter");
-  });
-
-  it("applyFont sets --font-family inline on <html>", () => {
-    applyFont("manrope");
-    expect(document.documentElement.style.getPropertyValue("--font-family")).toBe(FONT_STACKS["manrope"]);
+// La police est fixée par la charte (Instrument Sans + Martian Mono, cf. styles.css).
+// Le sélecteur posait en inline une police jamais chargée : il ne doit pas revenir.
+describe("police", () => {
+  it("n'expose plus de réglage de police", () => {
+    expect(Object.keys(appearance).filter((k) => /font/i.test(k))).toEqual([]);
   });
 });
 

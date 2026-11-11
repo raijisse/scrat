@@ -1,6 +1,7 @@
 import { ProgressBar } from "./ProgressBar";
 import { useMoney } from "../utils/money";
 import type { AnnualProgress } from "../utils";
+import { Money } from "./Money";
 import "./AnnualTargetCard.css";
 
 interface Props {
@@ -18,9 +19,9 @@ export function AnnualTargetCard({ progress, currency, year }: Props) {
   return (
     <div className="annual-target-content">
       <div className="annual-target-balance">
-        <span className="annual-target-current">{money(progress.current, currency)}</span>
+        <Money value={progress.current} currency={currency} className="annual-target-current" />
         <span className="annual-target-sep"> / </span>
-        <span className="annual-target-goal">{money(progress.target, currency)}</span>
+        <Money value={progress.target} currency={currency} className="annual-target-goal" />
         <span className="annual-target-year">fin {year}</span>
       </div>
 

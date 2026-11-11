@@ -14,7 +14,7 @@
   align-items: center;
   gap: 8px;
   background: var(--bg-card);
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px 10px;
   font-size: 0.85rem;
@@ -47,29 +47,17 @@
 }
 
 .alloc-legend-pct {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.7;
-  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
 }
 
 .alloc-legend-amount {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
-  font-variant-numeric: tabular-nums;
   min-width: 90px;
   text-align: right;
 }
 
 .alloc-unclassified {
   margin-top: 12px;
-  border-top: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  border-top: 1px solid var(--border);
   padding-top: 10px;
   font-size: 0.9rem;
 }
@@ -94,19 +82,13 @@
 }
 
 .alloc-unclassified-amount {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.8;
+  color: var(--text-secondary);
 }
 
 .alloc-classify {
-  background: var(--bg, transparent);
+  background: transparent;
   color: inherit;
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.35));
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 3px 6px;
   font-size: 0.85rem;

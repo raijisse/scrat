@@ -6,16 +6,16 @@
   padding: 10px 14px;
   padding-top: max(10px, env(safe-area-inset-top));
   /* Même fond que le reste de l'app (pas la couleur "carte"). */
-  background: var(--bg, #0a0a0f);
-  border-bottom: 1px solid var(--border, #1c1c28);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border);
 }
-.mobile-topbar-title { margin: 0; font-size: 18px; font-weight: 800; color: var(--text-primary, #f0f0f7); }
+.mobile-topbar-title { margin: 0; font-size: 18px; font-weight: 800; color: var(--text-primary); }
 .mobile-topbar-actions { display: flex; align-items: center; gap: 8px; }
 .mobile-topbar-btn {
   width: 30px; height: 30px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  background: var(--bg-input, #15151f); border: 1px solid var(--border, #22222e);
-  color: var(--text-secondary, #9aa); font-size: 14px; cursor: pointer;
+  background: var(--bg-soft); border: 1px solid var(--border);
+  color: var(--text-secondary); font-size: 14px; cursor: pointer;
 }
 .mobile-topbar-avatar {
   width: 30px; height: 30px; border-radius: 50%; border: none;

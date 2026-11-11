@@ -7,21 +7,24 @@
   padding-bottom: 4px;
 }
 
+/* Même titre de page partout (cf. .page-title dans styles.css). */
 .section-page-header h1 {
-  font-size: 1.1rem;
-  font-weight: 600;
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  color: var(--text-bright);
   margin: 0;
 }
 
 .section-page-empty {
-  color: var(--text-muted, #888);
+  color: var(--text-tertiary);
   font-size: 0.9rem;
   padding: 24px 0;
   text-align: center;
 }
 
 .section-page-dividends {
-  color: var(--text-muted, #888);
+  color: var(--text-tertiary);
   font-size: 13px;
   margin: 0 0 8px;
 }
@@ -29,7 +32,7 @@
 .section-page-add {
   margin-top: 16px;
   background: transparent;
-  border: 1px dashed var(--border-highlight, var(--border));
+  border: 1px dashed var(--border-highlight);
   color: var(--text-secondary);
   font-family: var(--font-family);
   font-size: 12px;

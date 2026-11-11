@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import { useMoney } from "../utils/money";
+import { todayLocalIso } from "../utils/dates";
 import "./CashEditor.css";
 
 export interface CashPosition { id: string; ticker: string; label: string; shares: number; avgCost: number; currentPrice: number | null; }
@@ -33,7 +34,7 @@ export function CashEditor({ accountId, currentCash, currency = "EUR", positions
   const [deductible, setDeductible] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => todayLocalIso();
   const x = parseFloat(amount);
   const amountInvalid = !Number.isFinite(x) || x <= 0;
   const reset = () => { setAction(null); setAmount(""); setDivMode("cash"); setDeductible(true); };

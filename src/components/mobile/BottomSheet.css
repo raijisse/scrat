@@ -1,7 +1,7 @@
-.sheet-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 300; }
+.sheet-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: 300; }
 .sheet-panel {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 301;
-  background: var(--bg-card, #14141c);
+  background: var(--bg-card);
   border-radius: 18px 18px 0 0;
   padding: 8px 16px max(16px, env(safe-area-inset-bottom));
   max-height: 85vh; overflow-y: auto;
@@ -9,5 +9,5 @@
 }
 .sheet-handle {
   width: 38px; height: 4px; border-radius: 3px;
-  background: var(--border, #3a3a4a); margin: 4px auto 12px;
+  background: var(--border); margin: 4px auto 12px;
 }

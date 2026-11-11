@@ -19,7 +19,7 @@
   line-height: 1;
   pointer-events: none;
 }
-.theme-switch-sun { left: 7px; color: var(--gold, #d4a843); }
+.theme-switch-sun { left: 7px; color: var(--gold); }
 .theme-switch-moon { right: 7px; color: var(--violet); }
 .theme-switch-knob {
   position: absolute;

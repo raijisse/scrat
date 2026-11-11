@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Property } from "../types";
+import { todayLocalIso } from "../utils/dates";
 import "./PropertyForm.css";
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export function PropertyForm({ properties, onUpdated, initialMode, initialPropertyId }: Props) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayLocalIso();
   const [mode, setMode] = useState<"update" | "new">(initialMode ?? (properties.length > 0 ? "update" : "new"));
   const [propertyId, setPropertyId] = useState(initialPropertyId ?? properties[0]?.id ?? "");
   const [date, setDate] = useState(today);
@@ -123,7 +124,7 @@ export function PropertyForm({ properties, onUpdated, initialMode, initialProper
             <input type="number" step="1" placeholder="245000" value={crd} onChange={(e) => setCrd(e.target.value)} className="form-input" required />
           </label>
           <button type="submit" className="form-submit" disabled={submitting}>
-            {submitting ? "..." : "ENREGISTRER"}
+            {submitting ? "…" : "Enregistrer"}
           </button>
         </form>
       ) : (
@@ -141,7 +142,7 @@ export function PropertyForm({ properties, onUpdated, initialMode, initialProper
             <input type="number" step="1" min="1" max="100" placeholder="55" value={share} onChange={(e) => setShare(e.target.value)} className="form-input" required />
           </label>
           <button type="submit" className="form-submit" disabled={submitting}>
-            {submitting ? "..." : "CRÉER"}
+            {submitting ? "…" : "Créer"}
           </button>
         </form>
       )}

@@ -27,6 +27,15 @@
   padding: var(--content-pad-y) var(--content-pad-x);
 }
 
+/* Une seule largeur de lecture pour toutes les routes. Il y en avait trois
+   (fluide, 1 120 px, 640 px centré) ; à 1 920 px, libellé et montant d'une même
+   ligne se retrouvaient à 1 500 px l'un de l'autre. */
+.appshell-content > .route-transition {
+  width: 100%;
+  max-width: var(--page-max);
+  margin-inline: auto;
+}
+
 .appshell-backdrop {
   display: none;
 }
@@ -93,7 +102,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--scrim);
     z-index: 90;
     opacity: 0;
     pointer-events: none;

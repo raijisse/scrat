@@ -17,7 +17,7 @@
 }
 
 .household-modal-fieldset {
-  border: 1px solid var(--border, #e0e0e0);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px 12px 12px;
   margin-bottom: 12px;
@@ -53,7 +53,7 @@
 
 .household-modal-error {
   font-size: 0.82rem;
-  color: var(--red, #c0392b);
+  color: var(--red);
   margin: 8px 0;
 }
 
@@ -64,46 +64,3 @@
   margin-top: 8px;
 }
 
-.household-modal-submit {
-  background: transparent;
-  border: 1px solid var(--green);
-  color: var(--green);
-  font-family: var(--font-family);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  padding: 6px 16px;
-  border-radius: 2px;
-  cursor: pointer;
-  transition: var(--t-interactive);
-  white-space: nowrap;
-}
-
-.household-modal-submit:hover {
-  background: var(--green);
-  color: var(--bg-primary);
-}
-
-.household-modal-submit:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.household-modal-cancel {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-family: var(--font-family);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  padding: 6px 16px;
-  border-radius: 2px;
-  cursor: pointer;
-  transition: var(--t-interactive);
-}
-
-.household-modal-cancel:hover {
-  border-color: var(--text-secondary);
-  color: var(--text-primary);
-}

@@ -17,28 +17,28 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--amber, #f0b429);
-  box-shadow: 0 0 12px var(--amber, #f0b429);
+  background: var(--amber);
+  box-shadow: 0 0 12px var(--amber);
 }
 .offline-nodata-title {
   margin: 0;
   font-size: 18px;
   font-weight: 800;
-  color: var(--text-primary, #f0f0f7);
+  color: var(--text-primary);
 }
 .offline-nodata-text {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--text-secondary, #9090a8);
+  color: var(--text-secondary);
 }
 .offline-nodata-btn {
   margin-top: 4px;
   padding: 10px 20px;
   border-radius: 10px;
-  border: 1px solid var(--border, #22222e);
-  background: var(--bg-card, #15151f);
-  color: var(--violet, #a78bfa);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--violet);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;

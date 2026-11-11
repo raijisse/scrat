@@ -80,7 +80,7 @@ export function ServerSetup({ onSaved, asModal, onClose }: Props) {
           <button
             type="button"
             onClick={() => setShowToken((v) => !v)}
-            style={{ alignSelf: "flex-start", marginTop: "-4px", marginBottom: "8px", fontSize: "0.75em", background: "none", border: "none", color: "var(--accent, #7c6cff)", cursor: "pointer", textDecoration: "underline" }}
+            style={{ alignSelf: "flex-start", marginTop: "-4px", marginBottom: "8px", fontSize: "0.75em", background: "none", border: "none", color: "var(--accent)", cursor: "pointer", textDecoration: "underline" }}
           >
             {showToken ? "Masquer le token" : "Afficher le token"}
           </button>

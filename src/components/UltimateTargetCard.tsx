@@ -8,6 +8,7 @@ import { computeYearlyCheckpoints, computeSavingsMonthlyGrowth, computeMonthlyCo
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import "./UltimateTargetCard.css";
 import { Icon } from "./icons/Icon";
+import { fmtPct } from "../utils/format";
 
 interface Props {
   ultimateTarget: UltimateTarget | null;
@@ -228,7 +229,7 @@ export function UltimateTargetCard({ ultimateTarget, netWorth, projection, prope
             onChange={(e) => setRate(Number(e.target.value) / 100)}
             onPointerUp={() => persistInterest(true, rate)}
           />
-          <span className="interest-rate-value">{(rate * 100).toFixed(1)} %/an</span>
+          <span className="interest-rate-value">{fmtPct(rate, { ratio: true })}/an</span>
         </div>
       )}
 

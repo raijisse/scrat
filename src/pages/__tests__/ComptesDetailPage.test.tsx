@@ -98,7 +98,8 @@ describe("ComptesDetailPage", () => {
     renderAt("pea");
     const rows = screen.getAllByTestId("op-row");
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText(/2026-05-30/)).toBeTruthy();
+    // Dates affichées à la française (fmtDate), plus en ISO.
+    expect(within(rows[0]).getByText("30 mai 2026")).toBeTruthy();
   });
 
   it("calls deleteEntry after confirming a row delete", async () => {
@@ -350,7 +351,7 @@ describe("ComptesDetailPage", () => {
     const { container } = renderAt("pea"); // current 1500 / target 2000
     expect(container.querySelector(".compte-detail-progress")).toBeTruthy();
     // ProgressBar renders its own internal % label
-    expect(screen.getByText("75.0%")).toBeTruthy();
+    expect(screen.getByText(/^75,0\s%$/)).toBeTruthy(); // fmtPct : virgule + espace fine insécable
   });
 
   it("does NOT show the progress bar when target is 0", () => {
