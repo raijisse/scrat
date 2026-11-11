@@ -129,11 +129,12 @@ export function ComptesDetailPage() {
   const done = () => { void app.reload(); };
 
   // ── En-tête ──
+  const envelopeChip = account.asset_class === "crypto" ? "Crypto" : ENVELOPE_LONG[account.envelope_type];
   const valueLabel = securities || !reading ? `Valeur au ${fmtDate(today)}` : `Solde au ${fmtDate(reading)}`;
   const chips = (
     <>
       <Chip className="acct-chip-owner"><Avatar name={owner.name} size={22} variant={owner.variant} />{owner.name}</Chip>
-      <Chip>{account.asset_class === "crypto" ? "Crypto" : ENVELOPE_LONG[account.envelope_type]}</Chip>
+      {envelopeChip !== account.label && <Chip>{envelopeChip}</Chip>}
       {account.opening_date && <Chip icon="cal">{account.envelope_type === "pee" ? "Adhésion le" : "Ouvert le"} {frenchDay(account.opening_date, true)}</Chip>}
       {maturity?.matured && <Chip variant="violet" icon="checkc">Plus de {maturity.years} ans</Chip>}
       {maturity?.missingDate && <Chip variant="warn" icon="alert">{account.envelope_type === "pee" ? "Date d'adhésion à renseigner" : "Date d'ouverture à renseigner"}</Chip>}

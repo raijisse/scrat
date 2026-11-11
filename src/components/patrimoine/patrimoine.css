@@ -540,6 +540,12 @@
 }
 
 /* ─── Formulaires des feuilles ─── */
+/* contain: une option de <select> longue (« CW8.PA — Amundi MSCI World »)
+   ne doit pas élargir la feuille au-delà de l'écran. */
+.pat-form,
+.pat-tabs {
+  contain: inline-size;
+}
 .pat-form {
   display: flex;
   flex-direction: column;

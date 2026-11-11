@@ -37,7 +37,11 @@ export function EvolutionCard({
       <div className="acct-evo-head">
         <div>
           <h2 className="ui-card-title">Évolution</h2>
-          <PerfCell perf={perf} currency={currency} layout="hero" />
+          {perf.kind === "none" && perf.reason === "regulated" ? (
+            <p className="acct-note">Taux réglementé : la courbe suit le solde, sans effet de marché.</p>
+          ) : (
+            <PerfCell perf={perf} currency={currency} layout="hero" />
+          )}
         </div>
         <Segmented<EvoPeriod>
           label="Période"
