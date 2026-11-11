@@ -10,7 +10,8 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  *  profil) et ajouter. Composant autonome, monté tel quel dans SettingsPage ;
  *  classes `settings-*` partagées + `profiles-*` locales pour le re-style. */
 export function ProfilesSettings() {
-  const { profiles, currentProfile, households, refreshProfiles, addProfile } = useAppData();
+  // Defaults: tolerate partial contexts (tests, future shells).
+  const { profiles = [], currentProfile = "", households = [], refreshProfiles, addProfile } = useAppData();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);

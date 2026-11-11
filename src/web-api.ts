@@ -102,6 +102,30 @@ export function deleteProfile(id: string): Promise<{ deleted: string; trash: str
   }).then((r) => handleResponse(r));
 }
 
+/** Whole instance as one versioned JSON object (`format: "scrat-export"`).
+ *  Excludes the access code and share links. Owner token only. */
+export function exportData(): Promise<unknown> {
+  return get("/api/export");
+}
+
+/** Restores an export (replaces profiles, data, households). The server
+ *  validates it, refuses a file from a newer Scrat, and keeps a copy of
+ *  the previous state in `_backups/`. */
+export function importData(bundle: unknown): Promise<{ profiles: number; backup: string }> {
+  return postJson("/api/import", bundle);
+}
+
+/** Batch of operations (CSV import) in one atomic write; duplicates
+ *  (account, date, balance to the cent) are skipped server-side. */
+export function importEntries(
+  profile: string,
+  entries: { accountId: string; date: string; contribution: number; balance: number }[],
+): Promise<{ added: number; skipped: number }> {
+  return postJson(`/api/entries/${profile}`, {
+    entries: entries.map((e) => ({ account_id: e.accountId, date: e.date, contribution: e.contribution, balance: e.balance })),
+  });
+}
+
 export function getAccounts(profile: string): Promise<Account[]> {
   return get(`/api/accounts/${profile}`);
 }

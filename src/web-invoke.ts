@@ -69,6 +69,9 @@ export function createWebApiInvoke(
       return res;
     },
     get_all_data: (args) => api.getAllData(args?.profileId ?? _currentProfile),
+    export_data: () => api.exportData(),
+    import_data: (args) => api.importData(args.bundle),
+    import_entries: (args) => api.importEntries(_currentProfile, args.entries),
     add_entry: (args) =>
       api.addEntry(_currentProfile, args.accountId, args.date, args.contribution, args.balance, args.deductible ?? false),
     simulate_per_contribution: (args) => api.simulatePerContribution(_currentProfile, args.householdId, args.extra),

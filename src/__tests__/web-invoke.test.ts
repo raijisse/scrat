@@ -79,6 +79,20 @@ describe("createWebApiInvoke", () => {
     expect(api.deleteProfile).toHaveBeenCalledWith("eva");
   });
 
+  it("route export_data / import_data / import_entries (profil courant)", async () => {
+    const api = fakeApi();
+    api.exportData = vi.fn().mockResolvedValue({ format: "scrat-export" });
+    api.importData = vi.fn().mockResolvedValue({ profiles: 1, backup: "_backups/x" });
+    api.importEntries = vi.fn().mockResolvedValue({ added: 1, skipped: 0 });
+    const { invoke } = createWebApiInvoke(api, memoryStore("alice"));
+    expect(await invoke("export_data")).toEqual({ format: "scrat-export" });
+    await invoke("import_data", { bundle: { format: "scrat-export" } });
+    expect(api.importData).toHaveBeenCalledWith({ format: "scrat-export" });
+    const entries = [{ accountId: "a1", date: "2026-01-31", contribution: 0, balance: 10 }];
+    await invoke("import_entries", { entries });
+    expect(api.importEntries).toHaveBeenCalledWith("alice", entries);
+  });
+
   it("supprimer le profil courant oublie la sélection persistée", async () => {
     const api = fakeApi();
     api.deleteProfile = vi.fn().mockResolvedValue({ deleted: "eva" });

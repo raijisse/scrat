@@ -28,6 +28,10 @@
 .data-actions { display: inline-flex; gap: var(--sp-2); flex-wrap: wrap; }
 .data-actions .settings-seg { border: 1px solid var(--border); border-radius: var(--r-control); }
 .data-file { font-size: var(--fs-2); max-width: 100%; }
+.data-restore-label { cursor: pointer; display: inline-flex; align-items: center; }
+.data-check { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-3); color: var(--text-secondary); cursor: pointer; }
+.data-check input { margin-top: 2px; accent-color: var(--violet); }
+.data-csv { border-top: 1px solid var(--border); margin-top: var(--sp-3); padding-top: var(--sp-1); }
 .data-preview { width: 100%; border-collapse: collapse; font-size: var(--fs-2); margin: var(--sp-2) 0; }
 .data-preview th, .data-preview td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
 .data-preview td.num { font-family: var(--font-num); text-align: right; }

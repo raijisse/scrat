@@ -28,6 +28,14 @@ export interface CommandMap {
   // dashboard
   get_all_data: { profileId?: string } | undefined;
 
+  // data portability (Réglages › Données)
+  /** Whole instance as one versioned JSON (no access code, no share links). */
+  export_data: undefined;
+  /** Full restore of an export; the server keeps a copy of the previous state. */
+  import_data: { bundle: unknown };
+  /** CSV import: batch of operations for the current profile, one write. */
+  import_entries: { entries: { accountId: string; date: string; contribution: number; balance: number }[] };
+
   // accounts / entries
   add_entry: {
     accountId: string;
@@ -123,6 +131,9 @@ export const WEB_COMMANDS = [
   "rename_profile",
   "delete_profile",
   "get_all_data",
+  "export_data",
+  "import_data",
+  "import_entries",
   "add_entry",
   "delete_entry",
   "delete_account",
