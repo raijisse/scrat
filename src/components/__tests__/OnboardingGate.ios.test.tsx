@@ -3,12 +3,10 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { Account } from "../../types";
 
-const demo: Account[] = ["livret-a", "per", "pee", "pea"].map(
-  (id) => ({ id, label: id, initial_balance: 0, target: 0, color: "#fff", target_history: {}, envelope_type: "other" } as unknown as Account),
-);
 const data = {
-  accounts: demo, entries: [], allPositions: [], ultimateTarget: null,
-  profiles: [{ id: "regis", name: "Régis", color: "#fff" }], currentProfile: "regis", reload: vi.fn(),
+  accounts: [] as Account[], entries: [], allPositions: [], properties: [], ultimateTarget: null,
+  profilesLoaded: true, loadedProfile: "alice", isCumul: false, createProfile: vi.fn(),
+  profiles: [{ id: "alice", name: "Alice", color: "#fff" }], currentProfile: "alice", reload: vi.fn(),
 };
 vi.mock("../../AppDataContext", () => ({ useAppData: () => data }));
 vi.mock("../../invoke-adapter", () => ({ invoke: vi.fn().mockResolvedValue(true) }));

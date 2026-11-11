@@ -16,10 +16,14 @@ export function deaccent(s: string): string {
  *  has no alphanumeric characters at all (e.g. only emoji/punctuation). */
 export function slugify(name: string): string {
   const deaccented = deaccent(name);
+  // Capped at 40 characters (the server accepts ids up to 64, and
+  // uniqueProfileId may still append "-N").
   const base = deaccented
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
   return base || "profil";
 }
 
@@ -40,4 +44,14 @@ const PROFILE_COLOR_PALETTE = ["#7c3aed", "#f472b6", "#06b6d4", "#f59e0b", "#20b
 
 export function nextProfileColor(existingProfileCount: number): string {
   return PROFILE_COLOR_PALETTE[existingProfileCount % PROFILE_COLOR_PALETTE.length];
+}
+
+/** Picks the profile to open on this device: the remembered one if it still
+ *  exists, else the instance's first profile, else "" (fresh install: the
+ *  onboarding creates the first profile). When the list is unknown (offline
+ *  cold start), the remembered choice is trusted as-is. PURE/TESTABLE. */
+export function resolveCurrentProfile(stored: string, profiles: { id: string }[] | null): string {
+  if (profiles === null) return stored;
+  if (stored && profiles.some((p) => p.id === stored)) return stored;
+  return profiles[0]?.id ?? "";
 }

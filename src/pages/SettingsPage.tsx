@@ -10,6 +10,7 @@ import {
   getStoredFont, setStoredFont, applyFont, FONT_LABELS, type Font,
   getStoredScale, setStoredScale, applyScale, SCALE_LABELS, type UiScale,
 } from "../utils/appearance";
+import { ProfilesSettings } from "../components/settings/ProfilesSettings";
 import "./SettingsPage.css";
 
 const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "CAD", "JPY"];
@@ -122,6 +123,8 @@ export function SettingsPage() {
           {srvSaved && <p className="settings-hint settings-hint-ok">Enregistré ✓ — relance l'app pour recharger.</p>}
         </section>
       )}
+
+      <ProfilesSettings />
 
       <section className="settings-card">
         <h2 className="settings-section-title">Aide</h2>

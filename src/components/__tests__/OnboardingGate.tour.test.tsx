@@ -6,12 +6,10 @@ import { TourProvider } from "../tour/TourProvider";
 import { TourPanel } from "../tour/TourPanel";
 
 const reload = vi.fn();
-const demo: Account[] = ["livret-a", "per", "pee", "pea"].map(
-  (id) => ({ id, label: id, initial_balance: 0, target: 0, color: "#fff", target_history: {}, envelope_type: "other" } as unknown as Account),
-);
 const data = {
-  accounts: demo, entries: [], allPositions: [], ultimateTarget: null,
-  profiles: [{ id: "regis", name: "Régis", color: "#fff" }], currentProfile: "regis", reload,
+  accounts: [] as Account[], entries: [], allPositions: [], properties: [], ultimateTarget: null,
+  profilesLoaded: true, loadedProfile: "alice", isCumul: false, createProfile: vi.fn(),
+  profiles: [{ id: "alice", name: "Alice", color: "#fff" }], currentProfile: "alice", reload,
 };
 vi.mock("../../AppDataContext", () => ({ useAppData: () => data }));
 // Replace the real wizard with a stub that just exposes its onDone.

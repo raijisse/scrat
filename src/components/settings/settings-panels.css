@@ -1,0 +1,45 @@
+/* Panneaux autonomes des Réglages (Profils, Données). S'appuient sur les
+   classes settings-* de SettingsPage.css et sur les tokens du thème ; tout ce
+   qui est propre aux panneaux est préfixé profiles-* / data-*. */
+
+.profiles-list { list-style: none; margin: 0; padding: 0; }
+.profiles-row { border-bottom: 1px solid var(--border); }
+.profiles-row .settings-row { border-bottom: none; }
+.profiles-name { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-3); color: var(--text-primary); min-width: 0; }
+.profiles-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.profiles-badge {
+  font-size: var(--fs-1); text-transform: uppercase; letter-spacing: 1px;
+  color: var(--violet); background: var(--violet-soft-bg); border: 1px solid var(--violet-soft-border);
+  border-radius: 999px; padding: 1px 6px;
+}
+.profiles-actions { display: inline-flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.profiles-actions .settings-seg { border: 1px solid var(--border); border-radius: var(--r-control); }
+.settings-seg:disabled { opacity: 0.5; cursor: not-allowed; }
+.profiles-danger { color: var(--red); }
+.profiles-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 0 var(--sp-3); }
+.profiles-panel-danger { border-left: 2px solid var(--red); padding-left: var(--sp-3); }
+.profiles-field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-2); color: var(--text-secondary); }
+.settings-page .profiles-field .form-input { width: 100%; max-width: 280px; }
+.profiles-warning { font-size: var(--fs-2); color: var(--text-secondary); margin: 0; line-height: 1.5; }
+.profiles-add { border-bottom: none; flex-wrap: wrap; }
+.settings-page .profiles-add .form-input { width: 160px; }
+
+/* --- Données : export / restauration / import CSV --- */
+.data-actions { display: inline-flex; gap: var(--sp-2); flex-wrap: wrap; }
+.data-actions .settings-seg { border: 1px solid var(--border); border-radius: var(--r-control); }
+.data-file { font-size: var(--fs-2); max-width: 100%; }
+.data-preview { width: 100%; border-collapse: collapse; font-size: var(--fs-2); margin: var(--sp-2) 0; }
+.data-preview th, .data-preview td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.data-preview td.num { font-family: var(--font-num); text-align: right; }
+.data-preview tr.data-skip td { color: var(--text-tertiary); text-decoration: line-through; }
+.data-preview-wrap { max-height: 280px; overflow: auto; }
+.data-mapping { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.data-mapping label { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-3); flex-wrap: wrap; }
+.settings-page .data-mapping .form-input { width: 220px; }
+.data-summary { font-size: var(--fs-2); color: var(--text-secondary); margin: var(--sp-1) 0; }
+.data-errors { font-size: var(--fs-2); color: var(--red); margin: var(--sp-1) 0; padding-left: var(--sp-4); }
+
+@media (max-width: 600px) {
+  .profiles-row .settings-row, .profiles-add { flex-direction: column; align-items: flex-start; }
+  .settings-page .data-mapping .form-input { width: 100%; }
+}

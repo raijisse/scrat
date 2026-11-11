@@ -12,7 +12,8 @@ function fakeApi(overrides: Record<string, any> = {}) {
   } as any;
 }
 
-beforeEach(() => { localStorage.clear(); setOffline(false); });
+// Appareil où un profil a déjà été choisi (persisté par web-invoke).
+beforeEach(() => { localStorage.clear(); localStorage.setItem("scrat-current-profile", "regis"); setOffline(false); });
 
 describe("createIosInvoke", () => {
   it("lecture OK → met en cache + offline reste false", async () => {

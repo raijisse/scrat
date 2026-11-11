@@ -11,7 +11,7 @@ vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock
 const reload = vi.fn();
 let hidden = false;
 const toggle = vi.fn(() => { hidden = !hidden; });
-vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload, currentProfile: "regis" }) }));
+vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload, currentProfile: "regis", profiles: [], households: [] }) }));
 vi.mock("../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden, toggle }) }));
 
 import { SettingsPage } from "../SettingsPage";

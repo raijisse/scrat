@@ -4,34 +4,63 @@ import { MemoryRouter } from "react-router-dom";
 import type { Account } from "../../types";
 
 const reload = vi.fn();
-const demo: Account[] = ["livret-a", "per", "pee", "pea"].map(
-  (id) => ({ id, label: id, initial_balance: 0, target: 0, color: "#fff", target_history: {}, envelope_type: "other" } as unknown as Account),
-);
-let data = {
-  accounts: demo, entries: [], allPositions: [], ultimateTarget: null,
-  profiles: [{ id: "regis", name: "Régis", color: "#fff" }], currentProfile: "regis", reload,
+const account = { id: "a1", label: "Livret A", initial_balance: 0, target: 0, color: "#fff", target_history: {}, envelope_type: "livret_a" } as unknown as Account;
+const BLANK = {
+  accounts: [] as Account[], entries: [], allPositions: [], properties: [], ultimateTarget: null as unknown,
+  profiles: [{ id: "alice", name: "Alice", color: "#fff" }], profilesLoaded: true,
+  currentProfile: "alice", loadedProfile: "alice" as string | null, isCumul: false, reload,
+  createProfile: vi.fn(),
 };
+let data = { ...BLANK };
 vi.mock("../../AppDataContext", () => ({ useAppData: () => data }));
 vi.mock("../../invoke-adapter", () => ({ invoke: vi.fn().mockResolvedValue(true) }));
 
 import { OnboardingGate } from "../OnboardingGate";
 
-beforeEach(() => { localStorage.clear(); });
+const renderGate = () => render(<MemoryRouter><OnboardingGate /></MemoryRouter>);
+
+beforeEach(() => { localStorage.clear(); data = { ...BLANK }; });
 
 describe("OnboardingGate", () => {
-  it("renders the wizard for an untouched-demo profile without the done flag", () => {
-    render(<MemoryRouter><OnboardingGate /></MemoryRouter>);
+  it("renders the wizard for a blank profile without the done flag", () => {
+    renderGate();
     expect(screen.getByText(/Bienvenue dans Scrat/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Comment t'appelles-tu/i)).toBeNull(); // le profil existe déjà
   });
+
+  it("installation neuve (aucun profil) : le wizard demande le prénom", () => {
+    data = { ...BLANK, profiles: [], currentProfile: "", loadedProfile: null };
+    renderGate();
+    expect(screen.getByLabelText(/Comment t'appelles-tu/i)).toBeInTheDocument();
+  });
+
   it("does not render the wizard once the done flag is set", () => {
-    localStorage.setItem("scrat-onboarding-done.regis", "true");
-    render(<MemoryRouter><OnboardingGate /></MemoryRouter>);
+    localStorage.setItem("scrat-onboarding-done.alice", "true");
+    renderGate();
     expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
   });
-  it("does not render the wizard when data is not untouched-demo", () => {
-    data = { ...data, ultimateTarget: { amount: 100, target_date: null } } as unknown as typeof data;
-    render(<MemoryRouter><OnboardingGate /></MemoryRouter>);
+
+  it("does not render the wizard when the profile already holds data", () => {
+    data = { ...BLANK, accounts: [account] };
+    renderGate();
     expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
-    data = { ...data, ultimateTarget: null } as unknown as typeof data; // restore
+    data = { ...BLANK, ultimateTarget: { amount: 100, target_date: null } };
+    renderGate();
+    expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
+  });
+
+  it("no flash before the profile's data is loaded (empty state ≠ blank profile)", () => {
+    data = { ...BLANK, loadedProfile: null };
+    renderGate();
+    expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
+    data = { ...BLANK, profilesLoaded: false, profiles: [], currentProfile: "", loadedProfile: null };
+    renderGate();
+    expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
+  });
+
+  it("not in the cumulated (read-only) view", () => {
+    data = { ...BLANK, isCumul: true };
+    renderGate();
+    expect(screen.queryByText(/Bienvenue dans Scrat/i)).toBeNull();
   });
 });

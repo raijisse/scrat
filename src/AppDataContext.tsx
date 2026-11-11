@@ -5,7 +5,7 @@ import { useOffline } from "./utils/offline";
 import { getExtraProfiles, setExtraProfiles, getDataMerged, setDataMerged, useDataMerged, useExtraProfiles } from "./utils/cumulStore";
 import { mergeProfiles } from "./utils/mergeProfiles";
 import { computeOfflineNoData } from "./utils/offlineNoData";
-import { uniqueProfileId, nextProfileColor } from "./utils/profileId";
+import { uniqueProfileId, nextProfileColor, resolveCurrentProfile } from "./utils/profileId";
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
@@ -14,7 +14,12 @@ import type {
 
 interface AppData {
   profiles: Profile[];
+  /** true once the profile list has been fetched at least once (a fresh
+   *  install then has `profiles.length === 0` → onboarding). */
+  profilesLoaded: boolean;
   currentProfile: string;
+  /** Profile whose data is currently applied (null before the first load). */
+  loadedProfile: string | null;
   accounts: Account[];
   entries: Entry[];
   projection: Projection | null;
@@ -49,6 +54,12 @@ interface AppData {
   clearLastChanged: () => void;
   switchProfile: (profileId: string) => Promise<void>;
   addProfile: (name: string) => Promise<void>;
+  /** Like addProfile, but returns the created profile; `switchTo: false`
+   *  creates it without opening it (e.g. the partner's profile at onboarding). */
+  createProfile: (name: string, opts?: { switchTo?: boolean }) => Promise<Profile>;
+  /** Re-reads the profile list (after a rename/delete) and falls back to the
+   *  first profile if the current one no longer exists. */
+  refreshProfiles: () => Promise<void>;
   reload: (accountIdForMilestone?: string) => Promise<{ accounts: Account[]; projection: Projection | null }>;
   deleteEntry: (entryId: string) => Promise<void>;
   /** Vue cumulée : au moins un profil coché en plus du courant (→ lecture seule). */
@@ -130,7 +141,9 @@ interface ProviderProps {
 
 export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: ProviderProps) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [currentProfile, setCurrentProfile] = useState<string>("");
+  const [loadedProfile, setLoadedProfile] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [projection, setProjection] = useState<Projection | null>(null);
@@ -191,9 +204,12 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   }, []);
 
   const reload = useCallback(async (accountIdForMilestone?: string) => {
+    let result: { accounts: Account[]; projection: Projection | null } = { accounts: [], projection: null };
+    // No profile yet (fresh install, before the onboarding creates one):
+    // nothing to load.
+    if (!currentRef.current) return result;
     setLoading(true);
     const seq = ++reloadSeq.current;
-    let result: { accounts: Account[]; projection: Projection | null } = { accounts: [], projection: null };
     try {
       const cumulExtras = validExtras(getExtraProfiles(), currentRef.current, profilesRef.current);
       let data: DashboardData;
@@ -243,6 +259,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
+      setLoadedProfile(currentRef.current);
       // Publie l'origine des données APPLIQUÉES (fusion → ids préfixés). En cas
       // d'échec (catch), l'état précédent est conservé, drapeau compris.
       setDataMerged(inCumul);
@@ -312,35 +329,71 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   }, [reload, writeExtrasSilently]);
 
   /** Creates a brand-new, fully separate profile (e.g. a second household
-   *  member's own accounts/portfolio) and switches to it. Id + color are
-   *  derived automatically so the UI only has to ask for a first name. */
-  const addProfile = useCallback(async (name: string) => {
-    const id = uniqueProfileId(name, profiles.map((p) => p.id));
-    const color = nextProfileColor(profiles.length);
+   *  member's own accounts/portfolio) and, by default, switches to it. Id +
+   *  color are derived automatically so the UI only has to ask for a first
+   *  name. Reads the list through the ref so two creations in a row (first
+   *  profile + partner at onboarding) see each other. */
+  const createProfile = useCallback(async (name: string, opts?: { switchTo?: boolean }) => {
+    const existing = profilesRef.current;
+    const id = uniqueProfileId(name, existing.map((p) => p.id));
+    const color = nextProfileColor(existing.length);
     const created = await invoke<Profile>("add_profile", { id, name, color });
     // Update the local profile list immediately so the switcher shows the
     // new profile right away, without waiting for the next loadAll().
-    setProfiles((prev) => [...prev, created]);
-    await switchProfile(created.id);
-  }, [profiles, switchProfile]);
+    profilesRef.current = [...profilesRef.current, created];
+    setProfiles(profilesRef.current);
+    setProfilesLoaded(true);
+    if (opts?.switchTo !== false) await switchProfile(created.id);
+    return created;
+  }, [switchProfile]);
+
+  const addProfile = useCallback(async (name: string) => {
+    await createProfile(name);
+  }, [createProfile]);
+
+  /** Applies a profile list and makes sure the current profile belongs to it
+   *  (the remembered one, else the first, else none → onboarding). */
+  const applyProfiles = useCallback(async (profs: Profile[] | null, current: string) => {
+    const resolved = resolveCurrentProfile(current, profs);
+    if (profs) {
+      setProfiles(profs);
+      profilesRef.current = profs;
+      setProfilesLoaded(true);
+    }
+    if (resolved !== current) {
+      // Persist the fallback so the next reload opens the same profile.
+      await invoke("set_current_profile", { profileId: resolved }).catch(() => undefined);
+    }
+    setCurrentProfile(resolved);
+    currentRef.current = resolved;
+    return resolved;
+  }, []);
+
+  const refreshProfiles = useCallback(async () => {
+    const before = currentRef.current;
+    const profs = await invoke<Profile[]>("get_profiles");
+    const resolved = await applyProfiles(profs, before);
+    if (resolved !== before) {
+      if (getExtraProfiles().length > 0) writeExtrasSilently([]);
+      await reload();
+    }
+  }, [applyProfiles, reload, writeExtrasSilently]);
 
   const loadAll = useCallback(async () => {
+    // The remembered profile is local (no network); the list may fail when
+    // offline at a cold start — then the remembered choice is trusted.
+    const current = await invoke<string>("get_current_profile").catch(() => "");
+    let profs: Profile[] | null = null;
     try {
-      const [profs, current] = await Promise.all([
-        invoke<Profile[]>("get_profiles"),
-        invoke<string>("get_current_profile"),
-      ]);
-      setProfiles(profs);
-      setCurrentProfile(current);
-      profilesRef.current = profs;
-      currentRef.current = current;
+      profs = await invoke<Profile[]>("get_profiles");
     } catch (e) {
       // Offline au démarrage à froid + profils non cachés : ne pas bloquer.
       // reload() ci-dessous tente quand même get_all_data (repli sur le cache).
       console.error("[scrat] profils indisponibles (offline ?)", e);
     }
+    await applyProfiles(profs, current ?? "");
     await reload();
-  }, [reload]);
+  }, [applyProfiles, reload]);
 
   // Initial load
   useEffect(() => {
@@ -407,12 +460,12 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const offlineNoData = computeOfflineNoData({ isIOS, offline, everLoaded, loading });
 
   const value: AppData = {
-    profiles, currentProfile, accounts, entries, projection, snapshots,
+    profiles, profilesLoaded, currentProfile, loadedProfile, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
     allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
-    switchProfile, addProfile, reload, deleteEntry,
+    switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,
     isCumul, cumulProfiles, toggleProfileInCumul, exitCumul, cumulMissing, cumulError,
   };
 

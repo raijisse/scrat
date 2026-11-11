@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { slugify, uniqueProfileId, nextProfileColor } from "../profileId";
+import { slugify, uniqueProfileId, nextProfileColor, resolveCurrentProfile } from "../profileId";
 
 describe("slugify", () => {
   it("lowercases and strips accents", () => {
@@ -41,5 +41,38 @@ describe("nextProfileColor", () => {
     expect(first).not.toBe(second);
     // Palette has 6 entries — index 6 wraps back to index 0's color.
     expect(nextProfileColor(6)).toBe(first);
+  });
+});
+
+describe("slugify — ids acceptés par le serveur", () => {
+  it("tronque les noms très longs (le serveur refuse au-delà de 64 caractères)", () => {
+    const id = slugify("Marie-Charlotte Dupont de la Grande Maison du Haut Village Fleuri");
+    expect(id.length).toBeLessThanOrEqual(40);
+    expect(id).toMatch(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/);
+  });
+});
+
+describe("resolveCurrentProfile", () => {
+  const P = [
+    { id: "alice", name: "Alice", color: "#000" },
+    { id: "bob", name: "Bob", color: "#000" },
+  ];
+
+  it("garde le profil mémorisé s'il existe encore", () => {
+    expect(resolveCurrentProfile("bob", P)).toBe("bob");
+  });
+
+  it("retombe sur le premier profil si le mémorisé a disparu ou n'existe pas", () => {
+    expect(resolveCurrentProfile("zoe", P)).toBe("alice");
+    expect(resolveCurrentProfile("", P)).toBe("alice");
+  });
+
+  it("installation neuve : aucun profil → chaîne vide (l'onboarding crée le premier)", () => {
+    expect(resolveCurrentProfile("", [])).toBe("");
+    expect(resolveCurrentProfile("regis", [])).toBe("");
+  });
+
+  it("liste inconnue (hors ligne au démarrage) : fait confiance au profil mémorisé", () => {
+    expect(resolveCurrentProfile("bob", null)).toBe("bob");
   });
 });
