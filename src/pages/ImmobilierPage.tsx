@@ -21,7 +21,7 @@ export function ImmobilierPage() {
       {netWorth && netWorth.properties.length > 0 && (
         <section className="patrimoine-section">
           <header className="patrimoine-divider">
-            <span>Immobilier</span>
+            <span>Mes biens</span>
           </header>
           <div className="patrimoine-properties-grid">
             {netWorth.properties.map((prop) => (
