@@ -200,7 +200,9 @@ fn deductible_per_total(data: &AppData, year: i32) -> f64 {
                 && per_ids.contains(e.account_id.as_str())
         })
         .map(|e| e.contribution)
-        .sum()
+        .sum::<f64>()
+        // Somme vide = -0.0 en Rust : la fiche PER affichait « Eva · -0 € ».
+        + 0.0
 }
 
 /// Marginal bracket rate at a given household income (for display).
@@ -728,6 +730,34 @@ mod tests {
     fn declarant(profile: &str, income: f64, mode: CeilingMode, amount: Option<f64>) -> Declarant {
         Declarant { profile_id: profile.into(), taxable_income: income,
             ceiling_mode: mode, ceiling_amount: amount }
+    }
+
+    #[test]
+    fn test_declarant_without_per_payment_is_positive_zero() {
+        // Somme f64 vide = -0.0 en Rust : la fiche PER affichait « Eva · -0 € ».
+        let hh = Household { id: "h".into(), label: "F".into(), parts: 2.0, mutualize_ceilings: true,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            declarants: vec![
+                declarant("a", 50_000.0, CeilingMode::Exact, Some(8000.0)),
+                declarant("b", 30_000.0, CeilingMode::Exact, Some(4000.0)),
+            ] };
+        let mut da = AppData::default_data();
+        da.accounts = vec![per_account("pa")];
+        da.entries = vec![];
+        let mut m: Map<String, AppData> = Map::new();
+        m.insert("a".into(), da);
+
+        let s = compute_tax_saving(&hh, &m, 2026);
+        for d in &s.per_declarant {
+            assert!(d.deductible.is_sign_positive(), "{}: deductible = {:?}", d.profile_id, d.deductible);
+            assert!(d.saving.is_sign_positive(), "{}: saving = {:?}", d.profile_id, d.saving);
+        }
+        let st = ceiling_status(&hh, &m, 2026);
+        for d in &st.per_declarant {
+            assert!(d.used.is_sign_positive(), "{}: used = {:?}", d.profile_id, d.used);
+        }
+        let json = serde_json::to_string(&(&s, &st)).unwrap();
+        assert!(!json.contains("-0.0"), "{json}");
     }
 
     #[test]

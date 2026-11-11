@@ -85,7 +85,9 @@ pub fn latent_exit_tax(
                 _ => 0.0,
             }
         })
-        .sum()
+        .sum::<f64>()
+        // Somme vide = -0.0 en Rust, que le front affiche « -0 € ».
+        + 0.0
 }
 
 #[cfg(test)]
@@ -158,6 +160,12 @@ mod tests {
         let accounts = vec![acc("la", EnvelopeType::LivretA), acc("av", EnvelopeType::AssuranceVie)];
         let tax = latent_exit_tax(&accounts, &gains(&[("la", 1_000.0), ("av", 9_999.0)]), &HashSet::new());
         assert_eq!(tax, 0.0);
+    }
+
+    #[test]
+    fn no_account_gives_positive_zero() {
+        // Somme f64 vide = -0.0 en Rust, affichée « -0 € » côté front.
+        assert!(latent_exit_tax(&[], &HashMap::new(), &HashSet::new()).is_sign_positive());
     }
 
     #[test]
