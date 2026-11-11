@@ -65,31 +65,6 @@ select.form-input {
   color: var(--text-primary);
 }
 
-.form-submit {
-  background: transparent;
-  border: 1px solid var(--green);
-  color: var(--green);
-  font-family: var(--font-family);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  padding: 6px 16px;
-  border-radius: 2px;
-  cursor: pointer;
-  transition: var(--t-interactive);
-  white-space: nowrap;
-}
-
-.form-submit:hover {
-  background: var(--green);
-  color: var(--bg-primary);
-}
-
-.form-submit:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 /* Mobile: uniform input sizing */
 @media (max-width: 600px) {
   .form-row {
@@ -116,7 +91,5 @@ select.form-input {
   }
   .form-submit {
     width: 100%;
-    padding: 10px;
-    font-size: 13px;
   }
 }

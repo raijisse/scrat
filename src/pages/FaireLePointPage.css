@@ -9,14 +9,3 @@
 .point-recency-warm { color: var(--amber); }
 .point-recency-faded { color: var(--text-tertiary); }
 .point-row-value { font-variant-numeric: tabular-nums; color: var(--text-primary); }
-.point-row-action {
-  background: transparent;
-  color: var(--violet);
-  border: 1px solid var(--violet);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 0.88rem;
-  cursor: pointer;
-}
-.point-row-action:disabled { opacity: 0.45; cursor: not-allowed; }
-.point-row-action:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }

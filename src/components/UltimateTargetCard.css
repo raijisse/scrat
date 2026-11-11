@@ -95,40 +95,6 @@
   margin-top: 4px;
 }
 
-.ultimate-form .form-submit {
-  background: var(--violet);
-  color: var(--violet-on);
-  border: none;
-  border-radius: 6px;
-  padding: 8px 16px;
-  font-family: var(--font-family);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  cursor: pointer;
-  transition: background var(--d-fast) var(--ease);
-}
-
-.ultimate-form .form-submit:hover {
-  background: var(--violet-deep);
-}
-
-.ultimate-form .form-cancel {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  border-radius: 6px;
-  padding: 8px 16px;
-  font-family: var(--font-family);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.ultimate-form .form-cancel:hover {
-  color: var(--red);
-  border-color: var(--red);
-}
-
 .ultimate-countdown {
   font-size: 12px;
   font-weight: 500;
@@ -139,8 +105,8 @@
   margin-left: 8px;
   font-size: 11px;
   font-weight: 400;
-  color: var(--text-secondary);
-  opacity: 0.7;
+  /* --text-tertiary plutôt que --text-secondary à 70 % (3,4:1) : 4.5:1 tenu. */
+  color: var(--text-tertiary);
 }
 
 .ultimate-pace {

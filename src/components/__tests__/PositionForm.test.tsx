@@ -45,7 +45,7 @@ async function fillAndConfirm({ shares, pru, deposit }: { shares: string; pru: s
   if (deposit !== undefined) {
     fireEvent.change(screen.getByLabelText(/versement préalable/i), { target: { value: deposit } });
   }
-  fireEvent.click(screen.getByText("CONFIRMER"));
+  fireEvent.click(screen.getByText("Confirmer"));
 }
 
 describe("PositionForm new-position add (wallet semantics)", () => {
@@ -130,14 +130,14 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "6" } });
     fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
     fireEvent.click(screen.getByText("AJOUTER"));
-    const confirmer = screen.getByText("CONFIRMER");
+    const confirmer = screen.getByText("Confirmer");
     fireEvent.click(confirmer);
     fireEvent.click(confirmer);
     expect(invokeMock).toHaveBeenCalledTimes(2); // search_ticker + 1 add_position
     expect(invokeMock).toHaveBeenNthCalledWith(2, "add_position", expect.anything());
     // Resolve the pending add_position promise to clean up
     resolve(undefined);
-    await waitFor(() => expect(screen.queryByText("CONFIRMER")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Confirmer")).not.toBeInTheDocument());
   });
 
   it("add_entry failure shows partial error and still calls onPositionAdded", async () => {
@@ -175,7 +175,7 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "1" } });
     fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
     fireEvent.click(screen.getByText("AJOUTER"));
-    fireEvent.click(screen.getByText("CONFIRMER"));
+    fireEvent.click(screen.getByText("Confirmer"));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("set_position_asset_class", { positionId: "pos-1", assetClass: "crypto" })
     );
@@ -198,7 +198,7 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "1" } });
     fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
     fireEvent.click(screen.getByText("AJOUTER"));
-    fireEvent.click(screen.getByText("CONFIRMER"));
+    fireEvent.click(screen.getByText("Confirmer"));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("set_position_asset_class", { positionId: "pos-1", assetClass: "crypto" })
     );
@@ -227,7 +227,7 @@ describe("PositionForm new-position add (wallet semantics)", () => {
     fireEvent.change(screen.getByPlaceholderText("12.5"), { target: { value: "1" } });
     fireEvent.change(screen.getByPlaceholderText("450.00"), { target: { value: "100" } });
     fireEvent.click(screen.getByText("AJOUTER"));
-    fireEvent.click(screen.getByText("CONFIRMER"));
+    fireEvent.click(screen.getByText("Confirmer"));
     // The rejected auto-classify setter must not block the buy entry nor the completion callback.
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith(

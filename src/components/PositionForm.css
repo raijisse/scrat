@@ -72,15 +72,6 @@
   gap: 12px;
 }
 
-.form-submit-danger {
-  background: #c0392b !important;
-  border-color: #e74c3c !important;
-}
-
-.form-submit-danger:hover {
-  background: #e74c3c !important;
-}
-
 .pf-funding {
   display: flex;
   flex-direction: column;

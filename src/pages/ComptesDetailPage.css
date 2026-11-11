@@ -108,6 +108,10 @@
 .op-date { color: var(--text-secondary); }
 .op-balance { text-align: right; font-weight: 600; }
 .op-delete, .op-confirm-yes, .op-confirm-no { background: none; border: none; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+/* Corbeille : une icône au trait (et non l'emoji 🗑 en couleur, rendu 35 fois
+   par écran), discrète jusqu'au survol. */
+.op-delete, .op-confirm-no { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; border-radius: var(--r-xs); color: var(--text-tertiary); }
+.op-delete:hover { color: var(--red); background: var(--bg-row-hover); }
 .op-confirm-yes { color: var(--red); font-weight: 600; }
 .op-confirm { display: inline-flex; gap: 6px; }
 .compte-detail-empty { color: var(--text-secondary); font-size: 13px; }

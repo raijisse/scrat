@@ -1,7 +1,7 @@
 import type { AccountRowData } from "../utils/accountRows";
 import { AccountRow } from "./AccountRow";
-import { useMoney } from "../utils/money";
 import type { DailyPoint } from "../types";
+import { Money } from "./Money";
 import "./AccountRow.css";
 
 interface Props {
@@ -19,14 +19,13 @@ interface Props {
 }
 
 export function AccountRowGroup({ label, rows, currency, rowRef, histories, sectionTotal, linkless }: Props) {
-  const money = useMoney();
   const subtotal = rows.reduce((sum, r) => sum + r.currentBalance, 0);
 
   return (
     <div className="account-row-group">
       <div className="account-group-head">
         <span>{label}</span>
-        <span className="account-group-head-subtotal">{money(subtotal, currency)}</span>
+        <span className="account-group-head-subtotal"><Money value={subtotal} currency={currency} className="num-sm" /></span>
       </div>
       {/* En-têtes de colonnes. Sans eux, la ligne aligne trois nombres en
           pourcentage — objectif, performance, poids — que rien ne distingue.

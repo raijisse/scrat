@@ -67,7 +67,7 @@ export function NewYearBanner({ accounts, previousYear, onComplete, currency }: 
         <div className="new-year-actions">
           <button type="button" className="form-cancel" onClick={onComplete}>Plus tard</button>
           <button type="submit" className="form-submit" disabled={submitting}>
-            {submitting ? "..." : "VALIDER"}
+            {submitting ? "…" : "Valider"}
           </button>
         </div>
       </form>

@@ -148,7 +148,7 @@ export function PositionEditor({ accountId, mode, position, livePrice, currentCa
       {oversell && <p className="pe-error">Tu ne détiens que {fmtNumber(position!.shares, { maxDecimals: 6 })} parts.</p>}
       {error && <p className="pe-error">{error}</p>}
       <div className="pe-actions">
-        <button type="button" className="form-submit" onClick={run} disabled={invalid}>{mode === "correct" ? "ENREGISTRER" : "CONFIRMER"}</button>
+        <button type="button" className="form-submit" onClick={run} disabled={invalid}>{mode === "correct" ? "Enregistrer" : "Confirmer"}</button>
         <button type="button" className="form-cancel" onClick={onClose}>Annuler</button>
       </div>
     </div>

@@ -289,7 +289,7 @@ export function DashboardPage() {
                 />
                 <span className="dashboard-section-label">{s.label}</span>
                 <span className="dashboard-section-total"><Money value={s.total} currency={currency} className="num-sm" /></span>
-                <span className="dashboard-section-pct">
+                <span className="dashboard-section-pct num">
                   {fmtPct((s.total / sectionTotal) * 100, { decimals: 0 })}
                 </span>
               </button>

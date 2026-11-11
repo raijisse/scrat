@@ -117,7 +117,7 @@ export function EntryForm({ accounts, onEntryAdded }: Props) {
         )}
 
         <button type="submit" className="form-submit" disabled={submitting || readOnly}>
-          {submitting ? "..." : "ENREGISTRER"}
+          {submitting ? "…" : "Enregistrer"}
         </button>
       </div>
     </form>

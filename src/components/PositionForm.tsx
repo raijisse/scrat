@@ -226,7 +226,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
           )}
           <div className="pf-funding-actions">
             <button type="button" className="form-submit" onClick={confirmAdd} disabled={confirming || depositInvalid}>
-              CONFIRMER
+              Confirmer
             </button>
             <button type="button" className="form-cancel" onClick={() => setStep("form")}>
               Retour
@@ -321,7 +321,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
             </select>
           </div>
           <button type="submit" className="form-submit form-submit-danger" disabled={deleting || !deletePositionId}>
-            {deleting ? "..." : "SUPPRIMER"}
+            {deleting ? "…" : "Supprimer"}
           </button>
         </form>
       )}

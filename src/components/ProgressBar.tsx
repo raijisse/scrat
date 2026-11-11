@@ -51,21 +51,25 @@ export function ProgressBar({ value, color, showMilestones = false }: Props) {
   }, []);
 
   return (
-    <div className="progress-bar">
-      <div
-        ref={fillRef}
-        className="progress-bar-fill"
-        style={{ clipPath: clipFor(0), backgroundColor: color, "--bar-color": color } as React.CSSProperties}
-        onTransitionEnd={handleTransitionEnd}
-      />
-      {showMilestones && (
-        <>
-          <div className="progress-tick" style={{ left: "25%" }} />
-          <div className="progress-tick" style={{ left: "50%" }} />
-          <div className="progress-tick" style={{ left: "75%" }} />
-        </>
-      )}
-      <span className="progress-bar-label">{fmtPct(clamped)}</span>
+    // L'étiquette est HORS de la piste : posée dessus, elle recouvrait la fin du
+    // remplissage dès ~93 %.
+    <div className="progress">
+      <div className="progress-bar">
+        <div
+          ref={fillRef}
+          className="progress-bar-fill"
+          style={{ clipPath: clipFor(0), backgroundColor: color, "--bar-color": color } as React.CSSProperties}
+          onTransitionEnd={handleTransitionEnd}
+        />
+        {showMilestones && (
+          <>
+            <div className="progress-tick" style={{ left: "25%" }} />
+            <div className="progress-tick" style={{ left: "50%" }} />
+            <div className="progress-tick" style={{ left: "75%" }} />
+          </>
+        )}
+      </div>
+      <span className="progress-bar-label num">{fmtPct(clamped)}</span>
     </div>
   );
 }

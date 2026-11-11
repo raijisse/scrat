@@ -6,6 +6,7 @@ import { CLASS_LABELS } from "../utils";
 import { useMoney } from "../utils/money";
 import { useReadOnly } from "../utils/offline";
 import { fmtPct } from "../utils/format";
+import { Money } from "./Money";
 import "./AssetAllocationCard.css";
 
 // Couleur FIXE par classe (l'ordre des tranches suit les montants, pas les
@@ -115,8 +116,8 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
           <li key={s.key} className="alloc-legend-row">
             <span className="alloc-swatch" style={{ background: s.color }} />
             <span className="alloc-legend-label">{s.label}</span>
-            <span className="alloc-legend-pct">{fmtPct(s.pct)}</span>
-            <span className="alloc-legend-amount">{money(s.value, currency)}</span>
+            <span className="alloc-legend-pct num">{fmtPct(s.pct)}</span>
+            <Money value={s.value} currency={currency} className="alloc-legend-amount num-sm" />
           </li>
         ))}
       </ul>
@@ -129,7 +130,7 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
             {allocation.unclassified.map((u) => (
               <li key={u.id} className="alloc-unclassified-row">
                 <span className="alloc-unclassified-label">{u.label}</span>
-                <span className="alloc-unclassified-amount">{money(u.amount, currency)}</span>
+                <Money value={u.amount} currency={currency} className="alloc-unclassified-amount num-sm" />
                 {!readOnly && (
                   <select
                     className="alloc-classify"

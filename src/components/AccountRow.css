@@ -62,11 +62,9 @@
 .account-row-name,
 .account-row-value,
 .account-row-perf {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
+  /* Les chiffres portent eux-mêmes la classe .num (<Money>, pourcentages) : ce
+     bloc mono était appliqué aussi au NOM du compte, en sans à -0.06em, d'où
+     des libellés tassés. */
   appearance: none;
   -webkit-appearance: none;
   background: none;
@@ -78,11 +76,6 @@
 }
 
 .account-row-value {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   flex: 0 0 96px;
   font-size: 12px;
   font-weight: 500;
@@ -123,11 +116,6 @@
 }
 
 .account-row-pct {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   font-size: 10px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -181,11 +169,6 @@
 }
 
 .account-group-head-subtotal {
-  /* Chiffre : mono tabulaire. L'interlettrage négatif rattrape la chasse
-     de Martian Mono, sans quoi un montant prend une ligne et demie. */
-  font-family: var(--font-num);
-  letter-spacing: -0.06em;
-  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-primary);
@@ -217,9 +200,6 @@
 .sparkline-empty { display: inline-block; width: 54px; height: 18px; }
 
 .account-row-weight {
-  font-family: var(--font-num);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.06em;
   font-size: var(--fs-1);
   color: var(--text-tertiary);
   min-width: 30px;

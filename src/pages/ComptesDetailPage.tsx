@@ -460,7 +460,7 @@ export function ComptesDetailPage() {
                   <button className="op-confirm-no" aria-label="Annuler la suppression" onClick={() => setConfirmingId(null)}><Icon name="close" /></button>
                 </span>
               ) : (
-                <button className="op-delete" aria-label="Supprimer l'opération" onClick={() => setConfirmingId(e.id)}>🗑</button>
+                <button className="op-delete" aria-label="Supprimer l'opération" onClick={() => setConfirmingId(e.id)}><Icon name="trash" /></button>
               )}
             </li>
           ))}

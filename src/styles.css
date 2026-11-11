@@ -13,7 +13,17 @@
   font-weight: 400 700;
   font-display: swap;
   src: url('/fonts/instrument-sans-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  /* U+202F (espace fine insécable) est EXCLUE : c'est le séparateur de milliers
+     d'Intl fr-FR, et Instrument Sans la dessine à 0,085 em — « 101 959 € » se
+     lisait « 101959 € ». La face suivante la prend dans une police système. */
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-202E, U+2030-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  src: local('Helvetica Neue'), local('Helvetica'), local('Arial'), local('DejaVu Sans'), local('Roboto');
+  unicode-range: U+202F;
 }
 @font-face {
   font-family: 'Instrument Sans';
@@ -205,6 +215,8 @@
   --green: #047857;
   --amber: #B45309;
   --red: #DC2626;
+  /* Ce qui se pose SUR un aplat --red (bouton Supprimer) : 4.83:1. */
+  --red-on: #FFFFFF;
   --cyan: #0E7490;
   --orange: #C2410C;
   --gold: #6D28D9;
@@ -299,6 +311,8 @@
   --green: #34D399;
   --amber: #FBBF24;
   --red: #F87171;
+  /* Sombre et non blanc : 6.74:1, contre 2.77:1 pour du blanc. */
+  --red-on: #15101F;
   --cyan: #22D3EE;
   --orange: #FB923C;
   --gold: #D4A843;
@@ -441,9 +455,12 @@ body {
    plus petit, plus pâle, remonté sur la hauteur d'x. Avec un plancher — à 46 %
    d'un montant de ligne il tomberait à 5 px et deviendrait illisible. */
 .num .cur {
-  font-size: 0.5em;
+  /* Plancher à 9 px et pâleur par la rampe de texte, pas par l'opacité : à
+     opacity 0.55 et 7,8 px, le « € » tombait à 2,3:1. --text-tertiary tient
+     4.5:1 sur toutes les surfaces (test de contraste). */
+  font-size: max(0.5em, 9px);
   font-weight: 500;
-  opacity: 0.55;
+  color: var(--text-tertiary);
   letter-spacing: 0;
   margin-left: 0.26em;
   vertical-align: 0.34em;
@@ -498,7 +515,9 @@ textarea:focus-visible,
 .edit-btn {
   background: transparent;
   border: none;
-  color: var(--text-secondary);
+  /* Discret par la rampe de texte et non par opacity: 0.5, qui le faisait
+     passer sous 3:1. */
+  color: var(--text-tertiary);
   font-size: 14px;
   cursor: pointer;
   padding: 4px 8px;
@@ -507,31 +526,121 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.5;
   transition: var(--t-interactive);
   -webkit-tap-highlight-color: transparent;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
 }
 
 .edit-btn:hover {
-  opacity: 1;
   color: var(--violet);
   background: var(--violet-soft-bg);
 }
 
-.edit-btn:active {
-  opacity: 1;
+/* ─────────────────────────────────────────────────────────────────────────────
+   Boutons. Un seul primaire dans toute l'app : violet plein, casse normale.
+   Il était vert à contour (le vert dit « performance positive »), en
+   capitales espacées, rayon 2 px, et recopié dans trois feuilles ; Faire le
+   point en avait un quatrième, violet à contour. Les anciennes classes sont
+   rattachées ici en attendant un composant <Button> (phase 2).
+   ───────────────────────────────────────────────────────────────────────────── */
+.btn-primary,
+.form-submit,
+.envelope-modal-submit,
+.household-modal-submit,
+.point-row-action,
+.btn-secondary,
+.envelope-modal-cancel,
+.household-modal-cancel,
+.btn-ghost,
+.form-cancel,
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 32px;
+  padding: 6px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  font-family: var(--font-family);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
+.btn-primary,
+.form-submit,
+.envelope-modal-submit,
+.household-modal-submit,
+.point-row-action {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-on);
+}
+.btn-primary:hover:not(:disabled),
+.form-submit:hover:not(:disabled),
+.envelope-modal-submit:hover:not(:disabled),
+.household-modal-submit:hover:not(:disabled),
+.point-row-action:hover:not(:disabled) {
+  background: var(--violet-lift);
+  border-color: var(--violet-lift);
+}
+
+/* Secondaire : l'alternative visible (Annuler dans une modale). */
+.btn-secondary,
+.envelope-modal-cancel,
+.household-modal-cancel {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Fantôme : l'action qu'on ne met pas en avant (Annuler en ligne). */
+.btn-ghost,
 .form-cancel {
   background: transparent;
-  border: none;
   color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  padding: 4px 8px;
+  padding-inline: 10px;
 }
 
-.form-cancel:hover {
-  color: var(--red);
+.btn-secondary:hover:not(:disabled),
+.envelope-modal-cancel:hover:not(:disabled),
+.household-modal-cancel:hover:not(:disabled),
+.btn-ghost:hover:not(:disabled),
+.form-cancel:hover:not(:disabled) {
+  background: var(--bg-row-hover);
+  color: var(--text-bright);
 }
+
+/* Danger : la suppression, et elle seule. */
+.btn-danger,
+.form-submit.form-submit-danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--red-on);
+}
+.btn-danger:hover:not(:disabled),
+.form-submit.form-submit-danger:hover:not(:disabled) {
+  background: var(--red);
+  border-color: var(--red);
+  filter: brightness(1.08);
+}
+
+:is(.btn-primary, .form-submit, .envelope-modal-submit, .household-modal-submit, .point-row-action,
+    .btn-secondary, .envelope-modal-cancel, .household-modal-cancel, .btn-ghost, .form-cancel, .btn-danger):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Au doigt, 44 px : la cible tactile minimale. */
+@media (pointer: coarse) {
+  :is(.btn-primary, .form-submit, .envelope-modal-submit, .household-modal-submit, .point-row-action,
+      .btn-secondary, .envelope-modal-cancel, .household-modal-cancel, .btn-ghost, .form-cancel, .btn-danger) {
+    min-height: 44px;
+  }
+}
+

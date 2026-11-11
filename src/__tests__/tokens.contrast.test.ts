@@ -129,6 +129,15 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
     expect(ratio(T["violet-on"], T["violet"])).toBeGreaterThanOrEqual(4.5);
   });
 
+  // Le libellé d'un bouton primaire au survol (aplat --violet-lift).
+  it("--violet-on reste lisible sur --violet-lift (survol du bouton primaire)", () => {
+    expect(ratio(T["violet-on"], T["violet-lift"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("--red-on est lisible sur un aplat --red (bouton Supprimer)", () => {
+    expect(ratio(T["red-on"], T["red"])).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("la carte se détache du fond", () => {
     // Pas un seuil WCAG — une exigence de la refonte. En dessous, la carte est
     // invisible et la hiérarchie repose sur une surface qu'on ne voit pas.

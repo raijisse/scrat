@@ -1,6 +1,6 @@
 import { ProgressBar } from "./ProgressBar";
-import { useMoney } from "../utils/money";
 import type { PropertySummary } from "../types";
+import { Money } from "./Money";
 import "./PropertyCard.css";
 
 const PROPERTY_COLOR = "var(--section-immo)";
@@ -11,7 +11,6 @@ interface Props {
 }
 
 export function PropertyCard({ property, currency }: Props) {
-  const money = useMoney();
   const ownershipPct = property.estimated_value > 0
     ? (property.equity / property.estimated_value) * 100
     : 0;
@@ -20,21 +19,21 @@ export function PropertyCard({ property, currency }: Props) {
     <div className="property-card">
       <div className="property-row">
         <span className="property-label">Valeur</span>
-        <span className="property-value">{money(property.estimated_value, currency)}</span>
+        <Money value={property.estimated_value} currency={currency} className="property-value" />
       </div>
       <div className="property-row">
         <span className="property-label">CRD</span>
-        <span className="property-value property-negative">-{money(property.crd, currency)}</span>
+        <Money value={-property.crd} currency={currency} className="property-value property-negative" />
       </div>
       <div className="property-separator" />
       <div className="property-row">
         <span className="property-label">Equity ({Math.round(property.share * 100)}%)</span>
-        <span className="property-value property-equity">{money(property.equity, currency)}</span>
+        <Money value={property.equity} currency={currency} className="property-value property-equity" />
       </div>
       <ProgressBar value={ownershipPct} color={PROPERTY_COLOR} />
       <div className="property-row property-meta">
         <span className="property-label">Achat</span>
-        <span className="property-value">{money(property.purchase_price, currency)}</span>
+        <Money value={property.purchase_price} currency={currency} className="property-value" />
       </div>
     </div>
   );
