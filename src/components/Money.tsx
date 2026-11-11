@@ -1,4 +1,6 @@
 import { useMoney } from "../utils/money";
+import { usePrivacy } from "../PrivacyContext";
+import "./Money.css";
 
 /**
  * Un montant, composé.
@@ -11,16 +13,26 @@ import { useMoney } from "../utils/money";
  * s'aligne comme un chiffre de plus.
  *
  * Ce composant isole le symbole final dans son propre <span> pour que le CSS
- * puisse le déclasser — plus petit, plus pâle, remonté sur la hauteur d'x.
- * Il n'ajoute aucune logique : le formatage et la confidentialité restent
- * entièrement dans useMoney().
+ * puisse le déclasser. Le formatage et la confidentialité restent entièrement
+ * dans useMoney() ; `size` et `tone` ne sont que des classes.
  */
+export type MoneySize = "hero" | "xl" | "lg" | "md" | "sm";
+/** pos/neg = performance SEULEMENT (une variation de patrimoine reste neutre) ;
+ *  auto = selon le signe ; muted = montant secondaire. */
+export type MoneyTone = "pos" | "neg" | "neutral" | "muted" | "auto";
+
 interface Props {
   value: number;
   currency?: string;
-  /** Classe de taille du conteneur : `num-sm` / `num-xs` relèvent le plancher
-   *  du symbole, sans quoi il tomberait sous 5px sur un montant de ligne. */
+  /** Classe libre en plus de `.num` (historique : `num-sm`, `hero-num`…). */
   className?: string;
+  /** hero 60 px (44 mobile) · xl 40 · lg 28 · md 20 · sm 14 ; absent = hérite. */
+  size?: MoneySize;
+  tone?: MoneyTone;
+  /** « + » devant une valeur positive. */
+  signed?: boolean;
+  /** Centimes affichés (0 par défaut). */
+  decimals?: number;
 }
 
 /** Sépare le symbole monétaire final du reste. « 54 645 € » → ["54 645", "€"]. */
@@ -33,11 +45,22 @@ export function splitCurrency(formatted: string): [string, string | null] {
   return [m[1], m[3]];
 }
 
-export function Money({ value, currency = "EUR", className }: Props) {
+function toneOf(tone: MoneyTone | undefined, value: number, decimals: number, hidden: boolean): string | null {
+  if (!tone) return null;
+  if (tone !== "auto") return tone;
+  // Masqué, la couleur trahirait le signe : on reste neutre.
+  if (hidden || Math.abs(value) < 0.5 / 10 ** decimals) return "neutral";
+  return value > 0 ? "pos" : "neg";
+}
+
+export function Money({ value, currency = "EUR", className, size, tone, signed, decimals = 0 }: Props) {
   const money = useMoney();
-  const [amount, symbol] = splitCurrency(money(value, currency));
+  const { hidden } = usePrivacy();
+  const [amount, symbol] = splitCurrency(money(value, currency, { decimals, signed }));
+  const t = toneOf(tone, value, decimals, hidden);
+  const classes = ["num", size && `money-${size}`, t && `money-${t}`, className].filter(Boolean).join(" ");
   return (
-    <span className={className ? `num ${className}` : "num"}>
+    <span className={classes}>
       {amount}
       {symbol && <span className="cur">{symbol}</span>}
     </span>

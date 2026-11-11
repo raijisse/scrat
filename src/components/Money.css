@@ -1,0 +1,59 @@
+/* Tailles de <Money size>. Au-delà de 28 px l'écart entre glyphes de la mono
+   se voit : interlettrage --ls-num-xl, et le « € » descend encore (0.5 em,
+   0.42 em sur le héros) pour que le chiffre reste seul au premier plan. */
+.money-hero,
+.money-xl,
+.money-lg,
+.money-md,
+.money-sm {
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+  line-height: var(--lh-tight);
+}
+.money-hero {
+  font-size: var(--fs-8);
+  letter-spacing: var(--ls-num-xl);
+  line-height: 1;
+}
+.money-hero .cur {
+  font-size: 0.42em;
+  margin-left: 0.22em;
+}
+.money-xl {
+  font-size: var(--fs-7);
+  letter-spacing: var(--ls-num-xl);
+  line-height: 1;
+}
+.money-xl .cur {
+  font-size: 0.5em;
+}
+.money-lg {
+  font-size: var(--fs-6);
+  letter-spacing: var(--ls-num-xl);
+}
+.money-md {
+  font-size: var(--fs-5);
+}
+.money-sm {
+  font-size: var(--fs-3);
+}
+
+/* Tons. Vert et rouge disent une valorisation ou une perf, rien d'autre : la
+   variation d'un patrimoine (versements compris) reste neutre. Le « € » d'un
+   montant coloré prend sa couleur, sinon la paire se lit en deux morceaux. */
+.money-neutral {
+  color: var(--text-bright);
+}
+.money-muted {
+  color: var(--text-secondary);
+}
+.money-pos {
+  color: var(--pos);
+}
+.money-neg {
+  color: var(--neg);
+}
+.money-pos .cur,
+.money-neg .cur {
+  color: inherit;
+}

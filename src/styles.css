@@ -82,15 +82,24 @@
     border-color var(--d-ui) var(--ease);
 
   /* ─── Échelle typographique ───────────────────────────────────────────────
-     Sept crans, rien entre. L'app en comptait VINGT, px et rem mélangés, jusqu'à
-     du 8px illisible : ce n'était pas une échelle, c'était une accumulation. */
-  --fs-1: 10px;   /* micro-label mono en capitales espacées                   */
-  --fs-2: 11px;   /* sous-libellé, établissement, unité                       */
-  --fs-3: 13px;   /* texte d'interface — la base                              */
-  --fs-4: 15px;   /* mise en avant dans une ligne                             */
-  --fs-5: 19px;   /* titre de page                                            */
-  --fs-6: 26px;   /* montant d'une page de détail                             */
-  --fs-7: 38px;   /* le patrimoine net, et lui seul                           */
+     Huit crans, rien entre, plancher 11 px (le micro-label mono seul). La
+     direction « premium » a relevé chaque cran d'un ou deux pixels : à 13 px de
+     base, l'interface se lisait comme un tableur ; --fs-8 n'existe que pour le
+     patrimoine net en tête de l'accueil. */
+  --fs-1: 11px;   /* micro-label mono en capitales espacées                   */
+  --fs-2: 12px;   /* méta, légende, axe, sous-libellé                         */
+  --fs-3: 14px;   /* texte d'interface — la base                              */
+  --fs-4: 16px;   /* titre de ligne, lead                                     */
+  --fs-5: 20px;   /* titre de carte, titre de section mobile                  */
+  --fs-6: 28px;   /* titre de page, KPI                                       */
+  --fs-7: 40px;   /* montant d'une fiche compte                               */
+  --fs-8: 60px;   /* le patrimoine net, et lui seul (44 px sous 600 px)       */
+
+  /* Interlettrage des chiffres : la mono est large, on la resserre, et plus
+     franchement au-delà de 28 px où l'écart entre glyphes se voit. */
+  --ls-num: -0.035em;
+  --ls-num-xl: -0.055em;
+  --ls-micro: 0.09em;
 
   /* ─── Échelle d'espacement ────────────────────────────────────────────────
      Le pendant de l'échelle typo un cran plus bas : invisible, mais c'est elle
@@ -100,18 +109,20 @@
   --sp-3: 12px;
   --sp-4: 16px;
   --sp-5: 24px;
-  --sp-6: 36px;
+  --sp-6: 32px;
+  --sp-7: 48px;
 
   --sp-hair: 2px;     /* les jours de 1 à 3 px (séparateur, liseré) */
 
   /* ─── Rayons ─────────────────────────────────────────────────────────────
      Attribués par RÔLE et non par goût : un contrôle, une surface, une surface
-     flottante. L'app en comptait 21 (1 à 18 px) ; 2-5 → xs, 6-8 → control,
-     10-12 → surface, 14-18 → float. 50 % reste réservé aux avatars et pastilles. */
-  --r-xs: 4px;        /* barre de progression, badge, échantillon de couleur   */
-  --r-control: 8px;   /* bouton, champ, onglet                                  */
-  --r-surface: 12px;  /* carte                                                  */
-  --r-float: 14px;    /* modale, palette, popover, bottom-sheet                 */
+     flottante. Plus généreux depuis la direction premium (cartes à 20 px) ;
+     50 % reste réservé aux avatars et pastilles. */
+  --r-xs: 6px;        /* barre de progression, badge, échantillon de couleur   */
+  --r-control: 10px;  /* bouton, champ, onglet                                  */
+  --r-surface: 20px;  /* carte (18 px sous 600 px)                              */
+  --r-float: 24px;    /* modale, palette, popover                               */
+  --r-sheet: 28px;    /* bottom-sheet : le haut arrondi d'une feuille mobile    */
   --r-pill: 999px;
 
   /* ─── Graisses et interlignage ───────────────────────────────────────────
@@ -123,9 +134,16 @@
   --lh-base: 1.5;
 
   /* ─── Mise en page ───────────────────────────────────────────────────────
-     Largeur de lecture commune : au-delà, libellé et montant d'une même ligne
-     se retrouvaient à 1 500 px l'un de l'autre sur un écran large. */
-  --page-max: 1200px;
+     Largeur de lecture commune (contenu, hors padding) : au-delà, libellé et
+     montant d'une même ligne se retrouvaient à 1 500 px l'un de l'autre. Les
+     paliers d'écran redéfinissent padding et cartes plus bas, pas les pages. */
+  --page-max: 1104px;
+  --page-pad-x: 40px;
+  --sidebar-w: 256px;
+  --grid-gap: 24px;
+  --card-pad: 28px;
+  --control-h: 40px;
+  --tap: 44px;        /* cible tactile minimale (pointer: coarse)              */
 
   /* ─── Empilement ─────────────────────────────────────────────────────────
      Sept couches nommées au lieu de 14 z-index posés au hasard (1 à 2000). */
@@ -155,6 +173,22 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Paliers d'écran : seuls les tokens de mise en page bougent, jamais les
+   composants. Sous 600 px la page passe en une colonne, les cartes se
+   resserrent et le patrimoine net descend à 44 px pour tenir sur 358 px. */
+@media (max-width: 899px) {
+  :root { --page-pad-x: 24px; }
+}
+@media (max-width: 599px) {
+  :root {
+    --page-pad-x: 16px;
+    --grid-gap: 12px;
+    --card-pad: 20px;
+    --r-surface: 18px;
+    --fs-8: 44px;
   }
 }
 
@@ -225,10 +259,51 @@
 
   /* Fond d'alerte (bandeau à traiter) : --amber y garde 5.27:1. */
   --amber-soft-bg: #FEF3E2;
+  /* Fonds pâles de la performance (chip « +6 278 € », tuile d'effet marché) :
+     --green dessus 4.96:1, --red dessus 4.55:1 (test de contraste). */
+  --green-soft-bg: #E7F4EE;
+  --red-soft-bg: #FCEBEB;
 
-  --shadow-card: 0 1px 3px rgba(23, 18, 38, 0.05);
+  /* ─── Graphiques et décomposition ───────────────────────────────────────
+     L'aire des apports est violette (c'est de l'épargne), la bande entre
+     apports et valeur verte ou rouge (c'est la valorisation), la hachure dit
+     « ni épargne ni gain » : comptes ajoutés au suivi, estimation. */
+  --violet-tint: #EDE6FC;
+  --hatch: rgba(91, 84, 116, 0.22);
+  --band-gain: rgba(4, 120, 87, 0.13);
+  --band-loss: rgba(207, 34, 34, 0.12);
+  --area-top: rgba(109, 40, 217, 0.16);
+  --grid-line: #ECE8F4;
+
+  /* Halo du héros et bloc d'action « Faire le point » : les deux seuls
+     dégradés de l'app, et ils sont violets. */
+  --halo: radial-gradient(720px 340px at 92% -8%, rgba(124, 58, 237, 0.13), transparent 70%),
+          radial-gradient(520px 260px at 0% 0%, rgba(124, 58, 237, 0.05), transparent 70%);
+  --cta-bg: linear-gradient(135deg, #7C3AED 0%, #6D28D9 55%, #5B21B6 100%);
+  --cta-on: #FFFFFF;
+  --cta-sub: rgba(255, 255, 255, 0.88);
+
+  /* Séquentielle des enveloppes (répartition, tuiles de groupe) : une seule
+     teinte, du plus lourd au plus léger. La catégorie se lit au libellé direct ;
+     --seq-on-n est l'icône posée sur la tuile --seq-n. */
+  --seq-1: #2E1270;
+  --seq-2: #4A1FA8;
+  --seq-3: #6633D6;
+  --seq-4: #8A63EC;
+  --seq-5: #AE93F3;
+  --seq-6: #CDBEF8;
+  --seq-on-1: #FFFFFF;
+  --seq-on-2: #FFFFFF;
+  --seq-on-3: #FFFFFF;
+  --seq-on-4: #FFFFFF;
+  --seq-on-5: #2E1270;
+  --seq-on-6: #2E1270;
+
+  /* Ombres à deux couches : un liseré serré qui pose la carte, une diffusion
+     teintée qui la décolle — sans bordure en clair. */
+  --shadow-card: 0 1px 2px rgba(23, 18, 38, 0.04), 0 8px 24px -12px rgba(53, 30, 120, 0.12);
   --shadow-card-hover: 0 4px 14px rgba(109, 40, 217, 0.10);
-  --shadow-float: 0 18px 40px -14px rgba(23, 18, 38, 0.22);
+  --shadow-float: 0 24px 56px -16px rgba(23, 18, 38, 0.28), 0 2px 6px rgba(23, 18, 38, 0.06);
   --shadow-sidebar-active: 0 1px 2px rgba(109, 40, 217, 0.35);
 
   /* Voile sous une modale, une palette, un tiroir : teinté comme le reste. */
@@ -320,10 +395,42 @@
   --gold: #D4A843;
 
   --amber-soft-bg: rgba(251, 191, 36, 0.10);
+  --green-soft-bg: rgba(52, 211, 153, 0.12);
+  --red-soft-bg: rgba(248, 113, 113, 0.12);
 
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+  /* Graphiques — cf. le thème halo pour les rôles. */
+  --violet-tint: rgba(167, 139, 250, 0.16);
+  --hatch: rgba(179, 169, 200, 0.22);
+  --band-gain: rgba(52, 211, 153, 0.16);
+  --band-loss: rgba(248, 113, 113, 0.16);
+  --area-top: rgba(167, 139, 250, 0.20);
+  --grid-line: #241D33;
+
+  --halo: radial-gradient(720px 340px at 92% -8%, rgba(167, 139, 250, 0.16), transparent 70%),
+          radial-gradient(520px 260px at 0% 0%, rgba(167, 139, 250, 0.05), transparent 70%);
+  /* Le bloc d'action s'éclaircit en sombre : un aplat violet foncé s'y
+     confondait avec les cartes. Texte sombre dessus, comme --violet-on. */
+  --cta-bg: linear-gradient(135deg, #C4B2FF 0%, #A78BFA 55%, #8B6CF2 100%);
+  --cta-on: #15101F;
+  --cta-sub: rgba(21, 16, 31, 0.9);
+
+  /* Séquentielle inversée : le plus lourd est le plus clair. */
+  --seq-1: #EAE3FF;
+  --seq-2: #C9B8FD;
+  --seq-3: #A78BFA;
+  --seq-4: #8A68F0;
+  --seq-5: #6E50D2;
+  --seq-6: #4F3A9E;
+  --seq-on-1: #15101F;
+  --seq-on-2: #15101F;
+  --seq-on-3: #15101F;
+  --seq-on-4: #FFFFFF;
+  --seq-on-5: #FFFFFF;
+  --seq-on-6: #FFFFFF;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px -14px rgba(0, 0, 0, 0.7);
   --shadow-card-hover: 0 4px 14px rgba(167, 139, 250, 0.14);
-  --shadow-float: 0 22px 50px -18px rgba(0, 0, 0, 0.8);
+  --shadow-float: 0 28px 64px -18px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(167, 139, 250, 0.10);
   --shadow-sidebar-active: 0 1px 2px rgba(167, 139, 250, 0.4);
 
   --scrim: rgba(5, 3, 10, 0.6);
@@ -432,7 +539,9 @@ body {
 .num {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.06em;
+  letter-spacing: var(--ls-num);
+  /* Un montant ne se coupe jamais en fin de ligne : « 251 » / « 141 € ». */
+  white-space: nowrap;
   /* Resserrage des espaces : Martian Mono les rend à la chasse pleine, et sans
      lui « 54 645 € » se disloque en trois morceaux.
      Il n'est appliqué QU'ICI, sur le span de <Money>, dont le contenu est
@@ -444,12 +553,13 @@ body {
 
 /* Le micro-label en capitales espacées : « PATRIMOINE NET », « COMPTES ».
    C'est ici que la largeur de la mono devient une qualité. */
-.label-micro {
+.label-micro,
+.eyebrow {
   font-family: var(--font-num);
   font-size: var(--fs-1);
   font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.16em;
+  letter-spacing: var(--ls-micro);
   color: var(--text-tertiary);
 }
 
@@ -476,24 +586,17 @@ body {
   border: 0;
 }
 
-/* Le symbole monétaire accompagne le montant, il ne le concurrence pas :
-   plus petit, plus pâle, remonté sur la hauteur d'x. Avec un plancher — à 46 %
-   d'un montant de ligne il tomberait à 5 px et deviendrait illisible. */
+/* Le symbole monétaire accompagne le montant, il ne le concurrence pas : en
+   police d'interface, à 72 % du chiffre et dans la rampe de texte (pas en
+   opacité : à 0.55 le « € » tombait à 2,3:1). Posé sur la ligne de base — le
+   « € » remonté en exposant se lisait comme une note de bas de page. Le héros
+   le déclasse davantage (0.42 em, cf. Money.css). */
 .num .cur {
-  /* Plancher à 9 px et pâleur par la rampe de texte, pas par l'opacité : à
-     opacity 0.55 et 7,8 px, le « € » tombait à 2,3:1. --text-tertiary tient
-     4.5:1 sur toutes les surfaces (test de contraste). */
-  font-size: max(0.5em, 9px);
+  font-family: var(--font-family);
+  font-size: max(0.72em, 9px);
   font-weight: 500;
   color: var(--text-tertiary);
   letter-spacing: 0;
-  margin-left: 0.26em;
-  vertical-align: 0.34em;
-}
-.num-sm .cur,
-.num-xs .cur {
-  font-size: max(0.78em, 9px);
-  vertical-align: 0.05em;
   margin-left: 0.18em;
 }
 
