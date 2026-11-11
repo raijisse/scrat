@@ -219,8 +219,9 @@ pub async fn build_dashboard_data(
     }
 
     let maturities = crate::envelopes::compute_maturities(&data, today);
-    let gain_by_account: HashMap<String, f64> =
+    let line_gains: HashMap<String, f64> =
         portfolios.iter().map(|(id, p)| (id.clone(), p.total_gain)).collect();
+    let gain_by_account = crate::exit_tax::taxable_gain_by_account(&data, &portfolio_values, &line_gains);
     let matured: std::collections::HashSet<String> =
         maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
     let mut net_worth = compute_net_worth(&data, &portfolio_values);
