@@ -210,8 +210,11 @@ pub async fn build_dashboard_data(
     };
     let account_returns = crate::history::account_returns(&data, &account_history, today);
 
-    // Refresh HTML dashboard with real portfolio values — owner only
-    if scope == Scope::Owner {
+    // Refresh HTML dashboard with real portfolio values — owner only. Sauté tant
+    // que le profil n'a pas de dossier : les GET ne le créent plus, et
+    // refresh_dashboard écrit dedans (panique sur dossier absent).
+    let profile_dir_exists = storage::dashboard_file_path(profile).parent().is_some_and(|d| d.is_dir());
+    if scope == Scope::Owner && profile_dir_exists {
         let profile_owned = profile.to_string();
         let mut all_pv = HashMap::new();
         all_pv.insert(profile_owned.clone(), portfolio_values.clone());

@@ -1,6 +1,6 @@
 use crate::{aggregation, net_worth, projection, quotes, storage};
 use axum::{
-    extract::{Extension, Path, Query, Request, State as AxumState},
+    extract::{rejection::RawPathParamsRejection, Extension, Path, Query, RawPathParams, Request, State as AxumState},
     http::StatusCode,
     middleware::{self, Next},
     response::Response,
@@ -217,7 +217,36 @@ async fn auth_middleware(
 }
 
 fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    let status = match e {
+        storage::StorageError::InvalidProfile(_) => StatusCode::BAD_REQUEST,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, e.to_string())
+}
+
+/// Garde de toutes les routes {profile} : l'id devient un nom de dossier, donc
+/// motif sûr exigé (400, contre le path traversal ..%2F..) et profil existant
+/// (404) — sinon un GET, même en lecture seule, finissait par créer
+/// <id>/data.json. Placée sous l'auth pour qu'un appel anonyme reste un 401.
+async fn profile_guard(
+    params: Result<RawPathParams, RawPathParamsRejection>,
+    req: Request,
+    next: Next,
+) -> Result<Response, (StatusCode, String)> {
+    match params {
+        Ok(params) => {
+            for (key, value) in &params {
+                if key == "profile" && !storage::profile_exists(value).map_err(storage_err)? {
+                    return Err((StatusCode::NOT_FOUND, format!("profil inconnu : {value:?}")));
+                }
+            }
+        }
+        Err(RawPathParamsRejection::InvalidUtf8InPathParam(e)) => {
+            return Err((StatusCode::BAD_REQUEST, e.body_text()));
+        }
+        Err(_) => {} // route sans paramètre de chemin
+    }
+    Ok(next.run(req).await)
 }
 
 // ---------------------------------------------------------------------------
@@ -687,6 +716,8 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/shares", post(post_shares).get(get_shares))
         .route("/api/shares/{id}", axum::routing::delete(delete_share))
         .with_state(quote_cache)
+        // Ordre : la dernière couche s'exécute en premier → auth, puis profile_guard.
+        .route_layer(middleware::from_fn(profile_guard))
         .route_layer(middleware::from_fn_with_state(token, auth_middleware));
 
     let app = match dist_dir {
