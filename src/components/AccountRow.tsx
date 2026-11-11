@@ -10,6 +10,7 @@ import "./AccountRow.css";
 import { Money } from "./Money";
 import { Sparkline } from "./Sparkline";
 import type { DailyPoint } from "../types";
+import { fmtPct } from "../utils/format";
 
 export interface AccountRowProps {
   account: Account;
@@ -99,7 +100,7 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
               />
             </span>
             <span className={`account-row-pct${progressPct >= 100 ? " reached" : ""}`}>
-              {progressPct.toFixed(0)}%
+              {fmtPct(progressPct, { decimals: 0 })}
             </span>
           </>
         ) : (
@@ -110,7 +111,7 @@ export function AccountRow({ account, currentBalance, progressPct, gainEur, life
         </button>
         {weightPct != null && (
           <span className="account-row-weight" title="Part de ce compte dans la section">
-            {weightPct.toFixed(0)}%
+            {fmtPct(weightPct, { decimals: 0 })}
           </span>
         )}
       </span>

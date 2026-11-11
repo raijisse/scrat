@@ -1,4 +1,5 @@
 import { useRef, useEffect, useCallback } from "react";
+import { fmtPct } from "../utils/format";
 import "./ProgressBar.css";
 
 interface Props {
@@ -64,7 +65,7 @@ export function ProgressBar({ value, color, showMilestones = false }: Props) {
           <div className="progress-tick" style={{ left: "75%" }} />
         </>
       )}
-      <span className="progress-bar-label">{clamped.toFixed(1)}%</span>
+      <span className="progress-bar-label">{fmtPct(clamped)}</span>
     </div>
   );
 }

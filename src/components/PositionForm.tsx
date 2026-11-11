@@ -5,6 +5,7 @@ import type { Account, Portfolio, Position, SearchResult } from "../types";
 import { lastCash } from "../utils/cash";
 import { useMoney } from "../utils/money";
 import { todayLocalIso } from "../utils/dates";
+import { fmtNumber } from "../utils/format";
 import "./PositionForm.css";
 
 interface Props {
@@ -314,7 +315,7 @@ export function PositionForm({ accounts, portfolios, onPositionAdded }: Props) {
             >
               {allPositions.map((pos) => (
                 <option key={pos.id} value={pos.id}>
-                  {pos.ticker} — {pos.label} ({pos.shares} parts)
+                  {pos.ticker} — {pos.label} ({fmtNumber(pos.shares, { maxDecimals: 6 })} parts)
                 </option>
               ))}
             </select>

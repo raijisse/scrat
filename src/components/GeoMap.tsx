@@ -5,6 +5,7 @@ import type { FeatureCollection } from "geojson";
 import type { GeoBreakdown } from "../utils/geo";
 import type { Zone } from "../utils/tickerGeo";
 import { ZONE_TO_COUNTRIES } from "../utils/tickerGeo";
+import { fmtPct } from "../utils/format";
 
 const GEO_URL = "/world-countries.json";
 const WIDTH = 480;
@@ -68,7 +69,7 @@ export function GeoMap({ breakdown }: Props) {
             fill={p.fill}
             stroke="var(--border)"
             strokeWidth={0.4}
-            onMouseEnter={() => p.zone && setHover(`${p.zone} — ${p.pct.toFixed(1)} %`)}
+            onMouseEnter={() => p.zone && setHover(`${p.zone} — ${fmtPct(p.pct)}`)}
             onMouseLeave={() => setHover(null)}
           />
         ))}

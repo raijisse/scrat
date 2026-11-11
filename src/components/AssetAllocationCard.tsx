@@ -5,6 +5,7 @@ import type { Allocation, AssetClass, UnclassifiedItem } from "../types";
 import { CLASS_LABELS } from "../utils";
 import { useMoney } from "../utils/money";
 import { useReadOnly } from "../utils/offline";
+import { fmtPct } from "../utils/format";
 import "./AssetAllocationCard.css";
 
 // Palette FIXE par classe (l'ordre des tranches suit les montants, pas les couleurs).
@@ -94,7 +95,7 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
                     <span className="alloc-swatch" style={{ background: s.color }} />
                     <strong>{s.label}</strong>
                     <span>{money(s.value, currency)}</span>
-                    <span className="alloc-tooltip-pct">{s.pct.toFixed(1)} %</span>
+                    <span className="alloc-tooltip-pct">{fmtPct(s.pct)}</span>
                   </div>
                 );
               }}
@@ -112,7 +113,7 @@ export function AssetAllocationCard({ allocation, currency, onChanged }: Props) 
           <li key={s.key} className="alloc-legend-row">
             <span className="alloc-swatch" style={{ background: s.color }} />
             <span className="alloc-legend-label">{s.label}</span>
-            <span className="alloc-legend-pct">{s.pct.toFixed(1)} %</span>
+            <span className="alloc-legend-pct">{fmtPct(s.pct)}</span>
             <span className="alloc-legend-amount">{money(s.value, currency)}</span>
           </li>
         ))}

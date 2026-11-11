@@ -20,7 +20,7 @@ describe("AccountRow", () => {
 
   it("shows progression AND perf at the same time", () => {
     renderRow();
-    expect(screen.getByText("80%")).toBeInTheDocument();      // progression
+    expect(screen.getByText(/^80\s%$/)).toBeInTheDocument(); // progression (fmtPct)
     expect(screen.getByText(/\+/)).toBeInTheDocument();       // perf (sign)
   });
 

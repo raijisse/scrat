@@ -30,6 +30,7 @@ import type { MaturityStatus, TaxSaving } from "../types";
 import "./ComptesDetailPage.css";
 import "./section-page.css";
 import { Icon } from "../components/icons/Icon";
+import { fmtDate, fmtNumber, fmtPct } from "../utils/format";
 
 // En-têtes cliquables du tableau de positions (ordre = colonnes affichées).
 const POSITION_HEADERS: { col: SortCol; label: string; numeric?: boolean }[] = [
@@ -295,7 +296,7 @@ export function ComptesDetailPage() {
             Positions ({portfolio.lines.length})
             <span className={`compte-detail-portfolio-gain ${portfolio.total_gain >= 0 ? "positive" : "negative"}`}>
               {portfolio.total_gain >= 0 ? "+" : ""}{money(portfolio.total_gain, currency)}
-              {" "}({portfolio.total_gain_pct.toFixed(1)}%)
+              {" "}({fmtPct(portfolio.total_gain_pct)})
             </span>
           </summary>
           <div className="compte-detail-portfolio-header">
@@ -322,19 +323,19 @@ export function ComptesDetailPage() {
                     <span className="portfolio-ticker">{line.position.ticker}</span>
                     <span className="portfolio-label">{line.position.label}</span>
                   </span>
-                  <span className="portfolio-shares pf-num">{line.position.shares}</span>
+                  <span className="portfolio-shares pf-num">{fmtNumber(line.position.shares, { maxDecimals: 6 })}</span>
                   <span className="portfolio-weight">
-                    <span className="pf-weight-pct">{weightPct.toFixed(0)} %</span>
+                    <span className="pf-weight-pct">{fmtPct(weightPct, { decimals: 0 })}</span>
                     <span className="pf-weight-bar"><span style={{ width: `${Math.min(100, weightPct)}%` }} /></span>
                   </span>
                   <span className="portfolio-value pf-num">{money(value, currency)}</span>
                   <span className={`portfolio-gain pf-num ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
                     {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
-                    {line.unrealized_gain_pct != null && ` (${line.unrealized_gain_pct.toFixed(1)}%)`}
+                    {line.unrealized_gain_pct != null && ` (${fmtPct(line.unrealized_gain_pct)})`}
                   </span>
                   {line.change_pct != null ? (
                     <span className={`portfolio-day pf-num ${line.change_pct >= 0 ? "positive" : "negative"}`}>
-                      {line.change_pct >= 0 ? "+" : ""}{line.change_pct.toFixed(2)}%
+                      {fmtPct(line.change_pct, { decimals: 2, signed: true })}
                     </span>
                   ) : (
                     <span className="portfolio-day pf-num">—</span>
@@ -445,7 +446,7 @@ export function ComptesDetailPage() {
         <ul className="compte-detail-ops">
           {ops.map((e) => (
             <li key={e.id} className="compte-detail-op" data-testid="op-row">
-              <span className="op-date">{e.date}</span>
+              <span className="op-date">{fmtDate(e.date)}</span>
               <span className="op-contrib">{e.contribution >= 0 ? "+" : ""}{money(e.contribution, currency)}</span>
               <span className="op-balance">{money(e.balance, currency)}</span>
               {confirmingId === e.id ? (

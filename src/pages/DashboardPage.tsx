@@ -25,6 +25,7 @@ import {
 import type { Period } from "../components/PeriodTabs";
 import "./DashboardPage.css";
 import { Money } from "../components/Money";
+import { fmtPct } from "../utils/format";
 
 const HORIZON_KEY = "scrat.projection.horizon";
 const HORIZONS: ProjectionHorizon[] = [0, 12, 24, 36, 60, 120];
@@ -111,7 +112,7 @@ export function DashboardPage() {
 
   // ── Annual progression (shared with the Objectifs page) ──────────────────────
   const annual = computeAnnualProgress(accounts, projection, snapshots, portfolioSnapshots, allPositions);
-  const annualPctText = annual ? `${annual.pct.toFixed(0)}%` : "—";
+  const annualPctText = annual ? fmtPct(annual.pct, { decimals: 0 }) : "—";
 
   // ── Daily chart series (period-driven) ───────────────────────────────────────
   // useMemo: buildChartPoints runs toLocaleDateString over up to ~3650 points.
@@ -289,7 +290,7 @@ export function DashboardPage() {
                 <span className="dashboard-section-label">{s.label}</span>
                 <span className="dashboard-section-total"><Money value={s.total} currency={currency} className="num-sm" /></span>
                 <span className="dashboard-section-pct">
-                  {`${((s.total / sectionTotal) * 100).toFixed(0)}%`}
+                  {fmtPct((s.total / sectionTotal) * 100, { decimals: 0 })}
                 </span>
               </button>
             ))}

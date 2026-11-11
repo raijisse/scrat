@@ -2,6 +2,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import type { GeoBreakdown, GeoSlice } from "../utils/geo";
 import type { Zone } from "../utils/tickerGeo";
 import { useMoney } from "../utils/money";
+import { fmtPct } from "../utils/format";
 
 // Stepped violet shades; "Non classé" is grey.
 const ZONE_COLOR: Record<Zone, string> = {
@@ -41,7 +42,7 @@ export function GeoDonut({ breakdown, currency }: Props) {
                     <span className="geo-donut-tooltip-swatch" style={{ background: ZONE_COLOR[slice.zone] }} />
                     <strong>{slice.zone}</strong>
                     <span>{money(slice.value, currency)}</span>
-                    <span className="geo-donut-tooltip-pct">{slice.pct.toFixed(1)} %</span>
+                    <span className="geo-donut-tooltip-pct">{fmtPct(slice.pct)}</span>
                   </div>
                 );
               }}
@@ -59,7 +60,7 @@ export function GeoDonut({ breakdown, currency }: Props) {
             <li key={s.zone} className="geo-legend-row">
               <span className="geo-legend-swatch" style={{ background: ZONE_COLOR[s.zone] }} />
               <span className="geo-legend-zone">{s.zone}</span>
-              <span className="geo-legend-pct">{s.pct.toFixed(1)} %</span>
+              <span className="geo-legend-pct">{fmtPct(s.pct)}</span>
               <span className="geo-legend-amount">{money(s.value, currency)}</span>
             </li>
           ))}
