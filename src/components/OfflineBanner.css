@@ -8,14 +8,14 @@
   font-weight: 600;
   letter-spacing: 0.03em;
   /* Sobre : même fond que l'app, texte orange (pas de carte ni de bordure). */
-  color: var(--amber, #f59e0b);
-  background: var(--bg, #0a0a0f);
+  color: var(--amber);
+  background: var(--bg-primary);
 }
 
 .offline-banner-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--amber, #f59e0b);
+  background: var(--amber);
   flex-shrink: 0;
 }

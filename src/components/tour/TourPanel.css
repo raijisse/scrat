@@ -5,20 +5,20 @@
   transform: translateX(-50%);
   width: min(520px, calc(100vw - 32px));
   z-index: 150; /* under modals (~200), above page content */
-  background: var(--bg-elevated, #1b2130);
-  color: var(--text-primary, #f4f6fb);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.10));
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 16px 18px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
 }
-.tour-panel-step { font-size: 12px; color: var(--text-tertiary, #8a90a0); margin-bottom: 4px; }
-.tour-panel-title { margin: 0 0 4px; font-size: 16px; color: var(--text-bright, #fff); }
-.tour-panel-text { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text-secondary, #c4c9d4); }
+.tour-panel-step { font-size: 12px; color: var(--text-tertiary); margin-bottom: 4px; }
+.tour-panel-title { margin: 0 0 4px; font-size: 16px; color: var(--text-bright); }
+.tour-panel-text { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text-secondary); }
 .tour-panel-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; gap: 12px; }
 .tour-panel-nav { display: flex; gap: 8px; }
 .tour-btn {
-  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.18));
+  border: 1px solid var(--border-strong);
   background: transparent;
   color: inherit;
   border-radius: 8px;
@@ -26,18 +26,18 @@
   font-size: 13px;
   cursor: pointer;
 }
-.tour-btn:hover { border-color: var(--violet, #8b5cf6); }
-.tour-btn-ghost { color: var(--text-tertiary, #8a90a0); border-color: transparent; }
+.tour-btn:hover { border-color: var(--violet); }
+.tour-btn-ghost { color: var(--text-tertiary); border-color: transparent; }
 .tour-btn-primary {
-  background: var(--violet, #8b5cf6);
-  border-color: var(--violet, #8b5cf6);
-  color: var(--violet-on, #fff);
+  background: var(--violet);
+  border-color: var(--violet);
+  color: var(--violet-on);
   font-weight: 600;
 }
 
 /* Ring applied by the engine to the current step's target element. */
 .tour-ring {
-  box-shadow: 0 0 0 2px var(--violet, #8b5cf6), 0 0 0 7px rgba(139, 92, 246, 0.25) !important;
+  box-shadow: 0 0 0 2px var(--violet), 0 0 0 7px rgba(139, 92, 246, 0.25) !important;
   border-radius: 12px;
   transition: box-shadow var(--d-fast) var(--ease);
   scroll-margin: 80px;

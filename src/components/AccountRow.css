@@ -45,14 +45,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-primary, #e0e0e0);
+  color: var(--text-primary);
   text-align: left;
   width: 100%;
 }
 
 .account-row-owner {
   font-size: 9px;
-  color: var(--text-secondary, #888);
+  color: var(--text-secondary);
 }
 
 /* Ces trois-là sont des <button> : le libellé ouvre le compte, les deux autres
@@ -86,7 +86,7 @@
   flex: 0 0 96px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-primary, #e0e0e0);
+  color: var(--text-primary);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -114,7 +114,7 @@
   display: block;
   height: 100%;
   width: 100%;
-  background: var(--violet, #7c3aed);
+  background: var(--violet);
   border-radius: 2px;
   /* scaleX et non width : la jauge est d'une seule couleur, donc rien à
      déformer, et le transform ne déclenche aucun calcul de layout. */
@@ -149,11 +149,11 @@
 }
 
 .account-row-perf.positive {
-  color: var(--green, #22c55e);
+  color: var(--green);
 }
 
 .account-row-perf.negative {
-  color: var(--red, #ef4444);
+  color: var(--red);
 }
 
 /* Un groupe de comptes est une surface, comme les sections du dashboard :
@@ -175,7 +175,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-secondary, #888);
+  color: var(--text-secondary);
   background: var(--bg-soft);
   border-bottom: 1px solid var(--border);
 }
@@ -188,7 +188,7 @@
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-primary, #e0e0e0);
+  color: var(--text-primary);
   text-transform: none;
   letter-spacing: 0;
 }

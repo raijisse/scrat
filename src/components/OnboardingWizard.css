@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 150;
-  background: var(--bg-primary, #0a0a14);
+  background: var(--bg-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -12,11 +12,11 @@
 .onboarding-card {
   width: 100%;
   max-width: 460px;
-  background: var(--bg-card, var(--bg-soft));
+  background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 28px;
-  box-shadow: var(--shadow-card-hover, 0 20px 60px rgba(0,0,0,0.4));
+  box-shadow: var(--shadow-card-hover);
 }
 .onboarding-title { font-size: 22px; margin: 0 0 12px; }
 .onboarding-step-title { font-size: 16px; margin: 0 0 8px; }

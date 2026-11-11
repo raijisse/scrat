@@ -250,7 +250,7 @@
 
 .sidebar-add-profile-error {
   font-size: 10px;
-  color: var(--red, #ef4444);
+  color: var(--red);
   margin: 0 10px 4px;
 }
 

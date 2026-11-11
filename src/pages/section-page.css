@@ -14,14 +14,14 @@
 }
 
 .section-page-empty {
-  color: var(--text-muted, #888);
+  color: var(--text-tertiary);
   font-size: 0.9rem;
   padding: 24px 0;
   text-align: center;
 }
 
 .section-page-dividends {
-  color: var(--text-muted, #888);
+  color: var(--text-tertiary);
   font-size: 13px;
   margin: 0 0 8px;
 }
@@ -29,7 +29,7 @@
 .section-page-add {
   margin-top: 16px;
   background: transparent;
-  border: 1px dashed var(--border-highlight, var(--border));
+  border: 1px dashed var(--border-highlight);
   color: var(--text-secondary);
   font-family: var(--font-family);
   font-size: 12px;

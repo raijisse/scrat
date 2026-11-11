@@ -26,7 +26,6 @@ import { PerfUnitProvider } from "./PerfUnitContext";
 import { OnboardingGate } from "./components/OnboardingGate";
 import { TourProvider } from "./components/tour/TourProvider";
 import { TourPanel } from "./components/tour/TourPanel";
-import "./App.css";
 
 // Apply theme + appearance before first paint
 applyTheme(getStoredTheme());

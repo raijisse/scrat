@@ -108,6 +108,23 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
     expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
   });
 
+  // Graphiques (WCAG 1.4.11) : chaque couleur de donnée se détache de la carte.
+  // Les anciens hex en dur (#00d4ff, #ffb300) tombaient à 1.8:1 sur blanc.
+  const dataTokens = Object.keys(T).filter((k) => k.startsWith("data-"));
+  it("la palette de données est complète (8 catégorielles, 5 séquentielles, 1 neutre)", () => {
+    expect(dataTokens.length).toBe(14);
+  });
+  it.each(dataTokens)("--%s tient 3:1 sur --bg-card", (token) => {
+    expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(3);
+  });
+
+  it("--data-seq-* descend en luminosité du plus lourd au plus léger, à pas visible", () => {
+    const seq = [1, 2, 3, 4, 5].map((i) => T[`data-seq-${i}`]);
+    for (let i = 0; i + 1 < seq.length; i++) expect(ratio(seq[i], seq[i + 1])).toBeGreaterThanOrEqual(1.2);
+    // Plus lourd = plus contrasté avec la carte, dans les deux thèmes.
+    expect(ratio(seq[0], T["bg-card"])).toBeGreaterThan(ratio(seq[4], T["bg-card"]));
+  });
+
   it("--violet-on est lisible sur un aplat --violet", () => {
     expect(ratio(T["violet-on"], T["violet"])).toBeGreaterThanOrEqual(4.5);
   });

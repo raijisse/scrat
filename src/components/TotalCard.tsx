@@ -171,7 +171,7 @@ export function TotalCard({ projection, snapshots, currency, accounts, portfolio
         const CATEGORIES: { key: string; label: string; color: string }[] = [
           { key: "safe", label: "Sécurisé", color: "var(--green)" },
           { key: "market", label: "Marchés", color: "var(--cyan)" },
-          { key: "retirement", label: "Retraite", color: "var(--purple)" },
+          { key: "retirement", label: "Retraite", color: "var(--violet)" },
         ];
 
         const totals: Record<string, number> = {};

@@ -1,7 +1,7 @@
 .envelope-typing-banner {
   width: 100%;
-  background: var(--amber-soft-bg, rgba(255, 179, 0, 0.08));
-  border: 1px solid var(--amber, #ffb300);
+  background: var(--amber-soft-bg);
+  border: 1px solid var(--amber);
   border-radius: 8px;
   padding: 12px 16px;
   display: flex;
@@ -14,7 +14,7 @@
 }
 
 .envelope-typing-badge {
-  background: var(--amber, #ffb300);
+  background: var(--amber);
   color: #0a0a0f;
   font-size: 10px;
   font-weight: 700;
@@ -39,8 +39,8 @@
 
 .envelope-typing-btn {
   background: transparent;
-  border: 1px solid var(--amber, #ffb300);
-  color: var(--amber, #ffb300);
+  border: 1px solid var(--amber);
+  color: var(--amber);
   font-family: var(--font-family);
   font-size: 10px;
   font-weight: 600;
@@ -52,7 +52,7 @@
 }
 
 .envelope-typing-btn:hover {
-  background: var(--amber, #ffb300);
+  background: var(--amber);
   color: #0a0a0f;
 }
 

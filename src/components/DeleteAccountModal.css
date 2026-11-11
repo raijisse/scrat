@@ -17,5 +17,5 @@
 
 .delete-modal-warn { color: var(--text-secondary); font-size: 13px; margin: 4px 0 12px; }
 .delete-modal-actions { display: flex; gap: 8px; margin-top: 12px; }
-.form-submit-danger { background: var(--red, #ef4444); border-color: var(--red, #ef4444); color: #fff; }
+.form-submit-danger { background: var(--red); border-color: var(--red); color: #fff; }
 .form-submit-danger:disabled { opacity: 0.5; cursor: not-allowed; }

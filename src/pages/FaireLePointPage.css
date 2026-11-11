@@ -1,12 +1,12 @@
 .point-page { padding-bottom: 32px; }
 .point-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.point-row { background: var(--bg-card); border: 1px solid var(--bg-soft, transparent); border-radius: 12px; padding: 14px 16px; }
+.point-row { background: var(--bg-card); border: 1px solid var(--bg-soft); border-radius: 12px; padding: 14px 16px; }
 .point-row-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .point-row-info { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .point-row-label { font-weight: 600; color: var(--text-primary); }
 .point-row-recency { font-size: 0.8rem; }
 .point-recency-fresh { color: var(--text-secondary); }
-.point-recency-warm { color: var(--amber, var(--text-secondary)); }
+.point-recency-warm { color: var(--amber); }
 .point-recency-faded { color: var(--text-tertiary); }
 .point-row-value { font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .point-row-action {

@@ -92,12 +92,40 @@
   --sp-5: 24px;
   --sp-6: 36px;
 
+  --sp-hair: 2px;     /* les jours de 1 à 3 px (séparateur, liseré) */
+
   /* ─── Rayons ─────────────────────────────────────────────────────────────
-     Trois valeurs, attribuées par RÔLE et non par goût : un contrôle, une
-     surface, une surface flottante. */
-  --r-control: 8px;
-  --r-surface: 12px;
-  --r-float: 14px;
+     Attribués par RÔLE et non par goût : un contrôle, une surface, une surface
+     flottante. L'app en comptait 21 (1 à 18 px) ; 2-5 → xs, 6-8 → control,
+     10-12 → surface, 14-18 → float. 50 % reste réservé aux avatars et pastilles. */
+  --r-xs: 4px;        /* barre de progression, badge, échantillon de couleur   */
+  --r-control: 8px;   /* bouton, champ, onglet                                  */
+  --r-surface: 12px;  /* carte                                                  */
+  --r-float: 14px;    /* modale, palette, popover, bottom-sheet                 */
+  --r-pill: 999px;
+
+  /* ─── Graisses et interlignage ───────────────────────────────────────────
+     Trois graisses : 700 et 800 n'apportent rien qu'un 600 ne dise déjà. */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-strong: 600;
+  --lh-tight: 1.15;   /* montants */
+  --lh-base: 1.5;
+
+  /* ─── Mise en page ───────────────────────────────────────────────────────
+     Largeur de lecture commune : au-delà, libellé et montant d'une même ligne
+     se retrouvaient à 1 500 px l'un de l'autre sur un écran large. */
+  --page-max: 1200px;
+
+  /* ─── Empilement ─────────────────────────────────────────────────────────
+     Sept couches nommées au lieu de 14 z-index posés au hasard (1 à 2000). */
+  --z-sticky: 10;
+  --z-nav: 40;
+  --z-scrim: 100;
+  --z-modal: 110;
+  --z-popover: 120;
+  --z-toast: 200;
+  --z-celebration: 300;
 }
 
 /* Reduced motion — garde GLOBAL. Il couvrait auparavant un seul composant
@@ -181,10 +209,37 @@
   --orange: #C2410C;
   --gold: #6D28D9;
 
+  /* Fond d'alerte (bandeau à traiter) : --amber y garde 4.58:1. */
+  --amber-soft-bg: #FEF3E2;
+
   --shadow-card: 0 1px 3px rgba(23, 18, 38, 0.05);
   --shadow-card-hover: 0 4px 14px rgba(109, 40, 217, 0.10);
   --shadow-float: 0 18px 40px -14px rgba(23, 18, 38, 0.22);
   --shadow-sidebar-active: 0 1px 2px rgba(109, 40, 217, 0.35);
+
+  /* Voile sous une modale, une palette, un tiroir : teinté comme le reste. */
+  --scrim: rgba(23, 18, 38, 0.45);
+
+  /* ─── Données ────────────────────────────────────────────────────────────
+     Catégorielle (identité : classe d'actif, série) dans un ORDRE FIXE, validé
+     au simulateur de daltonisme (écart ≥ 8 entre voisins) et à 3:1 sur la
+     carte (test). Le vert et le rouge y viennent en dernier : ils disent
+     d'abord la performance. Séquentielle (poids : géographie) en une seule
+     teinte, du plus lourd (seq-1) au plus léger. */
+  --data-1: #2A78D6;
+  --data-2: #D4561F;
+  --data-3: #16906A;
+  --data-4: #A06400;
+  --data-5: #C2457A;
+  --data-6: #008300;
+  --data-7: #6250D6;
+  --data-8: #D63B3A;
+  --data-seq-1: #2E1270;
+  --data-seq-2: #4A1FA8;
+  --data-seq-3: #6633D6;
+  --data-seq-4: #7D55E8;
+  --data-seq-5: #8F6CEB;
+  --data-muted: #8A83A0;  /* « Non classé », « À classer » */
 
   /* Pastilles d'identification de compte */
   --c-00ff9f: #047857;
@@ -248,10 +303,32 @@
   --orange: #FB923C;
   --gold: #D4A843;
 
+  --amber-soft-bg: rgba(251, 191, 36, 0.10);
+
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-card-hover: 0 4px 14px rgba(167, 139, 250, 0.14);
   --shadow-float: 0 22px 50px -18px rgba(0, 0, 0, 0.8);
   --shadow-sidebar-active: 0 1px 2px rgba(167, 139, 250, 0.4);
+
+  --scrim: rgba(5, 3, 10, 0.6);
+
+  /* Données — mêmes teintes dans le même ordre, chaque pas recalé et revalidé
+     pour le fond sombre (cf. le thème halo pour la règle). La séquentielle
+     s'inverse : le plus lourd est le plus clair. */
+  --data-1: #3987E5;
+  --data-2: #D95926;
+  --data-3: #199E70;
+  --data-4: #C98500;
+  --data-5: #D55181;
+  --data-6: #008300;
+  --data-7: #9085E9;
+  --data-8: #E66767;
+  --data-seq-1: #EAE3FF;
+  --data-seq-2: #C9B8FD;
+  --data-seq-3: #A78BFA;
+  --data-seq-4: #8A68F0;
+  --data-seq-5: #7152D6;
+  --data-muted: #756D8C;
 
   /* Pastilles d'identification de compte */
   --c-00ff9f: #34D399;
@@ -259,6 +336,46 @@
   --c-00d4ff: #22D3EE;
   --c-ffb300: #FBBF24;
   --c-b388ff: #A78BFA;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Alias par RÔLE, posés sur les tokens des thèmes : un composant dit ce qu'il
+   veut (« l'accent », « une valeur positive », « l'immobilier dans un
+   graphique ») sans connaître la couleur. Redéclarés sur chaque [data-theme]
+   pour suivre le thème même s'il est posé plus bas que <html>.
+   ───────────────────────────────────────────────────────────────────────────── */
+:root,
+[data-theme] {
+  --accent: var(--violet);
+  --accent-on: var(--violet-on);
+  --accent-soft-bg: var(--violet-soft-bg);
+  --accent-soft-border: var(--violet-soft-border);
+
+  /* Performance et alertes SEULEMENT — jamais un bouton. */
+  --pos: var(--green);
+  --neg: var(--red);
+  --warn: var(--amber);
+  --warn-soft-bg: var(--amber-soft-bg);
+
+  --surface-page: var(--bg-primary);
+  --surface-card: var(--bg-card);
+  --surface-raised: var(--bg-elevated);
+  --surface-sunken: var(--bg-soft);
+  --surface-hover: var(--bg-row-hover);
+
+  /* Élévation : une carte se détache par son fond (--elev-0), l'ombre est
+     réservée à ce qui réagit ou flotte. */
+  --elev-0: none;
+  --elev-1: var(--shadow-card);
+  --elev-2: var(--shadow-card-hover);
+  --elev-3: var(--shadow-float);
+
+  /* Une classe d'actif a la couleur de sa section, dans tous les graphiques :
+     l'immobilier était violet dans la barre et ambre dans le donut voisin. */
+  --data-invest: var(--section-invest);
+  --data-livrets: var(--section-livrets);
+  --data-immo: var(--section-immo);
+  --data-crypto: var(--section-crypto);
 }
 
 * {
