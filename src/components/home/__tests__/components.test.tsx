@@ -1,0 +1,105 @@
+import { describe, it, expect } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import type { DashboardData } from "../../../types";
+import camilleJson from "../../../utils/__tests__/fixtures/camille.all.json";
+import samJson from "../../../utils/__tests__/fixtures/sam.all.json";
+import { mergeProfiles } from "../../../utils/mergeProfiles";
+import { apportsSeries, decompose } from "../../../utils/growth";
+import { PrivacyProvider, PRIVACY_KEY } from "../../../PrivacyContext";
+import { ApportsChart } from "../ApportsChart";
+import { GrowthBreakdown } from "../GrowthBreakdown";
+import { PointCta } from "../PointCta";
+
+const foyer = (() => {
+  const r = mergeProfiles([
+    { profileId: "camille", data: camilleJson as unknown as DashboardData },
+    { profileId: "sam", data: samJson as unknown as DashboardData },
+  ]);
+  if (!r.ok) throw new Error("fusion impossible");
+  return r.data;
+})();
+const TODAY = "2026-11-11";
+const norm = (s: string | null | undefined) => (s ?? "").replace(/[  ]/g, " ").replace(/(\d)€/g, "$1 €");
+
+describe("ApportsChart", () => {
+  const series = apportsSeries(foyer, "2026-01-01", TODAY);
+  const events = [{ date: "2026-01-03", label: "3 janv. : LDDS et LEP ajoutés (comptés en apports)" }];
+
+  it("trace valeur, escalier des apports, bandes et annotation ; axe Y lisible", () => {
+    const { container } = render(<ApportsChart series={series} events={events} />);
+    expect(container.querySelector(".apc-value-line")).not.toBeNull();
+    expect(container.querySelector(".apc-apports-line")?.getAttribute("d")).toMatch(/^M/);
+    expect(container.querySelector(".apc-band-gain")?.getAttribute("clip-path")).toMatch(/^url\(#/);
+    expect(container.querySelector(".apc-ev-label")?.textContent).toMatch(/LDDS et LEP ajoutés/);
+    const ys = [...container.querySelectorAll(".apc-y")].map((t) => norm(t.textContent));
+    expect(ys).toContain("220 k");
+  });
+
+  it("téléphone : pas d'annotation, légende courte", () => {
+    const { container } = render(<ApportsChart series={series} events={events} compact height={170} />);
+    expect(container.querySelector(".apc-ev-label")).toBeNull();
+    expect(within(container.querySelector(".apc-legend") as HTMLElement).getByText("Apports")).toBeInTheDocument();
+  });
+
+  it("se parcourt au clavier : info-bulle date, valeur, apports, valorisation", () => {
+    render(<ApportsChart series={series} />);
+    const plot = screen.getByRole("group", { name: /Évolution du patrimoine/ });
+    fireEvent.keyDown(plot, { key: "End" });
+    const tip = document.querySelector(".apc-tip") as HTMLElement;
+    expect(tip.textContent).toMatch(/11 novembre 2026/);
+    expect(norm(tip.textContent)).toMatch(/Patrimoine251 141 €/);
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(document.querySelector(".apc-tip")).toBeNull();
+  });
+
+  it("mode confidentialité : ni échelle, ni montant dans la description", () => {
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    try {
+      const { container } = render(
+        <PrivacyProvider>
+          <ApportsChart series={series} />
+        </PrivacyProvider>,
+      );
+      expect(container.querySelector(".apc-y")).toBeNull();
+      const label = screen.getByRole("group").getAttribute("aria-label") ?? "";
+      expect(label).toContain("•••");
+      expect(label).not.toMatch(/251/);
+    } finally {
+      localStorage.removeItem(PRIVACY_KEY);
+    }
+  });
+
+  it("rien sous deux points", () => {
+    const { container } = render(<ApportsChart series={series.slice(0, 1)} />);
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("GrowthBreakdown", () => {
+  const ctx = { accounts: foyer.accounts, properties: foyer.properties, propertyUpdates: foyer.property_updates };
+
+  it("une baisse se dit en phrase, pas en pourcentages", () => {
+    const b = decompose(foyer, "2026-10-11", TODAY);
+    const { container } = render(
+      <GrowthBreakdown b={b} period="1M" ctx={ctx} accountHistory={foyer.account_history} currency="EUR" />,
+    );
+    expect(norm(container.querySelector(".ui-card-title")?.textContent)).toMatch(/^D'où vient la baisse de \d+ € depuis le 11 octobre \?$/);
+    expect(screen.getByText("Baisse totale")).toBeInTheDocument();
+    expect(container.querySelector(".gb-foot")?.textContent).toBe("La baisse vient de la valorisation (marchés, crypto).");
+  });
+});
+
+describe("PointCta", () => {
+  const summary = { month: "novembre", accounts: 0, properties: 0, total: 0, minutes: 1, lastPoint: "2026-11-05" };
+  it("point du mois fait : plus de bouton, le prochain rendez-vous", () => {
+    render(
+      <MemoryRouter>
+        <PointCta summary={summary} names={["Camille"]} today={TODAY} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { name: "Point de novembre fait" })).toBeInTheDocument();
+    expect(screen.getByText(/Prochain point début décembre/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Commencer/ })).toBeNull();
+  });
+});

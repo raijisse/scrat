@@ -119,13 +119,21 @@ export function timeTicks(from: string, to: string, width: number, compact = fal
     }
   }
 
+  // Largeur estimée d'une étiquette (mono 11 px) : un repère qui chevaucherait
+  // le précédent saute, le premier (calé à gauche) compris.
+  const charW = 6.6;
   const minGap = compact ? 40 : 46;
   const out: TimeTick[] = [];
+  let prevRight = -Infinity;
   for (const c of candidates) {
     const x = xOf(dayNum(c.date));
-    if (out.length && x - out[out.length - 1].x < minGap) continue;
+    const anchor = x < 14 ? "start" : "middle";
+    const w = c.label.length * charW;
+    const left = anchor === "start" ? x : x - w / 2;
+    if (out.length && (x - out[out.length - 1].x < minGap || left < prevRight + 8)) continue;
     if (width - x < 14) continue; // collé au bord droit : illisible sous le point final
-    out.push({ ...c, x, anchor: x < 14 ? "start" : "middle" });
+    out.push({ ...c, x, anchor });
+    prevRight = anchor === "start" ? x + w : x + w / 2;
   }
   return out;
 }

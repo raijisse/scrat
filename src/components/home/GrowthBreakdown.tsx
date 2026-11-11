@@ -42,7 +42,6 @@ export function breakdownTitle(b: PeriodBreakdown, period: GrowthPeriod): RichPa
 
 function Foot({ b, accountHistory }: { b: PeriodBreakdown; accountHistory: Record<string, DailyPoint[]> }) {
   const s = breakdownShares(b);
-  if (!s) return null;
   const when = addedOn(b, accountHistory);
   const kinds = [
     Math.round(b.marches) !== 0 && "marchés",
@@ -50,6 +49,17 @@ function Foot({ b, accountHistory }: { b: PeriodBreakdown; accountHistory: Recor
     Math.round(b.reval) !== 0 && "immobilier",
     Math.round(b.crypto) !== 0 && "crypto",
   ].filter(Boolean);
+  if (!s) {
+    // Une baisse, ou une part négative : un pourcentage ne se lit pas, une
+    // phrase dit qui a fait bouger le patrimoine.
+    const p = splitParts(b);
+    const what = `la valorisation${kinds.length ? ` (${kinds.join(", ")})` : ""}`;
+    let text: string | null = null;
+    if (p.delta < 0 && p.epargne < 0 && -p.epargne >= -Math.min(0, p.valorisation)) text = "La baisse vient surtout de tes retraits.";
+    else if (p.delta < 0 && p.valorisation < 0) text = `La baisse vient de ${what}${p.epargne > 0 ? " : ton épargne ne l'a pas compensée" : ""}.`;
+    else if (p.delta >= 0 && p.valorisation < 0) text = `Ton épargne a plus que compensé le recul de ${what}.`;
+    return text ? <p className="gb-foot">{text}</p> : null;
+  }
   return (
     <p className="gb-foot">
       {s.epargne > 0 && (

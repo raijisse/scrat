@@ -51,6 +51,11 @@ describe("axe du temps", () => {
     expect(t[0].label).toBe("11 oct.");
     expect(t.length).toBeGreaterThanOrEqual(4);
   });
+  it("le repère calé à gauche ne chevauche pas le suivant", () => {
+    const t = timeTicks("2026-01-01", "2026-11-11", 520);
+    expect(t[0].label).toBe("janv.");
+    expect(t[1].x - t[0].x).toBeGreaterThan("janv.".length * 6.6 + 8 - ("févr.".length * 6.6) / 2 - 1);
+  });
   it("saute les repères trop serrés", () => {
     const t = timeTicks("2026-01-01", "2026-11-11", 300);
     for (let i = 1; i < t.length; i++) expect(t[i].x - t[i - 1].x).toBeGreaterThanOrEqual(46);

@@ -107,3 +107,11 @@
     font-size: 16px;
   }
 }
+
+/* Téléphone : la colonne des parts se resserre pour laisser le libellé entier. */
+@media (max-width: 599px) {
+  .alloc-row {
+    grid-template-columns: 12px minmax(0, 1fr) auto 50px;
+    gap: 10px;
+  }
+}
