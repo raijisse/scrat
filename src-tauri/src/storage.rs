@@ -1320,6 +1320,85 @@ pub fn add_profile(mut profile: Profile) -> Result<(), StorageError> {
     Ok(())
 }
 
+fn profile_not_found(id: &str) -> StorageError {
+    StorageError::NotFound(format!("Profil introuvable : « {id} »"))
+}
+
+/// Changes a profile's display name. The id (= folder name, referenced by
+/// households and by every client) never changes.
+pub fn rename_profile(id: &str, name: &str) -> Result<Profile, StorageError> {
+    validate_profile_id(id)?;
+    let name = clean_profile_name(name)?;
+    let _guard = write_lock();
+    let mut config = load_profiles()?;
+    let profile = config.profiles.iter_mut().find(|p| p.id == id).ok_or_else(|| profile_not_found(id))?;
+    profile.name = name;
+    let renamed = profile.clone();
+    save_profiles(&config)?;
+    Ok(renamed)
+}
+
+/// Folder (inside the data dir) where deleted profiles and pre-restore
+/// states are moved. Never purged automatically. `_` cannot start a profile id.
+pub const TRASH_DIR: &str = "_trash";
+
+/// `_trash/<YYYY-MM-DD_HHMMSS>-<name>`, made unique if needed.
+fn new_trash_slot(name: &str) -> PathBuf {
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
+    let trash = base_dir().join(TRASH_DIR);
+    let mut slot = trash.join(format!("{stamp}-{name}"));
+    let mut n = 2;
+    while slot.exists() {
+        slot = trash.join(format!("{stamp}-{name}-{n}"));
+        n += 1;
+    }
+    slot
+}
+
+/// Removes a profile from the instance. Nothing is erased: its folder moves to
+/// `_trash/<date>-<id>/` (with a `profile.json` keeping its name and color), so
+/// it can be restored by hand. The last profile cannot be deleted.
+/// Returns the trash location, relative to the data dir.
+///
+/// Households that reference the profile are left as they are (a declarant
+/// without data counts as zero); the UI warns about it.
+pub fn delete_profile(id: &str) -> Result<String, StorageError> {
+    validate_profile_id(id)?;
+    let _guard = write_lock();
+    let mut config = load_profiles()?;
+    let index = config.profiles.iter().position(|p| p.id == id).ok_or_else(|| profile_not_found(id))?;
+    if config.profiles.len() == 1 {
+        return Err(StorageError::Conflict("Impossible de supprimer le dernier profil".into()));
+    }
+    let removed = config.profiles.remove(index);
+
+    // Trash first (a failure leaves everything as it was), then the list.
+    let slot = new_trash_slot(id);
+    let source = profile_dir(id);
+    let had_folder = source.exists();
+    if had_folder {
+        fs::create_dir_all(slot.parent().expect("trash slot has a parent"))?;
+        fs::rename(&source, &slot)?;
+    } else {
+        fs::create_dir_all(&slot)?;
+    }
+    let saved = fs::write(slot.join("profile.json"), serde_json::to_string_pretty(&removed)?)
+        .map_err(StorageError::from)
+        .and_then(|_| save_profiles(&config));
+    if let Err(e) = saved {
+        // Put the folder back so the profile list and the disk stay consistent.
+        let _ = fs::remove_file(slot.join("profile.json"));
+        if had_folder {
+            let _ = fs::rename(&slot, &source);
+        } else {
+            let _ = fs::remove_dir(&slot);
+        }
+        return Err(e);
+    }
+    let relative = slot.strip_prefix(base_dir()).unwrap_or(&slot).to_string_lossy().replace('\\', "/");
+    Ok(relative)
+}
+
 // --- Envelope type migration ---
 
 /// Lowercase + strip the accents that appear in French account labels.

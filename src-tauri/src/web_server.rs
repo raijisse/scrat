@@ -326,6 +326,30 @@ async fn post_profile(
     Ok(Json(payload))
 }
 
+#[derive(Deserialize)]
+struct RenameProfilePayload {
+    name: String,
+}
+
+async fn put_profile(
+    Extension(scope): Extension<Scope>,
+    Path(id): Path<String>,
+    Json(payload): Json<RenameProfilePayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let profile = storage::rename_profile(&id, &payload.name).map_err(storage_err)?;
+    Ok(Json(profile))
+}
+
+async fn delete_profile_handler(
+    Extension(scope): Extension<Scope>,
+    Path(id): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let trash = storage::delete_profile(&id).map_err(storage_err)?;
+    Ok(Json(serde_json::json!({ "deleted": id, "trash": trash })))
+}
+
 async fn post_entry(
     Path(profile): Path<String>,
     Json(payload): Json<AddEntryPayload>,
@@ -657,6 +681,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
     let api = Router::new()
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles", post(post_profile))
+        .route("/api/profiles/{id}", axum::routing::put(put_profile).delete(delete_profile_handler))
         .route("/api/accounts/{profile}", get(get_accounts))
         .route("/api/projection/{profile}", get(get_projection_handler))
         .route("/api/snapshots/{profile}", get(get_snapshots))
@@ -1067,6 +1092,56 @@ mod tests {
         }
         assert!(!dir.parent().unwrap().join("escaped").exists());
         assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "rien d'écrit dans le data dir");
+    }
+
+    fn owner_req(method: &str, uri: &str, body: &str) -> Request<Body> {
+        Request::builder()
+            .method(method).uri(uri)
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-token")
+            .body(Body::from(body.to_string())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn put_and_delete_profile_routes() {
+        let (dir, _guard) = set_temp_data_dir("profiles-put-delete");
+        storage::add_profile(storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        storage::add_profile(storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice", r#"{"name":"Alice M."}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(storage::load_profiles().unwrap().profiles[0].name, "Alice M.");
+
+        let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/zoe", r#"{"name":"Zoé"}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "profil inconnu → 404");
+
+        let resp = router.clone().oneshot(owner_req("DELETE", "/api/profiles/bob", "")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(dir.join(storage::TRASH_DIR).exists(), "dossier déplacé en corbeille");
+
+        let resp = router.oneshot(owner_req("DELETE", "/api/profiles/alice", "")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT, "dernier profil → 409");
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("dernier profil"), "message lisible pour l'UI");
+    }
+
+    #[tokio::test]
+    async fn readonly_token_cannot_rename_or_delete_profiles() {
+        let (_dir, _guard) = set_temp_data_dir("profiles-ro");
+        storage::add_profile(storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        storage::add_profile(storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        for (method, body) in [("PUT", r#"{"name":"X"}"#), ("DELETE", "")] {
+            let req = Request::builder()
+                .method(method).uri("/api/profiles/bob")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(body)).unwrap();
+            assert_eq!(router.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+        }
+        assert_eq!(storage::load_profiles().unwrap().profiles.len(), 2);
     }
 
     #[tokio::test]
