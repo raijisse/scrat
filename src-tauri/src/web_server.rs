@@ -366,6 +366,20 @@ async fn post_entry(
     Ok(Json(entry))
 }
 
+#[derive(Deserialize)]
+struct AddEntriesPayload {
+    entries: Vec<storage::NewEntry>,
+}
+
+/// Batch of operations (CSV import): one atomic write, duplicates skipped.
+async fn post_entries(
+    Path(profile): Path<String>,
+    Json(payload): Json<AddEntriesPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let report = storage::add_entries(&profile, payload.entries).map_err(storage_err)?;
+    Ok(Json(report))
+}
+
 async fn get_simulate_per(
     Path(_profile): Path<String>,
     Query(q): Query<SimulatePerQuery>,
@@ -732,6 +746,10 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
         .route("/api/all/{profile}", get(get_all_data))
         .route("/api/simulate-per/{profile}", get(get_simulate_per))
         .route("/api/entry/{profile}", post(post_entry))
+        .route(
+            "/api/entries/{profile}",
+            post(post_entries).layer(axum::extract::DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+        )
         .route("/api/entry/{profile}/{id}", axum::routing::delete(delete_entry_handler))
         .route("/api/account/{profile}/{id}", axum::routing::delete(delete_account_handler))
         .route("/api/account/{profile}/{id}", axum::routing::put(put_account))
@@ -1198,6 +1216,25 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::CONFLICT, "fichier plus récent → 409");
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         assert!(String::from_utf8_lossy(&bytes).contains("mets Scrat à jour"));
+    }
+
+    #[tokio::test]
+    async fn post_entries_batch_route() {
+        let (_dir, _guard) = set_temp_data_dir("entries-batch");
+        let acc = storage::add_account("alice", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let body = format!(
+            r#"{{"entries":[{{"account_id":"{0}","date":"2026-01-31","contribution":50.0,"balance":50.0}},{{"account_id":"{0}","date":"2026-01-31","balance":50.0}}]}}"#,
+            acc.id
+        );
+        let resp = router.clone().oneshot(owner_req("POST", "/api/entries/alice", &body)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(String::from_utf8_lossy(&bytes), r#"{"added":1,"skipped":1}"#);
+
+        let bad = r#"{"entries":[{"account_id":"nope","date":"2026-01-31","balance":1.0}]}"#;
+        let resp = router.oneshot(owner_req("POST", "/api/entries/alice", bad)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

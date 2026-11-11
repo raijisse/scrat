@@ -896,6 +896,77 @@ pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contributio
     Ok(entry)
 }
 
+/// One operation of a batch import (CSV): same fields as `add_entry`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewEntry {
+    pub account_id: String,
+    pub date: NaiveDate,
+    #[serde(default)]
+    pub contribution: f64,
+    pub balance: f64,
+    #[serde(default)]
+    pub deductible: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchReport {
+    pub added: usize,
+    /// Duplicates of an existing entry, or of an earlier line of the batch.
+    pub skipped: usize,
+}
+
+/// Duplicate key of an operation: same account, same date, same balance to
+/// the cent (the front computes the very same key for its preview).
+fn entry_key(account_id: &str, date: NaiveDate, balance: f64) -> (String, NaiveDate, i64) {
+    (account_id.to_string(), date, (balance * 100.0).round() as i64)
+}
+
+/// Adds a batch of operations in ONE write: either the whole batch is valid
+/// (known accounts, finite numbers) and every non-duplicate line is added,
+/// or nothing is written. `total_deposits` follows contributions like
+/// `add_entry`.
+pub fn add_entries(profile: &str, entries: Vec<NewEntry>) -> Result<BatchReport, StorageError> {
+    let _guard = write_lock();
+    let mut data = load_data(profile)?;
+    for e in &entries {
+        if !data.accounts.iter().any(|a| a.id == e.account_id) {
+            return Err(StorageError::Invalid(format!("Compte inconnu dans l'import : « {} »", e.account_id)));
+        }
+        if !e.balance.is_finite() || !e.contribution.is_finite() {
+            return Err(StorageError::Invalid(format!("Montant invalide le {} dans l'import", e.date)));
+        }
+    }
+    let mut seen: std::collections::HashSet<_> =
+        data.entries.iter().map(|e| entry_key(&e.account_id, e.date, e.balance)).collect();
+    let mut report = BatchReport { added: 0, skipped: 0 };
+    let now = Utc::now();
+    for e in entries {
+        if !seen.insert(entry_key(&e.account_id, e.date, e.balance)) {
+            report.skipped += 1;
+            continue;
+        }
+        if e.contribution > 0.0 {
+            if let Some(td) = data.accounts.iter_mut().find(|a| a.id == e.account_id).and_then(|a| a.total_deposits.as_mut()) {
+                *td += e.contribution;
+            }
+        }
+        data.entries.push(Entry {
+            id: Uuid::new_v4().to_string(),
+            account_id: e.account_id,
+            date: e.date,
+            contribution: e.contribution,
+            balance: e.balance,
+            deductible: e.deductible,
+            modified_at: now,
+        });
+        report.added += 1;
+    }
+    if report.added > 0 {
+        save_data(profile, &data)?;
+    }
+    Ok(report)
+}
+
 pub fn delete_entry(profile: &str, entry_id: &str) -> Result<bool, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
