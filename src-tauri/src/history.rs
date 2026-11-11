@@ -1662,11 +1662,11 @@ mod tests {
         data.entries.push(entry("a", "pea", "2026-05-31", 0.0, 3_000.0));
         let today = d("2026-11-11");
         let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
-        assert!(account_returns(&data, &ah, today).get("pea").is_none());
+        assert!(!account_returns(&data, &ah, today).contains_key("pea"));
         // Re-observed later, even unchanged: the flat value is now a real 0 %.
         data.entries.push(entry("b", "pea", "2026-10-31", 0.0, 3_000.0));
         let (_, _, ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
-        assert!(account_returns(&data, &ah, today).get("pea").is_some());
+        assert!(account_returns(&data, &ah, today).contains_key("pea"));
     }
 
     #[test]
