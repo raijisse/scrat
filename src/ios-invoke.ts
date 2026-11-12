@@ -20,7 +20,7 @@ const CACHEABLE = new Set(["get_all_data", "get_profiles"]);
 
 /** Commands that mutate the Mac's store → blocked while offline. */
 const WRITES = new Set([
-  "add_entry", "add_property_update", "add_property", "set_ultimate_target",
+  "add_entry", "add_property_update", "add_property", "update_property", "set_ultimate_target",
   "clear_ultimate_target", "set_account_target", "set_account_envelope",
   "set_yearly_targets", "add_position", "update_position", "delete_position",
   "delete_entry", "delete_account", "add_account", "update_account",

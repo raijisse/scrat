@@ -196,6 +196,23 @@ describe("AppDataProvider — périmètre foyer | profil", () => {
     expect(ctx.current!.netWorth!.total).toBe(1000);
   });
 
+  it("forgetSummaries : un résumé oublié (écrit chez un autre profil) est relu à la prochaine ouverture du sélecteur", async () => {
+    localStorage.setItem(SCOPE_KEY, JSON.stringify({ kind: "profile", id: "regis" }));
+    const backend = { regis: data(1000), eva: data(500) };
+    mockBackend(backend);
+    await mount();
+    await act(async () => { ctx.scope!.loadSummaries(); });
+    expect(ctx.scope!.summaries.eva.net).toBe(500);
+    backend.eva = data(450);
+    await act(async () => { ctx.scope!.loadSummaries(); });
+    expect(ctx.scope!.summaries.eva.net).toBe(500);
+    await act(async () => { ctx.scope!.forgetSummaries(["eva"]); });
+    expect(ctx.scope!.summaries.eva).toBeUndefined();
+    expect(ctx.scope!.summaries.regis.net).toBe(1000);
+    await act(async () => { ctx.scope!.loadSummaries(); });
+    expect(ctx.scope!.summaries.eva.net).toBe(450);
+  });
+
   it("everLoaded : faux avant le 1er chargement, vrai après", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });

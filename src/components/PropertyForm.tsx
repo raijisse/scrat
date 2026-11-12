@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import { invoke } from "../invoke-adapter";
 import type { PropertyUpdate } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { todayLocalIso } from "../utils/dates";
@@ -9,73 +8,6 @@ import { fmtDate } from "../utils/format";
 import { AmountInput, Button, enterToNextField, Money, Sheet, useToast } from "./ui";
 import { useCoOwners } from "./patrimoine/coOwners";
 import "./patrimoine/patrimoine.css";
-
-/**
- * Biens immobiliers : création (nom, prix d'achat, quote-part) et mise à jour
- * d'une estimation (valeur, capital restant dû ; avec un prêt, la valeur
- * seule), chacune dans une feuille. Libellés en clair (ux-d14) : « Capital
- * restant dû », « Ta part ».
- */
-
-export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
-  const [label, setLabel] = useState("");
-  const [price, setPrice] = useState("");
-  const [share, setShare] = useState("100");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const p = parseAmount(price);
-  const s = parseAmount(share);
-  const invalid = label.trim() === "" || !Number.isFinite(p) || p <= 0 || !Number.isFinite(s) || s <= 0 || s > 100;
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (invalid || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await invoke("add_property", { label: label.trim(), purchasePrice: p, share: s / 100 });
-      onCreated();
-      onClose();
-    } catch {
-      setError("Le bien n'a pas été créé. Réessaie.");
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      title="Nouveau bien immobilier"
-      description="Ajoute ensuite sa valeur estimée et le capital restant dû depuis sa fiche."
-      dismissible={!busy}
-      footer={
-        <div className="pat-sheet-foot">
-          <Button variant="ghost" onClick={onClose}>Annuler</Button>
-          <Button variant="primary" type="submit" form="property-new" disabled={invalid || busy}>{busy ? "…" : "Créer"}</Button>
-        </div>
-      }
-    >
-      <form id="property-new" className="pat-form" onSubmit={submit}>
-        <label className="pat-field">
-          <span>Nom du bien</span>
-          <input className="pat-input" type="text" autoComplete="off" placeholder="ex. Résidence principale" value={label} onChange={(e) => setLabel(e.target.value)} />
-        </label>
-        <div className="pat-row2">
-          <label className="pat-field">
-            <span>Prix d'achat</span>
-            <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} placeholder="ex. 290 000" />
-          </label>
-          <label className="pat-field">
-            <span>Ta part (%)</span>
-            <AmountInput className="pat-input" value={share} onChange={(raw) => setShare(raw)} placeholder="100" />
-          </label>
-        </div>
-        {error && <p className="pat-field-error" role="alert">{error}</p>}
-      </form>
-    </Sheet>
-  );
-}
 
 /** Nouvelle estimation d'un bien : valeur estimée et capital restant dû,
  *  datés, en une opération (relevé de bien). Avec un prêt, l'échéancier

@@ -75,7 +75,7 @@ function scopeValue(kind: "foyer" | "camille"): ScopeValue {
     foyers: foyer.households,
     setScope,
     summaries: { camille: { net: camille.net_worth.total, accounts: 5, propertyKeys: [] }, sam: { net: sam.net_worth.total, accounts: 5, propertyKeys: [] } },
-    loadSummaries: vi.fn(),
+    loadSummaries: vi.fn(), forgetSummaries: vi.fn(),
     chooserOpen: false,
     openChooser: vi.fn(),
     closeChooser: vi.fn(),

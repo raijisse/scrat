@@ -39,7 +39,7 @@ import { ComptesDetailPage } from "../ComptesDetailPage";
 function scope(over: Partial<ScopeValue> = {}): ScopeValue {
   return {
     scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: [profiles[0]], foyers: [],
-    setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(),
+    setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(), forgetSummaries: vi.fn(),
     chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(), ...over,
   };
 }

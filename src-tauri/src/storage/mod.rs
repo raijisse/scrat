@@ -6,6 +6,8 @@
 //!   calculés au moment d'écrire, annulables) ;
 //! - `loan_ops` : prêts, corrections du restant dû et périodes d'assurance
 //!   (bien commun : une copie par profil, sous le même id) ;
+//! - `property_ops` : propriétaires d'un bien (copies reliées par le libellé
+//!   normalisé : quote-parts, renommage, propriétaire ajouté ou retiré) ;
 //! - `audit` : données orphelines et identifiants en double (migration et
 //!   restauration, mêmes règles pour les deux backends) ;
 //! - `json` : backend JSON (dossier `SCRAT_DATA_DIR`), seul à toucher au disque ;
@@ -24,6 +26,7 @@ pub mod migrate;
 pub mod model;
 pub mod operations;
 pub mod ops;
+pub mod property_ops;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 pub mod store;

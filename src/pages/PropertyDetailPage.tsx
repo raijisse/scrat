@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { coDeclarantIds } from "../components/patrimoine/coOwners";
@@ -8,11 +8,13 @@ import { patrimoinePath, propertyPath } from "../components/shell/routes";
 import { PropertyUpdateSheet } from "../components/PropertyForm";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { LoansSection } from "../components/patrimoine/LoansSection";
+import { EditPropertySheet, type PropertySaved } from "../components/patrimoine/PropertySheets";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { fmtDate, fmtPct } from "../utils/format";
 import { todayLocalIso } from "../utils/dates";
 import { currentOf, loansOf, statementCrd } from "../utils/propertyEquity";
-import type { PropertyUpdate } from "../types";
+import { invoke } from "../invoke-adapter";
+import type { PropertyOwnerCopy, PropertyOwners, PropertyUpdate } from "../types";
 import "../components/patrimoine/patrimoine.css";
 
 /**
@@ -27,10 +29,12 @@ import "../components/patrimoine/patrimoine.css";
 export function PropertyDetailPage() {
   const { propertyId = "" } = useParams();
   const app = useAppData();
-  const { isFoyer, scope, members } = useScope();
+  const { isFoyer, scope, members, forgetSummaries } = useScope();
   const write = useWriteProfile();
   const owners = useOwners();
   const [updating, setUpdating] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const navigate = useNavigate();
   const today = todayLocalIso();
   // « Ajoute le prêt » (Faire le point) : la feuille du prêt s'ouvre d'emblée,
   // une fois ; le paramètre part de l'adresse pour ne pas la rouvrir.
@@ -41,6 +45,28 @@ export function PropertyDetailPage() {
   }, [params, setParams]);
 
   const property = app.properties.find((p) => p.id === propertyId);
+
+  // Vue profil : les autres propriétaires ne sont pas dans les données du profil, on les lit.
+  const profileId = !isFoyer && scope.kind === "profile" ? scope.id : null;
+  const readId = profileId && property && !write.blocked ? property.id : null;
+  const [others, setOthers] = useState<PropertyOwnerCopy[]>([]);
+  // Liste vide gardée telle quelle : pas de rendu pour rien (bien à soi seul, le cas courant).
+  const showOthers = (rest: PropertyOwnerCopy[]) => setOthers((prev) => (prev.length === 0 && rest.length === 0 ? prev : rest));
+  useEffect(() => {
+    showOthers([]);
+    if (!profileId || !readId) return;
+    let live = true;
+    // Sans cette lecture (hors ligne, refus) : la fiche reste celle du profil seul.
+    invoke<PropertyOwners>("get_property_owners", { profileId, propertyId: readId })
+      .then((r) => r.owners.filter((o) => o.profile_id !== profileId))
+      .then((rest) => live && showOthers(rest))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // app.properties : relu après chaque rechargement (parts changées ici ou ailleurs).
+  }, [profileId, readId, app.properties]);
+
   if (!property) {
     // Lien écrit pour l'autre périmètre (préfixé ↔ brut) : même bien.
     const split = splitScopedId(propertyId);
@@ -96,6 +122,40 @@ export function PropertyDetailPage() {
     );
   });
 
+  // Modifier le bien (nom, prix, propriétaires) : aussi en foyer, depuis la copie affichée.
+  const editTarget = isFoyer ? splitScopedId(property.id) : me ? { profileId: me, localId: property.id } : null;
+  const canEdit = !!editTarget && !write.blocked;
+  const editButton = canEdit ? (
+    <Button variant="secondary" icon="gear" onClick={() => setEditing(true)}>Modifier le bien</Button>
+  ) : null;
+
+  const rank = (id: string) => {
+    const i = app.profiles.findIndex((p) => p.id === id);
+    return i < 0 ? app.profiles.length : i;
+  };
+  const otherChips = [...others].sort((a, b) => rank(a.profile_id) - rank(b.profile_id)).map((c) => {
+    const o = owners(c.profile_id);
+    const text = `${o.name} · ${fmtPct(c.share * 100, { decimals: 0 })}`;
+    const chip = (
+      <Chip className="acct-chip-owner">
+        <Avatar name={o.name} size={22} variant={o.variant} />
+        {text}
+      </Chip>
+    );
+    return canEdit ? (
+      <button key={c.profile_id} type="button" className="prop-chip-btn" aria-label={text} onClick={() => setEditing(true)}>{chip}</button>
+    ) : (
+      <span key={c.profile_id}>{chip}</span>
+    );
+  });
+  const afterEdit = async ({ mine, kept, touched }: PropertySaved) => {
+    // Les autres propriétaires ont changé aussi : le sélecteur de périmètre les relira.
+    forgetSummaries(touched);
+    await app.reload();
+    // En foyer, la copie retirée était celle de l'adresse : on suit une copie qui reste.
+    if (!mine && isFoyer && kept[0]) navigate(propertyPath(`${kept[0].profile_id}:${kept[0].property_id}`), { replace: true });
+  };
+
   const chooseProfile = write.reason === "foyer" ? (
     <Button variant="primary" icon="users" onClick={() => write.chooseProfile(splitScopedId(property.id)?.profileId)}>{write.chooseLabel}</Button>
   ) : undefined;
@@ -123,7 +183,11 @@ export function PropertyDetailPage() {
       coOwnerIds={coOwnerIds}
       today={today}
       openAdd={askLoan}
-      onSaved={async () => { await app.reload(); }}
+      onSaved={async () => {
+        // Un prêt commun est copié chez chaque co-propriétaire.
+        forgetSummaries([me, ...coOwnerIds]);
+        await app.reload();
+      }}
     />
   );
 
@@ -133,12 +197,12 @@ export function PropertyDetailPage() {
         crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: "Immobilier", href: patrimoinePath({ groupe: "immo" }) }, { label: property.label }]}
         leading={<span className="acct-tile" aria-hidden="true"><Glyph name="house" size={26} /></span>}
         title={property.label}
-        chips={<>{holderChips}<Chip>Acheté <Money value={property.purchase_price} currency={app.currency} /></Chip></>}
+        chips={<>{holderChips}{otherChips}<Chip>Acheté <Money value={property.purchase_price} currency={app.currency} /></Chip></>}
         actions={
           <div className="acct-head-right">
             <div className="label-micro">{last || loans.length ? `Part nette au ${fmtDate(loans.length ? today : last!.date)}` : "Part nette"}</div>
             <Money value={net} currency={app.currency} className="acct-value" />
-            <div className="acct-head-actions">{action}</div>
+            <div className="acct-head-actions">{editButton}{action}</div>
           </div>
         }
       />
@@ -223,6 +287,17 @@ export function PropertyDetailPage() {
           currency={app.currency}
           onClose={() => setUpdating(false)}
           onSaved={() => void app.reload()}
+        />
+      )}
+      {editing && editTarget && (
+        <EditPropertySheet
+          profileId={editTarget.profileId}
+          propertyId={editTarget.localId}
+          label={property.label}
+          purchasePrice={property.purchase_price}
+          onClose={() => setEditing(false)}
+          onSaved={afterEdit}
+          onStale={() => void app.reload()}
         />
       )}
     </div>

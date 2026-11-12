@@ -1,4 +1,4 @@
-import type { AssetClass, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op } from "./types";
+import type { AssetClass, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PropertyOwner, PropertySeen } from "./types";
 
 /**
  * Typed manifest of every command the front can `invoke` (see web-invoke.ts).
@@ -79,8 +79,17 @@ export interface CommandMap {
   };
   set_account_asset_class: { accountId: string; assetClass?: AssetClass | null };
 
-  // properties
-  add_property: { label: string; purchasePrice: number; share: number };
+  // properties : un bien commun = une copie par propriétaire, reliées par le
+  // libellé normalisé ; le serveur tient toutes les copies en une écriture.
+  add_property: { label: string; purchasePrice: number; owners: PropertyOwner[] };
+  /** Copies du bien (quote-parts) et profils qui peuvent en être propriétaires. */
+  get_property_owners: { profileId?: string; propertyId: string };
+  /** Libellé et prix dans chaque copie s'ils changent ; un propriétaire ajouté reçoit une copie
+   *  complète, un retiré perd la sienne. Rend la copie du profil, ou null. `seen` périmé → 409.
+   *  `detach` : « ce n'est pas le même bien », seule la copie du profil est renommée. */
+  update_property: {
+    profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[]; seen: PropertySeen; detach?: boolean;
+  };
   add_property_update: {
     propertyId: string;
     date: string;
@@ -178,6 +187,8 @@ export const WEB_COMMANDS = [
   "set_account_envelope",
   "set_account_asset_class",
   "add_property",
+  "get_property_owners",
+  "update_property",
   "add_property_update",
   "get_badges",
   "unlock_badge",
