@@ -26,8 +26,7 @@ const read = (p: string) => readFileSync(resolve(__dirname, "..", p), "utf8");
 
 describe("cascade — une media query ne doit jamais être écrasée par une règle postérieure", () => {
   it.each([
-    ["pages/ComptesDetailPage.css", ".compte-detail-geo-grid"],
-    ["pages/ComptesDetailPage.css", ".compte-detail-cols"],
+    ["components/patrimoine/geo.css", ".geo-grid"],
   ])("%s : la dernière déclaration de %s est bien dans une media query", (file, selector) => {
     const css = read(file);
     // Toutes les positions où ce sélecteur ouvre un bloc.
@@ -56,31 +55,13 @@ describe("cascade — une media query ne doit jamais être écrasée par une rè
   });
 });
 
-describe("points de rupture — toute colonne à largeur fixe doit en avoir un", () => {
-  it("AccountRow.css dégraisse la ligne sous 700px", () => {
-    const css = read("components/AccountRow.css");
-    // La ligne empile des flex-basis fixes : sans point de rupture, elle
-    // déborde dès 375px.
-    expect(css).toMatch(/@media\s*\(max-width:\s*700px\)/);
-    // Les trois colonnes ajoutées par la refonte doivent y disparaître.
-    const mobile = css.slice(css.indexOf("@media (max-width: 700px)"));
-    for (const sel of [".account-row-heads", ".account-row-spark", ".account-row-weight"]) {
-      expect(mobile, `${sel} doit être masqué sous 700px`).toContain(sel);
+describe("points de rupture — pages Patrimoine et fiche compte", () => {
+  it("patrimoine.css a son palier téléphone (< 600 px) : formulaires en une colonne, en-tête de groupe compact", () => {
+    const css = read("components/patrimoine/patrimoine.css");
+    expect(css).toMatch(/@media\s*\(max-width:\s*599px\)/);
+    const mobile = css.slice(css.indexOf("@media (max-width: 599px)"));
+    for (const sel of [".pat-row2", ".pat-group-head", ".pat-group-desc"]) {
+      expect(mobile, `${sel} doit être repris sous 600 px`).toContain(sel);
     }
-  });
-
-  it("aucune colonne de la ligne ne dépasse ce qu'un écran de 375px peut porter", () => {
-    const css = read("components/AccountRow.css");
-    // Somme des flex-basis fixes déclarés hors media query, pastille et
-    // gouttières comprises. 375 - 28 (padding du contenu) - 24 (padding de la
-    // ligne) = 323px utiles, dont il faut laisser de quoi lire un nom.
-    const base = css.slice(0, css.indexOf("@media"));
-    const fixed = [...base.matchAll(/flex:\s*0\s+0\s+(\d+)px/g)].map((m) => Number(m[1]));
-    const total = fixed.reduce((s, n) => s + n, 0);
-    // On ne teste pas que ça tient : on teste qu'on SAIT que ça ne tient pas,
-    // et donc qu'un point de rupture est obligatoire. Si un jour la somme passe
-    // sous 200px, ce test doit être revu plutôt que supprimé.
-    expect(total).toBeGreaterThan(200);
-    expect(css).toMatch(/@media\s*\(max-width:\s*700px\)/);
   });
 });

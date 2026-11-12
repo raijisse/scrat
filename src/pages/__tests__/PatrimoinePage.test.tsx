@@ -1,0 +1,128 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
+import type { DashboardData, Profile } from "../../types";
+import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
+import samJson from "../../utils/__tests__/fixtures/sam.all.json";
+import { mergeProfiles } from "../../utils/mergeProfiles";
+import { ScopeContext, type ScopeValue } from "../../ScopeContext";
+
+// Foyer FICTIF de démo (Camille & Sam) : les chiffres de la maquette 4-patrimoine.
+const camille = camilleJson as unknown as DashboardData;
+const sam = samJson as unknown as DashboardData;
+const profiles: Profile[] = [{ id: "camille", name: "Camille", color: "" }, { id: "sam", name: "Sam", color: "" }];
+const foyerData = (() => {
+  const r = mergeProfiles([{ profileId: "camille", data: camille }, { profileId: "sam", data: sam }]);
+  if (!r.ok) throw new Error("fusion");
+  return r.data;
+})();
+
+vi.mock("../../invoke-adapter", () => ({ invoke: vi.fn() }));
+function appFrom(d: DashboardData) {
+  return {
+    accounts: d.accounts, entries: d.entries, projection: d.projection, portfolios: d.portfolios, allPositions: d.positions,
+    dividendsReceived: d.dividends_received, maturities: d.maturities, envelopeSummaries: d.envelope_summaries,
+    accountReturns: d.account_returns, accountHistory: d.account_history, taxSavings: d.tax_savings, currency: d.currency,
+    netWorth: d.net_worth, properties: d.properties, propertyUpdates: d.property_updates, history: d.history,
+    households: d.households, everLoaded: true, currentProfile: "camille", profiles, reload: vi.fn(),
+  };
+}
+let app = appFrom(foyerData);
+vi.mock("../../AppDataContext", () => ({ useAppData: () => app }));
+
+import { PatrimoinePage } from "../PatrimoinePage";
+
+const foyer = (): ScopeValue => ({
+  scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, household: null, members: profiles, foyers: [],
+  setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(),
+  chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
+});
+
+function Loc() {
+  const l = useLocation();
+  return <output data-testid="loc">{l.pathname + l.search}</output>;
+}
+
+function renderAt(path: string, s: ScopeValue = foyer()) {
+  return render(
+    <ScopeContext.Provider value={s}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/patrimoine" element={<><PatrimoinePage /><Loc /></>} />
+          <Route path="/patrimoine/*" element={<Loc />} />
+        </Routes>
+      </MemoryRouter>
+    </ScopeContext.Provider>,
+  );
+}
+const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
+const loc = () => screen.getByTestId("loc").textContent;
+
+beforeEach(() => { app = appFrom(foyerData); });
+
+describe("Patrimoine — vue foyer", () => {
+  it("en-tête, patrimoine net et net de sortie", () => {
+    renderAt("/patrimoine");
+    expect(screen.getByText("Foyer Camille & Sam · 10 comptes · 1 bien")).toBeInTheDocument();
+    const summary = flat(screen.getByText("Patrimoine net").closest("section")?.textContent);
+    expect(summary).toMatch(/251 141/);
+    expect(summary).toMatch(/Net de sortie.*249 289/);
+  });
+
+  it("groupes par montant décroissant, en tableau dense", () => {
+    renderAt("/patrimoine");
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(titles).toEqual(["Immobilier", "Épargne réglementée", "Bourse", "Assurance-vie", "Retraite & épargne salariale", "Crypto"]);
+    const bourse = screen.getByRole("table", { name: "Bourse" });
+    expect(within(bourse).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(
+      ["Compte", "Solde", "Var. 2026", "Rendement", "Poids", "Plafond · échéance", "Relevé", "Ouvrir"],
+    );
+  });
+
+  it("plafond atteint en ambre ; la ligne entière ouvre la fiche (ux-m08)", () => {
+    renderAt("/patrimoine");
+    const lep = screen.getByRole("row", { name: /Ouvrir LEP/ });
+    expect(within(lep).getByText("Plafond atteint")).toBeInTheDocument();
+    fireEvent.click(lep);
+    expect(loc()).toBe("/patrimoine/sam:lep");
+  });
+
+  it("filtre titulaire (?qui=) : le total devient celui de Sam", () => {
+    renderAt("/patrimoine");
+    fireEvent.click(screen.getByRole("button", { name: "Sam" }));
+    expect(loc()).toBe("/patrimoine?qui=sam");
+    expect(flat(screen.getByText("Patrimoine net").closest("section")?.textContent)).toMatch(/113 650/);
+    expect(screen.queryByRole("row", { name: /PEA Bourse Direct/ })).toBeNull();
+  });
+
+  it("filtre de groupe (?groupe=) avec puce de retrait", () => {
+    renderAt("/patrimoine?groupe=bourse");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Bourse"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retirer le filtre Bourse" }));
+    expect(loc()).toBe("/patrimoine");
+  });
+
+  it("par classe d'actifs : mêmes montants, regroupés autrement", () => {
+    renderAt("/patrimoine?par=classe");
+    expect(screen.getByRole("heading", { level: 2, name: "Actions" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Immobilier" })).toBeInTheDocument();
+  });
+
+  it("« Ajouter un compte » en foyer : choisir d'abord le profil", () => {
+    renderAt("/patrimoine");
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
+    const sheet = screen.getByRole("dialog", { name: "Nouveau compte" });
+    expect(within(sheet).getByRole("button", { name: "Profil de Camille" })).toBeInTheDocument();
+  });
+});
+
+describe("Patrimoine — vue profil", () => {
+  it("pas d'avatar ni de filtre titulaire ; formulaire d'ajout dans une feuille", () => {
+    app = appFrom(camille);
+    renderAt("/patrimoine", { ...foyer(), scope: { kind: "profile", id: "camille" }, isFoyer: false, members: [profiles[0]] });
+    expect(screen.getByText("Camille · 5 comptes · 1 bien")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tous" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
+    expect(within(screen.getByRole("dialog", { name: "Nouveau compte" })).getByLabelText("Libellé")).toBeInTheDocument();
+  });
+});

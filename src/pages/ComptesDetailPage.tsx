@@ -1,511 +1,387 @@
-import { useState, useRef } from "react";
-import { useParams, Navigate, Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import { accountTitleLayoutId, routeTransition } from "../motion";
+import { useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
+import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { invoke } from "../invoke-adapter";
-import { accountEntriesNewestFirst } from "../utils/accountHistory";
-import { sidebarSection } from "../utils";
-import { useMoney } from "../utils/money";
-import { lastCash } from "../utils/cash";
-import { PositionEditor } from "../components/PositionEditor";
-import { PositionForm } from "../components/PositionForm";
-import { CashEditor } from "../components/CashEditor";
-import { EntryForm } from "../components/EntryForm";
-import { buildChartPoints, formatCumulative, formatAnnualized, showAnnualized, returnSpanLabel } from "../utils/chartSeries";
-import { sortPositionLines, nextPositionSort, type PositionSort, type SortCol } from "../utils/portfolioSort";
-import { NetWorthAreaChart } from "../components/NetWorthAreaChart";
-import { ProgressBar } from "../components/ProgressBar";
+import {
+  Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, type Kpi,
+} from "../components/ui";
+import { patrimoinePath } from "../components/shell/routes";
 import { AccountEditModal } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
-import { FoyerPanel } from "../components/FoyerPanel";
-import { HouseholdModal } from "../components/HouseholdModal";
 import { GeoDonut } from "../components/GeoDonut";
 import { GeoMap } from "../components/GeoMap";
 import { GeoZoneEditor } from "../components/GeoZoneEditor";
+import { GROUP_META, groupOf } from "../components/patrimoine/patrimoineModel";
+import { useOwners } from "../components/patrimoine/AccountCells";
+import { fiscalPlan } from "../components/patrimoine/fiscal";
+import { DividendsCard, EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
+import { OperationSheet, type OpTab } from "../components/patrimoine/OperationSheet";
+import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
+import {
+  ENVELOPE_LONG, ceilingOf, currentBalanceOf, exitTaxOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
+  maturityOf, perfViewOf, versedNet, PFU_RATE, SOCIAL_RATE, type PerfView,
+} from "../utils/accountRows";
+import { buildOperations, type Operation } from "../utils/accountHistory";
+import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
+import { computePeriodPerf } from "../utils/householdPerf";
+import { lastCash } from "../utils/cash";
+import { todayLocalIso } from "../utils/dates";
+import { fmtDate, fmtPct } from "../utils/format";
 import { computeGeoBreakdown } from "../utils/geo";
 import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
-import { loadOverrides, saveOverride, clearOverride, type Overrides } from "../utils/geoOverrides";
-import type { MaturityStatus, TaxSaving } from "../types";
-import "./ComptesDetailPage.css";
-import "./section-page.css";
-import { Icon } from "../components/icons/Icon";
-import { fmtDate, fmtNumber, fmtPct } from "../utils/format";
+import { clearOverride, loadOverrides, saveOverride, type Overrides } from "../utils/geoOverrides";
+import type { PortfolioLine } from "../types";
+import { useIsPhone } from "../platform";
+import "../components/patrimoine/patrimoine.css";
 
-// En-têtes cliquables du tableau de positions (ordre = colonnes affichées).
-const POSITION_HEADERS: { col: SortCol; label: string; numeric?: boolean }[] = [
-  { col: "name", label: "Ligne" },
-  { col: "shares", label: "Parts", numeric: true },
-  { col: "weight", label: "Poids" },
-  { col: "value", label: "Valeur", numeric: true },
-  { col: "gain", label: "+/−", numeric: true },
-  { col: "day", label: "Jour", numeric: true },
-];
+type Panel =
+  | null
+  | { kind: "op"; tab?: OpTab; positionId?: string }
+  | { kind: "update" }
+  | { kind: "position"; line: PortfolioLine }
+  | { kind: "journal"; op: Operation }
+  | { kind: "goal" }
+  | { kind: "menu" }
+  | { kind: "edit" }
+  | { kind: "delete" };
 
+type PhoneTab = "apercu" | "positions" | "operations";
+
+const PERIOD_PERF = { "1M": "m1", "3M": "m3", "1A": "y1" } as const;
+
+/**
+ * Fiche compte (/patrimoine/:id) : valeur, versé net et plus-value, impôt de
+ * sortie estimé quand il se calcule, courbe valeur / versé net, positions,
+ * fiscalité du plan, objectif, dividendes et journal typé. En vue foyer (ids
+ * préfixés), la fiche se lit ; une écriture demande d'ouvrir le profil.
+ */
 export function ComptesDetailPage() {
-  const money = useMoney();
+  const { accountId = "" } = useParams();
   const navigate = useNavigate();
-  const { accountId } = useParams();
-  const { accounts, entries, snapshots, projection, currency, deleteEntry, reload, maturities, households, currentProfile, taxSavings, ceilingStatus, profiles, portfolios, accountHistory, accountReturns } = useAppData();
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [envelopeEditing, setEnvelopeEditing] = useState(false);
+  const app = useAppData();
+  const { isFoyer, scope } = useScope();
+  const write = useWriteProfile();
+  const owners = useOwners();
+  const phone = useIsPhone();
+  const [period, setPeriod] = useState<EvoPeriod>("Tout");
+  const [panel, setPanel] = useState<Panel>(null);
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>("apercu");
   const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ mode: "buy" | "sell" | "correct"; positionId: string } | null>(null);
-  const [addingPosition, setAddingPosition] = useState(false);
-  // Tri des positions, persisté par appareil (Poids décroissant par défaut).
-  const [sort, setSort] = useState<PositionSort>(() => {
-    try {
-      const raw = localStorage.getItem("scrat.positions.sort");
-      if (raw) {
-        const p = JSON.parse(raw);
-        const cols = ["name", "shares", "weight", "value", "gain", "day"];
-        if (p && cols.includes(p.col) && (p.dir === "asc" || p.dir === "desc")) return p as PositionSort;
-      }
-    } catch { /* ancienne valeur / corrompue → défaut */ }
-    return { col: "weight", dir: "desc" };
-  });
-  const toggleSort = (col: SortCol) => setSort((prev) => {
-    const next = nextPositionSort(prev, col);
-    try { localStorage.setItem("scrat.positions.sort", JSON.stringify(next)); } catch { /* best-effort */ }
-    return next;
-  });
-  const [addingEntry, setAddingEntry] = useState(false);
-  const [objEditing, setObjEditing] = useState(false);
-  const [objDraft, setObjDraft] = useState("");
-  const [foyerEditing, setFoyerEditing] = useState(false);
-  const deletingRef = useRef(false);
 
-  const account = accounts.find((a) => a.id === accountId);
-  if (!account) return <Navigate to="/" replace />;
-
-  const currentCash = lastCash(account.id, entries, accounts);
-
-  const maturity = maturities.find((m) => m.account_id === account.id);
-
-  // PER fiscal panel: find the household containing currentProfile
-  const perHousehold = households.find((h) =>
-    h.declarants.some((d) => d.profile_id === currentProfile)
+  const account = app.accounts.find((a) => a.id === accountId);
+  const today = todayLocalIso();
+  const ops = useMemo(
+    () => (account ? buildOperations(account, app.entries, app.allPositions, app.dividendsReceived) : []),
+    [account, app.entries, app.allPositions, app.dividendsReceived],
   );
-  const perSaving: TaxSaving | null = perHousehold
-    ? (taxSavings.find((s) => s.household_id === perHousehold.id) ?? {
-        household_id: perHousehold.id,
-        total_deductible: 0,
-        total_saving: 0,
-        per_declarant: [],
-        marginal_rate: 0,
-        complete: false,
-      })
-    : null;
+  if (!account) return <Navigate to={patrimoinePath()} replace />;
 
-  // Portfolio positions for investment accounts
-  const portfolio = portfolios[account.id] ?? null;
-  const section = sidebarSection(account);
-  // A crypto account holds positions like an investment account — it must still
-  // render its portfolio/positions/CashEditor (only invest vs. livret differ).
-  const isInvestmentAccount = section === "investissements" || section === "crypto";
-  const hasPositions = isInvestmentAccount && portfolio !== null && portfolio.lines.length > 0;
+  const id = account.id;
+  const ownerId = isFoyer ? splitScopedId(id)?.profileId ?? "" : scope.kind === "profile" ? scope.id : app.currentProfile;
+  const owner = owners(ownerId);
+  const group = groupOf(account);
+  const securities = holdsSecurities(account);
+  const portfolio = app.portfolios[id] ?? null;
+  const lines = portfolio?.lines ?? [];
+  const cash = lastCash(id, app.entries, app.accounts);
+  const balance = currentBalanceOf(account, app.projection?.per_account ?? []);
+  const versed = versedNet(account, app.entries);
+  const reading = lastReadingDate(id, app.entries);
+  const m = app.maturities.find((x) => x.account_id === id);
+  const maturity = maturityOf(account, m);
+  const ceiling = ceilingOf(app.envelopeSummaries.find((e) => e.account_id === id));
+  const stat = app.accountReturns[id];
+  const ownEntries = app.entries.filter((e) => e.account_id === id);
+  // Versé inconnu : premier relevé sans versement sur un compte parti de 0
+  // (solde repris d'ailleurs). La plus-value « valeur − versé » serait fausse.
+  const firstEntry = [...ownEntries].sort((a, b) => a.date.localeCompare(b.date))[0];
+  const versedIncomplete = account.total_deposits == null && account.initial_balance === 0 && !!firstEntry && firstEntry.balance - firstEntry.contribution > 0.5;
+  const exitTax = versedIncomplete && account.envelope_type !== "cto"
+    ? null
+    : exitTaxOf(account, { value: balance, versed, lineGain: portfolio?.total_gain ?? 0, matured: !!m?.matured });
+  const taxSaving = app.taxSavings.flatMap((s) => s.per_declarant).find((d) => d.profile_id === ownerId) ?? null;
+  const year = today.slice(0, 4);
+  const plan = fiscalPlan(account, maturity, { taxSaving, year });
 
-  // Money-weighted return (XIRR): cumulative + span is the primary value,
-  // same v2 convention as the Hero (annualized secondary only past 1 year).
-  // Distinct metric from portfolio.total_gain below (unrealized gain on
-  // current positions) — hence the explicit tooltip.
-  const accStat = isInvestmentAccount ? accountReturns[account.id] : undefined;
-  const accCumul = formatCumulative(accStat);
-  const accAnnual = showAnnualized(accStat) ? formatAnnualized(accStat) : undefined;
-  const accSpan = returnSpanLabel(accStat);
-  const sortedLines = hasPositions ? sortPositionLines(portfolio.lines, sort.col, sort.dir) : [];
+  // Rendement de la période : le XIRR du serveur pour « Tout », le même calcul
+  // fenêtré (householdPerf) sinon — jamais pour un compte que le serveur ne
+  // sait pas mesurer (jamais réévalué : rend06).
+  let perf: PerfView = perfViewOf(account, stat, portfolio, reading);
+  if (period !== "Tout" && perf.kind !== "none") {
+    const windowed = stat && isInvestment(account.envelope_type)
+      ? computePeriodPerf({ accounts: [account], entries: ownEntries, account_history: { [id]: app.accountHistory[id] ?? [] } })?.[PERIOD_PERF[period]]
+      : null;
+    perf = windowed && windowed.return_cumulative != null ? { kind: "stat", stat: windowed } : { kind: "none", reason: "untracked", since: null };
+  }
+  const from = period === "Tout" ? undefined : periodStart(period, today);
+  const series = accountApportsSeries({ accounts: app.accounts, entries: app.entries, account_history: app.accountHistory }, id, from, today);
 
-  // Geographic repartition, scoped to this account's lines
-  const resolve = (t: string) => resolveZones(t, overrides);
-  const geo = hasPositions
-    ? computeGeoBreakdown(
-        portfolio.lines.map((l) => ({
-          ticker: l.position.ticker,
-          marketValue: l.market_value,
-          shares: l.position.shares,
-          avgCost: l.position.avg_cost,
-        })),
-        resolve,
-      )
-    : null;
-  const uniqueTickers = hasPositions ? [...new Set(portfolio.lines.map((l) => l.position.ticker))] : [];
-  const handleGeoSave = (ticker: string, weights: ZoneWeight[]) => setOverrides(saveOverride(ticker, weights));
-  const handleGeoReset = (ticker: string) => setOverrides(clearOverride(ticker));
-  const inCouple = households.some(
-    (h) => h.declarants.length >= 2 && h.declarants.some((d) => d.profile_id === currentProfile)
+  const chooseBtn = (
+    <Button variant="primary" icon="users" onClick={() => write.chooseProfile(ownerId)}>
+      {write.chooseLabel}
+    </Button>
+  );
+  const writeBlock = write.reason === "foyer" ? chooseBtn : <span className="pat-field-hint">Hors ligne : lecture seule.</span>;
+  const open = (p: Panel) => setPanel(p);
+  const close = () => setPanel(null);
+  const done = () => { void app.reload(); };
+
+  // ── En-tête ──
+  const envelopeChip = account.asset_class === "crypto" ? "Crypto" : ENVELOPE_LONG[account.envelope_type];
+  const valueLabel = securities || !reading ? `Valeur au ${fmtDate(today)}` : `Solde au ${fmtDate(reading)}`;
+  const chips = (
+    <>
+      <Chip className="acct-chip-owner"><Avatar name={owner.name} size={22} variant={owner.variant} />{owner.name}</Chip>
+      {envelopeChip !== account.label && <Chip>{envelopeChip}</Chip>}
+      {account.opening_date && <Chip icon="cal">{account.envelope_type === "pee" ? "Adhésion le" : "Ouvert le"} {frenchDay(account.opening_date, true)}</Chip>}
+      {maturity?.matured && <Chip variant="violet" icon="checkc">Plus de {maturity.years} ans</Chip>}
+      {maturity?.missingDate && <Chip variant="warn" icon="alert">{account.envelope_type === "pee" ? "Date d'adhésion à renseigner" : "Date d'ouverture à renseigner"}</Chip>}
+    </>
+  );
+  const actions = (
+    <div className="acct-head-right">
+      <div className="label-micro">{valueLabel}</div>
+      <Money value={balance} currency={app.currency} decimals={2} className="acct-value" />
+      <div className="acct-head-actions">
+        {write.canWrite ? (
+          <>
+            <IconButton icon="more" label="Gérer le compte" onClick={() => open({ kind: "menu" })} />
+            <Button variant="secondary" icon="pencil" onClick={() => open({ kind: "update" })}>Mettre à jour</Button>
+            <Button variant="primary" icon="plus" onClick={() => open({ kind: "op" })}>Opération</Button>
+          </>
+        ) : write.reason === "foyer" ? chooseBtn : (
+          <Button variant="primary" icon="plus" disabled>Opération</Button>
+        )}
+      </div>
+    </div>
   );
 
-  function maturityLine(m: MaturityStatus): string {
-    const isAv = m.envelope_type === "assurance_vie";
-    if (m.needs_opening_date) return "Date d'ouverture à renseigner";
-    if (m.matured) {
-      return isAv
-        ? `Abattement actif ✓${m.opening_year ? ` (depuis ${m.opening_year})` : ""}`
-        : `Exonéré d'IR ✓${m.opening_year ? ` depuis ${m.opening_year}` : ""}`;
-    }
-    const total = m.months_remaining ?? 0;
-    const y = Math.floor(total / 12);
-    const mo = total % 12;
-    const when =
-      [y > 0 ? `${y} an${y > 1 ? "s" : ""}` : "", mo > 0 ? `${mo} mois` : ""].filter(Boolean).join(" ") ||
-      "moins d'un mois";
-    if (isAv) {
-      const ab = inCouple ? "9 200 € (couple)" : "4 600 €";
-      return `Abattement ${ab} dans ${when}`;
-    }
-    return `Exonération d'IR dans ${when}`;
+  // ── Indicateurs ──
+  const gain = balance - versed;
+  const kpis: Kpi[] = [
+    {
+      label: "Versé net",
+      value: <Money value={versed} currency={app.currency} size="lg" />,
+      sub: account.total_deposits != null ? "total versé déclaré" : "versements − retraits, depuis l'ouverture",
+    },
+    {
+      label: securities ? "Plus-value latente" : "Intérêts et gains",
+      value: <Money value={gain} currency={app.currency} size="lg" signed tone={versedIncomplete ? undefined : "auto"} />,
+      sub: versedIncomplete
+        ? <span className="pat-badge--warn">versé incomplet : renseigne le total versé (⋯ › Modifier)</span>
+        : <>valeur − versé{versed > 0 && <> · {fmtPct((gain / versed) * 100, { signed: true })} du versé</>}</>,
+    },
+  ];
+  if (exitTax) {
+    const rule = account.envelope_type === "cto"
+      ? `flat tax ${fmtPct(PFU_RATE * 100)} sur la plus-value des lignes`
+      : exitTax.socialOnly
+        ? `prélèvements sociaux ${fmtPct(SOCIAL_RATE * 100)} (plan de plus de 5 ans)`
+        : `flat tax ${fmtPct(PFU_RATE * 100)} (plan de moins de 5 ans)`;
+    kpis.push(
+      { label: "Impôt si retrait total", value: <Money value={exitTax.tax} currency={app.currency} size="lg" />, sub: `${rule} · estimé` },
+      { label: "Valeur nette de sortie", value: <Money value={balance - exitTax.tax} currency={app.currency} size="lg" />, sub: `ce que ${owner.name} toucherait en clôturant` },
+    );
+  } else if (isRegulated(account.envelope_type) && account.envelope_type !== "pel") {
+    kpis.push({ label: "Impôt si retrait total", value: <Money value={0} currency={app.currency} size="lg" />, sub: "intérêts exonérés d'impôt et de prélèvements sociaux" });
   }
 
-  const backPath =
-    section === "investissements" ? "/investissements" :
-    section === "crypto" ? "/crypto" :
-    "/livrets";
-  const backLabel =
-    section === "investissements" ? "Actions & Fonds" :
-    section === "crypto" ? "Crypto" :
-    "Livrets";
+  // ── Cartes ──
+  const positionsActions = write.canWrite ? (
+    <div className="acct-card-actions">
+      {lines.length > 0 && <Button variant="secondary" icon="minus" onClick={() => open({ kind: "op", tab: "vente" })}>Vendre</Button>}
+      <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Acheter</Button>
+    </div>
+  ) : undefined;
+  const positionsCard = securities && (
+    <PositionsCard
+      lines={lines}
+      cash={cash}
+      total={balance}
+      currency={app.currency}
+      actions={positionsActions}
+      onOpen={(line) => open({ kind: "position", line })}
+      onCash={() => (write.canWrite ? open({ kind: "update" }) : undefined)}
+      empty={
+        <EmptyState
+          compact
+          icon="trend"
+          title="Aucune ligne"
+          body={cash > 0
+            ? <>Ce compte n'a qu'un solde (<Money value={cash} currency={app.currency} decimals={2} />). Ajoute les lignes que tu détiens déjà, puis indique les liquidités réelles.</>
+            : "Ajoute les titres détenus sur ce compte pour suivre leur valeur au cours du jour."}
+          action={write.canWrite ? <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Ajouter une ligne</Button> : undefined}
+        />
+      }
+    />
+  );
 
-  const proj = projection?.per_account.find((p) => p.account_id === account.id);
-  const current = proj?.current_balance ?? account.initial_balance;
-  const aFaire = Math.max(account.target - current, 0);
-
-  // Total versé = total_deposits override, else initial + Σ monthly contributions
-  // (same formula as buildAccountRows, kept consistent across the app).
-  const versed =
-    account.total_deposits ??
-    account.initial_balance +
-      snapshots.filter((s) => s.account_id === account.id).reduce((sum, s) => sum + s.total_contributions, 0);
-
-  const ops = accountEntriesNewestFirst(entries, account.id);
-  const accountChartPoints = buildChartPoints(accountHistory[account.id] ?? []);
-  const hasHeroChart = accountChartPoints.length >= 2;
-
-  return (
-    <div className="compte-detail">
-      <Link to={backPath} className="compte-detail-back">← {backLabel}</Link>
-
-      <div className={hasHeroChart ? "compte-detail-hero compte-detail-hero--with-chart" : "compte-detail-hero"}>
-        {hasHeroChart && (
-          <div className="compte-detail-hero-chart">
-            <NetWorthAreaChart data={accountChartPoints} currency={currency} background />
-          </div>
-        )}
-
-        <header className="compte-detail-head">
-          <span className="account-dot" style={{ background: section === "investissements" ? "var(--section-invest)" : section === "crypto" ? "var(--section-crypto)" : "var(--section-livrets)" }} aria-hidden />
-          {/* L'autre extrémité du fil : même layoutId que le libellé de la ligne
-              dans AccountRow. Voir src/motion.ts. */}
-          <motion.h1 layoutId={accountTitleLayoutId(account.id)} transition={routeTransition}>
-            {account.label}
-          </motion.h1>
-          {maturity && (
-            <div className="compte-detail-maturity">
-              {maturity.needs_opening_date ? (
-                <button className="edit-btn" onClick={() => setEnvelopeEditing(true)}>{maturityLine(maturity)}</button>
-              ) : (
-                <span>{maturityLine(maturity)}</span>
-              )}
-            </div>
-          )}
-          <button className="edit-btn compte-detail-envelope-btn" title="Éditer le compte" aria-label="Éditer le compte" onClick={() => setEnvelopeEditing(true)}><Icon name="edit" /></button>
-        </header>
-      </div>
-
-      {/* ÉTAGE 1b — les mesures. Sorties du héros : la courbe y est une couche
-          de fond en position absolue, et elle passait DERRIÈRE les tuiles, ce
-          qui brouillait les deux. */}
-      <div className="compte-detail-summary">
-          <div><span className="cd-label">Solde</span><b>{money(current, currency)}</b></div>
-          {accCumul && (
-            <div
-              className="compte-detail-return"
-              title="Rendement money-weighted (XIRR) depuis l'ouverture du compte — inclut le timing des versements"
-            >
-              <span className="cd-label">Rendement</span>
-              <b className={accCumul.startsWith("+") ? "positive" : "negative"}>{accCumul}{accSpan ? ` · ${accSpan}` : ""}</b>
-              {accAnnual && <small style={{ opacity: 0.7, marginLeft: 6 }}>{accAnnual}</small>}
-            </div>
-          )}
-          <div><span className="cd-label">Total versé</span><b>{money(versed, currency)}</b></div>
-          <div>
-            <span className="cd-label">Objectif</span>
-            {objEditing ? (
-              <span className="cd-obj-edit">
-                <input className="form-input" type="number" step="any" aria-label="Objectif" value={objDraft} onChange={(e) => setObjDraft(e.target.value)} />
-                <button className="form-submit" onClick={async () => {
-                  const v = parseFloat(objDraft);
-                  if (!Number.isFinite(v) || v < 0) { setObjDraft(String(account.target)); return; }
-                  await invoke("set_account_target", { accountId: account.id, target: v });
-                  await reload();
-                  setObjEditing(false);
-                }}>OK</button>
-              </span>
-            ) : (
-              <b>
-                {money(account.target, currency)}
-                <button className="edit-btn" aria-label="Modifier l'objectif" onClick={() => { setObjDraft(String(account.target)); setObjEditing(true); }}><Icon name="edit" /></button>
-                {account.target > 0 && (
-                  <button className="edit-btn" aria-label="Supprimer l'objectif" onClick={async () => {
-                    await invoke("set_account_target", { accountId: account.id, target: 0 });
-                    await reload();
-                  }}><Icon name="close" /></button>
-                )}
-              </b>
-            )}
-          </div>
-          <div><span className="cd-label">Reste à faire</span><b>{aFaire > 0 ? money(aFaire, currency) : <span className="cd-done">objectif atteint</span>}</b></div>
-      </div>
-
-      {account.target > 0 && (
-        <div className="compte-detail-progress">
-          {/* ProgressBar renders its own % label — no extra caption needed */}
-          <ProgressBar value={(current / account.target) * 100} color="var(--violet)" />
+  const resolve = (t: string) => resolveZones(t, overrides);
+  const geo = lines.length > 0
+    ? computeGeoBreakdown(lines.map((l) => ({ ticker: l.position.ticker, marketValue: l.market_value, shares: l.position.shares, avgCost: l.position.avg_cost })), resolve)
+    : null;
+  const geoCard = geo && (
+    <Card>
+      <details>
+        <summary className="ui-card-title" style={{ cursor: "pointer" }}>Répartition géographique</summary>
+        <div className="geo-grid" style={{ marginTop: 16 }}>
+          <GeoDonut breakdown={geo} currency={app.currency} />
+          <GeoMap breakdown={geo} />
         </div>
-      )}
-
-      {foyerEditing && (
-        <HouseholdModal
-          profiles={profiles}
-          household={perHousehold ?? null}
-          onClose={() => setFoyerEditing(false)}
-          onSaved={() => { setFoyerEditing(false); reload(); }}
-        />
-      )}
-
-      {/* ÉTAGE 2 — « de quoi c'est fait ». Le portefeuille prend la largeur,
-          l'enveloppe et le foyer fiscal tiennent la colonne étroite. La classe
-          --solo retombe sur une colonne quand il n'y a rien à droite. */}
-      <div className={`compte-detail-cols${account.envelope_type === "per" ? "" : " compte-detail-cols--solo"}`}>
-        <div className="compte-detail-col">
-      {isInvestmentAccount && (
-        <CashEditor
-          accountId={account.id}
-          currentCash={currentCash}
-          currency={currency}
-          positions={(portfolio?.lines ?? []).map((l) => ({ id: l.position.id, ticker: l.position.ticker, label: l.position.label, shares: l.position.shares, avgCost: l.position.avg_cost, currentPrice: l.current_price }))}
-          isPer={account.envelope_type === "per"}
-          onDone={() => reload()}
-        />
-      )}
-
-      {hasPositions && (
-        <details className="compte-detail-portfolio" open>
-          <summary className="compte-detail-portfolio-toggle">
-            Positions ({portfolio.lines.length})
-            <span className={`compte-detail-portfolio-gain ${portfolio.total_gain >= 0 ? "positive" : "negative"}`}>
-              {portfolio.total_gain >= 0 ? "+" : ""}{money(portfolio.total_gain, currency)}
-              {" "}({fmtPct(portfolio.total_gain_pct)})
-            </span>
-          </summary>
-          <div className="compte-detail-portfolio-header">
-            {POSITION_HEADERS.map(({ col, label, numeric }) => (
-              <button
-                key={label}
-                type="button"
-                className={`pf-th${numeric ? " pf-num" : ""}${sort.col === col ? " active" : ""}`}
-                aria-pressed={sort.col === col}
-                aria-label={`Trier par ${label}`}
-                onClick={() => toggleSort(col)}
-              >
-                {label}{sort.col === col ? (sort.dir === "desc" ? " ↓" : " ↑") : ""}
-              </button>
-            ))}
-          </div>
-          {sortedLines.map((line) => {
-            const value = line.market_value ?? line.position.shares * line.position.avg_cost;
-            const weightPct = portfolio.total_value > 0 ? (value / portfolio.total_value) * 100 : 0;
+        <ul className="geo-assets">
+          {[...new Set(lines.map((l) => l.position.ticker))].map((ticker) => {
+            const zones = resolve(ticker);
             return (
-              <div key={line.position.id} className="compte-detail-portfolio-row">
-                <div className="compte-detail-portfolio-line">
-                  <span className="portfolio-name">
-                    <span className="portfolio-ticker">{line.position.ticker}</span>
-                    <span className="portfolio-label">{line.position.label}</span>
-                  </span>
-                  <span className="portfolio-shares pf-num">{fmtNumber(line.position.shares, { maxDecimals: 6 })}</span>
-                  <span className="portfolio-weight">
-                    <span className="pf-weight-pct">{fmtPct(weightPct, { decimals: 0 })}</span>
-                    <span className="pf-weight-bar"><span style={{ width: `${Math.min(100, weightPct)}%` }} /></span>
-                  </span>
-                  <span className="portfolio-value pf-num">{money(value, currency)}</span>
-                  <span className={`portfolio-gain pf-num ${(line.unrealized_gain ?? 0) >= 0 ? "positive" : "negative"}`}>
-                    {(line.unrealized_gain ?? 0) >= 0 ? "+" : ""}{money(line.unrealized_gain ?? 0, currency)}
-                    {line.unrealized_gain_pct != null && ` (${fmtPct(line.unrealized_gain_pct)})`}
-                  </span>
-                  {line.change_pct != null ? (
-                    <span className={`portfolio-day pf-num ${line.change_pct >= 0 ? "positive" : "negative"}`}>
-                      {fmtPct(line.change_pct, { decimals: 2, signed: true })}
-                    </span>
-                  ) : (
-                    <span className="portfolio-day pf-num">—</span>
-                  )}
-                </div>
-                <span className="portfolio-actions">
-                  <button aria-label={`Acheter ${line.position.ticker}`} onClick={() => setEditor({ mode: "buy", positionId: line.position.id })}>Acheter</button>
-                  <button aria-label={`Vendre ${line.position.ticker}`} onClick={() => setEditor({ mode: "sell", positionId: line.position.id })}>Vendre</button>
-                  <button aria-label={`Corriger ${line.position.ticker}`} onClick={() => setEditor({ mode: "correct", positionId: line.position.id })}>⋯</button>
-                </span>
-                {editor?.positionId === line.position.id && (
-                  <PositionEditor
-                    accountId={account.id}
-                    mode={editor.mode}
-                    position={line.position}
-                    livePrice={line.current_price}
-                    currentCash={currentCash}
-                    currency={currency}
-                    onDone={() => reload()}
-                    onClose={() => setEditor(null)}
+              <li key={ticker} className="geo-asset-row">
+                <span className="geo-asset-ticker">{ticker}</span>
+                <button type="button" className="geo-asset-badge" onClick={() => setEditingTicker(ticker)}>
+                  {zones.length === 1 ? zones[0].zone : `${zones.length} zones`}
+                </button>
+                {editingTicker === ticker && (
+                  <GeoZoneEditor
+                    ticker={ticker}
+                    current={zones}
+                    onSave={(t: string, w: ZoneWeight[]) => setOverrides(saveOverride(t, w))}
+                    onReset={(t: string) => setOverrides(clearOverride(t))}
+                    onClose={() => setEditingTicker(null)}
                   />
                 )}
-              </div>
+              </li>
             );
           })}
-          <div className="compte-detail-portfolio-total">
-            <span className="cd-label">Total portefeuille</span>
-            <b>{money(portfolio.total_value, currency)}</b>
-          </div>
-        </details>
-      )}
-
-      {/* Add-position affordance: available for any investment account, even
-          one with no positions yet (the global portfolio tab was removed). */}
-      {isInvestmentAccount && (
-        addingPosition ? (
-          <div className="compte-detail-add-position">
-            <div className="compte-detail-add-head">
-              <span>Acheter une position</span>
-              <button className="edit-btn" aria-label="Fermer" onClick={() => setAddingPosition(false)}><Icon name="close" /></button>
-            </div>
-            <PositionForm accounts={[account]} portfolios={portfolio ? { [account.id]: portfolio } : {}} onPositionAdded={() => { setAddingPosition(false); reload(); }} />
-          </div>
-        ) : (
-          <button className="compte-detail-add-btn" onClick={() => setAddingPosition(true)}>+ Acheter une position</button>
-        )
-      )}
-
-        </div>
-
-        {account.envelope_type === "per" && (
-          <aside className="compte-detail-col compte-detail-aside">
-            {perHousehold && perSaving ? (
-              <FoyerPanel
-                household={perHousehold}
-                saving={perSaving}
-                ceiling={ceilingStatus.find((c) => c.household_id === perHousehold.id)}
-                profiles={profiles}
-                currency={currency}
-                onEdit={() => setFoyerEditing(true)}
-              />
-            ) : (
-              <button className="section-page-add" onClick={() => setFoyerEditing(true)}>+ Configurer mon foyer fiscal</button>
-            )}
-          </aside>
-        )}
-      </div>
-
-      {/* ÉTAGE 3 — « où c'est investi ». Pleine largeur : la carte est dessinée
-          en 480×250 et était écrasée dans une demi-colonne de 720px. */}
-      {hasPositions && geo && (
-        <section className="compte-detail-geo">
-          <h2 className="compte-detail-geo-title">Répartition géographique</h2>
-          <div className="compte-detail-geo-grid">
-            <GeoDonut breakdown={geo} currency={currency} />
-            <GeoMap breakdown={geo} />
-          </div>
-          <ul className="geo-assets">
-            {uniqueTickers.map((ticker) => {
-              const zones = resolve(ticker);
-              const label = zones.length === 1 ? zones[0].zone : `${zones.length} zones`;
-              return (
-                <li key={ticker} className="geo-asset-row">
-                  <span className="geo-asset-ticker">{ticker}</span>
-                  <button className="geo-asset-badge" onClick={() => setEditingTicker(ticker)}>
-                    {label} <Icon name="edit" size={12} />
-                  </button>
-                  {editingTicker === ticker && (
-                    <GeoZoneEditor
-                      ticker={ticker}
-                      current={zones}
-                      onSave={handleGeoSave}
-                      onReset={handleGeoReset}
-                      onClose={() => setEditingTicker(null)}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      <h2 className="compte-detail-ops-title">Opérations</h2>
-      {ops.length === 0 ? (
-        <p className="compte-detail-empty">Aucune opération.</p>
-      ) : (
-        <ul className="compte-detail-ops">
-          {ops.map((e) => (
-            <li key={e.id} className="compte-detail-op" data-testid="op-row">
-              <span className="op-date">{fmtDate(e.date)}</span>
-              <span className="op-contrib">{e.contribution >= 0 ? "+" : ""}{money(e.contribution, currency)}</span>
-              <span className="op-balance">{money(e.balance, currency)}</span>
-              {confirmingId === e.id ? (
-                <span className="op-confirm">
-                  <button className="op-confirm-yes" onClick={async () => {
-                    if (deletingRef.current) return;
-                    deletingRef.current = true;
-                    setConfirmingId(null);
-                    try { await deleteEntry(e.id); } finally { deletingRef.current = false; }
-                  }}>Confirmer</button>
-                  <button className="op-confirm-no" aria-label="Annuler la suppression" onClick={() => setConfirmingId(null)}><Icon name="close" /></button>
-                </span>
-              ) : (
-                <button className="op-delete" aria-label="Supprimer l'opération" onClick={() => setConfirmingId(e.id)}><Icon name="trash" /></button>
-              )}
-            </li>
-          ))}
         </ul>
+      </details>
+    </Card>
+  );
+
+  const evolution = (
+    <EvolutionCard
+      perf={perf}
+      period={period}
+      onPeriod={setPeriod}
+      series={series}
+      currency={app.currency}
+      apportsLabel="Versé net"
+      showNote={securities && perf.kind === "stat" && !versedIncomplete && Math.abs(perf.stat.gain_eur - gain) >= 1}
+    />
+  );
+  const taxCard = (
+    <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} onFix={write.canWrite ? () => open({ kind: "edit" }) : undefined} />
+  );
+  const goalCard = (
+    <GoalCard
+      account={account}
+      current={balance}
+      proj={app.projection?.per_account.find((p) => p.account_id === id)}
+      currency={app.currency}
+      onEdit={write.canWrite ? () => open({ kind: "goal" }) : undefined}
+    />
+  );
+  const dividendsCard = <DividendsCard dividends={app.dividendsReceived.filter((d) => d.account_id === id)} currency={app.currency} />;
+  const opsCard = <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} />;
+
+  return (
+    <div className="pat-page">
+      <PageHeader
+        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: GROUP_META[group].label, href: patrimoinePath({ groupe: group }) }, { label: account.label }]}
+        leading={<span className="acct-tile" aria-hidden="true"><Glyph name={GROUP_META[group].glyph} size={26} /></span>}
+        title={account.label}
+        chips={chips}
+        actions={actions}
+      />
+      <KpiStrip items={kpis} />
+
+      {phone ? (
+        <>
+          <Tabs<PhoneTab>
+            label="Sections du compte"
+            value={phoneTab}
+            onChange={setPhoneTab}
+            items={[
+              { value: "apercu", label: "Aperçu" },
+              ...(securities ? [{ value: "positions" as const, label: "Positions", count: lines.length }] : []),
+              { value: "operations", label: "Opérations", count: ops.filter((o) => o.kind !== "releve").length },
+            ]}
+          />
+          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{dividendsCard}</>}
+          {phoneTab === "positions" && <>{positionsCard}{geoCard}</>}
+          {phoneTab === "operations" && opsCard}
+        </>
+      ) : (
+        <>
+          <div className="ui-grid ui-grid--split pat-cols">
+            <div className="ui-span-8 ui-stack">
+              {evolution}
+              {positionsCard}
+              {geoCard}
+            </div>
+            <div className="ui-span-4 ui-stack">
+              {taxCard}
+              {goalCard}
+              {dividendsCard}
+            </div>
+          </div>
+          {opsCard}
+        </>
       )}
 
-      {!isInvestmentAccount && (
-        <div className="compte-detail-add-entry">
-          {addingEntry ? (
-            <EntryForm accounts={[account]} onEntryAdded={() => { setAddingEntry(false); reload(); }} />
-          ) : (
-            <button className="section-page-add" data-tour="add-entry" onClick={() => setAddingEntry(true)}>+ Opération</button>
-          )}
-        </div>
-      )}
-
-      <div className="compte-detail-danger">
-        <button className="compte-detail-delete-btn" onClick={() => setConfirmingDelete(true)}>Supprimer ce compte</button>
-      </div>
-
-      {confirmingDelete && (
-        <DeleteAccountModal
-          accountLabel={account.label}
-          onClose={() => setConfirmingDelete(false)}
-          onConfirm={async () => {
-            try {
-              await invoke("delete_account", { accountId: account.id });
-              // Navigate BEFORE reload: reload() drops the deleted account from
-              // state, and this page's `if (!account) return <Navigate to="/">`
-              // guard would fire first, landing on the dashboard instead of the
-              // section. Leaving the page first avoids that stale-account render.
-              navigate(backPath);
-              reload();
-            } catch {
-              setConfirmingDelete(false); // backend failed — don't leave the confirm UI stuck
-            }
-          }}
+      {panel?.kind === "op" && (
+        <OperationSheet
+          account={account}
+          cash={cash}
+          lastDate={reading}
+          lines={lines}
+          initialTab={panel.tab}
+          initialPositionId={panel.positionId}
+          currency={app.currency}
+          onClose={close}
+          onDone={done}
         />
       )}
-
-      {envelopeEditing && (
-        <AccountEditModal
-          account={account}
-          onClose={() => setEnvelopeEditing(false)}
-          onSaved={() => reload()}
+      {panel?.kind === "update" && (
+        <UpdateBalanceSheet account={account} cash={cash} lastDate={reading} currency={app.currency} onClose={close} onDone={done} />
+      )}
+      {panel?.kind === "position" && (
+        <PositionSheet
+          line={panel.line}
+          currency={app.currency}
+          canWrite={write.canWrite}
+          writeBlock={writeBlock}
+          onClose={close}
+          onDone={done}
+          onAction={(tab) => open({ kind: "op", tab, positionId: panel.line.position.id })}
+        />
+      )}
+      {panel?.kind === "journal" && (
+        <OperationDetailSheet op={panel.op} currency={app.currency} canWrite={write.canWrite} writeBlock={writeBlock} onClose={close} onDelete={(entryId) => app.deleteEntry(entryId)} />
+      )}
+      {panel?.kind === "goal" && <GoalSheet account={account} onClose={close} onDone={done} />}
+      {panel?.kind === "menu" && (
+        <Sheet open onClose={close} title="Gérer le compte" description={account.label}>
+          <div className="pat-form">
+            <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
+            <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
+          </div>
+        </Sheet>
+      )}
+      {panel?.kind === "edit" && <AccountEditModal account={account} onClose={close} onSaved={done} />}
+      {panel?.kind === "delete" && (
+        <DeleteAccountModal
+          accountLabel={account.label}
+          onClose={close}
+          onConfirm={async () => {
+            try {
+              await invoke("delete_account", { accountId: id });
+              // Quitter la fiche avant le rechargement : le compte disparu
+              // redirigerait sinon vers la page Patrimoine sans son filtre.
+              navigate(patrimoinePath({ groupe: group }));
+              void app.reload();
+            } catch {
+              close();
+            }
+          }}
         />
       )}
     </div>

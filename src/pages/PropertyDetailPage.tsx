@@ -1,24 +1,174 @@
+import { useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
-import { patrimoinePath } from "../components/shell/routes";
-import "./StubPages.css";
+import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
+import { Avatar, Button, Card, CardHeader, Chip, DataTable, EmptyState, Glyph, KeyValueList, KpiStrip, Money, PageHeader, type Column } from "../components/ui";
+import { patrimoinePath, propertyPath } from "../components/shell/routes";
+import { PropertyUpdateSheet } from "../components/PropertyForm";
+import { useOwners } from "../components/patrimoine/AccountCells";
+import { normalizeLabel } from "../utils/mergeProfiles";
+import { fmtDate, fmtPct } from "../utils/format";
+import type { PropertyUpdate } from "../types";
+import "../components/patrimoine/patrimoine.css";
 
 /**
- * STUB du shell : la route /patrimoine/biens/:propertyId existe. La fiche
- * bien (valeur estimée hachurée, CRD, quote-part) la remplace. Montée sous
- * DataRoute : les données sont là quand on décide qu'un bien n'existe pas.
+ * Fiche bien (/patrimoine/biens/:id) : valeur estimée, capital restant dû,
+ * part nette et quote-part, capital remboursé, historique des estimations et
+ * mise à jour. Une valeur de bien est une ESTIMATION : elle est dite comme
+ * telle. Libellés en clair (ux-d14). Le pourcentage affiché est le même pour
+ * tous les co-propriétaires : la part du bien déjà payée (calc14) ; la
+ * quote-part se lit à côté.
  */
 export function PropertyDetailPage() {
   const { propertyId = "" } = useParams();
-  const { properties } = useAppData();
-  const property = properties.find((p) => p.id === propertyId);
-  if (!property) return <Navigate to={patrimoinePath({ groupe: "immo" })} replace />;
+  const app = useAppData();
+  const { isFoyer, scope, members } = useScope();
+  const write = useWriteProfile();
+  const owners = useOwners();
+  const [updating, setUpdating] = useState(false);
+
+  const property = app.properties.find((p) => p.id === propertyId);
+  if (!property) {
+    // Lien écrit pour l'autre périmètre (préfixé ↔ brut) : même bien.
+    const split = splitScopedId(propertyId);
+    if (!isFoyer && split && scope.kind === "profile" && split.profileId === scope.id && app.properties.some((p) => p.id === split.localId)) {
+      return <Navigate to={propertyPath(split.localId)} replace />;
+    }
+    if (isFoyer && !split) {
+      const m = members.find((x) => app.properties.some((p) => p.id === `${x.id}:${propertyId}`));
+      if (m) return <Navigate to={propertyPath(`${m.id}:${propertyId}`)} replace />;
+    }
+    return <Navigate to={patrimoinePath({ groupe: "immo" })} replace />;
+  }
+
+  const key = normalizeLabel(property.label);
+  const group = app.properties.filter((p) => normalizeLabel(p.label) === key);
+  const ids = group.map((p) => p.id);
+  const summary = app.netWorth?.properties.find((s) => ids.includes(s.property_id));
+  const ownerOf = (id: string) => (isFoyer ? splitScopedId(id)?.profileId ?? "" : scope.kind === "profile" ? scope.id : app.currentProfile);
+  const holders = group.map((p) => ({ profileId: ownerOf(p.id), share: p.share }));
+  const share = holders.reduce((t, h) => t + h.share, 0);
+
+  // Une série d'estimations : par date, celle du bien de référence d'abord.
+  const refId = summary?.property_id ?? property.id;
+  const byDate = new Map<string, PropertyUpdate>();
+  for (const u of [...app.propertyUpdates].filter((x) => ids.includes(x.property_id)).sort((a, b) => (a.property_id === refId ? 1 : 0) - (b.property_id === refId ? 1 : 0))) {
+    byDate.set(u.date, u);
+  }
+  const updates = [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
+  const last = updates[0] ?? null;
+  const first = updates[updates.length - 1] ?? null;
+  const value = summary?.estimated_value ?? last?.estimated_value ?? 0;
+  const crd = summary?.crd ?? last?.crd ?? 0;
+  const net = share * (value - crd);
+  const paidPct = value > 0 ? ((value - crd) / value) * 100 : 0;
+  const repaid = first && last ? first.crd - last.crd : 0;
+  const reval = first && last && updates.length >= 2 ? last.estimated_value - first.estimated_value : null;
+  const writeId = isFoyer ? null : property.id;
+
+  const holderChips = holders.map((h) => {
+    const o = owners(h.profileId);
+    return (
+      <Chip key={h.profileId} className="acct-chip-owner">
+        <Avatar name={o.name} size={22} variant={o.variant} />
+        {holders.length > 1 || isFoyer ? `${o.name} · ${fmtPct(h.share * 100, { decimals: 0 })}` : `Ta part : ${fmtPct(h.share * 100, { decimals: 0 })}`}
+      </Chip>
+    );
+  });
+
+  const action = write.canWrite && writeId ? (
+    <Button variant="primary" icon="pencil" onClick={() => setUpdating(true)}>Mettre à jour</Button>
+  ) : write.reason === "foyer" ? (
+    <Button variant="primary" icon="users" onClick={() => write.chooseProfile(splitScopedId(property.id)?.profileId)}>{write.chooseLabel}</Button>
+  ) : (
+    <Button variant="primary" icon="pencil" disabled>Mettre à jour</Button>
+  );
+
+  const columns: Column<PropertyUpdate>[] = [
+    { key: "date", header: "Date", width: "24%", render: (u) => fmtDate(u.date) },
+    { key: "valeur", header: <span title="Valeur estimée du bien">Valeur</span>, numeric: true, width: "24%", render: (u) => <Money value={u.estimated_value} currency={app.currency} /> },
+    { key: "crd", header: <span title="Capital restant dû">Restant dû</span>, numeric: true, width: "22%", render: (u) => <Money value={u.crd} currency={app.currency} /> },
+    { key: "paye", header: "Payé", numeric: true, width: "10%", hideBelow: "sm", render: (u) => <span className="pat-muted">{fmtPct(u.estimated_value > 0 ? ((u.estimated_value - u.crd) / u.estimated_value) * 100 : 0, { decimals: 0 })}</span> },
+    { key: "part", header: <span title={isFoyer && holders.length > 1 ? "Part nette du foyer" : "Ta part nette"}>Part nette</span>, numeric: true, width: "20%", hideBelow: "sm", render: (u) => <Money value={share * (u.estimated_value - u.crd)} currency={app.currency} /> },
+  ];
+
   return (
-    <div className="stub-page">
-      <header className="stub-head">
-        <div className="stub-eyebrow">Bien immobilier</div>
-        <h1>{property.label}</h1>
-      </header>
+    <div className="pat-page">
+      <PageHeader
+        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: "Immobilier", href: patrimoinePath({ groupe: "immo" }) }, { label: property.label }]}
+        leading={<span className="acct-tile" aria-hidden="true"><Glyph name="house" size={26} /></span>}
+        title={property.label}
+        chips={<>{holderChips}<Chip>Acheté <Money value={property.purchase_price} currency={app.currency} /></Chip></>}
+        actions={
+          <div className="acct-head-right">
+            <div className="label-micro">{last ? `Part nette au ${fmtDate(last.date)}` : "Part nette"}</div>
+            <Money value={net} currency={app.currency} className="acct-value" />
+            <div className="acct-head-actions">{action}</div>
+          </div>
+        }
+      />
+
+      {!last ? (
+        <EmptyState
+          icon="house"
+          title="Pas encore d'estimation"
+          body="Renseigne la valeur estimée du bien et le capital restant dû : la part nette s'ajoute alors au patrimoine."
+          action={action}
+        />
+      ) : (
+        <>
+          <KpiStrip
+            items={[
+              { label: "Valeur estimée", value: <Money value={value} currency={app.currency} size="lg" />, sub: `estimation du ${fmtDate(last.date)}` },
+              { label: "Capital restant dû", value: <Money value={crd} currency={app.currency} size="lg" />, sub: share < 1 ? <>dont ta part : <Money value={share * crd} currency={app.currency} /></> : "emprunt en cours" },
+              {
+                label: "Capital remboursé",
+                value: <Money value={repaid} currency={app.currency} size="lg" />,
+                sub: first && updates.length >= 2 ? `depuis le ${fmtDate(first.date)}${share < 1 ? " · tout le bien" : ""}` : "un seul relevé pour l'instant",
+              },
+              { label: "Part nette", value: <Money value={net} currency={app.currency} size="lg" />, sub: `quote-part ${fmtPct(share * 100, { decimals: 0 })} × (valeur − restant dû)` },
+            ]}
+          />
+          <div className="ui-grid ui-grid--split pat-cols">
+            <Card className="ui-span-7">
+              <CardHeader title="Payé et restant dû" sub="Pour tout le bien, quelle que soit la quote-part" />
+              <div className="prop-split">
+                <div className="prop-bar" role="img" aria-label={`Payé ${fmtPct(paidPct, { decimals: 0 })}, restant dû ${fmtPct(100 - paidPct, { decimals: 0 })}`}>
+                  <i className="prop-equity" style={{ width: `${Math.max(0, Math.min(100, paidPct))}%` }} />
+                  <i className="prop-crd" style={{ width: `${Math.max(0, Math.min(100, 100 - paidPct))}%` }} />
+                </div>
+                <KeyValueList
+                  rows={[
+                    { label: "Payé (valeur − restant dû)", value: <><Money value={value - crd} currency={app.currency} /> · <span className="num">{fmtPct(paidPct, { decimals: 0 })}</span></> },
+                    { label: "Restant dû", value: <><Money value={crd} currency={app.currency} /> · <span className="num">{fmtPct(100 - paidPct, { decimals: 0 })}</span></> },
+                  ]}
+                />
+              </div>
+            </Card>
+            <Card className="ui-span-5">
+              <CardHeader title="Achat et réestimation" />
+              <KeyValueList
+                rows={[
+                  { label: "Prix d'achat", value: <Money value={property.purchase_price} currency={app.currency} /> },
+                  { label: "Valeur estimée", value: <Money value={value} currency={app.currency} /> },
+                  ...(reval != null && first
+                    ? [{ label: `Réestimation depuis le ${fmtDate(first.date)}`, value: <Money value={reval} currency={app.currency} signed tone="auto" /> }]
+                    : []),
+                ]}
+              />
+              <p className="acct-note">Une valeur de bien est une estimation, pas un prix de vente.</p>
+            </Card>
+          </div>
+          <Card>
+            <CardHeader title="Historique des estimations" sub={`${updates.length} relevé${updates.length > 1 ? "s" : ""}`} />
+            <DataTable columns={columns} rows={updates} rowKey={(u) => u.id} caption="Historique des estimations" />
+          </Card>
+        </>
+      )}
+
+      {updating && writeId && (
+        <PropertyUpdateSheet propertyId={writeId} label={property.label} last={last} currency={app.currency} onClose={() => setUpdating(false)} onSaved={() => void app.reload()} />
+      )}
     </div>
   );
 }
