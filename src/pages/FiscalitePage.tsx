@@ -75,7 +75,7 @@ export function FiscalitePage() {
   const items = deadlines(data, members, today, isFoyer);
   const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
   const tl = timeline(items, today, hasPer);
-  const insights = buildInsights({ ...data, positions: app.allPositions }, { today, profiles });
+  const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles });
   // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
   const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
 

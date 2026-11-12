@@ -33,6 +33,7 @@ import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
 import { computePeriodPerf } from "../utils/householdPerf";
 import { lastCash } from "../utils/cash";
 import { todayLocalIso } from "../utils/dates";
+import { withPlans } from "../utils/plans";
 import { fmtDate, fmtPct } from "../utils/format";
 import { computeGeoBreakdown } from "../utils/geo";
 import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
@@ -325,7 +326,7 @@ export function ComptesDetailPage() {
     <GoalCard
       account={account}
       current={balance}
-      proj={app.projection?.per_account.find((p) => p.account_id === id)}
+      proj={withPlans(app.projection, app.plans ?? [], today, app.allPositions).projection?.per_account.find((p) => p.account_id === id)}
       currency={app.currency}
       onEdit={write.canWrite ? () => open({ kind: "goal" }) : undefined}
     />

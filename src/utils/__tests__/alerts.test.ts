@@ -96,6 +96,19 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
     });
   });
 
+  // Revue lot 5 : Objectifs prenait les plans, la fiche et l'alerte gardaient le rythme moyen.
+  it("livret presque plein avec un versement programmé : la date suit le plan", () => {
+    const plan = {
+      id: "camille:v", account_id: "camille:livret-a", kind: "deposit" as const, amount: 2295, day_of_month: 5,
+      start_date: "2026-11-01", paused: false, fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "",
+    };
+    const withPlan = buildInsights({ ...foyer, plans: [plan] }, { today: TODAY, profiles: PROFILES });
+    expect(t(withPlan.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2026.");
+    // Un plan en pause ne change rien.
+    const paused = buildInsights({ ...foyer, plans: [{ ...plan, paused: true }] }, { today: TODAY, profiles: PROFILES });
+    expect(t(paused.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2027.");
+  });
+
   it("titre + une ligne : chaque texte tient en une phrase courte", () => {
     for (const i of items) {
       const body = richToText(i.body, eur);

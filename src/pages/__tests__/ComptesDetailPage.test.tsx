@@ -211,6 +211,24 @@ describe("Fiche compte — programmés", () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
+  // Revue lot 5 : Objectifs prenait les plans, la fiche gardait le rythme moyen.
+  it("l'objectif du compte suit le rythme de ses plans actifs", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 12, 12));
+    try {
+      const goal = () => flat(screen.getByRole("heading", { name: "Objectif du compte" }).closest("section")?.textContent);
+      const { unmount } = renderAt("pea");
+      expect(goal()).toMatch(/au rythme de 355 ?€\/mois : oct\. 2030/);
+      unmount();
+      app = { ...appFrom(camille), plans: [dca] } as typeof app;
+      renderAt("pea");
+      // (40 000 − 23 602) / 750 → 22 mois.
+      expect(goal()).toMatch(/au rythme de 750 ?€\/mois : sept\. 2028/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("avec un plan : la carte de ses plans, et seulement ceux du compte", () => {
     app = { ...appFrom(camille), plans: [dca, { ...dca, id: "p2", account_id: "av", kind: "deposit", position_id: undefined }] } as typeof app;
     renderAt("pea");
