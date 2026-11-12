@@ -31,7 +31,7 @@ sans autre changement. Un fichier d'une version **plus récente** que le serveur
 (message « mets Scrat à jour ») : un serveur plus ancien ne doit pas réécrire, donc tronquer, des
 données qu'il ne comprend pas. `GET /healthz` indique la version de l'application et du format.
 
-Pour faire évoluer le format : incrémenter `SCHEMA_VERSION` (`src-tauri/src/storage.rs`) et ajouter
+Pour faire évoluer le format : incrémenter `SCHEMA_VERSION` (`src-tauri/src/storage/model.rs`) et ajouter
 l'étape correspondante dans `migrate_schema`.
 
 ## Export (Réglages › Données › Exporter, `GET /api/export`)

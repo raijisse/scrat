@@ -35,17 +35,22 @@ Disposition du dossier, format versionné, export et restauration : voir
   Le serveur n'écrit jamais rien sur une lecture.
 - Le profil ouvert est un choix **par appareil** (localStorage `scrat-current-profile`) ; à défaut, le
   premier profil de l'instance.
-- Toute écriture passe par `storage.rs` : verrou d'écriture global, lecture → modification → écriture
-  atomique (fichier temporaire + renommage), copie `data.json.bak` quotidienne.
+- Toute écriture passe par le store (`storage/`) : `ops.rs` décrit les changements dans une unité de
+  travail (`Uow`), appliquée tout ou rien et sérialisée par le verrou d'écriture du store ; en JSON,
+  écriture atomique (fichier temporaire + renommage), copie `data.json.bak` quotidienne.
+- Le serveur lit `SCRAT_DATA_DIR` et `SCRAT_CACHE_DIR` une fois au démarrage et passe un `AppCtx`
+  (store, cours, cache des clôtures) aux routes et au tableau de bord : aucun autre code ne lit
+  l'environnement ni n'ouvre un fichier de données.
 
 ## Backend (`src-tauri/src`)
 
 | Module | Rôle |
 |--------|------|
 | `web_server.rs` | routes HTTP, authentification (code propriétaire / partage en lecture seule), `/healthz`, démarrage (`SCRAT_BIND`, `SCRAT_PORT`) |
-| `storage.rs` | modèle de données, lecture/écriture, profils, validation des ids, `schema_version` |
+| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`), `ops.rs` (écritures métier, une fois pour tous les backends), `json.rs` (backend JSON, seul à toucher au disque) |
+| `ctx.rs` | `AppCtx` : store + cours en direct + cache des clôtures, construit par `scrat-server` |
 | `backup.rs` | export d'une instance en un fichier, restauration validée |
-| `commands/mod.rs` | `build_dashboard_data` : tout ce que l'écran principal affiche, en un appel (`/api/all/{profil}`) |
+| `commands/mod.rs` | `build_dashboard_data` : tout ce que l'écran principal affiche, en un appel (`/api/all/{profil}`) = `gather_inputs` (stockage, cours, caches, écritures du propriétaire) + `assemble_dashboard` (calcul pur sur des entrées figées) |
 | `history.rs`, `aggregation.rs`, `projection.rs`, `net_worth.rs`, `allocation.rs` | calculs : courbes journalières, rendements (TRI), projections, patrimoine net, répartition |
 | `envelopes.rs`, `tax.rs`, `exit_tax.rs` | règles fiscales françaises (plafonds, PER, ancienneté, fiscalité de sortie) |
 | `quotes.rs`, `price_history.rs` | cours Yahoo Finance (cache 60 s, boucle de fond) et historique des prix |

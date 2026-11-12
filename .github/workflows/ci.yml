@@ -36,8 +36,7 @@ jobs:
         with:
           workspaces: src-tauri
       # Serveur seul (sans l'app Tauri ni ses dépendances système), avec SQLite
-      # embarqué comme en production. Les tests pointent chacun SCRAT_DATA_DIR
-      # vers un dossier temporaire ; un seul thread car ils modifient des
-      # variables d'environnement.
-      - run: cargo test --locked --no-default-features --features sqlite -- --test-threads=1
+      # embarqué comme en production. Chaque test ouvre son propre store sur un
+      # dossier temporaire, sans variable d'environnement : tests en parallèle.
+      - run: cargo test --locked --no-default-features --features sqlite
       - run: cargo build --locked --no-default-features --features sqlite --bin scrat-server

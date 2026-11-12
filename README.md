@@ -164,7 +164,7 @@ Tests :
 ```bash
 npx tsc --noEmit
 npm test
-cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features sqlite -- --test-threads=1
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features sqlite
 ```
 
 La feature `sqlite` (SQLite embarqué, binaire serveur seulement) est celle de la production ;
