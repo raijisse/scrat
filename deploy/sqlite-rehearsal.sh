@@ -63,6 +63,10 @@ snap() { SCRAT_TOKEN="$(token)" python3 -I "$ROOT/deploy/api-snapshot.py" snapsh
 same() { python3 -I "$ROOT/deploy/api-snapshot.py" compare "$SNAP/$1.json" "$SNAP/$2.json" || fail "$1 ≠ $2"; }
 storage_is() { healthz | grep -q "\"storage\":\"$1\"" || fail "/healthz : stockage $(healthz) au lieu de $1"; ok "/healthz : $(healthz)"; }
 set_storage() { printf 'COMPOSE_PROJECT_NAME=%s\n' "$PROJECT" > "$OPT/.env"; [ -n "$1" ] && printf 'SCRAT_STORAGE=%s\n' "$1" >> "$OPT/.env"; return 0; }
+# Journal du conteneur dans un fichier : un grep qui s'arrête au premier
+# résultat ferait échouer docker compose logs (SIGPIPE) sous pipefail.
+journal() { compose logs --no-color scrat > "$W/journal.txt" 2>&1 || true; }
+storage_note() { journal; grep -A"$1" "Stockage" "$W/journal.txt" | tail -$(($1 + 1)) | sed 's/^/  /'; }
 now_ms() { python3 -I -c 'import time; print(int(time.time() * 1000))'; }
 # docker compose stop (SIGTERM au PID 1) : moins de 10 s, et en sqlite la base
 # fermée proprement (ni -wal ni -shm laissés).
@@ -73,7 +77,8 @@ stop_quickly() {
   t1="$(now_ms)"
   [ $((t1 - t0)) -lt 10000 ] || fail "arrêt en $((t1 - t0)) ms (≥ 10 s : SIGTERM ignoré ?)"
   for f in scrat.db-wal scrat.db-shm; do [ ! -e "$DATA/$f" ] || fail "$f laissé après l'arrêt"; done
-  compose logs --tail 5 scrat | grep -q "Arrêt : stockage fermé" || fail "pas de fermeture propre dans le journal"
+  journal
+  [ "$(tail -5 "$W/journal.txt" | grep -c "Arrêt : stockage fermé")" -ge 1 ] || fail "pas de fermeture propre dans le journal"
   ok "arrêt en $((t1 - t0)) ms, stockage fermé, ni -wal ni -shm"
 }
 # Le serveur (sans commande) doit refuser de démarrer : code 1, message attendu.
@@ -127,7 +132,7 @@ step "2. Déploiement de B en json (.env sans SCRAT_STORAGE)"
 compose up -d
 wait_up
 storage_is json
-compose logs scrat | grep -m1 "Stockage" | sed 's/^/  /'
+storage_note 0
 curl -fsS --noproxy '*' -H "Authorization: Bearer $(token)" "$URL/api/export" -o "$SNAP/export-avant.json"
 snap json-avant
 
@@ -146,7 +151,7 @@ set_storage sqlite
 compose up -d
 wait_up
 storage_is sqlite
-compose logs scrat | grep -m1 "Stockage" | sed 's/^/  /'
+storage_note 0
 MODE="$(compose exec -T scrat stat -c '%a %n' /data/scrat.db)"
 case "$MODE" in 600*) ok "droits $MODE" ;; *) fail "droits $MODE" ;; esac
 snap sqlite-apres-bascule
@@ -170,7 +175,7 @@ set_storage json
 compose up -d
 wait_up
 storage_is json
-compose logs scrat | grep -A1 -m1 "Stockage" | sed 's/^/  /'
+storage_note 1
 snap json-7a
 same sqlite-apres-ecriture json-7a
 stop_quickly
@@ -224,7 +229,7 @@ grep "Base :\|Résultat" "$W/verify-apres-dump.log" | sed 's/^/  /'
 compose up -d
 wait_up
 storage_is json
-compose logs scrat | grep -A1 -m1 "Stockage" | sed 's/^/  /'
+storage_note 1
 snap json-apres-retour
 same sqlite-avec-ecriture json-apres-retour
 
