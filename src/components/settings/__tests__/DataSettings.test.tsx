@@ -19,6 +19,18 @@ let appData = {
 vi.mock("../../../AppDataContext", () => ({ useAppData: () => appData }));
 let hidden = false;
 vi.mock("../../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden, toggle: vi.fn() }) }));
+let foyer = false;
+const chooseProfile = vi.fn();
+vi.mock("../../../ScopeContext", async (orig) => {
+  const real = await orig<typeof import("../../../ScopeContext")>();
+  return {
+    ...real,
+    useWriteProfile: () =>
+      foyer
+        ? { canWrite: false, profileId: null, reason: "foyer", chooseLabel: real.CHOOSE_PROFILE_LABEL, chooseProfile }
+        : real.useWriteProfile(),
+  };
+});
 
 import { DataSettings } from "../DataSettings";
 
@@ -110,6 +122,15 @@ describe("DataSettings — import CSV", () => {
     fireEvent.change(screen.getByLabelText(/Fichier CSV/i), { target: { files: [file("ops.csv", csv)] } });
     await screen.findByLabelText(/Compte pour « Livret A »/);
     expect(screen.queryByText(/1\s?100/)).toBeNull();
+  });
+
+  it("en vue foyer, l'import vise un profil : « Choisir le profil » au lieu du fichier", () => {
+    foyer = true;
+    render(<DataSettings />);
+    expect(screen.queryByLabelText(/Fichier CSV/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Choisir le profil" }));
+    expect(chooseProfile).toHaveBeenCalled();
+    foyer = false;
   });
 
   it("liste les lignes en erreur", async () => {

@@ -1,71 +1,10 @@
-/* Aligné sur la même grille que les autres pages (bord gauche du contenu),
-   et non plus centré dans une colonne à part. */
-.settings-page { max-width: 720px; }
-.settings-title { font-size: var(--fs-5); font-weight: var(--fw-strong); line-height: 1.25; color: var(--text-bright); margin: 0 0 var(--sp-4); }
-.settings-card {
+/* Réglages : la largeur et le padding viennent du shell, comme les autres
+   pages (plus de colonne étroite à part, ux-d19 ; plus de double marge sur
+   téléphone, ux-m15). */
+.set-page .privacy-toggle {
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--r-control);
+  border-color: var(--border-strong);
   background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-bottom: 14px;
 }
-.settings-section-title {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--text-secondary);
-  margin: 0 0 10px;
-}
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-.settings-row:last-of-type { border-bottom: none; }
-.settings-label { font-size: 13px; color: var(--text-primary); }
-.settings-page .form-input { width: 180px; }
-.settings-hint { font-size: 11px; color: var(--text-secondary); margin: 6px 0 0; }
-.settings-hint-error { color: var(--red); }
-.settings-hint-ok { color: var(--green); }
-
-.settings-segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.settings-seg {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  font-family: var(--font-family);
-  font-size: 12px;
-  padding: 5px 12px;
-  cursor: pointer;
-  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
-}
-.settings-seg + .settings-seg { border-left: 1px solid var(--border); }
-.settings-seg-on { background: var(--violet-soft-bg); color: var(--violet); font-weight: 600; }
-
-.settings-toggle {
-  position: relative;
-  width: 44px;
-  height: 24px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-soft);
-  cursor: pointer;
-  padding: 0;
-  transition: background var(--d-fast) var(--ease), border-color var(--d-fast) var(--ease);
-  flex-shrink: 0;
-}
-.settings-toggle-on { background: var(--violet-soft-bg); border-color: var(--violet-soft-border); }
-.settings-toggle-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--text-primary);
-  transition: transform var(--d-fast) var(--ease);
-}
-.settings-toggle-on .settings-toggle-knob { transform: translateX(20px); }

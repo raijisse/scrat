@@ -1,0 +1,144 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import type { Account, Household, Portfolio, Profile } from "../../types";
+import type { ScopeValue } from "../../ScopeContext";
+
+const reload = vi.fn();
+const CAMILLE: Profile = { id: "camille", name: "Camille", color: "#000" };
+const SAM: Profile = { id: "sam", name: "Sam", color: "#000" };
+const HH: Household = {
+  id: "foyer", label: "Foyer Camille & Sam", parts: 2.5, mutualize_ceilings: true,
+  declarants: [{ profile_id: "camille", taxable_income: 46000 }, { profile_id: "sam", taxable_income: 38500 }],
+};
+const acc = (id: string, label: string, envelope_type: Account["envelope_type"], extra: Partial<Account> = {}): Account => ({
+  id, label, envelope_type, initial_balance: 0, target: 0, color: "#000", target_history: {}, ...extra,
+});
+const projRow = (account_id: string, current_balance: number) => ({
+  account_id, current_balance, target: 0, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false,
+});
+
+function foyerData() {
+  const portfolios: Record<string, Portfolio> = { "sam:cto": { lines: [], total_cost: 0, total_value: 11806, total_gain: 2384, total_gain_pct: 0 } };
+  return {
+    portfolios,
+    everLoaded: true, profiles: [CAMILLE, SAM], households: [HH], currency: "EUR", reload,
+    accounts: [
+      acc("camille:livret-a", "Livret A", "livret_a"),
+      acc("camille:pea", "PEA Bourse Direct", "pea", { initial_balance: 17674 }),
+      acc("sam:cto", "CTO Trade Republic", "cto"),
+    ],
+    entries: [], allPositions: [], properties: [], propertyUpdates: [],
+    projection: { per_account: [projRow("camille:livret-a", 20655), projRow("camille:pea", 23602), projRow("sam:cto", 11881)], total_current: 0, total_target: 0, estimated_target_date: null },
+    envelopeSummaries: [
+      { account_id: "camille:livret-a", envelope_type: "livret_a", label: "Livret A", plafond: 22950, basis: "balance", basis_amount: 20655, remaining: 2295, pct: 90, near_limit: false },
+    ],
+    maturities: [{ account_id: "camille:pea", envelope_type: "pea", maturity_years: 5, matured: true, maturity_date: "2026-03-15", months_remaining: null, opening_year: 2021, needs_opening_date: false }],
+    taxSavings: [{ household_id: "foyer", total_deductible: 600, total_saving: 180, marginal_rate: 0.3, complete: true,
+      per_declarant: [{ profile_id: "camille", deductible: 600, saving: 180 }, { profile_id: "sam", deductible: 0, saving: 0 }] }],
+    ceilingStatus: [],
+    netWorth: { total_savings: 56138, total_equity: 0, total: 56138, latent_exit_tax: 1851, properties: [] },
+  };
+}
+
+let appData: ReturnType<typeof foyerData> = foyerData();
+let scopeValue: Partial<ScopeValue> = {};
+let hidden = false;
+
+vi.mock("../../AppDataContext", () => ({ useAppData: () => appData }));
+vi.mock("../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden, toggle: vi.fn() }) }));
+vi.mock("../../ScopeContext", async (orig) => ({
+  ...(await orig<typeof import("../../ScopeContext")>()),
+  useScope: () => scopeValue,
+}));
+vi.mock("../../invoke-adapter", () => ({ invoke: vi.fn().mockResolvedValue(null) }));
+
+import { FiscalitePage } from "../FiscalitePage";
+
+const foyerScope = (): Partial<ScopeValue> => ({
+  scope: { kind: "foyer", householdId: "foyer" }, isFoyer: true, household: HH, members: [CAMILLE, SAM],
+  foyers: [HH], setScope: vi.fn(),
+});
+const profileScope = (id: string): Partial<ScopeValue> => ({
+  scope: { kind: "profile", id }, isFoyer: false, household: null, members: [], foyers: [HH], setScope: vi.fn(),
+});
+
+const renderPage = () => render(<MemoryRouter><FiscalitePage /></MemoryRouter>);
+
+beforeEach(() => {
+  appData = foyerData();
+  scopeValue = foyerScope();
+  hidden = false;
+});
+
+describe("FiscalitePage — vue foyer", () => {
+  it("en-tête : foyer, parts, revenus et TMI", () => {
+    renderPage();
+    expect(screen.getByRole("heading", { level: 1, name: "Fiscalité & foyer" })).toBeInTheDocument();
+    expect(screen.getByText(/Foyer.Camille.&.Sam · 2,5.parts · revenus.84.500.€ · TMI.30.%/)).toBeInTheDocument();
+  });
+
+  it("valeur nette de sortie = patrimoine − impôt latent du serveur", () => {
+    renderPage();
+    const tile = screen.getByText("Valeur nette de sortie").closest(".ui-kpi-card") as HTMLElement;
+    expect(tile).toHaveTextContent(/54\s?287/);
+  });
+
+  it("impôt latent par compte : PEA de plus de 5 ans aux prélèvements sociaux, CTO au PFU", () => {
+    renderPage();
+    const table = screen.getByRole("table", { name: /Impôt latent et valeur nette de sortie/ });
+    expect(within(table).getByText("PEA Bourse Direct")).toBeInTheDocument();
+    expect(within(table).getByText(/PS · 18,6/)).toBeInTheDocument();
+    expect(within(table).getByText(/PFU · 31,4/)).toBeInTheDocument();
+  });
+
+  it("plafond PER non suivi : « plafond non renseigné » et un lien pour le saisir", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Le renseigner" }));
+    expect(screen.getByRole("dialog", { name: "Foyer fiscal" })).toBeInTheDocument();
+  });
+
+  it("parts du foyer et enveloppes pas encore ouvertes", () => {
+    renderPage();
+    expect(screen.getByText("Parts du foyer")).toBeInTheDocument();
+    expect(screen.getByText(/Pas encore ouverts/)).toBeInTheDocument();
+    expect(screen.getByText("LDDS de Sam")).toBeInTheDocument();
+  });
+
+  it("« À surveiller » complet et échéances", () => {
+    renderPage();
+    expect(screen.getByText("À surveiller")).toBeInTheDocument();
+    expect(screen.getByText("PEA de Camille · plus de 5 ans")).toBeInTheDocument();
+  });
+
+  it("mode confidentialité : aucun montant, même dans la phrase récit", () => {
+    hidden = true;
+    renderPage();
+    expect(document.body.textContent).not.toMatch(/54\s?287|1\s?851|180\s?€/);
+    expect(screen.getByText(/vos versements PER vous ont fait économiser/)).toBeInTheDocument();
+  });
+});
+
+describe("FiscalitePage — vue profil", () => {
+  it("sans foyer fiscal : invite à le configurer, le reste fonctionne", () => {
+    appData = { ...foyerData(), households: [], taxSavings: [],
+      accounts: [acc("livret-a", "Livret A", "livret_a")],
+      envelopeSummaries: [{ account_id: "livret-a", envelope_type: "livret_a", label: "Livret A", plafond: 22950, basis: "balance", basis_amount: 1000, remaining: 21950, pct: 4.4, near_limit: false }],
+      maturities: [], portfolios: {}, projection: { per_account: [projRow("livret-a", 1000)], total_current: 0, total_target: 0, estimated_target_date: null },
+    };
+    scopeValue = { ...profileScope("camille"), foyers: [] };
+    renderPage();
+    expect(screen.getByText(/Camille · aucun.foyer.fiscal/)).toBeInTheDocument();
+    expect(screen.getByText("Configure ton foyer fiscal")).toBeInTheDocument();
+    expect(screen.getByText(/Encore/)).toHaveTextContent(/21\s?950/);
+  });
+
+  it("dans un foyer : propose la vue foyer", () => {
+    const setScope = vi.fn();
+    appData = { ...foyerData(), accounts: [acc("pea", "PEA Bourse Direct", "pea")], envelopeSummaries: [], maturities: [] };
+    scopeValue = { ...profileScope("camille"), setScope };
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Voir la vue foyer" }));
+    expect(setScope).toHaveBeenCalledWith({ kind: "foyer", householdId: "foyer" });
+  });
+});

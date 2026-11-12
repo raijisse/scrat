@@ -24,9 +24,10 @@ describe("LoginScreen", () => {
 
   // Le tout premier écran d'une installation communautaire : il doit dire où
   // trouver le code, sans supposer un Mac, Tailscale ou Docker.
-  it("explique où trouver le code d'accès (config.json, web_token)", () => {
+  it("explique où trouver le code d'accès (journal Docker, config.json, web_token)", () => {
     render(<LoginScreen onSubmit={() => {}} />);
     expect(screen.getByText("Où trouver mon code d'accès ?")).toBeInTheDocument();
+    expect(screen.getByText("docker compose logs scrat")).toBeInTheDocument();
     expect(screen.getByText("config.json")).toBeInTheDocument();
     expect(screen.getByText("web_token")).toBeInTheDocument();
   });

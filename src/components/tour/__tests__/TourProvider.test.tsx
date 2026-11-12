@@ -1,12 +1,20 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { TourProvider, useTour } from "../TourProvider";
+import { TourProvider, findAnchor, useTour } from "../TourProvider";
 
-// All 7 anchors present → steps don't auto-skip. Steps 1 & 2 share "/" anchors here.
-const ANCHORS = ["dashboard-perf", "nav-sections", "add-entry", "foyer-per", "objectif-lt", "privacy-toggle", "settings-replay"];
-function AllAnchors() {
-  return <>{ANCHORS.map((a) => <div key={a} data-tour={a} data-testid={`anchor-${a}`} />)}</>;
+/** Une navigation de bureau complète + l'œil + le bouton des Réglages : aucune étape ne saute. */
+function Shell() {
+  return (
+    <>
+      <nav className="sb-nav">
+        {["/", "/patrimoine", "/fiscalite", "/objectifs"].map((p) => <a key={p} href={p} data-testid={`nav-${p}`}>{p}</a>)}
+      </nav>
+      <a className="sb-point" href="/point" data-testid="nav-point">point</a>
+      <button data-tour="privacy-toggle" data-testid="privacy">œil</button>
+      <button data-tour="settings-replay" data-testid="replay">revoir</button>
+    </>
+  );
 }
 function Harness() {
   const t = useTour();
@@ -20,10 +28,24 @@ function Harness() {
     </div>
   );
 }
-const renderTour = (extra?: React.ReactNode) =>
-  render(<MemoryRouter><TourProvider><AllAnchors />{extra}<Harness /></TourProvider></MemoryRouter>);
+const renderTour = (shell = <Shell />) =>
+  render(<MemoryRouter><TourProvider>{shell}<Harness /></TourProvider></MemoryRouter>);
 
 beforeEach(() => localStorage.clear());
+
+describe("findAnchor", () => {
+  it("prend le premier sélecteur qui trouve un élément visible", () => {
+    document.body.innerHTML = `
+      <div class="tabbar"><a href="/patrimoine" id="tab"></a></div>
+      <nav class="sb-nav"><a href="/patrimoine" id="side"></a></nav>`;
+    const side = document.getElementById("side") as HTMLElement & { checkVisibility?: () => boolean };
+    expect(findAnchor({ anchors: ['.sb-nav a[href="/patrimoine"]', '.tabbar a[href="/patrimoine"]'] })?.id).toBe("side");
+    // Sidebar masquée (téléphone) : on passe à la barre d'onglets.
+    side.checkVisibility = () => false;
+    expect(findAnchor({ anchors: ['.sb-nav a[href="/patrimoine"]', '.tabbar a[href="/patrimoine"]'] })?.id).toBe("tab");
+    document.body.innerHTML = "";
+  });
+});
 
 describe("TourProvider", () => {
   it("starts inactive, then start() activates at index 0", () => {
@@ -44,12 +66,12 @@ describe("TourProvider", () => {
     expect(screen.getByTestId("state")).toHaveTextContent("active:0");
   });
 
-  it("next() on the last step closes the tour and sets the per-profile flag", () => {
+  it("next() on the last step closes the tour and sets the flag", () => {
     renderTour();
     fireEvent.click(screen.getByText("start"));
-    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByText("next")); // 0→6 (last)
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByText("next"));
     expect(screen.getByTestId("state")).toHaveTextContent("active:6");
-    fireEvent.click(screen.getByText("next")); // past last → close
+    fireEvent.click(screen.getByText("next"));
     expect(screen.getByTestId("state")).toHaveTextContent("inactive");
     expect(localStorage.getItem("scrat-tour-done")).toBe("true");
   });
@@ -62,23 +84,38 @@ describe("TourProvider", () => {
     expect(localStorage.getItem("scrat-tour-done")).toBe("true");
   });
 
-  it("rings the current step's anchor and moves the ring on next()", async () => {
+  it("entoure l'entrée de navigation de chaque page, puis « Faire le point »", async () => {
     renderTour();
     fireEvent.click(screen.getByText("start"));
-    await waitFor(() => expect(screen.getByTestId("anchor-dashboard-perf")).toHaveClass("tour-ring"));
+    await waitFor(() => expect(screen.getByTestId("nav-/")).toHaveClass("tour-ring"));
     fireEvent.click(screen.getByText("next"));
-    await waitFor(() => expect(screen.getByTestId("anchor-nav-sections")).toHaveClass("tour-ring"));
-    expect(screen.getByTestId("anchor-dashboard-perf")).not.toHaveClass("tour-ring");
+    await waitFor(() => expect(screen.getByTestId("nav-/patrimoine")).toHaveClass("tour-ring"));
+    expect(screen.getByTestId("nav-/")).not.toHaveClass("tour-ring");
+    fireEvent.click(screen.getByText("next"));
+    await waitFor(() => expect(screen.getByTestId("nav-point")).toHaveClass("tour-ring"));
+  });
+
+  it("au téléphone, vise la barre d'onglets", async () => {
+    renderTour(
+      <nav className="tabbar">
+        {["/", "/patrimoine", "/point"].map((p) => <a key={p} href={p} data-testid={`tab-${p}`}>{p}</a>)}
+      </nav>,
+    );
+    fireEvent.click(screen.getByText("start"));
+    await waitFor(() => expect(screen.getByTestId("tab-/")).toHaveClass("tour-ring"));
+    fireEvent.click(screen.getByText("next"));
+    fireEvent.click(screen.getByText("next"));
+    await waitFor(() => expect(screen.getByTestId("tab-/point")).toHaveClass("tour-ring"));
   });
 
   it("skips a step whose anchor never mounts", () => {
     vi.useFakeTimers();
-    // Only the step-0 anchor exists; step 1's anchor is absent → should auto-skip to step 2.
-    render(<MemoryRouter><TourProvider><div data-tour="dashboard-perf" /><Harness /></TourProvider></MemoryRouter>);
-    fireEvent.click(screen.getByText("start"));        // index 0 (anchor present)
-    act(() => { fireEvent.click(screen.getByText("next")); }); // index 1 (anchor absent)
+    // Seule l'accueil existe : l'étape 2 (Patrimoine) saute d'elle-même.
+    renderTour(<nav className="sb-nav"><a href="/">accueil</a></nav>);
+    fireEvent.click(screen.getByText("start"));
+    act(() => { fireEvent.click(screen.getByText("next")); });
     expect(screen.getByTestId("state")).toHaveTextContent("active:1");
-    act(() => { vi.advanceTimersByTime(900); });        // timeout fires → graceful skip
+    act(() => { vi.advanceTimersByTime(900); });
     expect(screen.getByTestId("state")).toHaveTextContent("active:2");
     vi.useRealTimers();
   });

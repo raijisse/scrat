@@ -1,26 +1,29 @@
+import { Button, Card, EmptyState } from "./ui";
 import "./OfflineNoData.css";
 
 interface Props {
   onRetry: () => void;
 }
 
-/** Écran de secours du thin-client iOS : le Mac est injoignable ET aucun
- *  instantané n'est en cache (1re ouverture, ou cache effacé). On évite ainsi
- *  un dashboard vide trompeur — on explique et on propose de réessayer. */
+/** Écran de secours de l'app connectée à un serveur : le serveur ne répond
+ *  pas ET aucun instantané n'est en cache (1re ouverture, cache effacé). On
+ *  évite un tableau de bord vide trompeur : on explique et on propose de
+ *  réessayer. */
 export function OfflineNoData({ onRetry }: Props) {
   return (
     <div className="offline-nodata">
-      <div className="offline-nodata-card">
-        <div className="offline-nodata-dot" aria-hidden="true" />
-        <h2 className="offline-nodata-title">Mac injoignable</h2>
-        <p className="offline-nodata-text">
-          Aucune donnée en cache sur cet appareil. Connecte-toi au Mac (Tailscale
-          activé, Mac allumé), puis réessaie.
-        </p>
-        <button type="button" className="offline-nodata-btn" onClick={onRetry}>
-          Réessayer
-        </button>
-      </div>
+      <Card className="offline-nodata-card">
+        <EmptyState
+          icon="refresh"
+          title="Serveur injoignable"
+          body="Aucune donnée en cache sur cet appareil. Vérifie ta connexion (et que le serveur Scrat est démarré), puis réessaie."
+          action={
+            <Button variant="primary" icon="refresh" onClick={onRetry}>
+              Réessayer
+            </Button>
+          }
+        />
+      </Card>
     </div>
   );
 }

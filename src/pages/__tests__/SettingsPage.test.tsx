@@ -1,59 +1,111 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TourProvider } from "../../components/tour/TourProvider";
 import { TourPanel } from "../../components/tour/TourPanel";
+import type { ScopeValue } from "../../ScopeContext";
 
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
 const reload = vi.fn();
-let hidden = false;
-const toggle = vi.fn(() => { hidden = !hidden; });
-vi.mock("../../AppDataContext", () => ({ useAppData: () => ({ currency: "EUR", reload, currentProfile: "regis", profiles: [], households: [] }) }));
-vi.mock("../../PrivacyContext", () => ({ usePrivacy: () => ({ hidden, toggle }) }));
+vi.mock("../../AppDataContext", () => ({
+  useAppData: () => ({
+    currency: "EUR", reload, currentProfile: "regis", profiles: [{ id: "regis", name: "Régis", color: "#000" }],
+    households: [], accounts: [], entries: [], refreshProfiles: vi.fn(), addProfile: vi.fn(),
+  }),
+}));
+let scopeValue: Partial<ScopeValue> | null = null;
+vi.mock("../../ScopeContext", async (orig) => {
+  const real = await orig<typeof import("../../ScopeContext")>();
+  return {
+    ...real,
+    useScope: () => scopeValue ?? real.useScope(),
+    // Même contrat que le vrai hook, branché sur le périmètre simulé.
+    useWriteProfile: () =>
+      scopeValue?.isFoyer
+        ? { canWrite: false, profileId: null, reason: "foyer", chooseLabel: real.CHOOSE_PROFILE_LABEL, chooseProfile: () => scopeValue?.openChooser?.() }
+        : real.useWriteProfile(),
+  };
+});
 
 import { SettingsPage } from "../SettingsPage";
 
-beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(true); reload.mockReset(); localStorage.clear(); hidden = false; toggle.mockClear(); });
+const renderPage = () =>
+  render(<MemoryRouter><TourProvider><SettingsPage /><TourPanel /></TourProvider></MemoryRouter>);
+
+beforeEach(() => {
+  invokeMock.mockReset();
+  invokeMock.mockResolvedValue(true);
+  reload.mockReset();
+  localStorage.clear();
+  scopeValue = null;
+  document.documentElement.removeAttribute("data-theme");
+});
 
 describe("SettingsPage", () => {
-  it("renders the three rubriques", () => {
-    render(<SettingsPage />);
-    expect(screen.getByText("Apparence")).toBeInTheDocument();
-    expect(screen.getByText("Confidentialité")).toBeInTheDocument();
-    expect(screen.getByText("Régional")).toBeInTheDocument();
+  it("sections en cartes : profils, foyer fiscal, données, apparence, devise, serveur, aide", () => {
+    renderPage();
+    for (const title of ["Profils", "Foyer fiscal", "Données", "Apparence", "Devise", "Serveur", "Aide"]) {
+      expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    }
+    // Plus de doublon de l'œil : le masquage est dans l'en-tête.
+    expect(screen.queryByRole("switch", { name: /masquer les montants/i })).toBeNull();
   });
 
   // La charte fixe la police : plus de sélecteur, et une ancienne préférence
   // stockée ne doit plus rien poser en inline sur <html>.
   it("ne propose plus de choix de police et ignore l'ancienne clé scrat-font", () => {
     localStorage.setItem("scrat-font", "inter");
-    render(<SettingsPage />);
+    renderPage();
     expect(screen.queryByLabelText("Police")).not.toBeInTheDocument();
     expect(document.documentElement.style.getPropertyValue("--font-family")).toBe("");
   });
 
-  it("changing the currency invokes set_currency then reloads", async () => {
-    render(<SettingsPage />);
-    fireEvent.change(screen.getByLabelText("Devise"), { target: { value: "USD" } });
+  it("thème et taille : segments pleine largeur, appliqués tout de suite", () => {
+    renderPage();
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Thème" })).getByRole("tab", { name: "Sombre" }));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("geek");
+    const size = screen.getByRole("tablist", { name: "Taille de l'interface" });
+    expect(size).toHaveClass("ui-seg--block");
+    fireEvent.click(within(size).getByRole("tab", { name: "Grand" }));
+    expect(localStorage.getItem("scrat-ui-scale")).toBe("grand");
+  });
+
+  it("changer la devise appelle set_currency puis recharge ; le texte dit ce qui est converti", async () => {
+    renderPage();
+    expect(screen.queryByText(/Affichage seul/)).toBeNull();
+    expect(screen.getByText(/titres cotés dans une autre devise sont convertis/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Devise du profil"), { target: { value: "USD" } });
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_currency", { currency: "USD" }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
   });
 
-  it("the privacy switch reflects and toggles the context", () => {
-    render(<SettingsPage />);
-    const sw = screen.getByRole("switch", { name: /masquer les montants/i });
-    expect(sw).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(sw);
-    expect(toggle).toHaveBeenCalled();
+  it("en vue foyer, la devise demande de choisir un profil", () => {
+    const openChooser = vi.fn();
+    scopeValue = { scope: { kind: "foyer", householdId: "f" }, isFoyer: true, household: null, members: [], foyers: [], setScope: vi.fn(), openChooser };
+    renderPage();
+    expect(screen.queryByLabelText("Devise du profil")).toBeNull();
+    fireEvent.click(within(screen.getByRole("heading", { name: "Devise" }).closest("section")!).getByRole("button", { name: "Choisir le profil" }));
+    expect(openChooser).toHaveBeenCalled();
   });
 
-  it("renders a 'Revoir le tour' button that starts the tour", () => {
-    render(<MemoryRouter><TourProvider><SettingsPage /><TourPanel /></TourProvider></MemoryRouter>);
-    const btn = screen.getByText("Revoir le tour");
+  it("dans le navigateur, le serveur est le site : on peut s'y déconnecter, sans parler de Mac", () => {
+    renderPage();
+    expect(screen.getByRole("button", { name: "Se déconnecter" })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Mac|Tailscale/);
+  });
+
+  it("« Revoir la visite » relance la visite guidée", () => {
+    renderPage();
+    const btn = screen.getByRole("button", { name: "Revoir la visite" });
     expect(btn).toHaveAttribute("data-tour", "settings-replay");
     fireEvent.click(btn);
-    expect(screen.getByText("Ta vue d'ensemble")).toBeInTheDocument();
+    expect(screen.getByText("Accueil, ta vue d'ensemble")).toBeInTheDocument();
+  });
+
+  it("affiche la version", () => {
+    renderPage();
+    expect(screen.getByText(/^Scrat \d+\.\d+\.\d+$/)).toBeInTheDocument();
   });
 });

@@ -39,8 +39,8 @@ describe("ServerSetup en mode modal (menu natif « Serveur… »)", () => {
   it("« Utiliser ce serveur » enregistre le nouveau backend et recharge la page", () => {
     peer.getPeer.mockReturnValue(null);
     render(<ServerSetup asModal onClose={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText(/URL du serveur/i), { target: { value: "https://autre.tail.ts.net" } });
-    fireEvent.change(screen.getByLabelText(/Token/i), { target: { value: "newtok" } });
+    fireEvent.change(screen.getByLabelText(/Adresse du serveur/i), { target: { value: "https://autre.tail.ts.net" } });
+    fireEvent.change(screen.getByLabelText(/Code d'accès/i), { target: { value: "newtok" } });
     fireEvent.click(screen.getByRole("button", { name: /utiliser ce serveur/i }));
     expect(peer.setPeer).toHaveBeenCalledWith({ url: "https://autre.tail.ts.net", token: "newtok" });
     expect(window.location.reload).toHaveBeenCalled();

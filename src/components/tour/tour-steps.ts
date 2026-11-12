@@ -3,18 +3,71 @@ export interface TourStep {
   key: string;
   /** Route to navigate to before showing the step. "" = stay on the current route. */
   route: string;
-  /** Value of the `data-tour` attribute on the target element. */
-  anchor: string;
+  /** Sélecteurs de la cible, par préférence : le premier qui trouve un élément
+   *  VISIBLE l'emporte. La navigation existe en deux formes (sidebar sur
+   *  bureau, barre d'onglets sous 600 px) : chaque étape vise les deux. */
+  anchors: string[];
   title: string;
   body: string;
 }
 
+/** Entrée de navigation d'une page, sur bureau comme sur téléphone. */
+const nav = (path: string) => [`.sb-nav a[href="${path}"]`, `.tabbar a[href="${path}"]`];
+
+/**
+ * Visite guidée des cinq destinations (Accueil, Patrimoine, Faire le point,
+ * Fiscalité & foyer, Objectifs), lancée APRÈS la mise en place, sur les
+ * vraies données. Aucune route ne cite un compte : un id créé par l'app est un
+ * UUID, une route codée en dur tombait dans le vide (ux-m14).
+ */
 export const TOUR_STEPS: TourStep[] = [
-  { key: "perf",     route: "/",            anchor: "dashboard-perf",  title: "Ta vue d'ensemble",       body: "Ton patrimoine total, ce que tu as épargné cette année et ta performance depuis l'origine." },
-  { key: "nav",      route: "/",            anchor: "nav-sections",    title: "Rangé par enveloppe",     body: "Tes comptes sont groupés par type : Investissements, Livrets, Immobilier." },
-  { key: "add",      route: "/comptes/livret-a", anchor: "add-entry",  title: "Alimenter le suivi",      body: "Ajoute une opération sur un compte — c'est ce qui nourrit la perf." },
-  { key: "foyer",    route: "/comptes/per", anchor: "foyer-per",       title: "Ton foyer fiscal compte", body: "Sur un PER, ton foyer (parts, TMI) détermine l'économie d'impôt de tes versements." },
-  { key: "objectif", route: "/objectifs",   anchor: "objectif-lt",     title: "Le cap qui motive",       body: "Ta cible long terme : ce qui donne du sens au suivi au quotidien." },
-  { key: "privacy",  route: "",             anchor: "privacy-toggle",  title: "Masquer les montants",    body: "L'œil masque tous les montants — pour montrer Scrat sans dévoiler tes chiffres." },
-  { key: "settings", route: "/settings",    anchor: "settings-replay", title: "Et après ?",              body: "Devise, thème… et tu peux relancer ce tour ici quand tu veux." },
+  {
+    key: "accueil",
+    route: "/",
+    anchors: ['[data-tour="dashboard-perf"]', ...nav("/")],
+    title: "Accueil, ta vue d'ensemble",
+    body: "Ton patrimoine net, ce qui l'a fait bouger (épargne, comptes ajoutés, marchés) et ce qui demande ton attention.",
+  },
+  {
+    key: "patrimoine",
+    route: "/patrimoine",
+    anchors: nav("/patrimoine"),
+    title: "Patrimoine : tous tes comptes",
+    body: "Rangés par enveloppe : livrets, bourse, assurance-vie, retraite, immobilier. Ouvre un compte pour voir sa fiche.",
+  },
+  {
+    key: "point",
+    route: "",
+    anchors: [".sb-point", '.tabbar a[href="/point"]'],
+    title: "Faire le point, une fois par mois",
+    body: "Quelques minutes pour mettre tes soldes à jour, compte par compte. Le badge dit combien il en reste.",
+  },
+  {
+    key: "fiscalite",
+    route: "/fiscalite",
+    anchors: nav("/fiscalite"),
+    title: "Fiscalité & foyer",
+    body: "Plafonds des livrets et du PEA, impôt économisé avec le PER, échéances, impôt si tu retirais tout. Ton foyer fiscal se règle ici.",
+  },
+  {
+    key: "objectifs",
+    route: "/objectifs",
+    anchors: ['[data-tour="objectif-lt"]', ...nav("/objectifs")],
+    title: "Objectifs, le cap qui motive",
+    body: "Une cible et une date : Scrat projette ton rythme d'épargne et te dit si tu y arrives.",
+  },
+  {
+    key: "privacy",
+    route: "/reglages",
+    anchors: ['[data-tour="privacy-toggle"]'],
+    title: "Masquer les montants",
+    body: "L'œil masque tous les montants : pour montrer Scrat sans dévoiler tes chiffres.",
+  },
+  {
+    key: "settings",
+    route: "/reglages",
+    anchors: ['[data-tour="settings-replay"]'],
+    title: "Et après ?",
+    body: "Profils, foyer, sauvegarde, thème… et cette visite se relance ici quand tu veux.",
+  },
 ];

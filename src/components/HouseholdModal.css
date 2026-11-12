@@ -1,66 +1,98 @@
-.household-modal-title {
-  font-size: 1.1rem;
-  font-weight: 600;
-  margin: 0 0 16px;
-}
-
-.household-modal-field {
+/* Formulaire du foyer fiscal (feuille « Modifier le foyer », premier lancement). */
+.hh-form {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: 20px;
 }
 
-.household-modal-label {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
+.hh-decl {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.hh-decl > legend {
+  padding: 0;
+  margin-bottom: 2px;
 }
 
-.household-modal-fieldset {
+/* Un déclarant : une ligne cochable, ses champs dessous quand il est coché. */
+.hh-person {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 12px 12px;
-  margin-bottom: 12px;
+  border-radius: 14px;
+  background: var(--bg-card);
+}
+.hh-person--on {
+  border-color: var(--violet-soft-border);
+  background: var(--violet-soft-bg);
+}
+.hh-person .fld-check-label {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+/* Le choix du plafond garde sa largeur naturelle (« Avis d'impôt » ne se
+   tasse pas) ; le revenu prend le reste. */
+.hh-person-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
 }
 
-.household-modal-fieldset legend {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  padding: 0 4px;
+/* Montant avec son « € » posé dans le champ. */
+.hh-amount {
+  position: relative;
+  display: block;
+}
+.hh-amount .fld-input {
+  padding-right: 30px;
+}
+.hh-cur {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+.hh-amount + .hh-amount,
+.fld > .hh-amount {
+  margin-top: 6px;
+}
+.fld > .hh-amount:first-of-type {
+  margin-top: 0;
 }
 
-.household-modal-declarant {
+.hh-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.hh-parts-hint {
+  margin-top: -12px;
+}
+
+.hh-delete {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 8px;
-}
-
-.household-modal-checkbox-label {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 0.9rem;
-  cursor: pointer;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
-
-.household-modal-hint {
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-  margin: 8px 0 16px;
-  font-style: italic;
-}
-
-.household-modal-error {
-  font-size: 0.82rem;
+.hh-delete-btn.btn-ghost {
   color: var(--red);
-  margin: 8px 0;
+  padding-inline: 0;
 }
 
-.household-modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+@media (max-width: 599px) {
+  .hh-person-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-

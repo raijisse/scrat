@@ -1,16 +1,16 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
-import { useTour } from "./tour/TourProvider";
-import { isTourDone } from "../utils/onboarding";
-import type { Account } from "../types";
-import { AccountForm } from "./AccountForm";
-import { AccountEditModal } from "./AccountEditModal";
-import { DeleteAccountModal } from "./DeleteAccountModal";
-import { HouseholdModal } from "./HouseholdModal";
+import { ENVELOPE_LABELS } from "../utils";
+import { markOnboardingDone } from "../utils/onboarding";
+import { parseAmount } from "../utils/parseAmount";
+import { AmountInput, Button, IconButton, Money } from "./ui";
+import { Field } from "./settings/Field";
+import { ScratMark } from "./shell/ShellIcon";
+import { HouseholdForm } from "./HouseholdModal";
 import { FirstProfileForm, type FirstProfileValues } from "./onboarding/FirstProfileForm";
+import { QuickAccountForm } from "./onboarding/QuickAccountForm";
 import "./OnboardingWizard.css";
-import { Icon } from "./icons/Icon";
 
 type Step = "welcome" | "accounts" | "foyer" | "objective";
 const STEPS: Step[] = ["welcome", "accounts", "foyer", "objective"];
@@ -22,36 +22,41 @@ interface Props {
   needsProfile?: boolean;
 }
 
+/**
+ * Premier lancement, dans l'ordre : prénom (et conjoint·e) → premiers comptes
+ * avec leur valeur actuelle → foyer fiscal (optionnel) → objectif (optionnel).
+ * La visite guidée vient APRÈS, sur les vraies données (OnboardingGate la
+ * lance à la fin) : plus de visite sur des comptes d'exemple (ux-d09).
+ */
 export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
-  const { accounts, profiles, reload, currentProfile, createProfile } = useAppData();
-  const tour = useTour();
+  const { accounts, profiles, projection, currency, reload, currentProfile, createProfile } = useAppData();
+  const uid = useId();
   const [step, setStep] = useState<Step>("welcome");
   const [profileError, setProfileError] = useState<string | null>(null);
-  const [addingSection, setAddingSection] = useState<null | "investissements" | "livrets">(null);
-  const [editing, setEditing] = useState<Account | null>(null);
-  const [deleting, setDeleting] = useState<Account | null>(null);
-  const [foyerOpen, setFoyerOpen] = useState(false);
+  const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [objAmount, setObjAmount] = useState("");
   const [objDate, setObjDate] = useState("");
   const [busy, setBusy] = useState(false);
 
   const index = STEPS.indexOf(step);
   const back = () => { if (index > 0) setStep(STEPS[index - 1]); };
-
-  const begin = (profileId: string) => {
-    if (!isTourDone()) tour.start(profileId);
-    setStep("accounts");
-  };
+  const partner = profiles.find((p) => p.id === partnerId);
+  const valueOf = (id: string, fallback: number) => projection?.per_account.find((p) => p.account_id === id)?.current_balance ?? fallback;
 
   /** Crée le profil de la personne (ouvert) puis celui du/de la conjoint·e
-   *  (sans basculer dessus), puis enchaîne comme « C'est parti ». */
-  const createFirstProfiles = async ({ name, partner }: FirstProfileValues) => {
+   *  (sans basculer dessus, et sans lui reproposer cet accueil). */
+  const createFirstProfiles = async ({ name, partner: partnerName }: FirstProfileValues) => {
     setBusy(true);
     setProfileError(null);
     try {
-      const me = await createProfile(name);
-      if (partner) await createProfile(partner, { switchTo: false });
-      begin(me.id);
+      await createProfile(name);
+      if (partnerName) {
+        const p = await createProfile(partnerName, { switchTo: false });
+        markOnboardingDone(p.id);
+        setPartnerId(p.id);
+      }
+      setStep("accounts");
     } catch (e) {
       setProfileError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -59,8 +64,14 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
     }
   };
 
+  const remove = async (id: string) => {
+    await invoke("delete_account", { accountId: id });
+    setRemoving(null);
+    await reload();
+  };
+
   const finishObjective = async () => {
-    const amount = parseFloat(objAmount);
+    const amount = parseAmount(objAmount);
     if (Number.isFinite(amount) && amount > 0) {
       await invoke("set_ultimate_target", { amount, targetDate: objDate || null });
       await reload();
@@ -68,119 +79,126 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
     onDone();
   };
 
-  // Pendant la visite guidée, on masque le wizard pour laisser voir l'app + le tour.
-  // Quand le tour se termine (tour.active repasse à false), le wizard réapparaît à
-  // l'étape "accounts" (déjà sélectionnée au lancement du tour) : le choix vient après.
-  if (tour.active) return null;
+  const foyerFormId = `${uid}-foyer`;
+  const declarants = [currentProfile, partnerId].filter((x): x is string => !!x);
 
   return (
-    <>
-      <div className="onboarding-overlay">
-        <div className="onboarding-card" role="dialog" aria-modal="true" aria-label="Mise en place">
-          <div className="onboarding-progress">
-            {index > 0
-              ? <button type="button" className="onboarding-back" onClick={back}>← Précédent</button>
-              : <span className="onboarding-back-spacer" />}
-            <span className="onboarding-dots" aria-hidden>
-              {STEPS.map((s, i) => <span key={s} className={`onboarding-dot${i === index ? " onboarding-dot-on" : ""}`} />)}
-            </span>
-            <span className="onboarding-progress-label">{index + 1} / {STEPS.length}</span>
-          </div>
-          {step === "welcome" && (
-            <div className="onboarding-step">
-              <h1 className="onboarding-title">Bienvenue dans Scrat</h1>
-              <p className="onboarding-lead">
-                Scrat suit la <b>performance</b> de ton épargne et la <b>progression vers tes objectifs</b> —
-                de quoi rester motivé. Configurons tes comptes en deux minutes.
-              </p>
-              {needsProfile && profiles.length === 0 ? (
-                <FirstProfileForm busy={busy} error={profileError} submitLabel="C'est parti" onSubmit={createFirstProfiles} />
-              ) : (
-                <div className="onboarding-actions">
-                  <button className="onboarding-primary" onClick={() => begin(currentProfile)}>C'est parti</button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === "accounts" && (
-            <div className="onboarding-step">
-              <h2 className="onboarding-step-title">Tes comptes</h2>
-              <p className="onboarding-lead">Ajoute tes livrets et tes comptes d'investissement, avec leur solde du jour.</p>
-              <ul className="onboarding-account-list">
-                {accounts.map((a) => (
-                  <li key={a.id} className="onboarding-account-row">
-                    <span>{a.label}</span>
-                    <span className="onboarding-account-actions">
-                      <button className="edit-btn" aria-label={`Éditer ${a.label}`} onClick={() => setEditing(a)}><Icon name="edit" /></button>
-                      <button className="edit-btn" aria-label={`Supprimer ${a.label}`} onClick={() => setDeleting(a)}><Icon name="close" /></button>
-                    </span>
-                  </li>
-                ))}
-                {accounts.length === 0 && <li className="onboarding-empty">Aucun compte — ajoute les tiens.</li>}
-              </ul>
-              <div className="onboarding-add-row">
-                <button className="onboarding-secondary" onClick={() => setAddingSection("investissements")}>+ Compte d'investissement</button>
-                <button className="onboarding-secondary" onClick={() => setAddingSection("livrets")}>+ Livret</button>
-              </div>
-              <div className="onboarding-actions">
-                <button className="onboarding-primary" onClick={() => setStep("foyer")}>Continuer</button>
-              </div>
-            </div>
-          )}
-
-          {step === "foyer" && (
-            <div className="onboarding-step">
-              <h2 className="onboarding-step-title">Foyer fiscal</h2>
-              <p className="onboarding-lead">Optionnel — pour estimer l'économie d'impôt de tes versements PER.</p>
-              <div className="onboarding-actions">
-                <button className="onboarding-secondary" onClick={() => setFoyerOpen(true)}>Configurer mon foyer</button>
-                <button className="onboarding-primary" onClick={() => setStep("objective")}>Passer</button>
-              </div>
-            </div>
-          )}
-
-          {step === "objective" && (
-            <div className="onboarding-step">
-              <h2 className="onboarding-step-title">Objectif long terme</h2>
-              <p className="onboarding-lead">Optionnel — un cap qui motive (ex. ton patrimoine cible).</p>
-              <label className="onboarding-field">
-                <span>Montant</span>
-                <input className="form-input" type="number" step="any" value={objAmount} onChange={(e) => setObjAmount(e.target.value)} />
-              </label>
-              <label className="onboarding-field">
-                <span>Date cible (optionnel)</span>
-                <input className="form-input" type="date" value={objDate} onChange={(e) => setObjDate(e.target.value)} />
-              </label>
-              <div className="onboarding-actions">
-                <button className="onboarding-secondary" onClick={onDone}>Passer</button>
-                <button className="onboarding-primary" onClick={finishObjective}>Terminer</button>
-              </div>
-            </div>
-          )}
+    <div className="ob-overlay">
+      <div className="ob-card" role="dialog" aria-modal="true" aria-label="Mise en place">
+        <div className="ob-top">
+          <span className="ob-brand">
+            <ScratMark size={26} />
+            <span>Scrat</span>
+          </span>
+          <span className="ob-progress" aria-hidden="true">
+            {STEPS.map((s, i) => <i key={s} className={i < index ? "done" : i === index ? "on" : undefined} />)}
+          </span>
+          <span className="ob-progress-label">{index + 1} / {STEPS.length}</span>
         </div>
-      </div>
+        {index > 0 && (
+          <button type="button" className="ob-back" onClick={back}>← Précédent</button>
+        )}
 
-      {addingSection && (
-        <AccountForm
-          section={addingSection}
-          onClose={() => setAddingSection(null)}
-          onCreated={() => reload()}
-        />
-      )}
-      {editing && (
-        <AccountEditModal account={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />
-      )}
-      {deleting && (
-        <DeleteAccountModal
-          accountLabel={deleting.label}
-          onClose={() => setDeleting(null)}
-          onConfirm={async () => { await invoke("delete_account", { accountId: deleting.id }); setDeleting(null); reload(); }}
-        />
-      )}
-      {foyerOpen && (
-        <HouseholdModal profiles={profiles} household={null} onClose={() => setFoyerOpen(false)} onSaved={() => { setFoyerOpen(false); reload(); }} />
-      )}
-    </>
+        {step === "welcome" && (
+          <div className="ob-step">
+            <h1 className="ob-title">Bienvenue dans Scrat</h1>
+            <p className="ob-lead">
+              Scrat suit ton patrimoine : ce que tu épargnes, ce que ça rapporte et ce que l'impôt y change. Trois
+              minutes pour démarrer ; tout restera modifiable.
+            </p>
+            {needsProfile && profiles.length === 0 ? (
+              <FirstProfileForm busy={busy} error={profileError} submitLabel="C'est parti" onSubmit={createFirstProfiles} />
+            ) : (
+              <div className="ob-actions">
+                <Button variant="primary" size="lg" onClick={() => setStep("accounts")}>C'est parti</Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === "accounts" && (
+          <div className="ob-step">
+            <h2 className="ob-title">Tes comptes</h2>
+            <p className="ob-lead">
+              Ajoute tes livrets, ton PEA, ton assurance-vie… avec leur valeur d'aujourd'hui. Les détails (lignes d'un
+              PEA, versements passés) pourront venir plus tard, depuis chaque compte.
+            </p>
+            <ul className="ob-accounts">
+              {accounts.map((a) => {
+                const type = a.asset_class === "crypto" ? "Crypto" : ENVELOPE_LABELS[a.envelope_type];
+                return (
+                <li key={a.id}>
+                  <span className="ob-account-name">
+                    {a.label}
+                    {type !== a.label && <span className="ob-account-type">{type}</span>}
+                  </span>
+                  <Money value={valueOf(a.id, a.initial_balance)} currency={currency} />
+                  {removing === a.id ? (
+                    <Button variant="danger" onClick={() => void remove(a.id)}>Retirer</Button>
+                  ) : (
+                    <IconButton icon="x" variant="ghost" label={`Retirer ${a.label}`} onClick={() => setRemoving(a.id)} />
+                  )}
+                </li>
+                );
+              })}
+              {accounts.length === 0 && <li className="ob-empty">Aucun compte pour l'instant.</li>}
+            </ul>
+            <QuickAccountForm onAdded={() => void reload()} />
+            {partner && (
+              <p className="u-note">Les comptes de {partner.name} s'ajoutent depuis son profil, une fois la mise en place finie.</p>
+            )}
+            <div className="ob-actions">
+              <Button variant="primary" size="lg" onClick={() => setStep("foyer")}>Continuer</Button>
+            </div>
+          </div>
+        )}
+
+        {step === "foyer" && (
+          <div className="ob-step">
+            <h2 className="ob-title">Foyer fiscal</h2>
+            <p className="ob-lead">
+              Optionnel. Avec tes revenus et tes parts, Scrat estime l'impôt économisé par tes versements PER et suit
+              tes plafonds. Tu pourras le faire plus tard dans Fiscalité &amp; foyer.
+            </p>
+            <HouseholdForm
+              profiles={profiles}
+              household={null}
+              preselect={declarants}
+              formId={foyerFormId}
+              onSaved={() => { void reload(); setStep("objective"); }}
+            />
+            <div className="ob-actions">
+              <Button variant="secondary" size="lg" onClick={() => setStep("objective")}>Passer</Button>
+              <Button variant="primary" size="lg" type="submit" form={foyerFormId}>Enregistrer le foyer</Button>
+            </div>
+          </div>
+        )}
+
+        {step === "objective" && (
+          <form
+            className="ob-step"
+            onSubmit={(e) => { e.preventDefault(); void finishObjective(); }}
+          >
+            <h2 className="ob-title">Objectif long terme</h2>
+            <p className="ob-lead">Optionnel. Un cap qui motive : le patrimoine que tu vises, et pour quand.</p>
+            <div className="ob-row">
+              <Field label="Montant visé" htmlFor={`${uid}-obj`}>
+                <span className="hh-amount">
+                  <AmountInput id={`${uid}-obj`} className="fld-input" placeholder="Ex. 300 000" value={objAmount} onChange={(raw) => setObjAmount(raw)} />
+                  <span className="hh-cur" aria-hidden="true">€</span>
+                </span>
+              </Field>
+              <Field label="Date cible (optionnel)" htmlFor={`${uid}-date`}>
+                <input id={`${uid}-date`} className="fld-input" type="date" value={objDate} onChange={(e) => setObjDate(e.target.value)} />
+              </Field>
+            </div>
+            <div className="ob-actions">
+              <Button variant="secondary" size="lg" onClick={onDone}>Passer</Button>
+              <Button variant="primary" size="lg" type="submit">Terminer</Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
   );
 }

@@ -4,8 +4,17 @@ import { MemoryRouter } from "react-router-dom";
 import { TourProvider, useTour } from "../TourProvider";
 import { TourPanel } from "../TourPanel";
 
-const ANCHORS = ["dashboard-perf", "nav-sections", "add-entry", "foyer-per", "objectif-lt", "privacy-toggle", "settings-replay"];
-function Anchors() { return <>{ANCHORS.map((a) => <div key={a} data-tour={a} />)}</>; }
+function Anchors() {
+  return (
+    <>
+      <nav className="tabbar">
+        {["/", "/patrimoine", "/point", "/fiscalite", "/objectifs"].map((p) => <a key={p} href={p}>{p}</a>)}
+      </nav>
+      <button data-tour="privacy-toggle">œil</button>
+      <button data-tour="settings-replay">revoir</button>
+    </>
+  );
+}
 function Starter() {
   const t = useTour();
   return <button onClick={() => t.start("regis")}>start</button>;
@@ -24,7 +33,7 @@ describe("TourPanel", () => {
   it("shows the first step (title, 1/7, no Précédent)", () => {
     renderPanel();
     fireEvent.click(screen.getByText("start"));
-    expect(screen.getByText("Ta vue d'ensemble")).toBeInTheDocument();
+    expect(screen.getByText("Accueil, ta vue d'ensemble")).toBeInTheDocument();
     expect(screen.getByText("1 / 7")).toBeInTheDocument();
     expect(screen.queryByText("Précédent")).toBeNull();
     expect(screen.getByText("Suivant")).toBeInTheDocument();
@@ -34,7 +43,7 @@ describe("TourPanel", () => {
     renderPanel();
     fireEvent.click(screen.getByText("start"));
     fireEvent.click(screen.getByText("Suivant"));
-    expect(screen.getByText("Rangé par enveloppe")).toBeInTheDocument();
+    expect(screen.getByText("Patrimoine : tous tes comptes")).toBeInTheDocument();
     expect(screen.getByText("Précédent")).toBeInTheDocument();
   });
 

@@ -7,7 +7,7 @@ import { normalizeLabel } from "../../utils/mergeProfiles";
 import { countPointItems } from "../shell/pointItems";
 import type { PatrimoineGroup } from "../shell/routes";
 // Une seule règle de rangement des comptes, celle de la page Patrimoine.
-import { groupOf } from "../../pages/PatrimoinePage";
+import { groupOf } from "../patrimoine/patrimoineModel";
 
 /**
  * Logique pure de l'accueil : fenêtres de période, répartition, libellés de la

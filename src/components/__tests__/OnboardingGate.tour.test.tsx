@@ -28,13 +28,13 @@ describe("OnboardingGate → tour hand-off", () => {
   it("starts the tour when the wizard finishes and the tour flag is absent", () => {
     renderGate();
     fireEvent.click(screen.getByText("finish-wizard"));
-    expect(screen.getByText("Ta vue d'ensemble")).toBeInTheDocument(); // tour panel, step 1
+    expect(screen.getByText("Accueil, ta vue d'ensemble")).toBeInTheDocument(); // tour panel, step 1
   });
 
   it("does NOT start the tour if it was already seen", () => {
     localStorage.setItem("scrat-tour-done", "true");
     renderGate();
     fireEvent.click(screen.getByText("finish-wizard"));
-    expect(screen.queryByText("Ta vue d'ensemble")).toBeNull();
+    expect(screen.queryByText("Accueil, ta vue d'ensemble")).toBeNull();
   });
 });
