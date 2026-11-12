@@ -142,7 +142,6 @@ export function PropertyDetailPage() {
           <EmptyState
             icon="house"
             title="Pas encore d'estimation"
-            body={loans.length ? "Renseigne la valeur estimée du bien : sa part nette s'ajoute alors au patrimoine." : "Renseigne la valeur estimée du bien et le capital restant dû : la part nette s'ajoute alors au patrimoine."}
             action={action}
           />
           {loansSection}
@@ -155,22 +154,22 @@ export function PropertyDetailPage() {
               {
                 label: "Capital restant dû",
                 value: <Money value={crd} currency={app.currency} size="lg" />,
-                sub: share < 1 ? <>dont ta part : <Money value={share * crd} currency={app.currency} /></> : loans.length ? "selon l'échéancier" : "emprunt en cours",
+                sub: share < 1 ? <>dont ta part : <Money value={share * crd} currency={app.currency} /></> : undefined,
               },
               {
                 label: "Capital remboursé",
                 value: <Money value={repaid} currency={app.currency} size="lg" />,
                 sub: firstLoan
-                  ? `depuis le ${fmtDate(firstLoan)}${share < 1 ? " · tout le bien" : ""}`
-                  : first && updates.length >= 2 ? `depuis le ${fmtDate(first.date)}${share < 1 ? " · tout le bien" : ""}` : "un seul relevé pour l'instant",
+                  ? `depuis le ${fmtDate(firstLoan)}`
+                  : first && updates.length >= 2 ? `depuis le ${fmtDate(first.date)}` : "un seul relevé pour l'instant",
               },
-              { label: "Part nette", value: <Money value={net} currency={app.currency} size="lg" />, sub: `quote-part ${fmtPct(share * 100, { decimals: 0 })} × (valeur − restant dû)` },
+              { label: "Part nette", value: <Money value={net} currency={app.currency} size="lg" />, info: `Quote-part ${fmtPct(share * 100, { decimals: 0 })} × (valeur − restant dû).` },
             ]}
           />
           {loansSection}
           <div className="ui-grid ui-grid--split pat-cols">
             <Card className="ui-span-7">
-              <CardHeader title="Payé et restant dû" sub="Pour tout le bien, quelle que soit la quote-part" />
+              <CardHeader title="Payé et restant dû" />
               <div className="prop-split">
                 <div className="prop-bar" role="img" aria-label={`Payé ${fmtPct(paidPct, { decimals: 0 })}, restant dû ${fmtPct(100 - paidPct, { decimals: 0 })}`}>
                   <i className="prop-equity" style={{ width: `${Math.max(0, Math.min(100, paidPct))}%` }} />
@@ -178,7 +177,7 @@ export function PropertyDetailPage() {
                 </div>
                 <KeyValueList
                   rows={[
-                    { label: "Payé (valeur − restant dû)", value: <><Money value={value - crd} currency={app.currency} /> · <span className="num">{fmtPct(paidPct, { decimals: 0 })}</span></> },
+                    { label: "Payé", value: <><Money value={value - crd} currency={app.currency} /> · <span className="num">{fmtPct(paidPct, { decimals: 0 })}</span></> },
                     { label: "Restant dû", value: <><Money value={crd} currency={app.currency} /> · <span className="num">{fmtPct(100 - paidPct, { decimals: 0 })}</span></> },
                   ]}
                 />
@@ -195,11 +194,10 @@ export function PropertyDetailPage() {
                     : []),
                 ]}
               />
-              <p className="acct-note">Une valeur de bien est une estimation, pas un prix de vente.</p>
             </Card>
           </div>
           <Card>
-            <CardHeader title="Historique des estimations" sub={`${updates.length} relevé${updates.length > 1 ? "s" : ""}`} />
+            <CardHeader title="Historique des estimations" />
             <DataTable columns={columns} rows={updates} rowKey={(u) => u.id} caption="Historique des estimations" />
           </Card>
         </>

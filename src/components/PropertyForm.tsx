@@ -45,7 +45,6 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
       open
       onClose={onClose}
       title="Nouveau bien immobilier"
-      description="Ajoute ensuite sa valeur estimée et le capital restant dû depuis sa fiche."
       dismissible={!busy}
       footer={
         <div className="pat-sheet-foot">

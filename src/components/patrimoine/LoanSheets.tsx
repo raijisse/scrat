@@ -150,7 +150,7 @@ export function LoanFormSheet({
         </div>
         <p className="pat-field-hint">
           {premium > 0 && <>dont assurance <Money value={premium} currency={currency} decimals={2} /> · </>}
-          {read.fields.kind === "in_fine" ? "intérêts seuls, capital à la dernière échéance" : "dernière échéance"} le {fmtDate(last)}
+          dernière échéance le {fmtDate(last)}
         </p>
       </>
     );
@@ -345,7 +345,7 @@ export function InsuranceSheet({ profileId, loan, period, currency, onClose, onS
         <InsuranceFieldset draft={draft} onDraft={setDraft} withDate />
         {premium != null && (
           <p className="pat-field-hint">
-            Prime de la première échéance couverte : <Money value={premium} currency={currency} decimals={2} />. Les échéances d'avant gardent l'ancienne.
+            1re échéance couverte : <Money value={premium} currency={currency} decimals={2} />
           </p>
         )}
         {(error ?? (draft.amount && draft.label ? read.error : null)) && <p className="pat-field-error" role="alert">{error ?? read.error}</p>}
