@@ -1,4 +1,4 @@
-import type { AssetClass, EnvelopeType, Household } from "./types";
+import type { AssetClass, EnvelopeType, Household, Op } from "./types";
 
 /**
  * Typed manifest of every command the front can `invoke` (see web-invoke.ts).
@@ -108,6 +108,14 @@ export interface CommandMap {
   get_portfolio: { accountId: string };
   search_ticker: { query: string };
 
+  // opérations atomiques : un geste = une requête, soldes calculés par le
+  // serveur. `profileId` : le titulaire (vue foyer) ; profil courant sinon.
+  /** `replaces` : opérations défaites dans la même écriture (étape refaite).
+   *  `expectedCash` : espèces vues par le client ; périmées → 409. */
+  apply_operation: { profileId?: string; ops: Op[]; replaces?: string[]; expectedCash?: number | null };
+  update_operation: { profileId?: string; operationId: string; op: Op; expectedCash?: number | null };
+  delete_operation: { profileId?: string; operationId: string };
+
   // tax / households
   set_household: { household: Household };
   delete_household: { householdId: string };
@@ -167,6 +175,9 @@ export const WEB_COMMANDS = [
   "delete_position",
   "get_portfolio",
   "search_ticker",
+  "apply_operation",
+  "update_operation",
+  "delete_operation",
   "set_household",
   "delete_household",
   "simulate_per_contribution",

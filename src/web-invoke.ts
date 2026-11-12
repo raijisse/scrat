@@ -121,6 +121,11 @@ export function createWebApiInvoke(
     get_portfolio: (args) => api.getPortfolio(_currentProfile, args.accountId),
     search_ticker: (args) => api.searchTicker(args.query),
     set_currency: (args) => api.setCurrency(_currentProfile, args.currency),
+    apply_operation: (args) =>
+      api.applyOperation(args.profileId || _currentProfile, args.ops, args.replaces ?? [], args.expectedCash ?? null),
+    update_operation: (args) =>
+      api.updateOperation(args.profileId || _currentProfile, args.operationId, args.op, args.expectedCash ?? null),
+    delete_operation: (args) => api.deleteOperation(args.profileId || _currentProfile, args.operationId),
     set_household: (args) => api.setHousehold(args.household),
     delete_household: (args) => api.deleteHousehold(args.householdId),
     whoami: () => api.whoami(),

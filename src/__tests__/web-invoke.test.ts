@@ -154,4 +154,22 @@ describe("createWebApiInvoke", () => {
     await invoke("update_account", { accountId: "a1", label: "PER", envelopeType: "per", initialBalance: 3750, totalDeposits: 3905 });
     expect(api.updateAccount).toHaveBeenCalledWith("alice", "a1", "PER", "per", null, 3750, 3905);
   });
+
+  it("opérations : le profil cité (foyer), sinon le courant ; jamais de bascule du profil courant", async () => {
+    const api = fakeApi();
+    api.applyOperation = vi.fn().mockResolvedValue([]);
+    api.updateOperation = vi.fn().mockResolvedValue({});
+    api.deleteOperation = vi.fn().mockResolvedValue(true);
+    const { invoke, currentProfile } = createWebApiInvoke(api, memoryStore("alice"));
+    const op = { kind: "deposit", account_id: "livret-a", date: "2026-11-12", amount: 10 };
+    await invoke("apply_operation", { ops: [op] });
+    expect(api.applyOperation).toHaveBeenCalledWith("alice", [op], [], null);
+    await invoke("apply_operation", { profileId: "sam", ops: [op], replaces: ["o1"], expectedCash: 120 });
+    expect(api.applyOperation).toHaveBeenLastCalledWith("sam", [op], ["o1"], 120);
+    await invoke("update_operation", { profileId: "sam", operationId: "o1", op, expectedCash: 5 });
+    expect(api.updateOperation).toHaveBeenCalledWith("sam", "o1", op, 5);
+    await invoke("delete_operation", { operationId: "o2" });
+    expect(api.deleteOperation).toHaveBeenCalledWith("alice", "o2");
+    expect(currentProfile()).toBe("alice");
+  });
 });

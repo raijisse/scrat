@@ -1,9 +1,11 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
-  Account, DailyPoint, DashboardData, Entry, Household, Portfolio, PortfolioLine, Position, Profile,
+  Account, DailyPoint, DashboardData, Entry, Household, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile,
   Property, PropertyUpdate, SearchResult, ShareLink, SimResult,
 } from "../types";
+import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
+import { coverageStart, lastAnchorDate, round2, round6 } from "../utils/operations";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
@@ -36,11 +38,13 @@ export const DEMO_RESTORE_REFUSED = "Restauration indisponible dans la démo : r
 
 const clone = <T,>(x: T): T => structuredClone(x);
 
-function latestEntry(entries: Entry[], accountId: string): Entry | undefined {
+/** Dernière saisie du compte au soir de `until` ; à date égale, la dernière
+ *  insérée (règle du serveur, de lastCash et de expected_cash). */
+function latestEntry(entries: Entry[], accountId: string, until?: string): Entry | undefined {
   let best: Entry | undefined;
   for (const e of entries) {
-    if (e.account_id !== accountId) continue;
-    if (!best || e.date > best.date || (e.date === best.date && (e.modified_at ?? "") >= (best.modified_at ?? ""))) best = e;
+    if (e.account_id !== accountId || (until != null && e.date > until)) continue;
+    if (!best || e.date >= best.date) best = e;
   }
   return best;
 }
@@ -138,7 +142,7 @@ function emptyDashboard(currency = "EUR"): DashboardData {
 /** Champs « stockés » d'un profil, au format d'une sauvegarde Scrat. */
 function rawProfileData(d: DashboardData, year: number) {
   return {
-    schema_version: 1,
+    schema_version: 2,
     accounts: d.accounts,
     entries: d.entries,
     properties: d.properties,
@@ -151,6 +155,7 @@ function rawProfileData(d: DashboardData, year: number) {
     portfolio_snapshots: d.portfolio_snapshots,
     projection_interest_enabled: d.projection_interest_enabled ?? false,
     projection_interest_rate: d.projection_interest_rate ?? 0.03,
+    operations: d.operations ?? [],
   };
 }
 
@@ -164,6 +169,17 @@ function exchangeOf(ticker: string): string {
   if (ticker.endsWith(".DE")) return "GER";
   if (/-(EUR|USD)$/.test(ticker)) return "CCC";
   return "";
+}
+
+const frDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+const invalid = (msg: string) => new ApiError(400, msg);
+const conflict = (msg: string) => new ApiError(409, msg);
+
+/** Le compte que vise une opération (espèces ou lignes). */
+function accountOfOp(d: DashboardData, op: Op): string | null {
+  if (op.kind === "property_valuation") return null;
+  if (op.kind === "position_fix") return d.positions.find((p) => p.id === op.position_id)?.account_id ?? null;
+  return op.account_id;
 }
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -245,6 +261,365 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     d.projection.total_target = d.projection.per_account.reduce((t, p) => t + p.target, 0);
   }
 
+  // --- opérations : les règles de storage::operations, en plus simple (pas
+  // de restitution au bit près ; PRU remis tel quel s'il n'a pas bougé depuis).
+
+  /** Espèces au soir du jour `date`. */
+  function cashAt(d: DashboardData, accountId: string, date: string): number {
+    return latestEntry(d.entries, accountId, date)?.balance ?? accountOf(d, accountId).initial_balance;
+  }
+
+  function isAnchor(d: DashboardData, e: Entry): boolean {
+    const kind = e.operation_id ? d.operations?.find((o) => o.id === e.operation_id)?.kind : undefined;
+    return !e.operation_id || kind == null || kind === "correction" || kind === "releve";
+  }
+
+  /** Décale les saisies calculées après (date, rang), jusqu'au prochain solde constaté. */
+  function shiftLater(d: DashboardData, accountId: string, date: string, rank: number, shift: number): void {
+    if (!shift) return;
+    const later = d.entries
+      .map((e, i) => ({ e, i }))
+      .filter(({ e, i }) => e.account_id === accountId && (e.date > date || (e.date === date && i > rank)))
+      .sort((a, b) => a.e.date.localeCompare(b.e.date) || a.i - b.i);
+    for (const { e } of later) {
+      if (isAnchor(d, e)) break;
+      e.balance = round2(e.balance + shift);
+      if (e.balance < -0.005) throw conflict(`Espèces négatives le ${frDay(e.date)} : vérifie les montants`);
+    }
+  }
+
+  function depositsDelta(d: DashboardData, accountId: string, contribution: number): void {
+    const account = accountOf(d, accountId);
+    if (account.total_deposits != null) account.total_deposits = Math.max(0, account.total_deposits + contribution);
+    bumpEnvelope(d, accountId, "deposits", contribution);
+  }
+
+  /** Saisie d'une opération au soir du jour `date` (après celles du jour). */
+  function opEntry(
+    d: DashboardData, opId: string, accountId: string, date: string, contribution: number, deductible: boolean,
+    cash: { delta: number } | { balance: number },
+  ): OpEffect {
+    const latest = cashOf(d, accountId);
+    const before = cashAt(d, accountId, date);
+    const balance = round2("balance" in cash ? cash.balance : before + cash.delta);
+    if (balance < -0.005) throw conflict(`Espèces insuffisantes le ${frDay(date)} : ajoute un versement`);
+    shiftLater(d, accountId, date, Number.MAX_SAFE_INTEGER, balance - before);
+    const entry: Entry = { id: newId(), account_id: accountId, date, contribution, balance, deductible, operation_id: opId, modified_at: stamp() };
+    d.entries.push(entry);
+    if (contribution > 0) depositsDelta(d, accountId, contribution);
+    shiftAccount(d, accountId, date, cashOf(d, accountId) - latest);
+    return { type: "entry", entry_id: entry.id };
+  }
+
+  function removeOpEntry(d: DashboardData, entryId: string): void {
+    const i = d.entries.findIndex((e) => e.id === entryId);
+    if (i < 0) return;
+    const e = d.entries[i];
+    const latest = cashOf(d, e.account_id);
+    const prev = d.entries
+      .map((x, j) => ({ x, j }))
+      .filter(({ x, j }) => x.account_id === e.account_id && (x.date < e.date || (x.date === e.date && j < i)))
+      .sort((a, b) => a.x.date.localeCompare(b.x.date) || a.j - b.j)
+      .pop()?.x.balance ?? accountOf(d, e.account_id).initial_balance;
+    shiftLater(d, e.account_id, e.date, i, prev - e.balance);
+    d.entries.splice(i, 1);
+    if (e.contribution > 0) depositsDelta(d, e.account_id, -e.contribution);
+    shiftAccount(d, e.account_id, e.date, cashOf(d, e.account_id) - latest);
+  }
+
+  /** Parts de la ligne au jour `date` (sans historique : son total). */
+  function sharesBase(p: Position, date: string): number {
+    if (!p.shares_history?.length) return p.shares;
+    let v = 0;
+    for (const h of [...p.shares_history].sort((a, b) => a.date.localeCompare(b.date))) if (h.date <= date) v = h.shares;
+    return v;
+  }
+
+  /** `delta` parts au jour `date` et après. */
+  function changeShares(d: DashboardData, p: Position, date: string, delta: number): OpEffect {
+    const hist = (p.shares_history ?? []).map((h) => ({ ...h }));
+    const base = sharesBase(p, date);
+    for (const h of hist) if (h.date >= date) h.shares = round6(h.shares + delta);
+    const created = !hist.some((h) => h.date === date);
+    if (created) hist.push({ date, shares: round6(base + delta) });
+    hist.sort((a, b) => a.date.localeCompare(b.date));
+    const total = round6(p.shares + delta);
+    if (total < -1e-9 || hist.some((h) => h.shares < -1e-9)) throw conflict(`Parts négatives le ${frDay(date)} : vérifie les quantités`);
+    p.shares_history = hist;
+    p.shares = Math.max(0, total);
+    repricePosition(d, p);
+    return { type: "shares", position_id: p.id, date, delta, row_created: created };
+  }
+
+  function setAvg(p: Position, after: number): OpEffect {
+    const before = p.avg_cost;
+    p.avg_cost = after;
+    return { type: "avg_cost", position_id: p.id, before, after, basis: 0 };
+  }
+
+  const blended = (s0: number, a0: number, n: number, cost: number, fallback: number) =>
+    s0 + n > 1e-9 ? round6(Math.max(0, (s0 * a0 + cost) / (s0 + n))) : fallback;
+
+  function lineOf(d: DashboardData, positionId: string, accountId: string): Position {
+    const p = findPosition(d, positionId);
+    if (!p) throw invalid(`Ligne inconnue : « ${positionId} »`);
+    if (p.account_id !== accountId) throw invalid(`La ligne « ${p.label} » n'est pas dans ce compte`);
+    return p;
+  }
+
+  function checkCoverage(d: DashboardData, accountId: string, date: string): void {
+    const lines = d.positions.filter((p) => p.account_id === accountId);
+    if (lines.length === 0) return;
+    const start = coverageStart(lines);
+    if (start && date < start) throw invalid(`Date antérieure au début de l'historique des parts du compte (le ${frDay(start)})`);
+    if (!start && date < today()) throw invalid("Historique des parts incomplet : opération datée du jour seulement");
+  }
+
+  const positive = (x: number, what: string) => {
+    if (!(x > 0)) throw invalid(`${what} : nombre positif attendu`);
+    return x;
+  };
+
+  /** Applique `op` dans le profil `pid` sous l'id `id` et l'enregistre au journal. */
+  function applyOp(pid: string, op: Op, id: string, reuseLine?: string): OperationRecord {
+    const d = profileData(pid);
+    if ("date" in op && op.date > today()) throw invalid(`Date dans le futur : ${frDay(op.date)}`);
+    const now = stamp();
+    const effects: OpEffect[] = [];
+    const record = (date: string, accountId: string | null): OperationRecord =>
+      ({ id, kind: op.kind, date, account_id: accountId, request: clone(op), effects, created_at: now, modified_at: now });
+
+    if (op.kind === "property_valuation") {
+      if (!op.targets.some((t) => t.profile_id === pid)) throw invalid("Le relevé doit viser un bien du profil");
+      for (const t of op.targets) {
+        const td = profileData(t.profile_id);
+        if (!td.properties.some((x) => x.id === t.property_id)) throw invalid(`Bien inconnu : « ${t.property_id} »`);
+        const last = td.property_updates
+          .filter((u) => u.property_id === t.property_id && u.date <= op.date)
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .pop();
+        const u = valuate(td, t.property_id, op.date, op.estimated_value, op.crd ?? last?.crd ?? 0, id);
+        effects.push({ type: "property_update", profile_id: t.profile_id, update_id: u.id });
+      }
+      const r = record(op.date, null);
+      for (const t of op.targets) (profileData(t.profile_id).operations ??= []).push(t.profile_id === pid ? r : clone(r));
+      return r;
+    }
+
+    const accountId = accountOfOp(d, op);
+    if (!accountId) throw invalid("Ligne inconnue");
+    accountOf(d, accountId);
+    const anchor = lastAnchorDate(accountId, d.entries, d.operations ?? [], id);
+    // Enregistrée d'abord : ses propres saisies de relevé comptent comme soldes constatés.
+    const r = record(op.kind === "position_fix" ? today() : op.date, accountId);
+    (d.operations ??= []).push(r);
+    const movement = (date: string) => {
+      if (anchor && date < anchor) throw invalid(`Date antérieure au dernier relevé du compte (le ${frDay(anchor)})`);
+    };
+    switch (op.kind) {
+      case "deposit":
+        movement(op.date);
+        effects.push(opEntry(d, id, accountId, op.date, positive(op.amount, "Montant"), !!op.deductible, { delta: op.amount }));
+        break;
+      case "withdrawal":
+        movement(op.date);
+        effects.push(opEntry(d, id, accountId, op.date, -positive(op.amount, "Montant"), false, { delta: -op.amount }));
+        break;
+      case "interest":
+        movement(op.date);
+        effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: positive(op.amount, "Montant") }));
+        break;
+      case "dividend":
+        if (op.reinvest) {
+          const p = lineOf(d, op.reinvest.position_id, accountId);
+          checkCoverage(d, accountId, op.date);
+          const n = positive(op.amount, "Montant") / positive(op.reinvest.price, "Cours");
+          const [s0, a0] = [p.shares, p.avg_cost];
+          effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, op.amount, a0)));
+          repricePosition(d, p);
+        } else {
+          movement(op.date);
+          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: positive(op.amount, "Montant") }));
+        }
+        break;
+      case "correction":
+        effects.push(opEntry(d, id, accountId, op.date, 0, false, { balance: op.balance }));
+        break;
+      case "releve": {
+        effects.push(opEntry(d, id, accountId, op.date, op.contribution ?? 0, !!op.deductible, { balance: op.balance }));
+        if (op.positions?.length) checkCoverage(d, accountId, op.date);
+        for (const line of op.positions ?? []) {
+          const p = lineOf(d, line.position_id, accountId);
+          const delta = line.shares - sharesBase(p, op.date);
+          if (Math.abs(delta) > 1e-9) effects.push(changeShares(d, p, op.date, delta));
+          if (line.avg_cost != null && line.avg_cost !== p.avg_cost) effects.push(setAvg(p, line.avg_cost));
+          repricePosition(d, p);
+        }
+        break;
+      }
+      case "buy": {
+        const n = positive(op.shares, "Parts");
+        const price = positive(op.price, "Cours");
+        const paid = op.paid ?? true;
+        const dep = round2(op.deposit ?? 0);
+        const anchored = anchor != null && op.date < anchor;
+        if (paid && anchored && dep > 0) throw invalid(`Versement impossible avant le dernier relevé du compte (le ${frDay(anchor!)})`);
+        checkCoverage(d, accountId, op.date);
+        let p: Position;
+        if (op.position_id) p = lineOf(d, op.position_id, accountId);
+        else if (op.new_line) {
+          const kept = reuseLine ? findPosition(d, reuseLine) : undefined;
+          if (kept) p = kept;
+          else {
+            const ticker = op.new_line.ticker.trim();
+            if (!ticker) throw invalid("Nouvelle ligne : symbole manquant");
+            p = {
+              id: reuseLine ?? newId(), account_id: accountId, ticker, label: op.new_line.label?.trim() || ticker,
+              shares: 0, avg_cost: price, shares_history: [], asset_class: op.new_line.asset_class ?? null,
+            };
+            d.positions.push(p);
+            effects.push({ type: "position_created", position_id: p.id });
+          }
+        } else throw invalid("Achat : une ligne détenue (position_id) ou une nouvelle ligne (new_line)");
+        const [s0, a0] = [p.shares, p.avg_cost];
+        effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, n * price, price)));
+        repricePosition(d, p);
+        if (paid && !anchored) {
+          if (dep > 0) effects.push(opEntry(d, id, accountId, op.date, dep, false, { delta: dep }));
+          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: -round2(n * price) }));
+        }
+        break;
+      }
+      case "sell": {
+        const n = positive(op.shares, "Parts");
+        const price = positive(op.price, "Cours");
+        const p = lineOf(d, op.position_id, accountId);
+        checkCoverage(d, accountId, op.date);
+        effects.push(changeShares(d, p, op.date, -n));
+        if (!(anchor != null && op.date < anchor)) effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: round2(n * price) }));
+        break;
+      }
+      case "position_fix": {
+        const p = findPosition(d, op.position_id)!;
+        const delta = op.shares - sharesBase(p, today());
+        if (Math.abs(delta) > 1e-9) effects.push(changeShares(d, p, today(), delta));
+        if (op.avg_cost !== p.avg_cost) effects.push(setAvg(p, op.avg_cost));
+        if (op.asset_class && op.asset_class !== p.asset_class) {
+          effects.push({ type: "asset_class", position_id: p.id, before: p.asset_class ?? null });
+          p.asset_class = op.asset_class;
+        }
+        repricePosition(d, p);
+        break;
+      }
+    }
+    return r;
+  }
+
+  /** Défait l'opération `id` et la retire de chaque journal qui l'enregistre. */
+  function undoOp(pid: string, id: string): { record: OperationRecord; at: number } {
+    const d = profileData(pid);
+    const at = (d.operations ?? []).findIndex((o) => o.id === id);
+    if (at < 0) throw new ApiError(404, `Opération introuvable : « ${id} »`);
+    const record = d.operations![at];
+    for (const e of [...record.effects].reverse()) {
+      switch (e.type) {
+        case "entry":
+          removeOpEntry(d, e.entry_id);
+          break;
+        case "shares": {
+          const p = findPosition(d, e.position_id);
+          if (!p) break;
+          const hist = (p.shares_history ?? []).map((h) => (h.date >= e.date ? { ...h, shares: round6(h.shares - e.delta) } : h));
+          p.shares_history = e.row_created ? hist.filter((h) => h.date !== e.date) : hist;
+          p.shares = Math.max(0, round6(p.shares - e.delta));
+          repricePosition(d, p);
+          break;
+        }
+        case "avg_cost": {
+          const p = findPosition(d, e.position_id);
+          if (p && p.avg_cost === e.after) p.avg_cost = e.before;
+          break;
+        }
+        case "asset_class": {
+          const p = findPosition(d, e.position_id);
+          if (p) p.asset_class = e.before;
+          break;
+        }
+        case "position_created": {
+          const targeted = d.operations!.some(
+            (o) => o.id !== id && o.effects.some((x) => (x.type === "shares" || x.type === "avg_cost") && x.position_id === e.position_id),
+          );
+          const p = findPosition(d, e.position_id);
+          if (p && !targeted && Math.abs(p.shares) < 1e-9) {
+            d.positions = d.positions.filter((x) => x.id !== p.id);
+            repricePosition(d, p, true);
+          }
+          break;
+        }
+        case "property_update":
+          if (data[e.profile_id]) unvaluate(data[e.profile_id], e.update_id);
+          break;
+        default:
+          break;
+      }
+    }
+    for (const h of Object.values(data)) if (h.operations) h.operations = h.operations.filter((o) => o.id !== id);
+    return { record, at };
+  }
+
+  /** Tout ou rien, comme une transaction : l'état d'avant revient sur un refus. */
+  function atomically<T>(fn: () => T): T {
+    const snapshot = clone(data);
+    try {
+      return fn();
+    } catch (e) {
+      for (const k of Object.keys(data)) delete data[k];
+      Object.assign(data, snapshot);
+      throw e;
+    }
+  }
+
+  function checkExpectedCash(pid: string, ops: Op[], expected: number | null | undefined): void {
+    if (expected == null) return;
+    const d = profileData(pid);
+    const accounts = [...new Set(ops.map((op) => accountOfOp(d, op)).filter((x): x is string => !!x))];
+    if (accounts.length !== 1) throw invalid("expected_cash : les opérations doivent viser un seul compte");
+    if (Math.abs(cashOf(d, accounts[0]) - expected) > 0.005) {
+      throw conflict("Les espèces de ce compte ont changé entre-temps : recharge puis recommence.");
+    }
+  }
+
+  /** Relevé de bien ; la valeur nette suit s'il devient le dernier. */
+  function valuate(d: DashboardData, propertyId: string, date: string, estimatedValue: number, crd: number, operationId?: string): PropertyUpdate {
+    const isLatest = d.property_updates.every((u) => u.property_id !== propertyId || u.date <= date);
+    const update: PropertyUpdate = {
+      id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd, ...(operationId ? { operation_id: operationId } : {}),
+    };
+    d.property_updates.push(update);
+    if (isLatest) setPropertySummary(d, propertyId, date, estimatedValue, crd);
+    return update;
+  }
+
+  function unvaluate(d: DashboardData, updateId: string): void {
+    const u = d.property_updates.find((x) => x.id === updateId);
+    if (!u) return;
+    d.property_updates = d.property_updates.filter((x) => x.id !== updateId);
+    const latest = d.property_updates.filter((x) => x.property_id === u.property_id).sort((a, b) => a.date.localeCompare(b.date)).pop();
+    const purchase = d.properties.find((p) => p.id === u.property_id)?.purchase_price ?? 0;
+    setPropertySummary(d, u.property_id, u.date, latest?.estimated_value ?? purchase, latest?.crd ?? 0);
+  }
+
+  function setPropertySummary(d: DashboardData, propertyId: string, date: string, estimatedValue: number, crd: number): void {
+    const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
+    if (!summary) return;
+    const equity = (estimatedValue - crd) * summary.share;
+    const delta = equity - summary.equity;
+    Object.assign(summary, { estimated_value: estimatedValue, crd, equity });
+    d.net_worth.total_equity += delta;
+    d.net_worth.total += delta;
+    if (delta) shiftSeries(d.history, date, delta);
+  }
+
   const handlers: Handlers = {
     // --- profils
     get_profiles: () => clone(profiles),
@@ -297,7 +672,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const year = Number(today().slice(0, 4));
       return clone({
         format: "scrat-export",
-        schema_version: 1,
+        schema_version: 2,
         app_version: "démo",
         exported_at: stamp(),
         profiles,
@@ -480,21 +855,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
       const d = cur();
-      const property = d.properties.find((p) => p.id === propertyId);
-      if (!property) throw new Error(`Bien inconnu : « ${propertyId} »`);
-      const isLatest = d.property_updates.every((u) => u.property_id !== propertyId || u.date <= date);
-      const update: PropertyUpdate = { id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd };
-      d.property_updates.push(update);
-      const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
-      if (isLatest && summary) {
-        const equity = (estimatedValue - crd) * summary.share;
-        const delta = equity - summary.equity;
-        Object.assign(summary, { estimated_value: estimatedValue, crd, equity });
-        d.net_worth.total_equity += delta;
-        d.net_worth.total += delta;
-        if (delta) shiftSeries(d.history, date, delta);
-      }
-      return clone(update);
+      if (!d.properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
+      return clone(valuate(d, propertyId, date, estimatedValue, crd));
     },
 
     // --- titres
@@ -534,6 +896,46 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (!p) return false;
       d.positions = d.positions.filter((x) => x.id !== positionId);
       repricePosition(d, p, true);
+      return true;
+    },
+
+    // --- opérations atomiques
+    apply_operation: ({ profileId, ops, replaces, expectedCash }) => {
+      const pid = profileId || current;
+      profileData(pid);
+      if (ops.length === 0 && !replaces?.length) throw invalid("Aucune opération");
+      return clone(atomically(() => {
+        checkExpectedCash(pid, ops, expectedCash);
+        const order = (replaces ?? []).map((id) => {
+          const at = (profileData(pid).operations ?? []).findIndex((o) => o.id === id);
+          if (at < 0) throw new ApiError(404, `Opération introuvable : « ${id} »`);
+          return { id, at };
+        });
+        for (const { id } of order.sort((a, b) => b.at - a.at)) undoOp(pid, id);
+        return ops.map((op) => applyOp(pid, op, newId()));
+      }));
+    },
+    update_operation: ({ profileId, operationId, op, expectedCash }) => {
+      const pid = profileId || current;
+      return clone(atomically(() => {
+        checkExpectedCash(pid, [op], expectedCash);
+        const { record, at } = undoOp(pid, operationId);
+        const created = record.effects.find((e) => e.type === "position_created");
+        const reuse = created?.type === "position_created" && op.kind === "buy" && op.new_line ? created.position_id : undefined;
+        const next = applyOp(pid, op, operationId, reuse);
+        next.created_at = record.created_at;
+        for (const h of Object.values(data)) {
+          const i = (h.operations ?? []).findIndex((o) => o.id === operationId);
+          if (i < 0) continue;
+          const [moved] = h.operations!.splice(i, 1);
+          moved.created_at = record.created_at;
+          h.operations!.splice(Math.min(at, h.operations!.length), 0, moved);
+        }
+        return next;
+      }));
+    },
+    delete_operation: ({ profileId, operationId }) => {
+      atomically(() => undoOp(profileId || current, operationId));
       return true;
     },
 

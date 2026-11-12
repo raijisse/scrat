@@ -1,4 +1,5 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord } from "./types";
+import { ApiError } from "./api-error";
 
 let _apiBase = "";
 
@@ -57,7 +58,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
     // The server answers business errors with a user-facing French message
     // (e.g. "Impossible de supprimer le dernier profil"): surface it.
     const detail = typeof res.text === "function" ? await res.text().catch(() => "") : "";
-    throw new Error(detail.trim() || `${res.status} ${res.statusText}`);
+    throw new ApiError(res.status, detail.trim() || `${res.status} ${res.statusText}`);
   }
   return res.json();
 }
@@ -416,6 +417,38 @@ export function addProperty(
     purchase_price: purchasePrice,
     share,
   });
+}
+
+/** Un lot d'opérations en une écriture (tout ou rien) ; rend les opérations créées. */
+export function applyOperation(
+  profile: string,
+  ops: Op[],
+  replaces: string[],
+  expectedCash: number | null,
+): Promise<OperationRecord[]> {
+  return postJson(`/api/operation/${profile}`, { ops, replaces, expected_cash: expectedCash });
+}
+
+/** Modifie une opération : défaite puis rejouée sous le même id, en une écriture. */
+export function updateOperation(
+  profile: string,
+  operationId: string,
+  op: Op,
+  expectedCash: number | null,
+): Promise<OperationRecord> {
+  return fetch(`${_apiBase}/api/operation/${profile}/${encodeURIComponent(operationId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ op, expected_cash: expectedCash }),
+  }).then((r) => handleResponse(r));
+}
+
+/** Supprime une opération et tout ce qu'elle a fait. */
+export function deleteOperation(profile: string, operationId: string): Promise<boolean> {
+  return fetch(`${_apiBase}/api/operation/${profile}/${encodeURIComponent(operationId)}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  }).then((r) => handleResponse(r));
 }
 
 export function setHousehold(household: Household): Promise<boolean> {

@@ -61,6 +61,8 @@ export interface Entry {
   contribution: number;
   balance: number;
   deductible?: boolean;
+  /** Opération qui a créé la saisie ; absente sur une saisie d'avant le journal. */
+  operation_id?: string | null;
   /** RFC3339, estampillé par le backend (default epoch sur les anciennes entrées).
    *  Départage de récence à date égale — l'ordre du tableau n'est PAS fiable après
    *  une sync (le merge trie par id, cf. src-tauri/src/sync.rs). */
@@ -114,6 +116,7 @@ export interface PropertyUpdate {
   date: string;
   estimated_value: number;
   crd: number;
+  operation_id?: string | null;
 }
 
 export interface PropertySummary {
@@ -355,4 +358,73 @@ export interface DashboardData {
   /** Niveaux des indices aux dates où le front rejoue des flux (foyer,
    *  fenêtres d'un compte). Absent des caches et serveurs antérieurs. */
   benchmark_levels?: BenchmarkLevels;
+  /** Journal des opérations (format 2). Absent des caches et serveurs antérieurs. */
+  operations?: OperationRecord[];
+}
+
+// ─── Opérations atomiques (src-tauri/src/storage/operations.rs) ──────────────
+
+export type OpKind =
+  | "deposit"
+  | "withdrawal"
+  | "interest"
+  | "dividend"
+  | "correction"
+  | "releve"
+  | "buy"
+  | "sell"
+  | "position_fix"
+  | "property_valuation";
+
+export interface ReleveLine {
+  position_id: string;
+  shares: number;
+  avg_cost?: number;
+}
+
+export interface ValuationTarget {
+  profile_id: string;
+  property_id: string;
+}
+
+/** Un geste, tel que le serveur l'applique (soldes calculés côté serveur). */
+export type Op =
+  | { kind: "deposit"; account_id: string; date: string; amount: number; deductible?: boolean }
+  | { kind: "withdrawal"; account_id: string; date: string; amount: number }
+  | { kind: "interest"; account_id: string; date: string; amount: number }
+  | { kind: "dividend"; account_id: string; date: string; amount: number; reinvest?: { position_id: string; price: number } }
+  | { kind: "correction"; account_id: string; date: string; balance: number }
+  | {
+      kind: "releve"; account_id: string; date: string; balance: number;
+      contribution?: number; deductible?: boolean; positions?: ReleveLine[];
+    }
+  | {
+      kind: "buy"; account_id: string; date: string;
+      position_id?: string; new_line?: { ticker: string; label?: string; asset_class?: AssetClass };
+      shares: number; price: number; deposit?: number; paid?: boolean;
+    }
+  | { kind: "sell"; account_id: string; date: string; position_id: string; shares: number; price: number }
+  | { kind: "position_fix"; position_id: string; shares: number; avg_cost: number; asset_class?: AssetClass }
+  | { kind: "property_valuation"; date: string; estimated_value: number; crd?: number; targets: ValuationTarget[] };
+
+/** Ce qu'une opération a changé (pour l'annuler) ; le front lit ses saisies et ses parts. */
+export type OpEffect =
+  | { type: "entry"; entry_id: string }
+  | { type: "position_created"; position_id: string }
+  | { type: "shares"; position_id: string; date: string; delta: number; row_created: boolean }
+  | { type: "avg_cost"; position_id: string; before: number; after: number; basis: number }
+  | { type: "asset_class"; position_id: string; before: AssetClass | null }
+  | { type: "total_deposits"; account_id: string; delta: number }
+  | { type: "property_update"; profile_id: string; update_id: string };
+
+/** Une opération enregistrée : se modifie (PUT) ou se supprime (DELETE) d'un appel. */
+export interface OperationRecord {
+  id: string;
+  kind: OpKind;
+  date: string;
+  account_id?: string | null;
+  request: Op;
+  effects: OpEffect[];
+  created_at: string;
+  modified_at: string;
 }

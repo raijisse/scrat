@@ -64,6 +64,9 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   delete_position: { positionId: "pos" },
   get_portfolio: { accountId: "acc" },
   search_ticker: { query: "world" },
+  apply_operation: { ops: [{ kind: "deposit", account_id: "acc", date: "2026-01-01", amount: 10 }], expectedCash: 100 },
+  update_operation: { profileId: "bob", operationId: "op1", op: { kind: "correction", account_id: "acc", date: "2026-01-01", balance: 5 } },
+  delete_operation: { operationId: "op1" },
   set_household: {
     household: { id: "h1", label: "Foyer", parts: 2, declarants: [{ profile_id: "alice", taxable_income: 40000 }] },
   },

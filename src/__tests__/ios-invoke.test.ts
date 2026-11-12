@@ -89,6 +89,19 @@ describe("createIosInvoke", () => {
     expect(getOffline()).toBe(false);
   });
 
+  it.each(["apply_operation", "update_operation", "delete_operation"])(
+    "%s est une écriture : refusée hors ligne sans tentative",
+    async (cmd) => {
+      setOffline(true);
+      const api = fakeApi({ applyOperation: vi.fn(), updateOperation: vi.fn(), deleteOperation: vi.fn() });
+      const invoke = createIosInvoke(api);
+      await expect(invoke(cmd, { ops: [], operationId: "o1", op: {} })).rejects.toBeInstanceOf(OfflineError);
+      expect(api.applyOperation).not.toHaveBeenCalled();
+      expect(api.updateOperation).not.toHaveBeenCalled();
+      expect(api.deleteOperation).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["set_account_asset_class", "set_position_asset_class"])(
     "%s est une écriture : refusée hors ligne sans tentative",
     async (cmd) => {

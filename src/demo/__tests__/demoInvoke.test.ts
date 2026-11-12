@@ -2,7 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
 import { DEMO_PROFILES } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
-import type { DashboardData, Entry, Position, Profile } from "../../types";
+import type { DashboardData, Entry, OperationRecord, Position, Profile } from "../../types";
+import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
 import sam from "../fixtures/sam.json";
 
@@ -217,6 +218,94 @@ describe("démo : écritures simulées en mémoire", () => {
   });
 });
 
+describe("démo : opérations, sans réseau", () => {
+  const cashOf = (d: DashboardData, accountId: string) =>
+    d.entries.filter((e) => e.account_id === accountId).sort((a, b) => a.date.localeCompare(b.date)).pop()!.balance;
+
+  it("un versement : solde calculé, saisie liée à l'opération, journal ; le supprimer rend l'état d'avant", async () => {
+    const invoke = demo();
+    const before = await all(invoke);
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 100 }], expectedCash: 130 });
+    let d = await all(invoke);
+    expect(cashOf(d, "pea")).toBe(230);
+    expect(d.entries.find((e) => e.operation_id === op.id)).toMatchObject({ contribution: 100, balance: 230 });
+    expect(d.operations?.map((o) => o.id)).toEqual([op.id]);
+    expect(balanceOf(d, "pea")).toBeCloseTo(balanceOf(before, "pea") + 100, 6);
+    await invoke("delete_operation", { operationId: op.id });
+    d = await all(invoke);
+    expect(d.entries).toEqual(before.entries);
+    expect(d.operations).toEqual([]);
+    expect(d.net_worth.total).toBeCloseTo(before.net_worth.total, 6);
+  });
+
+  it("modifier rejoue l'opération sous le même id", async () => {
+    const invoke = demo();
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 100 }] });
+    const next: OperationRecord = await invoke("update_operation", { operationId: op.id, op: { kind: "withdrawal", account_id: "pea", date: TODAY, amount: 30 } });
+    expect(next.id).toBe(op.id);
+    const d = await all(invoke);
+    expect(cashOf(d, "pea")).toBe(100);
+    expect(d.entries.filter((e) => e.operation_id === op.id)).toHaveLength(1);
+  });
+
+  it("achat d'une nouvelle ligne avec versement préalable, puis suppression", async () => {
+    const invoke = demo();
+    const before = await all(invoke);
+    const [op]: OperationRecord[] = await invoke("apply_operation", {
+      ops: [{ kind: "buy", account_id: "pea", date: TODAY, new_line: { ticker: "MC.PA", label: "LVMH" }, shares: 1, price: 600, deposit: 500, paid: true }],
+    });
+    let d = await all(invoke);
+    expect(d.positions.find((p) => p.ticker === "MC.PA")).toMatchObject({ shares: 1, avg_cost: 600 });
+    expect(cashOf(d, "pea")).toBe(30);
+    await invoke("delete_operation", { operationId: op.id });
+    d = await all(invoke);
+    expect(d.positions.some((p) => p.ticker === "MC.PA")).toBe(false);
+    expect(cashOf(d, "pea")).toBe(130);
+    expect(balanceOf(d, "pea")).toBeCloseTo(balanceOf(before, "pea"), 6);
+  });
+
+  it("refus comme le serveur : espèces vues périmées (409), mouvement avant le dernier relevé (400), lot invalide sans écriture", async () => {
+    const invoke = demo();
+    const before = await all(invoke);
+    const stale = invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 1 }], expectedCash: 99 });
+    await expect(stale).rejects.toBeInstanceOf(ApiError);
+    await expect(stale).rejects.toMatchObject({ status: 409 });
+    await expect(invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: "2026-09-01", amount: 1 }] }))
+      .rejects.toMatchObject({ status: 400, message: "Date antérieure au dernier relevé du compte (le 03/10/2026)" });
+    await expect(invoke("apply_operation", {
+      ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 10 }, { kind: "withdrawal", account_id: "pea", date: TODAY, amount: 10000 }],
+    })).rejects.toMatchObject({ status: 409 });
+    expect(await all(invoke)).toEqual(before);
+  });
+
+  it("étape refaite : `replaces` défait l'ancien relevé dans la même écriture", async () => {
+    const invoke = demo();
+    const [first]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "releve", account_id: "ldds", date: TODAY, balance: 7000, contribution: 400 }] });
+    await invoke("apply_operation", { ops: [{ kind: "releve", account_id: "ldds", date: TODAY, balance: 7100, contribution: 500 }], replaces: [first.id] });
+    const d = await all(invoke);
+    expect(d.entries.filter((e) => e.account_id === "ldds" && e.date === TODAY).map((e) => e.balance)).toEqual([7100]);
+    expect(d.operations).toHaveLength(1);
+  });
+
+  it("relevé d'un bien commun : une opération, une copie par profil, supprimée partout", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    const targets = [{ profile_id: "camille", property_id: apt }, { profile_id: "sam", property_id: apt }];
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 400000, crd: 150000, targets }] });
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(d.property_updates.find((u) => u.operation_id === op.id)).toMatchObject({ estimated_value: 400000, crd: 150000 });
+      expect(d.operations?.map((o) => o.id)).toEqual([op.id]);
+    }
+    await invoke("delete_operation", { operationId: op.id });
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(d.property_updates.some((u) => u.operation_id === op.id)).toBe(false);
+      expect(d.operations).toEqual([]);
+    }
+  });
+});
+
 describe("démo : couverture des commandes", () => {
   it("répond à toutes les commandes du front, sans aucun appel réseau", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -225,6 +314,7 @@ describe("démo : couverture des commandes", () => {
     const pos = d.positions[0];
     const entry = d.entries[0];
     const hh = d.households[0];
+    const [existing]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 5 }] });
     const ARGS: Record<string, Record<string, unknown> | undefined> = {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
@@ -254,6 +344,9 @@ describe("démo : couverture des commandes", () => {
       delete_position: { positionId: pos.id },
       get_portfolio: { accountId: "pea" },
       search_ticker: { query: "a" },
+      apply_operation: { profileId: "camille", ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 10 }] },
+      update_operation: { operationId: existing.id, op: { kind: "deposit", account_id: "ldds", date: TODAY, amount: 7 } },
+      delete_operation: { operationId: existing.id },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
       simulate_per_contribution: { householdId: hh.id, extra: 100 },
