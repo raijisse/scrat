@@ -16,6 +16,7 @@ use crate::storage::{self, Account, Entry, Position, Property, PropertyUpdate, B
 use crate::aggregation::MonthlySnapshot;
 use crate::projection::Projection;
 use crate::net_worth::NetWorth;
+use crate::history::PeriodPerf;
 use chrono::{Datelike, Local};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -59,6 +60,9 @@ pub struct DashboardData {
     pub account_history: HashMap<String, Vec<crate::history::DailyPoint>>,
     /// Rendement money-weighted (XIRR) « Tout » par compte d'investissement.
     pub account_returns: HashMap<String, crate::history::PerfStat>,
+    /// Niveaux (dividendes réinvestis) de chaque indice de référence aux dates
+    /// où le front rejoue des flux lui-même : ticker → date → niveau.
+    pub benchmark_levels: HashMap<String, std::collections::BTreeMap<chrono::NaiveDate, f64>>,
 }
 
 #[cfg(feature = "tauri-app")]
@@ -86,8 +90,15 @@ pub async fn build_dashboard_data(
     let data = storage::load_data(profile).map_err(se)?;
     let today = Local::now().date_naive();
 
+    // Comparaison à un indice : seulement s'il y a un rendement à comparer, et
+    // en euros (les ETF de référence sont cotés en euros).
+    let benchmark_on = data.currency == "EUR" && data.accounts.iter().any(|a| a.envelope_type.is_investment());
+
     // Ensure quotes are loaded before reading cache
-    let tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+    let mut tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+    if benchmark_on {
+        tickers.extend(crate::benchmark::BENCHMARK_TICKERS.iter().map(|t| t.to_string()));
+    }
     quotes::ensure_loaded(cache, &tickers).await;
     // Ensure FX pairs for any non-base quote currencies, so foreign positions
     // convert to the base currency instead of being summed at face value.
@@ -179,8 +190,8 @@ pub async fn build_dashboard_data(
     };
 
     // Daily history: fill the price cache's missing tail, then compute
-    let (history, period_perf, account_history, dividends_received) = {
-        let mut price_hist = crate::price_history::load();
+    let mut price_hist = crate::price_history::load();
+    let (history, mut period_perf, account_history, dividends_received) = {
         if let Some(earliest) = crate::history::earliest_date(&data) {
             let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
             hist_tickers.sort();
@@ -195,7 +206,38 @@ pub async fn build_dashboard_data(
         let dividends_received = crate::history::compute_dividends(&data, &price_hist);
         (history, period_perf, account_history, dividends_received)
     };
-    let account_returns = crate::history::account_returns(&data, &account_history, today);
+    let mut account_returns = crate::history::account_returns(&data, &account_history, today);
+
+    // Les mêmes flux rejoués sur chaque indice (benchmark.rs), et les niveaux
+    // aux dates où le front rejoue lui-même (foyer fusionné, fenêtres d'un compte).
+    let benchmark_levels = if benchmark_on {
+        let mut dates = crate::benchmark::replay_dates(&data, &account_history, today);
+        {
+            let windows = [&period_perf.m1, &period_perf.m3, &period_perf.y1, &period_perf.ytd, &period_perf.all];
+            dates.extend(crate::benchmark::flow_dates(windows.into_iter().flatten().chain(account_returns.values())));
+        }
+        if let Some(first) = dates.first().copied() {
+            if crate::benchmark::ensure_index_history(&mut price_hist, first, today).await && scope == Scope::Owner {
+                crate::price_history::save(&price_hist);
+            }
+        }
+        let live: HashMap<String, f64> = {
+            let c = cache.read().await;
+            crate::benchmark::BENCHMARK_TICKERS
+                .iter()
+                .filter_map(|t| c.quotes.get(*t).filter(|q| q.currency == "EUR").map(|q| (t.to_string(), q.price)))
+                .collect()
+        };
+        let PeriodPerf { m1, m3, y1, ytd, all } = &mut period_perf;
+        let stats: Vec<&mut crate::history::PerfStat> = [m1, m3, y1, ytd, all]
+            .into_iter()
+            .filter_map(|w| w.as_mut())
+            .chain(account_returns.values_mut())
+            .collect();
+        crate::benchmark::attach_all(&data.currency, &price_hist, &dates, today, &live, stats)
+    } else {
+        HashMap::new()
+    };
 
     let maturities = crate::envelopes::compute_maturities(&data, today);
     let line_gains: HashMap<String, f64> =
@@ -249,7 +291,7 @@ pub async fn build_dashboard_data(
         tax_savings,
         ceiling_status,
         households,
-        history, period_perf, dividends_received, account_history, account_returns,
+        history, period_perf, dividends_received, account_history, account_returns, benchmark_levels,
     })
 }
 

@@ -1,6 +1,7 @@
 pub mod aggregation;
 pub mod allocation;
 pub mod backup;
+pub mod benchmark;
 pub mod commands;
 pub mod envelopes;
 pub mod exit_tax;

@@ -75,14 +75,14 @@ fn attempts() -> &'static Mutex<HashMap<String, NaiveDate>> {
     ATTEMPTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn already_attempted(ticker: &str, until: NaiveDate) -> bool {
+pub(crate) fn already_attempted(ticker: &str, until: NaiveDate) -> bool {
     attempts()
         .lock()
         .map(|m| m.get(ticker) == Some(&until))
         .unwrap_or(false)
 }
 
-fn mark_attempted(ticker: &str, until: NaiveDate) {
+pub(crate) fn mark_attempted(ticker: &str, until: NaiveDate) {
     if let Ok(mut m) = attempts().lock() {
         m.insert(ticker.to_string(), until);
     }
