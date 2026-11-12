@@ -36,7 +36,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
         interestRate={0.03}
       />,
     );
-    fireEvent.click(screen.getByLabelText(/intérêts composés/i));
+    fireEvent.click(screen.getByRole("switch", { name: "Intérêts composés" }));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith(
         "set_projection_interest",
@@ -61,7 +61,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
     );
 
     // État initial : toggle décoché, donc le slider n'est pas affiché.
-    expect(screen.getByLabelText(/intérêts composés/i)).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Intérêts composés" })).not.toBeChecked();
     expect(screen.queryByRole("slider")).toBeNull();
 
     // Le profil change → AppDataContext recharge de nouvelles valeurs, mais la
@@ -80,7 +80,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
       />,
     );
 
-    expect(screen.getByLabelText(/intérêts composés/i)).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Intérêts composés" })).toBeChecked();
     expect(screen.getByRole("slider")).toHaveValue("5");
   });
 
@@ -100,7 +100,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
       />,
     );
 
-    fireEvent.click(screen.getByLabelText(/intérêts composés/i));
+    fireEvent.click(screen.getByRole("switch", { name: "Intérêts composés" }));
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith(
@@ -127,6 +127,6 @@ describe("UltimateTargetCard — intérêts composés", () => {
       />,
     );
     expect(screen.getByRole("slider", { name: /placements/i })).toBeInTheDocument();
-    expect(screen.getByText("Placements au taux choisi, livrets à leur taux, hors immobilier.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Intérêts composés : définition" })).toHaveAttribute("title", "Placements au taux choisi, livrets à leur taux, hors immobilier.");
   });
 });

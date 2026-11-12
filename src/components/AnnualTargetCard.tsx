@@ -28,7 +28,6 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
           compact
           icon="target"
           title="Pas d'objectif cette année"
-          body="Fixe un solde de fin d'année dans le tableau ci-dessous."
         />
       </Card>
     );

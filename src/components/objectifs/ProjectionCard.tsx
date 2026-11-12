@@ -119,7 +119,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
     <Card className="proj-card">
       <CardHeader
         title="Projection du patrimoine"
-        sub={
+        info={
           rate === null
             ? "Tendance des 12 derniers mois, prolongée."
             : livrets?.length
@@ -139,8 +139,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
         <EmptyState
           compact
           icon="trend"
-          title="Pas encore assez d'historique"
-          body="Il faut au moins 3 mois de relevés."
+          title="Projection dès 3 mois de relevés."
         />
       ) : (
         <>
@@ -166,8 +165,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
         ) : (
           <>
             Effet marché sur 12 mois :{" "}
-            <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span> du
-            patrimoine financier moyen
+            <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span>
             {rate !== null && <> · hypothèse {fmtPct(rate, { ratio: true })}/an</>}
             {"\u00a0"}
             <InfoTip label="Effet marché sur 12 mois" text={IMPLIED_INFO} />
