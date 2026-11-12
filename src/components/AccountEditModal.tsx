@@ -5,6 +5,8 @@ import { CLASS_LABELS, ENVELOPE_LABELS, sidebarSection } from "../utils";
 import "./EntryFormModal.css";
 import "./EnvelopeEditModal.css";
 import { Icon } from "./icons/Icon";
+import { MASKED_CLASS, usePrivacyMask } from "./ui/AmountInput";
+import "./ui/AmountInput.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 
@@ -21,6 +23,9 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
   const [balance, setBalance] = useState(String(account.initial_balance));
   const [totalDeposits, setTotalDeposits] = useState(account.total_deposits != null ? String(account.total_deposits) : "");
   const [assetClass, setAssetClass] = useState<AssetClass | "">(account.asset_class ?? "");
+  // Mode confidentialité : montants pré-remplis masqués tant qu'on ne les retape pas.
+  const balanceMask = usePrivacyMask(balance);
+  const depositsMask = usePrivacyMask(totalDeposits);
   const [busy, setBusy] = useState(false);
 
   const onCloseRef = useRef(onClose);
@@ -100,15 +105,15 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
             {isLivret && (
               <div className="envelope-modal-field">
                 <label className="envelope-modal-label" htmlFor="edit-account-balance">Solde actuel</label>
-                <input id="edit-account-balance" className="form-input" type="number" step="any" value={balance} onChange={(e) => setBalance(e.target.value)} />
+                <input id="edit-account-balance" className={balanceMask.masked ? `form-input ${MASKED_CLASS}` : "form-input"} type="number" step="any" value={balance} onChange={(e) => { balanceMask.setTyped(e.target.value); setBalance(e.target.value); }} />
               </div>
             )}
             {!isLivret && (
               <div className="envelope-modal-field">
                 <label className="envelope-modal-label" htmlFor="edit-account-total-deposits">Total versé (optionnel)</label>
-                <input id="edit-account-total-deposits" className="form-input" type="number" step="any"
+                <input id="edit-account-total-deposits" className={depositsMask.masked ? `form-input ${MASKED_CLASS}` : "form-input"} type="number" step="any"
                   placeholder="Versements cumulés, hors gains"
-                  value={totalDeposits} onChange={(e) => setTotalDeposits(e.target.value)} />
+                  value={totalDeposits} onChange={(e) => { depositsMask.setTyped(e.target.value); setTotalDeposits(e.target.value); }} />
               </div>
             )}
             <div className="envelope-modal-actions">

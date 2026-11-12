@@ -11,3 +11,15 @@
     min-height: 44px;
   }
 }
+
+/* Mode confidentialité : montant pré-rempli masqué tant qu'on ne le retape pas
+   (cf. AmountInput). Points à la place des chiffres ; flou à défaut. */
+.amount-input--masked {
+  -webkit-text-security: disc;
+}
+@supports not (-webkit-text-security: disc) {
+  .amount-input--masked {
+    color: transparent;
+    text-shadow: 0 0 8px var(--text-primary);
+  }
+}

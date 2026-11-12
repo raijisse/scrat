@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { useMoney } from "../utils/money";
+import { usePrivacy } from "../PrivacyContext";
 import { EASE, ROUTE_MS } from "../motion";
 import "./NetWorthAreaChart.css";
 
@@ -168,6 +169,8 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
   const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
   useHorizonTransition(rootRef, data);
+  // Mode confidentialité : l'échelle de l'axe Y dirait le montant.
+  const { hidden } = usePrivacy();
   // Au-delà de 18 mois affichés, le jour n'aide plus : « nov. 2027 ».
   const spanDays = data.length > 1 ? (data[data.length - 1].t - data[0].t) / 86_400_000 : 0;
   const fmtTick = (t: number) =>
@@ -208,7 +211,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             orientation="right"
             domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
             tickFormatter={compactTick}
-            tick={{ fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
+            tick={hidden ? false : { fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
             tickLine={false}
             axisLine={false}
             width={52}

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { AccountEditModal } from "../AccountEditModal";
 import type { Account } from "../../types";
+import { PrivacyProvider, PRIVACY_KEY } from "../../PrivacyContext";
 
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -22,6 +23,22 @@ describe("AccountEditModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /Enregistrer/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("update_account", expect.objectContaining({ accountId: "l1", label: "Livret A — Eva", initialBalance: 5000 })));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it("mode confidentialité : solde et total versé pré-remplis masqués tant qu'on ne les retape pas", () => {
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    try {
+      const { unmount } = render(<PrivacyProvider><AccountEditModal account={livret} onClose={vi.fn()} onSaved={vi.fn()} /></PrivacyProvider>);
+      const balance = screen.getByLabelText("Solde actuel");
+      expect(balance).toHaveClass("amount-input--masked");
+      fireEvent.change(balance, { target: { value: "5100" } });
+      expect(balance).not.toHaveClass("amount-input--masked");
+      unmount();
+      render(<PrivacyProvider><AccountEditModal account={{ ...pea, total_deposits: 12000 } as Account} onClose={vi.fn()} onSaved={vi.fn()} /></PrivacyProvider>);
+      expect(screen.getByLabelText("Total versé (optionnel)")).toHaveClass("amount-input--masked");
+    } finally {
+      localStorage.removeItem(PRIVACY_KEY);
+    }
   });
 
   it("hides the balance field for an investment account and keeps its initial_balance unchanged", async () => {
