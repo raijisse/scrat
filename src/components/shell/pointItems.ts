@@ -30,8 +30,10 @@ export function countPointItems(
     const last = data.propertyUpdates
       .filter((u) => u.property_id === p.id)
       .reduce((m, u) => (u.date > m ? u.date : m), "");
+    // Un bien commun compte tant que sa copie la moins récente n'est pas du mois
+    // (même règle que buildPointSteps).
     const prev = lastByKey.get(key);
-    if (prev === undefined || last > prev) lastByKey.set(key, last);
+    if (prev === undefined || last < prev) lastByKey.set(key, last);
   }
   const properties = [...lastByKey.values()].filter((d) => d < monthStart).length;
   return { accounts, properties, total: accounts + properties };

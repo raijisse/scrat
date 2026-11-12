@@ -88,6 +88,25 @@ describe("buildPointSteps", () => {
     expect((jan.find((s) => s.key === "camille:livret-a") as CashStep).ambiguous).toBe(true);
   });
 
+  it("bien commun : reste à faire tant qu'une des copies n'a pas son relevé du mois, et s'écrit chez chacun", () => {
+    // Régression e2e : un point en vue profil (Régis) réestime SA copie du bien
+    // commun ; le point du foyer ne le proposait plus, la copie d'Eva restait
+    // sur l'ancienne valeur et le foyer additionnait deux estimations différentes.
+    const input = foyerInput();
+    input.propertyUpdates = [...input.propertyUpdates, { id: "u4", property_id: "sam:apt", date: "2026-11-05", estimated_value: 330000, crd: 199000 }];
+    const steps = buildPointSteps(input, FOYER, NOW);
+    const apt = steps.find((s) => s.kind === "property") as PropertyStep;
+    expect(apt).toBeDefined();
+    expect(apt.refs.map((r) => r.profileId)).toEqual(["camille", "sam"]);
+    // Pré-rempli avec le relevé le plus récent (celui de Sam).
+    expect([apt.lastDate, apt.lastValue, apt.lastCrd]).toEqual(["2026-11-05", 330000, 199000]);
+    expect(steps.length).toBe(countPointItems(input, NOW).total);
+    // Les deux copies relevées ce mois-ci : plus rien à faire.
+    input.propertyUpdates.push({ id: "u5", property_id: "camille:apt", date: "2026-11-06", estimated_value: 330000, crd: 199000 });
+    expect(buildPointSteps(input, FOYER, NOW).some((s) => s.kind === "property")).toBe(false);
+    expect(countPointItems(input, NOW).properties).toBe(0);
+  });
+
   it("`all` reprend aussi ce qui est à jour (refaire le point)", () => {
     expect(buildPointSteps(foyerInput(), FOYER, NOW, true).map((s) => s.key)).toContain("camille:fresh");
   });
