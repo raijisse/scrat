@@ -118,6 +118,17 @@ pub struct Changes {
     pub profiles: Option<Vec<Profile>>,
 }
 
+impl Changes {
+    /// Rien à écrire (une écriture qui n'a fait que lire).
+    pub fn is_empty(&self) -> bool {
+        self.trash.is_empty()
+            && self.data.is_empty()
+            && self.households.is_none()
+            && self.shares.is_none()
+            && self.profiles.is_none()
+    }
+}
+
 struct DataSlot {
     profile: String,
     data: AppData,
