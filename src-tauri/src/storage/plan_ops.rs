@@ -5,7 +5,7 @@
 
 use super::model::{validate_profile_id, AppData, EnvelopeType, Operation, StorageError};
 use super::operations::{apply_in_write, Op};
-use super::store::{write_with, Store};
+use super::store::{write_with, Store, Uow};
 use crate::plans::{
     close_at, due_dates, month_recorded, preset, propose, FeeModel, OccurrenceStatus, Overrides, PlanKind,
     PlanOccurrence, RecurringPlan,
@@ -219,55 +219,112 @@ pub fn confirm_occurrence(
     today: NaiveDate,
 ) -> Result<Confirmed, StorageError> {
     validate_profile_id(profile)?;
+    write_with(store, |uow| confirm_in(uow, profile, id, &request, prices, today))
+}
+
+/// Une échéance de « Tout confirmer » : `profile_id` absent = le profil de la route.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConfirmItem {
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    pub plan_id: String,
+    pub date: NaiveDate,
+    #[serde(default)]
+    pub overrides: Overrides,
+}
+
+/// `POST /api/plan-confirmations/{profile}`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConfirmBatch {
+    pub items: Vec<ConfirmItem>,
+}
+
+/// « Tout confirmer » : chaque échéance comme `confirm_occurrence`, toutes
+/// dans la même écriture — un geste, une requête, tout ou rien (foyer : les
+/// échéances de plusieurs profils).
+pub fn confirm_occurrences(
+    store: &dyn Store,
+    profile: &str,
+    batch: ConfirmBatch,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<Vec<Confirmed>, StorageError> {
+    validate_profile_id(profile)?;
+    if batch.items.is_empty() {
+        return Err(invalid("Aucune échéance à confirmer"));
+    }
+    for item in &batch.items {
+        if let Some(p) = item.profile_id.as_deref() {
+            validate_profile_id(p)?;
+        }
+    }
     write_with(store, |uow| {
-        let data = uow.data(profile)?;
-        let plan = data.plans.iter().find(|p| p.id == id).cloned().ok_or_else(|| plan_not_found(id))?;
-        let date = request.date;
-        check_due(data, &plan, date, today)?;
-        let envelope = envelope_of(data, &plan.account_id)?;
-        let ticker = match (plan.kind, plan.position_id.as_deref()) {
-            (PlanKind::Buy, Some(pid)) => Some(
-                data.positions
-                    .iter()
-                    .find(|p| p.id == pid && p.account_id == plan.account_id)
-                    .map(|p| p.ticker.clone())
-                    .ok_or_else(|| invalid(format!("Ligne inconnue sur ce compte : « {pid} »")))?,
-            ),
-            _ => None,
-        };
-        let close = ticker.as_deref().and_then(|t| close_at(prices, t, date));
-        let proposal = propose(&plan, envelope, close, &request.overrides).map_err(invalid)?;
-        // Versement PER : déduit, comme une saisie de versement par défaut.
-        let deductible = envelope == EnvelopeType::Per;
-        let deposit = Op::Deposit { account_id: plan.account_id.clone(), date, amount: plan.amount, deductible };
-        let op = match (plan.kind, proposal.shares, proposal.price) {
-            (PlanKind::Deposit, _, _) => deposit,
-            // Aucune part achetable (ou 0 saisi) : versement seul.
-            (PlanKind::Buy, Some(n), _) if n <= 0.0 => deposit,
-            (PlanKind::Buy, Some(n), Some(price)) => Op::Buy {
-                account_id: plan.account_id.clone(),
-                date,
-                position_id: plan.position_id.clone(),
-                new_line: None,
-                shares: n,
-                price,
-                deposit: plan.amount,
-                paid: true,
-                fees: proposal.fees,
-                deductible,
-            },
-            (PlanKind::Buy, _, _) => return Err(invalid(format!("Cours inconnu au {} : indique-le", fr(date)))),
-        };
-        let operation = apply_in_write(uow, profile, &op, today)?;
-        let occurrence = PlanOccurrence {
-            plan_id: plan.id.clone(),
-            date,
-            status: OccurrenceStatus::Confirmed,
-            operation_id: Some(operation.id.clone()),
-        };
-        uow.data_mut(profile)?.plan_occurrences.push(occurrence.clone());
-        Ok(Confirmed { occurrence, operation })
+        batch
+            .items
+            .iter()
+            .map(|item| {
+                let request = ConfirmRequest { date: item.date, overrides: item.overrides.clone() };
+                confirm_in(uow, item.profile_id.as_deref().unwrap_or(profile), &item.plan_id, &request, prices, today)
+            })
+            .collect()
     })
+}
+
+fn confirm_in(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    id: &str,
+    request: &ConfirmRequest,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<Confirmed, StorageError> {
+    let data = uow.data(profile)?;
+    let plan = data.plans.iter().find(|p| p.id == id).cloned().ok_or_else(|| plan_not_found(id))?;
+    let date = request.date;
+    check_due(data, &plan, date, today)?;
+    let envelope = envelope_of(data, &plan.account_id)?;
+    let ticker = match (plan.kind, plan.position_id.as_deref()) {
+        (PlanKind::Buy, Some(pid)) => Some(
+            data.positions
+                .iter()
+                .find(|p| p.id == pid && p.account_id == plan.account_id)
+                .map(|p| p.ticker.clone())
+                .ok_or_else(|| invalid(format!("Ligne inconnue sur ce compte : « {pid} »")))?,
+        ),
+        _ => None,
+    };
+    let close = ticker.as_deref().and_then(|t| close_at(prices, t, date));
+    let proposal = propose(&plan, envelope, close, &request.overrides).map_err(invalid)?;
+    // Versement PER : déduit, comme une saisie de versement par défaut.
+    let deductible = envelope == EnvelopeType::Per;
+    let deposit = Op::Deposit { account_id: plan.account_id.clone(), date, amount: plan.amount, deductible };
+    let op = match (plan.kind, proposal.shares, proposal.price) {
+        (PlanKind::Deposit, _, _) => deposit,
+        // Aucune part achetable (ou 0 saisi) : versement seul.
+        (PlanKind::Buy, Some(n), _) if n <= 0.0 => deposit,
+        (PlanKind::Buy, Some(n), Some(price)) => Op::Buy {
+            account_id: plan.account_id.clone(),
+            date,
+            position_id: plan.position_id.clone(),
+            new_line: None,
+            shares: n,
+            price,
+            deposit: plan.amount,
+            paid: true,
+            fees: proposal.fees,
+            deductible,
+        },
+        (PlanKind::Buy, _, _) => return Err(invalid(format!("Cours inconnu au {} : indique-le", fr(date)))),
+    };
+    let operation = apply_in_write(uow, profile, &op, today)?;
+    let occurrence = PlanOccurrence {
+        plan_id: plan.id.clone(),
+        date,
+        status: OccurrenceStatus::Confirmed,
+        operation_id: Some(operation.id.clone()),
+    };
+    uow.data_mut(profile)?.plan_occurrences.push(occurrence.clone());
+    Ok(Confirmed { occurrence, operation })
 }
 
 /// « Pas cette fois » : l'échéance `date` est enregistrée comme passée.
@@ -434,6 +491,7 @@ mod tests {
         pausing_proposes_nothing_and_resuming_starts_today,
         invalid_plans_are_refused_and_write_nothing,
         deleting_a_plan_its_account_or_its_line_drops_its_occurrences_only,
+        confirming_all_is_one_write_across_profiles_and_all_or_nothing,
     );
 
     fn a_new_plan_proposes_its_past_months_and_records_nothing(h: &dyn Harness) {
@@ -673,6 +731,54 @@ mod tests {
         // Un versement ne garde pas de ligne.
         let dep = add_plan(s, "regis", fields("per", PlanKind::Deposit, Some("cw8"))).unwrap();
         assert_eq!(dep.position_id, None);
+    }
+
+    fn confirming_all_is_one_write_across_profiles_and_all_or_nothing(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::replace_data(s, "eva", AppData { accounts: vec![account("livret", EnvelopeType::LivretA)], ..AppData::empty() })
+            .unwrap();
+        let plan = dca(s);
+        let eva = add_plan(s, "eva", fields("livret", PlanKind::Deposit, None)).unwrap();
+        let item = |profile: Option<&str>, id: &str, date: &str| ConfirmItem {
+            profile_id: profile.map(String::from),
+            plan_id: id.into(),
+            date: d(date),
+            overrides: Overrides::default(),
+        };
+        let all = |items: Vec<ConfirmItem>| confirm_occurrences(s, "regis", ConfirmBatch { items }, &prices(), today());
+        let both = || (state(s), serde_json::to_string(&s.load_data("eva").unwrap()).unwrap());
+        let before = both();
+
+        // Un refus (le même mois deux fois, une date non due, un plan d'un autre profil, rien) : rien d'écrit.
+        for items in [
+            vec![item(None, &plan.id, "2026-09-05"), item(None, &plan.id, "2026-09-05")],
+            vec![item(None, &plan.id, "2026-09-05"), item(Some("eva"), &eva.id, "2026-12-05")],
+            vec![item(None, &plan.id, "2026-09-05"), item(None, &eva.id, "2026-09-05")],
+            vec![],
+        ] {
+            assert!(all(items).is_err());
+            assert_eq!(both(), before, "refus : rien d'écrit");
+        }
+
+        let done = all(vec![
+            item(None, &plan.id, "2026-09-05"),
+            item(None, &plan.id, "2026-10-05"),
+            item(Some("eva"), &eva.id, "2026-09-05"),
+        ])
+        .unwrap();
+        assert_eq!(done.len(), 3);
+        let data = regis(s);
+        assert_eq!((data.operations.len(), data.plan_occurrences.len()), (2, 2));
+        assert_eq!(
+            data.plan_occurrences.iter().map(|o| o.operation_id.clone()).collect::<Vec<_>>(),
+            done[..2].iter().map(|c| Some(c.operation.id.clone())).collect::<Vec<_>>()
+        );
+        let eva_data = s.load_data("eva").unwrap();
+        assert_eq!(eva_data.plan_occurrences, std::slice::from_ref(&done[2].occurrence));
+        assert_eq!(cash(&eva_data, "livret"), 500.0);
+        assert_eq!(due(s), [(plan.id.clone(), d("2026-11-05"))]);
     }
 
     fn deleting_a_plan_its_account_or_its_line_drops_its_occurrences_only(h: &dyn Harness) {

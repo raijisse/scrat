@@ -932,6 +932,21 @@ async fn post_plan_confirm(
     Ok(Json(confirmed))
 }
 
+/// « Tout confirmer » : les échéances (de plusieurs profils en foyer) en une écriture.
+async fn post_plan_confirmations(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(batch): Json<storage::plan_ops::ConfirmBatch>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let prices = ctx.prices.load();
+    let confirmed =
+        storage::plan_ops::confirm_occurrences(&*ctx.store, &profile, batch, &prices, today).map_err(storage_err)?;
+    Ok(Json(confirmed))
+}
+
 async fn post_plan_skip(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
@@ -1229,6 +1244,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/plans/{profile}/{id}", axum::routing::put(put_plan).delete(delete_plan_handler))
         .route("/api/plans/{profile}/{id}/confirm", post(post_plan_confirm))
         .route("/api/plans/{profile}/{id}/skip", post(post_plan_skip))
+        .route("/api/plan-confirmations/{profile}", post(post_plan_confirmations))
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
@@ -2116,6 +2132,61 @@ mod tests {
         assert_eq!(all["due_occurrences"][0]["date"], due_date.to_string());
         assert_eq!(all["due_occurrences"][0]["kind"], "deposit");
         assert_eq!(all["due_occurrences"][0]["proposal"]["remainder"], 200.0);
+    }
+
+    #[tokio::test]
+    async fn confirm_all_is_one_request_across_profiles_and_owner_only() {
+        let t = TestServer::new("plan-confirmations-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let today = Local::now().date_naive();
+        let start = today - chrono::Duration::days(40);
+        let due_date = crate::plans::plan_date(0, chrono::Datelike::year(&start), chrono::Datelike::month(&start));
+        let mut ids = Vec::new();
+        for profile in ["regis", "eva"] {
+            let livret = ops::add_account(t.store(), profile, "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None)
+                .unwrap();
+            let fields: storage::plan_ops::PlanFields = serde_json::from_value(serde_json::json!({
+                "account_id": livret.id, "kind": "deposit", "amount": 100, "day_of_month": 0, "start_date": start,
+            }))
+            .unwrap();
+            ids.push(storage::plan_ops::add_plan(t.store(), profile, fields).unwrap().id);
+        }
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let body = format!(
+            r#"{{"items":[{{"plan_id":"{}","date":"{due_date}"}},{{"profile_id":"eva","plan_id":"{}","date":"{due_date}"}}]}}"#,
+            ids[0], ids[1]
+        );
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/plan-confirmations/regis")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::from(body.clone()))
+            .unwrap();
+        assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "lien en lecture seule");
+        let (status, _) = call(owner_req("POST", "/api/plan-confirmations/regis", r#"{"items":[]}"#)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, text) = call(owner_req("POST", "/api/plan-confirmations/regis", &body)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let done: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(done.as_array().map(Vec::len), Some(2));
+        for profile in ["regis", "eva"] {
+            let data = t.store().load_data(profile).unwrap();
+            assert_eq!((data.operations.len(), data.plan_occurrences.len()), (1, 1), "{profile}");
+        }
+        let (status, _) = call(owner_req("POST", "/api/plan-confirmations/regis", &body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "déjà confirmées");
     }
 
     #[tokio::test]
