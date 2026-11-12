@@ -75,7 +75,7 @@ describe("SettingsPage", () => {
   it("changer la devise appelle set_currency puis recharge ; le texte dit ce qui est converti", async () => {
     renderPage();
     expect(screen.queryByText(/Affichage seul/)).toBeNull();
-    expect(screen.getByText(/titres cotés dans une autre devise sont convertis/)).toBeInTheDocument();
+    expect(screen.getByText("Les cours étrangers sont convertis, pas les soldes saisis.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Devise du profil"), { target: { value: "USD" } });
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_currency", { currency: "USD" }));
     await waitFor(() => expect(reload).toHaveBeenCalled());

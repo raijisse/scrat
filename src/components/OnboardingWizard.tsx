@@ -102,10 +102,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
         {step === "welcome" && (
           <div className="ob-step">
             <h1 className="ob-title">Bienvenue dans Scrat</h1>
-            <p className="ob-lead">
-              Scrat suit ton patrimoine : ce que tu épargnes, ce que ça rapporte et ce que l'impôt y change. Trois
-              minutes pour démarrer ; tout restera modifiable.
-            </p>
+            <p className="ob-lead">Ce que tu épargnes, ce que ça rapporte, ce que l'impôt y change. Trois minutes pour démarrer.</p>
             {needsProfile && profiles.length === 0 ? (
               <FirstProfileForm busy={busy} error={profileError} submitLabel="C'est parti" onSubmit={createFirstProfiles} />
             ) : (
@@ -119,10 +116,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
         {step === "accounts" && (
           <div className="ob-step">
             <h2 className="ob-title">Tes comptes</h2>
-            <p className="ob-lead">
-              Ajoute tes livrets, ton PEA, ton assurance-vie… avec leur valeur d'aujourd'hui. Les détails (lignes d'un
-              PEA, versements passés) pourront venir plus tard, depuis chaque compte.
-            </p>
+            <p className="ob-lead">Livrets, PEA, assurance-vie… avec leur valeur d'aujourd'hui. Les détails viendront plus tard.</p>
             <ul className="ob-accounts">
               {accounts.map((a) => {
                 const type = a.asset_class === "crypto" ? "Crypto" : ENVELOPE_LABELS[a.envelope_type];
@@ -145,7 +139,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
             </ul>
             <QuickAccountForm onAdded={() => void reload()} />
             {partner && (
-              <p className="u-note">Les comptes de {partner.name} s'ajoutent depuis son profil, une fois la mise en place finie.</p>
+              <p className="u-note">Les comptes de {partner.name} s'ajoutent ensuite, depuis son profil.</p>
             )}
             <div className="ob-actions">
               <Button variant="primary" size="lg" onClick={() => setStep("foyer")}>Continuer</Button>
@@ -156,10 +150,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
         {step === "foyer" && (
           <div className="ob-step">
             <h2 className="ob-title">Foyer fiscal</h2>
-            <p className="ob-lead">
-              Optionnel. Avec tes revenus et tes parts, Scrat estime l'impôt économisé par tes versements PER et suit
-              tes plafonds. Tu pourras le faire plus tard dans Fiscalité &amp; foyer.
-            </p>
+            <p className="ob-lead">Optionnel. Pour estimer l'impôt économisé par le PER et suivre tes plafonds.</p>
             <HouseholdForm
               profiles={profiles}
               household={null}
@@ -180,7 +171,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
             onSubmit={(e) => { e.preventDefault(); void finishObjective(); }}
           >
             <h2 className="ob-title">Objectif long terme</h2>
-            <p className="ob-lead">Optionnel. Un cap qui motive : le patrimoine que tu vises, et pour quand.</p>
+            <p className="ob-lead">Optionnel. Le patrimoine que tu vises, et pour quand.</p>
             <div className="ob-row">
               <Field label="Montant visé" htmlFor={`${uid}-obj`}>
                 <span className="hh-amount">

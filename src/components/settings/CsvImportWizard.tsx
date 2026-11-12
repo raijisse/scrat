@@ -5,7 +5,7 @@ import { useWriteProfile } from "../../ScopeContext";
 import { useMoney } from "../../utils/money";
 import { readFileText } from "../../utils/fileIO";
 import { parseOperationsCsv, planImport, suggestAccountMapping, type CsvOperation, type PlanStatus } from "../../utils/csvImport";
-import { Button } from "../ui";
+import { Button, InfoTip } from "../ui";
 import { SettingRow } from "./SettingRow";
 import "./settings-panels.css";
 
@@ -79,9 +79,10 @@ export function CsvImportWizard() {
         desc={
           rows === null && (
             <>
-              Colonnes <code>date;compte;versement;solde</code> (en-tête facultatif, séparateur <code>;</code> ou{" "}
-              <code>,</code>, décimales à virgule acceptées, dates JJ/MM/AAAA).
-              {write.reason !== "foyer" && <> Les opérations vont dans le profil « {profileName} ».</>}
+              Colonnes <code>date;compte;versement;solde</code>
+              {write.reason !== "foyer" && <>, vers le profil « {profileName} »</>}
+              {"\u00a0"}
+              <InfoTip label="Format du CSV" text="En-tête facultatif, séparateur « ; » ou « , », décimales à virgule, dates JJ/MM/AAAA." />
             </>
           )
         }
