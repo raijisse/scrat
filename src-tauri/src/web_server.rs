@@ -772,6 +772,96 @@ async fn delete_operation_handler(
     Ok(Json(true))
 }
 
+// ---------------------------------------------------------------------------
+// Prêts (owner-only) : bien commun = une copie par profil, même id
+// ---------------------------------------------------------------------------
+
+async fn post_loan(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(request): Json<storage::loan_ops::NewLoan>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let loan = storage::loan_ops::add_loan(&*ctx.store, &profile, request).map_err(storage_err)?;
+    Ok(Json(loan))
+}
+
+async fn put_loan(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(edit): Json<storage::loan_ops::LoanEdit>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let loan = storage::loan_ops::update_loan(&*ctx.store, &profile, &id, edit).map_err(storage_err)?;
+    Ok(Json(loan))
+}
+
+async fn delete_loan_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::loan_ops::delete_loan(&*ctx.store, &profile, &id).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+async fn post_loan_adjustment(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(request): Json<storage::loan_ops::NewAdjustment>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let adjustment = storage::loan_ops::add_loan_adjustment(&*ctx.store, &profile, request, today).map_err(storage_err)?;
+    Ok(Json(adjustment))
+}
+
+async fn delete_loan_adjustment_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::loan_ops::delete_loan_adjustment(&*ctx.store, &profile, &id).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+async fn post_loan_insurance(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(request): Json<storage::loan_ops::NewInsurance>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let period = storage::loan_ops::add_loan_insurance(&*ctx.store, &profile, request).map_err(storage_err)?;
+    Ok(Json(period))
+}
+
+async fn put_loan_insurance(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(fields): Json<storage::loan_ops::InsuranceFields>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let period = storage::loan_ops::update_loan_insurance(&*ctx.store, &profile, &id, fields).map_err(storage_err)?;
+    Ok(Json(period))
+}
+
+async fn delete_loan_insurance_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::loan_ops::delete_loan_insurance(&*ctx.store, &profile, &id).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn post_household(
     AxumState(ctx): AxumState<AppCtx>,
     Json(payload): Json<SetHouseholdPayload>,
@@ -1042,6 +1132,15 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route(
             "/api/operation/{profile}/{id}",
             axum::routing::put(put_operation).delete(delete_operation_handler),
+        )
+        .route("/api/loan/{profile}", post(post_loan))
+        .route("/api/loan/{profile}/{id}", axum::routing::put(put_loan).delete(delete_loan_handler))
+        .route("/api/loan-adjustment/{profile}", post(post_loan_adjustment))
+        .route("/api/loan-adjustment/{profile}/{id}", axum::routing::delete(delete_loan_adjustment_handler))
+        .route("/api/loan-insurance/{profile}", post(post_loan_insurance))
+        .route(
+            "/api/loan-insurance/{profile}/{id}",
+            axum::routing::put(put_loan_insurance).delete(delete_loan_insurance_handler),
         )
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
