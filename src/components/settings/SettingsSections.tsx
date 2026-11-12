@@ -33,7 +33,7 @@ export function AppearanceSettings() {
   };
   return (
     <Card>
-      <CardHeader title="Apparence" sub="Propre à cet appareil." />
+      <CardHeader title="Apparence" />
       <SettingRow label="Thème">
         <Segmented<Theme>
           variant="ui"
@@ -66,7 +66,7 @@ export function BenchmarkSettings() {
   const [ticker, setTicker] = useBenchmark();
   return (
     <Card>
-      <CardHeader title="Comparaison" sub="Propre à cet appareil." />
+      <CardHeader title="Comparaison" />
       <SettingRow label="Indice">
         <Segmented<string>
           variant="ui"
@@ -105,7 +105,7 @@ export function CurrencySettings() {
       <SettingRow
         label="Devise du profil"
         htmlFor="settings-currency"
-        desc="Les cours étrangers sont convertis, pas les soldes saisis."
+        info="Les cours étrangers sont convertis, pas les soldes saisis."
       >
         {write.reason === "foyer" ? (
           <Button variant="secondary" onClick={() => write.chooseProfile()}>
@@ -150,7 +150,7 @@ export function FoyerSettings() {
   const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
   return (
     <Card>
-      <CardHeader title="Foyer fiscal" sub="Les personnes qui déclarent leurs revenus ensemble." />
+      <CardHeader title="Foyer fiscal" />
       {household ? (
         <p className="set-lead">
           <b>{household.label}</b> · {joinNames(household.declarants.map((d) => name(d.profile_id)))} ·{" "}
@@ -198,7 +198,7 @@ export function ServerSettings() {
     return (
       <Card>
         <CardHeader title="Démo" />
-        <SettingRow label="Données fictives" desc="Rien n'est enregistré : recharger la page remet tout à zéro.">
+        <SettingRow label="Données fictives">
           <Button variant="secondary" onClick={() => location.reload()}>
             Remettre à zéro
           </Button>
@@ -241,7 +241,7 @@ export function AboutSettings() {
   return (
     <Card>
       <CardHeader title="Aide" />
-      <SettingRow label="Visite guidée" desc="Les cinq pages de Scrat en une minute.">
+      <SettingRow label="Visite guidée">
         <Button variant="secondary" data-tour="settings-replay" onClick={() => tour.start(currentProfile)}>
           Revoir la visite
         </Button>

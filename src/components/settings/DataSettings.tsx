@@ -113,7 +113,7 @@ export function DataSettings() {
 
       <SettingRow
         label="Sauvegarde complète"
-        desc="Profils, comptes, opérations et foyers, sans code d'accès."
+        desc="Sans les codes d'accès."
       >
         <Button variant="secondary" icon="download" disabled={locked} onClick={exportAll}>Exporter</Button>
         <label className="btn-secondary ui-btn set-file">
