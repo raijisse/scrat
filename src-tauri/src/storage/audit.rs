@@ -159,19 +159,19 @@ pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
             detail: p.label.clone(),
         });
     }
-    for p in d.plans.iter().filter(|p| !accounts.contains(p.account_id.as_str())) {
+    for p in &d.plans {
+        let Some((what, id)) = plan_target_missing(d, p) else { continue };
         out.push(Orphan {
             profile: profile.into(),
             kind: "versement programmé".into(),
             id: p.id.clone(),
             date: p.start_date.to_string(),
             amount: money(p.amount),
-            missing: format!("compte {}", p.account_id),
+            missing: format!("{what} {id}"),
             detail: p.label.clone(),
         });
     }
     let kept = kept_plans(d);
-    let plans: HashSet<&str> = d.plans.iter().map(|p| p.id.as_str()).collect();
     for o in d.plan_occurrences.iter().filter(|o| !kept.contains(o.plan_id.as_str())) {
         out.push(Orphan {
             profile: profile.into(),
@@ -179,10 +179,9 @@ pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
             id: occurrence_key(&o.plan_id, o.date),
             date: o.date.to_string(),
             amount: "—".into(),
-            missing: if plans.contains(o.plan_id.as_str()) {
-                format!("compte du versement programmé {}", o.plan_id)
-            } else {
-                format!("versement programmé {}", o.plan_id)
+            missing: match d.plans.iter().find(|p| p.id == o.plan_id).and_then(|p| plan_target_missing(d, p)) {
+                Some((what, _)) => format!("{what} du versement programmé {}", o.plan_id),
+                None => format!("versement programmé {}", o.plan_id),
             },
             detail: o.operation_id.clone().unwrap_or_default(),
         });
@@ -190,10 +189,21 @@ pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
     out
 }
 
-/// Versements programmés dont le compte existe.
+/// Ce qui manque à un versement programmé : son compte, ou la ligne qu'il
+/// achète (un plan sans elle ne propose plus rien et compte encore dans les
+/// projections).
+fn plan_target_missing<'a>(d: &AppData, p: &'a crate::plans::RecurringPlan) -> Option<(&'static str, &'a str)> {
+    if !d.accounts.iter().any(|a| a.id == p.account_id) {
+        return Some(("compte", &p.account_id));
+    }
+    let line = p.position_id.as_deref()?;
+    let found = d.positions.iter().any(|l| l.id == line && l.account_id == p.account_id);
+    (!found).then_some(("ligne", line))
+}
+
+/// Versements programmés dont le compte (et la ligne achetée) existe.
 fn kept_plans(d: &AppData) -> HashSet<&str> {
-    let accounts: HashSet<&str> = d.accounts.iter().map(|a| a.id.as_str()).collect();
-    d.plans.iter().filter(|p| accounts.contains(p.account_id.as_str())).map(|p| p.id.as_str()).collect()
+    d.plans.iter().filter(|p| plan_target_missing(d, p).is_none()).map(|p| p.id.as_str()).collect()
 }
 
 /// Prêts dont le bien existe (ou sans bien).

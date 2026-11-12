@@ -504,6 +504,7 @@ mod tests {
         a_statement_on_the_due_day_is_flagged_and_confirming_stays_possible,
         due_dates_before_the_shares_history_are_flagged,
         a_stale_close_is_not_proposed_the_price_must_be_typed,
+        a_plan_does_not_outlive_its_line,
     );
 
     /// Revue lot 5 : un relevé contient les versements d'avant lui ; chaque
@@ -602,6 +603,58 @@ mod tests {
         // Une clôture de la semaine reste proposée, datée.
         assert_eq!(crate::plans::close_for(&prices(), "CW8.PA", d("2026-10-09")), Some((d("2026-10-05"), 101.0)), "4 jours ouvrés");
         assert_eq!(crate::plans::close_for(&prices(), "CW8.PA", d("2026-10-13")), None, "6 jours ouvrés");
+    }
+
+    /// Revue lot 5 : la ligne ouverte par un achat part avec lui ; son plan aussi.
+    fn a_plan_does_not_outlive_its_line(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let buy = |shares: f64| Op::Buy {
+            account_id: "pea".into(),
+            date: today(),
+            position_id: None,
+            new_line: Some(crate::storage::operations::NewLine {
+                ticker: "WLD.PA".into(),
+                label: "World".into(),
+                asset_class: None,
+            }),
+            price: 100.0,
+            deposit: 100.0 * shares,
+            paid: true,
+            fees: 0.0,
+            deductible: false,
+        };
+        let opened = |s: &dyn Store| {
+            let batch = Batch { ops: vec![buy(1.0)], replaces: vec![], expected_cash: None };
+            let created = apply_batch(s, "regis", batch, today()).unwrap().remove(0);
+            let line = regis(s).positions.iter().find(|p| p.ticker == "WLD.PA").unwrap().id.clone();
+            let mut f = fields("pea", PlanKind::Buy, Some(&line));
+            f.start_date = today();
+            f.day_of_month = 12;
+            (created, add_plan(s, "regis", f).unwrap())
+        };
+        // Modifier l'achat (la ligne est gardée sous son id) garde le plan.
+        let (created, plan) = opened(s);
+        update_operation(s, "regis", &created.id, Replay { op: buy(2.0), expected_cash: None }, today()).unwrap();
+        assert_eq!(regis(s).plans.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), [plan.id.as_str()]);
+        // Supprimer l'achat d'ouverture retire la ligne et le plan, dans la même écriture.
+        skip_occurrence(s, "regis", &plan.id, today(), today()).unwrap();
+        delete_operation(s, "regis", &created.id).unwrap();
+        let data = regis(s);
+        assert!(!data.positions.iter().any(|p| p.ticker == "WLD.PA"));
+        assert!(data.plans.is_empty() && data.plan_occurrences.is_empty());
+        assert!(crate::storage::audit::data_orphans("regis", &data).is_empty());
+        // Refaire l'étape (l'achat remplacé) : pareil.
+        let (created, _) = opened(s);
+        apply_batch(s, "regis", Batch { ops: vec![], replaces: vec![created.id], expected_cash: None }, today()).unwrap();
+        assert!(regis(s).plans.is_empty());
+        // Un plan sans sa ligne (données d'avant ce correctif) est un orphelin.
+        let (_, plan) = opened(s);
+        let mut data = regis(s);
+        data.positions.retain(|p| p.ticker != "WLD.PA");
+        let found: Vec<(String, String)> =
+            crate::storage::audit::data_orphans("regis", &data).into_iter().map(|o| (o.id, o.missing)).collect();
+        assert_eq!(found, [(plan.id.clone(), format!("ligne {}", plan.position_id.clone().unwrap()))]);
     }
 
     fn a_new_plan_proposes_its_past_months_and_records_nothing(h: &dyn Harness) {

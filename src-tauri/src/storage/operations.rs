@@ -1272,6 +1272,20 @@ fn release_occurrence(uow: &mut Uow<'_>, profile: &str, id: &str) -> Result<(), 
     Ok(())
 }
 
+/// Un achat programmé suit sa ligne : partie avec l'achat qui l'avait ouverte,
+/// son plan part aussi (comme avec la suppression de la ligne).
+fn drop_plans_of_gone_lines(uow: &mut Uow<'_>, profile: &str) -> Result<(), StorageError> {
+    let data = uow.data(profile)?;
+    let gone = |p: &crate::plans::RecurringPlan| {
+        p.position_id.as_deref().is_some_and(|id| !data.positions.iter().any(|l| l.id == id))
+    };
+    let ids: Vec<String> = data.plans.iter().filter(|p| gone(p)).map(|p| p.id.clone()).collect();
+    if !ids.is_empty() {
+        super::ops::drop_plans_where(uow.data_mut(profile)?, |p| ids.contains(&p.id));
+    }
+    Ok(())
+}
+
 /// PRU de chaque ligne du profil.
 fn avg_costs(data: &AppData) -> HashMap<String, f64> {
     data.positions.iter().map(|p| (p.id.clone(), p.avg_cost)).collect()
@@ -1372,11 +1386,13 @@ pub fn apply_batch(store: &dyn Store, profile: &str, batch: Batch, today: NaiveD
             undo(uow, profile, id, true)?;
             release_occurrence(uow, profile, id)?;
         }
-        batch
+        let created = batch
             .ops
             .iter()
             .map(|op| apply_op(uow, profile, Uuid::new_v4().to_string(), op, today, now, None))
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        drop_plans_of_gone_lines(uow, profile)?;
+        Ok(created)
     })
 }
 
@@ -1433,7 +1449,9 @@ pub fn update_operation(
             }
         }
         rechain(data, at, &old, true, &prev);
-        Ok(data.operations[at].clone())
+        let updated = data.operations[at].clone();
+        drop_plans_of_gone_lines(uow, profile)?;
+        Ok(updated)
     })
 }
 
@@ -1442,7 +1460,8 @@ pub fn delete_operation(store: &dyn Store, profile: &str, id: &str) -> Result<()
     validate_profile_id(profile)?;
     write_with(store, |uow| {
         undo(uow, profile, id, true)?;
-        release_occurrence(uow, profile, id)
+        release_occurrence(uow, profile, id)?;
+        drop_plans_of_gone_lines(uow, profile)
     })
 }
 
