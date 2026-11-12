@@ -122,6 +122,9 @@ export function UltimateTargetCard({
   const [interestOn, setInterestOn] = useState(interestEnabled);
   const [rate, setRate] = useState(interestRate);
   const [editing, setEditing] = useState(false);
+  // Suppression en deux temps : le ✕ demande confirmation dans la carte.
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [now] = useState(() => new Date());
 
   // Re-synchronise sur les props (valeurs persistées) : changer de profil
@@ -191,12 +194,39 @@ export function UltimateTargetCard({
             variant="ghost"
             label="Supprimer l'objectif long terme"
             disabled={readOnly}
-            onClick={async () => {
-              await invoke("clear_ultimate_target");
-              onTargetSet();
-            }}
+            aria-expanded={confirmClear}
+            onClick={() => setConfirmClear(true)}
           />
         </span>,
+      )}
+      {confirmClear && (
+        <div className="goal-confirm" role="group" aria-label="Confirmer la suppression de l'objectif long terme">
+          <p className="goal-confirm-text">
+            Supprimer l'objectif de <Money value={ultimateTarget.amount} currency={currency} /> ? Les jalons et la date
+            d'atteinte disparaissent.
+          </p>
+          <div className="goal-confirm-actions">
+            <Button variant="ghost" onClick={() => setConfirmClear(false)} disabled={clearing}>
+              Annuler
+            </Button>
+            <Button
+              variant="danger"
+              disabled={clearing || readOnly}
+              onClick={async () => {
+                setClearing(true);
+                try {
+                  await invoke("clear_ultimate_target");
+                  setConfirmClear(false);
+                  onTargetSet();
+                } finally {
+                  setClearing(false);
+                }
+              }}
+            >
+              Supprimer
+            </Button>
+          </div>
+        </div>
       )}
       <div className="goal-figures">
         <Money value={model.current} currency={currency} size="lg" />

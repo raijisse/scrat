@@ -28,12 +28,25 @@ function renderCard(onTargetSet = vi.fn()) {
 }
 
 describe("UltimateTargetCard", () => {
-  it("deletes the long-term objective via the ✕ (clear_ultimate_target + onTargetSet)", async () => {
+  it("the ✕ asks for an inline confirmation before clear_ultimate_target + onTargetSet", async () => {
     const onTargetSet = vi.fn();
     renderCard(onTargetSet);
     fireEvent.click(screen.getByLabelText(/Supprimer l'objectif long terme/i));
+    // Rien n'est supprimé au premier geste.
+    expect(invokeMock).not.toHaveBeenCalled();
+    const group = screen.getByRole("group", { name: /Confirmer la suppression/ });
+    expect(group.textContent?.replace(/\s/g, "")).toMatch(/Supprimerl'objectifde500000€\?/);
+    fireEvent.click(screen.getByRole("button", { name: "Supprimer" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("clear_ultimate_target"));
     await waitFor(() => expect(onTargetSet).toHaveBeenCalled());
+  });
+
+  it("« Annuler » keeps the long-term objective", () => {
+    renderCard();
+    fireEvent.click(screen.getByLabelText(/Supprimer l'objectif long terme/i));
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Supprimer" })).toBeNull();
   });
 });
 

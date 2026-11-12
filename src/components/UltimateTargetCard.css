@@ -17,6 +17,30 @@
   gap: 2px;
 }
 
+/* Confirmation de suppression, dans la carte (pas de window.confirm). */
+.goal-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--bg-soft);
+}
+.goal-confirm-text {
+  margin: 0;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.goal-confirm-actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .goal-figures {
   display: flex;
   flex-wrap: wrap;
