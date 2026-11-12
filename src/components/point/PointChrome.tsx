@@ -2,6 +2,16 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Avatar, Glyph, IconButton, type GlyphName } from "../ui";
 import type { PointStep } from "./pointModel";
 
+/** Plein écran (téléphone) : la confirmation d'écriture passe sous la barre du
+ *  haut, pour laisser Fermer et « Plus tard » à portée. */
+function placeToast(node: HTMLElement) {
+  const style = document.documentElement.style;
+  const panel = node.querySelector(".pt-panel")?.getBoundingClientRect();
+  const header = node.querySelector(".pt-top")?.getBoundingClientRect();
+  if (panel && header && panel.top <= 0.5 && panel.width > 0) style.setProperty("--toast-top", `${Math.round(header.bottom) + 6}px`);
+  else style.removeProperty("--toast-top");
+}
+
 /** Cadre du point : plein écran au téléphone, panneau centré de 560 px au-delà.
  *  La hauteur masquée par le clavier virtuel devient --pt-kb : la barre
  *  d'action reste visible au-dessus pendant la saisie. */
@@ -14,6 +24,7 @@ export function PointFrame({ children, label }: { children: ReactNode; label: st
     const update = () => {
       const hidden = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
       node.style.setProperty("--pt-kb", `${Math.round(hidden)}px`);
+      placeToast(node);
     };
     update();
     vv.addEventListener("resize", update);
@@ -23,6 +34,11 @@ export function PointFrame({ children, label }: { children: ReactNode; label: st
       vv.removeEventListener("scroll", update);
     };
   }, []);
+  // La barre du haut change d'une phase à l'autre (intro, étape, récap).
+  useEffect(() => {
+    if (root.current) placeToast(root.current);
+  });
+  useEffect(() => () => void document.documentElement.style.removeProperty("--toast-top"), []);
   return (
     <div ref={root} className="pt-root">
       <section className="pt-panel" aria-label={label}>

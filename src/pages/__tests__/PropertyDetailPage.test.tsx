@@ -19,6 +19,7 @@ const app = {
 vi.mock("../../AppDataContext", () => ({ useAppData: () => app }));
 
 import { PropertyDetailPage } from "../PropertyDetailPage";
+import { PropertyUpdateSheet } from "../../components/PropertyForm";
 
 const scope: ScopeValue = {
   scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: profiles, foyers: [],
@@ -119,6 +120,15 @@ describe("Fiche bien — ce qui est enregistré se voit et se défait", () => {
     expect(within(sheet).queryByText(/Remplace/)).toBeNull();
     fireEvent.change(within(sheet).getByLabelText("Date de l'estimation"), { target: { value: "2026-10-01" } });
     expect(within(sheet).getByText("Remplace l'estimation du 1er oct. 2026.")).toBeInTheDocument();
+  });
+
+  it("pré-rempli au centime : enregistrer sans rien toucher réécrit le dernier relevé tel quel", async () => {
+    invokeMock.mockImplementation(async () => [{ id: "op-new" }]);
+    const last = { id: "u", property_id: "studio", date: "2026-10-28", estimated_value: 187000.5, crd: 118762.22 };
+    render(<PropertyUpdateSheet profileId="camille" propertyId="studio" label="Studio" last={last} currency="EUR" onClose={() => {}} onSaved={() => {}} />);
+    expect((screen.getByLabelText("Capital restant dû") as HTMLInputElement).value).toBe("118762,22");
+    await act(async () => { fireEvent.submit(document.getElementById("property-update")!); });
+    expect(invokeMock.mock.calls[0][1].ops[0]).toMatchObject({ estimated_value: 187000.5, crd: 118762.22 });
   });
 
   it("« Ajoute le prêt » (lien du point) ouvre directement l'ajout du prêt", () => {

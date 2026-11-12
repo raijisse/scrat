@@ -3,7 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { PropertyUpdate } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { todayLocalIso } from "../utils/dates";
-import { applyOps, deleteCreated, operationError, valuationOp, writtenToast } from "../utils/operations";
+import { applyOps, deleteCreated, inputValue, operationError, valuationOp, writtenToast } from "../utils/operations";
 import { statementCrd } from "../utils/propertyEquity";
 import { fmtDate } from "../utils/format";
 import { AmountInput, Button, Money, Sheet, useToast } from "./ui";
@@ -97,8 +97,9 @@ export function PropertyUpdateSheet({
 }) {
   const toast = useToast();
   const [date, setDate] = useState(todayLocalIso());
-  const [value, setValue] = useState(last ? String(Math.round(last.estimated_value)) : "");
-  const [crd, setCrd] = useState(last ? String(Math.round(statementCrd(last))) : "");
+  // Au centime : enregistrer sans rien toucher réécrit le dernier relevé tel quel.
+  const [value, setValue] = useState(last ? inputValue(last.estimated_value, 2) : "");
+  const [crd, setCrd] = useState(last ? inputValue(statementCrd(last), 2) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const v = parseAmount(value);
