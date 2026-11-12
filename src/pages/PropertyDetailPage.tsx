@@ -27,7 +27,7 @@ import "../components/patrimoine/patrimoine.css";
 export function PropertyDetailPage() {
   const { propertyId = "" } = useParams();
   const app = useAppData();
-  const { isFoyer, scope, members } = useScope();
+  const { isFoyer, scope, members, forgetSummaries } = useScope();
   const write = useWriteProfile();
   const owners = useOwners();
   const [updating, setUpdating] = useState(false);
@@ -99,7 +99,9 @@ export function PropertyDetailPage() {
   const editButton = editTarget && !write.blocked ? (
     <Button variant="secondary" icon="gear" onClick={() => setEditing(true)}>Modifier le bien</Button>
   ) : null;
-  const afterEdit = async ({ mine, kept }: PropertySaved) => {
+  const afterEdit = async ({ mine, kept, touched }: PropertySaved) => {
+    // Les autres propriétaires ont changé aussi : le sélecteur de périmètre les relira.
+    forgetSummaries(touched);
     await app.reload();
     // En foyer, la copie retirée était celle de l'adresse : on suit une copie qui reste.
     if (!mine && isFoyer && kept[0]) navigate(propertyPath(`${kept[0].profile_id}:${kept[0].property_id}`), { replace: true });
@@ -131,7 +133,11 @@ export function PropertyDetailPage() {
       propertyLabel={property.label}
       coOwnerIds={coOwnerIds}
       today={today}
-      onSaved={async () => { await app.reload(); }}
+      onSaved={async () => {
+        // Un prêt commun est copié chez chaque co-propriétaire.
+        forgetSummaries([me, ...coOwnerIds]);
+        await app.reload();
+      }}
     />
   );
 

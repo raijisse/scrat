@@ -21,7 +21,7 @@ import { PropertyDetailPage } from "../PropertyDetailPage";
 
 const scope: ScopeValue = {
   scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: profiles, foyers: [],
-  setScope: vi.fn(), summaries: {}, loadSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
+  setScope: vi.fn(), summaries: {}, loadSummaries: vi.fn(), forgetSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
 };
 const id = camille.properties[0].id;
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
@@ -38,7 +38,12 @@ function renderPage() {
   );
 }
 
-beforeEach(() => { invokeMock.mockReset(); invokeMock.mockResolvedValue(undefined); reload.mockReset(); });
+beforeEach(() => {
+  invokeMock.mockReset();
+  invokeMock.mockResolvedValue(undefined);
+  reload.mockReset();
+  vi.mocked(scope.forgetSummaries).mockReset();
+});
 
 describe("Fiche bien", () => {
   it("libellés en clair (ux-d14) et part nette = quote-part × (valeur − restant dû)", () => {
@@ -78,4 +83,24 @@ describe("Fiche bien", () => {
     ]);
     expect(reload).toHaveBeenCalled();
   });
+
+  it("modifier le bien en vue profil : les résumés des autres propriétaires sont oubliés (le sélecteur les relit)", async () => {
+    const read = {
+      label: camille.properties[0].label, purchase_price: camille.properties[0].purchase_price, members: ["camille", "sam"], modified_at: "2026-11-01T00:00:00Z",
+      owners: [
+        { profile_id: "camille", property_id: id, share: 0.5, statements: 8, loans: 0 },
+        { profile_id: "sam", property_id: "sam-apt", share: 0.5, statements: 8, loans: 0 },
+      ],
+    };
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "get_property_owners" ? read : cmd === "update_property" ? { id, share: 0.6 } : undefined));
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Modifier le bien" }));
+    const sheet = await screen.findByRole("dialog", { name: "Modifier le bien" });
+    fireEvent.change(await within(sheet).findByLabelText("Part de Camille (%)"), { target: { value: "60" } });
+    fireEvent.change(within(sheet).getByLabelText("Part de sam (%)"), { target: { value: "40" } });
+    await act(async () => { fireEvent.click(within(sheet).getByRole("button", { name: "Enregistrer" })); });
+    expect(scope.forgetSummaries).toHaveBeenCalledWith(["camille", "sam"]);
+    expect(reload).toHaveBeenCalled();
+  });
 });
+

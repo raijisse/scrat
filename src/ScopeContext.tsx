@@ -90,6 +90,8 @@ export interface ScopeValue {
   summaries: Record<string, ProfileSummary>;
   /** Lit en arrière-plan les résumés manquants (ouverture du sélecteur). */
   loadSummaries: () => void;
+  /** Oublie les résumés de ces profils : une écriture les a changés (bien ou prêt commun). */
+  forgetSummaries: (profileIds: string[]) => void;
   /** Sélecteur de périmètre (popover desktop, feuille mobile), ouvrable de partout. */
   chooserOpen: boolean;
   openChooser: () => void;
@@ -110,7 +112,7 @@ export function useScope(): ScopeValue {
   const scope = applied ?? { kind: "profile", id: "" };
   return {
     scope, isFoyer: scope.kind === "foyer", household: null, members: [], foyers: [],
-    setScope: noopAsync, summaries: {}, loadSummaries: noop,
+    setScope: noopAsync, summaries: {}, loadSummaries: noop, forgetSummaries: noop,
     chooserOpen: false, openChooser: noop, closeChooser: noop,
   };
 }

@@ -40,7 +40,7 @@ export function PatrimoinePage() {
   const filters = readPatrimoineFilters(params);
   const navigate = useNavigate();
   const app = useAppData();
-  const { isFoyer, members, scope } = useScope();
+  const { isFoyer, members, scope, forgetSummaries } = useScope();
   const write = useWriteProfile();
   const owners = useOwners();
   const phone = useIsPhone();
@@ -229,7 +229,7 @@ export function PatrimoinePage() {
       )}
 
       {adding === "account" && <AccountForm onClose={() => setAdding(null)} />}
-      {adding === "property" && <NewPropertySheet onClose={() => setAdding(null)} onCreated={() => app.reload()} />}
+      {adding === "property" && <NewPropertySheet onClose={() => setAdding(null)} onCreated={(ids) => { forgetSummaries(ids); void app.reload(); }} />}
     </div>
   );
 }

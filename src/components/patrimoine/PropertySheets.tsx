@@ -71,7 +71,8 @@ function Fields({
   );
 }
 
-export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+/** `onCreated` : les propriétaires, chez qui une copie vient d'être écrite. */
+export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; onCreated: (ownerIds: string[]) => void }) {
   const app = useAppData();
   const me = app.currentProfile;
   const [members] = useState(() => householdMembers(me, app.households ?? [], app.profiles ?? []));
@@ -87,7 +88,7 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
     setFailed(null);
     try {
       await invoke("add_property", { label: draft.label.trim(), purchasePrice: price, owners });
-      onCreated();
+      onCreated(owners.map((o) => o.profile_id));
       onClose();
     } catch (err) {
       setFailed(operationError(err, "Le bien n'a pas été créé. Réessaie."));
@@ -127,9 +128,9 @@ function changedSince(a: PropertyOwners, b: PropertyOwners): boolean {
   return a.modified_at !== b.modified_at || ids(a) !== ids(b);
 }
 
-/** Après l'écriture : la copie du profil (null s'il n'est plus propriétaire)
- *  et les copies déjà là qui restent. */
-export type PropertySaved = { mine: Property | null; kept: PropertyOwnerCopy[] };
+/** Après l'écriture : la copie du profil (null s'il n'est plus propriétaire),
+ *  les copies déjà là qui restent, et les profils dont le patrimoine a changé. */
+export type PropertySaved = { mine: Property | null; kept: PropertyOwnerCopy[]; touched: string[] };
 
 export function EditPropertySheet({
   profileId, propertyId, label, purchasePrice, onClose, onSaved, onStale,
@@ -215,7 +216,8 @@ export function EditPropertySheet({
       const mine = await invoke<Property | null>("update_property", {
         profileId, propertyId, label: draft.label.trim(), purchasePrice: price, owners, seen: seenOf(read),
       });
-      await onSaved({ mine, kept: copies.filter((c) => !removed.includes(c)) });
+      const touched = [...new Set([...copies.map((c) => c.profile_id), ...owners.map((o) => o.profile_id)])];
+      await onSaved({ mine, kept: copies.filter((c) => !removed.includes(c)), touched });
       onClose();
     } catch (err) {
       setConfirming(false);

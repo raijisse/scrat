@@ -35,7 +35,7 @@ import { PropertyDetailPage } from "../PropertyDetailPage";
 
 const scope: ScopeValue = {
   scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: [profiles[0]], foyers: [],
-  setScope: vi.fn(), summaries: {}, loadSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
+  setScope: vi.fn(), summaries: {}, loadSummaries: vi.fn(), forgetSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
 };
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
 const eur = (v: number, decimals = 0) =>

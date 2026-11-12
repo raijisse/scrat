@@ -80,7 +80,7 @@ describe("propriétaires d'un bien", () => {
         seen: seenOf([copy("regis", 0.55), copy("eva", 0.45)]),
       }),
     );
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ mine: { id: "p-regis", share: 1 }, kept: [copy("regis", 0.55)] }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ mine: { id: "p-regis", share: 1 }, kept: [copy("regis", 0.55)], touched: ["regis", "eva"] }));
   });
 
   it("modifier sans retirer personne : pas de confirmation ; le refus du serveur s'affiche tel quel", async () => {
