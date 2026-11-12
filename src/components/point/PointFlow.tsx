@@ -280,7 +280,7 @@ export function PointFlow() {
         ? `${owners} · bien commun`
         : isFoyer
           ? owners
-          : "Valeur estimée et capital restant dû"
+          : step.loanCrd != null ? "Valeur estimée" : "Valeur estimée et capital restant dû"
       : [
           isFoyer ? owners : null,
           step.kind === "portfolio" ? "cours du jour" : step.ceilingPct != null ? `${fmtPct(step.ceilingPct, { decimals: 0 })} du plafond` : null,

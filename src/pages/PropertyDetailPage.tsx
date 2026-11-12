@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
-import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
+import { foyerHouseholds, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { Avatar, Button, Card, CardHeader, Chip, DataTable, EmptyState, Glyph, KeyValueList, KpiStrip, Money, PageHeader, type Column } from "../components/ui";
 import { patrimoinePath, propertyPath } from "../components/shell/routes";
 import { PropertyUpdateSheet } from "../components/PropertyForm";
 import { useOwners } from "../components/patrimoine/AccountCells";
+import { LoansSection } from "../components/patrimoine/LoansSection";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { fmtDate, fmtPct } from "../utils/format";
 import { todayLocalIso } from "../utils/dates";
@@ -15,8 +16,8 @@ import "../components/patrimoine/patrimoine.css";
 
 /**
  * Fiche bien (/patrimoine/biens/:id) : valeur estimée, capital restant dû,
- * part nette et quote-part, capital remboursé, historique des estimations
- * et mise à jour. Une valeur de bien est une
+ * part nette et quote-part, capital remboursé, prêts et leur échéancier,
+ * historique des estimations et mise à jour. Une valeur de bien est une
  * ESTIMATION : elle est dite comme telle. Avec un prêt, le restant dû suit son
  * échéancier (utils/propertyEquity). Le pourcentage affiché est le même pour
  * tous les co-propriétaires : la part du bien déjà payée (calc14) ; la
@@ -74,6 +75,12 @@ export function PropertyDetailPage() {
     : first && last ? statementCrd(first) - statementCrd(last) : 0;
   const reval = first && last && updates.length >= 2 ? last.estimated_value - first.estimated_value : null;
   const writeId = isFoyer ? null : property.id;
+  const me = writeId ? ownerOf(writeId) : "";
+  const coOwnerIds = me
+    ? [...new Set(foyerHouseholds(app.households ?? [], app.profiles ?? []).filter((h) => h.declarants.some((d) => d.profile_id === me)).flatMap((h) => h.declarants.map((d) => d.profile_id)))]
+        .filter((id) => id !== me)
+    : [];
+
   const holderChips = holders.map((h) => {
     const o = owners(h.profileId);
     return (
@@ -101,6 +108,19 @@ export function PropertyDetailPage() {
     { key: "part", header: <span title={isFoyer && holders.length > 1 ? "Part nette du foyer" : "Ta part nette"}>Part nette</span>, numeric: true, width: "20%", hideBelow: "sm", render: (u) => <Money value={share * (u.estimated_value - statementCrd(u))} currency={app.currency} /> },
   ];
 
+  const loansSection = (
+    <LoansSection
+      loans={loans}
+      currency={app.currency}
+      write={write.canWrite && writeId ? { profileId: me, propertyId: writeId } : null}
+      writeBlock={chooseProfile}
+      propertyLabel={property.label}
+      coOwnerIds={coOwnerIds}
+      today={today}
+      onSaved={async () => { await app.reload(); }}
+    />
+  );
+
   return (
     <div className="pat-page">
       <PageHeader
@@ -125,6 +145,7 @@ export function PropertyDetailPage() {
             body={loans.length ? "Renseigne la valeur estimée du bien : sa part nette s'ajoute alors au patrimoine." : "Renseigne la valeur estimée du bien et le capital restant dû : la part nette s'ajoute alors au patrimoine."}
             action={action}
           />
+          {loansSection}
         </>
       ) : (
         <>
@@ -146,6 +167,7 @@ export function PropertyDetailPage() {
               { label: "Part nette", value: <Money value={net} currency={app.currency} size="lg" />, sub: `quote-part ${fmtPct(share * 100, { decimals: 0 })} × (valeur − restant dû)` },
             ]}
           />
+          {loansSection}
           <div className="ui-grid ui-grid--split pat-cols">
             <Card className="ui-span-7">
               <CardHeader title="Payé et restant dû" sub="Pour tout le bien, quelle que soit la quote-part" />
