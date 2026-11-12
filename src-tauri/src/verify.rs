@@ -340,6 +340,40 @@ mod tests {
     }
 
     #[test]
+    fn operations_are_verified_like_the_rest_and_a_tampered_effect_is_caught() {
+        use crate::storage::operations::{apply_batch, Batch, Op, ValuationTarget};
+        let dir = TempDir::new("verify-operations");
+        tree(dir.path());
+        let today = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        let ops = vec![
+            Op::Deposit { account_id: "pea".into(), date: today, amount: 25.0, deductible: false },
+            Op::Sell { account_id: "pea".into(), date: today, position_id: "cw8".into(), shares: 2.5, price: 410.0 },
+            Op::PropertyValuation {
+                date: today,
+                estimated_value: 315_000.0,
+                crd: Some(170_000.0),
+                targets: vec![ValuationTarget { profile_id: "eva".into(), property_id: "maison".into() }],
+            },
+        ];
+        apply_batch(&JsonStore::new(dir.path()), "eva", Batch { ops, replaces: vec![], expected_cash: None }, today).unwrap();
+
+        let dry = run(dir.path(), false);
+        assert!(dry.ok(), "{}", dry.render());
+        migrate(dir.path()).unwrap();
+        let after = run(dir.path(), true);
+        assert!(after.ok(), "{}", after.render());
+
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute("UPDATE operations SET effects = '[]' WHERE profile_id = 'eva' AND kind = 'sell'", []).unwrap();
+        drop(conn);
+        let tampered = run(dir.path(), true);
+        assert!(!tampered.ok());
+        let found: Vec<(String, String)> = tampered.diffs.iter().map(|d| (d.what.clone(), d.path.clone())).collect();
+        assert!(found.contains(&("données de eva".into(), "$.operations[1].effects".into())), "{found:?}");
+        assert!(found.iter().any(|(what, path)| what == "tableau de bord de eva" && path.starts_with("$.operations")), "{found:?}");
+    }
+
+    #[test]
     fn orphans_are_listed_and_block_the_dry_run() {
         let dir = TempDir::new("verify-orphans");
         tree(dir.path());

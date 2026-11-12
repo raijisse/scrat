@@ -1676,6 +1676,89 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn operations_are_owner_only_atomic_and_mapped_to_http_statuses() {
+        let t = TestServer::new("operations-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let pea = ops::add_account(t.store(), "regis", "PEA".into(), storage::EnvelopeType::Pea, 0.0, 0.0, None, Some(0.0))
+            .unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let deposit = |amount: f64, date: &str| {
+            format!(r#"{{"kind":"deposit","account_id":"{}","date":"{date}","amount":{amount}}}"#, pea.id)
+        };
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+
+        let (status, body) =
+            call(owner_req("POST", "/api/operation/regis", &format!(r#"{{"ops":[{}]}}"#, deposit(100.0, "2020-01-02")))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let created: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let id = created[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(created[0]["kind"], "deposit");
+        assert_eq!(created[0]["effects"][0]["type"], "entry");
+
+        // Lecture seule : aucune des trois écritures.
+        for (method, uri) in [
+            ("POST", "/api/operation/regis".to_string()),
+            ("PUT", format!("/api/operation/regis/{id}")),
+            ("DELETE", format!("/api/operation/regis/{id}")),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(format!(r#"{{"ops":[{}]}}"#, deposit(1.0, "2020-01-02"))))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+
+        let before = t.store().load_data("regis").unwrap();
+        for (body, status) in [
+            (format!(r#"{{"ops":[{}],"expected_cash":42}}"#, deposit(1.0, "2020-01-02")), StatusCode::CONFLICT),
+            (format!(r#"{{"ops":[{}]}}"#, deposit(1.0, "2999-01-01")), StatusCode::BAD_REQUEST),
+            (format!(r#"{{"ops":[{},{}]}}"#, deposit(1.0, "2020-01-02"), deposit(-5.0, "2020-01-02")), StatusCode::BAD_REQUEST),
+            (r#"{"ops":[],"replaces":["zzz"]}"#.to_string(), StatusCode::NOT_FOUND),
+            (
+                r#"{"ops":[{"kind":"property_valuation","date":"2020-01-02","estimated_value":1,"targets":[{"profile_id":"regis","property_id":"x"},{"profile_id":"zoe","property_id":"x"}]}]}"#
+                    .to_string(),
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let (got, text) = call(owner_req("POST", "/api/operation/regis", &body)).await;
+            assert_eq!(got, status, "{body} → {text}");
+        }
+        let (status, _) = call(owner_req("POST", "/api/operation/zoe", &format!(r#"{{"ops":[{}]}}"#, deposit(1.0, "2020-01-02")))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "profil inconnu");
+        let after = t.store().load_data("regis").unwrap();
+        assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap(), "refus : rien d'écrit");
+
+        // Modifier, lire le journal dans /api/all, supprimer.
+        let (status, body) =
+            call(owner_req("PUT", &format!("/api/operation/regis/{id}"), &format!(r#"{{"op":{}}}"#, deposit(150.0, "2020-01-02")))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, body) = call(get_as("/api/all/regis", "owner-token")).await;
+        let all: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(all["operations"][0]["id"], id.as_str());
+        assert_eq!(all["entries"][0]["balance"], 150.0);
+        assert_eq!(all["entries"][0]["operation_id"], id.as_str());
+        let (status, _) = call(owner_req("DELETE", &format!("/api/operation/regis/{id}"), "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = call(owner_req("DELETE", &format!("/api/operation/regis/{id}"), "")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let data = t.store().load_data("regis").unwrap();
+        assert!(data.entries.is_empty() && data.operations.is_empty());
+        assert_eq!(data.accounts[0].total_deposits, Some(0.0));
+    }
+
+    #[tokio::test]
     async fn put_and_delete_profile_routes() {
         let t = TestServer::new("profiles-put-delete");
         let dir = t.data_dir();

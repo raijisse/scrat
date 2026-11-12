@@ -1689,10 +1689,15 @@ mod tests {
         let db = SqliteStore::open(dir.path()).unwrap();
         // Des écritures après la bascule : le retour doit les garder.
         let pea = db.load_data("regis").unwrap().accounts[0].id.clone();
-        ops::add_entry(&db, "regis", pea, NaiveDate::from_ymd_opt(2026, 11, 12).unwrap(), 0.0, 4321.0, false).unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        ops::add_entry(&db, "regis", pea.clone(), day, 0.0, 4321.0, false).unwrap();
         ops::add_profile(&db, profile("zoe")).unwrap();
         ops::add_share(&db, "Zoé".into(), None, ShareTarget::Profile("zoe".into())).unwrap();
+        let deposit = crate::storage::operations::Op::Deposit { account_id: pea, date: day, amount: 5.0, deductible: false };
+        let batch = crate::storage::operations::Batch { ops: vec![deposit], replaces: vec![], expected_cash: None };
+        crate::storage::operations::apply_batch(&db, "regis", batch, day).unwrap();
         let state = Instance::read(&db).unwrap();
+        assert_eq!(state.data["regis"].operations.len(), 1, "le journal fait partie du retour en JSON");
 
         let dest = TempDir::new("migrate-dump-dest");
         let target = dest.path().join("json");

@@ -1978,6 +1978,148 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Une base telle que l'écrivait un binaire d'avant les opérations (DDL v1,
+    /// données au format 1) : les lignes d'une base à jour, colonnes v1 seulement.
+    fn v1_base(dir: &Path, data: &AppData) {
+        let modern = TempDir::new("sqlite-v1-source");
+        {
+            let s = SqliteStore::open(modern.path()).unwrap();
+            ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+            ops::replace_data(&s, "eva", data.clone()).unwrap();
+            s.config_or_init().unwrap();
+        }
+        let conn = Connection::open(dir.join(DB_FILE)).unwrap();
+        conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0)).unwrap();
+        conn.execute_batch(DDL_V1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO schema_migrations VALUES (1, 'v1 : parité JSON', '2026-11-12T00:00:00Z');
+             INSERT INTO meta (key, value) VALUES ('data_schema_version', '1');",
+        )
+        .unwrap();
+        conn.execute("ATTACH DATABASE ?1 AS modern", [modern.path().join(DB_FILE).to_string_lossy()]).unwrap();
+        let tables: Vec<String> = conn
+            .prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT IN ('schema_migrations', 'meta')")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for table in tables {
+            let columns: Vec<String> = conn
+                .prepare(&format!("SELECT name FROM pragma_table_info('{table}', 'main')"))
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            let columns = columns.join(", ");
+            conn.execute(&format!("INSERT INTO main.{table} ({columns}) SELECT {columns} FROM modern.{table}"), []).unwrap();
+        }
+        conn.execute("UPDATE profile_settings SET schema_version = 1", []).unwrap();
+        conn.execute_batch("DETACH DATABASE modern").unwrap();
+    }
+
+    fn schema_of(conn: &Connection) -> Vec<(String, String, String)> {
+        conn.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    fn upgrade_copies(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir.join(crate::backup::BACKUPS_DIR))
+            .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with("-avant-schema-v2")).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_v1_base_is_upgraded_in_place_after_a_copy_and_reads_the_same_data() {
+        let dir = TempDir::new("sqlite-upgrade-v1");
+        v1_base(dir.path(), &rich_data());
+        let s = SqliteStore::open(dir.path()).unwrap();
+
+        let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        let versions: Vec<u32> = lock(&s.writer)
+            .prepare("SELECT version FROM schema_migrations ORDER BY version")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(versions, [1, 2]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("2"));
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+
+        let mut expected = rich_data();
+        expected.schema_version = SCHEMA_VERSION;
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 2");
+        assert!(s.config().unwrap().is_some());
+
+        // Copie d'avant la mise à niveau : la base v1 intacte, pour l'ancien binaire.
+        let copies = upgrade_copies(dir.path());
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let copy = copies[0].join(DB_FILE);
+        assert!(check_copy(&copy).unwrap().contains("1 profil(s), 5 saisie(s)"));
+        let old = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(old.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get::<_, u32>(0)).unwrap(), 1);
+        drop(old);
+
+        // Écritures après la mise à niveau, puis réouverture sans nouvelle copie.
+        let batch = crate::storage::operations::Batch {
+            ops: vec![crate::storage::operations::Op::Deposit {
+                account_id: "pea".into(),
+                date: chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+                amount: 10.0,
+                deductible: false,
+            }],
+            replaces: vec![],
+            expected_cash: None,
+        };
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        let op = crate::storage::operations::apply_batch(&s, "eva", batch, today).unwrap().remove(0);
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        let data = reopened.load_data("eva").unwrap();
+        assert_eq!(data.operations.len(), 1);
+        assert!(data.entries.iter().any(|e| e.operation_id.as_deref() == Some(op.id.as_str())));
+        assert_eq!(upgrade_copies(dir.path()).len(), 1, "déjà à jour : rien à copier");
+    }
+
+    #[test]
+    fn a_failed_upgrade_leaves_the_v1_base_untouched() {
+        let dir = TempDir::new("sqlite-upgrade-fails");
+        v1_base(dir.path(), &rich_data());
+        // Une table du même nom fait échouer l'étape v2 au milieu.
+        Connection::open(dir.path().join(DB_FILE)).unwrap().execute_batch("CREATE TABLE operations (x TEXT)").unwrap();
+        let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+        assert!(SqliteStore::open(dir.path()).is_err());
+        let conn = Connection::open(dir.path().join(DB_FILE)).unwrap();
+        assert_eq!(db_dump(&conn), before, "transaction annulée : base v1 intacte");
+        let columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info('entries')")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(!columns.contains(&"operation_id".to_string()));
+    }
+
+    #[test]
+    fn a_temporary_base_is_upgraded_without_a_copy() {
+        let dir = TempDir::new("sqlite-upgrade-tmp");
+        let other = TempDir::new("sqlite-upgrade-tmp-src");
+        v1_base(other.path(), &small_data());
+        let tmp = dir.path().join("scrat.db.tmp-restore");
+        std::fs::copy(other.path().join(DB_FILE), &tmp).unwrap();
+        let s = SqliteStore::open_file(dir.path(), &tmp).unwrap();
+        assert_eq!(s.load_data("eva").unwrap().schema_version, SCHEMA_VERSION);
+        assert!(upgrade_copies(dir.path()).is_empty(), "copie réservée à la base en service");
+    }
+
     #[test]
     fn config_and_data_profiles_read_without_writing() {
         let h = SqliteHarness::new("sqlite-config-read");

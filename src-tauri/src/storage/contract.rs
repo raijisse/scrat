@@ -1019,6 +1019,29 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     ops::set_pace_override(s, "regis", "gone", "2026-04", true).unwrap();
     ops::set_projection_interest(s, "regis", true, 0.045).unwrap();
     step("réglages", json!(null), &mut check);
+    {
+        use super::operations::{apply_batch, delete_operation, update_operation, Batch, Op, Replay};
+        // Le jour réel : add_position et update_position datent l'historique des parts d'aujourd'hui.
+        let today = chrono::Local::now().date_naive();
+        let deposit = |amount: f64| Op::Deposit { account_id: pea.id.clone(), date: today, amount, deductible: false };
+        let buy = Op::Buy {
+            account_id: pea.id.clone(),
+            date: today,
+            position_id: Some(cw8.id.clone()),
+            new_line: None,
+            shares: 1.0,
+            price: 400.0,
+            deposit: 0.0,
+            paid: true,
+        };
+        let batch = Batch { ops: vec![deposit(100.0), buy], replaces: vec![], expected_cash: None };
+        let created = apply_batch(s, "regis", batch, today).unwrap();
+        step("opérations", json!(created), &mut check);
+        let replay = Replay { op: deposit(150.0), expected_cash: None };
+        step("opération modifiée", json!(update_operation(s, "regis", &created[0].id, replay, today).unwrap()), &mut check);
+        delete_operation(s, "regis", &created[1].id).unwrap();
+        step("opération supprimée", json!(null), &mut check);
+    }
     step("ligne supprimée", json!(ops::delete_position(s, "regis", &ai.id).unwrap()), &mut check);
     step("compte supprimé", json!(ops::delete_account(s, "regis", &livret.id).unwrap()), &mut check);
     for hh in households_fixture().households {
