@@ -334,6 +334,25 @@ describe("démo : un relevé par bien et par jour (comme le serveur)", () => {
     }
   });
 
+  it("deux appareils : A remplacé par B, A annulé puis B : le jour revient tel qu'avant A (rien d'orphelin)", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    const targets = [{ profile_id: "camille", property_id: apt }, { profile_id: "sam", property_id: apt }];
+    const valuation = (crd: number) => ({ ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 323000, crd, targets }] });
+    const statements = (d: DashboardData) => d.property_updates.map((u) => [u.id, u.date, u.estimated_value, u.crd]);
+    const before = await Promise.all(["camille", "sam"].map(async (p) => statements(await all(invoke, p))));
+    const [a]: OperationRecord[] = await invoke("apply_operation", valuation(199000));
+    const [b]: OperationRecord[] = await invoke("apply_operation", { ...valuation(199500), profileId: "sam" });
+    await invoke("delete_operation", { operationId: a.id });
+    await invoke("delete_operation", { profileId: "sam", operationId: b.id });
+    for (const [i, p] of ["camille", "sam"].entries()) {
+      const d = await all(invoke, p);
+      expect(today(d, apt)).toEqual([]);
+      expect(statements(d)).toEqual(before[i]);
+      expect(d.operations).toEqual([]);
+    }
+  });
+
   it("l'ancienne route aussi : la dernière saisie du jour, seule", async () => {
     const invoke = demo();
     const apt = (await all(invoke)).properties[0].id;

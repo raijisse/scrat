@@ -213,6 +213,22 @@ function accountOfOp(d: DashboardData, op: Op): string | null {
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+/** Ce que rendra `heir` une fois `gone` annulé : ses relevés sans `gone`, plus
+ *  ceux que `gone` avait remplacés, chacun à son rang (operations.rs::hand_over). */
+function handedOver(heir: ReplacedStatement[], gone: string, goneReplaced: ReplacedStatement[]): ReplacedStatement[] {
+  const k = heir.findIndex((r) => r.update.id === gone);
+  if (k < 0) return heir;
+  const at = heir[k].index;
+  const kept = heir
+    .filter((_, i) => i !== k)
+    .map((r) => {
+      let index = r.index > at ? r.index - 1 : r.index;
+      for (const g of goneReplaced) if (g.index <= index) index += 1;
+      return { index, update: r.update };
+    });
+  return [...kept, ...goneReplaced.map(clone)].sort((x, y) => x.index - y.index);
+}
+
 export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): InvokeFn {
   const today = opts.today ?? todayLocalIso;
   const profiles: Profile[] = clone(seed.profiles);
@@ -702,11 +718,37 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     return { update, replaced };
   }
 
-  /** Défait un relevé et rend ceux qu'il remplaçait ; déjà remplacé lui-même : rien. */
+  /** Le relevé `gone` de la copie `pid` a été remplacé par une opération du
+   *  même jour : elle hérite de ce qu'il remplaçait, dans chaque journal
+   *  (operations.rs::hand_over_statement). Sinon, l'annuler la ferait revenir. */
+  function handOver(pid: string, gone: string, goneReplaced: ReplacedStatement[]): void {
+    const lists = (o: OperationRecord) =>
+      o.effects.some((e) => e.type === "property_update" && e.profile_id === pid && (e.replaced ?? []).some((r) => r.update.id === gone));
+    const heir = (profileData(pid).operations ?? []).find(lists);
+    if (!heir) return;
+    for (const h of Object.values(data)) {
+      for (const o of h.operations ?? []) {
+        if (o.id !== heir.id) continue;
+        for (const e of o.effects) {
+          if (e.type !== "property_update" || e.profile_id !== pid) continue;
+          const next = handedOver(e.replaced ?? [], gone, goneReplaced);
+          if (next.length) e.replaced = next;
+          else delete e.replaced;
+        }
+      }
+    }
+  }
+
+  /** Défait un relevé et rend ceux qu'il remplaçait ; déjà remplacé lui-même :
+   *  son remplaçant hérite de ce qu'il remplaçait. */
   function unvaluate(pid: string, updateId: string, replaced: ReplacedStatement[] = []): void {
     const d = profileData(pid);
     const u = d.property_updates.find((x) => x.id === updateId);
-    if (!u) return;
+    if (!u) {
+      handOver(pid, updateId, replaced);
+      typedCrd.delete(crdKey(pid, updateId));
+      return;
+    }
     const before = snapshotProperty(d, u.property_id);
     d.property_updates = d.property_updates.filter((x) => x.id !== updateId);
     typedCrd.delete(crdKey(pid, updateId));
