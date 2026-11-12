@@ -3,7 +3,7 @@ import { invoke } from "../../invoke-adapter";
 import type { SimResult } from "../../types";
 import { fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
-import { AmountInput, Avatar, Button, Callout, Card, CardHeader, EmptyState, Gauge, Money } from "../ui";
+import { AmountInput, Avatar, Button, Callout, Card, CardHeader, EmptyState, Gauge, InfoTip, Money } from "../ui";
 import type { PerModel } from "./fiscalModel";
 
 interface Props {
@@ -79,6 +79,16 @@ export function PerSimulator({ per, currency }: { per: PerModel; currency: strin
   );
 }
 
+/** Le détail du plafond, derrière l'icône de la note. */
+function noteInfo(state: PerModel["ceilingState"], mutualized: boolean): string | null {
+  const parts = [
+    state === "estimated" && "10\u00a0% des revenus, au moins 4\u00a0710\u00a0€ (10\u00a0% du PASS). Le montant exact figure sur l'avis d'impôt.",
+    state === "known" && "Reports des trois années précédentes inclus.",
+    mutualized && "Mutualisés : chacun peut verser sur la part inutilisée de l'autre.",
+  ].filter((s): s is string => !!s);
+  return parts.length ? parts.join(" ") : null;
+}
+
 /** PER et impôt sur le revenu : économie de l'année, plafond, simulateur. */
 export function PerTaxCard({ per, year, currency, onEditHousehold, className }: Props) {
   if (!per) {
@@ -89,7 +99,7 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
           compact
           icon="users"
           title="Configure ton foyer fiscal"
-          body="Revenus, parts et plafonds permettent d'estimer l'impôt économisé par tes versements PER et ce qu'il reste à verser avant le 31 décembre."
+          body="Pour estimer l'impôt économisé par tes versements PER."
           action={
             onEditHousehold && (
               <Button variant="primary" onClick={onEditHousehold}>
@@ -180,11 +190,17 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
 
       <p className="u-note fisc-per-note">
         {per.ceilingState === "estimated"
-          ? "Plafond estimé : 10 % des revenus, au moins 4\u00a0710\u00a0€ (10\u00a0% du PASS). Le montant exact figure sur l'avis d'impôt."
+          ? "Plafond estimé"
           : per.ceilingState === "known"
-            ? "Plafonds de l'avis d'impôt, reports des années précédentes inclus."
-            : "Le plafond figure sur l'avis d'impôt, rubrique « Plafond épargne retraite »."}
-        {per.mutualized && several && " Plafonds mutualisés : chacun peut verser sur la part inutilisée de l'autre."}
+            ? "Plafonds de l'avis d'impôt"
+            : "Plafond : avis d'impôt, « Plafond épargne retraite »"}
+        {per.mutualized && several && " · mutualisés"}
+        {noteInfo(per.ceilingState, per.mutualized && several) && (
+          <>
+            {"\u00a0"}
+            <InfoTip label="Plafond PER" text={noteInfo(per.ceilingState, per.mutualized && several)!} />
+          </>
+        )}
       </p>
     </Card>
   );

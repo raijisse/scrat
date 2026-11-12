@@ -79,7 +79,7 @@ export function DeadlinesCard({ items, model, className }: { items: Deadline[]; 
   const half = Math.ceil(items.length / 2);
   return (
     <Card className={className}>
-      <CardHeader title="Échéances" sub="Les dates qui changent la fiscalité de tes enveloppes." />
+      <CardHeader title="Échéances" />
       {items.length === 0 ? (
         <EmptyState
           compact

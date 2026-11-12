@@ -1,6 +1,6 @@
 import { breakdownRows, splitParts, type BreakdownRow, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
 import type { RichText as RichParts } from "../../utils/richText";
-import { Card, CardHeader, EmptyState, InfoTip, Money, RichText } from "../ui";
+import { Card, CardHeader, EmptyState, Money, RichText, WithInfo } from "../ui";
 import { breakdownSub, periodComplement, ROW_LABEL, spanLabel, waterfall, type BreakdownContext } from "./homeModel";
 import "./GrowthBreakdown.css";
 
@@ -57,13 +57,7 @@ export function GrowthBreakdown({ b, period, ctx, currency, embedded, className 
             return (
               <div className="gb-row" role="row" key={r.key}>
                 <div className="gb-label" role="rowheader">
-                  {ROW_LABEL[r.key]}
-                  {r.key === "ajoutes" && (
-                    <>
-                      {" "}
-                      <InfoTip label={ROW_LABEL.ajoutes} text={ADDED_DEF} />
-                    </>
-                  )}
+                  {r.key === "ajoutes" ? <WithInfo info={ADDED_DEF}>{ROW_LABEL.ajoutes}</WithInfo> : ROW_LABEL[r.key]}
                   {sub && <small>{sub}</small>}
                 </div>
                 <div className="gb-track" aria-hidden="true">

@@ -4,7 +4,7 @@ import { useMoney } from "../../utils/money";
 import { usePrivacy } from "../../PrivacyContext";
 import { fmtDate } from "../../utils/format";
 import { Money } from "../Money";
-import { InfoTip } from "../ui/InfoTip";
+import { WithInfo } from "../ui/InfoTip";
 import { axisLabel, chartGeometry, nearestIndex, timeTicks } from "./apportsGeometry";
 import type { ChartEvent } from "./homeModel";
 import "./ApportsChart.css";
@@ -195,7 +195,7 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
         <ul className="apc-legend">
           <li><i className="apc-sw apc-sw--line" aria-hidden="true" />Patrimoine net</li>
           <li>
-            <i className="apc-sw apc-sw--apports" aria-hidden="true" />Apports <InfoTip label="Apports" text={APPORTS_DEF} />
+            <i className="apc-sw apc-sw--apports" aria-hidden="true" /><WithInfo info={APPORTS_DEF}>Apports</WithInfo>
           </li>
           <li><i className="apc-sw apc-sw--band" aria-hidden="true" />Valorisation</li>
         </ul>

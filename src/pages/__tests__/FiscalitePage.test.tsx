@@ -111,11 +111,17 @@ describe("FiscalitePage — vue foyer", () => {
     expect(screen.getByText("PEA de Camille · plus de 5 ans")).toBeInTheDocument();
   });
 
-  it("mode confidentialité : aucun montant, même dans la phrase récit", () => {
+  it("mode confidentialité : aucun montant", () => {
     hidden = true;
     renderPage();
     expect(document.body.textContent).not.toMatch(/54\s?287|1\s?851|180\s?€/);
-    expect(screen.getByText(/les versements PER du foyer ont fait économiser/)).toBeInTheDocument();
+  });
+
+  it("pas de phrase récit en tête : les tuiles disent déjà l'impôt évité et la marge", () => {
+    renderPage();
+    expect(screen.queryByText(/ont fait économiser/)).toBeNull();
+    expect(document.querySelector(".fisc-narrative")).toBeNull();
+    expect(screen.getByRole("button", { name: "Valeur nette de sortie : définition" })).toBeInTheDocument();
   });
 });
 

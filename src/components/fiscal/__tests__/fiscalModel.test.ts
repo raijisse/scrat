@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Account, DashboardData, Entry, EnvelopeSummary, Household, MaturityStatus } from "../../../types";
 import {
-  CEILINGS_2026, PFU_RATE, SOCIAL_RATE, ceilingRows, deadlines, exitTax, exitTaxByType, fiscalNarrative,
+  CEILINGS_2026, PFU_RATE, SOCIAL_RATE, ceilingRows, deadlines, exitTax, exitTaxByType,
   householdShares, livretRoom, notOpened, ownerOf, perModel, propertyRowLabel, timeline, type FiscalData,
 } from "../fiscalModel";
 
@@ -184,6 +184,9 @@ describe("échéances", () => {
     expect(list[1].body).toContain("4 600 €");
     expect(list[1].body).toContain("9 200 €");
     expect(list[2].href).toBe("/patrimoine/sam:pee");
+    expect(list[2].body).toBe("Date d'adhésion à renseigner.");
+    // Une ligne par échéance.
+    for (const d of list) expect(d.body).not.toMatch(/[.;]\s+[A-ZÀÂÉÈÊ]/);
     expect(list[3].title).toBe("PER de Camille · bloqué jusqu'à la retraite");
   });
 
@@ -263,22 +266,6 @@ describe("parts du foyer", () => {
   it("libellé du bien : un seul bien partagé à parts égales", () => {
     expect(propertyRowLabel(foyer())).toBe("Appartement Lyon 7e (50 %)");
     expect(propertyRowLabel({ properties: [] })).toBe("Immobilier (quote-parts)");
-  });
-});
-
-describe("phrase récit", () => {
-  it("économie et marge, avec les montants en parts (mode confidentialité)", () => {
-    const parts = fiscalNarrative({ year: "2026", taxSaved: 180, room: 8516, foyer: true })!;
-    // Tutoiement partout ; en foyer, la phrase reste neutre (ni « vous » isolé, ni « tes » pour deux).
-    expect(parts[0]).toBe("En 2026, les versements PER du foyer ont fait économiser ");
-    expect(parts[1]).toEqual({ money: 180 });
-    expect(parts).toContainEqual({ money: 8516 });
-    expect(parts[parts.length - 1]).toBe(".");
-  });
-
-  it("rien à dire → null", () => {
-    expect(fiscalNarrative({ year: "2026", taxSaved: 0, room: 0, foyer: false })).toBeNull();
-    expect(fiscalNarrative({ year: "2026", taxSaved: 0, room: 100, foyer: false })![0]).toBe("Il reste ");
   });
 });
 

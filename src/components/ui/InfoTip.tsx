@@ -23,6 +23,20 @@ interface Props {
 const GUTTER = 16;
 const GAP = 6;
 
+/**
+ * Un libellé suivi de son icône d'info, collés par une espace insécable : dans
+ * une tuile étroite, l'icône ne part jamais seule à la ligne.
+ */
+export function WithInfo({ children, info, label = children }: { children: string; info: string; label?: string }) {
+  return (
+    <>
+      {children}
+      {" "}
+      <InfoTip label={label} text={info} />
+    </>
+  );
+}
+
 export function InfoTip({ text, label, className }: Props) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);

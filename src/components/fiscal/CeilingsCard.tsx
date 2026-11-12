@@ -22,12 +22,10 @@ export function CeilingsCard({ rows, missing, members, foyer, currency, classNam
       <CardHeader
         title="Plafonds de versement"
         sub={
-          hasLivret ? (
+          hasLivret && (
             <>
               Encore <Money value={room} currency={currency} /> à placer sans impôt sur {foyer ? "les livrets du foyer" : "tes livrets"}.
             </>
-          ) : (
-            "Le maximum que chaque enveloppe réglementée peut recevoir."
           )
         }
       />
@@ -36,7 +34,6 @@ export function CeilingsCard({ rows, missing, members, foyer, currency, classNam
           compact
           icon="layers"
           title="Aucun livret réglementé ni PEA suivi"
-          body="Les plafonds s'affichent dès qu'un Livret A, un LDDS, un LEP, un PEL ou un PEA est ajouté."
         />
       ) : (
         <ul className="fisc-ceilings">
@@ -97,7 +94,7 @@ export function CeilingsCard({ rows, missing, members, foyer, currency, classNam
                 )}
               </Fragment>
             ))}
-            . L'assurance-vie n'a pas de plafond de versement.
+            .
           </Callout>
         </div>
       )}

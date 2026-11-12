@@ -10,7 +10,7 @@ import { useOffline } from "../utils/offline";
 import type { DashboardData, Household } from "../types";
 import { HouseholdModal } from "../components/HouseholdModal";
 import { PrivacyToggle } from "../components/PrivacyToggle";
-import { Button, Card, CardHeader, InsightList, Narrative, PageHeader } from "../components/ui";
+import { Button, Card, CardHeader, InsightList, PageHeader } from "../components/ui";
 import { CeilingsCard } from "../components/fiscal/CeilingsCard";
 import { DeadlinesCard } from "../components/fiscal/DeadlinesCard";
 import { ExitTaxCard } from "../components/fiscal/ExitTaxCard";
@@ -18,7 +18,7 @@ import { FiscalKpis } from "../components/fiscal/FiscalKpis";
 import { FoyerSummaryCard, HouseholdSharesCard } from "../components/fiscal/HouseholdCards";
 import { PerTaxCard } from "../components/fiscal/PerTaxCard";
 import {
-  ceilingRows, deadlines, exitTax, exitTaxByType, fiscalNarrative, householdShares, livretRoom, notOpened,
+  ceilingRows, deadlines, exitTax, exitTaxByType, householdShares, notOpened,
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
 import "../components/fiscal/fiscal.css";
@@ -75,9 +75,6 @@ export function FiscalitePage() {
   const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
   const tl = timeline(items, today, hasPer);
   const insights = buildInsights({ ...data, positions: app.allPositions }, { today, profiles });
-  // En vue profil, la phrase ne parle que des versements de la personne.
-  const ownSaved = isFoyer ? per?.taxSaved ?? 0 : per?.saving?.per_declarant.find((d) => d.profile_id === profileId)?.saving ?? 0;
-  const narrative = fiscalNarrative({ year, taxSaved: per?.complete ? ownSaved : 0, room: livretRoom(rows), foyer: isFoyer });
   // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
   const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
 
@@ -123,8 +120,6 @@ export function FiscalitePage() {
           </>
         }
       />
-      {narrative && <Narrative className="fisc-narrative" parts={narrative} currency={currency} />}
-
       <FiscalKpis
         year={year}
         currency={currency}
@@ -174,12 +169,8 @@ export function FiscalitePage() {
       </div>
 
       <Card>
-        <CardHeader title="À surveiller" sub="Plafonds, échéances et relevés : ce qui demande une action ou mérite d'être su." />
-        <InsightList
-          items={insights}
-          currency={currency}
-          empty="Rien à signaler : plafonds, échéances et relevés sont à jour."
-        />
+        <CardHeader title="À surveiller" />
+        <InsightList items={insights} currency={currency} empty="Rien à signaler." />
       </Card>
 
       {editing && (

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Card } from "./Card";
+import { WithInfo } from "./InfoTip";
 import "./KpiTile.css";
 
 /**
@@ -8,11 +9,17 @@ import "./KpiTile.css";
  *   jamais des cartes empilées pour quatre chiffres voisins ;
  * - KpiTile  : une carte par indicateur (rangée de 4 sur Fiscalité).
  * `value` est un ReactNode : passer un <Money size="lg"> pour un montant.
+ * `info` : la définition du chiffre, derrière une icône (pas sous le chiffre).
  */
 export interface Kpi {
   label: string;
   value: ReactNode;
   sub?: ReactNode;
+  info?: string;
+}
+
+function Label({ label, info }: Pick<Kpi, "label" | "info">) {
+  return info ? <WithInfo info={info}>{label}</WithInfo> : <>{label}</>;
 }
 
 export function KpiStrip({ items, className }: { items: Kpi[]; className?: string }) {
@@ -21,7 +28,9 @@ export function KpiStrip({ items, className }: { items: Kpi[]; className?: strin
       <dl className="ui-kpis-grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
         {items.map((k) => (
           <div key={k.label} className="ui-kpi">
-            <dt className="label-micro">{k.label}</dt>
+            <dt className="label-micro">
+              <Label label={k.label} info={k.info} />
+            </dt>
             <dd className="ui-kpi-value">{k.value}</dd>
             {k.sub && <dd className="ui-kpi-sub">{k.sub}</dd>}
           </div>
@@ -31,10 +40,12 @@ export function KpiStrip({ items, className }: { items: Kpi[]; className?: strin
   );
 }
 
-export function KpiTile({ label, value, sub, stretch = true, className }: Kpi & { stretch?: boolean; className?: string }) {
+export function KpiTile({ label, value, sub, info, stretch = true, className }: Kpi & { stretch?: boolean; className?: string }) {
   return (
     <Card stretch={stretch} className={className ? `ui-kpi-card ${className}` : "ui-kpi-card"}>
-      <div className="label-micro">{label}</div>
+      <div className="label-micro">
+        <Label label={label} info={info} />
+      </div>
       <div className="ui-kpi-value">{value}</div>
       {sub && <div className="ui-kpi-sub">{sub}</div>}
     </Card>
