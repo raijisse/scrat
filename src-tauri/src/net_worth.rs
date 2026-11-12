@@ -119,6 +119,7 @@ mod tests {
             projection_interest_enabled: false,
             projection_interest_rate: 0.03,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operations: vec![],
         }
     }
 
@@ -180,6 +181,7 @@ mod tests {
             estimated_value: 300000.0,
             crd: 250000.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.property_updates.push(PropertyUpdate {
             id: "u2".into(),
@@ -188,6 +190,7 @@ mod tests {
             estimated_value: 320000.0,
             crd: 245000.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let nw = compute_net_worth(&data, &HashMap::new());
         assert_eq!(nw.properties[0].estimated_value, 320000.0);
@@ -213,6 +216,7 @@ mod tests {
             estimated_value: 320000.0,
             crd: 245000.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let nw = compute_net_worth(&data, &HashMap::new());
         // full equity = 320000 - 245000 = 75000, share = 55% → 41250
@@ -233,6 +237,7 @@ mod tests {
             balance: 13200.0,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let nw = compute_net_worth(&data, &HashMap::new());
         assert_eq!(nw.total_savings, 13200.0);

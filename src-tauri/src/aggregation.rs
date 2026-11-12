@@ -109,6 +109,7 @@ mod tests {
             projection_interest_enabled: false,
             projection_interest_rate: 0.03,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operations: vec![],
         }
     }
 
@@ -129,6 +130,7 @@ mod tests {
             balance: 13200.0,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         }]);
         let snapshots = compute_monthly_snapshots(&data);
         assert_eq!(snapshots.len(), 1);
@@ -150,6 +152,7 @@ mod tests {
                 balance: 13100.0,
                 deductible: false,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+                operation_id: None,
             },
             Entry {
                 id: "2".into(),
@@ -159,6 +162,7 @@ mod tests {
                 balance: 13500.0,
                 deductible: false,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+                operation_id: None,
             },
         ]);
         let snapshots = compute_monthly_snapshots(&data);
@@ -179,6 +183,7 @@ mod tests {
                 balance: 13200.0,
                 deductible: false,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+                operation_id: None,
             },
             Entry {
                 id: "2".into(),
@@ -188,6 +193,7 @@ mod tests {
                 balance: 14000.0,
                 deductible: false,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+                operation_id: None,
             },
         ]);
         let snapshots = compute_monthly_snapshots(&data);
@@ -205,6 +211,7 @@ mod tests {
             balance: 11500.0,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         }]);
         let snapshots = compute_monthly_snapshots(&data);
         assert!((snapshots[0].progress_pct - 50.0).abs() < 0.01);

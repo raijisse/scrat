@@ -70,16 +70,20 @@ fn files_fingerprint(root: &Path, skip: &[&str]) -> String {
     out.join("\n")
 }
 
-struct JsonHarness {
+pub(crate) struct JsonHarness {
     dir: TempDir,
     store: Arc<JsonStore>,
 }
 
 impl JsonHarness {
-    fn new(tag: &str) -> Self {
+    pub(crate) fn new(tag: &str) -> Self {
         let dir = TempDir::new(&format!("contract-json-{tag}"));
         let store = Arc::new(JsonStore::new(dir.path()));
         JsonHarness { dir, store }
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        self.dir.path()
     }
 }
 
@@ -264,6 +268,7 @@ pub(crate) fn rich_data() -> AppData {
         balance,
         deductible: false,
         modified_at: ts("2026-03-04T05:06:07.123456789Z"),
+        operation_id: None,
     };
     let mut pea = account("pea", "PEA « Bourso » — été");
     pea.initial_balance = 1234.56;
@@ -301,9 +306,9 @@ pub(crate) fn rich_data() -> AppData {
             Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z") },
         ],
         property_updates: vec![
-            PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: 180_000.12, modified_at: epoch() },
-            PropertyUpdate { id: "u1".into(), property_id: "maison".into(), date: day(2025, 6, 1), estimated_value: 305_000.0, crd: -0.0, modified_at: epoch() },
-            PropertyUpdate { id: "u3".into(), property_id: "appart".into(), date: day(2026, 6, 1), estimated_value: 151_000.0, crd: 0.0, modified_at: epoch() },
+            PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: 180_000.12, modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u1".into(), property_id: "maison".into(), date: day(2025, 6, 1), estimated_value: 305_000.0, crd: -0.0, modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u3".into(), property_id: "appart".into(), date: day(2026, 6, 1), estimated_value: 151_000.0, crd: 0.0, modified_at: epoch(), operation_id: None },
         ],
         objective_deadline: day(2026, 12, 31),
         badges: [
@@ -356,6 +361,7 @@ pub(crate) fn rich_data() -> AppData {
         projection_interest_enabled: true,
         projection_interest_rate: 0.045,
         modified_at: ts("2026-10-30T21:23:03.033569929Z"),
+        operations: vec![],
     }
 }
 

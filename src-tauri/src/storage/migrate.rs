@@ -1529,6 +1529,7 @@ mod tests {
             balance: 123.45,
             deductible: false,
             modified_at: chrono::Utc::now(),
+            operation_id: None,
         });
         d.positions.push(Position {
             id: "orph-p".into(),
@@ -1548,6 +1549,7 @@ mod tests {
             estimated_value: 200_000.0,
             crd: 90_000.0,
             modified_at: chrono::Utc::now(),
+            operation_id: None,
         });
         ops::replace_data(&s, "eva", d).unwrap();
         let dead = ShareToken {

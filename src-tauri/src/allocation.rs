@@ -140,6 +140,7 @@ mod tests {
             projection_interest_enabled: false,
             projection_interest_rate: 0.03,
             modified_at: Utc::now(),
+            operations: vec![],
         }
     }
 

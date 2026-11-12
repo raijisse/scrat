@@ -8,7 +8,7 @@
 
 use super::model::{
     clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, validate_profile_id,
-    Account, AppData, AssetClass, BadgeUnlock, BatchReport, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
+    Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
     Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget,
 };
 use super::store::{write_with, Store};
@@ -133,6 +133,7 @@ pub fn add_entry(
             balance,
             deductible,
             modified_at: Utc::now(),
+            operation_id: None,
         };
         data.entries.push(entry.clone());
         Ok(entry)
@@ -187,6 +188,7 @@ pub fn add_entries(store: &dyn Store, profile: &str, entries: Vec<NewEntry>) -> 
                 balance: e.balance,
                 deductible: e.deductible,
                 modified_at: now,
+                operation_id: None,
             });
         }
         Ok(report)
@@ -310,7 +312,21 @@ pub fn delete_property(store: &dyn Store, profile: &str, property_id: &str) -> R
         let data = uow.data_mut(profile)?;
         data.properties.retain(|p| p.id != property_id);
         // Cascade: drop the property's value updates so nothing orphans.
+        let gone: Vec<String> =
+            data.property_updates.iter().filter(|u| u.property_id == property_id).map(|u| u.id.clone()).collect();
         data.property_updates.retain(|u| u.property_id != property_id);
+        // …and the valuations whose updates here were all of this property.
+        data.operations.retain(|o| {
+            let mine: Vec<&String> = o
+                .effects
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::PropertyUpdate { profile_id, update_id } if profile_id == profile => Some(update_id),
+                    _ => None,
+                })
+                .collect();
+            mine.is_empty() || !mine.iter().all(|id| gone.contains(id))
+        });
         Ok(true)
     })
 }
@@ -335,6 +351,7 @@ pub fn add_property_update(
             estimated_value,
             crd,
             modified_at: Utc::now(),
+            operation_id: None,
         };
         data.property_updates.push(update.clone());
         Ok(update)
@@ -416,6 +433,7 @@ pub fn delete_account(store: &dyn Store, profile: &str, account_id: &str) -> Res
         // portfolio snapshots (keys "YYYY-MM_<id>") so nothing orphans.
         data.entries.retain(|e| e.account_id != account_id);
         data.positions.retain(|p| p.account_id != account_id);
+        data.operations.retain(|o| o.account_id.as_deref() != Some(account_id));
         let suffix = format!("_{account_id}");
         data.portfolio_snapshots.retain(|k, _| {
             !(k.len() == 8 + account_id.len() && k.as_bytes().get(7) == Some(&b'_') && k.ends_with(&suffix))

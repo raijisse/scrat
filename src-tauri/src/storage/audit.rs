@@ -55,6 +55,7 @@ pub fn data_duplicates(profile: &str, d: &AppData) -> Vec<Duplicate> {
     duplicates(profile, "ligne", d.positions.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "bien", d.properties.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "relevé de bien", d.property_updates.iter().map(|x| x.id.as_str()), &mut out);
+    duplicates(profile, "opération", d.operations.iter().map(|x| x.id.as_str()), &mut out);
     out
 }
 

@@ -229,6 +229,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(date.0, date.1, date.2).unwrap(),
             contribution, balance, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         }
     }
 

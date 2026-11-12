@@ -814,6 +814,7 @@ mod tests {
             projection_interest_enabled: false,
             projection_interest_rate: 0.03,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operations: vec![],
         }
     }
 
@@ -878,6 +879,7 @@ mod tests {
             balance: 19200.0,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let series_start = d("2026-01-01");
         let s = cash_series(&acc, &data, series_start);
@@ -900,6 +902,7 @@ mod tests {
             balance: 15000.0,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let s = cash_series(&acc, &data, d("2026-01-01"));
         // After last entry: clamped to latest balance
@@ -931,6 +934,7 @@ mod tests {
             balance: 999999.0,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let s = cash_series(&acc, &data, d("2026-01-01"));
         assert_eq!(s.value_at(d("2026-12-31")), Some(18700.0));
@@ -972,6 +976,7 @@ mod tests {
             estimated_value: 300000.0,
             crd: 250000.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         // Update 2: Jan 11, value=310k, crd=240k → equity=70k
         data.property_updates.push(PropertyUpdate {
@@ -981,6 +986,7 @@ mod tests {
             estimated_value: 310000.0,
             crd: 240000.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let s = equity_series("prop-1", &data);
         assert_eq!(s.value_at(d("2026-01-01")), Some(50000.0));  // exact first point
@@ -1006,6 +1012,7 @@ mod tests {
             estimated_value: 320000.0,
             crd: 220000.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let s = equity_series("prop-1", &data);
         // equity = (320000 - 220000) * 0.5 = 50000
@@ -1050,6 +1057,7 @@ mod tests {
             balance: 15000.0,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let s = cash_series(&acc, &data, series_start);
         // dedup keeps the last value for duplicate dates: entry (15000) wins over initial_balance (12500)
@@ -1162,6 +1170,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
             contribution: 0.0, balance: 1100.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-11");
         let (points, _, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
@@ -1178,11 +1187,13 @@ mod tests {
             id: "e0".into(), account_id: "pea".into(), date: d("2026-05-01"),
             contribution: 0.0, balance: 1000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.entries.push(Entry {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
             contribution: 200.0, balance: 1300.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-11");
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
@@ -1257,11 +1268,13 @@ mod tests {
             id: "e0".into(), account_id: "pea".into(), date: d("2025-06-11"),
             contribution: 0.0, balance: 1000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.entries.push(Entry {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
             contribution: 0.0, balance: 1100.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-11"); // y1 window start = 2025-06-11 (= grounded, pas de clamp)
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
@@ -1284,11 +1297,13 @@ mod tests {
             id: "e0".into(), account_id: "pea".into(), date: d("2024-06-11"),
             contribution: 0.0, balance: 1000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.entries.push(Entry {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
             contribution: 0.0, balance: 1210.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-11");
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
@@ -1308,11 +1323,13 @@ mod tests {
             id: "e0".into(), account_id: "pea".into(), date: d("2024-06-11"),
             contribution: 0.0, balance: 1000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.entries.push(Entry {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
             contribution: 0.0, balance: 1210.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-11");
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
@@ -1330,6 +1347,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
             contribution: 500.0, balance: 1500.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let (points, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-11"));
         assert!((points.last().unwrap().total - 1500.0).abs() < 1e-9);
@@ -1393,6 +1411,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-01-01"),
             contribution: 0.0, balance: 1_000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let mut cto = make_account("cto", 0.0);
         cto.envelope_type = EnvelopeType::Cto;
@@ -1401,6 +1420,7 @@ mod tests {
             id: "e2".into(), account_id: "cto".into(), date: d("2026-06-01"),
             contribution: 0.0, balance: 5_000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-12");
         let (_, perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
@@ -1433,6 +1453,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-05-01"),
             contribution: 0.0, balance: 1_000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let mut cto = make_account("cto", 0.0);
         cto.envelope_type = EnvelopeType::Cto;
@@ -1441,6 +1462,7 @@ mod tests {
             id: "e2".into(), account_id: "cto".into(), date: d("2026-06-01"),
             contribution: 0.0, balance: 5_000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let (out, _, accounts_hist) =
             compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-12"));
@@ -1461,6 +1483,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
             contribution: 0.0, balance: 1_100.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.accounts.push(make_account("vieux-livret", 2_000.0)); // no entries
         let (points, _, accounts_hist) =
@@ -1485,11 +1508,13 @@ mod tests {
             id: "a".into(), account_id: "livret".into(), date: d("2026-06-01"),
             contribution: 0.0, balance: 1_000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.entries.push(Entry {
             id: "b".into(), account_id: "livret".into(), date: d("2026-06-03"),
             contribution: 0.0, balance: 0.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let (_pts, _perf, ah) =
             compute_history(&data, &PriceHistory::default(), &HashMap::new(), d("2026-06-03"));
@@ -1542,6 +1567,7 @@ mod tests {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-01"),
             contribution: 0.0, balance: 500.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.positions = vec![pos("BNP.PA", 10.0, vec![(d("2026-06-01"), 10.0)])];
         // no past month-end snapshot; only a live value for today
@@ -1570,12 +1596,14 @@ mod tests {
             date: NaiveDate::from_ymd_opt(year, 2, 1).unwrap(),
             contribution: 0.0, balance: 1_000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.entries.push(Entry {
             id: "e1".into(), account_id: "pea".into(),
             date: NaiveDate::from_ymd_opt(year, 4, 1).unwrap(),
             contribution: 200.0, balance: 1_300.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let (_pts, perf, _ah) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
         assert!(perf.ytd.is_some(), "ytd should be computed when there is investment history");
@@ -1593,6 +1621,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(year, 3, 1).unwrap(),
             contribution: 500.0, balance: 5_500.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let (_a, perf2, _b) = compute_history(&no_invest, &PriceHistory::default(), &HashMap::new(), today);
         assert!(perf2.ytd.is_none());
@@ -1621,6 +1650,7 @@ mod tests {
         Entry {
             id: id.into(), account_id: acc.into(), date: d(date), contribution, balance, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         }
     }
 
@@ -1790,11 +1820,13 @@ mod tests {
             id: "e0".into(), account_id: "pea".into(), date: d("2025-06-11"),
             contribution: 0.0, balance: 1000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         data.entries.push(Entry {
             id: "e1".into(), account_id: "pea".into(), date: d("2026-06-11"),
             contribution: 0.0, balance: 1100.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-11");
         let (_, _, account_history) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
@@ -1811,6 +1843,7 @@ mod tests {
             id: "e0".into(), account_id: "pea".into(), date: d("2026-06-11"),
             contribution: 1000.0, balance: 1000.0, deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         });
         let today = d("2026-06-11");
         let (_, _, account_history) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
