@@ -184,7 +184,6 @@ export function EditPropertySheet({
       open
       onClose={onClose}
       title="Modifier le bien"
-      description={label}
       dismissible={!busy}
       footer={
         <div className="pat-sheet-foot">
