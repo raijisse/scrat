@@ -99,6 +99,18 @@ fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût tota
   suppriment par l'ancienne route. Refus du serveur (400/409) montrés tels quels, sauf « espèces
   changées entre-temps » → « recharge la page ». La démo (`demo/demoInvoke.ts`) applique les mêmes
   opérations en mémoire.
+- Valeur et CRD d'un bien : **seul point d'accès** `utils/propertyEquity.ts` (`crdAt`, `valueAt`,
+  `principalAt`, `currentOf`, `propertyCurve`, `equityAt`, `monthlyRepayments`). Avec un prêt, le CRD
+  vient des échéanciers rendus par `/api/all` (`loans[].view`, recalés par les corrections) ; la courbe
+  suit `history.rs::equity_series` point pour point, d'où une décomposition sans résidu ; les
+  projections remboursent mois par mois jusqu'à la dernière échéance. `src/__tests__/crd-access.test.ts`
+  refuse toute autre lecture de `PropertyUpdate.crd` / `PropertySummary.crd`. Le front recalcule un
+  échéancier (aperçu du formulaire, démo) avec `utils/loans.ts`, comparé au serveur sur
+  `src/utils/__tests__/fixtures/loans.golden.json` (écrit par `src-tauri/tests/loan_golden.rs`).
+- Prêts sur la fiche bien (`components/patrimoine/LoansSection.tsx`, `LoanSheets.tsx`) : une carte par
+  prêt, échéancier par année, une requête par geste (`add_loan`, `update_loan`, `delete_loan`,
+  `add/delete_loan_adjustment`, `add/update/delete_loan_insurance`). Avec un prêt, « Mettre à jour » et
+  Faire le point ne demandent que la valeur.
 - Les réglages de profils et de données sont des composants autonomes (`components/settings/`).
 - Taux des livrets réglementés : `src/rules/regulated_rates.json` (périodes datées, sources), lu par
   `utils/livrets.ts` (taux en vigueur, intérêts par quinzaine, revenus mensuels, livrets de la

@@ -199,7 +199,8 @@ Architecture : [docs/architecture.md](docs/architecture.md).
 
 `npm run build:demo` produit dans `dist-demo/` un site statique de l'app complète sur un foyer
 fictif (Camille & Sam) : saisies simulées en mémoire, rien n'est enregistré, aucun appel réseau
-sortant (cours figés dans les données, `src/demo/fixtures/`). N'importe quel serveur statique suffit :
+sortant (cours figés dans les données, `src/demo/fixtures/`). L'appartement commun a un prêt fictif
+(`src/demo/seed.ts`, assurance changée en 2025). N'importe quel serveur statique suffit :
 
 ```bash
 npm run build:demo
