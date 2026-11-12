@@ -280,7 +280,10 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   //     au rythme moyen des versements quand il est connu.
   // Comparé à l'arrondi affiché : 89,999 % se lit « 90 % » partout ailleurs.
   for (const e of capped.filter((x) => Math.round(x.pct) >= NEAR_FULL_PCT && x.pct < 100 && x.basis === "balance")) {
-    const pace = data.projection.per_account.find((p) => p.account_id === e.account_id)?.monthly_avg_contribution ?? 0;
+    // Le plafond se lit sur le solde : versements ET intérêts le remplissent. Même
+    // rythme que la date de la fiche (estimated_target_date du serveur).
+    const proj = data.projection.per_account.find((p) => p.account_id === e.account_id);
+    const pace = proj ? proj.monthly_avg_contribution + Math.max(0, proj.monthly_avg_gain ?? 0) : 0;
     const body: RichText = ["Encore ", { money: e.remaining }, " de marge."];
     if (pace > 0) body.push(` Au rythme actuel, plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}.`);
     out.push({
