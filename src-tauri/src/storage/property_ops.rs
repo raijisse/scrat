@@ -161,17 +161,16 @@ fn checked(uow: &mut Uow<'_>, fields: &PropertyFields, members: &[String]) -> Re
 
 /// 409 si un profil de `profiles` a déjà un autre bien de libellé `key`
 /// (`except` : sa copie de ce bien, qui ne compte pas).
-fn check_free(
-    uow: &mut Uow<'_>,
-    profiles: &[String],
-    key: &str,
-    label: &str,
-    except: impl Fn(&str) -> Option<String>,
-) -> Result<(), StorageError> {
+fn check_free(uow: &mut Uow<'_>, profiles: &[String], key: &str, except: impl Fn(&str) -> Option<String>) -> Result<(), StorageError> {
     for m in profiles {
         let mine = except(m);
-        let taken = uow.data(m)?.properties.iter().any(|p| property_key(&p.label) == key && Some(&p.id) != mine.as_ref());
-        if taken {
+        let taken = uow
+            .data(m)?
+            .properties
+            .iter()
+            .find(|p| property_key(&p.label) == key && Some(&p.id) != mine.as_ref())
+            .map(|p| p.label.clone());
+        if let Some(label) = taken {
             let name = name_of(uow, m)?;
             return Err(StorageError::Conflict(format!("{name} a déjà un bien « {label} ».")));
         }
@@ -225,7 +224,7 @@ pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields)
             return Err(invalid("Tu dois faire partie des propriétaires."));
         }
         // Un co-déclarant qui a déjà ce libellé serait relié sans le dire.
-        check_free(uow, &members, &property_key(&label), &label, |_| None)?;
+        check_free(uow, &members, &property_key(&label), |_| None)?;
         let mut created = None;
         for o in &owners {
             let property = Property {
@@ -304,7 +303,7 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, fields: Prope
         let key = property_key(&label);
         if key != property_key(&copies[0].1.label) {
             let copy_of = |m: &str| copies.iter().find(|(p, _)| p == m).map(|(_, c)| c.id.clone());
-            check_free(uow, &members, &key, &label, copy_of)?;
+            check_free(uow, &members, &key, copy_of)?;
         }
         let template = template_of(uow.data(profile)?, id);
         let mut mine = None;
