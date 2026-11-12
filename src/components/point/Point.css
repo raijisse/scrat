@@ -540,6 +540,22 @@
 }
 
 /* Lignes par compte (greffe « Rituel ») */
+/* Récap quasi stable : piste neutre et une phrase, au lieu d'une barre pleine. */
+.pt-stable {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pt-stable-track {
+  height: 10px;
+  border-radius: 3px;
+  background: var(--border);
+}
+.pt-stable-text {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+
 .pt-rows {
   margin: 0;
   padding: 0;

@@ -3,7 +3,7 @@ import type { Account, Entry, Position, Property, PropertyUpdate } from "../../.
 import { countPointItems } from "../../shell/pointItems";
 import {
   buildPointSteps, estimateMinutes, formatElapsed, habitualSuggestion, interpretation, nextAvgCost, pointTitle,
-  portfolioValue, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  portfolioValue, quasiStable, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
 
@@ -222,6 +222,15 @@ describe("intro et récap", () => {
     const b = { epargne: 927.4, ajoutes: 0, valorisation: 173.8, residu: 0, delta: 1101.2 };
     expect(recapTiles(b)).toEqual([{ key: "epargne", value: 927 }, { key: "marche", value: 174 }]);
     expect(recapTiles({ ...b, ajoutes: 500, delta: 1601.2 }).map((t) => t.key)).toEqual(["epargne", "marche", "ajoutes"]);
+  });
+
+  it("quasi stable : moins de 0,1 % du patrimoine en mouvement brut (pas de barre pleine rouge pour −9 €)", () => {
+    const b = { epargne: 0, ajoutes: 0, valorisation: -9.2, residu: 0, delta: -9.2, start: 251150 };
+    expect(quasiStable(b)).toBe(true);
+    // Mouvement brut : +1 000 € versés et −990 € de marché, ce n'est pas « stable ».
+    expect(quasiStable({ ...b, epargne: 1000, valorisation: -990, delta: 10 })).toBe(false);
+    expect(quasiStable({ ...b, start: 1000 })).toBe(false);
+    expect(quasiStable({ ...b, valorisation: 0, delta: 0 })).toBe(true);
   });
 
   it("une lecture seulement quand une cause domine", () => {

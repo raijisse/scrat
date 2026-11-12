@@ -3,7 +3,7 @@ import { Avatar, Button, Callout, Card, Gauge, Glyph, Money, Narrative, RichText
 import { narrative, periodLead, splitParts, type PeriodBreakdown } from "../../utils/growth";
 import { fmtPct } from "../../utils/format";
 import {
-  formatElapsed, interpretation, propertyShares, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
+  formatElapsed, interpretation, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
 import { shortDate } from "./PointStepForms";
@@ -114,15 +114,23 @@ export function PointRecap(p: Props) {
         {b && parts && (
           <>
             <Narrative parts={narrative(b, periodLead(b.from, b.to))} size="lg" as="h2" currency={currency} />
-            <StackedBar
-              height={10}
-              label="Décomposition de la variation"
-              segments={[
-                { value: parts.epargne, kind: "savings", label: "Épargne" },
-                { value: parts.ajoutes, kind: "added", label: "Comptes ajoutés" },
-                { value: parts.valorisation, kind: parts.valorisation < 0 ? "loss" : "gain", label: "Effet marché" },
-              ]}
-            />
+            {quasiStable(b) ? (
+              // −9 € sur 251 k€ : une piste neutre, pas une barre rouge pleine.
+              <div className="pt-stable">
+                <div className="pt-stable-track" role="img" aria-label="Patrimoine quasi stable" />
+                <span className="pt-stable-text">Quasi stable : moins de 0,1 % de variation.</span>
+              </div>
+            ) : (
+              <StackedBar
+                height={10}
+                label="Décomposition de la variation"
+                segments={[
+                  { value: parts.epargne, kind: "savings", label: "Épargne" },
+                  { value: parts.ajoutes, kind: "added", label: "Comptes ajoutés" },
+                  { value: parts.valorisation, kind: parts.valorisation < 0 ? "loss" : "gain", label: "Effet marché" },
+                ]}
+              />
+            )}
             <Card className="pt-net">
               <span className="pt-net-label">Patrimoine net</span>
               <span className="pt-net-values">

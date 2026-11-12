@@ -391,6 +391,21 @@ export function recapTiles(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "val
   return tiles;
 }
 
+/** En dessous, la variation se dit « quasi stable » (part du patrimoine de départ). */
+export const QUASI_STABLE = 0.001;
+
+/**
+ * Récap « quasi stable » : le mouvement brut (|épargne| + |ajouts| + |effet
+ * marché|) pèse moins de 0,1 % du patrimoine de départ. La barre empilée,
+ * dont les largeurs suivent les seules parts, dessinerait sinon −9 € sur
+ * 251 k€ comme une barre rouge pleine.
+ */
+export function quasiStable(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta" | "start">): boolean {
+  const p = splitParts(b);
+  const moved = Math.abs(p.epargne) + Math.abs(p.ajoutes) + Math.abs(p.valorisation);
+  return moved <= QUASI_STABLE * Math.abs(b.start);
+}
+
 /** Part immobilière, arrondie dans chaque tuile : capital remboursé (épargne)
  *  et réestimation (effet marché, estimée). */
 export function propertyShares(b: Pick<PeriodBreakdown, "capitalRembourse" | "reval">): { rembourse: number; reval: number } {
