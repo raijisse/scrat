@@ -871,11 +871,22 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     journal.splice(at < 0 ? journal.length : at, 0, clone(joined));
   }
 
-  /** Retire une copie avec ses relevés, ses relevés au journal et ses prêts (ops::drop_property). */
+  /** Retire une copie avec ses relevés, ses relevés au journal et ses prêts (ops::drop_property) ; elle
+   *  quitte les opérations des autres journaux (property_ops.rs::leave_operations). */
   function dropCopy(pid: string, propertyId: string): void {
     const d = profileData(pid);
     const was = equityCurve(snapshotProperty(d, propertyId), today());
     const gone = new Set(d.property_updates.filter((u) => u.property_id === propertyId).map((u) => u.id));
+    for (const [q, other] of Object.entries(data)) {
+      if (q === pid || !other.operations) continue;
+      for (const o of other.operations) {
+        o.effects = o.effects.filter((e) => !(e.type === "property_update" && e.profile_id === pid && gone.has(e.update_id)));
+        if (o.request.kind === "property_valuation") {
+          o.request.targets = o.request.targets.filter((t) => !(t.profile_id === pid && t.property_id === propertyId));
+        }
+      }
+      other.operations = other.operations.filter((o) => o.kind !== "property_valuation" || o.effects.some((e) => e.type === "property_update"));
+    }
     d.properties = d.properties.filter((p) => p.id !== propertyId);
     d.property_updates = d.property_updates.filter((u) => !gone.has(u.id));
     for (const id of gone) typedCrd.delete(crdKey(pid, id));

@@ -6,7 +6,7 @@
 //! renomme chaque copie ; un propriétaire ajouté reçoit une copie complète ;
 //! un retiré perd la sienne. Chaque geste = une écriture, tous profils compris.
 
-use super::model::{validate_profile_id, AppData, Effect, Operation, Property, PropertyUpdate, StorageError};
+use super::model::{validate_profile_id, AppData, Effect, OpKind, Operation, Property, PropertyUpdate, StorageError};
 use super::ops::drop_property;
 use super::store::{write_with, Store, Uow};
 use chrono::{DateTime, Utc};
@@ -415,6 +415,18 @@ fn join_operation(uow: &mut Uow<'_>, source: &str, op_id: &str, target: &CopyRef
     Ok(())
 }
 
+/// La copie retirée (`profile`, `property_id`, ses relevés `gone`) quitte les
+/// opérations du journal `data` : sans quoi les rejouer viserait un bien disparu.
+fn leave_operations(data: &mut AppData, profile: &str, property_id: &str, gone: &[String]) {
+    for op in &mut data.operations {
+        op.effects.retain(|e| !matches!(e, Effect::PropertyUpdate { profile_id, update_id } if profile_id == profile && gone.contains(update_id)));
+        if let Some(targets) = op.request.get_mut("targets").and_then(|t| t.as_array_mut()) {
+            targets.retain(|t| !(t["profile_id"] == profile && t["property_id"] == property_id));
+        }
+    }
+    data.operations.retain(|o| o.kind != OpKind::PropertyValuation || o.effects.iter().any(|e| matches!(e, Effect::PropertyUpdate { .. })));
+}
+
 fn add_target(op: &mut Operation, target: &CopyRef, update_id: &str) {
     op.effects.push(Effect::PropertyUpdate { profile_id: target.profile_id.clone(), update_id: update_id.to_string() });
     if let Some(targets) = op.request.get_mut("targets").and_then(|t| t.as_array_mut()) {
@@ -489,6 +501,10 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
         }
         for (p, copy) in &copies {
             if !owners.iter().any(|o| &o.profile_id == p) {
+                let gone: Vec<String> = uow.data(p)?.property_updates.iter().filter(|u| u.property_id == copy.id).map(|u| u.id.clone()).collect();
+                for q in members.iter().filter(|q| *q != p) {
+                    leave_operations(uow.data_mut(q)?, p, &copy.id, &gone);
+                }
                 drop_property(uow.data_mut(p)?, p, &copy.id);
             }
         }
@@ -682,6 +698,7 @@ mod tests {
         a_stale_sheet_is_refused_and_writes_nothing,
         creating_what_a_member_already_has_joins_it_when_that_member_is_listed,
         statements_copied_to_a_new_owner_follow_their_valuation,
+        a_removed_owner_leaves_no_target_in_the_other_journals,
     );
 
     fn changing_the_shares_only_touches_the_shares_and_back_restores_everything(h: &dyn Harness) {
@@ -1005,6 +1022,31 @@ mod tests {
         assert_eq!(valuations(&r, "maison").len(), 2);
         assert_eq!(valuations(&e, &eva.id), valuations(&r, "maison"), "plus de relevé à 410 000 € chez Eva");
         assert!(r.operations.is_empty() && e.operations.is_empty());
+    }
+
+    /// Un relevé commun (une opération dans les deux journaux), puis Eva
+    /// retirée : l'opération de Régis ne vise plus que sa copie et se rejoue.
+    fn a_removed_owner_leaves_no_target_in_the_other_journals(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        share_with_eva(s);
+        let eva = eva_copy(s);
+        let both = vec![
+            ValuationTarget { profile_id: "regis".into(), property_id: "maison".into() },
+            ValuationTarget { profile_id: "eva".into(), property_id: eva.id.clone() },
+        ];
+        let valuation = |value: f64, targets| Op::PropertyValuation { date: d("2026-10-01"), estimated_value: value, crd: Some(175_000.0), targets };
+        let op = apply_batch(s, "regis", Batch { ops: vec![valuation(400_000.0, both)], replaces: vec![], expected_cash: None }, today()).unwrap().remove(0);
+        put(s, "regis", "maison", fields("Maison", &[("regis", 1.0)])).unwrap();
+
+        let kept = s.load_data("regis").unwrap().operations.into_iter().find(|o| o.id == op.id).expect("l'opération reste chez Régis");
+        assert!(!serde_json::to_string(&kept).unwrap().contains(&eva.id), "ni cible ni effet sur la copie retirée : {kept:?}");
+        let Op::PropertyValuation { targets, .. } = serde_json::from_value(kept.request).unwrap() else { unreachable!() };
+        assert_eq!(targets.len(), 1);
+        update_operation(s, "regis", &op.id, Replay { op: valuation(410_000.0, targets), expected_cash: None }, today()).unwrap();
+        assert_eq!(valuations(&s.load_data("regis").unwrap(), "maison").last(), Some(&(d("2026-10-01"), 410_000.0)));
+        let e = s.load_data("eva").unwrap();
+        assert!(e.operations.is_empty() && e.property_updates.is_empty(), "rien de recréé chez Eva");
     }
 
     #[test]

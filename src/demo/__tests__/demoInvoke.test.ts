@@ -510,6 +510,19 @@ describe("démo : propriétaires de l'appartement", () => {
     expect([c.operations, s2.operations]).toEqual([[], []]);
   });
 
+  it("Sam retiré : l'opération commune de Camille ne vise plus sa copie et se rejoue", async () => {
+    const invoke = demo(true);
+    const targets = [{ profile_id: "camille", property_id: DEMO_APARTMENT }, { profile_id: "sam", property_id: DEMO_APARTMENT }];
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 400_000, targets }] });
+    await edit(invoke, APT, owners(1));
+    const kept = (await all(invoke)).operations!.find((o) => o.id === op.id)!;
+    expect(kept.effects.every((e) => e.type !== "property_update" || e.profile_id === "camille")).toBe(true);
+    expect(kept.request.kind === "property_valuation" && kept.request.targets).toEqual([targets[0]]);
+    await invoke("update_operation", { operationId: op.id, op: { kind: "property_valuation", date: TODAY, estimated_value: 410_000, targets: [targets[0]] } });
+    expect((await all(invoke)).property_updates.some((u) => u.estimated_value === 410_000)).toBe(true);
+    expect((await all(invoke, "sam")).operations).toEqual([]);
+  });
+
   it("créer à deux, refus du serveur, rien d'écrit sur un refus", async () => {
     const invoke = demo();
     const created = await invoke("add_property", { label: " Chalet ", purchasePrice: 200_000, owners: owners(0.5, 0.5) });
