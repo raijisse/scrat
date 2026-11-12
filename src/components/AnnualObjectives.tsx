@@ -126,7 +126,7 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
     { key: "compte", header: "Compte", width: "27%", render: accountCell },
     {
       key: "base",
-      header: "Au 1er janv.",
+      header: `Au 1er janv. ${year}`,
       width: "13%",
       numeric: true,
       hideBelow: "md",
@@ -157,7 +157,6 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
       <CardHeader
         className="ao-head"
         title={`Objectifs ${year} par compte`}
-        sub="Le solde visé au 31 décembre ; la progression part du 1er janvier (ou de l'entrée dans le suivi)."
       />
       {phone ? (
         // Au téléphone, une carte par compte : cinq colonnes ne tiennent pas en 358 px.

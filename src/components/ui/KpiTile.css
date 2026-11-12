@@ -68,3 +68,10 @@
     font-size: var(--fs-5);
   }
 }
+
+/* Libellé suivi de son icône d'info : jamais l'icône seule sur une ligne. */
+.ui-kpi-label--info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

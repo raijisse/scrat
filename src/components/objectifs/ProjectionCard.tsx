@@ -7,7 +7,7 @@ import {
 } from "../../utils/projections";
 import type { RichText as RichParts } from "../../utils/richText";
 import { NetWorthAreaChart } from "../NetWorthAreaChart";
-import { Card, CardHeader, EmptyState, RichText, Segmented } from "../ui";
+import { Card, CardHeader, EmptyState, InfoTip, RichText, Segmented } from "../ui";
 import "./ProjectionCard.css";
 
 type Horizon = "12" | "24" | "36" | "60" | "120";
@@ -39,6 +39,9 @@ interface Props {
   rate: number | null;
   currency: string;
 }
+
+/** Ce que l'effet marché exclut, derrière l'icône. */
+const IMPLIED_INFO = "Gains et pertes de marché rapportés au patrimoine financier moyen, hors versements, comptes ajoutés et immobilier.";
 
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const monthYear = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
@@ -121,7 +124,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, currency }: P
           compact
           icon="trend"
           title="Pas encore assez d'historique"
-          body="La projection prolonge au moins 3 mois de relevés : reviens après quelques points mensuels."
+          body="Il faut au moins 3 mois de relevés."
         />
       ) : (
         <>
@@ -140,13 +143,15 @@ export function ProjectionCard({ data, netWorth, projection, rate, currency }: P
       )}
       <p className="u-note proj-implied">
         {implied === null ? (
-          "Rendement implicite : il faut 12 mois d'historique pour qu'il veuille dire quelque chose."
+          "Effet marché sur 12 mois : pas encore 12 mois d'historique."
         ) : (
           <>
-            Ces 12 derniers mois, l'effet marché a représenté{" "}
-            <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span>{" "}
-            de ton patrimoine financier moyen (hors versements, comptes ajoutés et immobilier)
-            {rate !== null && <>, face à l'hypothèse de {fmtPct(rate, { ratio: true })}/an</>}.
+            Effet marché sur 12 mois :{" "}
+            <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span> du
+            patrimoine financier moyen
+            {rate !== null && <> · hypothèse {fmtPct(rate, { ratio: true })}/an</>}
+            {"\u00a0"}
+            <InfoTip label="Effet marché sur 12 mois" text={IMPLIED_INFO} />
           </>
         )}
       </p>

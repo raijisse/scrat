@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Card } from "./Card";
-import { WithInfo } from "./InfoTip";
+import { InfoTip } from "./InfoTip";
 import "./KpiTile.css";
 
 /**
@@ -18,9 +18,19 @@ export interface Kpi {
   info?: string;
 }
 
+/** Libellé + icône d'info : le conteneur passe en flex (.ui-kpi-label--info),
+ *  l'icône reste à droite du libellé même quand il tient sur deux lignes. */
 function Label({ label, info }: Pick<Kpi, "label" | "info">) {
-  return info ? <WithInfo info={info}>{label}</WithInfo> : <>{label}</>;
+  return info ? (
+    <>
+      {label}
+      <InfoTip label={label} text={info} />
+    </>
+  ) : (
+    <>{label}</>
+  );
 }
+const labelClass = (info?: string) => (info ? "label-micro ui-kpi-label--info" : "label-micro");
 
 export function KpiStrip({ items, className }: { items: Kpi[]; className?: string }) {
   return (
@@ -28,7 +38,7 @@ export function KpiStrip({ items, className }: { items: Kpi[]; className?: strin
       <dl className="ui-kpis-grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
         {items.map((k) => (
           <div key={k.label} className="ui-kpi">
-            <dt className="label-micro">
+            <dt className={labelClass(k.info)}>
               <Label label={k.label} info={k.info} />
             </dt>
             <dd className="ui-kpi-value">{k.value}</dd>
@@ -43,7 +53,7 @@ export function KpiStrip({ items, className }: { items: Kpi[]; className?: strin
 export function KpiTile({ label, value, sub, info, stretch = true, className }: Kpi & { stretch?: boolean; className?: string }) {
   return (
     <Card stretch={stretch} className={className ? `ui-kpi-card ${className}` : "ui-kpi-card"}>
-      <div className="label-micro">
+      <div className={labelClass(info)}>
         <Label label={label} info={info} />
       </div>
       <div className="ui-kpi-value">{value}</div>

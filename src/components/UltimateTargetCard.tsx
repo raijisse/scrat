@@ -148,7 +148,7 @@ export function UltimateTargetCard({
             compact
             icon="target"
             title="Pas encore d'objectif"
-            body="Un montant à atteindre, et si tu veux une date : Scrat te dit quand tu y seras, au rythme actuel."
+            body="Un montant, et si tu veux une date : Scrat te dit quand tu y seras."
             action={
               <Button variant="primary" icon="plus" onClick={() => setEditing(true)} disabled={readOnly}>
                 Définir un objectif long terme
@@ -202,8 +202,7 @@ export function UltimateTargetCard({
       {confirmClear && (
         <div className="goal-confirm" role="group" aria-label="Confirmer la suppression de l'objectif long terme">
           <p className="goal-confirm-text">
-            Supprimer l'objectif de <Money value={ultimateTarget.amount} currency={currency} /> ? Les jalons et la date
-            d'atteinte disparaissent.
+            Supprimer l'objectif de <Money value={ultimateTarget.amount} currency={currency} /> ?
           </p>
           <div className="goal-confirm-actions">
             <Button variant="ghost" onClick={() => setConfirmClear(false)} disabled={clearing}>
@@ -276,8 +275,8 @@ export function UltimateTargetCard({
       </div>
       <p className="u-note goal-note">
         {interestOn
-          ? "Versements habituels capitalisés au taux choisi, sur le seul patrimoine financier ; l'immobilier ne croît que du capital remboursé."
-          : "Rythme des 12 derniers mois (versements et gains), sans hypothèse de rendement."}
+          ? "Versements capitalisés au taux choisi, hors immobilier."
+          : "Rythme des 12 derniers mois, sans hypothèse de rendement."}
       </p>
       <GoalCheckpoints model={model} currency={currency} />
     </Card>

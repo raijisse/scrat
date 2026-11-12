@@ -28,7 +28,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
           compact
           icon="target"
           title="Pas d'objectif cette année"
-          body="Fixe un solde à atteindre au 31 décembre pour un ou plusieurs comptes, dans le tableau ci-dessous."
+          body="Fixe un solde de fin d'année dans le tableau ci-dessous."
         />
       </Card>
     );
@@ -61,8 +61,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
             <>
               En plus : <Money value={beyond} signed currency={currency} /> au-delà de{" "}
               {total.beyondLabels.length > 1 ? "leur cible" : "la cible"}
-              {total.beyondLabels.length > 0 && <> de {joinLabels(total.beyondLabels)}</>}. Un compte qui dépasse son
-              objectif ne réduit pas le reste des autres.
+              {total.beyondLabels.length > 0 && <> de {joinLabels(total.beyondLabels)}</>}.
             </>
           ) : (
             <>
@@ -108,8 +107,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         <p className="annual-caption">
           {remaining > 0 ? (
             <>
-              Reste <Money value={remaining} currency={currency} /> pour atteindre l'objectif, compte par
-              compte : versements et marchés y comptent tous les deux.
+              Reste <Money value={remaining} currency={currency} /> pour atteindre l'objectif.
             </>
           ) : (
             "Objectif de l'année atteint."
