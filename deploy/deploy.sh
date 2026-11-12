@@ -29,7 +29,9 @@ echo "==> Ship image → $VM (Tailscale SSH)"
 docker save "scrat:$TAG" | gzip | ssh "$VM" 'gunzip | docker load'
 
 echo "==> compose up ($TAG)"
-ssh "$VM" "cd /opt/scrat && SCRAT_TAG=$TAG docker compose up -d && SCRAT_TAG=$TAG docker compose ps"
+# Le tag va dans .env : les `docker compose run|up` du runbook doivent viser cette image, or la VM
+# n'a pas de tag `latest` (seul scrat:$TAG est envoyé). .env garde ses autres lignes (SCRAT_STORAGE).
+ssh "$VM" "cd /opt/scrat && touch .env && chmod 600 .env && sed -i '/^SCRAT_TAG=/d' .env && echo SCRAT_TAG=$TAG >> .env && docker compose up -d && docker compose ps"
 
 echo "==> tailscale serve (HTTPS → localhost:3001)"
 ssh "$VM" 'sudo tailscale serve --bg --https=443 http://127.0.0.1:3001 || true'
