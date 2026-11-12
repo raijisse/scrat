@@ -7,7 +7,8 @@ import type { Zone } from "../utils/tickerGeo";
 import { ZONE_TO_COUNTRIES } from "../utils/tickerGeo";
 import { fmtPct } from "../utils/format";
 
-const GEO_URL = "/world-countries.json";
+// Relatif à la base du build : la démo est servie depuis un sous-dossier.
+const GEO_URL = `${import.meta.env.BASE_URL}world-countries.json`;
 const WIDTH = 480;
 const HEIGHT = 250;
 

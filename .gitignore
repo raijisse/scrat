@@ -33,3 +33,6 @@ dist-ssr
 # Données d’une instance lancée depuis le clone (compose.yaml : ./data)
 /data/
 /.dev-data/
+
+# Démo publique (npm run build:demo)
+/dist-demo/

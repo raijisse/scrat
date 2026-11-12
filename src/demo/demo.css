@@ -1,0 +1,23 @@
+/* Démo publique uniquement (importé par demo/boot.ts). Même gabarit que les
+   autres bandeaux d'état (OfflineBanner, CumulBanner). */
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 5px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: center;
+  color: var(--violet);
+  background: var(--bg-primary);
+}
+
+.demo-banner-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--violet);
+  flex-shrink: 0;
+}
