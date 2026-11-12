@@ -79,8 +79,10 @@ pub enum Op {
         positions: Vec<ReleveLine>,
     },
     /// Ligne détenue (`position_id`) ou nouvelle (`new_line`). `deposit` :
-    /// versement préalable. `paid = false` : ligne déjà détenue (reprise d'un
-    /// portefeuille), espèces inchangées.
+    /// versement préalable (`deductible` : versement PER déduit). `paid =
+    /// false` : ligne déjà détenue (reprise d'un portefeuille), espèces
+    /// inchangées. `fees` : frais de l'ordre, payés avec lui et comptés dans
+    /// le PRU.
     Buy {
         account_id: String,
         date: NaiveDate,
@@ -94,6 +96,10 @@ pub enum Op {
         deposit: f64,
         #[serde(default = "paid_by_default")]
         paid: bool,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        fees: f64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        deductible: bool,
     },
     /// Tout vendre garde la ligne, à 0 part.
     Sell { account_id: String, date: NaiveDate, position_id: String, shares: f64, price: f64 },
@@ -118,6 +124,10 @@ pub enum Op {
 
 fn paid_by_default() -> bool {
     true
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -890,12 +900,13 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             }
             Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
         }
-        Op::Buy { account_id, date, position_id, new_line, shares, price, deposit, paid } => {
+        Op::Buy { account_id, date, position_id, new_line, shares, price, deposit, paid, fees, deductible } => {
             check_date(*date, ctx.today)?;
             account(data, account_id)?;
             let n = positive(*shares, "Parts")?;
             let p = positive(*price, "Cours")?;
             let dep = round2(non_negative(*deposit, "Versement")?);
+            let fees = round2(non_negative(*fees, "Frais")?);
             if !*paid && dep > 0.0 {
                 return Err(invalid("Versement sans règlement : une ligne déjà détenue ne se paie pas"));
             }
@@ -945,13 +956,14 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             };
             let (s0, a0) = line_of(data, &target, account_id)?;
             effects.push(change_shares(data, &target, *date, n)?);
-            effects.push(set_avg(data, &target, blended(s0, a0, n, n * p, p), n * p, s0)?);
+            let basis = n * p + fees;
+            effects.push(set_avg(data, &target, blended(s0, a0, n, basis, p), basis, s0)?);
             if *paid && anchored.is_none() {
                 if dep > 0.0 {
-                    effects.push(insert_entry(data, ctx, account_id, *date, dep, false, Cash::Delta(dep))?);
+                    effects.push(insert_entry(data, ctx, account_id, *date, dep, *deductible, Cash::Delta(dep))?);
                     effects.extend(add_deposits(data, account_id, dep));
                 }
-                let cost = round2(n * p);
+                let cost = round2(n * p + fees);
                 if cost > 0.0 {
                     effects.push(insert_entry(data, ctx, account_id, *date, 0.0, false, Cash::Delta(-cost))?);
                 }
@@ -1165,6 +1177,21 @@ fn apply_op(
     Ok(record)
 }
 
+/// Applique `op` dans l'écriture en cours, sous un id neuf (confirmation
+/// d'une échéance : l'opération et l'échéance dans la même écriture).
+pub(crate) fn apply_in_write(uow: &mut Uow<'_>, profile: &str, op: &Op, today: NaiveDate) -> Result<Operation, StorageError> {
+    apply_op(uow, profile, Uuid::new_v4().to_string(), op, today, Utc::now(), None)
+}
+
+/// L'échéance confirmée par l'opération `id` redevient due : l'opération
+/// n'existe plus (supprimée, ou remplacée par une étape refaite).
+fn release_occurrence(uow: &mut Uow<'_>, profile: &str, id: &str) -> Result<(), StorageError> {
+    if uow.data(profile)?.plan_occurrences.iter().any(|o| o.operation_id.as_deref() == Some(id)) {
+        uow.data_mut(profile)?.plan_occurrences.retain(|o| o.operation_id.as_deref() != Some(id));
+    }
+    Ok(())
+}
+
 /// PRU de chaque ligne du profil.
 fn avg_costs(data: &AppData) -> HashMap<String, f64> {
     data.positions.iter().map(|p| (p.id.clone(), p.avg_cost)).collect()
@@ -1261,6 +1288,7 @@ pub fn apply_batch(store: &dyn Store, profile: &str, batch: Batch, today: NaiveD
         replaced.sort_by(|a, b| b.0.cmp(&a.0));
         for (_, id) in replaced {
             undo(uow, profile, id, true)?;
+            release_occurrence(uow, profile, id)?;
         }
         batch
             .ops
@@ -1330,7 +1358,10 @@ pub fn update_operation(
 /// Supprime l'opération `id` (et ce qu'elle a fait), dans chaque profil.
 pub fn delete_operation(store: &dyn Store, profile: &str, id: &str) -> Result<(), StorageError> {
     validate_profile_id(profile)?;
-    write_with(store, |uow| undo(uow, profile, id, true).map(|_| ()))
+    write_with(store, |uow| {
+        undo(uow, profile, id, true)?;
+        release_occurrence(uow, profile, id)
+    })
 }
 
 #[cfg(test)]
@@ -1510,6 +1541,8 @@ mod tests {
             price,
             deposit,
             paid: true,
+            fees: 0.0,
+            deductible: false,
         }
     }
 
@@ -1523,6 +1556,8 @@ mod tests {
             price,
             deposit: 0.0,
             paid,
+            fees: 0.0,
+            deductible: false,
         }
     }
 
@@ -1586,6 +1621,8 @@ mod tests {
             price,
             deposit: 0.0,
             paid: false,
+            fees: 0.0,
+            deductible: false,
         }
     }
 
@@ -1864,6 +1901,27 @@ mod tests {
                 let cw8 = pos(data, "cw8");
                 assert_eq!((cw8.shares, cw8.avg_cost), (15.0, 406.666667));
             }),
+            case(
+                Op::Buy {
+                    account_id: "pea".into(),
+                    date: today(),
+                    position_id: Some("cw8".into()),
+                    new_line: None,
+                    shares: 2.0,
+                    price: 410.0,
+                    deposit: 1000.0,
+                    paid: true,
+                    fees: 4.1,
+                    deductible: true,
+                },
+                |data, op| {
+                    assert_eq!(balances_of(data, op), [(1000.0, 1500.0), (0.0, 675.9)], "frais réglés avec l'ordre");
+                    let deposit = data.entries.iter().find(|e| e.operation_id.as_deref() == Some(&op.id)).unwrap();
+                    assert!(deposit.deductible, "versement déduit");
+                    let cw8 = pos(data, "cw8");
+                    assert_eq!((cw8.shares, cw8.avg_cost), (12.0, 402.008333), "PRU frais compris : 4 824,10 / 12");
+                },
+            ),
             case(buy_new("AI.PA", 3.0, 150.0, true), |data, op| {
                 let id = op.effects.iter().find_map(|e| match e {
                     Effect::PositionCreated { position_id } => Some(position_id.clone()),
@@ -2160,6 +2218,9 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(op, Op::Buy { paid: true, deposit, .. } if deposit == 0.0), "défauts : payé, sans versement");
+        assert!(matches!(op, Op::Buy { fees, deductible: false, .. } if fees == 0.0), "défauts : sans frais");
+        let written = serde_json::to_string(&op).unwrap();
+        assert!(!written.contains("fees") && !written.contains("deductible"), "demande d'avant réécrite telle quelle : {written}");
         let effect = Effect::Shares { position_id: "p".into(), date: today(), delta: 1.5, row_created: true, exact: vec![] };
         assert_eq!(
             serde_json::to_string(&effect).unwrap(),

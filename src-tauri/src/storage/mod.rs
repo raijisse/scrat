@@ -6,6 +6,8 @@
 //!   calculés au moment d'écrire, annulables) ;
 //! - `loan_ops` : prêts, corrections du restant dû et périodes d'assurance
 //!   (bien commun : une copie par profil, sous le même id) ;
+//! - `plan_ops` : versements programmés et DCA (créer, confirmer une échéance
+//!   avec son opération en une écriture, la passer) ;
 //! - `audit` : données orphelines et identifiants en double (migration et
 //!   restauration, mêmes règles pour les deux backends) ;
 //! - `json` : backend JSON (dossier `SCRAT_DATA_DIR`), seul à toucher au disque ;
@@ -23,6 +25,7 @@ pub mod loan_ops;
 pub mod migrate;
 pub mod model;
 pub mod operations;
+pub mod plan_ops;
 pub mod ops;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;

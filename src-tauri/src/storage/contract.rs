@@ -1202,6 +1202,8 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
             price: 400.0,
             deposit: 0.0,
             paid: true,
+            fees: 0.0,
+            deductible: false,
         };
         let batch = Batch { ops: vec![deposit(100.0), buy], replaces: vec![], expected_cash: None };
         let created = apply_batch(s, "regis", batch, today).unwrap();
