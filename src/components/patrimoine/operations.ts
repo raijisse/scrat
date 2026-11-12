@@ -101,16 +101,16 @@ export function planNewLine(o: {
   return [add, ...payWithCash(o.accountId, o.date, o.cash, fundingOf(o.shares, o.price, o.cash).cost, o.deposit)];
 }
 
-/** Vente : parts retirées (ligne supprimée si tout est vendu), produit en espèces. */
+/** Vente : parts retirées, produit en espèces. Tout vendre laisse la ligne à
+ *  0 part, sans la supprimer : son historique de parts porte la valeur passée
+ *  du compte (la supprimer réécrivait toute la courbe d'avant la vente). */
 export function planSell(
   p: Pick<Position, "id" | "shares" | "avg_cost">,
   o: { accountId: string; date: string; shares: number; price: number; cash: number },
 ): Step[] {
-  const remaining = round6(p.shares - o.shares);
+  const remaining = Math.max(0, round6(p.shares - o.shares));
   return [
-    remaining <= 0
-      ? { cmd: "delete_position", args: { positionId: p.id } }
-      : { cmd: "update_position", args: { positionId: p.id, shares: remaining, avgCost: p.avg_cost } },
+    { cmd: "update_position", args: { positionId: p.id, shares: remaining, avgCost: p.avg_cost } },
     { cmd: "add_entry", args: { accountId: o.accountId, date: o.date, contribution: 0, balance: round2(o.cash + o.shares * o.price), deductible: false } },
   ];
 }

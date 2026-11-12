@@ -182,8 +182,9 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
   const steps: PointStep[] = accounts.map(({ a, owner, last }) => {
     const cash = lastCash(a.id, input.entries, input.accounts);
     const lines = input.portfolios[a.id]?.lines ?? [];
+    // Une ligne vendue (0 part, gardée pour son historique) n'est plus détenue.
     const positions: PointPosition[] = input.positions
-      .filter((p) => p.account_id === a.id)
+      .filter((p) => p.account_id === a.id && p.shares > 0)
       .map((p) => ({
         id: p.id,
         localId: ownerOf(p.id, ctx).localId,

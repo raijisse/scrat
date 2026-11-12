@@ -107,6 +107,13 @@ describe("buildPointSteps", () => {
     expect(countPointItems(input, NOW).properties).toBe(0);
   });
 
+  it("une ligne vendue (0 part, gardée pour son historique) n'est pas proposée", () => {
+    const input = foyerInput();
+    input.positions = [...input.positions, { id: "camille:p9", account_id: "camille:pea", ticker: "GLE.PA", label: "SG", shares: 0, avg_cost: 70, shares_history: [] }];
+    const pea = buildPointSteps(input, FOYER, NOW).find((s) => s.key === "camille:pea") as PortfolioStep;
+    expect(pea.positions.map((p) => p.ticker)).toEqual(["CW8.PA"]);
+  });
+
   it("`all` reprend aussi ce qui est à jour (refaire le point)", () => {
     expect(buildPointSteps(foyerInput(), FOYER, NOW, true).map((s) => s.key)).toContain("camille:fresh");
   });

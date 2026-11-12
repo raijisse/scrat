@@ -349,7 +349,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
             {n > 0 && p > 0 && !oversell && (
               <div className="pat-sum"><span>Produit de la vente</span><Money value={n * p} currency={currency} decimals={2} /></div>
             )}
-            <p className="pat-field-hint">Les parts sont datées du jour de la saisie ; tout vendre retire la ligne.</p>
+            <p className="pat-field-hint">Les parts sont datées du jour de la saisie ; une ligne vendue en entier quitte les positions, son historique reste.</p>
           </>
         )}
         {error && <p className="pat-field-error" role="alert">{error}</p>}
