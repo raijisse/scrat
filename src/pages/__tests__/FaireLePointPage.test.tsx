@@ -14,6 +14,7 @@ vi.mock("../../ScopeContext", async (orig) => ({
   useWriteProfile: () => ({ canWrite: !offline, profileId: "eva", reason: offline ? "offline" : null, chooseLabel: "", chooseProfile: () => {} }),
 }));
 import { FaireLePointPage } from "../FaireLePointPage";
+import { ApiError } from "../../api-error";
 
 const reload = vi.fn();
 
@@ -21,7 +22,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 12, 10));
   invokeMock.mockReset();
-  invokeMock.mockImplementation(async (cmd: string) => (cmd === "add_entry" ? { id: "new" } : true));
+  invokeMock.mockImplementation(async (cmd: string) => (cmd === "apply_operation" ? [{ id: "op-new" }] : true));
   reload.mockReset().mockResolvedValue({});
   offline = false;
   mockData = {
@@ -57,7 +58,7 @@ describe("Faire le point", () => {
     expect(screen.queryByText("LDDS")).toBeNull();
   });
 
-  it("Entrée valide le solde pré-rempli et saisi : add_entry avec l'écart en versement, puis l'étape suivante", async () => {
+  it("Entrée valide le solde pré-rempli et saisi : un relevé avec l'écart en versement, en une requête, puis l'étape suivante", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     const input = screen.getByLabelText(/Solde au 12 nov/);
@@ -68,8 +69,18 @@ describe("Faire le point", () => {
     await act(async () => {
       fireEvent.submit(input.closest("form")!);
     });
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 300, balance: 1300, deductible: false });
+    expect(invokeMock.mock.calls).toEqual([
+      ["apply_operation", { profileId: "eva", ops: [{ kind: "releve", account_id: "livret", date: "2026-11-12", balance: 1300, contribution: 300, deductible: false }] }],
+    ]);
     expect(await screen.findByRole("heading", { name: "PER" })).toBeInTheDocument();
+
+    // Retour arrière puis revalidation : l'étape remplace son relevé, toujours en une requête.
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    await act(async () => {
+      fireEvent.submit(screen.getByLabelText(/Solde au 12 nov/).closest("form")!);
+    });
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+    expect(invokeMock.mock.calls[1][1]).toMatchObject({ profileId: "eva", replaces: ["op-new"] });
   });
 
   it("« Inchangé » en un geste : même solde, rien de versé ; la fin recharge et montre le récap", async () => {
@@ -78,7 +89,9 @@ describe("Faire le point", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
     });
-    expect(invokeMock).toHaveBeenLastCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 0, balance: 1000, deductible: false });
+    expect(invokeMock).toHaveBeenLastCalledWith("apply_operation", {
+      profileId: "eva", ops: [{ kind: "releve", account_id: "livret", date: "2026-11-12", balance: 1000, contribution: 0, deductible: false }],
+    });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
     });
@@ -106,6 +119,16 @@ describe("Faire le point", () => {
     });
     expect(screen.getByText(/Échec de l'enregistrement/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Livret A" })).toBeInTheDocument();
+  });
+
+  it("un refus du serveur est dit tel quel, court et daté", async () => {
+    invokeMock.mockRejectedValue(new ApiError(400, "Date dans le futur : 13/11/2026"));
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Suivant" }));
+    });
+    expect(screen.getByText("Date dans le futur : 13/11/2026")).toBeInTheDocument();
   });
 
   it("hors ligne : on ne peut pas commencer", () => {

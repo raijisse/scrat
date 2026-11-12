@@ -17,6 +17,7 @@ import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
 import { fmtPct } from "../../utils/format";
+import { operationError } from "../../utils/operations";
 import "./Point.css";
 
 type Phase = "intro" | "step" | "saving" | "recap";
@@ -133,12 +134,12 @@ export function PointFlow() {
     }
     setBusy(true);
     try {
-      const res = await saveStep(step, values, { current: currentProfile, today, previous: saved.current[step.key] });
+      const res = await saveStep(step, values, { current: currentProfile, today, replaces: saved.current[step.key]?.operationIds });
       saved.current = { ...saved.current, [step.key]: res };
       advance(step.key, "done");
     } catch (e) {
       console.error("[scrat] point : écriture refusée", e);
-      setError("Échec de l'enregistrement — réessaie.");
+      setError(operationError(e, "Échec de l'enregistrement — réessaie."));
     } finally {
       setBusy(false);
     }
