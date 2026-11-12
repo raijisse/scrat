@@ -17,6 +17,7 @@ import { useOwners } from "../components/patrimoine/AccountCells";
 import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
 import { EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
+import { PlansCard } from "../components/patrimoine/PlansCard";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
 import { lastAnchorDate } from "../utils/operations";
@@ -333,6 +334,17 @@ export function ComptesDetailPage() {
     <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} />
   );
   const opsCard = <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} />;
+  const plansCard = (
+    <PlansCard
+      account={account}
+      plans={(app.plans ?? []).filter((p) => p.account_id === id)}
+      lines={lines}
+      currency={app.currency}
+      canWrite={canOperate}
+      profileId={writeTo}
+      onSaved={done}
+    />
+  );
 
   return (
     <div className="pat-page">
@@ -357,7 +369,7 @@ export function ComptesDetailPage() {
               { value: "operations", label: "Opérations", count: ops.filter((o) => o.kind !== "releve").length },
             ]}
           />
-          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{incomeCard}</>}
+          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{plansCard}{incomeCard}</>}
           {phoneTab === "positions" && <>{positionsCard}{geoCard}</>}
           {phoneTab === "operations" && opsCard}
         </>
@@ -372,6 +384,7 @@ export function ComptesDetailPage() {
             <div className="ui-span-4 ui-stack">
               {taxCard}
               {goalCard}
+              {plansCard}
               {incomeCard}
             </div>
           </div>
