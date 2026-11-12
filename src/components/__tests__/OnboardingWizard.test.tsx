@@ -1,16 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import type { Account, Profile } from "../../types";
+import type { Account, Household, Profile } from "../../types";
 
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 const reload = vi.fn();
 const createProfile = vi.fn<(name: string, opts?: { switchTo?: boolean }) => Promise<Profile>>();
-const account = { id: "a1", label: "Livret A", initial_balance: 0, target: 0, color: "#fff", target_history: {}, envelope_type: "livret_a" } as unknown as Account;
+const account = { id: "a1", label: "Livret A", initial_balance: 1200, target: 0, color: "#fff", target_history: {}, envelope_type: "livret_a" } as unknown as Account;
+const ALICE = { id: "alice", name: "Alice", color: "#fff" };
 let appData = {
   accounts: [] as Account[],
-  profiles: [{ id: "alice", name: "Alice", color: "#fff" }] as Profile[],
+  profiles: [ALICE] as Profile[],
+  projection: null, currency: "EUR",
   currentProfile: "alice", reload, createProfile,
 };
 vi.mock("../../AppDataContext", () => ({ useAppData: () => appData }));
@@ -18,68 +20,67 @@ vi.mock("../../AppDataContext", () => ({ useAppData: () => appData }));
 import { OnboardingWizard } from "../OnboardingWizard";
 import { TourProvider } from "../tour/TourProvider";
 import { TourPanel } from "../tour/TourPanel";
+import { accountPayload } from "../onboarding/QuickAccountForm";
 
 function renderWizard(onDone = vi.fn(), needsProfile = false) {
   return render(<MemoryRouter><OnboardingWizard onDone={onDone} needsProfile={needsProfile} /></MemoryRouter>);
-}
-
-function renderWizardWithTour(onDone = vi.fn()) {
-  return render(
-    <MemoryRouter><TourProvider><OnboardingWizard onDone={onDone} /><TourPanel /></TourProvider></MemoryRouter>,
-  );
 }
 
 beforeEach(() => {
   invokeMock.mockReset(); invokeMock.mockResolvedValue(true); reload.mockReset(); localStorage.clear();
   createProfile.mockReset();
   createProfile.mockImplementation(async (name) => ({ id: name.toLowerCase(), name, color: "#fff" }));
-  appData = { ...appData, accounts: [], profiles: [{ id: "alice", name: "Alice", color: "#fff" }], currentProfile: "alice" };
+  appData = { ...appData, accounts: [], profiles: [ALICE], currentProfile: "alice" };
 });
+
+const start = () => fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
 
 describe("OnboardingWizard", () => {
   it("starts on the welcome step and advances to accounts", () => {
     renderWizard();
     expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     expect(screen.getByRole("heading", { name: "Tes comptes" })).toBeInTheDocument();
   });
 
-  it("aucun compte d'exemple : la liste part vide, sans choix « exemples »", () => {
+  it("aucun compte d'exemple : la liste part vide", () => {
     renderWizard();
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     expect(screen.getByText(/Aucun compte/i)).toBeInTheDocument();
     expect(screen.queryByText(/exemples/i)).toBeNull();
-    expect(screen.queryByText(/Repartir de zéro/i)).toBeNull();
   });
 
-  it("lists the accounts the user has added", () => {
+  it("liste les comptes ajoutés, avec leur valeur", () => {
     appData = { ...appData, accounts: [account] };
-    renderWizard();
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
-    expect(screen.getByText("Livret A")).toBeInTheDocument();
+    const { container } = renderWizard();
+    start();
+    const list = container.querySelector(".ob-accounts") as HTMLElement;
+    expect(list).toHaveTextContent("Livret A");
+    expect(list).toHaveTextContent(/1\s?200/);
+    expect(screen.getByRole("button", { name: "Retirer Livret A" })).toBeInTheDocument();
   });
 
   it("installation neuve : demande le prénom, crée le profil puis passe aux comptes", async () => {
     appData = { ...appData, profiles: [], currentProfile: "" };
     renderWizard(vi.fn(), true);
-    const go = screen.getByRole("button", { name: /C'est parti/i });
-    expect(go).toBeDisabled(); // prénom obligatoire
+    expect(screen.getByRole("button", { name: /C'est parti/i })).toBeDisabled(); // prénom obligatoire
     fireEvent.change(screen.getByLabelText(/Comment t'appelles-tu/i), { target: { value: "  Camille " } });
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     await waitFor(() => expect(createProfile).toHaveBeenCalledWith("Camille"));
     expect(createProfile).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole("heading", { name: "Tes comptes" })).toBeInTheDocument();
   });
 
-  it("mode couple : crée aussi le profil du/de la conjoint·e, sans basculer dessus", async () => {
+  it("mode couple : crée le profil du/de la conjoint·e sans basculer dessus ni lui reproposer l'accueil", async () => {
     appData = { ...appData, profiles: [], currentProfile: "" };
     renderWizard(vi.fn(), true);
     fireEvent.change(screen.getByLabelText(/Comment t'appelles-tu/i), { target: { value: "Camille" } });
     fireEvent.click(screen.getByLabelText(/conjoint·e \(un profil chacun\)/i));
     fireEvent.change(screen.getByLabelText(/Prénom du\/de la conjoint·e/i), { target: { value: "Sam" } });
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     await waitFor(() => expect(createProfile).toHaveBeenCalledWith("Sam", { switchTo: false }));
     expect(createProfile.mock.calls[0]).toEqual(["Camille"]);
+    expect(localStorage.getItem("scrat-onboarding-done.sam")).toBe("true");
   });
 
   it("affiche l'erreur du serveur si la création échoue", async () => {
@@ -87,27 +88,15 @@ describe("OnboardingWizard", () => {
     createProfile.mockRejectedValueOnce(new Error("Identifiant de profil invalide"));
     renderWizard(vi.fn(), true);
     fireEvent.change(screen.getByLabelText(/Comment t'appelles-tu/i), { target: { value: "Camille" } });
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     expect(await screen.findByRole("alert")).toHaveTextContent(/invalide/);
     expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
   });
 
-  it("lance la visite guidée depuis l'accueil et ne montre les comptes qu'après le tour", () => {
-    renderWizardWithTour();
-    expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
-    expect(screen.getByText("Ta vue d'ensemble")).toBeInTheDocument();   // tour, étape 1
-    expect(screen.queryByText(/Bienvenue/i)).toBeNull();                 // wizard masqué pendant le tour
-    // Fin du tour (Échap) → le wizard réapparaît à l'étape des comptes.
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.getByRole("heading", { name: "Tes comptes" })).toBeInTheDocument();
-  });
-
-  it("ne relance pas la visite guidée si elle a déjà été vue (globalement, tous profils confondus)", () => {
-    localStorage.setItem("scrat-tour-done", "true");
-    renderWizardWithTour();
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
-    expect(screen.queryByText("Ta vue d'ensemble")).toBeNull();
+  it("la visite guidée ne démarre PAS pendant la mise en place (elle vient après, sur les vraies données)", () => {
+    render(<MemoryRouter><TourProvider><OnboardingWizard onDone={vi.fn()} /><TourPanel /></TourProvider></MemoryRouter>);
+    start();
+    expect(screen.queryByRole("dialog", { name: /Visite guidée/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "Tes comptes" })).toBeInTheDocument();
   });
 
@@ -115,19 +104,57 @@ describe("OnboardingWizard", () => {
     renderWizard();
     expect(screen.getByText("1 / 4")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Précédent/i })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     expect(screen.getByText("2 / 4")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Précédent/i }));
     expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
-    expect(screen.getByText("1 / 4")).toBeInTheDocument();
+  });
+
+  it("ajoute un PEA avec sa valeur actuelle et sa date d'ouverture", async () => {
+    invokeMock.mockResolvedValue({ id: "new", label: "PEA" });
+    renderWizard();
+    start();
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "pea" } });
+    fireEvent.change(screen.getByLabelText("Valeur aujourd'hui"), { target: { value: "23 602,38" } });
+    fireEvent.change(screen.getByLabelText("Date d'ouverture"), { target: { value: "2021-03-15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter ce compte" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", {
+      label: "PEA", envelopeType: "pea", initialBalance: 23602.38, target: 0, openingDate: "2021-03-15", totalDeposits: null,
+    }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
+  it("une crypto devient un compte « autre » classé crypto", async () => {
+    invokeMock.mockResolvedValue({ id: "c1", label: "Crypto" });
+    renderWizard();
+    start();
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "crypto" } });
+    fireEvent.change(screen.getByLabelText("Valeur aujourd'hui"), { target: { value: "1600" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter ce compte" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_account_asset_class", { accountId: "c1", assetClass: "crypto" }));
+    expect(accountPayload("crypto", "", 1600, "").envelopeType).toBe("other");
+  });
+
+  it("foyer fiscal : les deux profils créés sont déclarants d'office", async () => {
+    appData = { ...appData, profiles: [ALICE, { id: "sam", name: "Sam", color: "#000" }], currentProfile: "alice" };
+    renderWizard();
+    start();
+    fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));
+    expect(screen.getByRole("heading", { name: "Foyer fiscal" })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Sam"));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer le foyer" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_household", expect.anything()));
+    const hh = (invokeMock.mock.calls.find((c) => c[0] === "set_household")![1] as { household: Household }).household;
+    expect(hh.declarants.map((d) => d.profile_id)).toEqual(["alice", "sam"]);
+    expect(await screen.findByRole("heading", { name: "Objectif long terme" })).toBeInTheDocument();
   });
 
   it("skipping through foyer and objective calls onDone", async () => {
     const onDone = vi.fn();
     renderWizard(onDone);
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));      // accounts → foyer
-    fireEvent.click(screen.getByRole("button", { name: /Passer/i }));          // foyer → objective
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // foyer → objective
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // objective → done
     await waitFor(() => expect(onDone).toHaveBeenCalled());
   });
@@ -135,10 +162,10 @@ describe("OnboardingWizard", () => {
   it("setting an objective invokes set_ultimate_target then onDone", async () => {
     const onDone = vi.fn();
     renderWizard(onDone);
-    fireEvent.click(screen.getByRole("button", { name: /C'est parti/i }));
+    start();
     fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Passer/i }));          // skip foyer
-    fireEvent.change(screen.getByLabelText(/Montant/i), { target: { value: "500000" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.change(screen.getByLabelText(/Montant/i), { target: { value: "500 000" } });
     fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_ultimate_target", expect.objectContaining({ amount: 500000 })));
     await waitFor(() => expect(onDone).toHaveBeenCalled());

@@ -37,9 +37,11 @@
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
+/* Le choix du plafond garde sa largeur naturelle (« Avis d'impôt » ne se
+   tasse pas) ; le revenu prend le reste. */
 .hh-person-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
 }
 

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Button } from "../ui";
+import { Check, Field } from "../settings/Field";
 
 export interface FirstProfileValues {
   name: string;
@@ -13,10 +15,9 @@ interface Props {
   onSubmit: (values: FirstProfileValues) => void;
 }
 
-/** Premier lancement : le prénom de la personne (obligatoire) et, en option,
+/** Premier lancement : le prénom de la personne (obligatoire) puis, en option,
  *  celui de son/sa conjoint·e — chacun aura son propre profil. Composant
- *  autonome (aucun accès au contexte) : le parent crée les profils. Réutilise
- *  les classes de l'onboarding pour rester re-stylable avec lui. */
+ *  autonome (aucun accès au contexte) : le parent crée les profils. */
 export function FirstProfileForm({ busy = false, error, submitLabel, onSubmit }: Props) {
   const [name, setName] = useState("");
   const [withPartner, setWithPartner] = useState(false);
@@ -25,16 +26,16 @@ export function FirstProfileForm({ busy = false, error, submitLabel, onSubmit }:
 
   return (
     <form
-      className="onboarding-profile-form"
+      className="ob-form"
       onSubmit={(e) => {
         e.preventDefault();
         if (canSubmit) onSubmit({ name: name.trim(), partner: withPartner ? partner.trim() : "" });
       }}
     >
-      <label className="onboarding-field">
-        <span>Comment t'appelles-tu ?</span>
+      <Field label="Comment t'appelles-tu ?" htmlFor="ob-name">
         <input
-          className="form-input"
+          id="ob-name"
+          className="fld-input"
           type="text"
           autoComplete="given-name"
           maxLength={60}
@@ -43,26 +44,22 @@ export function FirstProfileForm({ busy = false, error, submitLabel, onSubmit }:
           onChange={(e) => setName(e.target.value)}
           autoFocus
         />
-      </label>
-      <label className="onboarding-checkbox">
-        <input type="checkbox" checked={withPartner} onChange={(e) => setWithPartner(e.target.checked)} />
-        <span>Je suis aussi le patrimoine de mon/ma conjoint·e (un profil chacun)</span>
-      </label>
+      </Field>
+      <Check
+        checked={withPartner}
+        onChange={setWithPartner}
+        hint="Vous verrez chacun vos comptes, et le foyer les additionnera."
+      >
+        Je suis aussi le patrimoine de mon/ma conjoint·e (un profil chacun)
+      </Check>
       {withPartner && (
-        <label className="onboarding-field">
-          <span>Prénom du/de la conjoint·e</span>
-          <input
-            className="form-input"
-            type="text"
-            maxLength={60}
-            value={partner}
-            onChange={(e) => setPartner(e.target.value)}
-          />
-        </label>
+        <Field label="Prénom du/de la conjoint·e" htmlFor="ob-partner">
+          <input id="ob-partner" className="fld-input" type="text" maxLength={60} value={partner} onChange={(e) => setPartner(e.target.value)} />
+        </Field>
       )}
-      {error && <p className="onboarding-error" role="alert">{error}</p>}
-      <div className="onboarding-actions">
-        <button type="submit" className="onboarding-primary" disabled={!canSubmit}>{submitLabel}</button>
+      {error && <p className="fld-error" role="alert">{error}</p>}
+      <div className="ob-actions">
+        <Button type="submit" variant="primary" size="lg" disabled={!canSubmit}>{submitLabel}</Button>
       </div>
     </form>
   );
