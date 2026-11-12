@@ -1,0 +1,61 @@
+# Plan — Lot 5 : versements programmés + DCA, passe « moins de texte »
+
+Prérequis : opérations atomiques (C1, C2) et prêt (D1, D2) fusionnés. Critère du lot : moins de saisie
+manuelle. Comptes de Régis : BoursoBank (PEA, CTO) et Linxea/Lucya (assurance-vie, PER).
+
+## 1. Versements programmés et DCA
+
+Décisions de Régis (2026-11-12) :
+- Le jour venu, Scrat **propose** l'opération et l'utilisateur **confirme d'un geste**. Rien n'est
+  enregistré sans confirmation.
+- Les frais sont connus : préréglages BoursoBank et Linxea, ou saisie libre.
+
+Modèle (SCHEMA_VERSION et DDL suivants, migration JSON et SQLite en place, comme C1/D1) :
+
+```rust
+pub struct RecurringPlan { id, account_id, kind /* deposit | buy */, amount /* € par échéance */,
+  day_of_month /* 1–28, ou 0 = dernier jour */, start_date, end_date: Option, paused: bool,
+  position_id: Option /* buy */, fees: FeeModel, label, modified_at }
+pub struct FeeModel { preset: Option<String>, fixed: f64, pct: f64, min: f64 }
+pub struct PlanOccurrence { plan_id, date, status /* confirmed | skipped */, operation_id: Option }
+```
+
+- Échéances dues = dates du plan entre `start_date` et aujourd'hui sans occurrence enregistrée.
+  Calculées par le serveur, jamais stockées tant qu'elles ne sont pas confirmées ou passées.
+- Proposition d'un achat : cours de clôture du jour de l'échéance (sinon dernière clôture connue),
+  frais = max(min, fixed + pct × montant). Le nombre de parts est `floor((montant − frais) / cours)`
+  sur PEA et CTO (parts entières) et fractionnaire sur assurance-vie et PER. Le reliquat reste en
+  espèces.
+- Confirmer = un seul `POST /api/operation` (versement + achat), avec l'occurrence liée dans la même
+  transaction. Cours, parts et frais restent modifiables avant de confirmer. « Pas cette fois » enregistre
+  l'occurrence comme passée.
+- Supprimer l'opération confirmée remet l'échéance en proposition.
+- Routes : `GET/POST/PUT/DELETE /api/plans/{profile}`, `POST /api/plans/{profile}/{id}/confirm`,
+  `POST /api/plans/{profile}/{id}/skip`. Le tableau de bord expose `plans` et `due_occurrences`.
+- Préréglages de frais : fichier daté `src/rules/broker_fees.json`, comme `regulated_rates.json`.
+  Chaque entrée a une source et une date de relevé. Les ordres sur une assurance-vie et un PER Linxea
+  coûtent 0 € (les frais de gestion annuels sont hors du DCA). Grilles BoursoBank à vérifier à la source
+  et à dater.
+
+Front :
+- **Accueil** : carte « À confirmer » si des échéances sont dues, avec une ligne par échéance (compte,
+  montant, parts × cours) et les boutons Confirmer et « Pas cette fois ». « Tout confirmer » apparaît dès
+  2 échéances. Une pastille sur l'onglet donne le nombre d'échéances.
+- **Fiche compte** : section « Programmés » pour ajouter, modifier, mettre en pause et supprimer un plan.
+  Le formulaire est court : montant, jour, ligne (achat) et frais (préréglage ou libre).
+- **Objectifs** : la projection prend les plans actifs comme apports mensuels quand il y en a ; sinon,
+  le rythme moyen.
+- **Démo** : un plan DCA mensuel avec une échéance due.
+
+## 2. Passe « moins de texte »
+
+Retour de Régis (2026-11-12) : « il y a trop de texte encore sur l'interface ». Règle par défaut :
+aucun texte explicatif visible. Libellé et chiffre suffisent. Un sous-titre ou une aide ne reste que
+s'il change une décision ; sinon il passe dans l'icône d'info ou disparaît. États vides et erreurs :
+une phrase. Méthode :
+1. Inventaire de chaque écran (démo, bureau 1440 et mobile 390) avec captures « avant ».
+2. Coupes, avec les mots retirés comptés par écran.
+3. Captures « après ».
+4. Les tests qui vérifient des textes sont adaptés, pas supprimés.
+
+Les nouveaux écrans des opérations et du prêt sont aussi concernés.
