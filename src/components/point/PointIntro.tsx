@@ -6,7 +6,6 @@ import { fmtDate } from "../../utils/format";
 interface Props {
   steps: PointStep[];
   eyebrow: string;
-  lastPoint: string | null;
   currency: string;
   isFoyer: boolean;
   memberOrder: string[];
@@ -23,17 +22,10 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n > 1 ? many : one}`;
 }
 
-/** Intro du point : le mois, ce qu'il y a à mettre à jour, la durée, le dernier point. */
+/** Intro du point : le mois, ce qu'il y a à mettre à jour, la durée. */
 export function PointIntro({
-  steps, eyebrow, lastPoint, currency, isFoyer, memberOrder, names, offline, onStart, onLeave, onRedoAll,
+  steps, eyebrow, currency, isFoyer, memberOrder, names, offline, onStart, onLeave, onRedoAll,
 }: Props) {
-  const accounts = steps.filter((s) => s.kind !== "property").length;
-  const properties = steps.length - accounts;
-  const what = [accounts > 0 && plural(accounts, "compte", "comptes"), properties > 0 && plural(properties, "bien", "biens")]
-    .filter(Boolean)
-    .join(" et ");
-  // « 3 oct. » finit déjà par un point : pas de second.
-  const last = lastPoint ? ` Dernier point le ${fmtDate(lastPoint)}`.replace(/\.?$/, ".") : "";
 
   if (steps.length === 0) {
     return (
@@ -46,7 +38,7 @@ export function PointIntro({
           <div className="label-micro pt-eyebrow">{eyebrow}</div>
           <h2 className="pt-h1">Tout est à jour</h2>
           <p className="pt-lead">
-            Chaque compte et chaque bien a déjà son relevé ce mois-ci.{last} Prochain point le mois prochain.
+            Chaque compte a son relevé ce mois-ci.
           </p>
         </div>
         <PointActions>
@@ -76,8 +68,7 @@ export function PointIntro({
         <div className="label-micro pt-eyebrow">{eyebrow}</div>
         <h2 className="pt-h1">{plural(steps.length, "solde à mettre à jour", "soldes à mettre à jour")}</h2>
         <p className="pt-lead">
-          {steps.length > 1 ? `${what[0].toUpperCase() + what.slice(1)}, un par écran, valeur` : "Valeur"} pré-remplie : tape
-          le nouveau solde ou valide tel quel. Environ {plural(estimateMinutes(steps.length), "minute", "minutes")}.{last}
+          Valeur pré-remplie : tape le nouveau solde ou valide. Environ {plural(estimateMinutes(steps.length), "minute", "minutes")}.
         </p>
         {offline && (
           <Callout tone="warn" icon="alert">

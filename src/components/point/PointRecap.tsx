@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { Avatar, Button, Callout, Card, Gauge, Glyph, Money, Narrative, RichText, StackedBar } from "../ui";
+import { Avatar, Button, Card, Gauge, Glyph, Money, Narrative, StackedBar } from "../ui";
 import { narrative, periodLead, splitParts, type PeriodBreakdown } from "../../utils/growth";
 import { fmtPct } from "../../utils/format";
 import {
-  formatElapsed, interpretation, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
+  formatElapsed, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
 import { fmtDate } from "../../utils/format";
@@ -93,7 +93,6 @@ export function PointRecap(p: Props) {
   const tiles = b ? recapTiles(b) : [];
   const immo = b ? propertyShares(b) : { rembourse: 0, reval: 0 };
   const countSaving = b ? b.perAccount.filter((a) => a.versements > 0.5).length : 0;
-  const lesson = b ? interpretation(b) : null;
 
   return (
     <>
@@ -189,11 +188,6 @@ export function PointRecap(p: Props) {
                 </div>
               ))}
             </div>
-            {lesson && (
-              <Callout>
-                <RichText parts={lesson} currency={currency} />
-              </Callout>
-            )}
           </>
         )}
 
@@ -295,10 +289,7 @@ export function PointRecap(p: Props) {
           </span>
           <div>
             <div className="pt-next-title">Prochain point : début {p.nextMonth}</div>
-            <div className="pt-next-sub">
-              Le compteur « Faire le point » se rallume le 1er {p.nextMonth}.
-              {p.hasPer && ` Versements PER déductibles de ${p.today.slice(0, 4)} : jusqu'au 31 décembre.`}
-            </div>
+            {p.hasPer && <div className="pt-next-sub">Versements PER {p.today.slice(0, 4)} déductibles jusqu'au 31 décembre.</div>}
           </div>
         </Card>
       </div>

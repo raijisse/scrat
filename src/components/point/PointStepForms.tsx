@@ -220,15 +220,13 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
         <Callout tone="warn" icon="alert">
           {step.ceiling.basis === "deposits" ? (
             <>
-              Ce versement porterait le cumul versé au-delà du plafond de{" "}
-              <Money value={step.ceiling.plafond} currency={currency} /> (de <Money value={over} currency={currency} />). Vérifie
-              le montant.
+              Versement au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+              <Money value={over} currency={currency} />) : vérifie le montant.
             </>
           ) : (
             <>
-              Ce versement porterait le solde au-delà du plafond de{" "}
-              <Money value={step.ceiling.plafond} currency={currency} /> (de <Money value={over} currency={currency} />). Vérifie
-              le montant : seuls les intérêts peuvent dépasser le plafond.
+              Solde au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+              <Money value={over} currency={currency} />) : seuls les intérêts peuvent le dépasser.
             </>
           )}
         </Callout>
