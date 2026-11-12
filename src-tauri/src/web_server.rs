@@ -1034,71 +1034,83 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
 }
 
 // ---------------------------------------------------------------------------
-// Public: start the web server on a background thread
+// Public: run the web server until a shutdown signal
 // ---------------------------------------------------------------------------
 
-pub fn start(ctx: AppCtx) {
-    std::thread::spawn(move || {
-        let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
-        rt.block_on(async {
-            let (config, created) = ctx.store.config_or_init().expect("Failed to load config.json at startup");
-            let (bind, port) = match listen_addr(
-                std::env::var("SCRAT_BIND").ok(),
-                std::env::var("SCRAT_PORT").ok(),
-                config.port,
-            ) {
-                Ok(addr) => addr,
-                Err(e) => {
-                    eprintln!("{e}");
-                    std::process::exit(2);
-                }
-            };
+/// Time left to in-flight requests after a shutdown signal; `docker compose
+/// stop` kills the container 10 s after SIGTERM.
+pub const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
-            // Host-agnostic: stdout lands in `docker logs` when containerized.
-            // The access code is printed ONCE, when it is generated (first
-            // start on an empty data dir) — never again on later starts.
-            println!("Scrat web server starting ({bind}:{port})...");
-            if created {
-                let url = first_login_url(std::env::var("SCRAT_PUBLIC_URL").ok().as_deref(), port, &config.web_token);
-                println!("Première connexion : {url}");
-                match ctx.store.backend() {
-                    storage::Backend::Json => println!(
-                        "  (ouvre ce lien une fois : le navigateur garde le code d'accès ; il est aussi dans config.json)"
-                    ),
-                    storage::Backend::Sqlite => println!(
-                        "  (ouvre ce lien une fois : le navigateur garde le code d'accès ; \
-                         scrat-server --print-login-url le réaffiche)"
-                    ),
-                }
+/// Serves the API until `shutdown` resolves, then stops accepting
+/// connections and gives in-flight requests at most `SHUTDOWN_GRACE`. Returns
+/// once the router (and its clones of `ctx`) is dropped; background tasks
+/// (quote refresh) end with the caller's runtime.
+pub async fn serve(ctx: AppCtx, shutdown: impl std::future::Future<Output = ()> + Send + 'static) -> Result<(), String> {
+    let (config, created) = ctx.store.config_or_init().map_err(|e| format!("configuration illisible : {e}"))?;
+    let (bind, port) = match listen_addr(std::env::var("SCRAT_BIND").ok(), std::env::var("SCRAT_PORT").ok(), config.port) {
+        Ok(addr) => addr,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
+
+    // Host-agnostic: stdout lands in `docker logs` when containerized.
+    // The access code is printed ONCE, when it is generated (first
+    // start on an empty data dir) — never again on later starts.
+    println!("Scrat web server starting ({bind}:{port})...");
+    if created {
+        let url = first_login_url(std::env::var("SCRAT_PUBLIC_URL").ok().as_deref(), port, &config.web_token);
+        println!("Première connexion : {url}");
+        match ctx.store.backend() {
+            storage::Backend::Json => {
+                println!("  (ouvre ce lien une fois : le navigateur garde le code d'accès ; il est aussi dans config.json)")
             }
+            storage::Backend::Sqlite => println!(
+                "  (ouvre ce lien une fois : le navigateur garde le code d'accès ; \
+                 scrat-server --print-login-url le réaffiche)"
+            ),
+        }
+    }
 
-            // Start the quote refresh loop (tickers of the listed profiles)
-            quotes::start_refresh_loop(ctx.quotes.clone(), ctx.store.clone());
+    // Start the quote refresh loop (tickers of the listed profiles)
+    quotes::start_refresh_loop(ctx.quotes.clone(), ctx.store.clone());
 
-            // Build app
-            // Note: when dist/ is missing we now serve no static files (build_router(None)),
-            // rather than the old ServeDir::new(".") fallback — safer (never serves the cwd).
-            let dist = find_dist();
-            match &dist {
-                Some(dir) => println!("Serving static files from: {}", dir.display()),
-                None => eprintln!("Warning: dist/ not found — static files will not be served."),
-            }
-            let app = build_router(config.web_token.clone(), ctx, dist);
+    // Note: when dist/ is missing we serve no static files (build_router(None)),
+    // rather than the old ServeDir::new(".") fallback — safer (never serves the cwd).
+    let dist = find_dist();
+    match &dist {
+        Some(dir) => println!("Serving static files from: {}", dir.display()),
+        None => eprintln!("Warning: dist/ not found — static files will not be served."),
+    }
+    let app = build_router(config.web_token.clone(), ctx, dist);
 
-            let addr = if bind.contains(':') { format!("[{bind}]:{port}") } else { format!("{bind}:{port}") };
-            match tokio::net::TcpListener::bind(&addr).await {
-                Ok(listener) => {
-                    println!("Scrat web server listening on {addr}");
-                    if let Err(e) = axum::serve(listener, app).await {
-                        eprintln!("Web server error: {}", e);
-                    }
-                }
-                Err(e) => {
-                    eprintln!("Could not bind to :{} (maybe already running?): {}", port, e);
-                }
-            }
-        });
-    });
+    let addr = if bind.contains(':') { format!("[{bind}]:{port}") } else { format!("{bind}:{port}") };
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .map_err(|e| format!("Could not bind to :{port} (maybe already running?): {e}"))?;
+    println!("Scrat web server listening on {addr}");
+
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let stopped = stop.clone();
+    let server = std::future::IntoFuture::into_future(
+        axum::serve(listener, app).with_graceful_shutdown(async move { stopped.notified().await }),
+    );
+    tokio::pin!(server);
+    tokio::select! {
+        done = &mut server => return done.map_err(|e| format!("Web server error: {e}")),
+        () = shutdown => {}
+    }
+    println!("Arrêt demandé : fin des requêtes en cours ({} s au plus)…", SHUTDOWN_GRACE.as_secs());
+    // A stored permit: the graceful-shutdown future may not be waiting yet.
+    stop.notify_one();
+    match tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await {
+        Ok(done) => done.map_err(|e| format!("Web server error: {e}")),
+        Err(_) => {
+            eprintln!("Requêtes encore en cours après {} s : arrêt sans les attendre.", SHUTDOWN_GRACE.as_secs());
+            Ok(())
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

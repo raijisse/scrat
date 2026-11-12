@@ -5,10 +5,11 @@
 //! ```text
 //! scrat-server --print-login-url
 //! scrat-server --verify-storage [--against-db] [--offline]
-//! scrat-server --migrate-storage                (serveur arrêté)
-//! scrat-server --dump-json <dossier>
+//! scrat-server --migrate-storage [--reimport] [--force]   (serveur arrêté)
+//! scrat-server --dump-json <dossier>        (le dossier de données : en place, serveur arrêté)
 //! scrat-server --backup-db <fichier>
-//! scrat-server --purge-orphans [--apply]        (serveur arrêté)
+//! scrat-server --restore-db <copie>                       (serveur arrêté)
+//! scrat-server --purge-orphans [--apply]                  (serveur arrêté)
 //! ```
 //!
 //! Toutes lisent `SCRAT_DATA_DIR`. Codes de sortie : 0 = fait / 0 écart,
@@ -28,14 +29,23 @@ Usage : scrat-server [commande]
   --verify-storage [--against-db] [--offline]
                             compare les JSON à SQLite (import à blanc, ou scrat.db
                             avec --against-db) ; 0 écart = code 0
-  --migrate-storage         importe les JSON dans scrat.db (serveur arrêté ; les
-                            JSON ne sont jamais modifiés)
-  --dump-json <dossier>     réécrit scrat.db en dossier JSON complet (retour arrière)
+  --migrate-storage [--reimport] [--force]
+                            importe les JSON dans scrat.db (serveur arrêté ; les
+                            JSON ne sont jamais modifiés) ; --reimport : met la base
+                            de côté et réimporte des JSON modifiés ; --force : même
+                            si la base a des écritures absentes des JSON, ou si une
+                            base a déjà existé dans le dossier
+  --dump-json <dossier>     réécrit scrat.db en dossier JSON complet (retour arrière) ;
+                            le dossier de données lui-même : en place, JSON d'avant
+                            mis de côté dans _backups/ (serveur arrêté)
   --backup-db <fichier>     copie cohérente de scrat.db (VACUUM INTO), serveur en marche
+  --restore-db <copie>      remet une copie de la base en service (serveur arrêté) ;
+                            scrat.db, -wal et -shm d'avant vont dans _backups/
   --purge-orphans [--apply] liste les données orphelines des JSON ; --apply les retire
                             après copie des JSON dans _backups/ (serveur arrêté)
-Variables : SCRAT_DATA_DIR (obligatoire), SCRAT_STORAGE, SCRAT_SQLITE_REIMPORT=1,
-SCRAT_CACHE_DIR, SCRAT_PUBLIC_URL, SCRAT_BIND, SCRAT_PORT.
+Variables : SCRAT_DATA_DIR (obligatoire), SCRAT_STORAGE, SCRAT_JSON_IGNORE_DB=1
+(mode json malgré une scrat.db plus récente que les JSON), SCRAT_CACHE_DIR,
+SCRAT_PUBLIC_URL, SCRAT_BIND, SCRAT_PORT.
 ";
 
 /// Les variables d'environnement lues par les commandes (une fois, par l'appelant).
@@ -43,7 +53,6 @@ SCRAT_CACHE_DIR, SCRAT_PUBLIC_URL, SCRAT_BIND, SCRAT_PORT.
 pub struct CliEnv {
     pub data_dir: Option<String>,
     pub storage: Option<String>,
-    pub reimport: bool,
     pub cache_dir: Option<String>,
     pub public_url: Option<String>,
     pub bind: Option<String>,
@@ -56,7 +65,6 @@ impl CliEnv {
         CliEnv {
             data_dir: var("SCRAT_DATA_DIR"),
             storage: var("SCRAT_STORAGE"),
-            reimport: var("SCRAT_SQLITE_REIMPORT").is_some_and(|v| v.trim() == "1"),
             cache_dir: var("SCRAT_CACHE_DIR"),
             public_url: var("SCRAT_PUBLIC_URL"),
             bind: var("SCRAT_BIND"),
@@ -66,43 +74,62 @@ impl CliEnv {
 }
 
 /// Le store du serveur selon `backend`, et une ligne qui le décrit pour le
-/// journal de démarrage. En sqlite : migration au démarrage si la base
-/// n'existe pas, refus d'une base périmée (voir `storage::migrate`).
-pub fn open_server_store(base: PathBuf, backend: Backend, reimport: bool) -> Result<(Arc<dyn Store>, String), String> {
+/// journal de démarrage. Aucun import au démarrage (`--migrate-storage`
+/// seulement). En json, une `scrat.db` qui a des écritures absentes des JSON
+/// fait refuser le démarrage, sauf `ignore_db` (`SCRAT_JSON_IGNORE_DB=1`) ;
+/// en sqlite, voir `storage::migrate::open_for_server`.
+pub fn open_server_store(base: PathBuf, backend: Backend, ignore_db: bool) -> Result<(Arc<dyn Store>, String), String> {
     match backend {
         Backend::Json => {
             let mut note = format!("Stockage : json ({})", base.display());
             if base.join("scrat.db").exists() {
-                note.push_str(
-                    "\n  scrat.db présent, ignoré en mode json : si le serveur a écrit en mode sqlite \
-                     depuis la bascule, ces écritures ne sont pas dans les JSON (voir --dump-json).",
-                );
+                note.push_str("\n  ");
+                note.push_str(&json_mode_db_note(&base, ignore_db)?);
             }
             Ok((Arc::new(JsonStore::new(base)), note))
         }
         #[cfg(feature = "sqlite")]
         Backend::Sqlite => {
             use crate::storage::migrate::{open_for_server, Opening};
-            let (store, opening) = open_for_server(&base, reimport).map_err(|e| e.to_string())?;
+            let (store, opening) = open_for_server(&base).map_err(|e| e.to_string())?;
             let mut note = format!("Stockage : sqlite ({})", store.db_path().display());
             match opening {
                 Opening::Existing => {}
+                Opening::Resynced => note.push_str(" — base et JSON comparés : identiques"),
                 Opening::Fresh => note.push_str(" — base neuve"),
-                Opening::Migrated { report, set_aside } => {
-                    note.push_str(" — JSON importés au démarrage\n");
-                    note.push_str(report.render().trim_end());
-                    if let Some(slot) = set_aside {
-                        note.push_str(&format!("\n  ancienne base mise de côté : {}", slot.display()));
-                    }
-                }
             }
             Ok((Arc::new(store), note))
         }
         #[cfg(not(feature = "sqlite"))]
         Backend::Sqlite => {
-            let _ = reimport;
             Err("SCRAT_STORAGE=sqlite : ce binaire est compilé sans SQLite (cargo build --features sqlite)".into())
         }
+    }
+}
+
+/// Mode json avec `scrat.db` à côté : la note du journal, ou le refus.
+fn json_mode_db_note(base: &std::path::Path, ignore_db: bool) -> Result<String, String> {
+    if ignore_db {
+        return Ok("scrat.db présent, ignoré sans contrôle (SCRAT_JSON_IGNORE_DB=1) : les écritures faites en \
+                   sqlite depuis la bascule ne sont pas servies."
+            .into());
+    }
+    #[cfg(feature = "sqlite")]
+    {
+        crate::storage::migrate::check_json_mode(base).map_err(|e| match e {
+            crate::storage::migrate::MigrationError::Refused(msg) => msg,
+            other => format!(
+                "mode json refusé : scrat.db illisible ({other}) ; impossible de vérifier que les JSON ont ses \
+                 écritures. Démarrer quand même sur ces JSON : SCRAT_JSON_IGNORE_DB=1."
+            ),
+        })
+    }
+    #[cfg(not(feature = "sqlite"))]
+    {
+        let _ = base;
+        Ok("scrat.db présent, ignoré en mode json : si le serveur a écrit en mode sqlite depuis la bascule, \
+            ces écritures ne sont pas dans les JSON (voir --dump-json)."
+            .into())
     }
 }
 
@@ -121,7 +148,9 @@ pub fn run(args: &[String], env: &CliEnv, out: &mut dyn Write, err: &mut dyn Wri
         }
         "--print-login-url" if rest.is_empty() => print_login_url(env, out),
         #[cfg(feature = "sqlite")]
-        "--migrate-storage" if rest.is_empty() => sqlite_cmds::migrate_storage(env, out),
+        "--migrate-storage" if valid_migrate_flags(&rest) => {
+            sqlite_cmds::migrate_storage(env, rest.contains(&"--reimport"), rest.contains(&"--force"), out)
+        }
         #[cfg(feature = "sqlite")]
         "--verify-storage" if rest.iter().all(|a| ["--against-db", "--offline"].contains(a)) => {
             sqlite_cmds::verify_storage(env, rest.contains(&"--against-db"), rest.contains(&"--offline"), out)
@@ -131,11 +160,13 @@ pub fn run(args: &[String], env: &CliEnv, out: &mut dyn Write, err: &mut dyn Wri
         #[cfg(feature = "sqlite")]
         "--backup-db" if rest.len() == 1 => sqlite_cmds::backup_db(env, rest[0], out),
         #[cfg(feature = "sqlite")]
+        "--restore-db" if rest.len() == 1 => sqlite_cmds::restore_db(env, rest[0], out),
+        #[cfg(feature = "sqlite")]
         "--purge-orphans" if rest.is_empty() || rest == ["--apply"] => {
             sqlite_cmds::purge_orphans(env, !rest.is_empty(), out)
         }
         #[cfg(not(feature = "sqlite"))]
-        "--migrate-storage" | "--verify-storage" | "--dump-json" | "--backup-db" | "--purge-orphans" => {
+        "--migrate-storage" | "--verify-storage" | "--dump-json" | "--backup-db" | "--restore-db" | "--purge-orphans" => {
             let _ = writeln!(err, "{command} : ce binaire est compilé sans SQLite (cargo build --features sqlite)");
             return 2;
         }
@@ -151,6 +182,14 @@ pub fn run(args: &[String], env: &CliEnv, out: &mut dyn Write, err: &mut dyn Wri
             1
         }
     }
+}
+
+/// `--migrate-storage [--reimport] [--force]` : chaque option au plus une fois.
+#[cfg(feature = "sqlite")]
+fn valid_migrate_flags(rest: &[&str]) -> bool {
+    rest.iter().all(|a| ["--reimport", "--force"].contains(a))
+        && rest.iter().filter(|a| **a == "--reimport").count() <= 1
+        && rest.iter().filter(|a| **a == "--force").count() <= 1
 }
 
 /// Le lien de première connexion, depuis la configuration existante (jamais
@@ -176,7 +215,7 @@ fn print_login_url(env: &CliEnv, out: &mut dyn Write) -> Result<i32, String> {
 #[cfg(feature = "sqlite")]
 mod sqlite_cmds {
     use super::{data_dir, CliEnv};
-    use crate::storage::migrate::{self, DbState, MigrationError};
+    use crate::storage::migrate::{self, MigrateOutcome};
     use crate::storage::sqlite::DB_FILE;
     use crate::storage::SqliteStore;
     use std::io::Write;
@@ -190,52 +229,25 @@ mod sqlite_cmds {
         SqliteStore::open(base).map_err(|e| e.to_string())
     }
 
-    pub fn migrate_storage(env: &CliEnv, out: &mut dyn Write) -> Result<i32, String> {
+    pub fn migrate_storage(env: &CliEnv, reimport: bool, force: bool, out: &mut dyn Write) -> Result<i32, String> {
         let base = data_dir(env)?;
-        let mut set_aside = None;
-        if base.join(DB_FILE).exists() {
-            match migrate::db_state(&base).map_err(|e| e.to_string())? {
-                DbState::UpToDate { imported_at } => {
-                    let _ = writeln!(out, "scrat.db déjà importée ({imported_at}) et JSON inchangés : rien à faire.");
-                    return Ok(0);
-                }
-                DbState::Native => {
-                    return Err("scrat.db a été créée en mode sqlite, sans JSON à importer : rien à migrer".into())
-                }
-                state if env.reimport => {
-                    set_aside = Some(migrate::set_db_aside(&base, "avant-reimport").map_err(|e| e.to_string())?);
-                    let _ = writeln!(out, "SCRAT_SQLITE_REIMPORT=1 : ancienne base ({state:?}) mise de côté.");
-                }
-                DbState::Stale { imported_at, changes } => {
-                    return Err(format!(
-                        "scrat.db (importée le {imported_at}) est périmée : {}. \
-                         SCRAT_SQLITE_REIMPORT=1 pour la mettre de côté et réimporter.",
-                        changes.join(", ")
-                    ))
-                }
-                DbState::Unrelated => {
-                    return Err("scrat.db existe sans import des JSON présents. \
-                                SCRAT_SQLITE_REIMPORT=1 pour la mettre de côté et importer."
-                        .into())
-                }
+        match migrate::migrate_storage(&base, reimport, force).map_err(|e| e.to_string())? {
+            MigrateOutcome::NothingToDo(why) => {
+                let _ = writeln!(out, "{why} : rien à faire.");
             }
-        }
-        match migrate::migrate(&base) {
-            Ok(report) => {
+            MigrateOutcome::Migrated { report, set_aside } => {
                 let _ = write!(out, "{}", report.render());
                 if let Some(slot) = set_aside {
-                    let _ = writeln!(out, "Ancienne base : {}", slot.display());
+                    let _ = writeln!(out, "Ancienne base mise de côté : {}", slot.display());
                 }
                 let _ = writeln!(
                     out,
                     "Les JSON n'ont pas été modifiés. Suite : scrat-server --verify-storage --against-db, \
                      puis SCRAT_STORAGE=sqlite."
                 );
-                Ok(0)
             }
-            Err(e @ MigrationError::Audit(_)) => Err(e.to_string()),
-            Err(e) => Err(e.to_string()),
         }
+        Ok(0)
     }
 
     pub fn verify_storage(env: &CliEnv, against_db: bool, offline: bool, out: &mut dyn Write) -> Result<i32, String> {
@@ -253,17 +265,38 @@ mod sqlite_cmds {
 
     pub fn dump_json(env: &CliEnv, dest: &str, out: &mut dyn Write) -> Result<i32, String> {
         let base = data_dir(env)?;
+        let in_place = Path::new(dest).canonicalize().ok().is_some_and(|d| base.canonicalize().ok() == Some(d));
+        if in_place {
+            migrate::ensure_closed(&base).map_err(|e| e.to_string())?;
+        }
         let store = existing_db(&base)?;
-        let report = migrate::dump_json(&store, Path::new(dest)).map_err(|e| e.to_string())?;
+        let report = if in_place {
+            migrate::dump_json_in_place(&store)
+        } else {
+            migrate::dump_json(&store, Path::new(dest))
+        }
+        .map_err(|e| e.to_string())?;
         let _ = writeln!(out, "Dossier JSON écrit et relu à l'identique : {}", report.dest.display());
         for f in &report.files {
             let _ = writeln!(out, "  {f}");
         }
-        let _ = writeln!(
-            out,
-            "Retour en json (serveur arrêté) : mettre ces fichiers à la place des JSON du dossier de données, \
-             puis SCRAT_STORAGE=json (voir docs/runbook-bascule-sqlite.md)."
-        );
+        if in_place {
+            if let Some(slot) = &report.set_aside {
+                let _ = writeln!(out, "JSON d'avant mis de côté : {}", slot.display());
+            }
+            let _ = writeln!(
+                out,
+                "La base et ces JSON sont synchronisés : SCRAT_STORAGE=json démarre sur ces JSON \
+                 (et SCRAT_STORAGE=sqlite sur la base)."
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "Retour en json en place (serveur arrêté) : scrat-server --dump-json {} \
+                 (voir docs/runbook-bascule-sqlite.md).",
+                base.display()
+            );
+        }
         Ok(0)
     }
 
@@ -276,6 +309,26 @@ mod sqlite_cmds {
         let stats = crate::storage::sqlite::check_copy(target).map_err(|e| format!("copie invalide : {e}"))?;
         let _ = writeln!(out, "Copie cohérente : {} ({stats})", target.display());
         Ok(0)
+    }
+
+    pub fn restore_db(env: &CliEnv, copy: &str, out: &mut dyn Write) -> Result<i32, String> {
+        let base = data_dir(env)?;
+        let report = migrate::restore_db(&base, Path::new(copy)).map_err(|e| e.to_string())?;
+        let _ = writeln!(out, "Copie contrôlée : {copy} ({})", report.summary);
+        if let Some(slot) = &report.set_aside {
+            let _ = writeln!(out, "Base d'avant (scrat.db, -wal, -shm) mise de côté : {}", slot.display());
+        }
+        let _ = writeln!(out, "Base restaurée : {} (droits 600)", base.join(DB_FILE).display());
+        match report.next {
+            Ok(()) => {
+                let _ = writeln!(out, "Prête : redémarrer le serveur en SCRAT_STORAGE=sqlite.");
+                Ok(0)
+            }
+            Err(refusal) => {
+                let _ = writeln!(out, "Attention, le serveur sqlite refusera de démarrer sur cette copie :\n{refusal}");
+                Ok(1)
+            }
+        }
     }
 
     pub fn purge_orphans(env: &CliEnv, apply: bool, out: &mut dyn Write) -> Result<i32, String> {
@@ -350,6 +403,9 @@ mod tests {
             &["--verify-storage", "--force"],
             &["--dump-json"],
             &["--backup-db", "a", "b"],
+            &["--restore-db"],
+            &["--migrate-storage", "--yes"],
+            &["--migrate-storage", "--reimport", "--reimport"],
             &["--purge-orphans", "--yes"],
             &["--print-login-url", "x"],
             &["serve"],
@@ -413,16 +469,21 @@ mod tests {
 
     #[cfg(feature = "sqlite")]
     #[test]
-    fn sqlite_storage_imports_the_json_at_first_start_then_reopens() {
+    fn sqlite_storage_never_imports_at_start_and_opens_after_the_migration_command() {
         let dir = TempDir::new("cli-open-sqlite");
         let json = JsonStore::new(dir.path());
         ops::add_profile(&json, profile("eva")).unwrap();
         ops::set_currency(&json, "eva", "USD".into()).unwrap();
         let (config, _) = json.config_or_init().unwrap();
 
+        let err = open_server_store(dir.path().to_path_buf(), Backend::Sqlite, false).err().expect("pas d'import au démarrage");
+        assert!(err.contains("--migrate-storage"), "{err}");
+        assert!(!dir.path().join("scrat.db").exists());
+        assert_eq!(call(&["--migrate-storage"], &env_for(dir.path())).0, 0);
+
         let (store, note) = open_server_store(dir.path().to_path_buf(), Backend::Sqlite, false).unwrap();
         assert_eq!(store.backend(), Backend::Sqlite);
-        assert!(note.contains("JSON importés au démarrage") && note.contains("eva : 0 compte(s)"), "{note}");
+        assert_eq!(note, format!("Stockage : sqlite ({})", dir.path().join("scrat.db").display()));
         assert_eq!(store.load_data("eva").unwrap().currency, "USD");
         let (imported, created) = store.config_or_init().unwrap();
         assert_eq!((imported.web_token, created), (config.web_token.clone(), false), "même code d'accès, pas de nouveau lien");
@@ -477,16 +538,33 @@ mod tests {
         assert_eq!(code, 0, "{out}{err}");
         assert!(out.contains("eva/data.json") && out.contains("relu à l'identique"), "{out}");
 
-        // JSON modifiés après l'import : --migrate-storage refuse, sauf réimport.
+        // JSON modifiés après l'import : --migrate-storage refuse, sauf --reimport.
         ops::set_currency(&json, "eva", "CHF".into()).unwrap();
         let (code, _, err) = call(&["--migrate-storage"], &env);
         assert_eq!(code, 1);
-        assert!(err.contains("périmée") && err.contains("eva/data.json"), "{err}");
-        env.reimport = true;
-        let (code, out, err) = call(&["--migrate-storage"], &env);
+        assert!(err.contains("--reimport") && err.contains("eva/data.json"), "{err}");
+        let (code, out, err) = call(&["--migrate-storage", "--reimport"], &env);
         assert_eq!(code, 0, "{out}{err}");
         assert!(out.contains("mise de côté"), "{out}");
         let (code, out, _) = call(&["--verify-storage", "--against-db", "--offline"], &env);
         assert_eq!(code, 0, "{out}");
+
+        // La base supprimée, des copies existent : --migrate-storage refuse
+        // (les JSON seraient périmés) et renvoie vers --restore-db.
+        let fresh = dir.path().join("_backups").join("copie-2.db").display().to_string();
+        assert_eq!(call(&["--backup-db", &fresh], &env).0, 0);
+        env.storage = Some("sqlite".into());
+        std::fs::remove_file(dir.path().join("scrat.db")).unwrap();
+        let (code, _, err) = call(&["--migrate-storage"], &env);
+        assert_eq!(code, 1);
+        assert!(err.contains("--restore-db") && err.contains("--force"), "{err}");
+        // Une copie d'avant le changement des JSON : restaurée, mais le
+        // démarrage en sqlite la refusera, et la commande le dit (code 1).
+        let (code, out, err) = call(&["--restore-db", &target], &env);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(out.contains("intégrité ok") && out.contains("refusera") && out.contains("--reimport"), "{out}");
+        let (code, out, err) = call(&["--restore-db", &fresh], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("mise de côté") && out.contains("Prête"), "{out}");
     }
 }
