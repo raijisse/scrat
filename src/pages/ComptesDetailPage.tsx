@@ -142,7 +142,7 @@ export function ComptesDetailPage() {
     <>
       <Chip className="acct-chip-owner"><Avatar name={owner.name} size={22} variant={owner.variant} />{owner.name}</Chip>
       {envelopeChip !== account.label && <Chip>{envelopeChip}</Chip>}
-      {account.opening_date && <Chip icon="cal">{account.envelope_type === "pee" ? "Adhésion le" : "Ouvert le"} {frenchDay(account.opening_date, true)}</Chip>}
+      {account.opening_date && <Chip icon="cal">{account.envelope_type === "pee" ? "Adhésion le" : "Ouvert le"} {frenchDay(account.opening_date)}</Chip>}
       {maturity?.matured && <Chip variant="violet" icon="checkc">Plus de {maturity.years} ans</Chip>}
       {maturity?.missingDate && <Chip variant="warn" icon="alert">{account.envelope_type === "pee" ? "Date d'adhésion à renseigner" : "Date d'ouverture à renseigner"}</Chip>}
     </>

@@ -67,7 +67,7 @@ function Foot({ b, accountHistory }: { b: PeriodBreakdown; accountHistory: Recor
       )}
       {s.ajoutes > 0 && (
         <>
-          <b>{s.ajoutes} %</b> viennent de comptes ajoutés au suivi{when ? ` le ${fmtSince(when, b.to)}` : ""} : ce n'est pas de l'enrichissement.{" "}
+          <b>{s.ajoutes} %</b> viennent de comptes ajoutés au suivi{when ? ` le ${fmtSince(when)}` : ""} : ce n'est pas de l'enrichissement.{" "}
         </>
       )}
       {s.valorisation > 0 && (

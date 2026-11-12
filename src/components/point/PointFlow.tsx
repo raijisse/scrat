@@ -183,7 +183,6 @@ export function PointFlow() {
           steps={list}
           eyebrow={eyebrow}
           lastPoint={lastPoint}
-          today={today}
           currency={currency}
           isFoyer={isFoyer}
           memberOrder={memberOrder}

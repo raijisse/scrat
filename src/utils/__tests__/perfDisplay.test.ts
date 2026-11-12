@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fmtSince, fmtSpan, perfDisplay } from "../perfDisplay";
+import { fmtDayMonth, fmtSince, fmtSpan, perfDisplay } from "../perfDisplay";
 import camilleJson from "./fixtures/camille.all.json";
 import type { DashboardData } from "../../types";
 
@@ -21,12 +21,12 @@ describe("perfDisplay — règle d'honnêteté du rendement", () => {
     expect(d.gainEur).toBeCloseTo(5543.55, 2);
   });
 
-  it("2026 (314 j) : pas de %/an, « depuis le 1er janv. » sans l'année en cours", () => {
+  it("2026 (314 j) : pas de %/an, « depuis le 1er janv. 2026 » avec l'année", () => {
     const d = perfDisplay(camille.period_perf.ytd, TODAY);
     if (d.state !== "full") throw new Error(d.state);
     expect(d.annualizedPct).toBeNull();
     expect(d.annualText).toBeNull();
-    expect(d.sinceLabel).toBe("1er janv.");
+    expect(d.sinceLabel).toBe("1er janv. 2026");
     expect(sp(d.pctText)).toBe("+11,5 %");
   });
 
@@ -58,10 +58,17 @@ describe("perfDisplay — règle d'honnêteté du rendement", () => {
   });
 });
 
-describe("fmtSince / fmtSpan", () => {
-  it("formate la date de début et la durée", () => {
-    expect(fmtSince("2026-01-01", TODAY)).toBe("1er janv.");
-    expect(fmtSince("2025-06-15", TODAY)).toBe("15 juin 2025");
+describe("fmtSince / fmtDayMonth / fmtSpan", () => {
+  it("porte toujours l'année : « 30 mai » se lisait 2025 quand l'année affichée était 2026", () => {
+    expect(fmtSince("2026-01-01")).toBe("1er janv. 2026");
+    expect(fmtSince("2026-05-30")).toBe("30 mai 2026");
+    expect(fmtSince("2025-06-15")).toBe("15 juin 2025");
+  });
+  it("jour et mois seuls, pour un intervalle qui porte l'année une fois", () => {
+    expect(fmtDayMonth("2026-01-01")).toBe("1er janv.");
+    expect(fmtDayMonth("2026-11-11")).toBe("11 nov.");
+  });
+  it("formate la durée", () => {
     expect(fmtSpan(31)).toBe("31 jours");
     expect(fmtSpan(1)).toBe("1 jour");
     expect(fmtSpan(92)).toBe("3 mois");

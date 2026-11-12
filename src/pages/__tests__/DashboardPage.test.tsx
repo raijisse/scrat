@@ -137,7 +137,7 @@ describe("Accueil — héros", () => {
     expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
     expect(norm(hero.querySelector(".ui-delta-chip")?.textContent)).toBe("+48 926 €");
     expect(hero.querySelector(".ui-delta-chip .money-pos")).toBeNull();
-    expect(within(hero).getByText("depuis le 1er janvier, dont :")).toBeInTheDocument();
+    expect(within(hero).getByText("depuis le 1er janvier 2026, dont :")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
     expect(legend).toContain("Épargne versée20 754 €");
     expect(legend).toContain("Comptes ajoutés16 853 €");
@@ -147,7 +147,7 @@ describe("Accueil — héros", () => {
   it("raconte ce qui a changé depuis le dernier point (phrase récit)", () => {
     renderHome();
     const story = document.querySelector(".nwh-story");
-    expect(norm(story?.textContent)).toMatch(/^Depuis ton point du 3 octobre, ton patrimoine/);
+    expect(norm(story?.textContent)).toMatch(/^Depuis ton point du 3 octobre 2026, ton patrimoine/);
   });
 
   it("change de période : variation, rendement et libellés suivent, le choix est mémorisé", () => {
@@ -200,7 +200,7 @@ describe("Accueil — cartes", () => {
   it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
     renderHome();
     expect(screen.getByRole("heading", { name: "Point de novembre" })).toBeInTheDocument();
-    expect(screen.getByText(/11 soldes à mettre à jour · environ 3 min\. Dernier point le 3 oct\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/11 soldes à mettre à jour · environ 3 min\. Dernier point le 3 oct\. 2026\.$/)).toBeInTheDocument();
     expect(screen.getByText("10 comptes · 1 bien")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/point");

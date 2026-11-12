@@ -1,13 +1,12 @@
 import { Button, Callout, Card, Glyph, Money } from "../ui";
 import { estimateMinutes, type PointStep } from "./pointModel";
 import { PointActions, PointTop, StepMark } from "./PointChrome";
-import { shortDate } from "./PointStepForms";
+import { fmtDate } from "../../utils/format";
 
 interface Props {
   steps: PointStep[];
   eyebrow: string;
   lastPoint: string | null;
-  today: string;
   currency: string;
   isFoyer: boolean;
   memberOrder: string[];
@@ -26,7 +25,7 @@ function plural(n: number, one: string, many: string): string {
 
 /** Intro du point : le mois, ce qu'il y a à mettre à jour, la durée, le dernier point. */
 export function PointIntro({
-  steps, eyebrow, lastPoint, today, currency, isFoyer, memberOrder, names, offline, onStart, onLeave, onRedoAll,
+  steps, eyebrow, lastPoint, currency, isFoyer, memberOrder, names, offline, onStart, onLeave, onRedoAll,
 }: Props) {
   const accounts = steps.filter((s) => s.kind !== "property").length;
   const properties = steps.length - accounts;
@@ -34,7 +33,7 @@ export function PointIntro({
     .filter(Boolean)
     .join(" et ");
   // « 3 oct. » finit déjà par un point : pas de second.
-  const last = lastPoint ? ` Dernier point le ${shortDate(lastPoint, today)}`.replace(/\.?$/, ".") : "";
+  const last = lastPoint ? ` Dernier point le ${fmtDate(lastPoint)}`.replace(/\.?$/, ".") : "";
 
   if (steps.length === 0) {
     return (
@@ -94,10 +93,10 @@ export function PointIntro({
                   <span className="pt-item-label">{s.label}</span>
                   <span className="pt-item-sub">
                     {s.kind === "property" ? (
-                      <>valeur et capital restant dû{s.lastDate ? ` · au ${shortDate(s.lastDate, today)}` : ""}</>
+                      <>valeur et capital restant dû{s.lastDate ? ` · au ${fmtDate(s.lastDate)}` : ""}</>
                     ) : (
                       <>
-                        {s.lastDate ? `au ${shortDate(s.lastDate, today)}` : "jamais mis à jour"}
+                        {s.lastDate ? `au ${fmtDate(s.lastDate)}` : "jamais mis à jour"}
                         {" · "}
                         <Money value={s.value} decimals={2} currency={currency} />
                       </>

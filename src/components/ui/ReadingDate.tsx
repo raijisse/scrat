@@ -17,7 +17,7 @@ export function ReadingDate({ date, today = todayLocalIso() }: { date: string | 
       className={stale ? "num ui-reading ui-reading--stale" : "num ui-reading"}
       title={stale ? "Pas mis à jour depuis plus de deux mois" : undefined}
     >
-      {fmtSince(date, today)}
+      {fmtSince(date)}
     </time>
   );
 }

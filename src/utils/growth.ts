@@ -449,21 +449,22 @@ export function breakdownShares(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" |
 
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
-/** « 1er janvier », « 3 octobre » (+ année si demandée). */
-export function frenchDay(iso: string, withYear = false): string {
+/** « 1er janvier 2026 », « 3 octobre 2026 » : toujours avec l'année (une date
+ *  sans année à côté d'une période « 2026 » se lit mal). */
+export function frenchDay(iso: string): string {
   const d = +iso.slice(8, 10);
-  return `${d === 1 ? "1er" : d} ${MONTHS[+iso.slice(5, 7) - 1]}${withYear ? ` ${iso.slice(0, 4)}` : ""}`;
+  return `${d === 1 ? "1er" : d} ${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 }
 
-/** Ouverture de la phrase : « En octobre » pour un mois civil, sinon
- *  « Depuis le 3 octobre » (l'année si elle diffère de celle de `to`). */
+/** Ouverture de la phrase : « En octobre 2026 » pour un mois civil, sinon
+ *  « Depuis le 3 octobre 2026 ». */
 export function periodLead(from: string, to: string): string {
   const sameMonth = from.slice(0, 7) === to.slice(0, 7);
   const nextFirst = subMonths(to, 1).slice(0, 7) === from.slice(0, 7) && to.slice(8) === "01";
   if (from.slice(8) === "01" && (sameMonth || nextFirst) && from !== to) {
-    return `En ${MONTHS[+from.slice(5, 7) - 1]}`;
+    return `En ${MONTHS[+from.slice(5, 7) - 1]} ${from.slice(0, 4)}`;
   }
-  return `Depuis le ${frenchDay(from, from.slice(0, 4) !== to.slice(0, 4))}`;
+  return `Depuis le ${frenchDay(from)}`;
 }
 
 function joinFr(items: RichText[]): RichText {
@@ -476,7 +477,7 @@ function joinFr(items: RichText[]): RichText {
 }
 
 /**
- * La phrase récit sous le chiffre héros et dans le récap du point :
+ * La phrase récit du récap de « Faire le point » :
  * « En octobre, ton patrimoine a pris +1 088 € : 927 € épargnés et 161 €
  * d'effet marché. » Montants en morceaux (cf. RichText) pour le mode
  * confidentialité. Variantes : recul, marchés négatifs, comptes ajoutés, rien.

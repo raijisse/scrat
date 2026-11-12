@@ -6,7 +6,7 @@ import {
   formatElapsed, interpretation, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
-import { shortDate } from "./PointStepForms";
+import { fmtDate } from "../../utils/format";
 import type { PropertyUpdate } from "../../types";
 
 export interface GoalLine {
@@ -52,7 +52,7 @@ function pctOf(v: number, target: number): number {
   return target > 0 ? (v / target) * 100 : 0;
 }
 
-function RowSub({ row, today, isFoyer, names, currency }: { row: RecapRow; today: string; isFoyer: boolean; names: (id: string) => string; currency: string }) {
+function RowSub({ row, isFoyer, names, currency }: { row: RecapRow; isFoyer: boolean; names: (id: string) => string; currency: string }) {
   const parts: ReactNode[] = [];
   if (isFoyer) parts.push(row.step.owners.map(names).join(" & "));
   if (row.step.kind === "property") {
@@ -70,7 +70,7 @@ function RowSub({ row, today, isFoyer, names, currency }: { row: RecapRow; today
     }
     if (row.step.kind === "cash" && row.step.ceilingPct != null) parts.push(`${fmtPct(row.step.ceilingPct, { decimals: 0 })} du plafond`);
   }
-  if (parts.length === 0 && row.step.lastDate) parts.push(`depuis le ${shortDate(row.step.lastDate, today)}`);
+  if (parts.length === 0 && row.step.lastDate) parts.push(`depuis le ${fmtDate(row.step.lastDate)}`);
   return (
     <span className="pt-row-sub">
       {parts.map((p, i) => (
@@ -206,7 +206,7 @@ export function PointRecap(p: Props) {
                 </span>
                 <span className="pt-row-text">
                   <span className="pt-row-label">{r.step.label}</span>
-                  <RowSub row={r} today={p.today} isFoyer={p.isFoyer} names={p.names} currency={currency} />
+                  <RowSub row={r} isFoyer={p.isFoyer} names={p.names} currency={currency} />
                 </span>
                 <Money value={r.delta} signed currency={currency} className="pt-row-num" />
               </li>
@@ -277,7 +277,7 @@ export function PointRecap(p: Props) {
                     label={`Objectif ${p.annual.year}`}
                     start={
                       <>
-                        progression depuis janvier :{" "}
+                        progression :{" "}
                         {p.annual.before != null && <>{fmtPct(p.annual.before, { decimals: 0 })} → </>}
                         <b className="u-strong">{fmtPct(p.annual.after, { decimals: 0 })}</b>
                       </>

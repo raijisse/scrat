@@ -21,11 +21,11 @@ import {
   classRows,
   envelopeRows,
   HOME_PERIODS,
+  heroPeriodLabel,
   homeWindow,
   longDate,
   periodComplement,
   pointSummary,
-  sinceLabel,
 } from "../components/home/homeModel";
 import { buildInsights } from "../utils/alerts";
 import { todayLocalIso } from "../utils/dates";
@@ -109,7 +109,7 @@ export function DashboardPage() {
   const base = point.lastPoint;
   const story = useMemo(() => {
     if (!base || !history.length || base >= today) return null;
-    return narrative(decompose(data, base, today), `Depuis ton point du ${frenchDay(base, base.slice(0, 4) !== today.slice(0, 4))}`);
+    return narrative(decompose(data, base, today), `Depuis ton point du ${frenchDay(base)}`);
   }, [data, base, history.length, today]);
 
   const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
@@ -245,7 +245,7 @@ export function DashboardPage() {
       period={period}
       onPeriodChange={setPeriod}
       parts={parts}
-      sinceText={sinceLabel(from, to)}
+      sinceText={heroPeriodLabel(period, today, firstDate)}
       perf={perf}
       showPerf={hasPlacements}
       perfPeriodLabel={period === "YTD" ? `en ${today.slice(0, 4)}` : periodComplement(period, from, to)}

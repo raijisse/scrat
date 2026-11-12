@@ -84,7 +84,7 @@ describe("GrowthBreakdown", () => {
     const { container } = render(
       <GrowthBreakdown b={b} period="1M" ctx={ctx} accountHistory={foyer.account_history} currency="EUR" />,
     );
-    expect(norm(container.querySelector(".ui-card-title")?.textContent)).toMatch(/^D'où vient la baisse de \d+ € depuis le 11 octobre \?$/);
+    expect(norm(container.querySelector(".ui-card-title")?.textContent)).toMatch(/^D'où vient la baisse de \d+ € depuis le 11 octobre 2026 \?$/);
     expect(screen.getByText("Baisse totale")).toBeInTheDocument();
     expect(container.querySelector(".gb-foot")?.textContent).toBe("La baisse vient de la valorisation (marchés, crypto).");
   });

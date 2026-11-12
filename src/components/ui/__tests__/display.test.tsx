@@ -257,8 +257,8 @@ describe("RichText, Narrative", () => {
 
 describe("ReadingDate — relevé en ambre au-delà de deux mois", () => {
   it.each([
-    ["2026-10-03", false, "3 oct."],
-    ["2026-01-03", true, "3 janv."],
+    ["2026-10-03", false, "3 oct. 2026"],
+    ["2026-01-03", true, "3 janv. 2026"],
     ["2025-12-03", true, "3 déc. 2025"],
   ])("%s", (date, stale, label) => {
     const { container } = render(<ReadingDate date={date} today="2026-11-11" />);

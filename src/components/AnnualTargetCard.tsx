@@ -15,7 +15,7 @@ interface Props {
 
 /**
  * Objectif de l'année, tous comptes : un seul pourcentage, une seule base
- * (calc03/ux-d08) — « +X € depuis janvier sur Y € prévus (Z %) ». L'objectif
+ * (calc03/ux-d08) — « +X € en 2026, sur Y € prévus (Z %) ». L'objectif
  * est un SOLDE à atteindre au 31 décembre : versements et marchés y
  * contribuent, d'où « pour atteindre l'objectif » et non « à épargner ».
  */
@@ -41,11 +41,11 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
   const [counted, remaining] = roundParts([total.counted, total.remaining], total.planned);
   return (
     <Card stretch className="annual-card">
-      <CardHeader title={`Objectif ${year}`} sub={<>Solde visé au 31 décembre : <Money value={total.target} currency={currency} /></>} />
+      <CardHeader title={`Objectif ${year}`} sub={<>Solde visé fin {year} : <Money value={total.target} currency={currency} /></>} />
       <div className="annual-figures">
         <Money value={counted} signed currency={currency} size="lg" />
         <span className="annual-of">
-          depuis janvier, sur <Money value={Math.round(total.planned)} currency={currency} /> prévus
+          en {year}, sur <Money value={Math.round(total.planned)} currency={currency} /> prévus
         </span>
       </div>
       <Gauge
@@ -53,7 +53,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         size={10}
         label={`Objectif ${year}`}
         start={progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 }))}
-        end={<>base au 1er janvier : <Money value={total.base} currency={currency} /></>}
+        end={<>base au 1er janvier {year} : <Money value={total.base} currency={currency} /></>}
       />
       {beyond !== 0 && (
         <p className="annual-beyond">
@@ -84,7 +84,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         </span>
         <StackedBar
           height={6}
-          label="Épargne versée et effet marché depuis janvier"
+          label={`Épargne versée et effet marché en ${year}`}
           segments={[
             { value: total.saved, kind: "savings", label: "Épargne versée" },
             { value: market, kind: market < 0 ? "loss" : "gain", label: "Effet marché" },

@@ -36,7 +36,7 @@ export function PointCta({ summary: s, names, today, phone }: Props) {
 
   const soldes = `${s.total} solde${s.total > 1 ? "s" : ""}`;
   // « le 3 oct. » porte déjà son point final.
-  const last = s.lastPoint ? ` Dernier point le ${fmtSince(s.lastPoint, today)}`.replace(/([^.])$/, "$1.") : "";
+  const last = s.lastPoint ? ` Dernier point le ${fmtSince(s.lastPoint)}`.replace(/([^.])$/, "$1.") : "";
   const text = phone ? `${soldes} · environ ${s.minutes} min` : `${soldes} à mettre à jour · environ ${s.minutes} min.${last}`;
 
   return (

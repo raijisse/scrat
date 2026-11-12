@@ -189,7 +189,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
   const dateField = field(
     "Date",
     <input className="pat-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />,
-    lastDate ? `Au plus tôt le ${frenchDay(lastDate, true)} (dernier relevé).` : undefined,
+    lastDate ? `Au plus tôt le ${frenchDay(lastDate)} (dernier relevé).` : undefined,
   );
   const amountField = (label: string) =>
     field(label, <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="done" data-autofocus placeholder="0,00" />);

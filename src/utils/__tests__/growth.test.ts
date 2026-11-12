@@ -202,10 +202,10 @@ describe("roundParts", () => {
 
 describe("periodLead", () => {
   it.each([
-    ["2026-10-01", "2026-11-01", "En octobre"],
-    ["2026-10-01", "2026-10-31", "En octobre"],
-    ["2026-10-03", TODAY, "Depuis le 3 octobre"],
-    ["2026-01-01", TODAY, "Depuis le 1er janvier"],
+    ["2026-10-01", "2026-11-01", "En octobre 2026"],
+    ["2026-10-01", "2026-10-31", "En octobre 2026"],
+    ["2026-10-03", TODAY, "Depuis le 3 octobre 2026"],
+    ["2026-01-01", TODAY, "Depuis le 1er janvier 2026"],
     ["2025-11-11", TODAY, "Depuis le 11 novembre 2025"],
   ])("%s → %s : %s", (from, to, lead) => expect(periodLead(from, to)).toBe(lead));
 });
@@ -217,7 +217,7 @@ describe("narrative — la phrase récit", () => {
   it("épargne et effet marché (Camille, octobre)", () => {
     const b = decompose(camille, "2026-10-01", "2026-11-01");
     expect(text(b, periodLead(b.from, b.to))).toBe(
-      "En octobre, ton patrimoine a pris +1 149 € : 927 € épargnés et 222 € d'effet marché.",
+      "En octobre 2026, ton patrimoine a pris +1 149 € : 927 € épargnés et 222 € d'effet marché.",
     );
   });
 

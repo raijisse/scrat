@@ -197,14 +197,14 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       tone: "warn",
       icon: "refresh",
       title: [`${name(r.accountId, r.accountId)} : pas mis à jour depuis ${months} mois`],
-      body: [`Dernier relevé le ${fmtSince(r.lastEntryDate!, "")}. Sa valeur a pu changer depuis.`],
+      body: [`Dernier relevé le ${fmtSince(r.lastEntryDate!)}. Sa valeur a pu changer depuis.`],
       href: "/point",
       rank: 30,
     });
   } else if (stale.length > 1) {
     const list = stale
       .slice(0, 3)
-      .map((r) => `${name(r.accountId, r.accountId)} (${fmtSince(r.lastEntryDate!, today)})`)
+      .map((r) => `${name(r.accountId, r.accountId)} (${fmtSince(r.lastEntryDate!)})`)
       .join(", ");
     out.push({
       id: "stale:many",
@@ -259,7 +259,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         tone: "info",
         icon: "clock",
         title: [`${label} : ${yrs} ans dans ${m.months_remaining} mois`],
-        body: [`Le ${fmtSince(m.maturity_date, "")}. ${what}`.trim()],
+        body: [`Le ${fmtSince(m.maturity_date)}. ${what}`.trim()],
         href: acctHref(m.account_id),
         rank: 50,
       });
@@ -269,7 +269,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         tone: "ok",
         icon: "check",
         title: [`${label} : ${yrs} ans atteints`],
-        body: [`Depuis le ${fmtSince(m.maturity_date, "")}. ${what}`.trim()],
+        body: [`Depuis le ${fmtSince(m.maturity_date)}. ${what}`.trim()],
         href: acctHref(m.account_id),
         rank: 70,
       });

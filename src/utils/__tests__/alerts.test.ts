@@ -63,7 +63,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   it("relevés périmés regroupés, comptes à positions cotées exclus", () => {
     const s = t(items[1]);
     expect(s.title).toBe("3 comptes pas mis à jour depuis plus de 2 mois");
-    expect(s.body).toBe("LDDS de Camille (3 janv.), LEP de Sam (3 janv.), PER Linxea de Camille (3 sept.). Le prochain point les remet à jour.");
+    expect(s.body).toBe("LDDS de Camille (3 janv. 2026), LEP de Sam (3 janv. 2026), PER Linxea de Camille (3 sept. 2026). Le prochain point les remet à jour.");
     expect(s.body).not.toMatch(/Crypto/); // BTC coté : valorisé sans relevé
     expect(s.href).toBe("/point");
   });
@@ -106,7 +106,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
     const solo = buildInsights(camille, { today: TODAY });
     const stale = solo.find((i) => i.id === "stale:many")!;
     expect(richToText(stale.title, eur)).toBe("2 comptes pas mis à jour depuis plus de 2 mois");
-    expect(richToText(stale.body, eur)).toMatch(/^LDDS \(3 janv\.\), PER Linxea \(3 sept\.\)/);
+    expect(richToText(stale.body, eur)).toMatch(/^LDDS \(3 janv\. 2026\), PER Linxea \(3 sept\. 2026\)/);
   });
 
   // Seuls les montants LÉGAUX (abattement de l'assurance-vie) restent en texte :

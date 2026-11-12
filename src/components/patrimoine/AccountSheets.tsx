@@ -75,10 +75,10 @@ export function UpdateBalanceSheet({
     >
       <form id="update-form" className="pat-form" onSubmit={submit} noValidate>
         <label className="pat-field">
-          <span>{securities ? "Liquidités" : "Solde"} au {frenchDay(date || today, (date || today).slice(0, 4) !== today.slice(0, 4))}</span>
+          <span>{securities ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
           <AmountInput className="pat-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
           <span className="pat-field-hint">
-            {lastDate ? <>Au {frenchDay(lastDate, true)} : </> : <>Actuel : </>}
+            {lastDate ? <>Au {frenchDay(lastDate)} : </> : <>Actuel : </>}
             <Money value={cash} currency={currency} decimals={2} />
           </span>
         </label>
@@ -88,7 +88,7 @@ export function UpdateBalanceSheet({
           </Chip>
         )}
         <label className="pat-field">
-          <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate, true)}` : "le dernier relevé"}</span>
+          <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate)}` : "le dernier relevé"}</span>
           <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
           <span className="pat-field-hint">Un retrait se saisit en négatif. Le reste de l'écart compte comme {securities ? "gain ou perte" : "intérêts"}.</span>
         </label>
