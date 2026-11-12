@@ -61,12 +61,13 @@ export function PerfCell({ perf, currency, layout = "cell" }: { perf: PerfView; 
   return <PerfStat stat={null} layout={layout} emptyLabel={perfEmptyLabel(perf)} />;
 }
 
-/** Texte court du rendement pour la liste mobile (« +39,0 % »). */
-export function perfShort(perf: PerfView): { text: string; tone: "pos" | "neg" | "" } {
+/** Texte court du rendement pour la liste mobile (« +39,0 % » « cumulé ») :
+ *  la mention dit de quelle mesure il s'agit (§0.3), le détail est sur la fiche. */
+export function perfShort(perf: PerfView): { text: string; hint: string; tone: "pos" | "neg" | "" } {
   const pct = perf.kind === "stat" ? perf.stat.return_cumulative ?? null : perf.kind === "pru" ? perf.pct : null;
-  if (pct == null) return { text: "", tone: "" };
+  if (pct == null) return { text: "", hint: "", tone: "" };
   const r = Math.round(pct * 10);
-  return { text: fmtPct(pct, { signed: true }), tone: r > 0 ? "pos" : r < 0 ? "neg" : "" };
+  return { text: fmtPct(pct, { signed: true }), hint: perf.kind === "pru" ? "latent" : "cumulé", tone: r > 0 ? "pos" : r < 0 ? "neg" : "" };
 }
 
 /** Plafond : jauge violette, ambre seulement une fois atteint (spec §0.2). */

@@ -198,7 +198,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
       <ResponsiveContainer width="100%" height={background ? "100%" : height}>
         {/* Marge droite de 10 : le halo du point final fait 7px de rayon et se
             faisait rogner par le bord du cadre. */}
-        <ComposedChart data={data} margin={{ top: 8, right: axisY ? 0 : 10, left: 4, bottom: 4 }}>
+        <ComposedChart data={data} margin={{ top: axisY ? 18 : 8, right: axisY ? 0 : 10, left: 4, bottom: 4 }}>
           <defs>
             {/* Trois arrêts et non deux : le remplissage doit s'éteindre AVANT
                 le bas du cadre pour que la courbe se fonde dans le fond au lieu
@@ -216,7 +216,9 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             orientation="right"
             domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
             tickFormatter={yAxisTick(hidden)}
-            tick={{ fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
+            // Étiquettes posées AU-DESSUS de leur repère : centrée sur la ligne du bas,
+            // « 145 k » chevauchait la dernière date de l'axe X (« nov. 2031 »).
+            tick={{ fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)", dy: -7 }}
             tickLine={false}
             axisLine={false}
             width={52}

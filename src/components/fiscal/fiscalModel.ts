@@ -289,7 +289,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
     const n = nameIn(a, members, foyer);
     const isAv = m.envelope_type === "assurance_vie";
     const after = isAv
-      ? "abattement annuel de 4 600 € sur les gains retirés (9 200 € pour un couple)."
+      ? "abattement annuel de 4\u00a0600\u00a0€ sur les gains retirés (9\u00a0200\u00a0€ pour un couple)."
       : "retraits partiels sans clôturer le plan ; gains exonérés d'impôt sur le revenu (restent les prélèvements sociaux).";
     if (m.needs_opening_date || !m.maturity_date) {
       out.push({

@@ -150,7 +150,7 @@ export function fiscalPlan(
         { label: "Impôt sur le revenu", value: maturity?.matured ? "7,5 % au-delà de l'abattement" : "12,8 % avant 8 ans" },
         { label: "Prélèvements sociaux", value: "17,2 %" },
       ],
-      note: "Taux de 7,5 % pour les versements jusqu'à 150 000 € ; au-delà, 12,8 %.",
+      note: "Taux de 7,5 % pour les versements jusqu'à 150\u00a0000\u00a0€ ; au-delà, 12,8 %.",
     };
   }
   if (t === "per") {

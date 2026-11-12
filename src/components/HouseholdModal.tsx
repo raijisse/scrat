@@ -197,7 +197,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         ))}
         <p className="fld-hint">
           Plafond PER : ce que chacun peut déduire de son revenu en versant sur un PER. « Estimé » : 10 % des revenus,
-          au moins 4 710 € (10 % du plafond de la Sécurité sociale). « Avis d'impôt » : le montant exact, rubrique
+          au moins 4 710 € (10 % du plafond de la Sécurité sociale). « Avis d'impôt » : le montant exact, rubrique
           « Plafond épargne retraite » de l'avis (reports des années précédentes inclus). Les versements faits après
           70 ans ne sont plus déductibles.
         </p>

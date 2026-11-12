@@ -180,6 +180,9 @@ describe("échéances", () => {
     expect(list[0].chip).toBe("Atteint");
     expect(list[1].chip).toBe("dans 6 mois");
     expect(list[1].body).toContain("1er juin 2027");
+    // Montants légaux insécables : sur téléphone, « de 4 / 600 € » se coupait.
+    expect(list[1].body).toContain("4 600 €");
+    expect(list[1].body).toContain("9 200 €");
     expect(list[2].href).toBe("/patrimoine/sam:pee");
     expect(list[3].title).toBe("PER de Camille · bloqué jusqu'à la retraite");
   });

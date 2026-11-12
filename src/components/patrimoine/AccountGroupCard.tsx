@@ -111,7 +111,7 @@ export function EnvelopeGroupCard({
         <GroupHead glyph={group.glyph} label={group.label} desc={group.desc} total={group.total} share={group.share} rank={c.rank} currency={c.currency} />
         <ul className="pat-list">
           {group.lines.map((l) => {
-            const p = l.kind === "account" ? perfShort(l.perf) : { text: "", tone: "" as const };
+            const p = l.kind === "account" ? perfShort(l.perf) : { text: "", hint: "", tone: "" as const };
             const hint = l.kind === "account" && l.ceiling
               ? l.ceiling.full ? "Plafond atteint" : `${fmtPct(l.ceiling.pct, { decimals: 0 })} du plafond`
               : l.kind === "account" ? ENVELOPE_LONG[l.account.envelope_type] : holdingLabel(l);
@@ -122,12 +122,17 @@ export function EnvelopeGroupCard({
                   <span className="pat-acct-text">
                     <span className="pat-acct-name">{name(l)}</span>
                     <span className={`pat-acct-sub${l.kind === "account" && l.ceiling?.full ? " pat-row-sub-warn" : ""}`}>
-                      {[hint, l.reading ? fmtSince(l.reading, todayLocalIso()) : null].filter(Boolean).join(" · ")}
+                      {hint}
+                      {l.reading && <>{hint ? " · " : ""}<span className="pat-nowrap">{fmtSince(l.reading, todayLocalIso())}</span></>}
                     </span>
                   </span>
                   <span className="pat-row-right">
                     <Money value={l.balance} currency={c.currency} decimals={l.kind === "account" ? 2 : 0} />
-                    {p.text && <span className={`pat-row-perf ${p.tone}`}>{p.text}</span>}
+                    {p.text && (
+                      <span className="pat-row-perf">
+                        <span className={p.tone}>{p.text}</span> <span className="pat-row-perf-hint">{p.hint}</span>
+                      </span>
+                    )}
                   </span>
                 </Link>
               </li>

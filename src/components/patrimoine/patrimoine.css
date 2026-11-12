@@ -233,6 +233,10 @@
   color: var(--text-tertiary);
   overflow-wrap: anywhere;
 }
+/* « 3 oct. » ne se coupe pas entre le jour et le mois. */
+.pat-nowrap {
+  white-space: nowrap;
+}
 .pat-chev {
   display: inline-flex;
   color: var(--text-tertiary);
@@ -330,8 +334,13 @@
   letter-spacing: var(--ls-num);
   color: var(--text-tertiary);
 }
-.pat-row-perf.pos { color: var(--pos); }
-.pat-row-perf.neg { color: var(--neg); }
+.pat-row-perf .pos { color: var(--pos); }
+.pat-row-perf .neg { color: var(--neg); }
+.pat-row-perf-hint {
+  font-family: var(--font-family);
+  letter-spacing: 0;
+  color: var(--text-tertiary);
+}
 .pat-row-sub-warn {
   color: var(--amber);
 }
