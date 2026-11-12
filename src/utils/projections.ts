@@ -1,5 +1,6 @@
 import type { DailyPoint, DashboardData, Projection, Property, PropertyUpdate } from "../types";
 import { decompose } from "./growth";
+import type { LivretStream } from "./livrets";
 
 export interface YearlyCheckpoint {
   year: number;
@@ -11,9 +12,10 @@ export interface YearlyCheckpoint {
 }
 
 export interface ProjectionStreams {
-  /** Capital financier (livrets, PEA, CTO, PER, PEE, AV…) — capitalise au taux. */
+  /** Capital financier (PEA, CTO, PER, PEE, AV… et livrets absents de
+   *  `livrets`) — capitalise au taux. */
   financialStart: number;
-  /** Versements + gains mensuels moyens sur le capital financier. */
+  /** Versements + gains mensuels moyens sur ce capital financier. */
   savingsMonthly: number;
   /** Équity immobilière de départ — ne capitalise PAS au taux. */
   realEstateStart: number;
@@ -23,29 +25,84 @@ export interface ProjectionStreams {
   target: number;
   /** Rendement annuel appliqué au SEUL capital financier (0 = linéaire). */
   annualRate?: number;
+  /** Livrets réglementés, hors `financialStart` et `savingsMonthly` : chacun à
+   *  son taux, versements bornés au plafond (cf. Livrets). */
+  livrets?: LivretStream[];
+}
+
+const monthlyRate = (annual: number) => (annual > 0 ? Math.pow(1 + annual, 1 / 12) - 1 : 0);
+
+interface LivretState {
+  balance: number;
+  monthly: number;
+  rm: number;
+  ceiling: number | null;
+}
+
+/**
+ * Les livrets de la projection, mois par mois : intérêts au taux réglementé
+ * (équivalent mensuel), puis versements jusqu'au plafond. Un livret plein ne
+ * grossit plus que par ses intérêts ; le versement qui ne trouve plus de place
+ * reste de l'épargne, comptée sans rendement (on ne suppose pas où elle va).
+ */
+class Livrets {
+  private states: LivretState[];
+  /** Versements refusés par le plafond, cumulés. */
+  private idle = 0;
+  constructor(streams: LivretStream[] = []) {
+    this.states = streams.map((l) => ({ balance: l.balance, monthly: l.monthly, rm: monthlyRate(l.rate), ceiling: l.ceiling }));
+  }
+  /** Soldes des livrets. */
+  get balances(): number {
+    return this.states.reduce((t, l) => t + l.balance, 0);
+  }
+  /** Soldes + versements gardés hors des livrets pleins. */
+  get total(): number {
+    return this.balances + this.idle;
+  }
+  get monthly(): number {
+    return this.states.reduce((t, l) => t + l.monthly, 0);
+  }
+  get canGrow(): boolean {
+    return this.states.some((l) => l.monthly > 0 || (l.balance > 0 && l.rm > 0));
+  }
+  month(): void {
+    for (const l of this.states) {
+      l.balance *= 1 + l.rm;
+      if (l.monthly < 0) {
+        l.balance = Math.max(0, l.balance + l.monthly);
+        continue;
+      }
+      const deposit = l.ceiling == null ? l.monthly : Math.min(l.monthly, Math.max(0, l.ceiling - l.balance));
+      l.balance += deposit;
+      this.idle += l.monthly - deposit;
+    }
+  }
 }
 
 export function computeYearlyCheckpoints(inputs: ProjectionStreams, now = new Date()): YearlyCheckpoint[] {
   const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
-  const annualRate = inputs.annualRate ?? 0;
   const currentYear = now.getFullYear();
   const checkpoints: YearlyCheckpoint[] = [];
-  const rm = annualRate > 0 ? Math.pow(1 + annualRate, 1 / 12) - 1 : 0;
+  const rm = monthlyRate(inputs.annualRate ?? 0);
+  const livrets = new Livrets(inputs.livrets);
   // Le financier ne peut croître que via des versements, ou via le taux appliqué à un
   // principal non nul (0 * (1+rm) reste 0) : sans l'un ou l'autre, un taux positif est inerte.
-  const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0);
+  const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0) || livrets.canGrow;
   if (!financialCanGrow && realEstateMonthly <= 0) return checkpoints;
   let financial = financialStart;
   let realEstate = realEstateStart;
+  const total = () => financial + realEstate + livrets.total;
   let startMonth = now.getMonth();
-  for (let year = currentYear; financial + realEstate < target && year <= currentYear + 20; year++) {
+  for (let year = currentYear; total() < target && year <= currentYear + 20; year++) {
     for (let m = startMonth; m <= 11; m++) {
       financial = financial * (1 + rm) + savingsMonthly;
+      livrets.month();
       realEstate += realEstateMonthly;
-      if (financial + realEstate >= target) break;
+      if (total() >= target) break;
     }
-    const reached = financial + realEstate >= target;
-    checkpoints.push(reached ? { year, projected: financial + realEstate, reached } : { year, projected: financial + realEstate });
+    const reached = total() >= target;
+    checkpoints.push(reached ? { year, projected: total(), reached } : { year, projected: total() });
     if (reached) break;
     startMonth = 0;
   }
@@ -60,17 +117,18 @@ export function computeYearlyCheckpoints(inputs: ProjectionStreams, now = new Da
  */
 export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | null {
   const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
-  const annualRate = inputs.annualRate ?? 0;
-  if (financialStart + realEstateStart >= target) return 0;
-  const rm = annualRate > 0 ? Math.pow(1 + annualRate, 1 / 12) - 1 : 0;
-  const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0);
+  const livrets = new Livrets(inputs.livrets);
+  if (financialStart + realEstateStart + livrets.total >= target) return 0;
+  const rm = monthlyRate(inputs.annualRate ?? 0);
+  const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0) || livrets.canGrow;
   if (!financialCanGrow && realEstateMonthly <= 0) return null;
   let financial = financialStart;
   let realEstate = realEstateStart;
   for (let m = 1; m <= 1200; m++) {
     financial = financial * (1 + rm) + savingsMonthly;
+    livrets.month();
     realEstate += realEstateMonthly;
-    if (financial + realEstate >= target) return m;
+    if (financial + realEstate + livrets.total >= target) return m;
   }
   return null;
 }
@@ -243,15 +301,19 @@ export interface CompoundStreams {
   realEstateMonthly: number;
   /** Versements mensuels moyens (hors gains), cf. computeMonthlyContributions. */
   monthlyContribution: number;
-  /** Rendement annuel attendu, appliqué au seul capital financier. */
+  /** Rendement annuel attendu, appliqué au seul capital financier hors livrets. */
   annualRate: number;
+  /** Livrets réglementés (déjà comptés dans `history` et `monthlyContribution`) :
+   *  à leur taux, versements bornés au plafond. */
+  livrets?: LivretStream[];
 }
 
 /**
  * Projection à intérêts composés, même modèle que l'objectif long terme
- * (ProjectionStreams) : le financier = dernier point de `history` − immo,
- * capitalise au taux mensuel équivalent et reçoit les versements ; l'immo croît
- * du seul CRD remboursé. `null` si horizon <= 0 ou historique vide. Le premier
+ * (ProjectionStreams) : le financier = dernier point de `history` − immo −
+ * livrets, capitalise au taux mensuel équivalent et reçoit le reste des
+ * versements ; les livrets suivent leur taux et leur plafond ; l'immo croît du
+ * seul CRD remboursé. `null` si horizon <= 0 ou historique vide. Le premier
  * point est le dernier de `history` (jonction).
  */
 export function projectCompound(
@@ -261,16 +323,19 @@ export function projectCompound(
 ): { points: CompoundPoint[]; monthlyContribution: number } | null {
   if (horizonMonths <= 0 || history.length === 0) return null;
   const last = history[history.length - 1];
-  const rm = s.annualRate > 0 ? Math.pow(1 + s.annualRate, 1 / 12) - 1 : 0;
-  let financial = last.total - s.realEstateStart;
+  const rm = monthlyRate(s.annualRate);
+  const livrets = new Livrets(s.livrets);
+  const otherMonthly = s.monthlyContribution - livrets.monthly;
+  let financial = last.total - s.realEstateStart - livrets.balances;
   let realEstate = s.realEstateStart;
   let contributed = last.total;
   const points: CompoundPoint[] = [{ date: last.date, total: last.total, contributed }];
   for (let k = 1; k <= horizonMonths; k++) {
-    financial = (financial > 0 ? financial * (1 + rm) : financial) + s.monthlyContribution;
+    financial = (financial > 0 ? financial * (1 + rm) : financial) + otherMonthly;
+    livrets.month();
     realEstate += s.realEstateMonthly;
     contributed += s.monthlyContribution + s.realEstateMonthly;
-    const total = Math.max(0, financial + realEstate);
+    const total = Math.max(0, financial + realEstate + livrets.total);
     points.push({ date: addMonthsIso(last.date, k), total, contributed: Math.min(total, Math.max(0, contributed)) });
   }
   return { points, monthlyContribution: s.monthlyContribution };

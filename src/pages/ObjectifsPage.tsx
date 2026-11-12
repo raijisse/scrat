@@ -9,6 +9,8 @@ import { ProjectionCard } from "../components/objectifs/ProjectionCard";
 import { useMemberData } from "../components/point/useMemberData";
 import { PageHeader } from "../components/ui";
 import { annualObjectives } from "../utils/objectives";
+import { livretStreams } from "../utils/livrets";
+import { todayLocalIso } from "../utils/dates";
 import "./ObjectifsPage.css";
 
 /**
@@ -19,7 +21,7 @@ import "./ObjectifsPage.css";
 export function ObjectifsPage() {
   const {
     ultimateTarget, netWorth, projection, properties, propertyUpdates, currency, projectionInterestEnabled,
-    projectionInterestRate, accounts, entries, history, accountHistory, profiles, reload,
+    projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload,
   } = useAppData();
   const { isFoyer, members } = useScope();
   const write = useWriteProfile();
@@ -35,6 +37,10 @@ export function ObjectifsPage() {
     [history, accounts, entries, accountHistory, properties, propertyUpdates],
   );
   const rate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
+  const livrets = useMemo(
+    () => livretStreams(accounts, projection, envelopeSummaries, todayLocalIso()),
+    [accounts, projection, envelopeSummaries],
+  );
   const order = members.map((m) => m.id);
   const owner = isFoyer
     ? (id: string) => {
@@ -67,6 +73,7 @@ export function ObjectifsPage() {
               projection={projection}
               properties={properties}
               propertyUpdates={propertyUpdates}
+              livrets={livrets}
               onTargetSet={() => void reload()}
               currency={currency}
               interestEnabled={projectionInterestEnabled}
@@ -80,7 +87,7 @@ export function ObjectifsPage() {
           <AnnualTargetCard total={summary.total} currency={currency} year={year} />
         </div>
       </div>
-      <ProjectionCard data={trendData} netWorth={netWorth} projection={projection} rate={isFoyer ? null : rate} currency={currency} />
+      <ProjectionCard data={trendData} netWorth={netWorth} projection={projection} rate={isFoyer ? null : rate} livrets={livrets} currency={currency} />
       <AnnualObjectives summary={summary} year={year} currency={currency} onChanged={() => void reload()} write={write} owner={owner} />
     </div>
   );
