@@ -1,6 +1,7 @@
 //! Persistent cache of daily closing prices and dividend events.
 //!
-//! Lives OUTSIDE iCloud (it is public, immutable, reconstructible data):
+//! Lives OUTSIDE the data directory — SCRAT_CACHE_DIR, else the OS cache dir
+//! (it is public, immutable, reconstructible data):
 //! past closes never change, so there is no invalidation and no TTL.
 //! Today's live price stays in the in-memory 60s quote cache (quotes.rs).
 

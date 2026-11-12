@@ -1,57 +1,121 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { WEB_COMMANDS } from "../command-map";
+import { WEB_COMMANDS, type CommandMap, type WebCommand } from "../command-map";
+import { createWebApiInvoke } from "../web-invoke";
+import * as webApi from "../web-api";
 
 /**
- * Drift guard: every command registered in src-tauri's `generate_handler!`
- * must be either web-handled (present in CommandMap / WEB_COMMANDS, wired in
- * web-invoke.ts) or explicitly acknowledged as Tauri-only here. Without this,
- * a new Rust command can ship with zero web/iOS wiring and no one notices
- * until it breaks in production on mobile/PWA (see `deductible` and
- * `simulate_per_contribution`, both shipped broken on web before this test).
+ * Garde de câblage : chaque commande web (`CommandMap`) envoie des requêtes que
+ * `build_router` (src-tauri/src/web_server.rs) sait router, même chemin et même
+ * méthode. Tous les clients (navigateur, app macOS, iPhone) passent par
+ * `web-invoke.ts` → `web-api.ts` → HTTP : une commande sans route ne marche
+ * nulle part, et le serveur répond 404 ou 405 sans que rien ne casse à la
+ * compilation (ex. `delete_property`, longtemps sans route).
  *
- * Determined by cross-referencing every `invoke("...")` call site under
- * src/ (excluding web-invoke.ts/invoke-adapter.ts/offlineCache.ts) against
- * this Rust command list.
+ * Chaque commande est réellement invoquée avec `fetch` intercepté ; les routes
+ * sont lues dans le source Rust. Le compilateur impose un exemple d'arguments
+ * par commande (`SAMPLE_ARGS`), donc une nouvelle commande est forcément testée.
  */
-const TAURI_ONLY = new Set([
-  // Standalone getters the front never calls: their data ships embedded in
-  // the DashboardData payload returned by get_all_data instead.
-  "get_accounts",
-  "get_entries",
-  "get_monthly_snapshots",
-  "get_projection",
-  "get_currency",
-  "get_envelope_summaries",
-  "get_maturities",
-  "get_properties",
-  "get_net_worth",
-  "get_ultimate_target",
-  "get_tax_saving",
-  "get_ceiling_status",
-  "get_households",
-  "get_quotes",
-  // Desktop-only property deletion — no web UI wired to it (yet).
-  "delete_property",
-  // Durable offline-cache backend (iOS thin-client). Called directly via
-  // `@tauri-apps/api/core`'s invoke from src/utils/offlineCache.ts, bypassing
-  // web-invoke.ts's handler map entirely — verified by grep, see
-  // src/__tests__/web-invoke.test.ts and the task's verification step.
-  "offline_cache_read",
-  "offline_cache_write",
-]);
 
-/** Extracts command names from the `tauri::generate_handler![...]` block in
- *  lib.rs, e.g. `commands::accounts::add_entry,` → `add_entry`. */
-function extractRustCommands(src: string): string[] {
+/** Commandes qui ne font aucun appel réseau, et pourquoi. */
+const LOCAL: Record<string, string> = {
+  get_current_profile: "profil choisi sur l'appareil (stockage local)",
+  set_current_profile: "profil choisi sur l'appareil (stockage local)",
+  unlock_badge: "badges désactivés : réponse locale, sans écriture",
+};
+
+/** Les seules commandes Tauri : le cache hors ligne durable du client iOS
+ *  (src/utils/offlineCache.ts, via `@tauri-apps/api/core`). */
+const TAURI_COMMANDS = ["offline_cache_read", "offline_cache_write"];
+
+const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
+  get_profiles: undefined,
+  get_current_profile: undefined,
+  set_current_profile: { profileId: "alice" },
+  add_profile: { id: "bob", name: "Bob", color: "#000000" },
+  rename_profile: { profileId: "bob", name: "Robert" },
+  delete_profile: { profileId: "bob" },
+  get_all_data: undefined,
+  export_data: undefined,
+  import_data: { bundle: { format: "scrat-export" } },
+  import_entries: { entries: [{ accountId: "acc", date: "2026-01-01", contribution: 0, balance: 10 }] },
+  add_entry: { accountId: "acc", date: "2026-01-01", contribution: 10, balance: 100, deductible: true },
+  delete_entry: { entryId: "e1" },
+  delete_account: { accountId: "acc" },
+  add_account: { label: "Livret A", envelopeType: "livret_a", initialBalance: 0, target: 0 },
+  update_account: { accountId: "acc", label: "Livret A", envelopeType: "livret_a", initialBalance: 0 },
+  set_account_target: { accountId: "acc", target: 1000 },
+  set_projection_interest: { enabled: true, rate: 3 },
+  set_pace_override: { accountId: "acc", month: "2026-01", included: false },
+  set_yearly_targets: { archiveYear: 2025, targets: [{ account_id: "acc", target: 1000 }] },
+  set_currency: { currency: "EUR" },
+  set_account_envelope: { accountId: "acc", envelopeType: "pea", openingDate: "2020-01-01" },
+  set_account_asset_class: { accountId: "acc", assetClass: null },
+  add_property: { label: "Maison", purchasePrice: 300000, share: 0.5 },
+  add_property_update: { propertyId: "p1", date: "2026-01-01", estimatedValue: 320000, crd: 150000 },
+  get_badges: undefined,
+  unlock_badge: { badgeId: "first", date: "2026-01-01" },
+  set_ultimate_target: { amount: 100000, targetDate: "2030-01-01" },
+  clear_ultimate_target: undefined,
+  add_position: { accountId: "acc", ticker: "CW8.PA", label: "MSCI World", shares: 1, avgCost: 500 },
+  update_position: { positionId: "pos", shares: 2, avgCost: 510 },
+  set_position_asset_class: { positionId: "pos", assetClass: "stocks" },
+  delete_position: { positionId: "pos" },
+  get_portfolio: { accountId: "acc" },
+  search_ticker: { query: "world" },
+  set_household: {
+    household: { id: "h1", label: "Foyer", parts: 2, declarants: [{ profile_id: "alice", taxable_income: 40000 }] },
+  },
+  delete_household: { householdId: "h1" },
+  simulate_per_contribution: { householdId: "h1", extra: 1000 },
+  whoami: undefined,
+  create_share: { label: "Parents", profileId: "alice" },
+  list_shares: undefined,
+  revoke_share: { id: "s1" },
+};
+
+interface Route {
+  path: string;
+  methods: string[];
+  pattern: RegExp;
+}
+
+/** Routes de `build_router` : `.route("/api/x/{p}", get(h).post(h2))` → chemin + méthodes. */
+function extractRoutes(src: string): Route[] {
+  const start = src.indexOf("pub fn build_router(");
+  if (start < 0) throw new Error("build_router introuvable dans web_server.rs");
+  const end = src.indexOf("\n}\n", start);
+  const body = src.slice(start, end);
+  const routes: Route[] = [];
+  let at = body.indexOf(".route(");
+  while (at >= 0) {
+    // Argument de .route(...) : jusqu'à la parenthèse fermante correspondante.
+    let depth = 0;
+    let i = at + ".route".length;
+    for (; i < body.length; i++) {
+      if (body[i] === "(") depth++;
+      else if (body[i] === ")" && --depth === 0) break;
+    }
+    const args = body.slice(at + ".route(".length, i);
+    const path = args.match(/^\s*"([^"]+)"/)?.[1];
+    if (!path) throw new Error(`route sans chemin littéral : ${args.slice(0, 80)}`);
+    const methods = [...args.matchAll(/\b(get|post|put|delete|patch)\(/g)].map((m) => m[1].toUpperCase());
+    const pattern = new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`);
+    routes.push({ path, methods, pattern });
+    at = body.indexOf(".route(", i);
+  }
+  return routes;
+}
+
+/** Commandes de `tauri::generate_handler![...]` dans lib.rs. */
+function extractTauriCommands(src: string): string[] {
   const match = src.match(/generate_handler!\s*\[([\s\S]*?)\]/);
-  if (!match) throw new Error("Could not locate tauri::generate_handler![...] in lib.rs — parsing broke?");
-  const lines = match[1]
+  if (!match) throw new Error("tauri::generate_handler![...] introuvable dans lib.rs");
+  return match[1]
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("//"));
-  return lines
+    .filter((line) => line.length > 0 && !line.startsWith("//"))
     .join(" ")
     .split(",")
     .map((entry) => entry.trim())
@@ -59,35 +123,82 @@ function extractRustCommands(src: string): string[] {
     .map((entry) => entry.split("::").pop()!.trim());
 }
 
-describe("command wiring — Rust ↔ web CommandMap drift check", () => {
-  // process.cwd() is the repo root under `npx vitest run` (and CI); avoids
-  // relying on import.meta.url, whose scheme vite-node doesn't guarantee to
-  // be "file:" during test collection.
-  const libRsPath = path.resolve(process.cwd(), "src-tauri/src/lib.rs");
-  const rustCommands = extractRustCommands(fs.readFileSync(libRsPath, "utf-8"));
-  const webCommands = new Set<string>(WEB_COMMANDS);
+function memoryStore(current: string): Storage {
+  const m = new Map<string, string>([["scrat-current-profile", current]]);
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  } as unknown as Storage;
+}
 
-  it("sanity: actually parsed a non-trivial command list out of lib.rs", () => {
-    expect(rustCommands.length).toBeGreaterThan(20);
+/** Requêtes (méthode, chemin sans query string) envoyées par une commande. */
+async function requestsOf(cmd: WebCommand): Promise<{ method: string; path: string }[]> {
+  const sent: { method: string; path: string }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      sent.push({ method: (init?.method ?? "GET").toUpperCase(), path: String(url).split("?")[0] });
+      return { ok: true, status: 200, statusText: "OK", json: async () => null, text: async () => "" };
+    }),
+  );
+  // Une instance par commande : delete_profile ou set_current_profile ne
+  // changent pas le profil des commandes suivantes.
+  const { invoke } = createWebApiInvoke(webApi, memoryStore("alice"));
+  try {
+    await invoke(cmd, SAMPLE_ARGS[cmd] as Record<string, unknown> | undefined);
+  } catch (e) {
+    throw new Error(`${cmd} a échoué avec une réponse 200 simulée : ${e}`);
+  }
+  return sent;
+}
+
+const root = process.cwd(); // racine du dépôt sous `npx vitest run` (et en CI)
+const routes = extractRoutes(fs.readFileSync(path.resolve(root, "src-tauri/src/web_server.rs"), "utf-8"));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("câblage — chaque commande web a sa route dans build_router", () => {
+  it("lit bien les routes de build_router", () => {
+    expect(routes.length).toBeGreaterThan(30);
+    const all = routes.find((r) => r.path === "/api/all/{profile}");
+    expect(all?.methods).toEqual(["GET"]);
+    const position = routes.find((r) => r.path === "/api/position/{profile}/{id}");
+    expect(position?.methods.sort()).toEqual(["DELETE", "PUT"]);
   });
 
-  it("every Tauri command is web-handled or explicitly TAURI_ONLY", () => {
-    const unhandled = rustCommands.filter((cmd) => !webCommands.has(cmd) && !TAURI_ONLY.has(cmd));
+  it("chaque commande non locale envoie des requêtes que le serveur route", async () => {
+    const problems: string[] = [];
+    for (const cmd of WEB_COMMANDS) {
+      if (cmd in LOCAL) continue;
+      const sent = await requestsOf(cmd);
+      if (sent.length === 0) problems.push(`${cmd} : aucune requête HTTP`);
+      for (const { method, path: p } of sent) {
+        const route = routes.filter((r) => r.pattern.test(p));
+        if (route.length === 0) problems.push(`${cmd} : ${method} ${p} — aucune route pour ce chemin`);
+        else if (!route.some((r) => r.methods.includes(method)))
+          problems.push(`${cmd} : ${method} ${p} — route sans ${method} (${route.map((r) => r.methods.join("/")).join(", ")})`);
+      }
+    }
     expect(
-      unhandled,
-      `New Rust command(s) not wired on web and not TAURI_ONLY-allowlisted: ${unhandled.join(", ")}. ` +
-        "Either wire it in CommandMap + web-invoke.ts's handler map, or add it to TAURI_ONLY here with a reason.",
+      problems,
+      "Une commande web sans route : ajouter la route dans build_router (web_server.rs), " +
+        "ou corriger le chemin dans web-api.ts.",
     ).toEqual([]);
   });
 
-  it("TAURI_ONLY entries are real, current Rust commands (no stale allowlist entries)", () => {
-    const rustSet = new Set(rustCommands);
-    const stale = [...TAURI_ONLY].filter((cmd) => !rustSet.has(cmd));
-    expect(stale, `TAURI_ONLY entries no longer present as Rust commands: ${stale.join(", ")}`).toEqual([]);
+  it("les commandes locales n'appellent pas le serveur, et existent toujours", async () => {
+    for (const cmd of Object.keys(LOCAL)) {
+      expect(WEB_COMMANDS as readonly string[]).toContain(cmd);
+      expect(await requestsOf(cmd as WebCommand), cmd).toEqual([]);
+    }
   });
 
-  it("TAURI_ONLY and CommandMap are disjoint", () => {
-    const overlap = [...TAURI_ONLY].filter((cmd) => webCommands.has(cmd));
-    expect(overlap, `Command(s) both web-handled and TAURI_ONLY-allowlisted (pick one): ${overlap.join(", ")}`).toEqual([]);
+  it("l'app Tauri n'expose que le cache hors ligne (aucune commande de stockage)", () => {
+    const tauri = extractTauriCommands(fs.readFileSync(path.resolve(root, "src-tauri/src/lib.rs"), "utf-8"));
+    expect(tauri.sort()).toEqual([...TAURI_COMMANDS].sort());
+    expect(tauri.filter((c) => (WEB_COMMANDS as readonly string[]).includes(c))).toEqual([]);
   });
 });

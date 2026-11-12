@@ -61,20 +61,25 @@ fn concurrent_add_entry_loses_no_updates() {
 }
 
 #[test]
-fn base_dir_refuses_real_path_without_authorization() {
-    // Pure resolution, no filesystem access: must NOT fall back to the real
-    // iCloud/AppData path when neither SCRAT_DATA_DIR (tests) nor
-    // SCRAT_ALLOW_DEFAULT_DIR (the running app) is set. This is the guard that
-    // stops a misconfigured test run from clobbering the user's real data.
+fn base_dir_requires_scrat_data_dir() {
+    // Pure resolution, no filesystem access: without SCRAT_DATA_DIR there is no
+    // data directory at all (no per-OS default since the apps became HTTP
+    // clients). This is the guard that stops a misconfigured test run from
+    // writing anywhere it was not pointed at. The retired opt-in variable
+    // SCRAT_ALLOW_DEFAULT_DIR must not bring a default path back.
     let _guard = common::ENV_LOCK.lock().unwrap_or_else(|e: std::sync::PoisonError<_>| e.into_inner());
     env::remove_var("SCRAT_DATA_DIR");
+    let unset = storage::resolve_base_dir();
+
+    env::set_var("SCRAT_ALLOW_DEFAULT_DIR", "1");
+    let legacy_opt_in = storage::resolve_base_dir();
     env::remove_var("SCRAT_ALLOW_DEFAULT_DIR");
 
-    let resolved = storage::resolve_base_dir();
+    assert!(unset.is_err(), "base_dir must refuse without SCRAT_DATA_DIR, got {:?}", unset);
     assert!(
-        resolved.is_err(),
-        "base_dir must refuse the real data dir without explicit authorization, got {:?}",
-        resolved
+        legacy_opt_in.is_err(),
+        "SCRAT_ALLOW_DEFAULT_DIR no longer opens a default dir, got {:?}",
+        legacy_opt_in
     );
 }
 

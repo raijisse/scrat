@@ -164,13 +164,16 @@ Tests :
 ```bash
 npx tsc --noEmit
 npm test
-cargo test --manifest-path src-tauri/Cargo.toml --no-default-features -- --test-threads=1
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features sqlite -- --test-threads=1
 ```
+
+La feature `sqlite` (SQLite embarqué, binaire serveur seulement) est celle de la production ;
+`scrat-server --sqlite-selftest` vérifie SQLite sur la machine où il tourne.
 
 Conventions : interface en français ; commits au format conventionnel (`feat(…)`, `fix(…)`) ;
 un test pour toute logique de calcul. Chaque commande appelée par le
 front se câble sur ses couches (`command-map.ts` typé, `web-invoke.ts`, `web-api.ts`, route dans
-`web_server.rs`) : `src/__tests__/command-wiring.test.ts` vérifie la cohérence.
+`web_server.rs`) : `src/__tests__/command-wiring.test.ts` vérifie que chaque commande a sa route.
 
 Le dossier `src-tauri` contient aussi une app macOS (Tauri) qui n'est qu'un client léger du même
 serveur ; le navigateur suffit.

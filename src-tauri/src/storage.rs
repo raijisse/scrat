@@ -628,62 +628,19 @@ pub(crate) fn base_dir() -> PathBuf {
 
 /// Resolve the storage base directory without touching the filesystem.
 ///
-/// Resolution order:
-/// 1. `SCRAT_DATA_DIR` — explicit override (tests, CI, custom deployments).
-/// 2. The real per-OS data path (iCloud Drive on macOS, etc.) — but ONLY when
-///    `SCRAT_ALLOW_DEFAULT_DIR` is set. The running application opts in to this
-///    in `run()`; nothing else does.
-/// 3. Otherwise `Err` — so a misconfigured test or script fails loudly instead
-///    of silently reading/writing the user's real data. This is the guard that
-///    prevents a stray `save_data` from clobbering the real profile.
+/// The only source is `SCRAT_DATA_DIR` (the server, tests, scripts). There is
+/// no default path any more: the apps are HTTP clients and never open the data
+/// themselves. Unset → `Err`, so a misconfigured test or script fails loudly
+/// instead of reading or writing data it was not pointed at.
 pub fn resolve_base_dir() -> Result<PathBuf, String> {
-    // An empty value (`SCRAT_DATA_DIR=""`) must be treated as unset: falling
-    // through here would resolve to `PathBuf::from("")` (the process cwd),
-    // silently bypassing the guard below instead of failing loudly.
-    if let Ok(custom) = std::env::var("SCRAT_DATA_DIR") {
-        if !custom.is_empty() {
-            return Ok(PathBuf::from(custom));
-        }
-    }
-
-    if std::env::var_os("SCRAT_ALLOW_DEFAULT_DIR").is_none() {
-        return Err(
-            "Refusing to use the real data directory: neither SCRAT_DATA_DIR nor \
-             SCRAT_ALLOW_DEFAULT_DIR is set. Tests must set SCRAT_DATA_DIR to a temp dir; \
-             the application sets SCRAT_ALLOW_DEFAULT_DIR at startup."
+    // An empty value (`SCRAT_DATA_DIR=""`) counts as unset: `PathBuf::from("")`
+    // would be the process cwd (`/app` in the container, ephemeral).
+    match std::env::var("SCRAT_DATA_DIR") {
+        Ok(custom) if !custom.is_empty() => Ok(PathBuf::from(custom)),
+        _ => Err(
+            "SCRAT_DATA_DIR is not set: no data directory to use (tests set it to a temp dir)"
                 .to_string(),
-        );
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let home = dirs::home_dir().ok_or("Could not find home directory")?;
-        Ok(home.join("Library/Mobile Documents/com~apple~CloudDocs/scrat"))
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let home = dirs::home_dir().ok_or("Could not find home directory")?;
-        let icloud = home.join("iCloudDrive").join("iCloud~is~workflow~my~friend").join("scrat");
-        if icloud.exists() {
-            Ok(icloud)
-        } else {
-            Ok(dirs::data_dir().ok_or("Could not find AppData directory")?.join("scrat"))
-        }
-    }
-
-    // iOS (Phase 1): the app's own sandbox — `<container>/Library/Application Support/scrat`,
-    // since on iOS `$HOME` (and thus dirs::data_dir) resolves inside the per-app container.
-    // Deliberately NOT the general iCloud Drive folder used on macOS: the iOS sandbox cannot
-    // reach it. The shared app iCloud container + Mac↔iPhone sync is Phase 2.
-    #[cfg(target_os = "ios")]
-    {
-        Ok(dirs::data_dir().ok_or("Could not find data directory")?.join("scrat"))
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
-    {
-        Ok(dirs::data_dir().ok_or("Could not find data directory")?.join("scrat"))
+        ),
     }
 }
 
@@ -2487,36 +2444,27 @@ mod tests {
     fn resolve_base_dir_treats_empty_scrat_data_dir_as_unset() {
         // A set-but-empty SCRAT_DATA_DIR (`Some("")`) must NOT be treated as
         // "set": it used to resolve to `PathBuf::from("")` (the process cwd —
-        // `/app` in the headless Docker image, ephemeral), silently bypassing
-        // the guard instead of failing loudly. Empty must fall through exactly
-        // like unset, so without SCRAT_ALLOW_DEFAULT_DIR the call must refuse.
+        // `/app` in the headless Docker image, ephemeral) instead of failing
+        // loudly. Empty must be refused exactly like unset.
         let _lock = crate::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev_data_dir = std::env::var("SCRAT_DATA_DIR").ok();
-        let prev_allow_default = std::env::var("SCRAT_ALLOW_DEFAULT_DIR").ok();
 
-        struct EnvGuard { prev_data_dir: Option<String>, prev_allow_default: Option<String> }
+        struct EnvGuard { prev_data_dir: Option<String> }
         impl Drop for EnvGuard {
             fn drop(&mut self) {
                 match &self.prev_data_dir {
                     Some(v) => std::env::set_var("SCRAT_DATA_DIR", v),
                     None => std::env::remove_var("SCRAT_DATA_DIR"),
                 }
-                match &self.prev_allow_default {
-                    Some(v) => std::env::set_var("SCRAT_ALLOW_DEFAULT_DIR", v),
-                    None => std::env::remove_var("SCRAT_ALLOW_DEFAULT_DIR"),
-                }
             }
         }
-        let _guard = EnvGuard { prev_data_dir, prev_allow_default };
+        let _guard = EnvGuard { prev_data_dir };
 
         std::env::set_var("SCRAT_DATA_DIR", "");
-        std::env::remove_var("SCRAT_ALLOW_DEFAULT_DIR");
-
         let resolved = resolve_base_dir();
         assert!(
             resolved.is_err(),
-            "empty SCRAT_DATA_DIR must fall through to the default-dir guard (and refuse \
-             without SCRAT_ALLOW_DEFAULT_DIR), not resolve to PathBuf::from(\"\"); got {:?}",
+            "empty SCRAT_DATA_DIR must be refused, not resolve to PathBuf::from(\"\"); got {:?}",
             resolved
         );
     }

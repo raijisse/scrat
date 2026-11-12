@@ -49,7 +49,7 @@ Disposition du dossier, format versionné, export et restauration : voir
 | `history.rs`, `aggregation.rs`, `projection.rs`, `net_worth.rs`, `allocation.rs` | calculs : courbes journalières, rendements (TRI), projections, patrimoine net, répartition |
 | `envelopes.rs`, `tax.rs`, `exit_tax.rs` | règles fiscales françaises (plafonds, PER, ancienneté, fiscalité de sortie) |
 | `quotes.rs`, `price_history.rs` | cours Yahoo Finance (cache 60 s, boucle de fond) et historique des prix |
-| `lib.rs`, `commands/*.rs` | app Tauri (fenêtre, menu) ; ses commandes de stockage ne sont plus appelées par le front |
+| `lib.rs`, `commands/offline_cache.rs` | app Tauri (fenêtre, menu) ; ses seules commandes = cache hors ligne du client iOS, aucune donnée lue ni écrite |
 
 ## Frontend (`src`)
 
@@ -59,7 +59,8 @@ Disposition du dossier, format versionné, export et restauration : voir
 - `command-map.ts` est le manifeste typé des commandes ; `web-invoke.ts` les route vers `web-api.ts`.
   **Règle des couches** : une nouvelle commande = entrée dans `CommandMap` + gestionnaire dans
   `web-invoke.ts` + fonction `web-api.ts` + route `web_server.rs` (+ `WRITES` dans `ios-invoke.ts` si
-  elle modifie des données). `src/__tests__/command-wiring.test.ts` vérifie la cohérence avec Rust.
+  elle modifie des données). `src/__tests__/command-wiring.test.ts` invoque chaque commande et vérifie
+  que ses requêtes correspondent à une route de `build_router`.
 - Les réglages de profils et de données sont des composants autonomes (`components/settings/`).
 - Taux des livrets réglementés : `src/rules/regulated_rates.json` (périodes datées, sources), lu par
   `utils/livrets.ts` (taux en vigueur, intérêts par quinzaine, revenus mensuels, livrets de la

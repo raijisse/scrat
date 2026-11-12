@@ -1,11 +1,5 @@
-#[cfg(feature = "tauri-app")] pub mod accounts;
-#[cfg(feature = "tauri-app")] pub mod badges;
 #[cfg(feature = "tauri-app")] pub mod offline_cache;
 pub mod portfolio;
-#[cfg(feature = "tauri-app")] pub mod profiles;
-#[cfg(feature = "tauri-app")] pub mod projection;
-#[cfg(feature = "tauri-app")] pub mod properties;
-#[cfg(feature = "tauri-app")] pub mod shares;
 pub mod tax;
 
 use crate::aggregation::compute_monthly_snapshots;
@@ -20,10 +14,6 @@ use crate::history::PeriodPerf;
 use chrono::{Datelike, Local};
 use serde::Serialize;
 use std::collections::HashMap;
-#[cfg(feature = "tauri-app")]
-use std::sync::Mutex;
-#[cfg(feature = "tauri-app")]
-use tauri::State;
 
 use portfolio::{Portfolio, build_portfolio_from_cache};
 use crate::web_server::Scope;
@@ -65,20 +55,12 @@ pub struct DashboardData {
     pub benchmark_levels: HashMap<String, std::collections::BTreeMap<chrono::NaiveDate, f64>>,
 }
 
-#[cfg(feature = "tauri-app")]
-pub struct AppState {
-    pub current_profile: Mutex<String>,
-    pub quote_cache: quotes::QuoteCache,
-}
-
-/// Assembles the full `DashboardData` payload shared by the Tauri command and
-/// the HTTP handler (`web_server::get_all_data`). Both entry points do the
-/// same work — load data, ensure quotes/FX are cached, build per-account
-/// portfolios, lazily persist previous-month snapshots, and compute
-/// history/net worth/projection/allocation/tax data.
+/// Assembles the full `DashboardData` payload served by the HTTP handler
+/// (`web_server::get_all_data`): load data, ensure quotes/FX are cached, build
+/// per-account portfolios, lazily persist previous-month snapshots, and
+/// compute history/net worth/projection/allocation/tax data.
 ///
-/// The only behavioral difference between the two callers is `scope`: owner
-/// (Tauri desktop, always) vs a possibly-read-only HTTP token. Read-only
+/// `scope` is the caller's access: owner vs a read-only share link. Read-only
 /// scope must skip all owner-only side effects (snapshot persistence,
 /// price-history save) — everything else runs
 /// identically regardless of scope.
@@ -300,11 +282,4 @@ pub async fn build_dashboard_data(
         households,
         history, period_perf, dividends_received, account_history, account_returns, benchmark_levels,
     })
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    build_dashboard_data(&profile, &state.quote_cache, Scope::Owner).await
 }

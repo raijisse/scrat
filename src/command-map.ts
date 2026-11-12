@@ -1,16 +1,17 @@
 import type { AssetClass, EnvelopeType, Household } from "./types";
 
 /**
- * Typed manifest of every Tauri command the web/iOS invoke path handles
- * (see web-invoke.ts). Mapping a command → its args type here makes an
- * unhandled command a *compile* error in web-invoke's handler map, instead
- * of a silent runtime no-op — that silent gap is what let `deductible` and
- * `simulate_per_contribution` ship broken on mobile/PWA while working on
- * desktop (Tauri talks to Rust directly and never goes through this map).
+ * Typed manifest of every command the front can `invoke` (see web-invoke.ts).
+ * Every client — browser, macOS app, iPhone — goes through this map to HTTP.
+ * Mapping a command → its args type here makes an unhandled command a
+ * *compile* error in web-invoke's handler map, instead of a silent runtime
+ * no-op (how `deductible` and `simulate_per_contribution` once shipped broken
+ * on mobile/PWA).
  *
- * Commands the web path legitimately does NOT expose (Tauri-only getters,
- * the durable offline-cache backend, etc.) are NOT listed here — see the
- * `TAURI_ONLY` allowlist in src/__tests__/command-wiring.test.ts.
+ * src/__tests__/command-wiring.test.ts invokes each command and checks that
+ * its requests match a route of `build_router` (web_server.rs). The durable
+ * offline cache (`offline_cache_*`) is the only Tauri command and is not
+ * listed here (src/utils/offlineCache.ts calls it directly).
  *
  * Args only; result typing is intentionally out of scope (see task note).
  */

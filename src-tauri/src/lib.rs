@@ -29,33 +29,15 @@ compile_error!(
 #[cfg(test)]
 pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-#[cfg(feature = "tauri-app")]
-use commands::AppState;
-#[cfg(feature = "tauri-app")]
-use std::sync::Mutex;
-
+/// App Tauri (macOS) : fenêtre et menu, plus le cache hors ligne du client iOS.
+/// Elle ne lit ni n'écrit aucune donnée : le front parle au serveur en HTTP
+/// (`bootDesktop` → `createWebApiInvoke`), comme dans le navigateur.
 #[cfg(feature = "tauri-app")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Authorize use of the real (iCloud/AppData) data directory. Only the running
-    // application opts in; tests/scripts must instead set SCRAT_DATA_DIR, so a
-    // misconfigured run fails loudly rather than clobbering the user's real data.
-    std::env::set_var("SCRAT_ALLOW_DEFAULT_DIR", "1");
-
-    // Create a shared quote cache (used by AppState). The embedded web server and the
-    // startup dashboard-refresh thread that used to populate it locally are removed:
-    // the Mac app no longer starts a local server; it will become a pure HTTP client
-    // in a later task — cf. Milestone 5.
-    let shared_cache = quotes::new_cache();
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .manage(AppState {
-            // Empty = "first profile of the instance" (see get_current_profile).
-            current_profile: Mutex::new(String::new()),
-            quote_cache: shared_cache,
-        })
         .setup(|_app| {
             // Native "Serveur…" menu entry (desktop only): opens the server connection
             // settings on the front end via the `open-server-settings` event. Rebuilds
@@ -111,66 +93,9 @@ pub fn run() {
             }
             Ok(())
         })
+        // Les seules commandes Tauri : le cache hors ligne durable du client iOS
+        // (src/utils/offlineCache.ts). Les données passent toutes par HTTP.
         .invoke_handler(tauri::generate_handler![
-            // profiles
-            commands::profiles::get_profiles,
-            commands::profiles::get_current_profile,
-            commands::profiles::set_current_profile,
-            commands::profiles::add_profile,
-            // accounts
-            commands::accounts::get_accounts,
-            commands::accounts::get_entries,
-            commands::accounts::add_entry,
-            commands::accounts::delete_entry,
-            commands::accounts::delete_account,
-            commands::accounts::add_account,
-            commands::accounts::update_account,
-            commands::accounts::get_monthly_snapshots,
-            commands::accounts::get_projection,
-            commands::accounts::set_account_target,
-            commands::projection::set_pace_override,
-            commands::projection::set_projection_interest,
-            commands::accounts::set_yearly_targets,
-            commands::accounts::get_currency,
-            commands::accounts::set_currency,
-            commands::accounts::get_envelope_summaries,
-            commands::accounts::get_maturities,
-            commands::accounts::set_account_envelope,
-            commands::accounts::set_account_asset_class,
-            // properties
-            commands::properties::get_properties,
-            commands::properties::add_property,
-            commands::properties::delete_property,
-            commands::properties::add_property_update,
-            commands::properties::get_net_worth,
-            // badges
-            commands::badges::get_badges,
-            commands::badges::unlock_badge,
-            commands::badges::get_ultimate_target,
-            commands::badges::set_ultimate_target,
-            commands::badges::clear_ultimate_target,
-            // portfolio
-            commands::portfolio::add_position,
-            commands::portfolio::update_position,
-            commands::portfolio::set_position_asset_class,
-            commands::portfolio::delete_position,
-            commands::portfolio::get_portfolio,
-            commands::portfolio::search_ticker,
-            commands::portfolio::get_quotes,
-            // tax / households
-            commands::tax::get_tax_saving,
-            commands::tax::get_ceiling_status,
-            commands::tax::get_households,
-            commands::tax::set_household,
-            commands::tax::delete_household,
-            commands::tax::simulate_per_contribution,
-            // shares
-            commands::shares::create_share,
-            commands::shares::list_shares,
-            commands::shares::revoke_share,
-            // dashboard
-            commands::get_all_data,
-            // cache offline durable (iOS thin-client)
             commands::offline_cache::offline_cache_read,
             commands::offline_cache::offline_cache_write,
         ])

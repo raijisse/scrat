@@ -1069,7 +1069,7 @@ mod tests {
     use crate::TEST_ENV_LOCK as ENV_LOCK;
 
     /// RAII guard: holds ENV_LOCK and restores SCRAT_DATA_DIR to its prior value
-    /// (or removes it) on drop. SCRAT_ALLOW_DEFAULT_DIR is left set, harmlessly.
+    /// (or removes it) on drop.
     struct EnvGuard {
         prior: Option<String>,
         _lock: std::sync::MutexGuard<'static, ()>,
