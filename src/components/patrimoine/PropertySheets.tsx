@@ -209,7 +209,11 @@ export function EditPropertySheet({
   };
 
   const confirm = () => {
-    if (Date.now() - confirmOpenedAt.current < CONFIRM_GUARD_MS) return;
+    if (Date.now() - confirmOpenedAt.current < CONFIRM_GUARD_MS) {
+      // Ce clic a mis le focus sur « Supprimer » : une Entrée juste après confirmerait.
+      back.current?.focus();
+      return;
+    }
     void save();
   };
 

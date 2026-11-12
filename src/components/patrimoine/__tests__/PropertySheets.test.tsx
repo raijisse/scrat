@@ -116,10 +116,14 @@ describe("propriétaires d'un bien", () => {
       fireEvent.click(btn);
       later(120);
       fireEvent.click(btn);
-      fireEvent.click(screen.getByRole("button", { name: "Supprimer" }));
+      const del = screen.getByRole("button", { name: "Supprimer" });
+      del.focus();
+      fireEvent.click(del);
       await settle();
       expect(invokeMock).not.toHaveBeenCalledWith("update_property", expect.anything());
-      expect(screen.getByRole("button", { name: "Supprimer" })).toHaveAttribute("type", "button");
+      expect(del).toHaveAttribute("type", "button");
+      // Le clic ignoré ne laisse pas le focus sur « Supprimer » : une Entrée qui suit revient au formulaire.
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Retour" }));
     });
 
     it("Entrée deux fois dans un champ, même longtemps après", async () => {
