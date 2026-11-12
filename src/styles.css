@@ -551,7 +551,7 @@ body {
   word-spacing: -0.14em;
 }
 
-/* Le micro-label en capitales espacées : « PATRIMOINE NET », « COMPTES ».
+/* Le micro-label en capitales espacées : « PATRIMOINE », « COMPTES ».
    C'est ici que la largeur de la mono devient une qualité. */
 .label-micro,
 .eyebrow {

@@ -61,10 +61,10 @@ const loc = () => screen.getByTestId("loc").textContent;
 beforeEach(() => { app = appFrom(foyerData); });
 
 describe("Patrimoine — vue foyer", () => {
-  it("en-tête, patrimoine net et net de sortie", () => {
+  it("en-tête, patrimoine et net de sortie", () => {
     renderAt("/patrimoine");
     expect(screen.getByText("Foyer Camille & Sam · 10 comptes · 1 bien")).toBeInTheDocument();
-    const summary = flat(screen.getByText("Patrimoine net").closest("section")?.textContent);
+    const summary = flat(screen.getByText("Patrimoine", { selector: ".label-micro" }).closest("section")?.textContent);
     expect(summary).toMatch(/251 141/);
     expect(summary).toMatch(/Net de sortie.*247 342/);
   });
@@ -91,7 +91,7 @@ describe("Patrimoine — vue foyer", () => {
     renderAt("/patrimoine");
     fireEvent.click(screen.getByRole("button", { name: "Sam" }));
     expect(loc()).toBe("/patrimoine?qui=sam");
-    expect(flat(screen.getByText("Patrimoine net").closest("section")?.textContent)).toMatch(/113 650/);
+    expect(flat(screen.getByText("Patrimoine", { selector: ".label-micro" }).closest("section")?.textContent)).toMatch(/113 650/);
     expect(screen.queryByRole("row", { name: /PEA Bourse Direct/ })).toBeNull();
   });
 

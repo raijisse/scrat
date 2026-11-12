@@ -4,7 +4,7 @@ import { useMoney } from "../../utils/money";
 import { fmtPct } from "../../utils/format";
 
 /**
- * Patrimoine net (filtré), net de sortie après l'impôt latent estimé, et la
+ * Patrimoine (filtré), net de sortie après l'impôt latent estimé, et la
  * répartition par groupe : barre séquentielle violette (la catégorie se lit à
  * son libellé, pas à sa teinte) et légende qui filtre la page.
  */
@@ -26,7 +26,7 @@ export function PatrimoineSummary({
     <Card className="pat-summary">
       <div className="pat-summary-top">
         <div>
-          <div className="label-micro">Patrimoine net</div>
+          <div className="label-micro">Patrimoine</div>
           <Money value={total} currency={currency} className="pat-summary-net" />
         </div>
         {exitTax >= 0.5 && (

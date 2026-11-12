@@ -25,7 +25,7 @@ export function HouseholdSharesCard({
   const lines: { label: string; strong?: boolean; value: (r: ShareRow) => number | null }[] = [
     { label: "Épargne et placements", value: (r) => r.savings },
     ...(hasProperty ? [{ label: propertyLabel, value: (r: ShareRow) => r.property }] : []),
-    { label: "Patrimoine net", strong: true, value: (r) => r.net },
+    { label: "Patrimoine", strong: true, value: (r) => r.net },
     { label: `Versé en ${year}`, value: (r) => r.versedYear },
     ...(hasIncome ? [{ label: "Revenu imposable déclaré", value: (r: ShareRow) => r.income }] : []),
   ];

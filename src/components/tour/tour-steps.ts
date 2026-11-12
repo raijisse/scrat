@@ -26,7 +26,7 @@ export const TOUR_STEPS: TourStep[] = [
     route: "/",
     anchors: ['[data-tour="dashboard-perf"]', ...nav("/")],
     title: "Accueil, ta vue d'ensemble",
-    body: "Ton patrimoine net, ce qui l'a fait bouger (épargne, comptes ajoutés, marchés) et ce qui demande ton attention.",
+    body: "Ton patrimoine, ce qui l'a fait bouger (épargne, comptes ajoutés, marchés) et ce qui demande ton attention.",
   },
   {
     key: "patrimoine",
