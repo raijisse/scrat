@@ -16,11 +16,11 @@ fn entry(account: &str, date: &str, contribution: f64, balance: f64) -> NewEntry
 
 #[test]
 fn imports_a_batch_and_skips_duplicates() {
-    let (_dir, _g) = common::set_temp_data_dir("entries-import");
-    let livret = storage::add_account("alice", "Livret A".into(), EnvelopeType::LivretA, 1000.0, 0.0, None, Some(1000.0)).unwrap();
-    storage::add_entry("alice", livret.id.clone(), d("2026-01-31"), 100.0, 1100.0, false).unwrap();
+    let t = common::TestEnv::new("entries-import");
+    let livret = storage::ops::add_account(t.store(), "alice", "Livret A".into(), EnvelopeType::LivretA, 1000.0, 0.0, None, Some(1000.0)).unwrap();
+    storage::ops::add_entry(t.store(), "alice", livret.id.clone(), d("2026-01-31"), 100.0, 1100.0, false).unwrap();
 
-    let report = storage::add_entries("alice", vec![
+    let report = storage::ops::add_entries(t.store(), "alice", vec![
         entry(&livret.id, "2026-01-31", 100.0, 1100.0),   // déjà saisi → doublon
         entry(&livret.id, "2026-02-28", 100.0, 1200.0),
         entry(&livret.id, "2026-02-28", 100.0, 1200.004), // même solde au centime, dans le fichier → doublon
@@ -28,7 +28,7 @@ fn imports_a_batch_and_skips_duplicates() {
     ]).unwrap();
     assert_eq!((report.added, report.skipped), (2, 2));
 
-    let data = storage::load_data("alice").unwrap();
+    let data = t.store().load_data("alice").unwrap();
     assert_eq!(data.entries.len(), 3);
     let acc = data.accounts.iter().find(|a| a.id == livret.id).unwrap();
     assert_eq!(acc.total_deposits, Some(1200.0), "les versements importés comptent dans le total versé");
@@ -36,17 +36,18 @@ fn imports_a_batch_and_skips_duplicates() {
 
 #[test]
 fn unknown_account_or_bad_number_rejects_the_whole_batch() {
-    let (dir, _g) = common::set_temp_data_dir("entries-import-reject");
-    let livret = storage::add_account("alice", "Livret A".into(), EnvelopeType::LivretA, 1000.0, 0.0, None, None).unwrap();
+    let t = common::TestEnv::new("entries-import-reject");
+    let dir = t.data_dir();
+    let livret = storage::ops::add_account(t.store(), "alice", "Livret A".into(), EnvelopeType::LivretA, 1000.0, 0.0, None, None).unwrap();
     let before = std::fs::read(dir.join("alice").join("data.json")).unwrap();
 
-    let err = storage::add_entries("alice", vec![
+    let err = storage::ops::add_entries(t.store(), "alice", vec![
         entry(&livret.id, "2026-02-28", 100.0, 1200.0),
         entry("compte-inconnu", "2026-02-28", 100.0, 1200.0),
     ]).expect_err("compte inconnu");
     assert!(matches!(err, StorageError::Invalid(_)));
 
-    let err = storage::add_entries("alice", vec![entry(&livret.id, "2026-02-28", f64::NAN, 1200.0)]).expect_err("NaN");
+    let err = storage::ops::add_entries(t.store(), "alice", vec![entry(&livret.id, "2026-02-28", f64::NAN, 1200.0)]).expect_err("NaN");
     assert!(matches!(err, StorageError::Invalid(_)));
 
     assert_eq!(std::fs::read(dir.join("alice").join("data.json")).unwrap(), before, "rien d'écrit");

@@ -3,6 +3,7 @@ pub mod allocation;
 pub mod backup;
 pub mod benchmark;
 pub mod commands;
+pub mod ctx;
 pub mod envelopes;
 pub mod exit_tax;
 pub mod history;
@@ -14,6 +15,8 @@ pub mod quotes;
 #[cfg(feature = "sqlite")]
 pub mod sqlite_selftest;
 pub mod storage;
+#[cfg(test)]
+pub(crate) mod testutil;
 pub mod web_server;
 
 // SQLite n'est lié qu'au binaire serveur : l'app Tauri est un client HTTP.
@@ -22,12 +25,6 @@ compile_error!(
     "la feature `sqlite` est réservée au binaire serveur : \
      cargo build --no-default-features --features sqlite --bin scrat-server"
 );
-
-/// Verrou unique des tests qui changent SCRAT_DATA_DIR : std::env n'est pas
-/// thread-safe, et deux verrous séparés (storage, web_server) laissaient les
-/// tests de l'un changer le dossier sous les pieds de l'autre en parallèle.
-#[cfg(test)]
-pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// App Tauri (macOS) : fenêtre et menu, plus le cache hors ligne du client iOS.
 /// Elle ne lit ni n'écrit aucune donnée : le front parle au serveur en HTTP

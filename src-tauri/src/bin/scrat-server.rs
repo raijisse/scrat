@@ -13,8 +13,12 @@
 //! sort en 0/1 (2 si le binaire est compilé sans la feature `sqlite`). Ne
 //! touche pas à SCRAT_DATA_DIR.
 
+use scrat_lib::ctx::AppCtx;
+use scrat_lib::price_history::PriceCache;
+use scrat_lib::storage::{JsonStore, Store};
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::time::Duration;
 
 fn healthcheck() -> i32 {
@@ -73,17 +77,22 @@ fn main() {
     // Sur un serveur on ne veut jamais le répertoire par défaut : échec bruyant.
     // Une variable vide (`SCRAT_DATA_DIR=""`) doit être traitée comme absente,
     // sinon le serveur persisterait silencieusement dans son cwd (`/app` en
-    // conteneur, éphémère) au lieu d'échouer bruyamment.
-    let has_dir = matches!(std::env::var("SCRAT_DATA_DIR"), Ok(ref v) if !v.is_empty());
-    if !has_dir {
-        eprintln!("scrat-server: la variable SCRAT_DATA_DIR est obligatoire");
-        std::process::exit(1);
-    }
+    // conteneur, éphémère) au lieu d'échouer bruyamment. Les variables sont lues
+    // ici, une fois : le reste du serveur reçoit le store et le cache des cours
+    // (AppCtx) et ne relit jamais l'environnement.
+    let data_dir = match scrat_lib::storage::resolve_data_dir(std::env::var("SCRAT_DATA_DIR").ok()) {
+        Ok(dir) => dir,
+        Err(_) => {
+            eprintln!("scrat-server: la variable SCRAT_DATA_DIR est obligatoire");
+            std::process::exit(1);
+        }
+    };
+    let store: Arc<dyn Store> = Arc::new(JsonStore::new(data_dir));
+    let prices = PriceCache::from_cache_dir(std::env::var("SCRAT_CACHE_DIR").ok());
 
-    let cache = scrat_lib::quotes::new_cache();
     // start() spawn le serveur + la boucle de rafraîchissement sur un thread de fond
     // et rend la main immédiatement.
-    scrat_lib::web_server::start(cache);
+    scrat_lib::web_server::start(AppCtx::new(store, prices));
 
     // Garder le process vivant pour que le thread serveur continue de tourner.
     std::thread::park();

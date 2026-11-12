@@ -4,12 +4,13 @@
 //! (it is public, immutable, reconstructible data):
 //! past closes never change, so there is no invalidation and no TTL.
 //! Today's live price stays in the in-memory 60s quote cache (quotes.rs).
+//! Its location is passed explicitly (`PriceCache`, in `AppCtx`): nothing
+//! here reads the environment.
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,41 +29,48 @@ pub struct PriceHistory {
     pub dividends: HashMap<String, Vec<DividendEvent>>,
 }
 
-fn cache_file_path() -> Option<PathBuf> {
-    if let Ok(custom) = std::env::var("SCRAT_CACHE_DIR") {
-        return Some(PathBuf::from(custom).join("price_history.json"));
-    }
-    dirs::cache_dir().map(|d| d.join("scrat").join("price_history.json"))
+/// The price cache file (`price_history.json`). `None` = no cache dir could
+/// be determined: loads are empty, saves are skipped (logged).
+#[derive(Debug, Clone)]
+pub struct PriceCache {
+    path: Option<PathBuf>,
 }
 
-/// TODO: consider an in-process cache (OnceLock, like attempts()) to avoid
-/// re-parsing the JSON on every 60s dashboard reload once the file grows.
-pub fn load() -> PriceHistory {
-    let Some(path) = cache_file_path() else {
-        eprintln!("[scrat] price_history: cannot determine cache dir");
-        return PriceHistory::default();
-    };
-    match fs::read_to_string(&path) {
-        Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
-        Err(_) => PriceHistory::default(),
+impl PriceCache {
+    /// From the value of `SCRAT_CACHE_DIR` (read by the caller), else the OS
+    /// cache dir (`<cache>/scrat/`).
+    pub fn from_cache_dir(value: Option<String>) -> Self {
+        let path = match value {
+            Some(custom) => Some(PathBuf::from(custom).join("price_history.json")),
+            None => dirs::cache_dir().map(|d| d.join("scrat").join("price_history.json")),
+        };
+        PriceCache { path }
     }
-}
 
-/// Best-effort persist; a cache write failure must never break the dashboard.
-pub fn save(history: &PriceHistory) {
-    let Some(path) = cache_file_path() else {
-        eprintln!("[scrat] price_history: cannot determine cache dir");
-        return;
-    };
-    if let Some(parent) = path.parent() {
-        if fs::create_dir_all(parent).is_err() { return; }
+    /// `<dir>/price_history.json`.
+    pub fn in_dir(dir: &Path) -> Self {
+        PriceCache { path: Some(dir.join("price_history.json")) }
     }
-    // Compact on purpose (unlike storage.rs pretty-prints): this file can hold
-    // tens of thousands of price points and is never edited by hand.
-    let Ok(json) = serde_json::to_string(history) else { return };
-    let tmp = path.with_extension("json.scrat-tmp");
-    if fs::write(&tmp, json).is_ok() {
-        let _ = fs::rename(&tmp, &path);
+
+    /// TODO: consider an in-process cache (OnceLock, like attempts()) to avoid
+    /// re-parsing the JSON on every 60s dashboard reload once the file grows.
+    pub fn load(&self) -> PriceHistory {
+        let Some(path) = &self.path else {
+            eprintln!("[scrat] price_history: cannot determine cache dir");
+            return PriceHistory::default();
+        };
+        crate::storage::json::read_cache_file(path)
+    }
+
+    /// Best-effort persist; a cache write failure must never break the dashboard.
+    /// Compact on purpose (unlike data.json): this file can hold tens of
+    /// thousands of price points and is never edited by hand.
+    pub fn save(&self, history: &PriceHistory) {
+        let Some(path) = &self.path else {
+            eprintln!("[scrat] price_history: cannot determine cache dir");
+            return;
+        };
+        crate::storage::json::write_cache_file(path, history);
     }
 }
 
@@ -185,37 +193,8 @@ impl PriceHistory {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
-    use std::sync::Mutex;
 
     fn d(s: &str) -> NaiveDate { NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap() }
-
-    /// Process-wide lock for env-mutating tests (env::set_var is not thread-safe).
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-    /// RAII guard: holds the ENV_LOCK and restores SCRAT_CACHE_DIR to its prior
-    /// value (or removes it) when dropped.
-    struct EnvGuard {
-        prior: Option<String>,
-        _lock: std::sync::MutexGuard<'static, ()>,
-    }
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.prior {
-                Some(v) => std::env::set_var("SCRAT_CACHE_DIR", v),
-                None => std::env::remove_var("SCRAT_CACHE_DIR"),
-            }
-        }
-    }
-
-    fn set_temp_cache_dir(tag: &str) -> (std::path::PathBuf, EnvGuard) {
-        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let prior = std::env::var("SCRAT_CACHE_DIR").ok();
-        let dir = std::env::temp_dir().join(format!("scrat-cache-test-{}-{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::env::set_var("SCRAT_CACHE_DIR", &dir);
-        (dir, EnvGuard { prior, _lock: lock })
-    }
 
     #[test]
     fn missing_from_empty_ticker_is_earliest() {
@@ -281,13 +260,19 @@ mod tests {
 
     #[test]
     fn save_and_load_roundtrip() {
-        let (tmp, _guard) = set_temp_cache_dir("roundtrip");
+        let tmp = crate::testutil::TempDir::new("price-cache-roundtrip");
+        let cache = PriceCache::in_dir(tmp.path());
         let mut h = PriceHistory::default();
         h.merge_prices("BNP.PA", [(d("2026-06-05"), 71.0)].into_iter().collect());
-        save(&h);
-        let loaded = load();
+        cache.save(&h);
+        let loaded = cache.load();
         assert_eq!(loaded.close_on("BNP.PA", d("2026-06-05")), Some(71.0));
-        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn cache_location_follows_the_given_dir() {
+        let custom = PriceCache::from_cache_dir(Some("/data/cache".into()));
+        assert_eq!(custom.path.as_deref(), Some(Path::new("/data/cache/price_history.json")));
     }
 
     #[test]

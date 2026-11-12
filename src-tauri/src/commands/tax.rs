@@ -1,4 +1,4 @@
-use crate::storage::{self, AppData, CeilingMode, Household, StorageError};
+use crate::storage::{AppData, CeilingMode, Household, StorageError, Store};
 use crate::tax::{ceiling_status, compute_tax_saving, simulate, CeilingStatus, SimResult, TaxSaving};
 use chrono::{Datelike, Local};
 use std::collections::HashMap;
@@ -6,12 +6,12 @@ use std::collections::HashMap;
 fn se(e: StorageError) -> String { e.to_string() }
 
 /// Load each declarant's AppData once, keyed by profile_id (deduplicated across households).
-fn load_declarant_data(households: &[Household]) -> HashMap<String, AppData> {
+pub fn load_declarant_data(store: &dyn Store, households: &[Household]) -> HashMap<String, AppData> {
     let mut map = HashMap::new();
     for h in households {
         for d in &h.declarants {
             if !map.contains_key(&d.profile_id) {
-                match storage::load_data(&d.profile_id) {
+                match store.load_data(&d.profile_id) {
                     Ok(data) => { map.insert(d.profile_id.clone(), data); }
                     Err(e) => eprintln!("[scrat] tax: failed to load profile '{}' for household '{}': {} — its deductible contributions will be omitted", d.profile_id, h.id, e),
                 }
@@ -22,9 +22,9 @@ fn load_declarant_data(households: &[Household]) -> HashMap<String, AppData> {
 }
 
 /// Compute savings for all households.
-pub fn compute_all_savings() -> Result<Vec<TaxSaving>, StorageError> {
-    let households = storage::load_households()?.households;
-    let data = load_declarant_data(&households);
+pub fn compute_all_savings(store: &dyn Store) -> Result<Vec<TaxSaving>, StorageError> {
+    let households = store.households()?.households;
+    let data = load_declarant_data(store, &households);
     let year = Local::now().year();
     Ok(households.iter().map(|h| compute_tax_saving(h, &data, year)).collect())
 }
@@ -57,36 +57,19 @@ pub fn validate_household(h: &Household) -> Result<(), String> {
 
 /// PER simulation for one household (`GET /api/simulate-per`). Households are
 /// global (not profile-scoped).
-pub fn simulate_per(household_id: &str, extra: f64) -> Result<SimResult, String> {
-    let households = storage::load_households().map_err(se)?.households;
+pub fn simulate_per(store: &dyn Store, household_id: &str, extra: f64) -> Result<SimResult, String> {
+    let households = store.households().map_err(se)?.households;
     let h = households.iter().find(|h| h.id == household_id)
         .ok_or_else(|| "household not found".to_string())?;
-    let data = load_declarant_data(std::slice::from_ref(h));
+    let data = load_declarant_data(store, std::slice::from_ref(h));
     let year = Local::now().year();
     Ok(simulate(h, &data, year, extra))
 }
 
-/// Compute savings for the dashboard, degrading to empty (logged) on storage error
-/// so a households.json problem never takes the whole dashboard down.
-pub fn dashboard_savings() -> Vec<TaxSaving> {
-    match compute_all_savings() {
-        Ok(v) => v,
-        Err(e) => { eprintln!("[scrat] tax: could not compute household savings: {e}"); Vec::new() }
-    }
-}
-
 /// Compute ceiling status for all households.
-pub fn compute_all_ceilings() -> Result<Vec<CeilingStatus>, StorageError> {
-    let households = storage::load_households()?.households;
-    let data = load_declarant_data(&households);
+pub fn compute_all_ceilings(store: &dyn Store) -> Result<Vec<CeilingStatus>, StorageError> {
+    let households = store.households()?.households;
+    let data = load_declarant_data(store, &households);
     let year = Local::now().year();
     Ok(households.iter().map(|h| ceiling_status(h, &data, year)).collect())
-}
-
-/// Compute ceiling status for the dashboard, degrading to empty (logged) on storage error.
-pub fn dashboard_ceilings() -> Vec<CeilingStatus> {
-    match compute_all_ceilings() {
-        Ok(v) => v,
-        Err(e) => { eprintln!("[scrat] tax: could not compute household ceilings: {e}"); Vec::new() }
-    }
 }

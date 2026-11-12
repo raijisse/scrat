@@ -14,13 +14,13 @@ fn profile(id: &str, name: &str) -> Profile {
 
 /// Instance « Camille & Sam » : 2 profils, des comptes, une saisie, un foyer,
 /// un code d'accès et un lien de partage (qui ne doivent PAS sortir).
-fn seed_instance() {
-    storage::add_profile(profile("camille", "Camille")).unwrap();
-    storage::add_profile(profile("sam", "Sam")).unwrap();
-    let a = storage::add_account("camille", "Livret A".into(), EnvelopeType::LivretA, 1000.0, 0.0, None, None).unwrap();
-    storage::add_entry("camille", a.id, chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), 100.0, 1100.0, false).unwrap();
-    storage::add_account("sam", "PEA".into(), EnvelopeType::Pea, 5000.0, 0.0, None, None).unwrap();
-    storage::set_household(Household {
+fn seed_instance(t: &common::TestEnv) {
+    storage::ops::add_profile(t.store(), profile("camille", "Camille")).unwrap();
+    storage::ops::add_profile(t.store(), profile("sam", "Sam")).unwrap();
+    let a = storage::ops::add_account(t.store(), "camille", "Livret A".into(), EnvelopeType::LivretA, 1000.0, 0.0, None, None).unwrap();
+    storage::ops::add_entry(t.store(), "camille", a.id, chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(), 100.0, 1100.0, false).unwrap();
+    storage::ops::add_account(t.store(), "sam", "PEA".into(), EnvelopeType::Pea, 5000.0, 0.0, None, None).unwrap();
+    storage::ops::set_household(t.store(), Household {
         id: "foyer".into(), label: "Foyer".into(), parts: 2.0,
         declarants: vec![
             Declarant { profile_id: "camille".into(), taxable_income: 40000.0, ceiling_mode: Default::default(), ceiling_amount: None },
@@ -28,18 +28,18 @@ fn seed_instance() {
         ],
         mutualize_ceilings: false, modified_at: chrono::Utc::now(),
     }).unwrap();
-    storage::load_config().unwrap();
-    storage::add_share("Parent".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();
+    t.store().config_or_init().unwrap();
+    storage::ops::add_share(t.store(), "Parent".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();
 }
 
 #[test]
 fn export_contains_profiles_data_households_but_no_secrets() {
-    let (_dir, _g) = common::set_temp_data_dir("backup-export");
-    seed_instance();
-    let token = storage::load_config().unwrap().web_token;
-    let share = storage::load_shares().unwrap().tokens[0].token.clone();
+    let t = common::TestEnv::new("backup-export");
+    seed_instance(&t);
+    let token = t.store().config_or_init().unwrap().0.web_token;
+    let share = t.store().shares().unwrap().tokens[0].token.clone();
 
-    let bundle = backup::export_bundle().unwrap();
+    let bundle = backup::export_bundle(t.store()).unwrap();
     assert_eq!(bundle.format, EXPORT_FORMAT);
     assert_eq!(bundle.schema_version, SCHEMA_VERSION);
     assert_eq!(bundle.profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["camille", "sam"]);
@@ -55,47 +55,49 @@ fn export_contains_profiles_data_households_but_no_secrets() {
 #[test]
 fn export_then_restore_on_a_new_instance_roundtrips() {
     let bundle_json = {
-        let (_dir, _g) = common::set_temp_data_dir("backup-roundtrip-src");
-        seed_instance();
-        serde_json::to_string(&backup::export_bundle().unwrap()).unwrap()
+        let t = common::TestEnv::new("backup-roundtrip-src");
+        seed_instance(&t);
+        serde_json::to_string(&backup::export_bundle(t.store()).unwrap()).unwrap()
     };
-    let (dir, _g) = common::set_temp_data_dir("backup-roundtrip-dst");
+    let t = common::TestEnv::new("backup-roundtrip-dst");
+    let dir = t.data_dir();
     let bundle: ExportBundle = backup::parse_bundle(bundle_json.as_bytes()).unwrap();
-    let report = backup::import_bundle(bundle).unwrap();
+    let report = backup::import_bundle(t.store(), bundle).unwrap();
     assert_eq!(report.profiles, 2);
 
-    let ids: Vec<_> = storage::load_profiles().unwrap().profiles.into_iter().map(|p| p.id).collect();
+    let ids: Vec<_> = t.store().profiles().unwrap().into_iter().map(|p| p.id).collect();
     assert_eq!(ids, ["camille", "sam"]);
-    assert_eq!(storage::load_data("camille").unwrap().entries[0].balance, 1100.0);
-    assert_eq!(storage::load_data("sam").unwrap().accounts[0].initial_balance, 5000.0);
-    assert_eq!(storage::load_households().unwrap().households[0].declarants.len(), 2);
+    assert_eq!(t.store().load_data("camille").unwrap().entries[0].balance, 1100.0);
+    assert_eq!(t.store().load_data("sam").unwrap().accounts[0].initial_balance, 5000.0);
+    assert_eq!(t.store().households().unwrap().households[0].declarants.len(), 2);
     assert!(!dir.join("shares.json").exists(), "aucun lien de partage importé");
 }
 
 #[test]
 fn restore_keeps_a_copy_of_the_previous_state_and_trashes_removed_profiles() {
-    let (dir, _g) = common::set_temp_data_dir("backup-restore-backup");
-    seed_instance();
+    let t = common::TestEnv::new("backup-restore-backup");
+    let dir = t.data_dir();
+    seed_instance(&t);
     let camille_before = std::fs::read(dir.join("camille").join("data.json")).unwrap();
     let profiles_before = std::fs::read(dir.join("profiles.json")).unwrap();
 
     // Sauvegarde ne contenant que « sam », avec d'autres données.
-    let mut bundle = backup::export_bundle().unwrap();
+    let mut bundle = backup::export_bundle(t.store()).unwrap();
     bundle.profiles.retain(|p| p.id == "sam");
     bundle.data.retain(|k, _| k == "sam");
     bundle.data.get_mut("sam").unwrap().accounts[0].label = "PEA restauré".into();
     bundle.households.households.clear();
 
-    let report = backup::import_bundle(bundle).unwrap();
+    let report = backup::import_bundle(t.store(), bundle).unwrap();
     let backup_dir = dir.join(&report.backup);
     assert!(report.backup.starts_with("_backups/"), "{}", report.backup);
     assert_eq!(std::fs::read(backup_dir.join("camille").join("data.json")).unwrap(), camille_before, "état précédent conservé");
     assert_eq!(std::fs::read(backup_dir.join("profiles.json")).unwrap(), profiles_before);
     assert!(backup_dir.join("households.json").exists());
 
-    let ids: Vec<_> = storage::load_profiles().unwrap().profiles.into_iter().map(|p| p.id).collect();
+    let ids: Vec<_> = t.store().profiles().unwrap().into_iter().map(|p| p.id).collect();
     assert_eq!(ids, ["sam"]);
-    assert_eq!(storage::load_data("sam").unwrap().accounts[0].label, "PEA restauré");
+    assert_eq!(t.store().load_data("sam").unwrap().accounts[0].label, "PEA restauré");
     assert!(!dir.join("camille").exists(), "profil absent de la sauvegarde : retiré de la liste active…");
     let trashed: Vec<_> = std::fs::read_dir(dir.join(storage::TRASH_DIR)).unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
@@ -105,17 +107,18 @@ fn restore_keeps_a_copy_of_the_previous_state_and_trashes_removed_profiles() {
 
 #[test]
 fn restore_refuses_a_newer_file_and_changes_nothing() {
-    let (dir, _g) = common::set_temp_data_dir("backup-too-new");
-    seed_instance();
+    let t = common::TestEnv::new("backup-too-new");
+    let dir = t.data_dir();
+    seed_instance(&t);
     let before = std::fs::read(dir.join("camille").join("data.json")).unwrap();
 
     let newer = format!(r#"{{"format":"{EXPORT_FORMAT}","schema_version":{},"profiles":[],"data":{{}}}}"#, SCHEMA_VERSION + 1);
     let err = backup::parse_bundle(newer.as_bytes()).expect_err("fichier plus récent refusé");
     assert!(matches!(err, StorageError::TooNew { .. }), "{err}");
 
-    let mut bundle = backup::export_bundle().unwrap();
+    let mut bundle = backup::export_bundle(t.store()).unwrap();
     bundle.data.get_mut("sam").unwrap().schema_version = SCHEMA_VERSION + 1;
-    assert!(matches!(backup::import_bundle(bundle), Err(StorageError::TooNew { .. })));
+    assert!(matches!(backup::import_bundle(t.store(), bundle), Err(StorageError::TooNew { .. })));
 
     assert_eq!(std::fs::read(dir.join("camille").join("data.json")).unwrap(), before);
     assert!(!dir.join("_backups").exists(), "rien n'a été touché");
@@ -123,7 +126,7 @@ fn restore_refuses_a_newer_file_and_changes_nothing() {
 
 #[test]
 fn restore_rejects_malformed_bundles() {
-    let (_dir, _g) = common::set_temp_data_dir("backup-malformed");
+    let t = common::TestEnv::new("backup-malformed");
     for bad in [
         r#"{"accounts":[]}"#.to_string(),
         "pas du json".to_string(),
@@ -142,9 +145,9 @@ fn restore_rejects_malformed_bundles() {
         let bundle = backup::parse_bundle(base(&profiles, &data).as_bytes()).unwrap();
         // Id invalide → InvalidProfile (validateur unique des ids), le reste → Invalid ; 400 tous deux.
         assert!(
-            matches!(backup::import_bundle(bundle), Err(StorageError::Invalid(_) | StorageError::InvalidProfile(_))),
+            matches!(backup::import_bundle(t.store(), bundle), Err(StorageError::Invalid(_) | StorageError::InvalidProfile(_))),
             "{profiles} / {data}"
         );
     }
-    assert!(storage::load_profiles().unwrap().profiles.is_empty());
+    assert!(t.store().profiles().unwrap().is_empty());
 }

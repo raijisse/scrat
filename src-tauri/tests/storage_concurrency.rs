@@ -1,16 +1,17 @@
 mod common;
 
 use scrat_lib::storage;
-use std::env;
+use std::time::{Duration, Instant};
 
 #[test]
 fn save_data_is_atomic_and_roundtrips() {
-    let (dir, _env) = common::set_temp_data_dir("atomic");
+    let t = common::TestEnv::new("atomic");
+    let dir = t.data_dir();
     let mut data = storage::AppData::sample_data();
     data.currency = "USD".to_string();
 
-    storage::save_data("regis", &data).expect("save should succeed");
-    let loaded = storage::load_data("regis").expect("load should succeed");
+    t.json().save_data("regis", &data).expect("save should succeed");
+    let loaded = t.store().load_data("regis").expect("load should succeed");
 
     assert_eq!(loaded.currency, "USD");
     // No temp file left behind.
@@ -34,15 +35,17 @@ fn walkdir(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 #[test]
 fn concurrent_add_entry_loses_no_updates() {
-    let (_dir, _env) = common::set_temp_data_dir("concurrent");
+    let t = common::TestEnv::new("concurrent");
     // Un compte existant : add_entry refuse un compte inconnu.
-    let account = storage::add_account("regis", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
+    let account = storage::ops::add_account(t.store(), "regis", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
 
     let handles: Vec<_> = (0..50)
         .map(|i| {
             let account_id = account.id.clone();
+            let store = t.ctx.store.clone();
             std::thread::spawn(move || {
-                storage::add_entry(
+                storage::ops::add_entry(
+                    &*store,
                     "regis",
                     account_id,
                     chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
@@ -56,31 +59,54 @@ fn concurrent_add_entry_loses_no_updates() {
         .collect();
     for h in handles { h.join().unwrap(); }
 
-    let data = storage::load_data("regis").unwrap();
+    let data = t.store().load_data("regis").unwrap();
     assert_eq!(data.entries.len(), 50, "all 50 concurrent entries must persist");
 }
 
 #[test]
-fn base_dir_requires_scrat_data_dir() {
-    // Pure resolution, no filesystem access: without SCRAT_DATA_DIR there is no
-    // data directory at all (no per-OS default since the apps became HTTP
-    // clients). This is the guard that stops a misconfigured test run from
-    // writing anywhere it was not pointed at. The retired opt-in variable
-    // SCRAT_ALLOW_DEFAULT_DIR must not bring a default path back.
-    let _guard = common::ENV_LOCK.lock().unwrap_or_else(|e: std::sync::PoisonError<_>| e.into_inner());
-    env::remove_var("SCRAT_DATA_DIR");
-    let unset = storage::resolve_base_dir();
-
-    env::set_var("SCRAT_ALLOW_DEFAULT_DIR", "1");
-    let legacy_opt_in = storage::resolve_base_dir();
-    env::remove_var("SCRAT_ALLOW_DEFAULT_DIR");
-
-    assert!(unset.is_err(), "base_dir must refuse without SCRAT_DATA_DIR, got {:?}", unset);
-    assert!(
-        legacy_opt_in.is_err(),
-        "SCRAT_ALLOW_DEFAULT_DIR no longer opens a default dir, got {:?}",
-        legacy_opt_in
-    );
+fn server_refuses_to_start_without_a_data_dir() {
+    // Sans SCRAT_DATA_DIR il n'y a aucun dossier de données (pas de dossier par
+    // défaut depuis que les apps sont des clients HTTP) : le serveur refuse de
+    // démarrer, plutôt que d'écrire là où on ne l'a pas pointé. Une valeur vide
+    // compte comme absente, et l'ancienne variable SCRAT_ALLOW_DEFAULT_DIR ne
+    // ramène pas de dossier par défaut. Le binaire est lancé avec son propre
+    // environnement : celui du processus de test n'est jamais modifié.
+    let t = common::TestEnv::new("server-no-data-dir");
+    let exe = env!("CARGO_BIN_EXE_scrat-server");
+    for (data_dir, allow_default) in [(None, false), (Some(""), false), (None, true)] {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.env_remove("SCRAT_DATA_DIR")
+            .env_remove("SCRAT_ALLOW_DEFAULT_DIR")
+            .env("SCRAT_BIND", "127.0.0.1")
+            .env("SCRAT_PORT", "1")
+            .env("SCRAT_CACHE_DIR", t.data_dir().join("cache"))
+            .current_dir(t.data_dir())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        if let Some(v) = data_dir {
+            cmd.env("SCRAT_DATA_DIR", v);
+        }
+        if allow_default {
+            cmd.env("SCRAT_ALLOW_DEFAULT_DIR", "1");
+        }
+        let mut child = cmd.spawn().expect("scrat-server se lance");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                panic!("scrat-server a démarré sans dossier de données ({data_dir:?}, allow_default={allow_default})");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let mut stderr = String::new();
+        std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+        assert_eq!(status.code(), Some(1), "{data_dir:?} : {stderr}");
+        assert!(stderr.contains("SCRAT_DATA_DIR est obligatoire"), "{stderr}");
+    }
+    assert!(std::fs::read_dir(t.data_dir()).unwrap().next().is_none(), "rien d'écrit");
 }
 
 #[test]
@@ -88,7 +114,8 @@ fn save_data_backs_up_previous_version_before_overwrite() {
     // A write must never destroy the prior version irrecoverably: the previous
     // content is copied to data.json.bak before the atomic replace, so an
     // erroneous overwrite (e.g. default data over real data) stays recoverable.
-    let (dir, _env) = common::set_temp_data_dir("backup");
+    let t = common::TestEnv::new("backup");
+    let dir = t.data_dir();
 
     let mut real = storage::AppData::sample_data();
     real.currency = "EUR".to_string();
@@ -101,12 +128,12 @@ fn save_data_backs_up_previous_version_before_overwrite() {
         deductible: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
     });
-    storage::save_data("regis", &real).expect("first save should succeed");
+    t.json().save_data("regis", &real).expect("first save should succeed");
 
     // Simulate the destructive overwrite with fresh default data.
     let mut clobber = storage::AppData::sample_data();
     clobber.currency = "USD".to_string();
-    storage::save_data("regis", &clobber).expect("second save should succeed");
+    t.json().save_data("regis", &clobber).expect("second save should succeed");
 
     let bak = dir.join("regis").join("data.json.bak");
     assert!(bak.exists(), "previous version must be backed up to {:?}", bak);
@@ -118,35 +145,36 @@ fn save_data_backs_up_previous_version_before_overwrite() {
 
 #[test]
 fn set_ultimate_target_persists() {
-    let (_dir, _env) = common::set_temp_data_dir("ultimate");
-    let _ = storage::load_data("regis").unwrap();
+    let t = common::TestEnv::new("ultimate");
+    let _ = t.store().load_data("regis").unwrap();
 
-    storage::set_ultimate_target(
+    storage::ops::set_ultimate_target(
+        t.store(),
         "regis",
         500000.0,
         Some(chrono::NaiveDate::from_ymd_opt(2040, 1, 1).unwrap()),
     )
     .expect("set_ultimate_target should succeed");
 
-    let data = storage::load_data("regis").unwrap();
+    let data = t.store().load_data("regis").unwrap();
     let ut = data.ultimate_target.expect("ultimate_target should be set");
     assert_eq!(ut.amount, 500000.0);
 }
 
 #[test]
 fn set_currency_persists() {
-    let (_dir, _env) = common::set_temp_data_dir("currency");
-    let _ = storage::load_data("regis").unwrap();
-    storage::set_currency("regis", "USD".to_string()).unwrap();
-    assert_eq!(storage::load_data("regis").unwrap().currency, "USD");
+    let t = common::TestEnv::new("currency");
+    let _ = t.store().load_data("regis").unwrap();
+    storage::ops::set_currency(t.store(), "regis", "USD".to_string()).unwrap();
+    assert_eq!(t.store().load_data("regis").unwrap().currency, "USD");
 }
 
 #[test]
 fn unlock_badge_is_idempotent() {
-    let (_dir, _env) = common::set_temp_data_dir("badge");
-    let _ = storage::load_data("regis").unwrap();
+    let t = common::TestEnv::new("badge");
+    let _ = t.store().load_data("regis").unwrap();
     let d = chrono::NaiveDate::from_ymd_opt(2026, 5, 30).unwrap();
-    assert!(storage::unlock_badge("regis", "first_step".to_string(), d).unwrap());
-    assert!(!storage::unlock_badge("regis", "first_step".to_string(), d).unwrap());
-    assert_eq!(storage::load_data("regis").unwrap().badges.len(), 1);
+    assert!(storage::ops::unlock_badge(t.store(), "regis", "first_step".to_string(), d).unwrap());
+    assert!(!storage::ops::unlock_badge(t.store(), "regis", "first_step".to_string(), d).unwrap());
+    assert_eq!(t.store().load_data("regis").unwrap().badges.len(), 1);
 }

@@ -6,7 +6,6 @@ mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use scrat_lib::storage::{self, CeilingMode, Declarant, Household, Profile};
-use scrat_lib::{quotes, web_server};
 use tower::ServiceExt;
 
 fn household(id: &str, members: &[(&str, f64)]) -> Household {
@@ -28,8 +27,8 @@ fn household(id: &str, members: &[(&str, f64)]) -> Household {
     }
 }
 
-async fn all_data(profile: &str) -> (serde_json::Value, String) {
-    let router = web_server::build_router("owner".into(), quotes::new_cache(), None);
+async fn all_data(t: &common::TestEnv, profile: &str) -> (serde_json::Value, String) {
+    let router = t.router("owner");
     let req = Request::builder()
         .method("GET")
         .uri(format!("/api/all/{profile}"))
@@ -56,20 +55,20 @@ fn household_ids(v: &serde_json::Value, key: &str, id_field: &str) -> Vec<String
 
 #[tokio::test]
 async fn all_data_only_carries_the_profiles_own_households() {
-    let (_dir, _guard) = common::set_temp_data_dir("household-privacy");
+    let t = common::TestEnv::new("household-privacy");
     for (id, name) in [("eva", "Eva"), ("bianca", "Bianca")] {
-        storage::add_profile(Profile { id: id.into(), name: name.into(), color: "#000".into() }).unwrap();
+        storage::ops::add_profile(t.store(), Profile { id: id.into(), name: name.into(), color: "#000".into() }).unwrap();
     }
-    storage::set_household(household("couple", &[("regis", 59_651.0), ("eva", 33_083.0)])).unwrap();
-    storage::set_household(household("solo", &[("bianca", 41_000.0)])).unwrap();
+    storage::ops::set_household(t.store(), household("couple", &[("regis", 59_651.0), ("eva", 33_083.0)])).unwrap();
+    storage::ops::set_household(t.store(), household("solo", &[("bianca", 41_000.0)])).unwrap();
 
-    let (bianca, text) = all_data("bianca").await;
+    let (bianca, text) = all_data(&t, "bianca").await;
     assert_eq!(household_ids(&bianca, "households", "id"), vec!["solo"]);
     assert_eq!(household_ids(&bianca, "tax_savings", "household_id"), vec!["solo"]);
     assert_eq!(household_ids(&bianca, "ceiling_status", "household_id"), vec!["solo"]);
     assert!(!text.contains("59651") && !text.contains("33083"), "revenus d'un autre foyer exposés");
 
-    let (eva, _) = all_data("eva").await;
+    let (eva, _) = all_data(&t, "eva").await;
     assert_eq!(household_ids(&eva, "households", "id"), vec!["couple"]);
     assert_eq!(household_ids(&eva, "tax_savings", "household_id"), vec!["couple"]);
     assert_eq!(household_ids(&eva, "ceiling_status", "household_id"), vec!["couple"]);
