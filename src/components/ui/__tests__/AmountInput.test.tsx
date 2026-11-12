@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { useState } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { AmountInput } from "../AmountInput";
+import { PrivacyProvider, PRIVACY_KEY } from "../../../PrivacyContext";
 
 function Controlled({ onChange }: { onChange: (raw: string, n: number) => void }) {
   const [v, setV] = useState("");
@@ -31,6 +32,39 @@ describe("AmountInput", () => {
     expect(screen.getByLabelText("Montant")).not.toHaveAttribute("aria-invalid", "true");
     rerender(<AmountInput aria-label="Montant" value="12a" onChange={() => {}} />);
     expect(screen.getByLabelText("Montant")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("mode confidentialité : un montant pré-rempli est masqué jusqu'à ce qu'on le retape", () => {
+    // Régression e2e : en mode confidentialité, l'étape du point et la feuille
+    // « Opération › Correction » affichaient le solde en clair dans le champ.
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    try {
+      const spy = vi.fn();
+      function Prefilled() {
+        const [v, setV] = useState("17 500,00");
+        return <AmountInput aria-label="Montant" value={v} onChange={(raw, n) => { setV(raw); spy(raw, n); }} />;
+      }
+      render(<PrivacyProvider><Prefilled /></PrivacyProvider>);
+      const input = screen.getByLabelText("Montant");
+      expect(input).toHaveClass("amount-input--masked");
+      fireEvent.change(input, { target: { value: "18 000" } });
+      expect(input).not.toHaveClass("amount-input--masked");
+      expect(spy).toHaveBeenLastCalledWith("18 000", 18000);
+    } finally {
+      localStorage.removeItem(PRIVACY_KEY);
+    }
+  });
+
+  it("hors mode confidentialité, ou champ vide : rien n'est masqué", () => {
+    render(<PrivacyProvider><AmountInput aria-label="Montant" value="12,50" onChange={() => {}} /></PrivacyProvider>);
+    expect(screen.getByLabelText("Montant")).not.toHaveClass("amount-input--masked");
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    try {
+      render(<PrivacyProvider><AmountInput aria-label="Vide" value="" onChange={() => {}} /></PrivacyProvider>);
+      expect(screen.getByLabelText("Vide")).not.toHaveClass("amount-input--masked");
+    } finally {
+      localStorage.removeItem(PRIVACY_KEY);
+    }
   });
 
   it("laisse passer className, enterKeyHint et les autres attributs", () => {

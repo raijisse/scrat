@@ -57,6 +57,9 @@ async function writeEntry(step: CashStep | PortfolioStep, ctx: Ctx, balance: num
     date: ctx.today,
     contribution,
     balance,
+    // Versement sur un PER : déductible par défaut, comme dans « Opération » et
+    // « Mettre à jour » ; sinon l'économie d'impôt PER l'ignorerait.
+    deductible: step.envelope === "per" && contribution > 0,
   });
   return entry?.id ?? null;
 }

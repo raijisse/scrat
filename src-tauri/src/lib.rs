@@ -13,6 +13,12 @@ pub mod quotes;
 pub mod storage;
 pub mod web_server;
 
+/// Verrou unique des tests qui changent SCRAT_DATA_DIR : std::env n'est pas
+/// thread-safe, et deux verrous séparés (storage, web_server) laissaient les
+/// tests de l'un changer le dossier sous les pieds de l'autre en parallèle.
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(feature = "tauri-app")]
 use commands::AppState;
 #[cfg(feature = "tauri-app")]

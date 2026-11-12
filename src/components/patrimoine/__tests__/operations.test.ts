@@ -59,8 +59,13 @@ describe("planSell", () => {
       { cmd: "add_entry", args: { accountId: "pea", date: "2026-11-12", contribution: 0, balance: 250, deductible: false } },
     ]);
   });
-  it("tout vendre retire la ligne", () => {
-    expect(planSell(p, { ...base, shares: 3, price: 120 })[0]).toEqual({ cmd: "delete_position", args: { positionId: "p1" } });
+  it("tout vendre garde la ligne à 0 part : son historique de parts fait la courbe passée", () => {
+    // Régression e2e : supprimer la ligne effaçait son historique ; la courbe du
+    // compte et du patrimoine perdait la ligne sur TOUT le passé (−380 € au 21 août).
+    expect(planSell(p, { ...base, shares: 3, price: 120 })).toEqual([
+      { cmd: "update_position", args: { positionId: "p1", shares: 0, avgCost: 100 } },
+      { cmd: "add_entry", args: { accountId: "pea", date: "2026-11-12", contribution: 0, balance: 490, deductible: false } },
+    ]);
   });
 });
 

@@ -35,15 +35,16 @@ fn walkdir(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[test]
 fn concurrent_add_entry_loses_no_updates() {
     let (_dir, _env) = common::set_temp_data_dir("concurrent");
-    // Initialize default data (4 accounts incl. "livret-a").
-    let _ = storage::load_data("regis").unwrap();
+    // Un compte existant : add_entry refuse un compte inconnu.
+    let account = storage::add_account("regis", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
 
     let handles: Vec<_> = (0..50)
         .map(|i| {
+            let account_id = account.id.clone();
             std::thread::spawn(move || {
                 storage::add_entry(
                     "regis",
-                    "livret-a".to_string(),
+                    account_id,
                     chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
                     0.0,
                     1000.0 + i as f64,

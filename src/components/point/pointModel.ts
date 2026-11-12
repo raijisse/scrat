@@ -182,8 +182,9 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
   const steps: PointStep[] = accounts.map(({ a, owner, last }) => {
     const cash = lastCash(a.id, input.entries, input.accounts);
     const lines = input.portfolios[a.id]?.lines ?? [];
+    // Une ligne vendue (0 part, gardée pour son historique) n'est plus détenue.
     const positions: PointPosition[] = input.positions
-      .filter((p) => p.account_id === a.id)
+      .filter((p) => p.account_id === a.id && p.shares > 0)
       .map((p) => ({
         id: p.id,
         localId: ownerOf(p.id, ctx).localId,
@@ -224,7 +225,11 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       .filter((u) => props.some((p) => p.id === u.property_id))
       .sort((a, b) => a.date.localeCompare(b.date));
     const last = ups[ups.length - 1];
-    if (!all && last && last.date >= monthStart) continue;
+    // À faire tant qu'UNE des copies (un bien commun en a une par profil) n'a
+    // pas son relevé du mois : sinon, après un point en vue profil, la copie
+    // de l'autre resterait sur l'ancienne estimation.
+    const fresh = props.every((p) => ups.some((u) => u.property_id === p.id && u.date >= monthStart));
+    if (!all && fresh) continue;
     const refs = props
       .map((p) => ({ id: p.id, ...ownerOf(p.id, ctx), share: p.share }))
       .sort((a, b) => ownerRank(a.profileId) - ownerRank(b.profileId));

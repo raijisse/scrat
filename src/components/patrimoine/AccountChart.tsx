@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import type { ApportsPoint } from "../../utils/growth";
 import { Money } from "../ui";
+import { usePrivacy } from "../../PrivacyContext";
 import { fmtDate } from "../../utils/format";
 import "./AccountChart.css";
 
@@ -27,11 +28,20 @@ export function niceTicks(lo: number, hi: number, count = 4): number[] {
   return out;
 }
 
-/** « 25 k », « 1,2 M », « 800 ». */
-export function shortAmount(v: number): string {
+/** Décimales (0 à 2) qui écrivent `x` exactement : 2,5 → 1 ; 20 → 0. */
+function decimalsOf(x: number): number {
+  for (let d = 0; d < 2; d++) if (Math.abs(Math.round(x * 10 ** d) - x * 10 ** d) < 1e-9) return d;
+  return 2;
+}
+
+/** « 25 k », « 1,2 M », « 800 ». Avec le pas des graduations, autant de
+ *  décimales qu'il en faut pour que deux graduations voisines ne se lisent
+ *  pas pareil (17 500 avec un pas de 500 : « 17,5 k », pas « 18 k »). */
+export function shortAmount(v: number, step?: number): string {
   const a = Math.abs(v);
-  if (a >= 1e6) return `${(v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M`;
-  if (a >= 1e3) return `${(v / 1e3).toLocaleString("fr-FR", { maximumFractionDigits: a >= 1e4 ? 0 : 1 })} k`;
+  const digits = (unit: number, fallback: number) => (step ? decimalsOf(step / unit) : fallback);
+  if (a >= 1e6) return `${(v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: digits(1e6, 1) })} M`;
+  if (a >= 1e3) return `${(v / 1e3).toLocaleString("fr-FR", { maximumFractionDigits: digits(1e3, a >= 1e4 ? 0 : 1) })} k`;
   return v.toLocaleString("fr-FR", { maximumFractionDigits: 0 });
 }
 
@@ -68,6 +78,8 @@ export function AccountChart({ series, currency, height = 240, apportsLabel = "V
   const [width, setWidth] = useState(640);
   const [hover, setHover] = useState<number | null>(null);
   const uid = useId().replace(/:/g, "");
+  // Mode confidentialité : pas d'échelle de montants (les graduations les trahissent).
+  const { hidden } = usePrivacy();
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -94,6 +106,7 @@ export function AccountChart({ series, currency, height = 240, apportsLabel = "V
   const ticks = niceTicks(Math.min(0, ...vals) < 0 ? Math.min(...vals) : Math.min(...vals) * 0.96, Math.max(...vals) * 1.02);
   const lo = ticks[0];
   const hi = ticks[ticks.length - 1];
+  const tickStep = ticks.length > 1 ? ticks[1] - ticks[0] : undefined;
   const x = (iso: string) => padL + ((toT(iso) - t0) / span) * iw;
   const y = (v: number) => padT + (1 - (v - lo) / (hi - lo || 1)) * ih;
   const bottom = padT + ih;
@@ -153,7 +166,7 @@ export function AccountChart({ series, currency, height = 240, apportsLabel = "V
         {ticks.map((v) => (
           <g key={v}>
             <line className="acct-chart-grid" x1={padL} x2={padL + iw} y1={y(v)} y2={y(v)} />
-            <text className="acct-chart-ylab" x={padL + iw + 8} y={y(v) + 4}>{shortAmount(v)}</text>
+            {!hidden && <text className="acct-chart-ylab" x={padL + iw + 8} y={y(v) + 4}>{shortAmount(v, tickStep)}</text>}
           </g>
         ))}
         <path className="acct-chart-area" d={area} />

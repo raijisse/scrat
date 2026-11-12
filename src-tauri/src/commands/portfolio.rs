@@ -56,6 +56,11 @@ pub fn build_portfolio_from_cache(positions: Vec<Position>, cache: &HashMap<Stri
     let mut total_value = 0.0;
 
     for pos in positions {
+        // Ligne entièrement vendue : gardée en données pour son historique de
+        // parts (courbe passée), mais plus détenue — ni ligne, ni total.
+        if pos.shares <= 0.0 {
+            continue;
+        }
         let quote = cache.get(&pos.ticker);
         let change_pct = quote.map(|q| q.change_pct);
         let current_price = quote.map(|q| q.price); // native currency, for display
@@ -180,6 +185,19 @@ mod tests {
         assert_eq!(p.lines[0].market_value, Some(1000.0)); // 10 × 100, no FX
         assert!((p.total_value - 1000.0).abs() < 1e-9);
         assert_eq!(p.lines[0].unrealized_gain, Some(100.0)); // 1000 − 900
+    }
+
+    #[test]
+    fn sold_out_line_is_not_listed() {
+        // Une ligne entièrement vendue reste en données (0 part) pour son
+        // historique de parts (courbe passée) ; elle n'est plus une ligne détenue.
+        let mut cache = HashMap::new();
+        cache.insert("AI.PA".to_string(), q(100.0, "EUR"));
+        cache.insert("GLE.PA".to_string(), q(60.0, "EUR"));
+        let p = build_portfolio_from_cache(vec![pos("AI.PA", 10.0, 90.0), pos("GLE.PA", 0.0, 70.0)], &cache, "EUR");
+        assert_eq!(p.lines.iter().map(|l| l.position.ticker.as_str()).collect::<Vec<_>>(), ["AI.PA"]);
+        assert!((p.total_value - 1000.0).abs() < 1e-9);
+        assert!((p.total_cost - 900.0).abs() < 1e-9);
     }
 
     #[test]

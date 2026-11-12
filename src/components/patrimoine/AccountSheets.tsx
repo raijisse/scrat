@@ -9,7 +9,7 @@ import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
 import { OPERATION_LABEL, sharesLabel, type Operation } from "../../utils/accountHistory";
 import { holdsSecurities } from "../../utils/accountRows";
-import { inputValue, round2, round6 } from "./operations";
+import { inputValue, round2, round6, settle } from "./operations";
 
 /** Pied standard d'une feuille : Annuler + action principale. */
 function Foot({ form, label, disabled, onClose }: { form: string; label: string; disabled: boolean; onClose: () => void }) {
@@ -29,7 +29,7 @@ function Foot({ form, label, disabled, onClose }: { form: string; label: string;
  */
 export function UpdateBalanceSheet({
   account, cash, lastDate, currency, onClose, onDone,
-}: { account: Account; cash: number; lastDate: string | null; currency: string; onClose: () => void; onDone: () => void }) {
+}: { account: Account; cash: number; lastDate: string | null; currency: string; onClose: () => void; onDone: () => void | Promise<void> }) {
   const today = todayLocalIso();
   const [balance, setBalance] = useState(inputValue(cash, 2));
   const [versed, setVersed] = useState("");
@@ -52,7 +52,7 @@ export function UpdateBalanceSheet({
     setError(null);
     try {
       await invoke("add_entry", { accountId: account.id, date, contribution: round2(v), balance: round2(b), deductible: isPer && v > 0 && deductible });
-      onDone();
+      await settle(onDone);
       onClose();
     } catch {
       setError("Le relevé n'a pas été enregistré. Réessaie.");
@@ -115,7 +115,7 @@ export function PositionSheet({
   writeBlock: ReactNode;
   onClose: () => void;
   onAction: (tab: "achat" | "vente") => void;
-  onDone: () => void;
+  onDone: () => void | Promise<void>;
 }) {
   const p = line.position;
   const [editing, setEditing] = useState(false);
@@ -137,7 +137,7 @@ export function PositionSheet({
     try {
       await invoke("update_position", { positionId: p.id, shares: round6(n), avgCost: c });
       if ((p.asset_class ?? "") !== cls) await invoke("set_position_asset_class", { positionId: p.id, assetClass: cls || null });
-      onDone();
+      await settle(onDone);
       onClose();
     } catch {
       setError("La ligne n'a pas été mise à jour.");
@@ -255,7 +255,7 @@ export function OperationDetailSheet({
 }
 
 /** Objectif du compte : montant à atteindre, ou suppression. */
-export function GoalSheet({ account, onClose, onDone }: { account: Account; onClose: () => void; onDone: () => void }) {
+export function GoalSheet({ account, onClose, onDone }: { account: Account; onClose: () => void; onDone: () => void | Promise<void> }) {
   const [value, setValue] = useState(account.target > 0 ? inputValue(account.target, 2) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -266,7 +266,7 @@ export function GoalSheet({ account, onClose, onDone }: { account: Account; onCl
     setError(null);
     try {
       await invoke("set_account_target", { accountId: account.id, target });
-      onDone();
+      await settle(onDone);
       onClose();
     } catch {
       setError("L'objectif n'a pas été enregistré.");

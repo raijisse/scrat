@@ -45,7 +45,7 @@ export function formatAgo(days: number): string {
 export function computeReviewState(
   accounts: Account[],
   entries: Entry[],
-  positions: { account_id: string }[],
+  positions: { account_id: string; shares?: number }[],
   now: Date,
 ): ReviewState {
   const recencies: AccountRecency[] = accounts.map((a) => {
@@ -56,7 +56,8 @@ export function computeReviewState(
       accountId: a.id,
       lastEntryDate,
       daysSince: lastEntryDate ? daysSinceDate(lastEntryDate, now) : null,
-      hasLivePositions: positions.some((p) => p.account_id === a.id),
+      // Une ligne vendue (0 part) ne rend pas le compte « live ».
+      hasLivePositions: positions.some((p) => p.account_id === a.id && (p.shares ?? 1) > 0),
     };
   });
 

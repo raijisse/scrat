@@ -129,6 +129,31 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     expect(reload).toHaveBeenCalled();
   });
 
+  it("une écriture ne referme sa feuille qu'une fois les données relues (sinon l'opération suivante part d'espèces périmées)", async () => {
+    // Régression e2e : sur réseau lent, Opération › Versement 10 € puis aussitôt
+    // Versement 20 € écrivait un solde « ancien + 20 » — les 10 € disparaissaient du solde.
+    let release: () => void = () => {};
+    reload.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("button", { name: "Opération" }));
+    const dialog = screen.getByRole("dialog", { name: "Opération" });
+    const input = within(dialog).getByLabelText("Montant versé");
+    fireEvent.change(input, { target: { value: "10" } });
+    await act(async () => { fireEvent.submit(input.closest("form")!); });
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 10 }));
+    expect(screen.getByRole("dialog", { name: "Opération" })).toBeInTheDocument();
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Opération" })).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const upd = screen.getByRole("dialog", { name: "Mettre à jour les liquidités" });
+    fireEvent.change(within(upd).getByLabelText(/^Liquidités au/), { target: { value: "430" } });
+    await act(async () => { fireEvent.submit(upd.querySelector("form")!); });
+    expect(screen.getByRole("dialog", { name: "Mettre à jour les liquidités" })).toBeInTheDocument();
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mettre à jour les liquidités" })).toBeNull());
+  });
+
   it("une ligne ouvre ses actions ; Acheter pré-remplit un cours lisible (ux-m07)", () => {
     renderAt("pea");
     fireEvent.click(screen.getByRole("row", { name: /CW8\.PA : détail et actions/ }));

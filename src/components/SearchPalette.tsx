@@ -116,7 +116,7 @@ export function SearchPalette({ open, onClose, onAddAccount }: Props) {
         id: `compte-${a.id}`, icon: "layers", label: a.label, kind: "compte", to: accountPath(a.id),
       })),
       // Une position ouvre la fiche du compte qui la porte (ux-d17).
-      ...allPositions.map((p): PaletteItem => ({
+      ...allPositions.filter((p) => p.shares > 0).map((p): PaletteItem => ({
         id: `position-${p.id}`, icon: "layers", label: `${p.ticker} — ${p.label}`, kind: "position", to: accountPath(p.account_id),
       })),
       ...properties.map((p): PaletteItem => ({

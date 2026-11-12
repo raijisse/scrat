@@ -56,8 +56,30 @@ describe("writeAs", () => {
 describe("saveStep", () => {
   it("solde : add_entry sur l'id local, chez le propriétaire", async () => {
     const res = await saveStep(cash, { kind: "cash", balance: 400, contribution: 300 }, ctx);
-    expect(calls[1]).toEqual(["add_entry", { accountId: "livret-a", date: "2026-11-12", contribution: 300, balance: 400 }]);
+    expect(calls[1]).toEqual(["add_entry", { accountId: "livret-a", date: "2026-11-12", contribution: 300, balance: 400, deductible: false }]);
     expect(res.entryId).toBe("e-2");
+  });
+
+  it("PER : un versement est déductible par défaut, comme dans la feuille « Opération »", async () => {
+    // Régression e2e : le point écrivait deductible=false, l'économie d'impôt PER
+    // (Fiscalité) ignorait donc tout versement saisi au point.
+    const per: CashStep = { ...cash, key: "per", accountId: "per", localId: "per", profileId: "camille", envelope: "per", valuation: "placements" };
+    await saveStep(per, { kind: "cash", balance: 3500, contribution: 500 }, ctx);
+    expect(calls[0]).toEqual(["add_entry", { accountId: "per", date: "2026-11-12", contribution: 500, balance: 3500, deductible: true }]);
+    calls.length = 0;
+    // Retrait ou simple relevé : rien à déduire.
+    await saveStep(per, { kind: "cash", balance: 3000, contribution: -500 }, ctx);
+    await saveStep(per, { kind: "cash", balance: 3100, contribution: 0 }, ctx);
+    expect(calls.map((c) => c[1]?.deductible)).toEqual([false, false]);
+    calls.length = 0;
+    // PER à positions : même règle sur la saisie des liquidités.
+    const perPf: PortfolioStep = {
+      kind: "portfolio", key: "per", label: "PER", owners: ["camille"], lastDate: "2026-10-03", value: 0,
+      accountId: "per", localId: "per", profileId: "camille", envelope: "per", lastCash: 100,
+      positions: [{ id: "p1", localId: "p1", ticker: "CW8", label: "", shares: 1, avgCost: 400, price: 500 }],
+    };
+    await saveStep(perPf, { kind: "portfolio", cash: 100, contribution: 500, shares: [2] }, ctx);
+    expect(calls[0]).toEqual(["add_entry", { accountId: "per", date: "2026-11-12", contribution: 500, balance: 100, deductible: true }]);
   });
 
   it("revalider une étape remplace sa saisie (pas de versement compté deux fois)", async () => {

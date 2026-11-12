@@ -1,8 +1,23 @@
-import { forwardRef, type InputHTMLAttributes } from "react";
+import { forwardRef, useState, type InputHTMLAttributes } from "react";
 import { parseAmount } from "../../utils/parseAmount";
+import { usePrivacy } from "../../PrivacyContext";
 import "./AmountInput.css";
 
 type NativeProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "inputMode" | "value" | "onChange">;
+
+/** Classe d'un champ de montant masqué (cf. AmountInput.css). */
+export const MASKED_CLASS = "amount-input--masked";
+
+/**
+ * Mode confidentialité dans un champ de montant : une valeur venue d'ailleurs
+ * (pré-remplie : solde, liquidités, total versé) reste masquée ; ce que
+ * l'utilisateur tape lui-même s'affiche. Appeler `setTyped` à chaque frappe.
+ */
+export function usePrivacyMask(value: string): { masked: boolean; setTyped: (raw: string) => void } {
+  const { hidden } = usePrivacy();
+  const [typed, setTyped] = useState<string | null>(null);
+  return { masked: hidden && value.trim() !== "" && value !== typed, setTyped };
+}
 
 interface Props extends NativeProps {
   /** Texte tel que saisi : on ne reformate pas sous les doigts de l'utilisateur. */
@@ -23,6 +38,8 @@ export const AmountInput = forwardRef<HTMLInputElement, Props>(function AmountIn
   ref,
 ) {
   const invalid = value.trim() !== "" && !Number.isFinite(parseAmount(value));
+  const { masked, setTyped } = usePrivacyMask(value);
+  const classes = ["amount-input", masked ? MASKED_CLASS : "", className ?? ""].filter(Boolean).join(" ");
   return (
     <input
       ref={ref}
@@ -32,9 +49,12 @@ export const AmountInput = forwardRef<HTMLInputElement, Props>(function AmountIn
       autoComplete={autoComplete}
       aria-invalid={invalid || undefined}
       {...rest}
-      className={className ? `amount-input ${className}` : "amount-input"}
+      className={classes}
       value={value}
-      onChange={(e) => onChange(e.target.value, parseAmount(e.target.value))}
+      onChange={(e) => {
+        setTyped(e.target.value);
+        onChange(e.target.value, parseAmount(e.target.value));
+      }}
     />
   );
 });
