@@ -16,7 +16,7 @@ import {
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
-  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord,
+  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord, DashboardLoan,
 } from "./types";
 
 interface AppData {
@@ -60,6 +60,8 @@ interface AppData {
   dividendsReceived: DividendReceived[];
   /** Journal des opérations (ids préfixés en foyer) ; vide avant le format 2. */
   operations: OperationRecord[];
+  /** Prêts des biens et leur échéancier (ids préfixés en foyer) ; vide avant le format 3. */
+  loans: DashboardLoan[];
   currency: string;
   loading: boolean;
   /** iOS : Mac injoignable ET aucun instantané en cache → écran de secours. */
@@ -210,6 +212,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [benchmarkLevels, setBenchmarkLevels] = useState<BenchmarkLevels>({});
   const [dividendsReceived, setDividendsReceived] = useState<DividendReceived[]>([]);
   const [operations, setOperations] = useState<OperationRecord[]>([]);
+  const [loans, setLoans] = useState<DashboardLoan[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   // Passe à true à la 1re lecture réussie de get_all_data : tant que c'est faux
@@ -307,6 +310,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setBenchmarkLevels(data.benchmark_levels ?? {});
       setDividendsReceived(data.dividends_received ?? []);
       setOperations(data.operations ?? []);
+      setLoans(data.loans ?? []);
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
@@ -527,7 +531,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,

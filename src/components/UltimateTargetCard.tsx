@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../invoke-adapter";
-import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
+import type { DashboardLoan, UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
 import { AmountInput, Button, Card, CardHeader, EmptyState, Gauge, Glyph, IconButton, Money } from "./ui";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import { fmtDate, fmtPct } from "../utils/format";
@@ -15,6 +15,7 @@ interface Props {
   projection: Projection | null;
   properties: Property[];
   propertyUpdates: PropertyUpdate[];
+  loans?: DashboardLoan[];
   /** Livrets réglementés : avec un taux supposé, ils gardent le leur. */
   livrets?: LivretStream[];
   onTargetSet: () => void;
@@ -120,7 +121,7 @@ function TargetForm({
  * l'hypothèse de rendement — celle que suit aussi la courbe de projection.
  */
 export function UltimateTargetCard({
-  ultimateTarget, netWorth, projection, properties, propertyUpdates, livrets, onTargetSet, currency, interestEnabled, interestRate, readOnly, title,
+  ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, livrets, onTargetSet, currency, interestEnabled, interestRate, readOnly, title,
 }: Props) {
   const [interestOn, setInterestOn] = useState(interestEnabled);
   const [rate, setRate] = useState(interestRate);
@@ -173,7 +174,7 @@ export function UltimateTargetCard({
   }
 
   const effectiveRate = interestOn && rate > 0 ? rate : null;
-  const model = goalModel({ target: ultimateTarget, netWorth, projection, properties, propertyUpdates, rate: effectiveRate, livrets, now });
+  const model = goalModel({ target: ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, rate: effectiveRate, livrets, now });
   const paceItems: PaceExclusionItem[] = (projection?.per_account ?? []).flatMap((a) =>
     (a.pace_months ?? []).map((pm) => ({ accountId: a.account_id, pm })),
   );

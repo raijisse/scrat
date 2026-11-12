@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { equityAt, financialHistory, impliedAnnualReturn } from "../projections";
+import { financialHistory, impliedAnnualReturn } from "../projections";
+import { equityAt } from "../propertyEquity";
 import type { DailyPoint, Property, PropertyUpdate } from "../../types";
 
 /** Historique quotidien sur un an, croissance linéaire de `perMonth` €/mois. */
@@ -40,17 +41,19 @@ describe("equityAt / financialHistory", () => {
   ];
 
   it("interpole share × (valeur − CRD) entre mises à jour, bornée aux extrémités", () => {
-    expect(equityAt(props, ups, "2025-06-01")).toBe(50_000);
-    expect(equityAt(props, ups, "2026-01-31")).toBeCloseTo(50_000 + (82_000 - 50_000) * 30 / 60, 6);
-    expect(equityAt(props, ups, "2027-01-01")).toBe(82_000);
-    expect(equityAt(props, [], "2026-01-01")).toBe(150_000); // sans mise à jour : prix d'achat
+    const data = { properties: props, property_updates: ups };
+    expect(equityAt(data, "2025-06-01")).toBe(50_000);
+    expect(equityAt(data, "2026-01-31")).toBeCloseTo(50_000 + (82_000 - 50_000) * 30 / 60, 6);
+    expect(equityAt(data, "2027-01-01")).toBe(82_000);
+    expect(equityAt({ properties: props, property_updates: [] }, "2026-01-01")).toBe(150_000); // sans mise à jour : prix d'achat
   });
 
   it("une réévaluation immo ne gonfle plus le rendement implicite", () => {
     // patrimoine financier plat à 100 000 + immo qui passe de 50 000 à 82 000 dans la fenêtre
     const fin = line(100_000, 0, today);
-    const total = fin.map((p) => ({ date: p.date, total: p.total + equityAt(props, ups, p.date) }));
+    const data = { properties: props, property_updates: ups };
+    const total = fin.map((p) => ({ date: p.date, total: p.total + equityAt(data, p.date) }));
     expect(impliedAnnualReturn(total, 0, today)!).toBeGreaterThan(0.1); // pollué par l'immo
-    expect(impliedAnnualReturn(financialHistory(total, props, ups), 0, today)!).toBeCloseTo(0, 6);
+    expect(impliedAnnualReturn(financialHistory(total, data), 0, today)!).toBeCloseTo(0, 6);
   });
 });

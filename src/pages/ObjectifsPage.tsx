@@ -20,7 +20,7 @@ import "./ObjectifsPage.css";
  */
 export function ObjectifsPage() {
   const {
-    ultimateTarget, netWorth, projection, properties, propertyUpdates, currency, projectionInterestEnabled,
+    ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, currency, projectionInterestEnabled,
     projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload,
   } = useAppData();
   const { isFoyer, members } = useScope();
@@ -33,8 +33,8 @@ export function ObjectifsPage() {
     [accounts, entries, accountHistory, projection, year],
   );
   const trendData = useMemo(
-    () => ({ history, accounts, entries, account_history: accountHistory, properties, property_updates: propertyUpdates }),
-    [history, accounts, entries, accountHistory, properties, propertyUpdates],
+    () => ({ history, accounts, entries, account_history: accountHistory, properties, property_updates: propertyUpdates, loans }),
+    [history, accounts, entries, accountHistory, properties, propertyUpdates, loans],
   );
   const rate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
   const livrets = useMemo(
@@ -73,6 +73,7 @@ export function ObjectifsPage() {
               projection={projection}
               properties={properties}
               propertyUpdates={propertyUpdates}
+              loans={loans}
               livrets={livrets}
               onTargetSet={() => void reload()}
               currency={currency}

@@ -80,7 +80,7 @@ describe("saveStep : une étape = une requête", () => {
         { id: "sam:apt2", localId: "apt2", profileId: "sam", share: 0.5 },
         { id: "camille:apt", localId: "apt", profileId: "camille", share: 0.5 },
       ],
-      share: 1, lastValue: 322500, lastCrd: 199510, crdMonthly: 690,
+      share: 1, lastValue: 322500, lastCrd: 199510, crdMonthly: 690, loanCrd: null,
     };
     await saveStep(apt, { kind: "property", value: 325000, crd: 198600 }, ctx);
     expect(calls).toEqual([

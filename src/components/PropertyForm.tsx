@@ -4,13 +4,15 @@ import type { PropertyUpdate } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { todayLocalIso } from "../utils/dates";
 import { applyOps, operationError, valuationOp } from "../utils/operations";
+import { statementCrd } from "../utils/propertyEquity";
 import { AmountInput, Button, Money, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
 
 /**
  * Biens immobiliers : création (nom, prix d'achat, quote-part) et mise à jour
- * d'une estimation (valeur, capital restant dû), chacune dans une feuille.
- * Libellés en clair (ux-d14) : « Capital restant dû », « Ta part ».
+ * d'une estimation (valeur, capital restant dû ; avec un prêt, la valeur
+ * seule), chacune dans une feuille. Libellés en clair (ux-d14) : « Capital
+ * restant dû », « Ta part ».
  */
 
 export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -74,26 +76,29 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
 }
 
 /** Nouvelle estimation d'un bien : valeur estimée et capital restant dû,
- *  datés, en une opération (relevé de bien). */
+ *  datés, en une opération (relevé de bien). Avec un prêt, l'échéancier
+ *  donne le restant dû : seule la valeur est demandée. */
 export function PropertyUpdateSheet({
-  profileId, propertyId, label, last, currency, onClose, onSaved,
+  profileId, propertyId, label, last, loanCrd = null, currency, onClose, onSaved,
 }: {
   /** Profil qui détient le bien (id local `propertyId`). */
   profileId: string;
   propertyId: string;
   label: string;
   last: PropertyUpdate | null;
+  /** Restant dû du jour selon les prêts du bien ; null sans prêt. */
+  loanCrd?: number | null;
   currency: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [date, setDate] = useState(todayLocalIso());
   const [value, setValue] = useState(last ? String(Math.round(last.estimated_value)) : "");
-  const [crd, setCrd] = useState(last ? String(Math.round(last.crd)) : "");
+  const [crd, setCrd] = useState(last ? String(Math.round(statementCrd(last))) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const v = parseAmount(value);
-  const c = parseAmount(crd);
+  const c = loanCrd ?? parseAmount(crd);
   const invalid = !Number.isFinite(v) || v <= 0 || !Number.isFinite(c) || c < 0 || !date;
 
   const submit = async (e: FormEvent) => {
@@ -102,7 +107,8 @@ export function PropertyUpdateSheet({
     setBusy(true);
     setError(null);
     try {
-      await applyOps([valuationOp({ date, value: v, crd: c, targets: [{ profile_id: profileId, property_id: propertyId }] })], { profileId });
+      const owed = loanCrd == null ? { crd: c } : {};
+      await applyOps([valuationOp({ date, value: v, ...owed, targets: [{ profile_id: profileId, property_id: propertyId }] })], { profileId });
       onSaved();
       onClose();
     } catch (err) {
@@ -135,14 +141,20 @@ export function PropertyUpdateSheet({
             <span>Valeur estimée du bien</span>
             <AmountInput className="pat-input" value={value} onChange={(raw) => setValue(raw)} enterKeyHint="next" data-autofocus />
           </label>
-          <label className="pat-field">
-            <span>Capital restant dû</span>
-            <AmountInput className="pat-input" value={crd} onChange={(raw) => setCrd(raw)} />
-          </label>
+          {loanCrd == null && (
+            <label className="pat-field">
+              <span>Capital restant dû</span>
+              <AmountInput className="pat-input" value={crd} onChange={(raw) => setCrd(raw)} />
+            </label>
+          )}
         </div>
-        {last && (
+        {loanCrd != null ? (
           <p className="pat-field-hint">
-            Dernière estimation : <Money value={last.estimated_value} currency={currency} /> · reste dû <Money value={last.crd} currency={currency} />.
+            Restant dû selon ton prêt : <Money value={loanCrd} currency={currency} />.
+          </p>
+        ) : last && (
+          <p className="pat-field-hint">
+            Dernière estimation : <Money value={last.estimated_value} currency={currency} /> · reste dû <Money value={statementCrd(last)} currency={currency} />.
           </p>
         )}
         {error && <p className="pat-field-error" role="alert">{error}</p>}

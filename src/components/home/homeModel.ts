@@ -1,7 +1,8 @@
-import type { Account, AccountProjection, Allocation, AssetClass, DailyPoint, Entry, EnvelopeType, Profile, Property, PropertyUpdate } from "../../types";
+import type { Account, AccountProjection, Allocation, AssetClass, DailyPoint, DashboardLoan, Entry, EnvelopeType, Profile, Property, PropertyUpdate } from "../../types";
 import { CLASS_LABELS } from "../../utils";
 import { accountName } from "../../utils/alerts";
-import { frenchDay, periodStart, propertyAt, type BreakdownRowKey, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
+import { frenchDay, periodStart, type BreakdownRowKey, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
+import { propertyAt, repaidBetween, trackedSince } from "../../utils/propertyEquity";
 import { fmtDayMonth, fmtSince } from "../../utils/perfDisplay";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { countPointItems } from "../shell/pointItems";
@@ -69,10 +70,13 @@ export function spanLabel(from: string, to: string): string {
  * et l'écart (toute la valeur du bien) tomberait en valorisation négative.
  * On recale donc le premier relevé de chaque bien au premier jour suivi.
  */
-export function alignPropertyUpdates(updates: PropertyUpdate[], firstDate: string | undefined): PropertyUpdate[] {
+export function alignPropertyUpdates(updates: PropertyUpdate[], firstDate: string | undefined, loans: DashboardLoan[] = []): PropertyUpdate[] {
   if (!firstDate) return updates;
+  // Un prêt débloqué avant le premier jour fait déjà entrer le bien dans la courbe.
+  const held = new Set(loans.filter((l) => l.loan.start_date <= firstDate).map((l) => l.loan.property_id));
   const first = new Map<string, PropertyUpdate>();
   for (const u of updates) {
+    if (held.has(u.property_id)) continue;
     const f = first.get(u.property_id);
     if (!f || u.date < f.date) first.set(u.property_id, u);
   }
@@ -221,6 +225,7 @@ export interface BreakdownContext {
   accounts: Account[];
   properties: Property[];
   propertyUpdates: PropertyUpdate[];
+  loans?: DashboardLoan[];
   profiles?: Pick<Profile, "id" | "name">[];
 }
 
@@ -235,12 +240,12 @@ export function breakdownSub(key: BreakdownRowKey, b: PeriodBreakdown, ctx: Brea
       return n > 0 ? `sur ${n} compte${n > 1 ? "s" : ""}` : undefined;
     }
     case "capitalRembourse": {
+      const data = { properties: ctx.properties, property_updates: ctx.propertyUpdates, loans: ctx.loans };
       const labels = ctx.properties
         .filter((p) => {
-          const ups = ctx.propertyUpdates.filter((u) => u.property_id === p.id).sort((x, y) => x.date.localeCompare(y.date));
-          const a = propertyAt(ups, b.from);
-          const z = propertyAt(ups, b.to);
-          return a != null && z != null && a.crd - z.crd >= 0.5;
+          const a = propertyAt(data, p.id, b.from);
+          const z = propertyAt(data, p.id, b.to);
+          return a != null && z != null && repaidBetween(a, z) >= 0.5;
         })
         .map((p) => p.label);
       const names = [...new Map(labels.map((l) => [normalizeLabel(l), l])).values()];
@@ -325,6 +330,7 @@ export function addedEvents(
   accountHistory: Record<string, DailyPoint[]>,
   properties: Property[],
   propertyUpdates: PropertyUpdate[],
+  loans: DashboardLoan[] = [],
 ): ChartEvent[] {
   const byDate = new Map<string, string[]>();
   const push = (date: string | undefined, label: string) => {
@@ -335,8 +341,7 @@ export function addedEvents(
     push(accountHistory[id]?.[0]?.date, accounts.find((a) => a.id === id)?.label ?? id);
   }
   for (const id of b.addedPropertyIds) {
-    const first = propertyUpdates.filter((u) => u.property_id === id).reduce((m, u) => (m === "" || u.date < m ? u.date : m), "");
-    push(first || undefined, properties.find((p) => p.id === id)?.label ?? id);
+    push(trackedSince({ properties, property_updates: propertyUpdates, loans }, id) ?? undefined, properties.find((p) => p.id === id)?.label ?? id);
   }
   return [...byDate.entries()]
     .sort(([a], [c]) => a.localeCompare(c))

@@ -36,7 +36,7 @@ interface Before {
  */
 export function PointFlow() {
   const data = useAppData();
-  const { accounts, entries, allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection, currency, everLoaded, profiles, currentProfile, reload } = data;
+  const { accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, currency, everLoaded, profiles, currentProfile, reload } = data;
   const { isFoyer, members, scope, summaries } = useScope();
   const { reason } = useWriteProfile();
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
@@ -59,10 +59,10 @@ export function PointFlow() {
   const [lastPoint, setLastPoint] = useState<string | null>(null);
   useEffect(() => {
     if (!everLoaded || steps) return;
-    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection };
+    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
     setSteps(buildPointSteps(input, ctx, now, all));
     setLastPoint(lastPointDate(entries, propertyUpdates, localIsoDate(now)));
-  }, [everLoaded, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection, ctx, now, all]);
+  }, [everLoaded, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now, all]);
 
   const [phase, setPhase] = useState<Phase>("intro");
   const [index, setIndex] = useState(0);
@@ -216,7 +216,7 @@ export function PointFlow() {
     const from = lastPoint ?? data.history[0]?.date ?? null;
     const breakdown =
       from && from < today && data.history.length
-        ? decompose({ accounts, entries, history: data.history, account_history: data.accountHistory, properties, property_updates: propertyUpdates }, from, today)
+        ? decompose({ accounts, entries, history: data.history, account_history: data.accountHistory, properties, property_updates: propertyUpdates, loans }, from, today, today)
         : null;
     const savedKeys = new Set(Object.entries(states).filter(([, s]) => s === "done").map(([k]) => k));
     const b0 = before.current;
@@ -253,7 +253,7 @@ export function PointFlow() {
           breakdown={breakdown}
           steps={list}
           savedKeys={savedKeys}
-          updates={propertyUpdates}
+          equity={{ properties, property_updates: propertyUpdates, loans }}
           elapsedMs={elapsed}
           today={today}
           currency={currency}

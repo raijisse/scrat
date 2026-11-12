@@ -61,7 +61,7 @@ function readPeriod(): GrowthPeriod {
 export function DashboardPage() {
   const app = useAppData();
   const {
-    accounts, entries, history, accountHistory, properties, propertyUpdates, netWorth, projection, periodPerf,
+    accounts, entries, history, accountHistory, properties, propertyUpdates, loans, netWorth, projection, periodPerf,
     allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
     currentProfile, ultimateTarget, currency, everLoaded, loading, reload,
   } = app;
@@ -85,17 +85,17 @@ export function DashboardPage() {
   const [cascadeOpen, setCascadeOpen] = useState(false);
 
   const firstDate = history[0]?.date;
-  const heldUpdates = useMemo(() => alignPropertyUpdates(propertyUpdates, firstDate), [propertyUpdates, firstDate]);
+  const heldUpdates = useMemo(() => alignPropertyUpdates(propertyUpdates, firstDate, loans), [propertyUpdates, firstDate, loans]);
   const data = useMemo(
-    () => ({ accounts, entries, history, account_history: accountHistory, properties, property_updates: heldUpdates }),
-    [accounts, entries, history, accountHistory, properties, heldUpdates],
+    () => ({ accounts, entries, history, account_history: accountHistory, properties, property_updates: heldUpdates, loans }),
+    [accounts, entries, history, accountHistory, properties, heldUpdates, loans],
   );
   const { from, to } = homeWindow(period, today, firstDate);
   const b = useMemo(() => (history.length ? decompose(data, from, to) : null), [data, from, to, history.length]);
   const series = useMemo(() => (history.length >= 2 ? apportsSeries(data, from, to) : []), [data, from, to, history.length]);
   const events = useMemo(
-    () => (b ? addedEvents(b, accounts, accountHistory, properties, heldUpdates) : []),
-    [b, accounts, accountHistory, properties, heldUpdates],
+    () => (b ? addedEvents(b, accounts, accountHistory, properties, heldUpdates, loans) : []),
+    [b, accounts, accountHistory, properties, heldUpdates, loans],
   );
 
   const point = useMemo(
@@ -210,7 +210,7 @@ export function DashboardPage() {
   }
 
   const parts = b ? splitParts(b) : null;
-  const ctx = { accounts, properties, propertyUpdates: heldUpdates, profiles };
+  const ctx = { accounts, properties, propertyUpdates: heldUpdates, loans, profiles };
   const chart =
     series.length >= 2 ? (
       <ApportsChart series={series} events={events} height={isPhone ? 170 : 250} compact={isPhone} currency={currency} />

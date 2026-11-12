@@ -3,6 +3,7 @@ import type {
   AllocationSlice,
   DailyPoint,
   DashboardData,
+  DashboardLoan,
   Op,
   OpEffect,
   OperationRecord,
@@ -75,6 +76,19 @@ function prefixOperation(o: OperationRecord, p: (id: string) => string): Operati
   return { ...o, id: p(o.id), ...(o.account_id ? { account_id: p(o.account_id) } : {}), request, effects: o.effects.map(effect) };
 }
 
+/** Un prêt du foyer : ids préfixés comme son bien. Un bien commun a une copie
+ *  du prêt par profil (même id d'origine) : chacune suit sa copie du bien et
+ *  compte pour sa quote-part (utils/propertyEquity). */
+function prefixLoan(l: DashboardLoan, p: (id: string) => string): DashboardLoan {
+  const id = p(l.loan.id);
+  return {
+    loan: { ...l.loan, id, ...(l.loan.property_id ? { property_id: p(l.loan.property_id) } : {}) },
+    adjustments: l.adjustments.map((a) => ({ ...a, id: p(a.id), loan_id: id })),
+    insurance_periods: l.insurance_periods.map((x) => ({ ...x, id: p(x.id), loan_id: id })),
+    view: { ...l.view, loan_id: id },
+  };
+}
+
 /** Préfixe tout ce qui est indexé par id de compte / de bien (cf. spec
  *  « Collision d'ids » : `default_data()` sème les mêmes ids dans chaque profil). */
 function prefixPart({ profileId, data }: ProfilePart): DashboardData {
@@ -108,6 +122,7 @@ function prefixPart({ profileId, data }: ProfilePart): DashboardData {
     ),
     property_updates: data.property_updates.map((u) => ({ ...u, id: p(u.id), property_id: p(u.property_id), ...(u.operation_id ? { operation_id: p(u.operation_id) } : {}) })),
     operations: (data.operations ?? []).map((o) => prefixOperation(o, p)),
+    loans: (data.loans ?? []).map((l) => prefixLoan(l, p)),
     // clés « YYYY-MM_<account_id> » : on ne préfixe que la partie compte
     portfolio_snapshots: Object.fromEntries(
       Object.entries(data.portfolio_snapshots).map(([k, v]) => {
@@ -129,7 +144,8 @@ function prefixPart({ profileId, data }: ProfilePart): DashboardData {
 
 /** Biens fusionnés par libellé normalisé : quote-parts et fonds propres sommés ;
  *  valeur estimée / CRD / prix d'achat = ceux du profil dont la dernière mise à
- *  jour du bien est la plus récente (à défaut, du premier profil qui le porte). */
+ *  jour du bien est la plus récente (à défaut, du premier profil qui le porte).
+ *  Les montants passent tels quels : seul utils/propertyEquity les lit. */
 function mergeProperties(parts: DashboardData[]): PropertySummary[] {
   const groups = new Map<string, { summary: PropertySummary; lastUpdate: string }[]>();
   for (const part of parts) {
@@ -237,6 +253,7 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       positions: cat((d) => d.positions),
       property_updates: cat((d) => d.property_updates),
       operations: cat((d) => d.operations ?? []),
+      loans: cat((d) => d.loans ?? []),
       envelope_summaries: cat((d) => d.envelope_summaries),
       maturities: cat((d) => d.maturities),
       dividends_received: cat((d) => d.dividends_received),
