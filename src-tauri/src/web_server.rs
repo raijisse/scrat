@@ -44,7 +44,9 @@ struct AddPropertyUpdatePayload {
     property_id: String,
     date: NaiveDate,
     estimated_value: f64,
-    crd: f64,
+    /// Ignoré si le bien a un prêt ; absent : le dernier CRD connu.
+    #[serde(default)]
+    crd: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -386,7 +388,7 @@ async fn get_net_worth_handler(
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let data = ctx.store.load_data(&profile).map_err(storage_err)?;
-    let nw = net_worth::compute_net_worth(&data, &std::collections::HashMap::new());
+    let nw = net_worth::compute_net_worth(&data, &std::collections::HashMap::new(), Local::now().date_naive());
     Ok(Json(nw))
 }
 

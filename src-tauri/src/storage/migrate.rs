@@ -1283,12 +1283,7 @@ pub fn purge_orphans(base: &Path, apply: bool) -> Result<PurgeReport, MigrationE
     let writer = JsonStore::new(base);
     write_with(&writer, |uow| {
         for p in &profiles {
-            let d = uow.data_mut(p)?;
-            let accounts: HashSet<String> = d.accounts.iter().map(|a| a.id.clone()).collect();
-            let properties: HashSet<String> = d.properties.iter().map(|x| x.id.clone()).collect();
-            d.entries.retain(|e| accounts.contains(&e.account_id));
-            d.positions.retain(|x| accounts.contains(&x.account_id));
-            d.property_updates.retain(|u| properties.contains(&u.property_id));
+            super::audit::drop_data_orphans(uow.data_mut(p)?);
         }
         if !dead_shares.is_empty() {
             uow.shares_mut()?.tokens.retain(|s| !dead_shares.contains(s.id.as_str()));
@@ -1547,7 +1542,7 @@ mod tests {
             property_id: "disparu".into(),
             date: day,
             estimated_value: 200_000.0,
-            crd: 90_000.0,
+            crd: Some(90_000.0),
             modified_at: chrono::Utc::now(),
             operation_id: None,
         });

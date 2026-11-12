@@ -87,15 +87,20 @@ pub(crate) fn cash_series(account: &Account, data: &AppData, series_start: Naive
 }
 
 /// Equity series for one property: share × (estimated_value − crd) per update.
-/// No updates → flat purchase_price (mirrors compute_net_worth).
-pub(crate) fn equity_series(property_id: &str, data: &AppData) -> DatedSeries {
+/// No updates → flat purchase_price (mirrors compute_net_worth). With loans,
+/// the CRD comes from their schedules (property_equity), up to `today`.
+pub(crate) fn equity_series(property_id: &str, data: &AppData, today: NaiveDate) -> DatedSeries {
     let prop = data.properties.iter().find(|p| p.id == property_id);
     let Some(prop) = prop else { return DatedSeries::from_points(vec![]) };
+    if crate::property_equity::has_loans(data, property_id) {
+        return DatedSeries::from_points(crate::property_equity::equity_points_with_loans(data, prop, today));
+    }
     let mut points: Vec<(NaiveDate, f64)> = data
         .property_updates
         .iter()
-        .filter(|u| u.property_id == property_id)
-        .map(|u| (u.date, (u.estimated_value - u.crd) * prop.share))
+        .enumerate()
+        .filter(|(_, u)| u.property_id == property_id)
+        .map(|(i, u)| (u.date, (u.estimated_value - crate::property_equity::crd_of_statement(data, i).0) * prop.share))
         .collect();
     if points.is_empty() {
         // Single-point series: value_at always clamps, so no date arithmetic ever touches the MIN sentinel.
@@ -470,7 +475,7 @@ pub fn compute_history(
         })
         .collect();
     let equity_seriess: Vec<DatedSeries> =
-        data.properties.iter().map(|p| equity_series(&p.id, data)).collect();
+        data.properties.iter().map(|p| equity_series(&p.id, data, today)).collect();
 
     let mut points = Vec::new();
     // Per-account daily values, published only from each account's grounded
@@ -815,6 +820,9 @@ mod tests {
             projection_interest_rate: 0.03,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operations: vec![],
+            loans: vec![],
+            loan_adjustments: vec![],
+            loan_insurance_periods: vec![],
         }
     }
 
@@ -952,7 +960,7 @@ mod tests {
             share: 1.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         });
-        let s = equity_series("prop-1", &data);
+        let s = equity_series("prop-1", &data, d("2026-11-12"));
         // No updates: flat at purchase_price × share = 290000
         assert_eq!(s.value_at(d("2020-01-01")), Some(290000.0));
         assert_eq!(s.value_at(d("2026-06-12")), Some(290000.0));
@@ -974,7 +982,7 @@ mod tests {
             property_id: "prop-1".into(),
             date: d("2026-01-01"),
             estimated_value: 300000.0,
-            crd: 250000.0,
+            crd: Some(250000.0),
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operation_id: None,
         });
@@ -984,11 +992,11 @@ mod tests {
             property_id: "prop-1".into(),
             date: d("2026-01-11"),
             estimated_value: 310000.0,
-            crd: 240000.0,
+            crd: Some(240000.0),
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operation_id: None,
         });
-        let s = equity_series("prop-1", &data);
+        let s = equity_series("prop-1", &data, d("2026-11-12"));
         assert_eq!(s.value_at(d("2026-01-01")), Some(50000.0));  // exact first point
         assert_eq!(s.value_at(d("2026-01-06")), Some(60000.0));  // midpoint interpolation
         assert_eq!(s.value_at(d("2026-01-11")), Some(70000.0));  // exact second point
@@ -1010,11 +1018,11 @@ mod tests {
             property_id: "prop-1".into(),
             date: d("2026-03-01"),
             estimated_value: 320000.0,
-            crd: 220000.0,
+            crd: Some(220000.0),
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operation_id: None,
         });
-        let s = equity_series("prop-1", &data);
+        let s = equity_series("prop-1", &data, d("2026-11-12"));
         // equity = (320000 - 220000) * 0.5 = 50000
         assert_eq!(s.value_at(d("2026-03-01")), Some(50000.0));
     }
@@ -1022,7 +1030,7 @@ mod tests {
     #[test]
     fn equity_series_unknown_property_returns_empty() {
         let data = base_data();
-        let s = equity_series("nonexistent", &data);
+        let s = equity_series("nonexistent", &data, d("2026-11-12"));
         assert_eq!(s.value_at(d("2026-01-01")), None);
     }
 
@@ -1036,7 +1044,7 @@ mod tests {
             share: 0.5,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         });
-        let s = equity_series("prop-1", &data);
+        let s = equity_series("prop-1", &data, d("2026-11-12"));
         // flat at purchase_price * share = 200000 * 0.5 = 100000 (exact in f64)
         assert_eq!(s.value_at(d("2026-01-01")), Some(100000.0));
     }

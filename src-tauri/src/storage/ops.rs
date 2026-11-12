@@ -327,8 +327,21 @@ pub fn delete_property(store: &dyn Store, profile: &str, property_id: &str) -> R
                 .collect();
             mine.is_empty() || !mine.iter().all(|id| gone.contains(id))
         });
+        // …and its loans, with their corrections and insurance periods.
+        drop_loans_where(data, |l| l.property_id.as_deref() == Some(property_id));
         Ok(true)
     })
+}
+
+/// Retire les prêts choisis, leurs corrections et leurs périodes d'assurance.
+pub(crate) fn drop_loans_where(data: &mut AppData, gone: impl Fn(&crate::loans::Loan) -> bool) {
+    let ids: Vec<String> = data.loans.iter().filter(|l| gone(l)).map(|l| l.id.clone()).collect();
+    if ids.is_empty() {
+        return;
+    }
+    data.loans.retain(|l| !ids.contains(&l.id));
+    data.loan_adjustments.retain(|a| !ids.contains(&a.loan_id));
+    data.loan_insurance_periods.retain(|p| !ids.contains(&p.loan_id));
 }
 
 pub fn add_property_update(
@@ -337,13 +350,14 @@ pub fn add_property_update(
     property_id: String,
     date: NaiveDate,
     estimated_value: f64,
-    crd: f64,
+    crd: Option<f64>,
 ) -> Result<PropertyUpdate, StorageError> {
     write_with(store, |uow| {
         let data = uow.data_mut(profile)?;
         if !data.properties.iter().any(|p| p.id == property_id) {
             return Err(StorageError::Invalid(format!("Bien inconnu : « {property_id} »")));
         }
+        let crd = crate::property_equity::crd_to_store(data, &property_id, date, crd);
         let update = PropertyUpdate {
             id: Uuid::new_v4().to_string(),
             property_id,
@@ -755,12 +769,12 @@ mod tests {
 
         assert!(matches!(add_entry(&s, "regis", format!("regis:{}", a.id), d, 100.0, 100.0, false), Err(StorageError::Invalid(_))));
         assert!(matches!(add_entry(&s, "regis", "inconnu".into(), d, 100.0, 100.0, false), Err(StorageError::Invalid(_))));
-        assert!(matches!(add_property_update(&s, "regis", "inconnu".into(), d, 1.0, 0.0), Err(StorageError::Invalid(_))));
+        assert!(matches!(add_property_update(&s, "regis", "inconnu".into(), d, 1.0, Some(0.0)), Err(StorageError::Invalid(_))));
         assert_eq!(fs::read_to_string(&file).unwrap(), before, "rien n'est écrit");
 
         // Les cibles connues passent toujours.
         add_entry(&s, "regis", a.id.clone(), d, 100.0, 100.0, false).unwrap();
-        add_property_update(&s, "regis", p.id.clone(), d, 310_000.0, 0.0).unwrap();
+        add_property_update(&s, "regis", p.id.clone(), d, 310_000.0, Some(0.0)).unwrap();
         let data = s.load_data("regis").unwrap();
         assert_eq!((data.entries.len(), data.property_updates.len()), (1, 1));
     }

@@ -1,6 +1,6 @@
 //! Backend SQLite (feature `sqlite`, binaire serveur seulement) : un seul
 //! `scrat.db` dans le dossier de données, schéma relationnel à parité exacte
-//! avec le JSON (DDL v1, plan 2026-11-12 §2).
+//! avec le JSON (DDL v1, plan 2026-11-12 §2 ; v2 opérations §4, v3 prêts §5).
 //!
 //! - Connexions : un rédacteur (`Mutex`) qui sérialise les écritures, et une
 //!   réserve de lecteurs ouverts en lecture seule. En WAL, une lecture ne
@@ -19,8 +19,9 @@
 
 use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, Account, AppData, BadgeUnlock, Declarant, Entry,
-    Household, Households, Operation, PaceOverride, Position, Profile, Property, PropertyUpdate, ShareToken,
-    ShareTokens, SharesAt, StorageError, Tombstone, UltimateTarget, WebConfig, SCHEMA_VERSION,
+    Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride, Position, Profile,
+    Property, PropertyUpdate, ShareToken, ShareTokens, SharesAt, StorageError, Tombstone, UltimateTarget, WebConfig,
+    SCHEMA_VERSION,
 };
 use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
 use chrono::{DateTime, Utc};
@@ -40,7 +41,7 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D).
-pub const DDL_VERSION: u32 = 2;
+pub const DDL_VERSION: u32 = 3;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -294,14 +295,99 @@ ALTER TABLE entries ADD COLUMN operation_id TEXT;
 ALTER TABLE property_updates ADD COLUMN operation_id TEXT;
 "#;
 
+/// DDL v3 : prêts (plan §5), leurs corrections du restant dû et leurs périodes
+/// d'assurance ; `property_updates.crd` devient facultatif (relevé d'un bien
+/// à crédit). SQLite ne sait pas retirer un NOT NULL : la table des relevés
+/// est refaite (l'ancienne renommée d'abord, pour que la nouvelle garde le
+/// texte de création d'une base neuve), lignes et rowid recopiés.
+const DDL_V3: &str = r#"
+-- property_id NULL : prêt sans bien (clé étrangère alors non vérifiée).
+CREATE TABLE loans (
+    profile_id         TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    id                 TEXT NOT NULL,
+    ord                INTEGER NOT NULL,
+    property_id        TEXT,
+    label              TEXT NOT NULL,
+    kind               TEXT NOT NULL,
+    principal          REAL NOT NULL,
+    annual_rate        REAL NOT NULL,
+    duration_months    INTEGER NOT NULL CHECK (duration_months >= 0),
+    start_date         TEXT NOT NULL,
+    first_payment_date TEXT NOT NULL,
+    deferral_months    INTEGER NOT NULL CHECK (deferral_months >= 0),
+    deferral_kind      TEXT NOT NULL,
+    modified_at        TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id),
+    FOREIGN KEY (profile_id, property_id)
+        REFERENCES properties (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX loans_by_property ON loans (profile_id, property_id);
+
+CREATE TABLE loan_adjustments (
+    profile_id  TEXT NOT NULL,
+    id          TEXT NOT NULL,
+    ord         INTEGER NOT NULL,
+    loan_id     TEXT NOT NULL,
+    date        TEXT NOT NULL,
+    outstanding REAL NOT NULL,
+    modified_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id),
+    FOREIGN KEY (profile_id, loan_id)
+        REFERENCES loans (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX loan_adjustments_by_loan ON loan_adjustments (profile_id, loan_id);
+
+CREATE TABLE loan_insurance_periods (
+    profile_id  TEXT NOT NULL,
+    id          TEXT NOT NULL,
+    ord         INTEGER NOT NULL,
+    loan_id     TEXT NOT NULL,
+    start_date  TEXT NOT NULL,
+    label       TEXT NOT NULL,
+    mode        TEXT NOT NULL,
+    monthly     REAL,
+    annual_rate REAL,
+    modified_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id),
+    FOREIGN KEY (profile_id, loan_id)
+        REFERENCES loans (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX loan_insurance_periods_by_loan ON loan_insurance_periods (profile_id, loan_id);
+
+ALTER TABLE property_updates RENAME TO property_updates_v2;
+CREATE TABLE property_updates (
+    profile_id      TEXT NOT NULL,
+    id              TEXT NOT NULL,
+    ord             INTEGER NOT NULL,
+    property_id     TEXT NOT NULL,
+    date            TEXT NOT NULL,
+    estimated_value REAL NOT NULL,
+    crd             REAL,
+    modified_at     TEXT NOT NULL,
+    operation_id    TEXT,
+    PRIMARY KEY (profile_id, id),
+    FOREIGN KEY (profile_id, property_id)
+        REFERENCES properties (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+INSERT INTO property_updates (rowid, profile_id, id, ord, property_id, date, estimated_value, crd, modified_at, operation_id)
+    SELECT rowid, profile_id, id, ord, property_id, date, estimated_value, crd, modified_at, operation_id
+    FROM property_updates_v2;
+DROP TABLE property_updates_v2;
+CREATE INDEX property_updates_by_property ON property_updates (profile_id, property_id);
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
-const MIGRATIONS: &[(u32, &str, &str)] = &[(2, "v2 : opérations", DDL_V2)];
+const MIGRATIONS: &[(u32, &str, &str)] = &[(2, "v2 : opérations", DDL_V2), (3, "v3 : prêts", DDL_V3)];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 11] = [
+const PROFILE_TABLES: [&str; 14] = [
+    "loan_insurance_periods",
+    "loan_adjustments",
+    "loans",
     "operations",
     "position_shares",
     "positions",
@@ -1066,6 +1152,64 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
+    data.loans = c
+        .prepare_cached(
+            "SELECT id, property_id, label, kind, principal, annual_rate, duration_months, start_date,
+                    first_payment_date, deferral_months, deferral_kind, modified_at
+             FROM loans WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(Loan {
+                id: r.get(0)?,
+                property_id: r.get(1)?,
+                label: r.get(2)?,
+                kind: col(r, 3)?,
+                principal: r.get(4)?,
+                annual_rate: r.get(5)?,
+                duration_months: r.get(6)?,
+                start_date: col(r, 7)?,
+                first_payment_date: col(r, 8)?,
+                deferral_months: r.get(9)?,
+                deferral_kind: col(r, 10)?,
+                modified_at: col(r, 11)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.loan_adjustments = c
+        .prepare_cached(
+            "SELECT id, loan_id, date, outstanding, modified_at FROM loan_adjustments WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(LoanAdjustment {
+                id: r.get(0)?,
+                loan_id: r.get(1)?,
+                date: col(r, 2)?,
+                outstanding: r.get(3)?,
+                modified_at: col(r, 4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.loan_insurance_periods = c
+        .prepare_cached(
+            "SELECT id, loan_id, start_date, label, mode, monthly, annual_rate, modified_at
+             FROM loan_insurance_periods WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(LoanInsurancePeriod {
+                id: r.get(0)?,
+                loan_id: r.get(1)?,
+                start_date: col(r, 2)?,
+                label: r.get(3)?,
+                mode: col(r, 4)?,
+                monthly: r.get(5)?,
+                annual_rate: r.get(6)?,
+                modified_at: col(r, 7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
     data.badges = c
         .prepare_cached("SELECT badge_id, unlocked_at FROM badges WHERE profile_id = ?1")?
         .query_map([profile], |r| Ok((r.get::<_, String>(0)?, BadgeUnlock { unlocked_at: col(r, 1)? })))?
@@ -1326,6 +1470,66 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 u.crd,
                 text(&u.modified_at)?,
                 u.operation_id,
+            ])?;
+        }
+    }
+
+    {
+        let mut loan = tx.prepare_cached(
+            "INSERT INTO loans (profile_id, id, ord, property_id, label, kind, principal, annual_rate, duration_months,
+                 start_date, first_payment_date, deferral_months, deferral_kind, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        )?;
+        for (ord, l) in d.loans.iter().enumerate() {
+            loan.execute(params![
+                profile,
+                l.id,
+                ord as i64,
+                l.property_id,
+                l.label,
+                text(&l.kind)?,
+                l.principal,
+                l.annual_rate,
+                l.duration_months,
+                text(&l.start_date)?,
+                text(&l.first_payment_date)?,
+                l.deferral_months,
+                text(&l.deferral_kind)?,
+                text(&l.modified_at)?,
+            ])?;
+        }
+        let mut adjustment = tx.prepare_cached(
+            "INSERT INTO loan_adjustments (profile_id, id, ord, loan_id, date, outstanding, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for (ord, a) in d.loan_adjustments.iter().enumerate() {
+            adjustment.execute(params![
+                profile,
+                a.id,
+                ord as i64,
+                a.loan_id,
+                text(&a.date)?,
+                a.outstanding,
+                text(&a.modified_at)?,
+            ])?;
+        }
+        let mut insurance = tx.prepare_cached(
+            "INSERT INTO loan_insurance_periods (profile_id, id, ord, loan_id, start_date, label, mode, monthly,
+                 annual_rate, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        )?;
+        for (ord, p) in d.loan_insurance_periods.iter().enumerate() {
+            insurance.execute(params![
+                profile,
+                p.id,
+                ord as i64,
+                p.loan_id,
+                text(&p.start_date)?,
+                p.label,
+                text(&p.mode)?,
+                p.monthly,
+                p.annual_rate,
+                text(&p.modified_at)?,
             ])?;
         }
     }
@@ -1633,8 +1837,8 @@ mod tests {
         s.give_back(reader);
     }
 
-    /// DDL exact (plan §2 et §4 : v1 puis v2) : toute évolution passe par une
-    /// nouvelle version de `MIGRATIONS`.
+    /// DDL exact (plan §2, §4 et §5 : v1, v2 puis v3) : toute évolution passe
+    /// par une nouvelle version de `MIGRATIONS`.
     #[test]
     fn schema_is_strict_and_exactly_the_planned_tables() {
         let h = SqliteHarness::new("sqlite-ddl");
@@ -1651,6 +1855,13 @@ mod tests {
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
             ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount"),
             ("households", "id ord label parts mutualize_ceilings modified_at"),
+            ("loan_adjustments", "profile_id id ord loan_id date outstanding modified_at"),
+            ("loan_insurance_periods", "profile_id id ord loan_id start_date label mode monthly annual_rate modified_at"),
+            (
+                "loans",
+                "profile_id id ord property_id label kind principal annual_rate duration_months start_date \
+                 first_payment_date deferral_months deferral_kind modified_at",
+            ),
             ("meta", "key value"),
             ("operations", "profile_id id ord kind date account_id request effects created_at modified_at"),
             ("pace_overrides", "profile_id ord account_id month included"),
@@ -1690,6 +1901,10 @@ mod tests {
             let want: Vec<&str> = columns.split_whitespace().collect();
             assert_eq!(found, want, "colonnes de {name}");
         }
+        let crd_not_null: bool = conn
+            .query_row("SELECT \"notnull\" FROM pragma_table_info('property_updates') WHERE name = 'crd'", [], |r| r.get(0))
+            .unwrap();
+        assert!(!crd_not_null, "CRD d'un relevé facultatif (bien à crédit)");
         let version: u32 = conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0)).unwrap();
         assert_eq!(version, DDL_VERSION);
         let data_version: String =
@@ -1978,24 +2193,39 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
-    /// Une base telle que l'écrivait un binaire d'avant les opérations (DDL v1,
-    /// données au format 1) : les lignes d'une base à jour, colonnes v1 seulement.
-    fn v1_base(dir: &Path, data: &AppData) {
-        let modern = TempDir::new("sqlite-v1-source");
-        {
+    /// Données représentables avant les prêts (format ≤ 2) : sans prêt, chaque
+    /// relevé avec son CRD.
+    fn pre_loans(mut d: AppData) -> AppData {
+        d.loans.clear();
+        d.loan_adjustments.clear();
+        d.loan_insurance_periods.clear();
+        d.property_updates.retain(|u| u.crd.is_some());
+        d
+    }
+
+    /// Une base telle que l'écrivait un binaire de DDL `version` (1 ou 2) :
+    /// les lignes d'une base à jour remplie par `fill` (profil « eva »),
+    /// colonnes de cette version seulement. Rend les données d'« eva » lues
+    /// dans la base à jour.
+    fn old_base(dir: &Path, version: u32, fill: impl FnOnce(&SqliteStore)) -> AppData {
+        let modern = TempDir::new("sqlite-old-source");
+        let data = {
             let s = SqliteStore::open(modern.path()).unwrap();
             ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
-            ops::replace_data(&s, "eva", data.clone()).unwrap();
+            fill(&s);
             s.config_or_init().unwrap();
-        }
+            s.load_data("eva").unwrap()
+        };
         let conn = Connection::open(dir.join(DB_FILE)).unwrap();
         conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0)).unwrap();
         conn.execute_batch(DDL_V1).unwrap();
-        conn.execute_batch(
-            "INSERT INTO schema_migrations VALUES (1, 'v1 : parité JSON', '2026-11-12T00:00:00Z');
-             INSERT INTO meta (key, value) VALUES ('data_schema_version', '1');",
-        )
-        .unwrap();
+        conn.execute("INSERT INTO schema_migrations VALUES (1, 'v1 : parité JSON', '2026-11-12T00:00:00Z')", []).unwrap();
+        for (v, description, ddl) in MIGRATIONS.iter().filter(|(v, _, _)| *v <= version) {
+            conn.execute_batch(ddl).unwrap();
+            conn.execute("INSERT INTO schema_migrations VALUES (?1, ?2, '2026-11-12T00:00:00Z')", params![v, description])
+                .unwrap();
+        }
+        conn.execute("INSERT INTO meta (key, value) VALUES ('data_schema_version', ?1)", [version.to_string()]).unwrap();
         conn.execute("ATTACH DATABASE ?1 AS modern", [modern.path().join(DB_FILE).to_string_lossy()]).unwrap();
         let tables: Vec<String> = conn
             .prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT IN ('schema_migrations', 'meta')")
@@ -2013,10 +2243,16 @@ mod tests {
                 .collect::<Result<_, _>>()
                 .unwrap();
             let columns = columns.join(", ");
-            conn.execute(&format!("INSERT INTO main.{table} ({columns}) SELECT {columns} FROM modern.{table}"), []).unwrap();
+            conn.execute(&format!("INSERT INTO main.{table} (rowid, {columns}) SELECT rowid, {columns} FROM modern.{table}"), [])
+                .unwrap();
         }
-        conn.execute("UPDATE profile_settings SET schema_version = 1", []).unwrap();
+        conn.execute("UPDATE profile_settings SET schema_version = ?1", [version]).unwrap();
         conn.execute_batch("DETACH DATABASE modern").unwrap();
+        data
+    }
+
+    fn v1_base(dir: &Path, data: &AppData) -> AppData {
+        old_base(dir, 1, |s| ops::replace_data(s, "eva", pre_loans(data.clone())).unwrap())
     }
 
     fn schema_of(conn: &Connection) -> Vec<(String, String, String)> {
@@ -2028,34 +2264,36 @@ mod tests {
             .unwrap()
     }
 
+    fn versions(conn: &Connection) -> Vec<u32> {
+        conn.prepare("SELECT version FROM schema_migrations ORDER BY version")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
     fn upgrade_copies(dir: &Path) -> Vec<PathBuf> {
+        let suffix = format!("-avant-schema-v{DDL_VERSION}");
         std::fs::read_dir(dir.join(crate::backup::BACKUPS_DIR))
-            .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with("-avant-schema-v2")).collect())
+            .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with(&suffix)).collect())
             .unwrap_or_default()
     }
 
     #[test]
     fn a_v1_base_is_upgraded_in_place_after_a_copy_and_reads_the_same_data() {
         let dir = TempDir::new("sqlite-upgrade-v1");
-        v1_base(dir.path(), &rich_data());
+        let mut expected = v1_base(dir.path(), &rich_data());
         let s = SqliteStore::open(dir.path()).unwrap();
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        let versions: Vec<u32> = lock(&s.writer)
-            .prepare("SELECT version FROM schema_migrations ORDER BY version")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(versions, [1, 2]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("2"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("3"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
-        let mut expected = rich_data();
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 2");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 3");
         assert!(s.config().unwrap().is_some());
 
         // Copie d'avant la mise à niveau : la base v1 intacte, pour l'ancien binaire.
@@ -2088,6 +2326,63 @@ mod tests {
         assert_eq!(upgrade_copies(dir.path()).len(), 1, "déjà à jour : rien à copier");
     }
 
+    /// La base de la prod d'après C (DDL v2, opérations) : relevés, CRD et
+    /// journal gardés à l'identique, table des relevés refaite à l'identique
+    /// d'une base neuve, puis prêts et relevés sans CRD acceptés.
+    #[test]
+    fn a_v2_base_is_upgraded_in_place_keeping_statements_and_operations() {
+        use crate::storage::operations::{apply_batch, Batch, Op, ValuationTarget};
+        let dir = TempDir::new("sqlite-upgrade-v2");
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        let mut expected = old_base(dir.path(), 2, |s| {
+            ops::replace_data(s, "eva", pre_loans(rich_data())).unwrap();
+            let ops = vec![
+                Op::Deposit { account_id: "pea".into(), date: today, amount: 10.0, deductible: false },
+                Op::PropertyValuation {
+                    date: today,
+                    estimated_value: 320_000.0,
+                    crd: Some(170_000.5),
+                    targets: vec![ValuationTarget { profile_id: "eva".into(), property_id: "maison".into() }],
+                },
+            ];
+            apply_batch(s, "eva", Batch { ops, replaces: vec![], expected_cash: None }, today).unwrap();
+        });
+        assert_eq!(expected.operations.len(), 2);
+        let rows = |c: &Connection| -> Vec<(i64, String, Option<f64>, Option<String>)> {
+            c.prepare("SELECT rowid, id, crd, operation_id FROM property_updates ORDER BY rowid")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let before = rows(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+        assert_eq!(before.len(), 4);
+
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("3"));
+        assert_eq!(s.writes().unwrap().0, 0);
+        assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
+        expected.schema_version = SCHEMA_VERSION;
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 3");
+        s.integrity_check().unwrap();
+        let copies = upgrade_copies(dir.path());
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let old = Connection::open_with_flags(copies[0].join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(old.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get::<_, u32>(0)).unwrap(), 2);
+        drop(old);
+
+        // Le format 3 complet s'écrit ensuite (prêts, relevé sans CRD).
+        ops::replace_data(&s, "eva", rich_data()).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 3 relu");
+        assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
     #[test]
     fn a_failed_upgrade_leaves_the_v1_base_untouched() {
         let dir = TempDir::new("sqlite-upgrade-fails");
@@ -2106,6 +2401,21 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert!(!columns.contains(&"operation_id".to_string()));
+    }
+
+    #[test]
+    fn a_failed_v3_upgrade_leaves_the_v2_base_untouched() {
+        let dir = TempDir::new("sqlite-upgrade-v3-fails");
+        old_base(dir.path(), 2, |s| ops::replace_data(s, "eva", pre_loans(rich_data())).unwrap());
+        // Une table du même nom fait échouer l'étape v3 dès son début.
+        Connection::open(dir.path().join(DB_FILE)).unwrap().execute_batch("CREATE TABLE loans (x TEXT)").unwrap();
+        let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+        let schema = schema_of(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+        assert!(SqliteStore::open(dir.path()).is_err());
+        let conn = Connection::open(dir.path().join(DB_FILE)).unwrap();
+        assert_eq!(db_dump(&conn), before, "transaction annulée : base v2 intacte");
+        assert_eq!(schema_of(&conn), schema);
+        assert_eq!(versions(&conn), [1, 2]);
     }
 
     #[test]

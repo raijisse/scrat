@@ -1,4 +1,6 @@
+use crate::property_equity::{self, CrdSource};
 use crate::storage::{self, AppData};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -8,7 +10,11 @@ pub struct PropertySummary {
     pub label: String,
     pub purchase_price: f64,
     pub estimated_value: f64,
+    /// CRD du bien entier au jour du calcul.
     pub crd: f64,
+    /// `default` : rétro-compat cache offline.
+    #[serde(default)]
+    pub crd_source: CrdSource,
     pub share: f64,
     pub equity: f64,
 }
@@ -25,7 +31,8 @@ pub struct NetWorth {
     pub properties: Vec<PropertySummary>,
 }
 
-pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>) -> NetWorth {
+/// Patrimoine net au jour `today` (CRD des prêts à cette date).
+pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>, today: NaiveDate) -> NetWorth {
     let total_savings: f64 = data
         .accounts
         .iter()
@@ -42,18 +49,7 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
         .properties
         .iter()
         .map(|prop| {
-            let mut updates: Vec<_> = data
-                .property_updates
-                .iter()
-                .filter(|u| u.property_id == prop.id)
-                .collect();
-            updates.sort_by_key(|u| u.date);
-
-            let (estimated_value, crd) = updates
-                .last()
-                .map(|u| (u.estimated_value, u.crd))
-                .unwrap_or((prop.purchase_price, 0.0));
-
+            let (estimated_value, crd, crd_source) = property_equity::current(data, prop, today);
             let full_equity = estimated_value - crd;
             let equity = full_equity * prop.share;
 
@@ -63,6 +59,7 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
                 purchase_price: prop.purchase_price,
                 estimated_value,
                 crd,
+                crd_source,
                 share: prop.share,
                 equity,
             }
@@ -84,8 +81,11 @@ pub fn compute_net_worth(data: &AppData, portfolio_values: &HashMap<String, f64>
 mod tests {
     use super::*;
     use crate::storage::{Account, AppData, Entry, EnvelopeType, Property, PropertyUpdate};
-    use chrono::NaiveDate;
     use std::collections::HashMap;
+
+    fn today() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, 12).unwrap()
+    }
 
     fn base_data() -> AppData {
         AppData {
@@ -120,13 +120,16 @@ mod tests {
             projection_interest_rate: 0.03,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operations: vec![],
+            loans: vec![],
+            loan_adjustments: vec![],
+            loan_insurance_periods: vec![],
         }
     }
 
     #[test]
     fn test_no_properties() {
         let data = base_data();
-        let nw = compute_net_worth(&data, &HashMap::new());
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
         assert_eq!(nw.total_savings, 12500.0);
         assert_eq!(nw.total_equity, 0.0);
         assert_eq!(nw.total, 12500.0);
@@ -139,7 +142,7 @@ mod tests {
         // « -0 € ». Ni l'immo absent ni un profil sans compte ne doivent en produire.
         let mut data = base_data();
         data.accounts.clear();
-        let nw = compute_net_worth(&data, &HashMap::new());
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
         assert!(nw.total_equity.is_sign_positive(), "total_equity = {:?}", nw.total_equity);
         assert!(nw.total_savings.is_sign_positive(), "total_savings = {:?}", nw.total_savings);
         assert!(nw.total.is_sign_positive());
@@ -157,7 +160,7 @@ mod tests {
             share: 1.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         });
-        let nw = compute_net_worth(&data, &HashMap::new());
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
         assert_eq!(nw.properties.len(), 1);
         assert_eq!(nw.properties[0].estimated_value, 290000.0);
         assert_eq!(nw.properties[0].crd, 0.0);
@@ -179,7 +182,7 @@ mod tests {
             property_id: "prop-1".into(),
             date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
             estimated_value: 300000.0,
-            crd: 250000.0,
+            crd: Some(250000.0),
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operation_id: None,
         });
@@ -188,11 +191,11 @@ mod tests {
             property_id: "prop-1".into(),
             date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
             estimated_value: 320000.0,
-            crd: 245000.0,
+            crd: Some(245000.0),
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operation_id: None,
         });
-        let nw = compute_net_worth(&data, &HashMap::new());
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
         assert_eq!(nw.properties[0].estimated_value, 320000.0);
         assert_eq!(nw.properties[0].crd, 245000.0);
         assert_eq!(nw.properties[0].equity, 75000.0);
@@ -214,11 +217,11 @@ mod tests {
             property_id: "prop-1".into(),
             date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
             estimated_value: 320000.0,
-            crd: 245000.0,
+            crd: Some(245000.0),
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operation_id: None,
         });
-        let nw = compute_net_worth(&data, &HashMap::new());
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
         // full equity = 320000 - 245000 = 75000, share = 55% → 41250
         assert_eq!(nw.properties[0].equity, 41250.0);
         assert_eq!(nw.properties[0].share, 0.55);
@@ -239,7 +242,7 @@ mod tests {
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             operation_id: None,
         });
-        let nw = compute_net_worth(&data, &HashMap::new());
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
         assert_eq!(nw.total_savings, 13200.0);
     }
 }

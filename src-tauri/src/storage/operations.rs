@@ -102,7 +102,7 @@ pub enum Op {
         asset_class: Option<AssetClass>,
     },
     /// Relevé d'un bien dans chaque profil cité (bien commun : une copie par
-    /// profil). `crd` absent : le dernier connu.
+    /// profil). `crd` absent : le dernier connu ; ignoré si le bien a un prêt.
     PropertyValuation {
         date: NaiveDate,
         estimated_value: f64,
@@ -949,14 +949,8 @@ fn apply_valuation(
         if !data.properties.iter().any(|p| p.id == t.property_id) {
             return Err(invalid(format!("Bien inconnu : « {} »", t.property_id)));
         }
-        let crd = crd.unwrap_or_else(|| {
-            data.property_updates
-                .iter()
-                .enumerate()
-                .filter(|(_, u)| u.property_id == t.property_id && u.date <= *date)
-                .max_by_key(|(i, u)| (u.date, *i))
-                .map_or(0.0, |(_, u)| u.crd)
-        });
+        // Bien à crédit : pas de CRD saisi, l'échéancier fait foi.
+        let crd = crate::property_equity::crd_to_store(data, &t.property_id, *date, crd);
         let update_id = Uuid::new_v4().to_string();
         data.property_updates.push(PropertyUpdate {
             id: update_id.clone(),
@@ -1203,7 +1197,7 @@ mod tests {
             property_id: property_id.into(),
             date: d("2026-06-01"),
             estimated_value: 300_000.0,
-            crd: 150_000.12,
+            crd: Some(150_000.12),
             modified_at: epoch(),
             operation_id: None,
         }
@@ -1469,7 +1463,7 @@ mod tests {
             }),
             case(valuation(&[("regis", "maison"), ("eva", "maison-eva")]), |data, op| {
                 let u = data.property_updates.iter().find(|u| u.operation_id.as_deref() == Some(&op.id)).unwrap();
-                assert_eq!((u.estimated_value, u.crd), (320_000.0, 150_000.12), "CRD absent : le dernier connu");
+                assert_eq!((u.estimated_value, u.crd), (320_000.0, Some(150_000.12)), "CRD absent : le dernier connu");
             }),
         ];
         for (op, check) in cases {

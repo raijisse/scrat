@@ -141,6 +141,9 @@ mod tests {
             projection_interest_rate: 0.03,
             modified_at: Utc::now(),
             operations: vec![],
+            loans: vec![],
+            loan_adjustments: vec![],
+            loan_insurance_periods: vec![],
         }
     }
 

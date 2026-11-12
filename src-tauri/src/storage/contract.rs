@@ -14,6 +14,7 @@
 
 use super::model::*;
 use super::ops;
+use crate::loans::{DeferralKind, InsuranceMode, LoanKind};
 use super::store::{write_with, Store};
 use super::JsonStore;
 use crate::backup;
@@ -306,9 +307,10 @@ pub(crate) fn rich_data() -> AppData {
             Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z") },
         ],
         property_updates: vec![
-            PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: 180_000.12, modified_at: epoch(), operation_id: None },
-            PropertyUpdate { id: "u1".into(), property_id: "maison".into(), date: day(2025, 6, 1), estimated_value: 305_000.0, crd: -0.0, modified_at: epoch(), operation_id: None },
-            PropertyUpdate { id: "u3".into(), property_id: "appart".into(), date: day(2026, 6, 1), estimated_value: 151_000.0, crd: 0.0, modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: Some(180_000.12), modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u1".into(), property_id: "maison".into(), date: day(2025, 6, 1), estimated_value: 305_000.0, crd: Some(-0.0), modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u3".into(), property_id: "appart".into(), date: day(2026, 6, 1), estimated_value: 151_000.0, crd: Some(0.0), modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u4".into(), property_id: "maison".into(), date: day(2026, 10, 1), estimated_value: 312_000.0, crd: None, modified_at: ts("2026-10-01T08:00:00Z"), operation_id: None },
         ],
         objective_deadline: day(2026, 12, 31),
         badges: [
@@ -362,6 +364,77 @@ pub(crate) fn rich_data() -> AppData {
         projection_interest_rate: 0.045,
         modified_at: ts("2026-10-30T21:23:03.033569929Z"),
         operations: vec![],
+        loans: vec![
+            Loan {
+                id: "pret".into(),
+                property_id: Some("maison".into()),
+                label: "Prêt « principal »".into(),
+                kind: LoanKind::Amortissable,
+                principal: 200_000.0,
+                annual_rate: 0.035,
+                duration_months: 300,
+                start_date: day(2024, 1, 10),
+                first_payment_date: day(2024, 1, 31),
+                deferral_months: 0,
+                deferral_kind: DeferralKind::Partiel,
+                modified_at: ts("2026-11-12T10:00:00.123456789Z"),
+            },
+            Loan {
+                id: "ptz".into(),
+                property_id: Some("maison".into()),
+                label: "PTZ".into(),
+                kind: LoanKind::Amortissable,
+                principal: 40_000.0,
+                annual_rate: 0.0,
+                duration_months: 240,
+                start_date: day(2024, 1, 10),
+                first_payment_date: day(2024, 2, 5),
+                deferral_months: 60,
+                deferral_kind: DeferralKind::Total,
+                modified_at: epoch(),
+            },
+            // Sans bien : hors périmètre des routes, mais le stockage le garde.
+            Loan {
+                id: "auto".into(),
+                property_id: None,
+                label: String::new(),
+                kind: LoanKind::InFine,
+                principal: 0.1 + 0.2,
+                annual_rate: 0.04,
+                duration_months: 12,
+                start_date: day(2026, 1, 1),
+                first_payment_date: day(2026, 2, 1),
+                deferral_months: 0,
+                deferral_kind: DeferralKind::Partiel,
+                modified_at: epoch(),
+            },
+        ],
+        loan_adjustments: vec![
+            LoanAdjustment { id: "c2".into(), loan_id: "pret".into(), date: day(2026, 9, 30), outstanding: 180_000.12, modified_at: epoch() },
+            LoanAdjustment { id: "c1".into(), loan_id: "pret".into(), date: day(2025, 3, 20), outstanding: -0.0, modified_at: ts("2025-03-20T09:00:00Z") },
+        ],
+        loan_insurance_periods: vec![
+            LoanInsurancePeriod {
+                id: "i2".into(),
+                loan_id: "pret".into(),
+                start_date: day(2026, 12, 1),
+                label: "Délégation".into(),
+                mode: InsuranceMode::RateOnCrd,
+                monthly: None,
+                annual_rate: Some(0.0012),
+                modified_at: epoch(),
+            },
+            LoanInsurancePeriod {
+                id: "i1".into(),
+                loan_id: "pret".into(),
+                start_date: day(2024, 1, 10),
+                label: "Banque".into(),
+                mode: InsuranceMode::Fixed,
+                monthly: Some(45.5),
+                annual_rate: None,
+                modified_at: epoch(),
+            },
+        ],
     }
 }
 
@@ -372,6 +445,9 @@ pub(crate) fn small_data() -> AppData {
     d.entries.retain(|e| e.account_id == "pea");
     d.properties.clear();
     d.property_updates.clear();
+    d.loans.clear();
+    d.loan_adjustments.clear();
+    d.loan_insurance_periods.clear();
     d.positions.truncate(1);
     d.ultimate_target = Some(UltimateTarget { amount: 50_000.0, target_date: Some(day(2030, 1, 1)) });
     d.currency = "USD".into();
@@ -1005,8 +1081,8 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     step("instantanés", json!(null), &mut check);
     let maison = ops::add_property(s, "regis", "Maison".into(), 300_000.0, 0.5).unwrap();
     let garage = ops::add_property(s, "regis", "Garage".into(), 20_000.0, 1.0).unwrap();
-    let u = ops::add_property_update(s, "regis", maison.id.clone(), d, 310_000.0, 180_000.0).unwrap();
-    let ug = ops::add_property_update(s, "regis", garage.id.clone(), d, 21_000.0, 0.0).unwrap();
+    let u = ops::add_property_update(s, "regis", maison.id.clone(), d, 310_000.0, Some(180_000.0)).unwrap();
+    let ug = ops::add_property_update(s, "regis", garage.id.clone(), d, 21_000.0, Some(0.0)).unwrap();
     step("biens", json!([maison, garage, u, ug]), &mut check);
     step("bien supprimé", json!(ops::delete_property(s, "regis", &garage.id).unwrap()), &mut check);
     step("badge", json!([ops::unlock_badge(s, "regis", "first".into(), d).unwrap(), ops::unlock_badge(s, "regis", "first".into(), d).unwrap()]), &mut check);
