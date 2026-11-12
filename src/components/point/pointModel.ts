@@ -234,7 +234,13 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
     const ups = input.propertyUpdates
       .filter((u) => props.some((p) => p.id === u.property_id))
       .sort((a, b) => a.date.localeCompare(b.date));
-    const last = ups[ups.length - 1];
+    // Copie de référence, comme la fiche du bien (mergeProperties) : la plus
+    // récemment relevée, le premier profil (le courant) à date égale. Deux
+    // copies peuvent diverger le même jour ; Enregistrer réécrit les deux avec
+    // ce qui est affiché, il ne doit pas reprendre l'autre (incident du 12/11/2026).
+    const lastOf = (id: string) => ups.filter((u) => u.property_id === id).pop();
+    const ref = props.reduce((best, p) => ((lastOf(p.id)?.date ?? "") > (lastOf(best.id)?.date ?? "") ? p : best));
+    const last = lastOf(ref.id);
     // À faire tant qu'UNE des copies (un bien commun en a une par profil) n'a
     // pas son relevé du mois : sinon, après un point en vue profil, la copie
     // de l'autre resterait sur l'ancienne estimation.
@@ -244,8 +250,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       .map((p) => ({ id: p.id, ...ownerOf(p.id, ctx), share: p.share }))
       .sort((a, b) => ownerRank(a.profileId) - ownerRank(b.profileId));
     const share = refs.reduce((t, r) => t + r.share, 0);
-    // Le relevé le plus récent fait foi ; la pente du CRD se lit sur les relevés
-    // de tous les propriétaires (chacun porte la valeur et le CRD du bien entier).
+    // Chaque copie porte la valeur et le CRD du bien entier.
     const lastValue = last?.estimated_value ?? props[0].purchase_price;
     const lastCrd = last ? statementCrd(last) : 0;
     const equity = { properties: input.properties, property_updates: input.propertyUpdates, loans: input.loans };
