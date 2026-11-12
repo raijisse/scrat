@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import type { Property, PropertyOwnerCopy, PropertyOwners } from "../../types";
@@ -112,6 +112,8 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
   );
 }
 
+const CONFIRM_GUARD_MS = 400;
+
 /** Après l'écriture : la copie du profil (null s'il n'est plus propriétaire)
  *  et les copies déjà là qui restent. */
 export type PropertySaved = { mine: Property | null; kept: PropertyOwnerCopy[] };
@@ -153,13 +155,34 @@ export function EditPropertySheet({
     };
   }, [profileId, propertyId]);
 
-  const submit = async (e: FormEvent) => {
+  // Le 2e clic d'un double-clic tombe sur « Supprimer », qui prend la place d'« Enregistrer ».
+  const confirmOpenedAt = useRef(0);
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirming) back.current?.focus();
+  }, [confirming]);
+
+  const submit = (e: FormEvent) => {
     e.preventDefault();
     if (error || busy || !copies) return;
-    if (warning && !confirming) {
-      setConfirming(true);
+    // Un envoi du formulaire (Entrée, clic) ne retire jamais personne : seul « Supprimer » le fait.
+    if (warning) {
+      if (!confirming) {
+        confirmOpenedAt.current = Date.now();
+        setConfirming(true);
+      }
       return;
     }
+    void save();
+  };
+
+  const confirm = () => {
+    if (Date.now() - confirmOpenedAt.current < CONFIRM_GUARD_MS) return;
+    void save();
+  };
+
+  const save = async () => {
+    if (busy || !copies) return;
     setBusy(true);
     setFailed(null);
     try {
@@ -189,8 +212,8 @@ export function EditPropertySheet({
         <div className="pat-sheet-foot">
           {confirming ? (
             <>
-              <Button variant="ghost" onClick={() => setConfirming(false)}>Retour</Button>
-              <Button variant="danger" type="submit" form="property-edit" disabled={busy}>{busy ? "…" : "Confirmer"}</Button>
+              <Button ref={back} variant="ghost" onClick={() => setConfirming(false)}>Retour</Button>
+              <Button variant="danger" onClick={confirm} disabled={busy}>{busy ? "…" : "Supprimer"}</Button>
             </>
           ) : (
             <>
