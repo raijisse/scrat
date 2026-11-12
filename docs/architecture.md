@@ -82,7 +82,7 @@ Biens (un bien commun = une copie par profil propriétaire, reliées par le libe
 
 | Route | Corps | Rend |
 |-------|-------|------|
-| `POST /api/property/{profil}` | `{label, purchase_price, owners: [{profile_id, share}]}` — le profil en fait partie, une copie chacun ; ancien corps `{label, purchase_price, share}` gardé (app Mac installée) | la copie du profil |
+| `POST /api/property/{profil}` | `{label, purchase_price, owners: [{profile_id, share}]}` — le profil en fait partie, une copie chacun ; déjà saisi par des membres du foyer tous listés : rejoint (leurs copies prennent leur part, les autres propriétaires reçoivent une copie complète), sinon 409 « Eva a déjà « Studio » : indique aussi sa part. » ; ancien corps `{label, purchase_price, share}` gardé (app Mac installée) | la copie du profil |
 | `GET /api/property/{profil}/{id}` | — | `{label, purchase_price, owners: [{profile_id, property_id, share, statements, loans}], members, modified_at}` (copie du profil, `modified_at` le plus récent des copies ; propriétaire seulement) |
 | `PUT /api/property/{profil}/{id}` | comme `POST`, plus `seen: {copies: [{profile_id, property_id}], modified_at}` tel que lu par `GET` (copies ou `modified_at` changés depuis → 409 « Le bien a changé, rouvre la fiche. ») : libellé et prix dans chaque copie s'ils changent, quote-part de chacun ; un nouveau propriétaire reçoit les relevés (ids neufs, hors journal) et les prêts (mêmes ids) du bien du profil ; un co-déclarant retiré perd sa copie, ses relevés et ses prêts | la copie du profil, `null` s'il n'est plus propriétaire |
 

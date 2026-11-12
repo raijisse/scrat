@@ -269,38 +269,66 @@ pub fn property_owners(store: &dyn Store, profile: &str, id: &str) -> Result<Pro
 }
 
 /// Crée le bien chez chaque propriétaire (le profil en fait partie), une copie
-/// chacun. Rend celle du profil.
+/// chacun. Des membres du foyer l'ont déjà saisi (même libellé normalisé) et
+/// sont tous listés : le bien est rejoint, pas recréé — leurs copies prennent
+/// leur part, chaque autre propriétaire reçoit une copie complète (relevés et
+/// prêts). Rend la copie du profil.
 pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields) -> Result<Property, StorageError> {
     validate_profile_id(profile)?;
-    let now = Utc::now();
     write_with(store, |uow| {
         let members = household_members(uow, profile)?;
         let (label, owners) = checked(uow, &fields, &members)?;
         if !owners.iter().any(|o| o.profile_id == profile) {
             return Err(invalid("Tu dois faire partie des propriétaires."));
         }
-        // Un co-déclarant qui a déjà ce libellé serait relié sans le dire.
-        check_free(uow, &members, &property_key(&label), |_| None)?;
-        let mut created = None;
-        for o in &owners {
-            let property = Property {
-                id: Uuid::new_v4().to_string(),
-                label: label.clone(),
-                purchase_price: fields.purchase_price,
-                share: o.share,
-                modified_at: now,
-            };
-            uow.data_mut(&o.profile_id)?.properties.push(property.clone());
-            if o.profile_id == profile {
-                created = Some(property);
+        let key = property_key(&label);
+        check_free(uow, &[profile.to_string()], &key, |_| None)?;
+        let mut existing = Vec::new();
+        for m in members.iter().filter(|m| *m != profile) {
+            if let Some(p) = copy_in(uow.data(m)?, &key) {
+                existing.push((m.clone(), p));
             }
         }
-        Ok(created.expect("le profil est propriétaire"))
+        // Relier sans la part de ce membre compterait le bien au-delà de ce qu'il dit.
+        if let Some((m, p)) = existing.iter().find(|(m, _)| !owners.iter().any(|o| &o.profile_id == m)) {
+            let name = name_of(uow, m)?;
+            return Err(StorageError::Conflict(format!("{name} a déjà « {} » : indique aussi sa part.", p.label.trim())));
+        }
+        let mut now = Utc::now();
+        if !existing.is_empty() {
+            now = now.max(latest(&existing) + chrono::Duration::microseconds(1));
+        }
+        let template = match existing.first() {
+            Some((m, p)) => template_of(uow.data(m)?, &p.id),
+            None => Template::default(),
+        };
+        let fresh = Change { label: Some(&label), price: Some(fields.purchase_price) };
+        let keep = Change { label: None, price: None };
+        let mut created = None;
+        for o in &owners {
+            let data = uow.data_mut(&o.profile_id)?;
+            match existing.iter().find(|(m, _)| *m == o.profile_id) {
+                Some((_, copy)) => {
+                    let slot = data.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
+                    stamp(slot, &keep, o.share, now);
+                }
+                None => {
+                    let mut property = Property { id: Uuid::new_v4().to_string(), label: String::new(), purchase_price: 0.0, share: 0.0, modified_at: now };
+                    stamp(&mut property, &fresh, o.share, now);
+                    add_copy(data, property.clone(), &template)?;
+                    if o.profile_id == profile {
+                        created = Some(property);
+                    }
+                }
+            }
+        }
+        Ok(created.expect("le profil est propriétaire, sans copie"))
     })
 }
 
 /// Ce qu'une nouvelle copie reprend du bien du profil : relevés (ids neufs,
 /// hors journal) et prêts (mêmes ids, corrections et assurances comprises).
+#[derive(Default)]
 struct Template {
     statements: Vec<PropertyUpdate>,
     loans: Vec<crate::loans::Loan>,
@@ -596,6 +624,7 @@ mod tests {
         a_property_can_be_created_with_its_owners_in_one_write,
         the_owners_read_lists_each_copy_and_the_household,
         a_stale_sheet_is_refused_and_writes_nothing,
+        creating_what_a_member_already_has_joins_it_when_that_member_is_listed,
     );
 
     fn changing_the_shares_only_touches_the_shares_and_back_restores_everything(h: &dyn Harness) {
@@ -854,6 +883,32 @@ mod tests {
         // Relue, elle passe.
         put(s, "regis", "maison", fields("Maison de Nantes", &[("regis", 0.6), ("eva", 0.4)])).unwrap();
         assert_eq!(eva_copy_by_id(s, &eva.id).share, 0.4);
+    }
+
+    /// Eva a déjà saisi le studio. Régis le crée à son tour : sans part pour
+    /// Eva, un refus qui dit quoi faire ; avec sa part, il rejoint le bien
+    /// (sa copie reprend les relevés d'Eva, Eva garde sa copie à sa nouvelle part).
+    fn creating_what_a_member_already_has_joins_it_when_that_member_is_listed(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        ops::add_property_update(s, "eva", "studio".into(), d("2026-03-01"), 150_000.0, Some(0.0)).unwrap();
+        let before = h.fingerprint();
+        let err = create_property(s, "regis", fields("studio", &[("regis", 0.4)])).unwrap_err();
+        assert!(matches!(&err, StorageError::Conflict(m) if m == "Eva a déjà « Studio » : indique aussi sa part."), "{err}");
+        assert_eq!(h.fingerprint(), before);
+
+        let mine = create_property(s, "regis", fields(" STUDIO ", &[("regis", 0.4), ("eva", 0.6)])).unwrap();
+        assert_eq!((mine.label.as_str(), mine.share), ("STUDIO", 0.4));
+        let eva = eva_copy_by_id(s, "studio");
+        assert_eq!((eva.label.as_str(), eva.share), ("Studio", 0.6), "la copie d'Eva garde son libellé, prend sa part");
+        let r = s.load_data("regis").unwrap();
+        let mine_updates: Vec<_> = r.property_updates.iter().filter(|u| u.property_id == mine.id).map(|u| (u.date, u.estimated_value)).collect();
+        assert_eq!(mine_updates, [(d("2026-03-01"), 150_000.0)], "les relevés d'Eva");
+        let owners = property_owners(s, "regis", &mine.id).unwrap();
+        assert_eq!(owners.owners.iter().map(|o| (o.profile_id.as_str(), o.share)).collect::<Vec<_>>(), [("regis", 0.4), ("eva", 0.6)]);
+        // Le foyer le compte une fois : 40 % + 60 % de la même part nette.
+        let (dr, de) = (dashboard(s, "regis"), dashboard(s, "eva"));
+        assert_eq!(cents(equity(&dr, "STUDIO") + equity(&de, "Studio")), cents(150_000.0));
     }
 
     #[test]

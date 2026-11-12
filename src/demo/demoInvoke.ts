@@ -873,16 +873,34 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     for (const p of d.history) p.total -= was(p.date);
   }
 
-  /** Un bien neuf, une copie par propriétaire (le profil en fait partie). */
+  /** Un bien neuf, une copie par propriétaire (le profil en fait partie). Déjà saisi par des
+   *  membres tous listés : rejoint (property_ops.rs::create_property). */
   function createProperty(pid: string, label: string, purchasePrice: number, owners: PropertyOwner[]): Property {
     const members = householdMembers(pid);
     const clean = checkOwners(label, purchasePrice, owners, members);
     if (!owners.some((o) => o.profile_id === pid)) throw invalid("Tu dois faire partie des propriétaires.");
-    checkFree(members, normalizeLabel(clean), () => undefined);
+    const key = normalizeLabel(clean);
+    checkFree([pid], key, () => undefined);
+    const existing = members.filter((m) => m !== pid).flatMap((m) => {
+      const property = data[m].properties.find((x) => normalizeLabel(x.label) === key);
+      return property ? [{ pid: m, property }] : [];
+    });
+    const unlisted = existing.find((e) => !owners.some((o) => o.profile_id === e.pid));
+    if (unlisted) throw conflict(`${nameOf(unlisted.pid)} a déjà « ${unlisted.property.label.trim()} » : indique aussi sa part.`);
     let mine: Property | null = null;
     for (const o of owners) {
-      const d = profileData(o.profile_id);
+      const copy = existing.find((e) => e.pid === o.profile_id);
+      if (copy) {
+        retouchProperty(o.profile_id, copy.property.id, { share: o.share });
+        continue;
+      }
       const property: Property = { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share, modified_at: stamp() };
+      if (o.profile_id === pid) mine = property;
+      if (existing.length) {
+        addCopy(o.profile_id, property, { pid: existing[0].pid, propertyId: existing[0].property.id });
+        continue;
+      }
+      const d = profileData(o.profile_id);
       d.properties.push(property);
       const equity = purchasePrice * o.share;
       d.net_worth.properties.push({
@@ -891,7 +909,6 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.net_worth.total_equity += equity;
       d.net_worth.total += equity;
       shiftSeries(d.history, today(), equity);
-      if (o.profile_id === pid) mine = property;
     }
     return mine!;
   }

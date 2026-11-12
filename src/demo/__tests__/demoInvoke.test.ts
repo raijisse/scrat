@@ -477,6 +477,21 @@ describe("démo : propriétaires de l'appartement", () => {
     near(await foyerEquity(invoke), full);
   });
 
+  it("créer un bien que l'autre membre a déjà saisi : refus qui dit quoi faire, puis le bien rejoint avec sa part", async () => {
+    const invoke = demo();
+    await invoke("add_property", { label: "Maison de Bretagne", purchasePrice: 250_000, owners: owners(1) });
+    await invoke("set_current_profile", { profileId: "sam" });
+    const sam = (share: number) => [{ profile_id: "sam", share }];
+    await expect(invoke("add_property", { label: "maison de bretagne", purchasePrice: 250_000, owners: sam(0.4) }))
+      .rejects.toMatchObject({ status: 409, message: "Camille a déjà « Maison de Bretagne » : indique aussi sa part." });
+    const joined = await invoke("add_property", { label: "Maison de Bretagne", purchasePrice: 250_000, owners: [...sam(0.4), { profile_id: "camille", share: 0.6 }] });
+    expect(joined.share).toBe(0.4);
+    const c = await all(invoke, "camille");
+    expect(c.properties.filter((p) => p.label === "Maison de Bretagne").map((p) => p.share)).toEqual([0.6]);
+    const read = await invoke("get_property_owners", { profileId: "sam", propertyId: joined.id });
+    expect(read.owners.map((o: { profile_id: string; share: number }) => [o.profile_id, o.share])).toEqual([["sam", 0.4], ["camille", 0.6]]);
+  });
+
   it("créer à deux, refus du serveur, rien d'écrit sur un refus", async () => {
     const invoke = demo();
     const created = await invoke("add_property", { label: " Chalet ", purchasePrice: 200_000, owners: owners(0.5, 0.5) });
