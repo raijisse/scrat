@@ -354,6 +354,31 @@ pub fn skip_occurrence(
     })
 }
 
+/// « Annuler » après « Pas cette fois » : l'échéance passée `date` redevient
+/// due. Une échéance confirmée reste : c'est son opération qu'on supprime.
+pub fn unskip_occurrence(store: &dyn Store, profile: &str, id: &str, date: NaiveDate) -> Result<(), StorageError> {
+    validate_profile_id(profile)?;
+    write_with(store, |uow| {
+        let data = uow.data(profile)?;
+        if !data.plans.iter().any(|p| p.id == id) {
+            return Err(plan_not_found(id));
+        }
+        let at = data
+            .plan_occurrences
+            .iter()
+            .position(|o| o.plan_id == id && o.date == date)
+            .ok_or_else(|| StorageError::NotFound(format!("Pas d'échéance passée le {}", fr(date))))?;
+        if data.plan_occurrences[at].status == OccurrenceStatus::Confirmed {
+            return Err(StorageError::Conflict(format!(
+                "Échéance du {} confirmée : supprime son opération du journal du compte",
+                fr(date)
+            )));
+        }
+        uow.data_mut(profile)?.plan_occurrences.remove(at);
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     //! Les mêmes scénarios sur chaque backend : confirmer (une écriture),
@@ -505,6 +530,7 @@ mod tests {
         due_dates_before_the_shares_history_are_flagged,
         a_stale_close_is_not_proposed_the_price_must_be_typed,
         a_plan_does_not_outlive_its_line,
+        a_skipped_due_date_can_be_put_back,
     );
 
     /// Revue lot 5 : un relevé contient les versements d'avant lui ; chaque
@@ -655,6 +681,24 @@ mod tests {
         let found: Vec<(String, String)> =
             crate::storage::audit::data_orphans("regis", &data).into_iter().map(|o| (o.id, o.missing)).collect();
         assert_eq!(found, [(plan.id.clone(), format!("ligne {}", plan.position_id.clone().unwrap()))]);
+    }
+
+    fn a_skipped_due_date_can_be_put_back(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let plan = dca(s);
+        let before = state(s);
+        skip_occurrence(s, "regis", &plan.id, d("2026-10-05"), today()).unwrap();
+        unskip_occurrence(s, "regis", &plan.id, d("2026-10-05")).unwrap();
+        assert_eq!(state(s), before, "« Annuler » : l'état d'avant");
+        assert!(due(s).iter().any(|(_, date)| *date == d("2026-10-05")), "de nouveau proposée");
+        // Une échéance confirmée ne se remet pas ainsi : on supprime son opération.
+        confirm(s, &plan.id, "2026-10-05", Overrides::default()).unwrap();
+        let confirmed = state(s);
+        assert!(matches!(unskip_occurrence(s, "regis", &plan.id, d("2026-10-05")), Err(StorageError::Conflict(_))));
+        assert!(matches!(unskip_occurrence(s, "regis", &plan.id, d("2026-09-05")), Err(StorageError::NotFound(_))));
+        assert!(matches!(unskip_occurrence(s, "regis", "zzz", d("2026-09-05")), Err(StorageError::NotFound(_))));
+        assert_eq!(state(s), confirmed, "refus : rien d'écrit");
     }
 
     fn a_new_plan_proposes_its_past_months_and_records_nothing(h: &dyn Harness) {

@@ -988,6 +988,18 @@ async fn post_plan_skip(
     Ok(Json(skipped))
 }
 
+/// « Annuler » après « Pas cette fois » : l'échéance redevient due.
+async fn post_plan_unskip(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(request): Json<storage::plan_ops::SkipRequest>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::plan_ops::unskip_occurrence(&*ctx.store, &profile, &id, request.date).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn post_household(
     AxumState(ctx): AxumState<AppCtx>,
     Json(payload): Json<SetHouseholdPayload>,
@@ -1273,6 +1285,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/plans/{profile}/{id}", axum::routing::put(put_plan).delete(delete_plan_handler))
         .route("/api/plans/{profile}/{id}/confirm", post(post_plan_confirm))
         .route("/api/plans/{profile}/{id}/skip", post(post_plan_skip))
+        .route("/api/plans/{profile}/{id}/unskip", post(post_plan_unskip))
         .route("/api/plan-confirmations/{profile}", post(post_plan_confirmations))
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
@@ -2199,6 +2212,7 @@ mod tests {
             ("DELETE", format!("/api/plans/regis/{id}")),
             ("POST", format!("/api/plans/regis/{id}/confirm")),
             ("POST", format!("/api/plans/regis/{id}/skip")),
+            ("POST", format!("/api/plans/regis/{id}/unskip")),
         ] {
             let req = Request::builder()
                 .method(method)
@@ -2267,6 +2281,18 @@ mod tests {
         let skipped: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(skipped["status"], "skipped");
         assert!(skipped.get("operation_id").is_none());
+        // « Annuler » : de nouveau due, puis passée encore.
+        let skip_body = format!(r#"{{"date":"{due_date}"}}"#);
+        let (status, body) = call(owner_req("POST", &format!("/api/plans/regis/{id}/unskip"), &skip_body)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, body) = call(get_as("/api/plans/regis", "owner-token")).await;
+        let view: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(view["occurrences"], serde_json::json!([]));
+        assert_eq!(view["due"][0]["date"], due_date.to_string());
+        let (status, _) = call(owner_req("POST", &format!("/api/plans/regis/{id}/unskip"), &skip_body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "rien à remettre");
+        let (status, _) = call(owner_req("POST", &format!("/api/plans/regis/{id}/skip"), &skip_body)).await;
+        assert_eq!(status, StatusCode::OK);
         let (status, body) = call(owner_req(
             "PUT",
             &format!("/api/plans/regis/{id}"),
