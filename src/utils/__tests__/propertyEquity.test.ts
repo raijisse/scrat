@@ -28,8 +28,11 @@ const scheduled = (date: string) => crdAt(withLoan, "p", date);
 
 describe("propertyEquity — sans prêt : les relevés", () => {
   const data = { properties: [house], property_updates: ups };
-  it("CRD et valeur interpolés entre relevés, tenus hors de leur plage", () => {
-    expect(crdAt(data, "p", "2025-07-02")).toBeCloseTo(250_000 - (10_000 * 182) / 365, 6);
+  it("valeur interpolée entre relevés, CRD tenu jusqu'au relevé suivant ; tenus hors de leur plage", () => {
+    expect(crdAt(data, "p", "2025-07-02")).toBe(250_000);
+    expect(crdAt(data, "p", "2025-12-31")).toBe(250_000);
+    expect(crdAt(data, "p", "2026-01-01")).toBe(240_000);
+    expect(valueAt(data, "p", "2025-07-02")).toBeCloseTo(300_000 + (20_000 * 182) / 365, 6);
     expect(crdAt(data, "p", "2020-01-01")).toBe(250_000);
     expect(valueAt(data, "p", "2030-01-01")).toBe(320_000);
     expect(valueAt({ properties: [house], property_updates: [] }, "p", TODAY)).toBe(300_000);
@@ -64,10 +67,11 @@ describe("propertyEquity — avec un prêt : l'échéancier du serveur", () => {
     // Aujourd'hui, puis à plat.
     expect(equityAt(withLoan, TODAY, TODAY)).toBeCloseTo((320_000 - scheduled(TODAY)) * 0.5, 6);
     expect(equityAt(withLoan, "2030-01-01", TODAY)).toBe(equityAt(withLoan, TODAY, TODAY));
-    // Entre deux échéances : la moitié du chemin au milieu.
+    // Entre deux échéances : le CRD de la précédente, rien n'est remboursé au prorata.
     const a = equityAt(withLoan, "2026-03-05", TODAY);
-    const b = equityAt(withLoan, "2026-04-05", TODAY);
-    expect(equityAt(withLoan, "2026-03-20", TODAY)).toBeCloseTo(a + ((b - a) * 15) / 31, 6);
+    expect(equityAt(withLoan, "2026-03-20", TODAY)).toBeCloseTo(a, 6);
+    expect(equityAt(withLoan, "2026-04-04", TODAY)).toBeCloseTo(a, 6);
+    expect(equityAt(withLoan, "2026-04-05", TODAY)).toBeCloseTo((320_000 - scheduled("2026-04-05")) * 0.5, 6);
     // Sans relevé : le prix d'achat moins l'échéancier, dès le déblocage.
     const bare = { properties: [house], property_updates: [], loans: withLoan.loans };
     expect(equityAt(bare, "2025-02-05", TODAY)).toBeCloseTo((300_000 - scheduled("2025-02-05")) * 0.5, 6);
@@ -148,3 +152,20 @@ function addDays(iso: string, n: number): string {
   const d = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n));
   return d.toISOString().slice(0, 10);
 }
+
+describe("propertyEquity — CRD sans prêt : tenu entre deux relevés (incident du 12/11/2026)", () => {
+  // Bien sans prêt, relevés après chaque échéance (le 28) ; le 12/11 : CRD inchangé.
+  const studio: Property[] = [{ id: "s", label: "Studio", purchase_price: 168_000, share: 1 }];
+  const statements: PropertyUpdate[] = [
+    { id: "a", property_id: "s", date: "2026-10-28", estimated_value: 350_000, crd: 262_034.49 },
+    { id: "b", property_id: "s", date: "2026-11-12", estimated_value: 350_000, crd: 262_034.49 },
+    { id: "c", property_id: "s", date: "2026-12-10", estimated_value: 350_000, crd: 261_049.5 },
+  ];
+  const data = { properties: studio, property_updates: statements };
+  it("la courbe ne fait pas baisser un CRD entre deux relevés", () => {
+    expect(propertyAt(data, "s", "2026-11-30", "2026-12-10")!.crd).toBe(262_034.49);
+    expect(propertyAt(data, "s", "2026-12-09", "2026-12-10")!.crd).toBe(262_034.49);
+    expect(propertyAt(data, "s", "2026-12-10", "2026-12-10")!.crd).toBe(261_049.5);
+    expect(equityAt(data, "2026-11-30", "2026-12-10")).toBeCloseTo(350_000 - 262_034.49, 6);
+  });
+});

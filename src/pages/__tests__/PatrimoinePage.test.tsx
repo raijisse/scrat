@@ -34,7 +34,7 @@ import { PatrimoinePage } from "../PatrimoinePage";
 
 const foyer = (): ScopeValue => ({
   scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, household: null, members: profiles, foyers: [],
-  setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(),
+  setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(), forgetSummaries: vi.fn(),
   chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
 });
 

@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
-import type { DashboardData, DashboardLoan, LoanInsurancePeriod, LoanTarget } from "../../types";
+import type { DashboardLoan, LoanInsurancePeriod } from "../../types";
 import { addMonths, installmentDate, loanView, previewInsurance, previewPayment, validateAdjustment } from "../../utils/loans";
 import { loanCrdAt } from "../../utils/propertyEquity";
 import { parseAmount } from "../../utils/parseAmount";
@@ -9,28 +9,10 @@ import { fmtDate } from "../../utils/format";
 import { operationError } from "../../utils/operations";
 import { AmountInput, Button, Money, Segmented, Sheet } from "../ui";
 import {
-  coOwnerTargets, emptyInsuranceDraft, emptyLoanDraft, insuranceDraftOf, loanDraftOf, readInsuranceDraft, readLoanDraft,
+  emptyInsuranceDraft, emptyLoanDraft, insuranceDraftOf, loanDraftOf, readInsuranceDraft, readLoanDraft,
   type InsuranceDraft, type LoanDraft,
 } from "./loanModel";
-
-/** Les copies d'un bien commun chez les co-déclarants (lues à l'ouverture) ; null pendant la lecture. */
-function useCoOwners(ids: string[], label: string): LoanTarget[] | null {
-  const [targets, setTargets] = useState<LoanTarget[] | null>(ids.length ? null : []);
-  const key = ids.join("|");
-  useEffect(() => {
-    if (!key) return;
-    let live = true;
-    void Promise.allSettled(key.split("|").map((id) => invoke<DashboardData>("get_all_data", { profileId: id }).then((d) => [id, d] as const))).then((rs) => {
-      if (!live) return;
-      const members = Object.fromEntries(rs.flatMap((r) => (r.status === "fulfilled" && r.value[1] ? [r.value] : [])));
-      setTargets(coOwnerTargets(label, members));
-    });
-    return () => {
-      live = false;
-    };
-  }, [key, label]);
-  return targets;
-}
+import { useCoOwners } from "./coOwners";
 
 /**
  * Feuilles des prêts (fiche bien) : ajouter ou modifier un prêt, corriger le

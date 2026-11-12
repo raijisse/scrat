@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import type { Account, Entry, Position, Property, PropertyUpdate } from "../../../types";
 import { countPointItems } from "../../shell/pointItems";
+import { currentOf } from "../../../utils/propertyEquity";
 import {
   buildPointSteps, ceilingOverflow, formatElapsed, habitualSuggestion, nextAvgCost, pointTitle,
-  portfolioValue, quasiStable, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  portfolioValue, quasiStable, recapRows, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
 
@@ -78,7 +79,7 @@ describe("buildPointSteps", () => {
     expect(apt.refs.map((r) => [r.profileId, r.localId])).toEqual([["camille", "apt"], ["sam", "apt"]]);
     expect(apt.share).toBe(1);
     expect(apt.owners).toEqual(["camille", "sam"]);
-    expect(apt.crdMonthly).toBeGreaterThan(0);
+    expect([apt.lastCrd, apt.loanCrd]).toEqual([199510, null]);
   });
 
   it("une AV est ambiguë (écart = versements + marché) ; un livret ne l'est qu'en passant le 1er janvier", () => {
@@ -105,6 +106,26 @@ describe("buildPointSteps", () => {
     input.propertyUpdates.push({ id: "u5", property_id: "camille:apt", date: "2026-11-06", estimated_value: 330000, crd: 199000 });
     expect(buildPointSteps(input, FOYER, NOW).some((s) => s.kind === "property")).toBe(false);
     expect(countPointItems(input, NOW).properties).toBe(0);
+  });
+
+  it("bien commun : copies divergentes le même jour, la copie de référence de la fiche (le profil courant) pré-remplit", () => {
+    // Incident du 12/11/2026 : point du foyer à 15 h 54 (deux copies, CRD
+    // 261 526), correction à 19 h 45 depuis la fiche de Régis (sa copie, 262 034).
+    // Concaténés comme mergeProfiles, profil courant d'abord.
+    const props: Property[] = [
+      { id: "regis:rp", label: "Résidence principale", purchase_price: 300000, share: 0.55 },
+      { id: "eva:rp", label: "Résidence principale", purchase_price: 300000, share: 0.45 },
+    ];
+    const u = (id: string, property_id: string, date: string, crd: number): PropertyUpdate => ({ id, property_id, date, estimated_value: 350000, crd });
+    const propertyUpdates = [
+      u("r1", "regis:rp", "2026-10-28", 262034.49), u("r2", "regis:rp", "2026-11-12", 262034),
+      u("e1", "eva:rp", "2026-10-28", 262034.49), u("e2", "eva:rp", "2026-11-12", 261526),
+    ];
+    const input: PointInput = { accounts: [], entries: [], positions: [], portfolios: {}, properties: props, propertyUpdates };
+    const ctx: OwnerCtx = { isFoyer: true, profileId: "regis", memberOrder: ["regis", "eva"] };
+    const step = buildPointSteps(input, ctx, new Date(2026, 11, 5)).find((s) => s.kind === "property") as PropertyStep;
+    expect(step.lastCrd).toBe(currentOf({ properties: props, property_updates: propertyUpdates }, "regis:rp").crd);
+    expect(step.lastCrd).toBe(262034);
   });
 
   it("une ligne vendue (0 part, gardée pour son historique) n'est pas proposée", () => {
@@ -223,11 +244,21 @@ describe("pré-remplissages", () => {
     expect(shareStep(0.024)).toBeCloseTo(0.001);
   });
 
-  it("CRD : dernier relevé moins le remboursement mensuel depuis", () => {
-    // 2 070 € remboursés en 92 jours → ≈ 937 € en 42 jours
-    const crd = suggestCrd(apt, "2026-11-12");
-    expect(crd).toBeLessThan(199510);
-    expect(crd).toBeGreaterThan(199510 - 1100);
+  it("CRD sans prêt : le dernier relevé tel quel, jamais une part de mensualité au prorata des jours", () => {
+    // Incident du 12/11/2026 : relevés mensuels le 28, CRD −985 € à chaque
+    // échéance ; le point proposait 15 jours de « remboursement » (≈ −500 €)
+    // alors qu'un CRD ne baisse qu'à l'échéance.
+    expect(suggestCrd(apt)).toBe(199510);
+    const monthly = foyerInput();
+    monthly.propertyUpdates = [
+      { id: "m1", property_id: "camille:apt", date: "2026-08-28", estimated_value: 350000, crd: 264004.47 },
+      { id: "m2", property_id: "camille:apt", date: "2026-09-28", estimated_value: 350000, crd: 263019.48 },
+      { id: "m3", property_id: "camille:apt", date: "2026-10-28", estimated_value: 350000, crd: 262034.49 },
+      { id: "m4", property_id: "sam:apt", date: "2026-10-28", estimated_value: 350000, crd: 262034.49 },
+    ];
+    const step = buildPointSteps(monthly, FOYER, NOW).find((s) => s.kind === "property") as PropertyStep;
+    expect(step.loanCrd).toBeNull();
+    expect(suggestCrd(step)).toBe(262034.49);
   });
 });
 
@@ -244,6 +275,21 @@ describe("intro et récap", () => {
     const b = { epargne: 927.4, ajoutes: 0, valorisation: 173.8, residu: 0, delta: 1101.2 };
     expect(recapTiles(b)).toEqual([{ key: "epargne", value: 927 }, { key: "marche", value: 174 }]);
     expect(recapTiles({ ...b, ajoutes: 500, delta: 1601.2 }).map((t) => t.key)).toEqual(["epargne", "marche", "ajoutes"]);
+  });
+
+  it("récap : aucun capital remboursé sans échéance dans la période (CRD tenu entre deux relevés)", () => {
+    const studio: Property[] = [{ id: "s", label: "Studio", purchase_price: 168000, share: 1 }];
+    const u = (id: string, date: string, crd: number): PropertyUpdate => ({ id, property_id: "s", date, estimated_value: 350000, crd });
+    const ups = [u("a", "2026-10-28", 262034.49), u("b", "2026-11-12", 262034.49), u("c", "2026-12-10", 261049.5)];
+    const input: PointInput = { accounts: [], entries: [], positions: [], portfolios: {}, properties: studio, propertyUpdates: ups };
+    const step = buildPointSteps(input, { isFoyer: false, profileId: "x", memberOrder: ["x"] }, new Date(2026, 11, 10), true)
+      .find((s) => s.kind === "property")!;
+    const equity = { properties: studio, property_updates: ups };
+    // Le remboursement se lit au relevé qui le constate (10/12), en entier :
+    // jamais une fraction au prorata des jours (351,78 € avant le correctif).
+    const saved = (from: string, to: string) => recapRows([step], { from, to, perAccount: [] }, equity)[0].saved;
+    expect(saved("2026-11-30", "2026-12-10")).toBeCloseTo(984.99, 6);
+    expect(saved("2026-11-12", "2026-11-30")).toBe(0);
   });
 
   it("quasi stable : moins de 0,1 % du patrimoine en mouvement brut (pas de barre pleine rouge pour −9 €)", () => {

@@ -378,6 +378,21 @@
 .acct-chip-owner {
   padding-left: 4px;
 }
+/* Chip d'un autre propriétaire (vue profil) : ouvre « Modifier le bien ». */
+.prop-chip-btn {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.prop-chip-btn:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
 
 .acct-evo-head {
   display: flex;

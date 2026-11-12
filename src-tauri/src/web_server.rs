@@ -49,11 +49,16 @@ struct AddPropertyUpdatePayload {
     crd: Option<f64>,
 }
 
+/// Avec `owners` : le bien et ses copies chez chaque propriétaire. Sans :
+/// l'ancien corps (une quote-part), celui de l'app Mac déjà installée.
 #[derive(Deserialize)]
 struct AddPropertyPayload {
     label: String,
     purchase_price: f64,
-    share: f64,
+    #[serde(default)]
+    share: Option<f64>,
+    #[serde(default)]
+    owners: Option<Vec<storage::property_ops::PropertyOwner>>,
 }
 
 #[derive(Deserialize)]
@@ -560,14 +565,37 @@ async fn post_property(
     Path(profile): Path<String>,
     Json(payload): Json<AddPropertyPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let property = storage::ops::add_property(&*ctx.store, 
-        &profile,
-        payload.label,
-        payload.purchase_price,
-        payload.share,
-    ).map_err(storage_err)?;
-    // Dashboard will be refreshed on next get_all_data with full portfolio values
+    let property = match (payload.owners, payload.share) {
+        (Some(owners), _) => {
+            let fields = storage::property_ops::PropertyFields { label: payload.label, purchase_price: payload.purchase_price, owners };
+            storage::property_ops::create_property(&*ctx.store, &profile, fields)
+        }
+        (None, Some(share)) => storage::property_ops::add_own_copy(&*ctx.store, &profile, payload.label, payload.purchase_price, share),
+        (None, None) => return Err((StatusCode::BAD_REQUEST, "Indique au moins un propriétaire.".into())),
+    }
+    .map_err(storage_err)?;
     Ok(Json(property))
+}
+
+/// Les copies du bien (quote-parts) et les profils qui peuvent en être propriétaires.
+async fn get_property_owners(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    Ok(Json(storage::property_ops::property_owners(&*ctx.store, &profile, &id).map_err(storage_err)?))
+}
+
+/// Rend la copie du profil, `null` s'il n'est plus propriétaire.
+async fn put_property(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(edit): Json<storage::property_ops::PropertyEdit>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    Ok(Json(storage::property_ops::update_property(&*ctx.store, &profile, &id, edit).map_err(storage_err)?))
 }
 
 async fn post_account_target(
@@ -1215,6 +1243,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/account/{profile}", post(post_account))
         .route("/api/property-update/{profile}", post(post_property_update))
         .route("/api/property/{profile}", post(post_property))
+        .route("/api/property/{profile}/{id}", get(get_property_owners).put(put_property))
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/pace-override/{profile}", post(post_pace_override))
         .route("/api/projection-interest/{profile}", post(post_projection_interest))
@@ -1960,6 +1989,140 @@ mod tests {
         let data = t.store().load_data("regis").unwrap();
         assert!(data.entries.is_empty() && data.operations.is_empty());
         assert_eq!(data.accounts[0].total_deposits, Some(0.0));
+    }
+
+    /// L'ancienne app Mac relève un bien par POST /api/property-update : deux
+    /// relevés le même jour n'en laissent qu'un, le dernier.
+    #[tokio::test]
+    async fn the_old_property_update_route_keeps_one_statement_a_day() {
+        let t = TestServer::new("property-update-same-day");
+        known_profile(&t, "regis");
+        let maison = ops::add_property(t.store(), "regis", "Maison".into(), 300_000.0, 1.0).unwrap();
+        let router = t.router("owner-token");
+        for (value, crd) in [(350_000.0, 261_526.0), (350_000.0, 262_034.0)] {
+            let body = format!(r#"{{"property_id":"{}","date":"2026-11-12","estimated_value":{value},"crd":{crd}}}"#, maison.id);
+            let resp = router.clone().oneshot(owner_req("POST", "/api/property-update/regis", &body)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+        let data = t.store().load_data("regis").unwrap();
+        let same_day: Vec<_> = data.property_updates.iter().map(|u| (u.date.to_string(), u.crd)).collect();
+        assert_eq!(same_day, [("2026-11-12".to_string(), Some(262_034.0))]);
+    }
+
+    #[tokio::test]
+    async fn property_owner_routes_keep_the_old_body_and_map_refusals_to_http_statuses() {
+        let t = TestServer::new("property-owners-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        known_profile(&t, "zoe");
+        let declarant = |p: &str| storage::Declarant {
+            profile_id: p.into(),
+            taxable_income: 0.0,
+            ceiling_mode: storage::CeilingMode::Disabled,
+            ceiling_amount: None,
+        };
+        ops::set_household(
+            t.store(),
+            storage::Household {
+                id: "foyer".into(),
+                label: "Foyer".into(),
+                parts: 2.0,
+                declarants: vec![declarant("regis"), declarant("eva")],
+                mutualize_ceilings: false,
+                modified_at: chrono::Utc::now(),
+            },
+        )
+        .unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let json = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+
+        // Ancien corps (app Mac installée) : une quote-part, aucun contrôle de plus.
+        let (status, body) = call(owner_req("POST", "/api/property/zoe", r#"{"label":"Box","purchase_price":15000,"share":0.5}"#)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!((json(&body)["label"].clone(), json(&body)["share"].clone()), ("Box".into(), 0.5.into()));
+
+        let body = r#"{"label":"Maison","purchase_price":300000,"owners":[{"profile_id":"regis","share":0.55},{"profile_id":"eva","share":0.45}]}"#;
+        let (status, text) = call(owner_req("POST", "/api/property/regis", body)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let id = json(&text)["id"].as_str().unwrap().to_string();
+        assert_eq!(json(&text)["share"], 0.55);
+        assert_eq!(t.store().load_data("eva").unwrap().properties[0].share, 0.45);
+
+        let (status, text) = call(get_as(&format!("/api/property/regis/{id}"), "owner-token")).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let owners = json(&text);
+        assert_eq!(owners["members"], serde_json::json!(["regis", "eva"]));
+        assert_eq!(owners["owners"][1]["profile_id"], "eva");
+        assert_eq!(owners["owners"][1]["share"], 0.45);
+
+        assert_eq!((owners["label"].as_str(), owners["purchase_price"].as_f64()), (Some("Maison"), Some(300_000.0)));
+        // Ce que la fiche a lu : ses copies et leur `modified_at` le plus récent.
+        let seen = |owners: &serde_json::Value| {
+            let copies: Vec<_> =
+                owners["owners"].as_array().unwrap().iter().map(|o| serde_json::json!({"profile_id": o["profile_id"], "property_id": o["property_id"]})).collect();
+            serde_json::json!({"copies": copies, "modified_at": owners["modified_at"]}).to_string()
+        };
+        let read = |profile: &str, id: &str| {
+            let req = get_as(&format!("/api/property/{profile}/{id}"), "owner-token");
+            async move { json(&call(req).await.1) }
+        };
+        let edit = |label: &str, owners: &str, seen: &str| format!(r#"{{"label":"{label}","purchase_price":300000,"owners":{owners},"seen":{seen}}}"#);
+        let opened = seen(&owners);
+        let (status, text) = call(owner_req("PUT", &format!("/api/property/regis/{id}"), &edit("Maison", r#"[{"profile_id":"regis","share":0.6},{"profile_id":"eva","share":0.4}]"#, &opened))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(json(&text)["share"], 0.6);
+        // La même fiche, périmée par son propre enregistrement : 409.
+        let (status, text) = call(owner_req("PUT", &format!("/api/property/regis/{id}"), &edit("Maison", r#"[{"profile_id":"regis","share":1}]"#, &opened))).await;
+        assert_eq!((status, text.as_str()), (StatusCode::CONFLICT, "Le bien a changé, rouvre la fiche."));
+        let (status, _) = call(owner_req("PUT", &format!("/api/property/regis/{id}"), r#"{"label":"Maison","purchase_price":300000,"owners":[]}"#)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "sans `seen` : refusé");
+        let eva_id = owners["owners"][1]["property_id"].as_str().unwrap().to_string();
+        let fresh = seen(&read("eva", &eva_id).await);
+        let (_, text) = call(owner_req("PUT", &format!("/api/property/eva/{eva_id}"), &edit("Maison", r#"[{"profile_id":"regis","share":1}]"#, &fresh))).await;
+        assert_eq!(text, "null", "Eva n'est plus propriétaire");
+
+        // Lecture seule : ni lecture des propriétaires, ni écriture.
+        for (method, uri) in [("GET", format!("/api/property/regis/{id}")), ("PUT", format!("/api/property/regis/{id}")), ("POST", "/api/property/regis".into())] {
+            let req = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(body))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+
+        let before = t.store().load_data("regis").unwrap();
+        let regis_only = r#"[{"profile_id":"regis","share":1}]"#;
+        let now = seen(&read("regis", &id).await);
+        for (method, uri, body, status, word) in [
+            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", r#"[{"profile_id":"regis","share":0.7},{"profile_id":"eva","share":0.4}]"#, &now), StatusCode::BAD_REQUEST, "110"),
+            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", r#"[{"profile_id":"zoe","share":1}]"#, &now), StatusCode::BAD_REQUEST, "foyer"),
+            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", "[]", &now), StatusCode::BAD_REQUEST, "propriétaire"),
+            ("PUT", "/api/property/regis/zzz".into(), edit("Maison", regis_only, &now), StatusCode::NOT_FOUND, "introuvable"),
+            ("POST", "/api/property/regis".into(), edit("maison", regis_only, &now), StatusCode::CONFLICT, "Maison"),
+            ("POST", "/api/property/regis".into(), r#"{"label":"Cave","purchase_price":1}"#.into(), StatusCode::BAD_REQUEST, "propriétaire"),
+            // Ancien corps : ni copie en double, ni bien au-delà de 100 % dans le foyer.
+            ("POST", "/api/property/regis".into(), r#"{"label":"maison","purchase_price":1,"share":0.1}"#.into(), StatusCode::CONFLICT, "a déjà un bien « Maison »"),
+            ("POST", "/api/property/eva".into(), r#"{"label":"Maison","purchase_price":1,"share":0.45}"#.into(), StatusCode::CONFLICT, "145"),
+            ("GET", "/api/property/regis/zzz".into(), String::new(), StatusCode::NOT_FOUND, "introuvable"),
+        ] {
+            let (got, text) = call(owner_req(method, &uri, &body)).await;
+            assert_eq!(got, status, "{method} {uri} {body} → {text}");
+            assert!(text.contains(word), "{text}");
+        }
+        let after = t.store().load_data("regis").unwrap();
+        assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap(), "refus : rien d'écrit");
     }
 
     #[tokio::test]

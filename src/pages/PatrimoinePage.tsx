@@ -5,7 +5,7 @@ import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeCon
 import { Avatar, Button, EmptyState, Glyph, PageHeader, Segmented } from "../components/ui";
 import { patrimoinePath, readPatrimoineFilters, type PatrimoineFilters } from "../components/shell/routes";
 import { AccountForm } from "../components/AccountForm";
-import { NewPropertySheet } from "../components/PropertyForm";
+import { NewPropertySheet } from "../components/patrimoine/PropertySheets";
 import { buildPatrimoine, GROUP_META, type PatrimoineData } from "../components/patrimoine/patrimoineModel";
 import { ClassGroupCard, EnvelopeGroupCard } from "../components/patrimoine/AccountGroupCard";
 import { PatrimoineSummary } from "../components/patrimoine/PatrimoineSummary";
@@ -40,7 +40,7 @@ export function PatrimoinePage() {
   const filters = readPatrimoineFilters(params);
   const navigate = useNavigate();
   const app = useAppData();
-  const { isFoyer, members, scope } = useScope();
+  const { isFoyer, members, scope, forgetSummaries } = useScope();
   const write = useWriteProfile();
   const owners = useOwners();
   const phone = useIsPhone();
@@ -229,7 +229,7 @@ export function PatrimoinePage() {
       )}
 
       {adding === "account" && <AccountForm onClose={() => setAdding(null)} />}
-      {adding === "property" && <NewPropertySheet onClose={() => setAdding(null)} onCreated={() => app.reload()} />}
+      {adding === "property" && <NewPropertySheet onClose={() => setAdding(null)} onCreated={(ids) => { forgetSummaries(ids); void app.reload(); }} />}
     </div>
   );
 }

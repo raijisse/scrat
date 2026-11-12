@@ -35,7 +35,7 @@ import { PropertyDetailPage } from "../PropertyDetailPage";
 
 const scope: ScopeValue = {
   scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: [profiles[0]], foyers: [],
-  setScope: vi.fn(), summaries: {}, loadSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
+  setScope: vi.fn(), summaries: {}, loadSummaries: vi.fn(), forgetSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
 };
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
 const eur = (v: number, decimals = 0) =>
@@ -57,7 +57,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 12, 12));
   invokeMock.mockReset();
-  invokeMock.mockResolvedValue(true);
+  // La fiche lit ses propriétaires (vue profil) : Camille seule ici.
+  invokeMock.mockImplementation(async (cmd: string) =>
+    cmd === "get_property_owners" ? { label: "", purchase_price: 1, owners: [], members: ["camille"], modified_at: "2026-11-01T00:00:00Z" } : true,
+  );
   reload.mockReset();
   reload.mockResolvedValue(undefined);
   app = {
@@ -66,6 +69,9 @@ beforeEach(() => {
   };
 });
 afterEach(() => vi.useRealTimers());
+
+/** Les écritures, sans la lecture des propriétaires de la fiche. */
+const writes = () => invokeMock.mock.calls.filter(([cmd]) => cmd !== "get_property_owners");
 
 describe("Fiche bien — prêt", () => {
   it("une carte par prêt : mensualité assurance comprise, fin datée, restant dû, capital remboursé, coût total", () => {
@@ -108,8 +114,10 @@ describe("Fiche bien — prêt", () => {
     const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
     expect(within(sheet).queryByLabelText("Capital restant dû")).toBeNull();
     expect(flat(sheet.textContent)).toContain(`Restant dû selon ton prêt : ${eur(dl.view.crd_today)}`);
+    await act(async () => {}); // la lecture des biens de Sam (co-déclarant)
     await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
-    expect(invokeMock.mock.calls[0]).toEqual(["apply_operation", {
+    // Sam n'a pas ce bien (sa lecture ne le rend pas) : sa copie n'est pas visée.
+    expect(invokeMock.mock.calls.find(([c]) => c === "apply_operation")).toEqual(["apply_operation", {
       profileId: "camille",
       ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 322500, targets: [{ profile_id: "camille", property_id: id }] }],
     }]);
@@ -120,7 +128,7 @@ describe("Fiche bien — prêt", () => {
     fireEvent.click(screen.getByRole("button", { name: "Supprimer" }));
     const sheet = screen.getByRole("dialog", { name: "Supprimer « Prêt immobilier » ?" });
     await act(async () => { fireEvent.click(within(sheet).getByRole("button", { name: "Supprimer le prêt" })); });
-    expect(invokeMock.mock.calls).toEqual([["delete_loan", { profileId: "camille", loanId: "pret" }]]);
+    expect(writes()).toEqual([["delete_loan", { profileId: "camille", loanId: "pret" }]]);
     expect(reload).toHaveBeenCalled();
   });
 
@@ -132,7 +140,7 @@ describe("Fiche bien — prêt", () => {
     fireEvent.change(within(sheet).getByLabelText("Restant dû"), { target: { value: "185 000" } });
     expect(flat(sheet.textContent)).toMatch(/Selon l'échéancier : .* au 5 nov\. 2026/);
     await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
-    expect(invokeMock.mock.calls).toEqual([["add_loan_adjustment", { profileId: "camille", loanId: "pret", date: "2026-11-05", outstanding: 185000 }]]);
+    expect(writes()).toEqual([["add_loan_adjustment", { profileId: "camille", loanId: "pret", date: "2026-11-05", outstanding: 185000 }]]);
   });
 
   it("« Changer d'assurance » : assureur, date d'effet, taux sur le restant dû", async () => {
@@ -146,7 +154,7 @@ describe("Fiche bien — prêt", () => {
     // 0,08 %/an des 197 876,96 € dus avant l'échéance du 5 déc. 2026, pas 0 (le prêt enregistré a son id).
     expect(flat(sheet.textContent)).toContain(eur(13.19, 2));
     await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
-    expect(invokeMock.mock.calls).toEqual([["add_loan_insurance", {
+    expect(writes()).toEqual([["add_loan_insurance", {
       profileId: "camille", loanId: "pret",
       period: { start_date: "2026-12-05", label: "Nouvel assureur", mode: "rate_on_crd", annual_rate: 0.0008 },
     }]]);

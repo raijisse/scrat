@@ -13,7 +13,7 @@ const pee: CashStep = {
 };
 
 function Harness({ onRead, step = pee }: { onRead: (d: StepDraft) => void; step?: CashStep }) {
-  const [draft, setDraft] = useState(initialDraft(step, TODAY) as Extract<StepDraft, { kind: "cash" }>);
+  const [draft, setDraft] = useState(initialDraft(step) as Extract<StepDraft, { kind: "cash" }>);
   onRead(draft);
   return <CashForm step={step} draft={draft} onDraft={setDraft} today={TODAY} currency="EUR" />;
 }

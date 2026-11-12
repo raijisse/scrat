@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { Account, Op, OperationRecord, PortfolioLine, Position, SearchResult } from "../../types";
-import { AmountInput, Button, Callout, Chip, Money, Sheet, Tabs } from "../ui";
+import { AmountInput, Button, Callout, Chip, Money, Sheet, Tabs, useToast } from "../ui";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
-import { fmtNumber } from "../../utils/format";
+import { fmtDate, fmtNumber } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
 import { holdsSecurities } from "../../utils/accountRows";
 import {
-  applyOps, buyOp, cashOp, coverageStart, fundingOf, inputValue, operationError, reinvestOp, round2, sellOp, settle, updateOp,
+  applyOps, buyOp, cashOp, coverageStart, deleteCreated, fundingOf, inputValue, operationError, reinvestOp, round2, sellOp, settle, updateOp,
+  writtenToast,
 } from "../../utils/operations";
 
 /**
@@ -29,6 +30,11 @@ const TAB_LABEL: Record<OpTab, string> = {
   dividende: "Dividende",
   interets: "Intérêts",
   correction: "Correction",
+};
+
+/** Accord de « enregistré » avec le libellé de l'onglet (la vente, les intérêts). */
+const AGREE: Record<OpTab, "" | "e" | "s"> = {
+  versement: "", retrait: "", achat: "", vente: "e", dividende: "", interets: "s", correction: "e",
 };
 
 const EDIT_TITLE: Record<OpTab, string> = {
@@ -139,6 +145,7 @@ export function OperationSheet({
   const firstLines = lines.length === 0 && cash > 0;
   const [held, setHeld] = useState(init.held ?? firstLines);
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -248,8 +255,14 @@ export function OperationSheet({
     setError(null);
     try {
       const op = build();
-      if (record) await updateOp(record.id, edited(record.request, op), { profileId, expectedCash: cashNow });
-      else await applyOps([op], { profileId, expectedCash: cashNow });
+      const what = `${TAB_LABEL[tab]} du ${fmtDate(op.kind === "position_fix" ? today : op.date)}`;
+      if (record) {
+        await updateOp(record.id, edited(record.request, op), { profileId, expectedCash: cashNow });
+        toast.show(writtenToast(`${what} modifié${AGREE[tab]}`, () => updateOp(record.id, record.request, { profileId }), onDone));
+      } else {
+        const created = await applyOps([op], { profileId, expectedCash: cashNow });
+        toast.show(writtenToast(`${what} enregistré${AGREE[tab]}`, () => deleteCreated(created, { profileId }), onDone));
+      }
     } catch (err) {
       setError(operationError(err));
       setBusy(false);

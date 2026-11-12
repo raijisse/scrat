@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type {
-  ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, RecurringPlan,
+  ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, PropertyOwners,
+  PropertySeen, RecurringPlan,
 } from "../../types";
 import { loanView } from "../../utils/loans";
 import { ApiError } from "../../api-error";
@@ -22,6 +23,11 @@ function seed(withLoans = false): DemoSeed {
 
 function demo(withLoans = false) {
   return createDemoInvoke(seed(withLoans), { today: () => TODAY });
+}
+
+/** Ce que la fiche « Modifier le bien » renvoie de sa lecture. */
+function seenOf(read: PropertyOwners): PropertySeen {
+  return { copies: read.owners.map((o) => ({ profile_id: o.profile_id, property_id: o.property_id })), modified_at: read.modified_at };
 }
 
 async function all(invoke: ReturnType<typeof demo>, profileId = "camille"): Promise<DashboardData> {
@@ -322,6 +328,84 @@ describe("démo : opérations, sans réseau", () => {
   });
 });
 
+describe("démo : un relevé par bien et par jour (comme le serveur)", () => {
+  const today = (d: DashboardData, propertyId: string) =>
+    d.property_updates.filter((u) => u.property_id === propertyId && u.date === TODAY).map((u) => [u.crd, u.operation_id]);
+
+  it("un second relevé le même jour remplace le premier dans chaque copie ; l'annuler le rend", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    const targets = [{ profile_id: "camille", property_id: apt }, { profile_id: "sam", property_id: apt }];
+    const valuation = (crd: number) => ({ ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 323000, crd, targets }] });
+    const [first]: OperationRecord[] = await invoke("apply_operation", valuation(199000));
+    const counts = (await all(invoke)).property_updates.length;
+    const [second]: OperationRecord[] = await invoke("apply_operation", valuation(199500));
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(today(d, apt)).toEqual([[199500, second.id]]);
+      expect(d.net_worth.properties[0].crd).toBe(199500);
+    }
+    expect((await all(invoke)).property_updates).toHaveLength(counts);
+    await invoke("delete_operation", { operationId: second.id });
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(today(d, apt)).toEqual([[199000, first.id]]);
+      expect(d.net_worth.properties[0].crd).toBe(199000);
+    }
+  });
+
+  it("deux appareils : A remplacé par B, A annulé puis B : le jour revient tel qu'avant A (rien d'orphelin)", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    const targets = [{ profile_id: "camille", property_id: apt }, { profile_id: "sam", property_id: apt }];
+    const valuation = (crd: number) => ({ ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 323000, crd, targets }] });
+    const statements = (d: DashboardData) => d.property_updates.map((u) => [u.id, u.date, u.estimated_value, u.crd]);
+    const before = await Promise.all(["camille", "sam"].map(async (p) => statements(await all(invoke, p))));
+    const [a]: OperationRecord[] = await invoke("apply_operation", valuation(199000));
+    const [b]: OperationRecord[] = await invoke("apply_operation", { ...valuation(199500), profileId: "sam" });
+    await invoke("delete_operation", { operationId: a.id });
+    await invoke("delete_operation", { profileId: "sam", operationId: b.id });
+    for (const [i, p] of ["camille", "sam"].entries()) {
+      const d = await all(invoke, p);
+      expect(today(d, apt)).toEqual([]);
+      expect(statements(d)).toEqual(before[i]);
+      expect(d.operations).toEqual([]);
+    }
+  });
+
+  it("l'ancienne route aussi : la dernière saisie du jour, seule", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    await invoke("add_property_update", { propertyId: apt, date: TODAY, estimatedValue: 323000, crd: 199000 });
+    await invoke("add_property_update", { propertyId: apt, date: TODAY, estimatedValue: 324000, crd: 198900 });
+    const d = await all(invoke);
+    expect(d.property_updates.filter((u) => u.date === TODAY).map((u) => [u.estimated_value, u.crd])).toEqual([[324000, 198900]]);
+  });
+});
+
+describe("démo : bien sans prêt relevé chaque mois (incident du 12/11/2026)", () => {
+  const studio = DEMO_PROPERTIES[0];
+
+  it("le studio de Camille : relevés mensuels le 28, CRD en baisse à chaque échéance, sans prêt", async () => {
+    const invoke = createDemoInvoke({ ...seed(true), properties: DEMO_PROPERTIES }, { today: () => TODAY });
+    const d = await all(invoke);
+    expect(d.properties.map((p) => p.label)).toContain(studio.label);
+    expect((d.loans ?? []).some((l) => l.loan.property_id === studio.id)).toBe(false);
+    const ups = d.property_updates.filter((u) => u.property_id === studio.id);
+    expect(ups.map((u) => u.date.slice(8))).toEqual(ups.map(() => "28"));
+    expect(ups.every((u, i) => i === 0 || u.crd < ups[i - 1].crd)).toBe(true);
+    expect(ups.every((u) => u.crd_source === "releve")).toBe(true);
+    const s = d.net_worth.properties.find((p) => p.property_id === studio.id)!;
+    expect(s.crd).toBe(last(ups).crd);
+    expect(s.equity).toBeCloseTo((s.estimated_value - s.crd) * s.share, 6);
+    // Le patrimoine et la courbe le comptent.
+    const without = await all(demo(true));
+    expect(d.net_worth.total).toBeCloseTo(without.net_worth.total + s.equity, 6);
+    expect(last(d.history).total).toBeCloseTo(last(without.history).total + s.equity, 6);
+    expect((await all(invoke, "sam")).properties.map((p) => p.id)).not.toContain(studio.id);
+  });
+});
+
 describe("démo : couverture des commandes", () => {
   it("répond à toutes les commandes du front, sans aucun appel réseau", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -340,6 +424,7 @@ describe("démo : couverture des commandes", () => {
     const [planA, planB, planC]: RecurringPlan[] = await Promise.all(
       [planFields, planFields, { ...planFields, day_of_month: 6 }].map((plan) => invoke("add_plan", { plan })),
     );
+    const apartment: PropertyOwners = await invoke("get_property_owners", { propertyId: DEMO_APARTMENT });
     const ARGS: Record<string, Record<string, unknown> | undefined> = {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
@@ -359,7 +444,12 @@ describe("démo : couverture des commandes", () => {
       set_currency: { currency: "EUR" },
       set_account_envelope: { accountId: "ldds", envelopeType: "ldds" },
       set_account_asset_class: { accountId: "ldds", assetClass: "cash" },
-      add_property: { label: "Studio", purchasePrice: 100000, share: 1 },
+      add_property: { label: "Studio", purchasePrice: 100000, owners: [{ profile_id: "camille", share: 1 }] },
+      get_property_owners: { propertyId: DEMO_APARTMENT },
+      update_property: {
+        propertyId: DEMO_APARTMENT, label: "Appartement Lyon 7e", purchasePrice: 298_000,
+        owners: [{ profile_id: "camille", share: 0.5 }, { profile_id: "sam", share: 0.5 }], seen: seenOf(apartment),
+      },
       add_property_update: { propertyId: d.properties[0].id, date: TODAY, estimatedValue: 1, crd: 0 },
       unlock_badge: { badgeId: "b", date: TODAY },
       set_ultimate_target: { amount: 1 },
@@ -408,6 +498,162 @@ describe("démo : couverture des commandes", () => {
     expect(bundle.profiles.map((p: Profile) => p.id)).toEqual(["camille", "sam"]);
     expect(bundle.data.camille.accounts.length).toBeGreaterThan(0);
     expect(bundle.data.camille.objective_deadline).toMatch(/^\d{4}-12-31$/);
+  });
+});
+
+describe("démo : propriétaires de l'appartement", () => {
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1e-6);
+  const APT = "Appartement Lyon 7e";
+  const owners = (camilleShare: number, samShare?: number) => [
+    { profile_id: "camille", share: camilleShare },
+    ...(samShare != null ? [{ profile_id: "sam", share: samShare }] : []),
+  ];
+  /** « Modifier le bien » depuis une fiche à jour. */
+  const edit = async (invoke: ReturnType<typeof demo>, label: string, list: { profile_id: string; share: number }[], profileId = "camille", propertyId = DEMO_APARTMENT) => {
+    const seen = seenOf(await invoke("get_property_owners", { profileId, propertyId }));
+    return invoke("update_property", { profileId, propertyId, label, purchasePrice: 298_000, owners: list, seen });
+  };
+  const foyerEquity = async (invoke: ReturnType<typeof demo>) => {
+    let t = 0;
+    for (const p of ["camille", "sam"]) t += (await all(invoke, p)).net_worth.properties.reduce((s, x) => s + x.equity, 0);
+    return t;
+  };
+
+  it("lit les copies et le foyer", async () => {
+    const res = await demo(true)("get_property_owners", { propertyId: DEMO_APARTMENT });
+    expect([res.label, res.purchase_price]).toEqual([APT, 298_000]);
+    expect(res.members).toEqual(["camille", "sam"]);
+    expect(res.owners.map((o: { profile_id: string; share: number; loans: number }) => [o.profile_id, o.share, o.loans])).toEqual([["camille", 0.5, 1], ["sam", 0.5, 1]]);
+  });
+
+  it("une fiche périmée (propriétaires ou libellé changés depuis sa lecture) : 409, rien d'écrit", async () => {
+    const invoke = demo(true);
+    const opened = seenOf(await invoke("get_property_owners", { propertyId: DEMO_APARTMENT }));
+    await edit(invoke, "Appart' Lyon", owners(0.5, 0.5), "sam");
+    const before = [await all(invoke), await all(invoke, "sam")];
+    await expect(
+      invoke("update_property", { propertyId: DEMO_APARTMENT, label: APT, purchasePrice: 298_000, owners: owners(1), seen: opened }),
+    ).rejects.toMatchObject({ status: 409, message: "Le bien a changé, rouvre la fiche." });
+    expect([await all(invoke), await all(invoke, "sam")]).toEqual(before);
+  });
+
+  it("changer les parts puis revenir : patrimoine et courbe d'avant", async () => {
+    const invoke = demo(true);
+    const before = { camille: await all(invoke), sam: await all(invoke, "sam") };
+    await edit(invoke, APT, owners(0.6, 0.4));
+    const c = await all(invoke);
+    expect(c.properties[0].share).toBe(0.6);
+    near(c.net_worth.properties[0].equity, before.camille.net_worth.properties[0].equity / 0.5 * 0.6);
+    await edit(invoke, APT, owners(0.5, 0.5), "sam");
+    for (const p of ["camille", "sam"] as const) {
+      const d = await all(invoke, p);
+      near(d.net_worth.total, before[p].net_worth.total);
+      d.history.forEach((pt, i) => near(pt.total, before[p].history[i].total));
+    }
+  });
+
+  it("renommer renomme chaque copie : prêt et foyer restent liés", async () => {
+    const invoke = demo(true);
+    await edit(invoke, "Appart' Lyon", owners(0.5, 0.5));
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect([d.properties[0].label, d.net_worth.properties[0].label]).toEqual(["Appart' Lyon", "Appart' Lyon"]);
+      expect(d.loans?.[0].loan.property_id).toBe(DEMO_APARTMENT);
+    }
+  });
+
+  it("retirer Sam supprime sa copie, ses relevés et son prêt ; le remettre lui rend tout, compté une fois", async () => {
+    const invoke = demo(true);
+    const full = await foyerEquity(invoke);
+    const res = await edit(invoke, APT, owners(1));
+    expect(res.share).toBe(1);
+    const sam = await all(invoke, "sam");
+    expect([sam.properties, sam.property_updates, sam.loans, sam.net_worth.properties]).toEqual([[], [], [], []]);
+    near(await foyerEquity(invoke), full);
+
+    await edit(invoke, APT, owners(0.55, 0.45));
+    const back = await all(invoke, "sam");
+    const camille = await all(invoke);
+    expect(back.properties.map((p) => [p.label, p.share])).toEqual([[APT, 0.45]]);
+    expect(back.property_updates.map((u) => [u.date, u.estimated_value, u.crd])).toEqual(camille.property_updates.map((u) => [u.date, u.estimated_value, u.crd]));
+    expect(back.loans?.map((l) => [l.loan.id, l.loan.property_id])).toEqual([[DEMO_LOANS[0].id, back.properties[0].id]]);
+    near(await foyerEquity(invoke), full);
+  });
+
+  it("créer un bien que l'autre membre a déjà saisi : refus qui dit quoi faire, puis le bien rejoint avec sa part", async () => {
+    const invoke = demo();
+    await invoke("add_property", { label: "Maison de Bretagne", purchasePrice: 250_000, owners: owners(1) });
+    await invoke("set_current_profile", { profileId: "sam" });
+    const sam = (share: number) => [{ profile_id: "sam", share }];
+    await expect(invoke("add_property", { label: "maison de bretagne", purchasePrice: 250_000, owners: sam(0.4) }))
+      .rejects.toMatchObject({ status: 409, message: "Camille a déjà « Maison de Bretagne » : indique aussi sa part." });
+    const joined = await invoke("add_property", { label: "Maison de Bretagne", purchasePrice: 250_000, owners: [...sam(0.4), { profile_id: "camille", share: 0.6 }] });
+    expect(joined.share).toBe(0.4);
+    const c = await all(invoke, "camille");
+    expect(c.properties.filter((p) => p.label === "Maison de Bretagne").map((p) => p.share)).toEqual([0.6]);
+    const read = await invoke("get_property_owners", { profileId: "sam", propertyId: joined.id });
+    expect(read.owners.map((o: { profile_id: string; share: number }) => [o.profile_id, o.share])).toEqual([["sam", 0.4], ["camille", 0.6]]);
+  });
+
+  it("un relevé au journal copié chez un nouveau propriétaire suit son opération : la supprimer l'enlève de chaque copie", async () => {
+    const invoke = demo(true);
+    await edit(invoke, APT, owners(1));
+    const [op]: OperationRecord[] = await invoke("apply_operation", {
+      ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 400_000, targets: [{ profile_id: "camille", property_id: DEMO_APARTMENT }] }],
+    });
+    await edit(invoke, APT, owners(0.5, 0.5));
+    const sam = await all(invoke, "sam");
+    expect(sam.operations?.map((o) => o.id)).toEqual([op.id]);
+    const values = (d: DashboardData) => d.property_updates.map((u) => [u.date, u.estimated_value]).sort();
+    expect(values(sam)).toEqual(values(await all(invoke)));
+    await invoke("delete_operation", { operationId: op.id });
+    const [c, s2] = [await all(invoke), await all(invoke, "sam")];
+    expect(values(s2)).toEqual(values(c));
+    expect(values(c).some(([, v]) => v === 400_000)).toBe(false);
+    expect([c.operations, s2.operations]).toEqual([[], []]);
+  });
+
+  it("Sam retiré : l'opération commune de Camille ne vise plus sa copie et se rejoue", async () => {
+    const invoke = demo(true);
+    const targets = [{ profile_id: "camille", property_id: DEMO_APARTMENT }, { profile_id: "sam", property_id: DEMO_APARTMENT }];
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 400_000, targets }] });
+    await edit(invoke, APT, owners(1));
+    const kept = (await all(invoke)).operations!.find((o) => o.id === op.id)!;
+    expect(kept.effects.every((e) => e.type !== "property_update" || e.profile_id === "camille")).toBe(true);
+    expect(kept.request.kind === "property_valuation" && kept.request.targets).toEqual([targets[0]]);
+    await invoke("update_operation", { operationId: op.id, op: { kind: "property_valuation", date: TODAY, estimated_value: 410_000, targets: [targets[0]] } });
+    expect((await all(invoke)).property_updates.some((u) => u.estimated_value === 410_000)).toBe(true);
+    expect((await all(invoke, "sam")).operations).toEqual([]);
+  });
+
+  it("« séparer » renomme la seule copie du profil, sur un nouveau nom", async () => {
+    const invoke = demo(true);
+    const seen = seenOf(await invoke("get_property_owners", { propertyId: DEMO_APARTMENT }));
+    const separate = (label: string, list = owners(0.5)) =>
+      invoke("update_property", { propertyId: DEMO_APARTMENT, label, purchasePrice: 298_000, owners: list, seen, detach: true });
+    await expect(separate(APT.toUpperCase())).rejects.toThrow("Change le nom pour séparer les biens.");
+    await expect(separate("Lyon 7e", owners(0.5, 0.5))).rejects.toThrow("Pour séparer, indique seulement ta part.");
+    // Le prêt de l'appartement est le même chez Sam : il les lie encore.
+    await expect(separate("Lyon 7e")).rejects.toMatchObject({ status: 409, message: "Prêt commun « Prêt immobilier » : supprime-le avant de séparer les biens." });
+    await invoke("delete_loan", { loanId: DEMO_LOANS[0].id });
+    const fresh = seenOf(await invoke("get_property_owners", { propertyId: DEMO_APARTMENT }));
+    const done = await invoke("update_property", { propertyId: DEMO_APARTMENT, label: "Lyon 7e", purchasePrice: 298_000, owners: owners(0.5), seen: fresh, detach: true });
+    expect([done.label, done.share]).toEqual(["Lyon 7e", 0.5]);
+    const sam = await all(invoke, "sam");
+    expect(sam.properties.map((p) => [p.label, p.share])).toEqual([[APT, 0.5]]);
+    expect((await invoke("get_property_owners", { propertyId: DEMO_APARTMENT })).owners).toHaveLength(1);
+  });
+
+  it("créer à deux, refus du serveur, rien d'écrit sur un refus", async () => {
+    const invoke = demo();
+    const created = await invoke("add_property", { label: " Chalet ", purchasePrice: 200_000, owners: owners(0.5, 0.5) });
+    expect([created.label, created.share]).toEqual(["Chalet", 0.5]);
+    expect((await all(invoke, "sam")).properties.map((p) => p.label)).toContain("Chalet");
+    const before = await all(invoke);
+    await expect(invoke("add_property", { label: "chalet", purchasePrice: 1, owners: owners(1) })).rejects.toThrow("Camille a déjà un bien « Chalet ».");
+    await expect(edit(invoke, APT, owners(0.6, 0.5))).rejects.toThrow("Total des parts : 110 %, au plus 100 %.");
+    await expect(edit(invoke, "Chalet", owners(0.5, 0.5))).rejects.toMatchObject({ status: 409 });
+    expect(await all(invoke)).toEqual(before);
   });
 });
 

@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { AmountInput, Callout, Card, Chip, Money } from "../ui";
+import { propertyPath } from "../shell/routes";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import {
@@ -18,8 +20,9 @@ export type StepDraft =
 const amount = (n: number) => fmtNumber(n, { decimals: 2 });
 const qty = (n: number) => fmtNumber(n, { maxDecimals: 8 });
 
-/** Saisie pré-remplie : le dernier solde, les parts détenues, la valeur et le CRD estimés. */
-export function initialDraft(step: PointStep, today: string): StepDraft {
+/** Saisie pré-remplie : le dernier solde, les parts détenues, la dernière valeur et le
+ *  dernier CRD (celui du prêt s'il y en a un). Enregistrer écrit exactement ces champs. */
+export function initialDraft(step: PointStep): StepDraft {
   if (step.kind === "cash") return { kind: "cash", balance: amount(step.lastCash), contribution: amount(0), touched: false };
   if (step.kind === "portfolio") {
     return {
@@ -31,12 +34,12 @@ export function initialDraft(step: PointStep, today: string): StepDraft {
       shares: step.positions.map((p) => qty(p.shares)),
     };
   }
-  return { kind: "property", value: amount(step.lastValue), crd: amount(suggestCrd(step, today)) };
+  return { kind: "property", value: amount(step.lastValue), crd: amount(suggestCrd(step)) };
 }
 
 /** Le brouillon a-t-il été modifié (quitter demande alors confirmation) ? */
-export function isDirty(step: PointStep, draft: StepDraft, today: string): boolean {
-  return JSON.stringify(draft) !== JSON.stringify(initialDraft(step, today));
+export function isDirty(step: PointStep, draft: StepDraft): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(initialDraft(step));
 }
 
 const num = (s: string) => parseAmount(s);
@@ -70,15 +73,6 @@ export function readDraft(step: PointStep, draft: StepDraft, today: string): Ste
   return null;
 }
 
-/** « Inchangé » : les valeurs du dernier relevé (le CRD suit son remboursement). */
-export function unchangedValues(step: PointStep, today: string): StepValues {
-  if (step.kind === "cash") return { kind: "cash", balance: step.lastCash, contribution: 0 };
-  if (step.kind === "portfolio") {
-    return { kind: "portfolio", cash: step.lastCash, contribution: 0, shares: step.positions.map((p) => p.shares) };
-  }
-  return { kind: "property", value: step.lastValue, crd: step.loanCrd != null ? null : suggestCrd(step, today) };
-}
-
 // ─── Champs ──────────────────────────────────────────────────────────────────
 
 function Field({
@@ -89,6 +83,7 @@ function Field({
   value,
   onChange,
   inputRef,
+  last = false,
   children,
 }: {
   id: string;
@@ -98,6 +93,8 @@ function Field({
   value: string;
   onChange: (raw: string) => void;
   inputRef?: React.Ref<HTMLInputElement>;
+  /** Dernier champ de l'étape : seul lui enregistre sur Entrée (enterToNextField). */
+  last?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -112,7 +109,7 @@ function Field({
           id={id}
           value={value}
           onChange={(raw) => onChange(raw)}
-          enterKeyHint="next"
+          enterKeyHint={last ? "done" : "next"}
           onFocus={(e) => e.currentTarget.select()}
         />
         <span className="pt-cur" aria-hidden="true">€</span>
@@ -205,6 +202,7 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
         label={sinceLabel(step.lastDate)}
         value={shown}
         onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
+        last
       >
         {offer && (
           <div className="pt-hint">
@@ -245,12 +243,14 @@ function Stepper({
   value,
   step,
   onChange,
+  last = false,
 }: {
   id: string;
   label: string;
   value: string;
   step: number;
   onChange: (raw: string) => void;
+  last?: boolean;
 }) {
   const n = num(value);
   const bump = (d: number) => {
@@ -268,7 +268,7 @@ function Stepper({
         className="pt-stepper-input num"
         type="text"
         inputMode="decimal"
-        enterKeyHint="next"
+        enterKeyHint={last ? "done" : "next"}
         autoComplete="off"
         aria-label={`Parts de ${label}`}
         value={value}
@@ -365,6 +365,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
               value={draft.shares[i]}
               step={shareStep(p.shares)}
               onChange={(raw) => onDraft({ ...draft, shares: draft.shares.map((s, k) => (k === i ? raw : s)) })}
+              last={i === step.positions.length - 1}
             />
           </div>
         ))}
@@ -379,12 +380,18 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
 
 // ─── Bien immobilier ─────────────────────────────────────────────────────────
 
-export function PropertyForm({ step, draft, onDraft, today, currency }: FormProps<PropertyStep, Extract<StepDraft, { kind: "property" }>>) {
+export function PropertyForm({
+  step, draft, onDraft, today, currency, onLeaveTo,
+}: FormProps<PropertyStep, Extract<StepDraft, { kind: "property" }>> & {
+  /** Quitter le point vers `to` (confirmation si la saisie n'est pas enregistrée). */
+  onLeaveTo?: (to: string) => void;
+}) {
   const ref = useAutofocus(step.key);
+  const loanLink = `${propertyPath(step.refs[0].id)}?pret=ajouter`;
   const value = num(draft.value);
   const crd = step.loanCrd ?? num(draft.crd);
-  const suggested = suggestCrd(step, today);
-  const repaid = step.lastCrd - suggested;
+  // Remboursé d'après la saisie seulement : sans prêt, rien n'est estimé.
+  const repaid = step.loanCrd == null && Number.isFinite(crd) ? Math.round((step.lastCrd - crd) * 100) / 100 : 0;
   return (
     <>
       <Field
@@ -395,6 +402,7 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         value={draft.value}
         onChange={(raw) => onDraft({ ...draft, value: raw })}
         inputRef={ref}
+        last={step.loanCrd != null}
       />
       {step.loanCrd != null ? (
         <div className="pt-field">
@@ -413,8 +421,9 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         aside={<>{was(step.lastDate)} : <Money value={step.lastCrd} currency={currency} /></>}
         value={draft.crd}
         onChange={(raw) => onDraft({ ...draft, crd: raw })}
+        last
       >
-        {repaid > 0 && num(draft.crd) === suggested && (
+        {repaid > 0 && (
           <div className="pt-hint">
             <Chip variant="violet" num size="md">
               {/* Montant remboursé, positif : « −953 € de capital remboursé » se contredisait. */}
@@ -423,8 +432,22 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
             <span>de capital remboursé</span>
           </div>
         )}
+        <div className="pt-hint">
+          <Link
+            className="pt-link"
+            to={loanLink}
+            onClick={(e) => {
+              if (!onLeaveTo) return;
+              e.preventDefault();
+              onLeaveTo(loanLink);
+            }}
+          >
+            Ajouter le prêt
+          </Link>
+        </div>
       </Field>
       )}
+      {step.lastDate === today && <p className="pt-hint">Remplace le relevé du {fmtDate(today)}.</p>}
       <Card className="pt-total">
         <span className="u-muted">
           {step.owners.length > 1 ? "Part du foyer" : "Ta part nette"} ({fmtPct(step.share * 100, { decimals: 0 })})

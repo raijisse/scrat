@@ -55,7 +55,7 @@ Disposition du dossier, format versionné, export et restauration : voir
 | Module | Rôle |
 |--------|------|
 | `web_server.rs` | routes HTTP, authentification (code propriétaire / partage en lecture seule), `/healthz`, démarrage (`SCRAT_BIND`, `SCRAT_PORT`) |
-| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `operations.rs` (opérations atomiques : un geste = une écriture, soldes calculés au moment d'écrire, effets notés pour annuler ou modifier, PRU rejoué dans l'ordre du journal ; routes `/api/operation/{profile}` ; les anciennes routes de saisie décalent aussi les soldes calculés qui suivent et refusent (409) la saisie d'une opération), `loan_ops.rs` (prêts, corrections du restant dû, périodes d'assurance ; bien commun : une copie par profil sous le même id ; routes `/api/loan`, `/api/loan-adjustment`, `/api/loan-insurance`), `plan_ops.rs` (versements programmés : plan, confirmation d'une échéance = l'opération et l'échéance dans la même écriture, échéance passée ; routes `/api/plans`), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
+| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `operations.rs` (opérations atomiques : un geste = une écriture, soldes calculés au moment d'écrire, effets notés pour annuler ou modifier, PRU rejoué dans l'ordre du journal ; routes `/api/operation/{profile}` ; les anciennes routes de saisie décalent aussi les soldes calculés qui suivent et refusent (409) la saisie d'une opération), `loan_ops.rs` (prêts, corrections du restant dû, périodes d'assurance ; bien commun : une copie par profil sous le même id ; routes `/api/loan`, `/api/loan-adjustment`, `/api/loan-insurance`), `property_ops.rs` (propriétaires d'un bien : copies reliées par le libellé normalisé, quote-parts, renommage, propriétaire ajouté ou retiré, en une écriture ; route `/api/property`), `plan_ops.rs` (versements programmés : plan, confirmation d'une échéance = l'opération et l'échéance dans la même écriture, échéance passée ; routes `/api/plans`), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
 | `cli.rs`, `verify.rs` | choix du stockage au démarrage (`SCRAT_STORAGE=json\|sqlite`, json par défaut) et commandes d'exploitation de `scrat-server` (`--verify-storage`, `--migrate-storage`, `--dump-json`, `--backup-db`, `--restore-db`, `--print-login-url`, `--purge-orphans`) ; le vérificateur compare les agrégats puis les tableaux de bord (`commands::frozen_inputs` + `assemble_dashboard`) des deux stores |
 | `ctx.rs` | `AppCtx` : store + cours en direct + cache des clôtures, construit par `scrat-server` |
 | `backup.rs` | export d'une instance en un fichier, restauration validée |
@@ -77,6 +77,20 @@ Prêts (propriétaire seulement, une écriture par geste ; taux en décimal, 0,0
 | `DELETE /api/loan-adjustment/{profil}/{id}` | — | `true` |
 | `POST /api/loan-insurance/{profil}` | `{loan_id, start_date, label, mode: fixed\|rate_on_crd, monthly?, annual_rate?}` | la période |
 | `PUT` / `DELETE /api/loan-insurance/{profil}/{id}` | période sans `loan_id` / — | la période / `true` |
+
+Biens (un bien commun = une copie par profil propriétaire, reliées par le libellé normalisé :
+`normalizeLabel` côté front, `property_ops::property_key` côté serveur, même règle — trim, NFD, marques
+U+0300–U+036F retirées, minuscules ; parts en fraction, 0,55 = 55 %) :
+
+| Route | Corps | Rend |
+|-------|-------|------|
+| `POST /api/property/{profil}` | `{label, purchase_price, owners: [{profile_id, share}]}` — le profil en fait partie, une copie chacun ; déjà saisi par des membres du foyer tous listés : rejoint (leurs copies prennent leur part, les autres propriétaires reçoivent une copie complète), sinon 409 « Eva a déjà « Studio » : indique aussi sa part. » ; ancien corps `{label, purchase_price, share}` gardé (app Mac installée) : la copie du profil seule, 409 si le profil a déjà ce libellé normalisé ou si le bien dépasserait 100 % dans le foyer | la copie du profil |
+| `GET /api/property/{profil}/{id}` | — | `{label, purchase_price, owners: [{profile_id, property_id, share, statements, loans}], members, modified_at}` (copie du profil, `modified_at` le plus récent des copies ; propriétaire seulement) |
+| `PUT /api/property/{profil}/{id}` | comme `POST`, plus `seen: {copies: [{profile_id, property_id}], modified_at}` tel que lu par `GET` (copies ou `modified_at` changés depuis → 409 « Le bien a changé, rouvre la fiche. ») : libellé et prix dans chaque copie s'ils changent, quote-part de chacun ; un nouveau propriétaire reçoit les relevés (ids neufs ; un relevé du journal entre dans son opération, chez chaque profil qui l'enregistre) et les prêts (mêmes ids) du bien du profil ; un co-déclarant retiré perd sa copie, ses relevés et ses prêts, et sa copie quitte les opérations des autres journaux. `detach: true` (« Séparer les biens », homonymes saisis chacun de son côté) : seule la copie du profil est renommée (nouveau libellé normalisé obligatoire, 409 s'il est pris ou si un prêt est commun), aucune autre n'est retirée, chaque relevé commun ne vise plus que la copie de son journal | la copie du profil, `null` s'il n'est plus propriétaire |
+
+Refus : nom vide, prix ≤ 0, aucun propriétaire, part hors de (0, 100 %], total > 100 % (le reste peut
+être hors foyer), propriétaire hors du foyer du profil (400) ; un autre bien du même libellé normalisé
+chez un membre du foyer, ou deux copies du bien chez un même membre (409).
 
 `/api/all` : `loans: [{loan, adjustments, insurance_periods, view}]` (`view` = `LoanView` : mensualité,
 fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût total, échéancier) ;
@@ -135,6 +149,13 @@ cost, remainder}}]`).
   l'onglet Accueil ; fiche compte : carte « Programmés » (`PlansCard.tsx`, `PlanSheet.tsx`) dès qu'il y a
   un plan, le premier se programme depuis « Gérer le compte ». Objectifs : les plans actifs d'un compte
   remplacent son rythme moyen dans les projections (`withPlans`), une puce dit lequel.
+- Propriétaires d'un bien (`components/patrimoine/PropertySheets.tsx`, `PropertyOwnersEditor.tsx`,
+  règles dans `utils/propertyOwners.ts`) : création et « Modifier le bien » (profil et foyer, depuis la
+  copie affichée), une part par membre du foyer, dans l'ordre des profils ; retirer un propriétaire se
+  confirme par « Supprimer » (jamais par Entrée ni par le clic qui ouvre la confirmation) ; la fiche renvoie
+  ce qu'elle a lu (`seen`) et se relit sur un 409. En vue profil, la fiche bien lit ses propriétaires et
+  montre les autres en chips (« Sam · 50 % »), qui ouvrent « Modifier le bien ». Après une écriture qui
+  touche d'autres profils (bien, prêt), leurs résumés du sélecteur sont oubliés (`forgetSummaries`).
 - Prêts sur la fiche bien (`components/patrimoine/LoansSection.tsx`, `LoanSheets.tsx`) : une carte par
   prêt, échéancier par année, une requête par geste (`add_loan`, `update_loan`, `delete_loan`,
   `add/delete_loan_adjustment`, `add/update/delete_loan_insurance`). Avec un prêt, « Mettre à jour » et

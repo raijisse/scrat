@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { Account, AssetClass, PortfolioLine } from "../../types";
-import { AmountInput, Button, Callout, Chip, KeyValueList, Money, RichText, Sheet } from "../ui";
+import { AmountInput, Button, Callout, Chip, KeyValueList, Money, RichText, Sheet, useToast } from "../ui";
 import { CLASS_LABELS } from "../../utils";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
@@ -10,7 +10,7 @@ import { frenchDay } from "../../utils/growth";
 import { OPERATION_LABEL, sharesLabel, type Operation } from "../../utils/accountHistory";
 import { holdsSecurities } from "../../utils/accountRows";
 import {
-  applyOps, deleteOp, inputValue, operationError, positionFixOp, releveOp, round2, settle, updateOp,
+  applyOps, deleteCreated, deleteOp, inputValue, operationError, positionFixOp, releveOp, round2, settle, updateOp, writtenToast,
 } from "../../utils/operations";
 import type { Editing } from "./OperationSheet";
 
@@ -40,6 +40,7 @@ export function UpdateBalanceSheet({
   editing?: Editing;
 }) {
   const today = todayLocalIso();
+  const toast = useToast();
   const req = editing?.record.request.kind === "releve" ? editing.record.request : null;
   // En modification, les espèces d'avant le relevé : l'écart en part.
   const cash = editing ? round2(cashNow - editing.cashDelta) : cashNow;
@@ -66,9 +67,12 @@ export function UpdateBalanceSheet({
     const op = releveOp({ accountId: account.id, date, balance: b, contribution: v, deductible: isPer && v > 0 && deductible });
     try {
       if (editing && req && op.kind === "releve") {
-        await updateOp(editing.record.id, { ...req, date, balance: op.balance, contribution: op.contribution, deductible: op.deductible }, { profileId, expectedCash: cashNow });
+        const id = editing.record.id;
+        await updateOp(id, { ...req, date, balance: op.balance, contribution: op.contribution, deductible: op.deductible }, { profileId, expectedCash: cashNow });
+        toast.show(writtenToast(`Relevé du ${fmtDate(date)} modifié`, () => updateOp(id, req, { profileId }), onDone));
       } else {
-        await applyOps([op], { profileId, expectedCash: cashNow });
+        const created = await applyOps([op], { profileId, expectedCash: cashNow });
+        toast.show(writtenToast(`Relevé du ${fmtDate(date)} enregistré`, () => deleteCreated(created, { profileId }), onDone));
       }
       await settle(onDone);
       onClose();
@@ -138,6 +142,7 @@ export function PositionSheet({
   profileId?: string;
 }) {
   const p = line.position;
+  const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [shares, setShares] = useState(inputValue(p.shares, 6));
   const [pru, setPru] = useState(inputValue(p.avg_cost, 4));
@@ -155,7 +160,8 @@ export function PositionSheet({
     setBusy(true);
     setError(null);
     try {
-      await applyOps([positionFixOp(p, { shares: n, avgCost: c, assetClass: cls })], { profileId });
+      const created = await applyOps([positionFixOp(p, { shares: n, avgCost: c, assetClass: cls })], { profileId });
+      toast.show(writtenToast(`Ligne ${p.ticker} corrigée`, () => deleteCreated(created, { profileId }), onDone));
       await settle(onDone);
       onClose();
     } catch (err) {

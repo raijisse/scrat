@@ -35,7 +35,7 @@ function scope(over: Partial<ScopeValue> = {}): ScopeValue {
   return {
     scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: [],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    foyers: [FOYER as any], setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(),
+    foyers: [FOYER as any], setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(), forgetSummaries: vi.fn(),
     chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
     ...over,
   };

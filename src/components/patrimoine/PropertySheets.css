@@ -1,0 +1,51 @@
+.prop-owners {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.prop-owners > legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.prop-owner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 120px;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.prop-owner-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prop-owner-pct {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.prop-owner-pct .pat-input {
+  text-align: right;
+}
+.prop-owner-total {
+  display: flex;
+  justify-content: space-between;
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--border);
+  font-weight: var(--fw-medium);
+}
+.prop-owner-total .num {
+  /* Aligné sur les champs, avant le « % » de chaque ligne. */
+  padding-right: 2px;
+}
+.prop-confirm {
+  font-size: var(--fs-3);
+  color: var(--red);
+}

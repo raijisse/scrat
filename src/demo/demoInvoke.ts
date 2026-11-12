@@ -2,7 +2,8 @@ import type { CommandMap, WebCommand } from "../command-map";
 import type {
   Account, ConfirmedOccurrence, DailyPoint, DashboardData, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
-  PortfolioLine, Position, Profile, Property, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult,
+  PortfolioLine, Position, Profile, Property, PropertyOwner, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
+  SearchResult, ShareLink, SimResult,
 } from "../types";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
@@ -10,6 +11,8 @@ import { coverageStart, lastAnchorDate, round2, round6 } from "../utils/operatio
 import { loanView, validateAdjustment, validateInsurance, validateLoan } from "../utils/loans";
 import { dueDates, planDate, presetById, propose } from "../utils/plans";
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
+import { normalizeLabel } from "../utils/mergeProfiles";
+import { ownersError } from "../utils/propertyOwners";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
@@ -36,6 +39,8 @@ export interface DemoSeed {
   loans?: DemoLoan[];
   /** Versements programmés posés au démarrage. */
   plans?: DemoPlan[];
+  /** Biens fictifs ajoutés au démarrage, avec leurs relevés (une copie par propriétaire). */
+  properties?: DemoProperty[];
 }
 
 /** Sans `start_date`, le plan part de sa dernière date passée : une échéance due à l'ouverture. */
@@ -43,6 +48,15 @@ export interface DemoPlan {
   profile_id: string;
   id: string;
   fields: Omit<PlanFields, "start_date"> & { start_date?: string };
+}
+
+export interface DemoProperty {
+  id: string;
+  label: string;
+  purchase_price: number;
+  share: number;
+  owners: string[];
+  statements: { date: string; estimated_value: number; crd: number }[];
 }
 
 export interface DemoLoan {
@@ -214,6 +228,22 @@ function accountOfOp(d: DashboardData, op: Op): string | null {
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+/** Ce que rendra `heir` une fois `gone` annulé : ses relevés sans `gone`, plus
+ *  ceux que `gone` avait remplacés, chacun à son rang (operations.rs::hand_over). */
+function handedOver(heir: ReplacedStatement[], gone: string, goneReplaced: ReplacedStatement[]): ReplacedStatement[] {
+  const k = heir.findIndex((r) => r.update.id === gone);
+  if (k < 0) return heir;
+  const at = heir[k].index;
+  const kept = heir
+    .filter((_, i) => i !== k)
+    .map((r) => {
+      let index = r.index > at ? r.index - 1 : r.index;
+      for (const g of goneReplaced) if (g.index <= index) index += 1;
+      return { index, update: r.update };
+    });
+  return [...kept, ...goneReplaced.map(clone)].sort((x, y) => x.index - y.index);
+}
+
 export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): InvokeFn {
   const today = opts.today ?? todayLocalIso;
   const profiles: Profile[] = clone(seed.profiles);
@@ -223,7 +253,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   let current = profiles[0]?.id ?? "";
   let seq = 0;
   const newId = () => `demo-${Date.now().toString(36)}-${++seq}`;
-  const stamp = () => new Date().toISOString();
+  let lastStamp = 0;
+  /** Strictement croissant : une écriture de bien périme les fiches ouvertes avant elle. */
+  const stamp = () => new Date((lastStamp = Math.max(Date.now(), lastStamp + 1))).toISOString();
   /** CRD saisi de chaque relevé (`profil|relevé`) ; null : saisi sous un prêt, sans CRD. */
   const typedCrd = new Map<string, number | null>();
   /** Échéances enregistrées (confirmées ou passées), par profil. */
@@ -429,8 +461,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       for (const t of op.targets) {
         const td = profileData(t.profile_id);
         if (!td.properties.some((x) => x.id === t.property_id)) throw invalid(`Bien inconnu : « ${t.property_id} »`);
-        const u = valuate(t.profile_id, t.property_id, op.date, op.estimated_value, op.crd ?? null, id);
-        effects.push({ type: "property_update", profile_id: t.profile_id, update_id: u.id });
+        const { update: u, replaced } = valuate(t.profile_id, t.property_id, op.date, op.estimated_value, op.crd ?? null, id);
+        effects.push({ type: "property_update", profile_id: t.profile_id, update_id: u.id, ...(replaced.length ? { replaced } : {}) });
       }
       const r = record(op.date, null);
       for (const t of op.targets) (profileData(t.profile_id).operations ??= []).push(t.profile_id === pid ? r : clone(r));
@@ -590,7 +622,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           break;
         }
         case "property_update":
-          if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id);
+          if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id, e.replaced);
           break;
         default:
           break;
@@ -681,33 +713,85 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.net_worth.total_equity += delta;
       d.net_worth.total += delta;
     }
-    const curve = (x: EquityData) => equityCurve({ ...x, properties: [property] }, today());
-    const after = curve({ properties: [property], property_updates: d.property_updates, loans: d.loans });
-    const was = curve(before);
+    const after = equityCurve({ properties: [property], property_updates: d.property_updates, loans: d.loans }, today());
+    // `before` garde sa propre copie du bien : une quote-part ou un prix changés comptent.
+    const was = equityCurve(before, today());
     for (const p of d.history) p.total += after(p.date) - was(p.date);
   }
 
-  /** Relevé de bien : sous un prêt, aucun CRD n'est gardé (l'échéancier fait foi). */
-  function valuate(pid: string, propertyId: string, date: string, estimatedValue: number, crd: number | null, operationId?: string): PropertyUpdate {
+  /** Relevé de bien : sous un prêt, aucun CRD n'est gardé (l'échéancier fait
+   *  foi). Un relevé par bien et par jour : ceux du jour sont remplacés, et
+   *  rendus (à leur rang) par l'annulation, comme take_same_day_statements. */
+  function valuate(
+    pid: string, propertyId: string, date: string, estimatedValue: number, crd: number | null, operationId?: string,
+  ): { update: PropertyUpdate; replaced: ReplacedStatement[] } {
     const d = profileData(pid);
     const before = snapshotProperty(d, propertyId);
+    // Lu avant le remplacement : sans CRD saisi, celui du relevé remplacé reste.
+    const typed = hasLoans(d, propertyId) ? null : crd ?? knownCrd(pid, d, propertyId, date);
+    const sameDay = (u: PropertyUpdate) => u.property_id === propertyId && u.date === date;
+    const replaced = d.property_updates.flatMap((u, index) => (sameDay(u) ? [{ index, update: clone(u) }] : []));
+    d.property_updates = d.property_updates.filter((u) => !sameDay(u));
     const update: PropertyUpdate = {
       id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd: 0, ...(operationId ? { operation_id: operationId } : {}),
     };
-    typedCrd.set(crdKey(pid, update.id), hasLoans(d, propertyId) ? null : crd ?? knownCrd(pid, d, propertyId, date));
+    typedCrd.set(crdKey(pid, update.id), typed);
     d.property_updates.push(update);
     syncProperty(pid, propertyId, before);
-    return update;
+    return { update, replaced };
   }
 
-  function unvaluate(pid: string, updateId: string): void {
+  /** Le relevé `gone` de la copie `pid` a été remplacé par une opération du
+   *  même jour : elle hérite de ce qu'il remplaçait, dans chaque journal
+   *  (operations.rs::hand_over_statement). Sinon, l'annuler la ferait revenir. */
+  function handOver(pid: string, gone: string, goneReplaced: ReplacedStatement[]): void {
+    const lists = (o: OperationRecord) =>
+      o.effects.some((e) => e.type === "property_update" && e.profile_id === pid && (e.replaced ?? []).some((r) => r.update.id === gone));
+    const heir = (profileData(pid).operations ?? []).find(lists);
+    if (!heir) return;
+    for (const h of Object.values(data)) {
+      for (const o of h.operations ?? []) {
+        if (o.id !== heir.id) continue;
+        for (const e of o.effects) {
+          if (e.type !== "property_update" || e.profile_id !== pid) continue;
+          const next = handedOver(e.replaced ?? [], gone, goneReplaced);
+          if (next.length) e.replaced = next;
+          else delete e.replaced;
+        }
+      }
+    }
+  }
+
+  /** Défait un relevé et rend ceux qu'il remplaçait ; déjà remplacé lui-même :
+   *  son remplaçant hérite de ce qu'il remplaçait. */
+  function unvaluate(pid: string, updateId: string, replaced: ReplacedStatement[] = []): void {
     const d = profileData(pid);
     const u = d.property_updates.find((x) => x.id === updateId);
-    if (!u) return;
+    if (!u) {
+      handOver(pid, updateId, replaced);
+      typedCrd.delete(crdKey(pid, updateId));
+      return;
+    }
     const before = snapshotProperty(d, u.property_id);
     d.property_updates = d.property_updates.filter((x) => x.id !== updateId);
     typedCrd.delete(crdKey(pid, updateId));
+    for (const r of replaced) d.property_updates.splice(Math.min(r.index, d.property_updates.length), 0, clone(r.update));
     syncProperty(pid, u.property_id, before);
+  }
+
+  /** Un bien des données de démo, ajouté avec ses relevés chez chaque propriétaire. */
+  function seedProperty(pid: string, p: DemoProperty): void {
+    const d = profileData(pid);
+    const equity = p.purchase_price * p.share;
+    d.properties.push({ id: p.id, label: p.label, purchase_price: p.purchase_price, share: p.share });
+    d.net_worth.properties.push({
+      property_id: p.id, label: p.label, purchase_price: p.purchase_price, estimated_value: p.purchase_price, crd: 0, crd_source: "releve", share: p.share, equity,
+    });
+    d.net_worth.total_equity += equity;
+    d.net_worth.total += equity;
+    // Sans relevé, la courbe compte le prix d'achat partout ; chaque relevé la recale (syncProperty).
+    for (const pt of d.history) pt.total += equity;
+    for (const s of p.statements) valuate(pid, p.id, s.date, s.estimated_value, s.crd);
   }
 
   const loanNotFound = (id: string) => new ApiError(404, `Prêt introuvable : « ${id} »`);
@@ -892,7 +976,245 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     occurrences[pid] = occurrencesOf(pid).filter((o) => !dropped.has(o.plan_id));
   }
 
+  // --- propriétaires d'un bien (property_ops.rs) : une copie par propriétaire,
+  // reliées par le libellé normalisé ; un geste change toutes les copies.
+
+  const nameOf = (pid: string) => profiles.find((p) => p.id === pid)?.name ?? pid;
+
+  /** Le profil et ses co-déclarants. */
+  function householdMembers(pid: string): string[] {
+    const out = [pid];
+    for (const h of households) {
+      if (!h.declarants.some((x) => x.profile_id === pid)) continue;
+      for (const x of h.declarants) if (!out.includes(x.profile_id) && data[x.profile_id]) out.push(x.profile_id);
+    }
+    return out;
+  }
+
+  /** Les copies du bien : celle du profil d'abord (404 sinon), puis celles des co-déclarants. */
+  function propertyCopies(pid: string, propertyId: string, members: string[]): { pid: string; property: Property }[] {
+    const own = profileData(pid).properties.find((p) => p.id === propertyId);
+    if (!own) throw new ApiError(404, `Bien introuvable : « ${propertyId} »`);
+    const key = normalizeLabel(own.label);
+    const out = [{ pid, property: own }];
+    for (const m of members) {
+      const p = m === pid ? undefined : data[m].properties.find((x) => normalizeLabel(x.label) === key);
+      if (p) out.push({ pid: m, property: p });
+    }
+    return out;
+  }
+
+  /** 409 si un de ces profils a un autre bien de ce libellé (`except` : sa copie de ce bien). */
+  function checkFree(pids: string[], key: string, except: (pid: string) => string | undefined): void {
+    for (const m of pids) {
+      const taken = data[m].properties.find((x) => normalizeLabel(x.label) === key && x.id !== except(m));
+      if (taken) throw conflict(`${nameOf(m)} a déjà un bien « ${taken.label} ».`);
+    }
+  }
+
+  function checkOwners(label: string, purchasePrice: number, owners: PropertyOwner[], members: string[]): string {
+    const err = ownersError(label, purchasePrice, owners, members, nameOf);
+    if (err) throw invalid(err);
+    return label.trim();
+  }
+
+  // Horodatage des copies (Property.modified_at du serveur ; absent = jamais écrit).
+  const EPOCH = "1970-01-01T00:00:00.000Z";
+  const latestStamp = (copies: { property: Property }[]) =>
+    copies.map((c) => c.property.modified_at ?? EPOCH).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+
+  /** 409 si les copies ne sont plus celles que la fiche a lues (property_ops.rs::check_seen). */
+  function checkSeen(copies: { pid: string; property: Property }[], seen: PropertySeen): void {
+    const ids = (xs: string[]) => [...xs].sort().join(" ");
+    const now = ids(copies.map((c) => `${c.pid}:${c.property.id}`));
+    const then = ids(seen.copies.map((c) => `${c.profile_id}:${c.property_id}`));
+    if (now !== then || Date.parse(latestStamp(copies)) !== Date.parse(seen.modified_at)) throw conflict("Le bien a changé, rouvre la fiche.");
+  }
+
+  /** Change un bien en place (libellé et prix s'ils sont donnés, quote-part), puis patrimoine et courbe. */
+  function retouchProperty(pid: string, propertyId: string, fields: Partial<Omit<Property, "id">> & { share: number }): Property {
+    const d = profileData(pid);
+    const before = snapshotProperty(d, propertyId);
+    const property = d.properties.find((p) => p.id === propertyId)!;
+    Object.assign(property, fields, { modified_at: stamp() });
+    const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
+    if (summary) Object.assign(summary, { label: property.label, purchase_price: property.purchase_price, share: property.share });
+    syncProperty(pid, propertyId, before);
+    return property;
+  }
+
+  /** Nouvelle copie : les relevés (ids neufs, CRD saisis gardés) et les prêts du bien modèle. */
+  function addCopy(pid: string, property: Property, model: { pid: string; propertyId: string }): void {
+    const d = profileData(pid);
+    const src = profileData(model.pid);
+    const loans = loansOf(src, model.propertyId);
+    const clash = loans.find((l) => (d.loans ?? []).some((x) => x.loan.id === l.loan.id));
+    if (clash) throw conflict(`Prêt déjà présent : « ${clash.loan.label} »`);
+    d.properties.push(property);
+    for (const u of src.property_updates.filter((x) => x.property_id === model.propertyId)) {
+      const copy: PropertyUpdate = { ...clone(u), id: newId(), property_id: property.id };
+      typedCrd.set(crdKey(pid, copy.id), typedCrd.get(crdKey(model.pid, u.id)) ?? null);
+      d.property_updates.push(copy);
+      if (copy.operation_id) joinOperation(copy.operation_id, { profile_id: pid, property_id: property.id }, copy);
+    }
+    for (const l of loans) (d.loans ??= []).push({ ...clone(l), loan: { ...clone(l.loan), property_id: property.id } });
+    d.net_worth.properties.push({
+      property_id: property.id, label: property.label, purchase_price: property.purchase_price,
+      estimated_value: 0, crd: 0, crd_source: "releve", share: property.share, equity: 0,
+    });
+    syncProperty(pid, property.id, { properties: [], property_updates: [], loans: [] });
+  }
+
+  /** La copie entre dans l'opération de son relevé, dans chaque journal (property_ops.rs::join_operation). */
+  function joinOperation(opId: string, target: { profile_id: string; property_id: string }, update: PropertyUpdate): void {
+    let joined: OperationRecord | null = null;
+    for (const h of Object.values(data)) {
+      const op = h.operations?.find((o) => o.id === opId);
+      if (!op) continue;
+      op.effects.push({ type: "property_update", profile_id: target.profile_id, update_id: update.id });
+      if (op.request.kind === "property_valuation") op.request.targets.push({ ...target });
+      joined ??= op;
+    }
+    if (!joined) {
+      delete update.operation_id;
+      return;
+    }
+    const journal = (profileData(target.profile_id).operations ??= []);
+    if (journal.some((o) => o.id === opId)) return;
+    const at = journal.findIndex((o) => o.created_at > joined.created_at);
+    journal.splice(at < 0 ? journal.length : at, 0, clone(joined));
+  }
+
+  /** La copie (`pid`, `propertyId`, ses relevés `gone`) quitte les opérations du journal de `holder`. */
+  function leaveOperations(holder: string, pid: string, propertyId: string, gone: Set<string>): void {
+    const h = data[holder];
+    if (!h.operations) return;
+    for (const o of h.operations) {
+      o.effects = o.effects.filter((e) => !(e.type === "property_update" && e.profile_id === pid && gone.has(e.update_id)));
+      if (o.request.kind === "property_valuation") {
+        o.request.targets = o.request.targets.filter((t) => !(t.profile_id === pid && t.property_id === propertyId));
+      }
+    }
+    h.operations = h.operations.filter((o) => o.kind !== "property_valuation" || o.effects.some((e) => e.type === "property_update"));
+  }
+
+  /** « Séparer les biens » (property_ops.rs::separate) : seule la copie du profil change. */
+  function separateCopy(pid: string, copies: { pid: string; property: Property }[], members: string[], label: string, purchasePrice: number, owners: PropertyOwner[]): Property {
+    if (owners.length !== 1 || owners[0].profile_id !== pid) throw invalid("Pour séparer, indique seulement ta part.");
+    const own = copies[0].property;
+    const key = normalizeLabel(label);
+    if (key === normalizeLabel(own.label)) throw invalid("Change le nom pour séparer les biens.");
+    checkFree(members, key, (m) => (m === pid ? own.id : undefined));
+    const loans = loansOf(profileData(pid), own.id);
+    for (const c of copies.slice(1)) {
+      const clash = loans.find((l) => (profileData(c.pid).loans ?? []).some((x) => x.loan.id === l.loan.id));
+      if (clash) throw conflict(`Prêt commun « ${clash.loan.label} » : supprime-le avant de séparer les biens.`);
+    }
+    const updatesOf = (p: string, id: string) => new Set(profileData(p).property_updates.filter((u) => u.property_id === id).map((u) => u.id));
+    const mine = updatesOf(pid, own.id);
+    for (const c of copies.slice(1)) {
+      leaveOperations(pid, c.pid, c.property.id, updatesOf(c.pid, c.property.id));
+      leaveOperations(c.pid, pid, own.id, mine);
+    }
+    return retouchProperty(pid, own.id, { label, ...(purchasePrice !== own.purchase_price ? { purchase_price: purchasePrice } : {}), share: owners[0].share });
+  }
+
+  /** Retire une copie avec ses relevés, ses relevés au journal et ses prêts (ops::drop_property) ; elle
+   *  quitte les opérations des autres journaux (property_ops.rs::leave_operations). */
+  function dropCopy(pid: string, propertyId: string): void {
+    const d = profileData(pid);
+    const was = equityCurve(snapshotProperty(d, propertyId), today());
+    const gone = new Set(d.property_updates.filter((u) => u.property_id === propertyId).map((u) => u.id));
+    for (const q of Object.keys(data)) if (q !== pid) leaveOperations(q, pid, propertyId, gone);
+    d.properties = d.properties.filter((p) => p.id !== propertyId);
+    d.property_updates = d.property_updates.filter((u) => !gone.has(u.id));
+    for (const id of gone) typedCrd.delete(crdKey(pid, id));
+    d.operations = (d.operations ?? []).filter((o) => {
+      const mine = o.effects.flatMap((e) => (e.type === "property_update" && e.profile_id === pid ? [e.update_id] : []));
+      return mine.length === 0 || !mine.every((id) => gone.has(id));
+    });
+    d.loans = (d.loans ?? []).filter((l) => l.loan.property_id !== propertyId);
+    const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
+    if (summary) {
+      d.net_worth.total_equity -= summary.equity;
+      d.net_worth.total -= summary.equity;
+      d.net_worth.properties = d.net_worth.properties.filter((s) => s !== summary);
+    }
+    for (const p of d.history) p.total -= was(p.date);
+  }
+
+  /** Un bien neuf, une copie par propriétaire (le profil en fait partie). Déjà saisi par des
+   *  membres tous listés : rejoint (property_ops.rs::create_property). */
+  function createProperty(pid: string, label: string, purchasePrice: number, owners: PropertyOwner[]): Property {
+    const members = householdMembers(pid);
+    const clean = checkOwners(label, purchasePrice, owners, members);
+    if (!owners.some((o) => o.profile_id === pid)) throw invalid("Tu dois faire partie des propriétaires.");
+    const key = normalizeLabel(clean);
+    checkFree([pid], key, () => undefined);
+    const existing = members.filter((m) => m !== pid).flatMap((m) => {
+      const property = data[m].properties.find((x) => normalizeLabel(x.label) === key);
+      return property ? [{ pid: m, property }] : [];
+    });
+    const unlisted = existing.find((e) => !owners.some((o) => o.profile_id === e.pid));
+    if (unlisted) throw conflict(`${nameOf(unlisted.pid)} a déjà « ${unlisted.property.label.trim()} » : indique aussi sa part.`);
+    let mine: Property | null = null;
+    for (const o of owners) {
+      const copy = existing.find((e) => e.pid === o.profile_id);
+      if (copy) {
+        retouchProperty(o.profile_id, copy.property.id, { share: o.share });
+        continue;
+      }
+      const property: Property = { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share, modified_at: stamp() };
+      if (o.profile_id === pid) mine = property;
+      if (existing.length) {
+        addCopy(o.profile_id, property, { pid: existing[0].pid, propertyId: existing[0].property.id });
+        continue;
+      }
+      const d = profileData(o.profile_id);
+      d.properties.push(property);
+      const equity = purchasePrice * o.share;
+      d.net_worth.properties.push({
+        property_id: property.id, label: clean, purchase_price: purchasePrice, estimated_value: purchasePrice, crd: 0, crd_source: "releve", share: o.share, equity,
+      });
+      d.net_worth.total_equity += equity;
+      d.net_worth.total += equity;
+      shiftSeries(d.history, today(), equity);
+    }
+    return mine!;
+  }
+
+  function updateProperty(
+    pid: string, propertyId: string, label: string, purchasePrice: number, owners: PropertyOwner[], seen: PropertySeen, detach = false,
+  ): Property | null {
+    const members = householdMembers(pid);
+    const copies = propertyCopies(pid, propertyId, members);
+    checkSeen(copies, seen);
+    const clean = checkOwners(label, purchasePrice, owners, members);
+    if (detach) return separateCopy(pid, copies, members, clean, purchasePrice, owners);
+    const key = normalizeLabel(clean);
+    if (key !== normalizeLabel(copies[0].property.label)) checkFree(members, key, (m) => copies.find((c) => c.pid === m)?.property.id);
+    // Comme le serveur : libellé et prix touchés seulement s'ils changent.
+    const own = copies[0].property;
+    const change = {
+      ...(clean !== own.label.trim() ? { label: clean } : {}),
+      ...(purchasePrice !== own.purchase_price ? { purchase_price: purchasePrice } : {}),
+    };
+    let mine: Property | null = null;
+    for (const o of owners) {
+      const copy = copies.find((c) => c.pid === o.profile_id);
+      if (copy) {
+        const p = retouchProperty(o.profile_id, copy.property.id, { ...change, share: o.share });
+        if (o.profile_id === pid) mine = p;
+      } else {
+        addCopy(o.profile_id, { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share, modified_at: stamp() }, { pid, propertyId });
+      }
+    }
+    for (const c of copies) if (!owners.some((o) => o.profile_id === c.pid)) dropCopy(c.pid, c.property.id);
+    return mine;
+  }
+
   for (const [pid, d] of Object.entries(data)) for (const u of d.property_updates) typedCrd.set(crdKey(pid, u.id), u.crd);
+  for (const p of seed.properties ?? []) for (const pid of p.owners) seedProperty(pid, p);
   for (const l of seed.loans ?? []) {
     addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
@@ -1132,22 +1454,27 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
 
     // --- immobilier
-    add_property: ({ label, purchasePrice, share }) => {
-      const d = cur();
-      const property: Property = { id: newId(), label, purchase_price: purchasePrice, share };
-      d.properties.push(property);
-      const equity = purchasePrice * share;
-      d.net_worth.properties.push({
-        property_id: property.id, label, purchase_price: purchasePrice, estimated_value: purchasePrice, crd: 0, crd_source: "releve", share, equity,
+    add_property: ({ label, purchasePrice, owners }) => clone(atomically(() => createProperty(current, label, purchasePrice, owners))),
+    get_property_owners: ({ profileId, propertyId }) => {
+      const pid = profileId || current;
+      const members = householdMembers(pid);
+      const copies = propertyCopies(pid, propertyId, members);
+      const owners = copies.map(({ pid: p, property }) => {
+        const d = profileData(p);
+        return {
+          profile_id: p, property_id: property.id, share: property.share,
+          statements: d.property_updates.filter((u) => u.property_id === property.id).length,
+          loans: loansOf(d, property.id).length,
+        };
       });
-      d.net_worth.total_equity += equity;
-      d.net_worth.total += equity;
-      shiftSeries(d.history, today(), equity);
-      return clone(property);
+      const own = copies[0].property;
+      return clone({ label: own.label, purchase_price: own.purchase_price, owners, members, modified_at: latestStamp(copies) });
     },
+    update_property: ({ profileId, propertyId, label, purchasePrice, owners, seen, detach }) =>
+      clone(atomically(() => updateProperty(profileId || current, propertyId, label, purchasePrice, owners, seen, detach))),
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
       if (!cur().properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
-      return clone(valuate(current, propertyId, date, estimatedValue, crd));
+      return clone(valuate(current, propertyId, date, estimatedValue, crd).update);
     },
 
     // --- prêts (bien commun : chaque copie suit, comme loan_ops.rs)

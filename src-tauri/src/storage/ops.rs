@@ -7,8 +7,8 @@
 //! n'écrivent rien.
 
 use super::model::{
-    clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, validate_profile_id,
-    Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
+    clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, take_same_day_statements,
+    validate_profile_id, Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
     Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget,
 };
 use super::store::{write_with, Store};
@@ -310,28 +310,33 @@ pub fn delete_property(store: &dyn Store, profile: &str, property_id: &str) -> R
         if !uow.data(profile)?.properties.iter().any(|p| p.id == property_id) {
             return Ok(false);
         }
-        let data = uow.data_mut(profile)?;
-        data.properties.retain(|p| p.id != property_id);
-        // Cascade: drop the property's value updates so nothing orphans.
-        let gone: Vec<String> =
-            data.property_updates.iter().filter(|u| u.property_id == property_id).map(|u| u.id.clone()).collect();
-        data.property_updates.retain(|u| u.property_id != property_id);
-        // …and the valuations whose updates here were all of this property.
-        data.operations.retain(|o| {
-            let mine: Vec<&String> = o
-                .effects
-                .iter()
-                .filter_map(|e| match e {
-                    Effect::PropertyUpdate { profile_id, update_id } if profile_id == profile => Some(update_id),
-                    _ => None,
-                })
-                .collect();
-            mine.is_empty() || !mine.iter().all(|id| gone.contains(id))
-        });
-        // …and its loans, with their corrections and insurance periods.
-        drop_loans_where(data, |l| l.property_id.as_deref() == Some(property_id));
+        drop_property(uow.data_mut(profile)?, profile, property_id);
         Ok(true)
     })
+}
+
+/// Retire le bien du profil avec ses relevés, les relevés de bien du journal
+/// qui ne visaient que lui ici, et ses prêts.
+pub(crate) fn drop_property(data: &mut AppData, profile: &str, property_id: &str) {
+    data.properties.retain(|p| p.id != property_id);
+    // Cascade: drop the property's value updates so nothing orphans.
+    let gone: Vec<String> =
+        data.property_updates.iter().filter(|u| u.property_id == property_id).map(|u| u.id.clone()).collect();
+    data.property_updates.retain(|u| u.property_id != property_id);
+    // …and the valuations whose updates here were all of this property.
+    data.operations.retain(|o| {
+        let mine: Vec<&String> = o
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::PropertyUpdate { profile_id, update_id, .. } if profile_id == profile => Some(update_id),
+                _ => None,
+            })
+            .collect();
+        mine.is_empty() || !mine.iter().all(|id| gone.contains(id))
+    });
+    // …and its loans, with their corrections and insurance periods.
+    drop_loans_where(data, |l| l.property_id.as_deref() == Some(property_id));
 }
 
 /// Retire les prêts choisis, leurs corrections et leurs périodes d'assurance.
@@ -370,6 +375,8 @@ pub fn add_property_update(
             return Err(StorageError::Invalid(format!("Bien inconnu : « {property_id} »")));
         }
         let crd = crate::property_equity::crd_to_store(data, &property_id, date, crd);
+        // Même règle que le relevé du journal ; sans opération, rien à annuler.
+        take_same_day_statements(data, &property_id, date);
         let update = PropertyUpdate {
             id: Uuid::new_v4().to_string(),
             property_id,

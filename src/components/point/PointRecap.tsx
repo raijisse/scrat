@@ -3,10 +3,10 @@ import { Avatar, Button, Card, Gauge, Glyph, Money, Narrative, StackedBar } from
 import { narrative, periodLead, splitParts, type PeriodBreakdown } from "../../utils/growth";
 import { fmtPct } from "../../utils/format";
 import {
-  formatElapsed, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
+  formatElapsed, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep,
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
-import { fmtDate } from "../../utils/format";
+import type { StepValues } from "./pointWrites";
 import type { EquityData } from "../../utils/propertyEquity";
 
 export interface GoalLine {
@@ -34,6 +34,13 @@ interface Props {
   steps: PointStep[];
   /** Étapes validées (les autres ont été passées). */
   savedKeys: Set<string>;
+  /** Ce que chaque étape validée a enregistré. */
+  recorded: Record<string, StepValues>;
+  /** Annuler le relevé d'une étape : le toast d'une écriture disparaît à la
+   *  suivante, le récap garde ce moyen de le retirer. */
+  onUndo?: (key: string) => void;
+  /** Étape dont l'annulation est en cours. */
+  undoing?: string | null;
   equity: EquityData;
   elapsedMs: number;
   today: string;
@@ -52,28 +59,28 @@ function pctOf(v: number, target: number): number {
   return target > 0 ? (v / target) * 100 : 0;
 }
 
-function RowSub({ row, isFoyer, names, currency }: { row: RecapRow; isFoyer: boolean; names: (id: string) => string; currency: string }) {
+/** Ce que l'étape a enregistré, tel quel : solde, liquidités, valeur et restant dû. */
+function RecordedSub({ step, values, isFoyer, names, currency }: {
+  step: PointStep; values: StepValues; isFoyer: boolean; names: (id: string) => string; currency: string;
+}) {
   const parts: ReactNode[] = [];
-  if (isFoyer) parts.push(row.step.owners.map(names).join(" & "));
-  if (row.step.kind === "property") {
-    if (Math.round(row.saved) !== 0) parts.push(<><Money value={row.saved} currency={currency} /> remboursés</>);
-    if (Math.round(row.market) !== 0) {
-      parts.push(<><Money value={row.market} signed tone={row.market < 0 ? "neg" : "pos"} currency={currency} /> réestimation (estimée)</>);
-    }
-  } else {
-    if (Math.round(row.saved) !== 0) {
-      parts.push(<><Money value={Math.abs(row.saved)} currency={currency} /> {row.saved > 0 ? "versés" : "retirés"}</>);
-    }
-    if (Math.round(row.market) !== 0) {
-      const what = row.step.kind === "cash" && row.step.valuation === "livrets" ? "intérêts" : "marchés";
-      parts.push(<><Money value={row.market} signed tone={row.market < 0 ? "neg" : "pos"} currency={currency} /> {what}</>);
-    }
-    if (row.step.kind === "cash" && row.step.ceilingPct != null) parts.push(`${fmtPct(row.step.ceilingPct, { decimals: 0 })} du plafond`);
+  if (isFoyer) parts.push(step.owners.map(names).join(" & "));
+  const versed = (c: number) =>
+    Math.abs(c) >= 0.005 && <><Money value={Math.abs(c)} decimals={2} currency={currency} /> {c > 0 ? "versés" : "retirés"}</>;
+  if (step.kind === "property" && values.kind === "property") {
+    parts.push(<><Money value={values.value} currency={currency} /> · restant dû <Money value={values.crd ?? step.loanCrd ?? 0} currency={currency} /></>);
+  } else if (step.kind === "portfolio" && values.kind === "portfolio") {
+    parts.push(<>liquidités <Money value={values.cash} decimals={2} currency={currency} /></>);
+    parts.push(versed(values.contribution));
+    const moved = step.positions.filter((p, i) => Math.abs((values.shares[i] ?? p.shares) - p.shares) > 1e-9).length;
+    if (moved > 0) parts.push(`${moved} ${moved > 1 ? "lignes recomptées" : "ligne recomptée"}`);
+  } else if (values.kind === "cash") {
+    parts.push(<Money value={values.balance} decimals={2} currency={currency} />);
+    parts.push(versed(values.contribution));
   }
-  if (parts.length === 0 && row.step.lastDate) parts.push(`depuis le ${fmtDate(row.step.lastDate)}`);
   return (
     <span className="pt-row-sub">
-      {parts.map((p, i) => (
+      {parts.filter(Boolean).map((p, i) => (
         <span key={i}>
           {i > 0 && " · "}
           {p}
@@ -83,12 +90,12 @@ function RowSub({ row, isFoyer, names, currency }: { row: RecapRow; isFoyer: boo
   );
 }
 
-/** Récapitulatif : la phrase récit, la décomposition, chaque compte, les objectifs. */
+/** Récapitulatif : la phrase récit, la décomposition, ce qui a été enregistré, les objectifs. */
 export function PointRecap(p: Props) {
   const { breakdown: b, currency } = p;
-  const rows = b ? recapRows(p.steps.filter((s) => p.savedKeys.has(s.key)), b, p.equity) : [];
-  const moved = rows.filter((r) => !r.unchanged);
-  const still = rows.filter((r) => r.unchanged);
+  const recorded = p.steps.filter((s) => p.savedKeys.has(s.key) && p.recorded[s.key]);
+  const labels = stepLabels(recorded, p.isFoyer, p.names);
+  const rows = new Map((b ? recapRows(recorded, b, p.equity) : []).map((r) => [r.key, r]));
   const parts = b ? splitParts(b) : null;
   const tiles = b ? recapTiles(b) : [];
   const immo = b ? propertyShares(b) : { rembourse: 0, reval: 0 };
@@ -191,32 +198,38 @@ export function PointRecap(p: Props) {
           </>
         )}
 
-        {rows.length > 0 && (
-          <ul className="pt-rows" aria-label="Comptes mis à jour">
-            {moved.map((r) => (
-              <li key={r.key} className="pt-row">
-                <span className="pt-tile pt-tile--40" aria-hidden="true">
-                  <Glyph name={stepGlyph(r.step)} size={18} />
-                </span>
-                <span className="pt-row-text">
-                  <span className="pt-row-label">{r.step.label}</span>
-                  <RowSub row={r} isFoyer={p.isFoyer} names={p.names} currency={currency} />
-                </span>
-                <Money value={r.delta} signed currency={currency} className="pt-row-num" />
-              </li>
-            ))}
-            {still.length > 0 && (
-              <li className="pt-row">
-                <span className="pt-tile pt-tile--40" aria-hidden="true">
-                  <Glyph name="check" size={18} />
-                </span>
-                <span className="pt-row-text">
-                  <span className="pt-row-label">{stepLabels(still.map((r) => r.step), p.isFoyer, p.names).join(", ")}</span>
-                  <span className="pt-row-sub">{still.length > 1 ? "inchangés" : "inchangé"}</span>
-                </span>
-                <span className="pt-row-num u-faint">—</span>
-              </li>
-            )}
+        {recorded.length > 0 && (
+          <ul className={p.onUndo ? "pt-rows pt-rows--undo" : "pt-rows"} aria-label="Relevés enregistrés">
+            {recorded.map((s, i) => {
+              const r = rows.get(s.key);
+              return (
+                <li key={s.key} className="pt-row">
+                  <span className="pt-tile pt-tile--40" aria-hidden="true">
+                    <Glyph name={stepGlyph(s)} size={18} />
+                  </span>
+                  <span className="pt-row-text">
+                    <span className="pt-row-label">{labels[i]}</span>
+                    <RecordedSub step={s} values={p.recorded[s.key]} isFoyer={p.isFoyer} names={p.names} currency={currency} />
+                  </span>
+                  {r && !r.unchanged ? (
+                    <Money value={r.delta} signed currency={currency} className="pt-row-num" />
+                  ) : (
+                    <span className="pt-row-num u-faint">—</span>
+                  )}
+                  {p.onUndo && (
+                    <button
+                      type="button"
+                      className="pt-link pt-link--muted pt-row-undo"
+                      aria-label={`Annuler le relevé de ${labels[i]}`}
+                      disabled={p.undoing != null}
+                      onClick={() => p.onUndo?.(s.key)}
+                    >
+                      Annuler
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
 

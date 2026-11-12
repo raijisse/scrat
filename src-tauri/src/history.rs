@@ -86,7 +86,8 @@ pub(crate) fn cash_series(account: &Account, data: &AppData, series_start: Naive
     DatedSeries::from_points(points)
 }
 
-/// Equity series for one property: share × (estimated_value − crd) per update.
+/// Equity series for one property: share × (estimated_value − crd), value
+/// interpolated between updates, CRD held (property_equity::hold_crd).
 /// No updates → flat purchase_price (mirrors compute_net_worth). With loans,
 /// the CRD comes from their schedules (property_equity), up to `today`.
 pub(crate) fn equity_series(property_id: &str, data: &AppData, today: NaiveDate) -> DatedSeries {
@@ -95,18 +96,28 @@ pub(crate) fn equity_series(property_id: &str, data: &AppData, today: NaiveDate)
     if crate::property_equity::has_loans(data, property_id) {
         return DatedSeries::from_points(crate::property_equity::equity_points_with_loans(data, prop, today));
     }
-    let mut points: Vec<(NaiveDate, f64)> = data
+    let mut statements: Vec<(NaiveDate, f64, f64)> = data
         .property_updates
         .iter()
         .enumerate()
         .filter(|(_, u)| u.property_id == property_id)
-        .map(|(i, u)| (u.date, (u.estimated_value - crate::property_equity::crd_of_statement(data, i).0) * prop.share))
+        .map(|(i, u)| (u.date, u.estimated_value, crate::property_equity::crd_of_statement(data, i).0))
         .collect();
-    if points.is_empty() {
+    if statements.is_empty() {
         // Single-point series: value_at always clamps, so no date arithmetic ever touches the MIN sentinel.
-        points.push((NaiveDate::MIN, prop.purchase_price * prop.share));
+        return DatedSeries::from_points(vec![(NaiveDate::MIN, prop.purchase_price * prop.share)]);
     }
-    DatedSeries::from_points(points)
+    // Same day: the last entered wins (stable sort, as DatedSeries::from_points).
+    statements.sort_by_key(|(d, _, _)| *d);
+    statements.dedup_by(|removed, kept| {
+        if kept.0 == removed.0 {
+            *kept = *removed;
+            true
+        } else {
+            false
+        }
+    });
+    DatedSeries::from_points(crate::property_equity::hold_crd(&statements, prop.share))
 }
 
 /// First date at which an account's holdings are DATED: the earliest
@@ -1000,9 +1011,42 @@ mod tests {
         });
         let s = equity_series("prop-1", &data, d("2026-11-12"));
         assert_eq!(s.value_at(d("2026-01-01")), Some(50000.0));  // exact first point
-        assert_eq!(s.value_at(d("2026-01-06")), Some(60000.0));  // midpoint interpolation
+        // Between statements: the value is interpolated, the CRD held (it
+        // only drops on installment dates, which a statement doesn't give).
+        assert_eq!(s.value_at(d("2026-01-06")), Some(305000.0 - 250000.0));
+        assert_eq!(s.value_at(d("2026-01-10")), Some(309000.0 - 250000.0));
         assert_eq!(s.value_at(d("2026-01-11")), Some(70000.0));  // exact second point
         assert_eq!(s.value_at(d("2026-06-01")), Some(70000.0));  // clamp after
+    }
+
+    /// Incident 2026-11-12: monthly statements after each installment (the
+    /// 28th); between two of them the curve holds the CRD of the earlier one,
+    /// never a prorated fraction of the next installment.
+    #[test]
+    fn equity_series_without_a_loan_holds_the_crd_between_statements() {
+        let mut data = base_data();
+        data.properties.push(Property {
+            id: "s".into(),
+            label: "Studio".into(),
+            purchase_price: 168000.0,
+            share: 1.0,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        for (id, date, crd) in [("a", "2026-10-28", 262034.49), ("b", "2026-11-12", 262034.49), ("c", "2026-12-10", 261049.5)] {
+            data.property_updates.push(PropertyUpdate {
+                id: id.into(),
+                property_id: "s".into(),
+                date: d(date),
+                estimated_value: 350000.0,
+                crd: Some(crd),
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+                operation_id: None,
+            });
+        }
+        let s = equity_series("s", &data, d("2026-12-10"));
+        assert_eq!(s.value_at(d("2026-11-30")), Some(350000.0 - 262034.49));
+        assert_eq!(s.value_at(d("2026-12-09")), Some(350000.0 - 262034.49));
+        assert_eq!(s.value_at(d("2026-12-10")), Some(350000.0 - 261049.5));
     }
 
     #[test]
@@ -1078,6 +1122,9 @@ mod tests {
         assert_eq!(s.value_at(today), Some((320000.0 - crd("2026-11-12")) * 0.5));
         // Pas d'échéance après aujourd'hui : la courbe s'arrête à plat.
         assert_eq!(s.value_at(d("2030-01-01")), s.value_at(today));
+        // Entre deux échéances, le CRD de la précédente : rien n'est remboursé au prorata.
+        assert_eq!(s.value_at(d("2026-03-20")), Some((320000.0 - crd("2026-03-05")) * 0.5));
+        assert_eq!(s.value_at(d("2026-04-04")), Some((320000.0 - crd("2026-03-05")) * 0.5));
         // Sans relevé : le prix d'achat moins l'échéancier.
         data.property_updates.clear();
         let s = equity_series("prop-1", &data, today);

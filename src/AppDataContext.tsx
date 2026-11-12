@@ -511,6 +511,15 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       .then((rs) => rememberSummaries(rs.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))));
   }, [fetchProfile, rememberSummaries]);
 
+  const forgetSummaries = useCallback((ids: string[]) => {
+    setSummaries((prev) => {
+      if (!ids.some((id) => id in prev)) return prev;
+      const next = { ...prev };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+  }, []);
+
   const offlineNoData = computeOfflineNoData({ isIOS, offline, everLoaded, loading });
 
   const effectiveScope = appliedScope ?? resolveScope(requestedScope, householdsRef.current, profiles, currentProfile);
@@ -530,11 +539,12 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setScope,
       summaries,
       loadSummaries,
+      forgetSummaries,
       chooserOpen,
       openChooser: () => setChooserOpen(true),
       closeChooser: () => setChooserOpen(false),
     };
-  }, [effectiveScope, households, profiles, setScope, summaries, loadSummaries, chooserOpen]);
+  }, [effectiveScope, households, profiles, setScope, summaries, loadSummaries, forgetSummaries, chooserOpen]);
 
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,

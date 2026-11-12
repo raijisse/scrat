@@ -33,11 +33,13 @@ interface Props {
   /** Co-déclarants du profil : un bien commun reçoit le prêt dans chaque copie. */
   coOwnerIds: string[];
   today: string;
+  /** Ouvrir l'ajout d'un prêt dès l'arrivée (lien « Ajoute le prêt » du point). */
+  openAdd?: boolean;
   onSaved: () => void | Promise<void>;
 }
 
-export function LoansSection({ loans, currency, write, writeBlock, propertyLabel, coOwnerIds, today, onSaved }: Props) {
-  const [open, setOpen] = useState<Open | null>(null);
+export function LoansSection({ loans, currency, write, writeBlock, propertyLabel, coOwnerIds, today, openAdd, onSaved }: Props) {
+  const [open, setOpen] = useState<Open | null>(() => (openAdd && write ? { kind: "add" } : null));
   const close = () => setOpen(null);
   const profileId = write?.profileId ?? "";
 

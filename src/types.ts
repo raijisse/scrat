@@ -108,6 +108,37 @@ export interface Property {
   label: string;
   purchase_price: number;
   share: number;
+  /** Horodatage serveur : le contrôle des fiches périmées (PropertyOwners.modified_at). */
+  modified_at?: string;
+}
+
+/** Un propriétaire et sa quote-part (fraction : 0,55 = 55 %). */
+export interface PropertyOwner {
+  profile_id: string;
+  share: number;
+}
+
+/** La copie d'un propriétaire, et ce que la retirer emporterait. */
+export interface PropertyOwnerCopy extends PropertyOwner {
+  property_id: string;
+  statements: number;
+  loans: number;
+}
+
+/** La copie du profil (libellé, prix), les copies du bien (le profil d'abord), les profils
+ *  qui peuvent en être propriétaires, et le `modified_at` le plus récent des copies. */
+export interface PropertyOwners {
+  label: string;
+  purchase_price: number;
+  owners: PropertyOwnerCopy[];
+  members: string[];
+  modified_at: string;
+}
+
+/** Ce que la fiche a lu, renvoyé avec la modification : périmé → 409. */
+export interface PropertySeen {
+  copies: { profile_id: string; property_id: string }[];
+  modified_at: string;
 }
 
 /** D'où vient un CRD : l'échéancier des prêts du bien, ou les relevés. */
@@ -619,7 +650,13 @@ export type OpEffect =
   | { type: "avg_cost"; position_id: string; before: number; after: number; basis: number; shares?: number }
   | { type: "asset_class"; position_id: string; before: AssetClass | null }
   | { type: "total_deposits"; account_id: string; delta: number }
-  | { type: "property_update"; profile_id: string; update_id: string };
+  | { type: "property_update"; profile_id: string; update_id: string; replaced?: ReplacedStatement[] };
+
+/** Relevé du même jour remplacé par un relevé de bien, et son rang : rendu à l'annulation. */
+export interface ReplacedStatement {
+  index: number;
+  update: PropertyUpdate;
+}
 
 /** Une opération enregistrée : se modifie (PUT) ou se supprime (DELETE) d'un appel. */
 export interface OperationRecord {

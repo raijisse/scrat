@@ -15,12 +15,16 @@ vi.mock("../../ScopeContext", async (orig) => ({
 }));
 import { FaireLePointPage } from "../FaireLePointPage";
 import { ApiError } from "../../api-error";
+import { stepClock } from "../../components/point/stepGuard";
 
 const reload = vi.fn();
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 12, 10));
+  // Chaque lecture de l'horloge du garde-fou : une seconde plus tard (un humain).
+  let clock = 0;
+  vi.spyOn(stepClock, "now").mockImplementation(() => (clock += 1000));
   invokeMock.mockReset();
   invokeMock.mockImplementation(async (cmd: string) => (cmd === "apply_operation" ? [{ id: "op-new" }] : true));
   reload.mockReset().mockResolvedValue({});
@@ -83,17 +87,17 @@ describe("Faire le point", () => {
     expect(invokeMock.mock.calls[1][1]).toMatchObject({ profileId: "eva", replaces: ["op-new"] });
   });
 
-  it("« Inchangé » en un geste : même solde, rien de versé ; la fin recharge et montre le récap", async () => {
+  it("Enregistrer sans rien toucher écrit ce qui est affiché : même solde, rien de versé ; la fin recharge et montre le récap", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     expect(invokeMock).toHaveBeenLastCalledWith("apply_operation", {
       profileId: "eva", ops: [{ kind: "releve", account_id: "livret", date: "2026-11-12", balance: 1000, contribution: 0, deductible: false }],
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(await screen.findByText(/Fait en/)).toBeInTheDocument();
@@ -115,7 +119,7 @@ describe("Faire le point", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Suivant" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     expect(screen.getByText(/Échec de l'enregistrement/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Livret A" })).toBeInTheDocument();
@@ -126,7 +130,7 @@ describe("Faire le point", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Suivant" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     expect(screen.getByText("Date dans le futur : 13/11/2026")).toBeInTheDocument();
   });

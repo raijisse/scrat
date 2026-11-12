@@ -29,7 +29,7 @@ function scopeValue(over: Partial<ScopeValue> = {}): ScopeValue {
       camille: { net: 137491, accounts: 5, propertyKeys: ["appartement"] },
       sam: { net: 113650, accounts: 5, propertyKeys: ["appartement"] },
     },
-    loadSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
+    loadSummaries: vi.fn(), forgetSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
     ...over,
   };
 }
