@@ -293,6 +293,19 @@ SCRAT_TAG=<tag d'avant C> docker compose up -d
 (Sans le déplacement, l'ancienne image refuse `--restore-db` : elle ouvre d'abord la base en service, au
 format 2.) En json : `tar -xzf` de la tarball, comme au c.
 
+### e. Après D (format 3, prêts)
+
+D passe le format à 3 (prêts, CRD d'un relevé facultatif). En json, chaque `data.json` est réécrit au
+format 3 à sa première écriture (relevés et CRD saisis inchangés) ; en sqlite, la base est mise à niveau
+(DDL v3) à sa première ouverture, en une transaction, après une copie
+`_backups/<date>-avant-schema-v3/scrat.db` : tables `loans`, `loan_adjustments`, `loan_insurance_periods`,
+et `property_updates` refaite avec un `crd` facultatif (lignes recopiées telles quelles). Une image d'avant
+D refuse ensuite ces données (« format 3 ») : tarball du §1 d'abord.
+
+Revenir à l'image d'avant D (celle de C), en sqlite, en perdant ce qui a été saisi depuis la mise à
+niveau : comme au d, avec `base-v3` et la copie `<date>-avant-schema-v3`. En json : `tar -xzf` de la
+tarball.
+
 ## 8. Répétition locale (Mac)
 
 ```bash
