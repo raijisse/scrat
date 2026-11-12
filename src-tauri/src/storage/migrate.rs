@@ -2,9 +2,11 @@
 //!
 //! - `Instance` : tout l'état persistant d'une instance, lu d'un store
 //!   quelconque — la même forme pour l'import, la comparaison et le retour.
-//! - Empreinte sha256 des fichiers JSON importés, gardée dans `meta` : au
-//!   démarrage en mode sqlite, des JSON modifiés depuis l'import (retour
-//!   temporaire au mode json, par exemple) font refuser une base périmée.
+//! - Point de synchronisation dans `meta` : empreinte sha256 des JSON et
+//!   compteur d'écritures de la base au moment où les deux étaient identiques
+//!   (import, `--dump-json` dans le dossier, ou contenus comparés). Chaque
+//!   mode refuse de démarrer sur des données périmées : json si la base a des
+//!   écritures absentes des JSON, sqlite si les JSON ont changé depuis.
 //! - Audit : saisies, lignes ou relevés qui visent un compte ou un bien
 //!   absent, liens de partage d'un profil disparu, identifiants en double.
 //!   La migration est refusée avec la liste ; `purge_orphans` les retire des
@@ -13,10 +15,12 @@
 //!   `.bak`), import dans `scrat.db.tmp` en une transaction, relecture et
 //!   comparaison agrégat par agrégat (le moindre écart = échec), contrôle
 //!   d'intégrité, `meta`, fsync, renommage. Les JSON ne sont jamais modifiés.
-//! - `open_for_server` : l'ouverture du serveur en mode sqlite (migration au
-//!   démarrage si la base n'existe pas, refus d'une base périmée).
-//! - `dump_json` : la base réécrite en dossier JSON complet (retour arrière
-//!   sans perte), relu et comparé avant de rendre la main.
+//! - `open_for_server` : l'ouverture du serveur en mode sqlite, sans jamais
+//!   importer (`--migrate-storage` seulement) ; `-wal`/`-shm` orphelins mis
+//!   de côté.
+//! - `dump_json` / `dump_json_in_place` : la base réécrite en dossier JSON
+//!   complet (retour arrière sans perte), relu et comparé avant de rendre la
+//!   main ; `restore_db` : une copie de la base remise en service.
 
 pub use super::audit::{data_orphans, Duplicate, Orphan};
 use super::audit::{data_duplicates, duplicates, render_duplicates, share_orphan};
@@ -586,8 +590,8 @@ fn refuse_missing_db(base: &Path, orphan_wal: Option<&Path>) -> Result<(), Migra
         ));
         if json {
             msg.push_str(
-                "Les JSON du dossier sont ceux d'avant la bascule : --migrate-storage (première bascule \
-                 seulement) les réimporterait périmés, et refuse ici sans --force.",
+                "Les JSON du dossier peuvent dater d'avant la bascule (figés, donc périmés) : \
+                 --migrate-storage (première bascule) ne les importe ici qu'avec --force.",
             );
         } else {
             msg.push_str(&format!("Pour repartir sciemment d'une base vide : sortir {BACKUPS_DIR}/ du dossier de données."));
@@ -944,9 +948,9 @@ pub fn migrate_storage(base: &Path, reimport: bool, force: bool) -> Result<Migra
         let traces = previous_base_traces(base);
         if !traces.is_empty() && !force {
             return Err(MigrationError::Refused(format!(
-                "une base a déjà existé dans ce dossier ({}) : les JSON sont ceux d'avant la bascule, sans doute \
-                 périmés. Restaurer plutôt la base : scrat-server --restore-db <copie>. Importer ces JSON quand \
-                 même : --migrate-storage --force.",
+                "une base a déjà existé dans ce dossier ({}) : les JSON peuvent dater d'avant la bascule (figés, \
+                 donc périmés). Restaurer la base : scrat-server --restore-db <copie>. Importer ces JSON (s'ils sont \
+                 sciemment les plus récents) : --migrate-storage --force.",
                 traces.join(", ")
             )));
         }
@@ -1088,7 +1092,8 @@ pub fn restore_db(base: &Path, copy: &Path) -> Result<RestoreDbReport, Migration
     ensure_closed(base)?;
 
     // Version et schéma vérifiés sur une copie voisine, avant de toucher à la base en service.
-    let tmp = base.join("scrat.db.restore-tmp");
+    // Sous `scrat.db.tmp*` : exclu de rclone par backup.sh.
+    let tmp = base.join(format!("{TMP_DB_FILE}-restore"));
     remove_db_files(&tmp);
     let staged = (|| -> Result<(), MigrationError> {
         fs::copy(copy, &tmp)?;
