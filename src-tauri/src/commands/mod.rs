@@ -55,6 +55,8 @@ pub struct DashboardData {
     /// Niveaux (dividendes réinvestis) de chaque indice de référence aux dates
     /// où le front rejoue des flux lui-même : ticker → date → niveau.
     pub benchmark_levels: HashMap<String, std::collections::BTreeMap<chrono::NaiveDate, f64>>,
+    /// Journal des opérations du profil (modifiables, supprimables).
+    pub operations: Vec<crate::storage::Operation>,
 }
 
 /// Séries quotidiennes du profil, calculées sur le cache de clôtures complété
@@ -423,6 +425,7 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         ceiling_status,
         households,
         history, period_perf, dividends_received, account_history, account_returns, benchmark_levels,
+        operations: data.operations.clone(),
     }
 }
 

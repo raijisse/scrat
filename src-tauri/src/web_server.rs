@@ -732,6 +732,44 @@ async fn delete_account_handler(
     Ok(Json(deleted))
 }
 
+// ---------------------------------------------------------------------------
+// Opérations atomiques (owner-only) : un geste = une écriture
+// ---------------------------------------------------------------------------
+
+async fn post_operation(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(batch): Json<storage::operations::Batch>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let created = storage::operations::apply_batch(&*ctx.store, &profile, batch, today).map_err(storage_err)?;
+    Ok(Json(created))
+}
+
+async fn put_operation(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(replay): Json<storage::operations::Replay>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let updated = storage::operations::update_operation(&*ctx.store, &profile, &id, replay, today).map_err(storage_err)?;
+    Ok(Json(updated))
+}
+
+async fn delete_operation_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::operations::delete_operation(&*ctx.store, &profile, &id).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn post_household(
     AxumState(ctx): AxumState<AppCtx>,
     Json(payload): Json<SetHouseholdPayload>,
@@ -998,6 +1036,11 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/yearly-targets/{profile}", post(post_yearly_targets))
         .route("/api/position/{profile}", post(post_position))
         .route("/api/position/{profile}/{id}", axum::routing::delete(delete_position_handler).put(put_position_handler))
+        .route("/api/operation/{profile}", post(post_operation))
+        .route(
+            "/api/operation/{profile}/{id}",
+            axum::routing::put(put_operation).delete(delete_operation_handler),
+        )
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
