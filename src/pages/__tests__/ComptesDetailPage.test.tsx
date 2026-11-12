@@ -255,7 +255,7 @@ describe("Fiche compte — autres enveloppes", () => {
       renderAt("livret-a");
       const card = screen.getByRole("heading", { level: 2, name: "Revenus" }).closest("section")!;
       expect(within(card).getByText(/Intérêts des livrets/)).toBeInTheDocument();
-      expect(within(card).getByText("Intérêts courus chaque mois, versés le 31/12.")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Revenus : définition" }).getAttribute("title")).toMatch(/versés le 31\/12/);
     });
 
     it("PEA : la carte revenus remplace la liste des dividendes", () => {

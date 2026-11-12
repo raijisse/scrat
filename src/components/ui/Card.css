@@ -85,6 +85,12 @@
 .ui-card-head-text {
   min-width: 0;
 }
+.ui-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .ui-card-title {
   font-size: var(--fs-4);
   font-weight: var(--fw-strong);

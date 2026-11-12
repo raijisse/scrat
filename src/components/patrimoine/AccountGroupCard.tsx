@@ -7,7 +7,6 @@ import { useMoney } from "../../utils/money";
 import { fmtPct } from "../../utils/format";
 import { fmtSince } from "../../utils/perfDisplay";
 import { frenchDay } from "../../utils/growth";
-import { ENVELOPE_LONG } from "../../utils/accountRows";
 import { CeilingGauge, FiscalBadgeView, OwnerAvatar, OwnersAvatar, PerfCell, perfShort, useOwners } from "./AccountCells";
 import { fiscalBadge, type TaxSavingLine } from "./fiscal";
 import type { ClassGroup, ClassPiece, Group, PatrimoineLine, PropertyLine } from "./patrimoineModel";
@@ -70,12 +69,9 @@ export function EnvelopeGroupCard({
   const owners = useOwners();
 
   const name = (l: PatrimoineLine) => (l.kind === "account" ? l.account.label : l.label);
-  // Sous-titre : titulaire (foyer) puis nom long de l'enveloppe s'il apporte quelque chose.
   const sub = (l: PatrimoineLine) => {
     if (l.kind === "property") return propertySub(l);
-    const long = ENVELOPE_LONG[l.account.envelope_type];
-    const env = long === l.account.label || l.account.envelope_type === "other" ? "" : long;
-    return [c.foyer ? owners(l.ownerId).name : "", env].filter(Boolean).join(" · ");
+    return c.foyer ? owners(l.ownerId).name : "";
   };
 
   const fiscalCell = (l: PatrimoineLine) => {
@@ -113,7 +109,7 @@ export function EnvelopeGroupCard({
             const p = l.kind === "account" ? perfShort(l.perf) : { text: "", hint: "", tone: "" as const };
             const hint = l.kind === "account" && l.ceiling
               ? l.ceiling.full ? "Plafond atteint" : `${fmtPct(l.ceiling.pct, { decimals: 0 })} du plafond`
-              : l.kind === "account" ? ENVELOPE_LONG[l.account.envelope_type] : holdingLabel(l);
+              : l.kind === "account" ? "" : holdingLabel(l);
             return (
               <li key={l.id}>
                 <Link to={lineHref(l)} className={c.foyer ? "pat-row" : "pat-row pat-row--plain"} aria-label={`Ouvrir ${name(l)}`}>
@@ -178,7 +174,7 @@ export function EnvelopeGroupCard({
           ? "ajouté au suivi"
           : "versements" in v && Math.abs(v.versements) >= 0.5
             ? <>dont <Money value={v.versements} currency={c.currency} /> versés</>
-            : l.kind === "property" ? "part nette" : "sans versement";
+            : l.kind === "property" ? undefined : "sans versement";
         // Une variation de solde mêle versements et valorisation : jamais verte.
         return <Cell2 main={<Money value={v.delta} currency={c.currency} signed className="pat-var" />} sub={subText} />;
       },

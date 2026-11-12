@@ -1,4 +1,5 @@
 import type { ElementType, HTMLAttributes, ReactNode } from "react";
+import { InfoTip } from "./InfoTip";
 import "./Card.css";
 
 /**
@@ -35,15 +36,25 @@ interface HeaderProps {
   action?: ReactNode;
   /** Niveau du titre dans le plan du document (h2 par défaut). */
   level?: 2 | 3;
+  /** Définition derrière une icône « i » après le titre (hors du titre : il garde son nom). */
+  info?: string;
   className?: string;
 }
 
-export function CardHeader({ title, sub, action, level = 2, className }: HeaderProps) {
+export function CardHeader({ title, sub, action, level = 2, info, className }: HeaderProps) {
   const H = level === 2 ? "h2" : "h3";
+  const heading = <H className="ui-card-title">{title}</H>;
   return (
     <header className={className ? `ui-card-head ${className}` : "ui-card-head"}>
       <div className="ui-card-head-text">
-        <H className="ui-card-title">{title}</H>
+        {info ? (
+          <div className="ui-card-title-row">
+            {heading}
+            <InfoTip label={typeof title === "string" ? title : "Définition"} text={info} />
+          </div>
+        ) : (
+          heading
+        )}
         {sub && <p className="ui-card-sub">{sub}</p>}
       </div>
       {action && <div className="ui-card-action">{action}</div>}
