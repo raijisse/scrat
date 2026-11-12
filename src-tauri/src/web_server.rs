@@ -1,3 +1,5 @@
+use crate::ctx::AppCtx;
+use crate::storage::Store;
 use crate::{aggregation, net_worth, projection, quotes, storage};
 use axum::{
     extract::{rejection::RawPathParamsRejection, Extension, MatchedPath, Path, Query, RawPathParams, Request, State as AxumState},
@@ -198,8 +200,16 @@ struct TokenQuery {
     token: Option<String>,
 }
 
+/// État du middleware d'auth : le code d'accès du propriétaire et le store
+/// (liens de partage, foyers).
+#[derive(Clone)]
+struct AuthState {
+    token: Arc<String>,
+    store: Arc<dyn Store>,
+}
+
 async fn auth_middleware(
-    AxumState(expected_token): AxumState<Arc<String>>,
+    AxumState(auth): AxumState<AuthState>,
     Query(query): Query<TokenQuery>,
     matched: Option<MatchedPath>,
     params: Result<RawPathParams, RawPathParamsRejection>,
@@ -216,15 +226,15 @@ async fn auth_middleware(
     });
     let provided = provided.ok_or(StatusCode::UNAUTHORIZED)?;
 
-    let (scope, perimeter) = if provided == *expected_token {
+    let (scope, perimeter) = if provided == *auth.token {
         (Scope::Owner, Perimeter::default())
     } else {
-        let shares = storage::load_shares().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let Some(share) = shares.find_valid(&provided, chrono::Utc::now()) else {
+        let found = auth.store.find_share(&provided, chrono::Utc::now()).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let Some(share) = found else {
             return Err(StatusCode::UNAUTHORIZED);
         };
         let households = if share.household_id.is_some() {
-            storage::load_households().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.households
+            auth.store.households().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.households
         } else {
             Vec::new()
         };
@@ -279,7 +289,7 @@ fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
         E::InvalidProfile(_) | E::Invalid(_) => StatusCode::BAD_REQUEST,
         E::NotFound(_) => StatusCode::NOT_FOUND,
         E::Conflict(_) | E::TooNew { .. } => StatusCode::CONFLICT,
-        E::Io(_) | E::Json(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        E::Io(_) | E::Json(_) | E::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, e.to_string())
 }
@@ -289,6 +299,7 @@ fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
 /// (404) — sinon un GET, même en lecture seule, finissait par créer
 /// <id>/data.json. Placée sous l'auth pour qu'un appel anonyme reste un 401.
 async fn profile_guard(
+    AxumState(store): AxumState<Arc<dyn Store>>,
     params: Result<RawPathParams, RawPathParamsRejection>,
     req: Request,
     next: Next,
@@ -296,7 +307,7 @@ async fn profile_guard(
     match params {
         Ok(params) => {
             for (key, value) in &params {
-                if key == "profile" && !storage::profile_exists(value).map_err(storage_err)? {
+                if key == "profile" && !store.profile_exists(value).map_err(storage_err)? {
                     return Err((StatusCode::NOT_FOUND, format!("Profil introuvable : « {value} »")));
                 }
             }
@@ -314,10 +325,11 @@ async fn profile_guard(
 // ---------------------------------------------------------------------------
 
 async fn get_profiles(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(perimeter): Extension<Perimeter>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let config = storage::load_profiles().map_err(storage_err)?;
-    let visible: Vec<_> = config.profiles.into_iter().filter(|p| perimeter.allows(&p.id)).collect();
+    let profiles = ctx.store.profiles().map_err(storage_err)?;
+    let visible: Vec<_> = profiles.into_iter().filter(|p| perimeter.allows(&p.id)).collect();
     Ok(Json(visible))
 }
 
@@ -335,70 +347,79 @@ async fn get_whoami(
 }
 
 async fn get_accounts(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.accounts))
 }
 
 async fn get_projection_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     let today = Local::now().date_naive();
     let proj = projection::compute_projection(&data, today, &std::collections::HashMap::new());
     Ok(Json(proj))
 }
 
 async fn get_snapshots(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     let snapshots = aggregation::compute_monthly_snapshots(&data);
     Ok(Json(snapshots))
 }
 
 async fn get_properties(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.properties))
 }
 
 async fn get_net_worth_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     let nw = net_worth::compute_net_worth(&data, &std::collections::HashMap::new());
     Ok(Json(nw))
 }
 
 async fn get_badges(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.badges))
 }
 
 async fn get_ultimate_target(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.ultimate_target))
 }
 
 async fn get_currency(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     Ok(Json(data.currency))
 }
 
 async fn post_currency(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetCurrencyPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::set_currency(&profile, payload.currency.clone()).map_err(storage_err)?;
+    storage::ops::set_currency(&*ctx.store, &profile, payload.currency.clone()).map_err(storage_err)?;
     Ok(Json(payload.currency))
 }
 
@@ -406,9 +427,9 @@ async fn get_all_data(
     Extension(scope): Extension<Scope>,
     Extension(perimeter): Extension<Perimeter>,
     Path(profile): Path<String>,
-    AxumState(cache): AxumState<quotes::QuoteCache>,
+    AxumState(ctx): AxumState<AppCtx>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let mut result = crate::commands::build_dashboard_data(&profile, &cache, scope)
+    let mut result = crate::commands::build_dashboard_data(&ctx, &profile, scope)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     restrict_households(&mut result, &perimeter);
@@ -433,9 +454,10 @@ fn restrict_households(data: &mut crate::commands::DashboardData, perimeter: &Pe
 // ---------------------------------------------------------------------------
 
 async fn post_profile(
+    AxumState(ctx): AxumState<AppCtx>,
     Json(payload): Json<storage::Profile>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::add_profile(payload.clone()).map_err(storage_err)?;
+    storage::ops::add_profile(&*ctx.store, payload.clone()).map_err(storage_err)?;
     Ok(Json(payload))
 }
 
@@ -445,29 +467,32 @@ struct RenameProfilePayload {
 }
 
 async fn put_profile(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     Path(id): Path<String>,
     Json(payload): Json<RenameProfilePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
-    let profile = storage::rename_profile(&id, &payload.name).map_err(storage_err)?;
+    let profile = storage::ops::rename_profile(&*ctx.store, &id, &payload.name).map_err(storage_err)?;
     Ok(Json(profile))
 }
 
 async fn delete_profile_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     Path(id): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
-    let trash = storage::delete_profile(&id).map_err(storage_err)?;
+    let trash = storage::ops::delete_profile(&*ctx.store, &id).map_err(storage_err)?;
     Ok(Json(serde_json::json!({ "deleted": id, "trash": trash })))
 }
 
 async fn post_entry(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<AddEntryPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let entry = storage::add_entry(
+    let entry = storage::ops::add_entry(&*ctx.store, 
         &profile,
         payload.account_id,
         payload.date,
@@ -486,14 +511,16 @@ struct AddEntriesPayload {
 
 /// Batch of operations (CSV import): one atomic write, duplicates skipped.
 async fn post_entries(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<AddEntriesPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let report = storage::add_entries(&profile, payload.entries).map_err(storage_err)?;
+    let report = storage::ops::add_entries(&*ctx.store, &profile, payload.entries).map_err(storage_err)?;
     Ok(Json(report))
 }
 
 async fn get_simulate_per(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(perimeter): Extension<Perimeter>,
     Path(_profile): Path<String>,
     Query(q): Query<SimulatePerQuery>,
@@ -505,16 +532,17 @@ async fn get_simulate_per(
     if perimeter.is_limited() && perimeter.household.as_deref() != Some(q.household_id.as_str()) {
         return Err((StatusCode::FORBIDDEN, "hors du périmètre de ce lien".into()));
     }
-    let sim = crate::commands::tax::simulate_per(&q.household_id, q.extra)
+    let sim = crate::commands::tax::simulate_per(&*ctx.store, &q.household_id, q.extra)
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(sim))
 }
 
 async fn post_property_update(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<AddPropertyUpdatePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let update = storage::add_property_update(
+    let update = storage::ops::add_property_update(&*ctx.store, 
         &profile,
         payload.property_id,
         payload.date,
@@ -526,10 +554,11 @@ async fn post_property_update(
 }
 
 async fn post_property(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<AddPropertyPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let property = storage::add_property(
+    let property = storage::ops::add_property(&*ctx.store, 
         &profile,
         payload.label,
         payload.purchase_price,
@@ -540,10 +569,11 @@ async fn post_property(
 }
 
 async fn post_account_target(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetAccountTargetPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::set_account_target(&profile, &payload.account_id, payload.target).map_err(storage_err)?;
+    let updated = storage::ops::set_account_target(&*ctx.store, &profile, &payload.account_id, payload.target).map_err(storage_err)?;
     if updated {
         // Dashboard will be refreshed on next get_all_data with full portfolio values
     }
@@ -551,55 +581,61 @@ async fn post_account_target(
 }
 
 async fn post_pace_override(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetPaceOverridePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::set_pace_override(&profile, &payload.account_id, &payload.month, payload.included)
+    storage::ops::set_pace_override(&*ctx.store, &profile, &payload.account_id, &payload.month, payload.included)
         .map_err(storage_err)?;
     Ok(Json(true))
 }
 
 async fn post_projection_interest(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetProjectionInterestPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::set_projection_interest(&profile, payload.enabled, payload.rate)
+    storage::ops::set_projection_interest(&*ctx.store, &profile, payload.enabled, payload.rate)
         .map_err(storage_err)?;
     Ok(Json(true))
 }
 
 async fn post_account_envelope(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetAccountEnvelopePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::set_account_envelope(&profile, &payload.account_id, payload.envelope_type, payload.opening_date)
+    let updated = storage::ops::set_account_envelope(&*ctx.store, &profile, &payload.account_id, payload.envelope_type, payload.opening_date)
         .map_err(storage_err)?;
     Ok(Json(updated))
 }
 
 async fn post_position_asset_class(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetPositionAssetClassPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::set_position_asset_class(&profile, &payload.position_id, payload.asset_class)
+    let updated = storage::ops::set_position_asset_class(&*ctx.store, &profile, &payload.position_id, payload.asset_class)
         .map_err(storage_err)?;
     Ok(Json(updated))
 }
 
 async fn post_account_asset_class(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetAccountAssetClassPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::set_account_asset_class(&profile, &payload.account_id, payload.asset_class)
+    let updated = storage::ops::set_account_asset_class(&*ctx.store, &profile, &payload.account_id, payload.asset_class)
         .map_err(storage_err)?;
     Ok(Json(updated))
 }
 
 async fn post_account(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<AddAccountPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let account = storage::add_account(
+    let account = storage::ops::add_account(&*ctx.store, 
         &profile, payload.label, payload.envelope_type,
         payload.initial_balance, payload.target, payload.opening_date, payload.total_deposits,
     ).map_err(storage_err)?;
@@ -607,10 +643,11 @@ async fn post_account(
 }
 
 async fn put_account(
+    AxumState(ctx): AxumState<AppCtx>,
     Path((profile, id)): Path<(String, String)>,
     Json(payload): Json<UpdateAccountPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::update_account(
+    let updated = storage::ops::update_account(&*ctx.store, 
         &profile, &id, payload.label, payload.envelope_type,
         payload.opening_date, payload.initial_balance, payload.total_deposits,
     ).map_err(storage_err)?;
@@ -618,36 +655,40 @@ async fn put_account(
 }
 
 async fn post_ultimate_target(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetUltimateTargetPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::set_ultimate_target(&profile, payload.amount, payload.target_date).map_err(storage_err)?;
+    storage::ops::set_ultimate_target(&*ctx.store, &profile, payload.amount, payload.target_date).map_err(storage_err)?;
     // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(true))
 }
 
 async fn delete_ultimate_target(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::clear_ultimate_target(&profile).map_err(storage_err)?;
+    storage::ops::clear_ultimate_target(&*ctx.store, &profile).map_err(storage_err)?;
     Ok(Json(true))
 }
 
 async fn post_yearly_targets(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<SetYearlyTargetsPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let pairs: Vec<(String, f64)> = payload.targets.into_iter().map(|t| (t.account_id, t.target)).collect();
-    storage::set_yearly_targets(&profile, payload.archive_year, &pairs).map_err(storage_err)?;
+    storage::ops::set_yearly_targets(&*ctx.store, &profile, payload.archive_year, &pairs).map_err(storage_err)?;
     // Dashboard will be refreshed on next get_all_data with full portfolio values
     Ok(Json(true))
 }
 
 async fn post_position(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
     Json(payload): Json<AddPositionPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let position = storage::add_position(
+    let position = storage::ops::add_position(&*ctx.store, 
         &profile,
         payload.account_id,
         payload.ticker,
@@ -659,56 +700,62 @@ async fn post_position(
 }
 
 async fn put_position_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Path((profile, id)): Path<(String, String)>,
     Json(payload): Json<UpdatePositionPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let updated = storage::update_position(&profile, &id, payload.shares, payload.avg_cost).map_err(storage_err)?;
+    let updated = storage::ops::update_position(&*ctx.store, &profile, &id, payload.shares, payload.avg_cost).map_err(storage_err)?;
     Ok(Json(updated))
 }
 
 async fn delete_position_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Path((profile, id)): Path<(String, String)>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let deleted = storage::delete_position(&profile, &id).map_err(storage_err)?;
+    let deleted = storage::ops::delete_position(&*ctx.store, &profile, &id).map_err(storage_err)?;
     Ok(Json(deleted))
 }
 
 async fn delete_entry_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Path((profile, id)): Path<(String, String)>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let deleted = storage::delete_entry(&profile, &id).map_err(storage_err)?;
+    let deleted = storage::ops::delete_entry(&*ctx.store, &profile, &id).map_err(storage_err)?;
     Ok(Json(deleted))
 }
 
 async fn delete_account_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Path((profile, id)): Path<(String, String)>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let deleted = storage::delete_account(&profile, &id).map_err(storage_err)?;
+    let deleted = storage::ops::delete_account(&*ctx.store, &profile, &id).map_err(storage_err)?;
     Ok(Json(deleted))
 }
 
 async fn post_household(
+    AxumState(ctx): AxumState<AppCtx>,
     Json(payload): Json<SetHouseholdPayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     crate::commands::tax::validate_household(&payload.household).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    storage::set_household(payload.household).map_err(storage_err)?;
+    storage::ops::set_household(&*ctx.store, payload.household).map_err(storage_err)?;
     Ok(Json(true))
 }
 
 async fn delete_household_handler(
+    AxumState(ctx): AxumState<AppCtx>,
     Path(id): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::delete_household(&id).map_err(storage_err)?;
+    storage::ops::delete_household(&*ctx.store, &id).map_err(storage_err)?;
     Ok(Json(true))
 }
 
 async fn get_portfolio_handler(
     Path((profile, account_id)): Path<(String, String)>,
-    AxumState(cache): AxumState<quotes::QuoteCache>,
+    AxumState(ctx): AxumState<AppCtx>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let data = storage::load_data(&profile).map_err(storage_err)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
-    let cache_read = cache.read().await;
+    let cache_read = ctx.quotes.read().await;
     let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
     Ok(Json(portfolio))
 }
@@ -721,9 +768,9 @@ async fn search_ticker_handler(
 }
 
 async fn get_quotes_handler(
-    AxumState(cache): AxumState<quotes::QuoteCache>,
+    AxumState(ctx): AxumState<AppCtx>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let cache_read = cache.read().await;
+    let cache_read = ctx.quotes.read().await;
     Ok(Json(cache_read.quotes.clone()))
 }
 
@@ -758,29 +805,32 @@ pub fn share_target(profile_id: Option<String>, household_id: Option<String>) ->
 }
 
 async fn post_shares(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     Json(body): Json<CreateShareReq>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
     let target = share_target(body.profile_id, body.household_id).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let share = storage::add_share(body.label, body.expires_at, target).map_err(storage_err)?;
+    let share = storage::ops::add_share(&*ctx.store, body.label, body.expires_at, target).map_err(storage_err)?;
     Ok(Json(share))
 }
 
 async fn get_shares(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
-    let shares = storage::load_shares().map_err(storage_err)?;
+    let shares = ctx.store.shares().map_err(storage_err)?;
     Ok(Json(shares.tokens))
 }
 
 async fn delete_share(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     Path(id): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
-    let removed = storage::remove_share(&id).map_err(storage_err)?;
+    let removed = storage::ops::remove_share(&*ctx.store, &id).map_err(storage_err)?;
     if !removed { return Err((StatusCode::NOT_FOUND, "share not found".into())); }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -795,10 +845,11 @@ const IMPORT_BODY_LIMIT: usize = 64 * 1024 * 1024;
 
 /// Whole instance as one versioned JSON file, served as a download.
 async fn get_export(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
-    let bundle = crate::backup::export_bundle().map_err(storage_err)?;
+    let bundle = crate::backup::export_bundle(&*ctx.store).map_err(storage_err)?;
     let body = serde_json::to_vec_pretty(&bundle)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let filename = format!("scrat-sauvegarde-{}.json", Local::now().format("%Y-%m-%d"));
@@ -814,12 +865,13 @@ async fn get_export(
 /// Restores an export. The raw body is parsed here (not by the Json
 /// extractor) so a wrong or too-recent file gets a French, actionable error.
 async fn post_import(
+    AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     body: axum::body::Bytes,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
     let bundle = crate::backup::parse_bundle(&body).map_err(storage_err)?;
-    let report = crate::backup::import_bundle(bundle).map_err(storage_err)?;
+    let report = crate::backup::import_bundle(&*ctx.store, bundle).map_err(storage_err)?;
     Ok(Json(report))
 }
 
@@ -828,12 +880,14 @@ async fn post_import(
 // ---------------------------------------------------------------------------
 
 /// Public liveness probe (no token): Docker HEALTHCHECK, reverse proxies,
-/// uptime monitors. Reveals only the version numbers.
-async fn healthz() -> Json<serde_json::Value> {
+/// uptime monitors. Reveals only the version numbers and the storage backend
+/// (`json` | `sqlite`, checked after a cutover).
+async fn healthz(backend: storage::Backend) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "schema_version": storage::SCHEMA_VERSION,
+        "storage": backend.as_str(),
     }))
 }
 
@@ -899,9 +953,12 @@ fn find_dist() -> Option<PathBuf> {
 // ---------------------------------------------------------------------------
 
 /// Builds the full Axum app: API routes + auth + optional static file fallback.
-/// `dist_dir = None` skips static serving (used by tests).
-pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Option<PathBuf>) -> Router {
-    let token = Arc::new(token);
+/// `dist_dir = None` skips static serving (used by tests). Every handler, the
+/// auth middleware and the profile guard read through `ctx.store`.
+pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Router {
+    let auth = AuthState { token: Arc::new(token), store: ctx.store.clone() };
+    let guard_store = ctx.store.clone();
+    let backend = ctx.store.backend();
 
     let api = Router::new()
         .route("/api/profiles", get(get_profiles))
@@ -953,12 +1010,12 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
             "/api/import",
             post(post_import).layer(axum::extract::DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
-        .with_state(quote_cache)
+        .with_state(ctx)
         // Ordre : la dernière couche s'exécute en premier → auth, puis profile_guard.
-        .route_layer(middleware::from_fn(profile_guard))
-        .route_layer(middleware::from_fn_with_state(token, auth_middleware))
+        .route_layer(middleware::from_fn_with_state(guard_store, profile_guard))
+        .route_layer(middleware::from_fn_with_state(auth, auth_middleware))
         // Added after route_layer → outside the auth middleware (and the guard).
-        .route("/healthz", get(healthz));
+        .route("/healthz", get(move || healthz(backend)));
 
     let app = match dist_dir {
         Some(dir) => {
@@ -980,11 +1037,11 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
 // Public: start the web server on a background thread
 // ---------------------------------------------------------------------------
 
-pub fn start(quote_cache: quotes::QuoteCache) {
+pub fn start(ctx: AppCtx) {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
         rt.block_on(async {
-            let (config, created) = storage::load_or_init_config().expect("Failed to load config.json at startup");
+            let (config, created) = ctx.store.config_or_init().expect("Failed to load config.json at startup");
             let (bind, port) = match listen_addr(
                 std::env::var("SCRAT_BIND").ok(),
                 std::env::var("SCRAT_PORT").ok(),
@@ -1004,28 +1061,19 @@ pub fn start(quote_cache: quotes::QuoteCache) {
             if created {
                 let url = first_login_url(std::env::var("SCRAT_PUBLIC_URL").ok().as_deref(), port, &config.web_token);
                 println!("Première connexion : {url}");
-                println!("  (ouvre ce lien une fois : le navigateur garde le code d'accès ; il est aussi dans config.json)");
+                match ctx.store.backend() {
+                    storage::Backend::Json => println!(
+                        "  (ouvre ce lien une fois : le navigateur garde le code d'accès ; il est aussi dans config.json)"
+                    ),
+                    storage::Backend::Sqlite => println!(
+                        "  (ouvre ce lien une fois : le navigateur garde le code d'accès ; \
+                         scrat-server --print-login-url le réaffiche)"
+                    ),
+                }
             }
 
-            // Start the quote refresh loop
-            let cache_for_loop = quote_cache.clone();
-            quotes::start_refresh_loop(cache_for_loop, || {
-                let config = match storage::load_profiles() {
-                    Ok(c) => c,
-                    Err(e) => { eprintln!("Failed to load profiles for quote refresh: {}", e); return Vec::new(); }
-                };
-                let mut tickers = Vec::new();
-                for profile in &config.profiles {
-                    if let Ok(data) = storage::load_data(&profile.id) {
-                        for pos in &data.positions {
-                            if !tickers.contains(&pos.ticker) {
-                                tickers.push(pos.ticker.clone());
-                            }
-                        }
-                    }
-                }
-                tickers
-            });
+            // Start the quote refresh loop (tickers of the listed profiles)
+            quotes::start_refresh_loop(ctx.quotes.clone(), ctx.store.clone());
 
             // Build app
             // Note: when dist/ is missing we now serve no static files (build_router(None)),
@@ -1035,7 +1083,7 @@ pub fn start(quote_cache: quotes::QuoteCache) {
                 Some(dir) => println!("Serving static files from: {}", dir.display()),
                 None => eprintln!("Warning: dist/ not found — static files will not be served."),
             }
-            let app = build_router(config.web_token.clone(), quote_cache, dist);
+            let app = build_router(config.web_token.clone(), ctx, dist);
 
             let addr = if bind.contains(':') { format!("[{bind}]:{port}") } else { format!("{bind}:{port}") };
             match tokio::net::TcpListener::bind(&addr).await {
@@ -1063,45 +1111,50 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt; // for `oneshot`
+    use crate::price_history::PriceCache;
+    use crate::storage::{ops, JsonStore};
+    use crate::testutil::TempDir;
 
-    /// Process-wide lock for env-mutating tests (env::set_var is not thread-safe),
-    /// shared with storage's tests.
-    use crate::TEST_ENV_LOCK as ENV_LOCK;
-
-    /// RAII guard: holds ENV_LOCK and restores SCRAT_DATA_DIR to its prior value
-    /// (or removes it) on drop. SCRAT_ALLOW_DEFAULT_DIR is left set, harmlessly.
-    struct EnvGuard {
-        prior: Option<String>,
-        _lock: std::sync::MutexGuard<'static, ()>,
+    /// Un serveur de test sur son propre dossier de données et son propre cache
+    /// des cours (aucune variable d'environnement) : les tests tournent en
+    /// parallèle.
+    struct TestServer {
+        dir: TempDir,
+        ctx: AppCtx,
     }
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.prior {
-                Some(v) => std::env::set_var("SCRAT_DATA_DIR", v),
-                None => std::env::remove_var("SCRAT_DATA_DIR"),
-            }
+
+    impl TestServer {
+        fn new(tag: &str) -> Self {
+            let dir = TempDir::new(tag);
+            let data = dir.path().join("data");
+            std::fs::create_dir_all(&data).unwrap();
+            let store: Arc<dyn Store> = Arc::new(JsonStore::new(&data));
+            let ctx = AppCtx::new(store, PriceCache::in_dir(&dir.path().join("cache")));
+            TestServer { dir, ctx }
         }
-    }
 
-    fn set_temp_data_dir(tag: &str) -> (std::path::PathBuf, EnvGuard) {
-        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let prior = std::env::var("SCRAT_DATA_DIR").ok();
-        let dir = std::env::temp_dir().join(format!("scrat-websrv-test-{}-{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::env::set_var("SCRAT_DATA_DIR", &dir);
-        (dir, EnvGuard { prior, _lock: lock })
+        fn data_dir(&self) -> std::path::PathBuf {
+            self.dir.path().join("data")
+        }
+
+        fn store(&self) -> &dyn Store {
+            &*self.ctx.store
+        }
+
+        fn router(&self, token: &str) -> Router {
+            build_router(token.to_string(), self.ctx.clone(), None)
+        }
     }
 
     /// Registers a profile the way the onboarding does: a fresh install has
     /// none, and profile_guard answers 404 for any unknown {profile}.
-    fn known_profile(id: &str) {
-        storage::add_profile(storage::Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+    fn known_profile(t: &TestServer, id: &str) {
+        ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
     }
 
     /// Un lien d'avant le périmètre (ni profil ni foyer), tel qu'il existe
     /// encore dans shares.json : on ne peut plus en créer par l'API.
-    fn legacy_share(label: String, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> storage::ShareToken {
+    fn legacy_share(t: &TestServer, label: String, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> storage::ShareToken {
         let token = storage::ShareToken {
             id: format!("legacy-{label}"),
             token: format!("legacy-token-{label}"),
@@ -1111,9 +1164,11 @@ mod tests {
             profile_id: None,
             household_id: None,
         };
-        let mut shares = storage::load_shares().unwrap();
-        shares.tokens.push(token.clone());
-        storage::save_shares(&shares).unwrap();
+        storage::write_with(t.store(), |uow| {
+            uow.shares_mut()?.tokens.push(token.clone());
+            Ok(())
+        })
+        .unwrap();
         token
     }
 
@@ -1134,11 +1189,11 @@ mod tests {
     }
 
     /// Trois profils ; eva et regis forment le foyer « f ».
-    fn three_profiles_and_a_household() {
+    fn three_profiles_and_a_household(t: &TestServer) {
         for p in ["eva", "regis", "bianca"] {
-            known_profile(p);
+            known_profile(t, p);
         }
-        storage::set_household(storage::Household {
+        ops::set_household(t.store(), storage::Household {
             id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
             mutualize_ceilings: false, modified_at: chrono::Utc::now(),
         }).unwrap();
@@ -1148,10 +1203,10 @@ mod tests {
 
     #[tokio::test]
     async fn profile_share_reads_its_profile_only() {
-        let (_dir, _guard) = set_temp_data_dir("share-profile-perimeter");
-        three_profiles_and_a_household();
-        let share = storage::add_share("Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("share-profile-perimeter");
+        three_profiles_and_a_household(&t);
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = t.router("owner-token");
 
         for uri in ["/api/all/eva", "/api/accounts/eva", "/api/portfolio/eva/acc", "/api/search-ticker?q=cw8"] {
             let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
@@ -1170,10 +1225,10 @@ mod tests {
 
     #[tokio::test]
     async fn profile_share_lists_only_its_profile_and_sees_no_household() {
-        let (_dir, _guard) = set_temp_data_dir("share-profile-lists");
-        three_profiles_and_a_household();
-        let share = storage::add_share("Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("share-profile-lists");
+        three_profiles_and_a_household(&t);
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(get_as("/api/profiles", &share.token)).await.unwrap();
         let profiles: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
@@ -1196,10 +1251,10 @@ mod tests {
 
     #[tokio::test]
     async fn household_share_reads_its_declarants_and_their_household() {
-        let (_dir, _guard) = set_temp_data_dir("share-household-perimeter");
-        three_profiles_and_a_household();
-        let share = storage::add_share("Conseiller".into(), None, storage::ShareTarget::Household("f".into())).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("share-household-perimeter");
+        three_profiles_and_a_household(&t);
+        let share = ops::add_share(t.store(), "Conseiller".into(), None, storage::ShareTarget::Household("f".into())).unwrap();
+        let router = t.router("owner-token");
 
         for uri in ["/api/all/eva", "/api/all/regis"] {
             let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
@@ -1219,10 +1274,10 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_share_still_reads_every_profile() {
-        let (_dir, _guard) = set_temp_data_dir("share-legacy");
-        three_profiles_and_a_household();
-        let share = legacy_share("Marie".to_string(), None);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("share-legacy");
+        three_profiles_and_a_household(&t);
+        let share = legacy_share(&t, "Marie".to_string(), None);
+        let router = t.router("owner-token");
         for uri in ["/api/all/eva", "/api/all/bianca", "/api/quotes"] {
             let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
             assert_eq!(resp.status(), StatusCode::OK, "{uri}");
@@ -1234,10 +1289,10 @@ mod tests {
 
     #[tokio::test]
     async fn whoami_tells_owner_from_a_limited_share() {
-        let (_dir, _guard) = set_temp_data_dir("share-whoami");
-        three_profiles_and_a_household();
-        let share = storage::add_share("Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("share-whoami");
+        three_profiles_and_a_household(&t);
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(get_as("/api/whoami", "owner-token")).await.unwrap();
         let me: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
@@ -1253,9 +1308,9 @@ mod tests {
 
     #[tokio::test]
     async fn owner_creates_a_profile_or_household_share_never_an_open_one() {
-        let (_dir, _guard) = set_temp_data_dir("share-create-target");
-        three_profiles_and_a_household();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("share-create-target");
+        three_profiles_and_a_household(&t);
+        let router = t.router("owner-token");
         let post = |body: &'static str| {
             Request::builder()
                 .method("POST").uri("/api/shares")
@@ -1281,13 +1336,13 @@ mod tests {
             let resp = router.clone().oneshot(post(body)).await.unwrap();
             assert_eq!(resp.status(), status, "{body}");
         }
-        assert_eq!(storage::load_shares().unwrap().tokens.len(), 2);
+        assert_eq!(t.store().shares().unwrap().tokens.len(), 2);
     }
 
     #[tokio::test]
     async fn write_rejects_missing_auth() {
-        let (_dir, _guard) = set_temp_data_dir("write-auth-missing");
-        let router = build_router("secret-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("write-auth-missing");
+        let router = t.router("secret-token");
         let req = Request::builder()
             .method("POST").uri("/api/household")
             .header("content-type", "application/json")
@@ -1301,11 +1356,11 @@ mod tests {
         // Regression: the web/iOS add_entry path dropped `deductible` and the
         // handler hardcoded `false`, so PER contributions made from mobile/PWA
         // were silently non-deductible (no PER tax saving). The flag must survive.
-        let (_dir, _guard) = set_temp_data_dir("post-entry-deductible");
-        known_profile("regis");
+        let t = TestServer::new("post-entry-deductible");
+        known_profile(&t, "regis");
         // add_entry refuse un compte inconnu : le PER doit exister.
-        let per = storage::add_account("regis", "PER".into(), storage::EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let per = ops::add_account(t.store(), "regis", "PER".into(), storage::EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
+        let router = t.router("owner-token");
         let body = format!(r#"{{"account_id":"{}","date":"2026-07-30","contribution":300.0,"balance":3264.0,"deductible":true}}"#, per.id);
         let post = Request::builder()
             .method("POST").uri("/api/entry/regis")
@@ -1314,7 +1369,7 @@ mod tests {
             .body(Body::from(body)).unwrap();
         let resp = router.oneshot(post).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK, "POST /api/entry → 200");
-        let data = storage::load_data("regis").unwrap();
+        let data = t.store().load_data("regis").unwrap();
         let e = data.entries.iter()
             .find(|e| e.account_id == per.id && (e.contribution - 300.0).abs() < 1e-9)
             .expect("entry persisted");
@@ -1326,9 +1381,9 @@ mod tests {
         // Regression: the PER simulator was missing from the web/iOS path entirely.
         // A wired route + handler returns 400 for an unknown household (handler ran),
         // NOT 404 (which would mean the route doesn't exist).
-        let (_dir, _guard) = set_temp_data_dir("simulate-per-wired");
-        known_profile("regis");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("simulate-per-wired");
+        known_profile(&t, "regis");
+        let router = t.router("owner-token");
         let req = Request::builder()
             .method("GET").uri("/api/simulate-per/regis?household_id=nope&extra=300")
             .header("authorization", "Bearer owner-token")
@@ -1340,9 +1395,9 @@ mod tests {
 
     #[tokio::test]
     async fn readonly_token_can_read_but_not_write() {
-        let (_dir, _guard) = set_temp_data_dir("ro-read-write");
-        let share = legacy_share("Marie".to_string(), None);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("ro-read-write");
+        let share = legacy_share(&t, "Marie".to_string(), None);
+        let router = t.router("owner-token");
 
         let get = Request::builder()
             .method("GET").uri("/api/profiles")
@@ -1362,10 +1417,10 @@ mod tests {
 
     #[tokio::test]
     async fn expired_share_token_is_unauthorized() {
-        let (_dir, _guard) = set_temp_data_dir("ro-expired");
+        let t = TestServer::new("ro-expired");
         let expired = Some(chrono::Utc::now() - chrono::Duration::hours(1));
-        let share = legacy_share("Old".to_string(), expired);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let share = legacy_share(&t, "Old".to_string(), expired);
+        let router = t.router("owner-token");
 
         let get = Request::builder()
             .method("GET").uri("/api/profiles")
@@ -1377,10 +1432,10 @@ mod tests {
 
     #[tokio::test]
     async fn readonly_token_can_read_all_data() {
-        let (_dir, _guard) = set_temp_data_dir("ro-all-data");
-        known_profile("regis");
-        let share = legacy_share("Marie".to_string(), None);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("ro-all-data");
+        known_profile(&t, "regis");
+        let share = legacy_share(&t, "Marie".to_string(), None);
+        let router = t.router("owner-token");
         let get = Request::builder()
             .method("GET").uri("/api/all/regis")
             .header("authorization", format!("Bearer {}", share.token))
@@ -1391,9 +1446,9 @@ mod tests {
 
     #[tokio::test]
     async fn owner_can_create_and_list_shares() {
-        let (_dir, _guard) = set_temp_data_dir("shares-owner-crud");
-        known_profile("regis");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("shares-owner-crud");
+        known_profile(&t, "regis");
+        let router = t.router("owner-token");
 
         let create = Request::builder()
             .method("POST").uri("/api/shares")
@@ -1414,9 +1469,9 @@ mod tests {
 
     #[tokio::test]
     async fn readonly_token_cannot_list_shares() {
-        let (_dir, _guard) = set_temp_data_dir("shares-ro-denied");
-        let share = legacy_share("Marie".to_string(), None);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("shares-ro-denied");
+        let share = legacy_share(&t, "Marie".to_string(), None);
+        let router = t.router("owner-token");
 
         let list = Request::builder()
             .method("GET").uri("/api/shares")
@@ -1427,9 +1482,9 @@ mod tests {
 
     #[tokio::test]
     async fn delete_share_204_then_404() {
-        let (_dir, _guard) = set_temp_data_dir("shares-delete");
-        let share = legacy_share("Marie".to_string(), None);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("shares-delete");
+        let share = legacy_share(&t, "Marie".to_string(), None);
+        let router = t.router("owner-token");
 
         let del = Request::builder()
             .method("DELETE").uri(&format!("/api/shares/{}", share.id))
@@ -1450,8 +1505,8 @@ mod tests {
     async fn post_profiles_creates_profile() {
         // Regression: add_profile is a Tauri command but had no web/iOS route,
         // so "add a profile" only worked from the Mac desktop app.
-        let (_dir, _guard) = set_temp_data_dir("post-profiles-create");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("post-profiles-create");
+        let router = t.router("owner-token");
         let body = r##"{"id":"eva","name":"Eva","color":"#f472b6"}"##;
         let post = Request::builder()
             .method("POST").uri("/api/profiles")
@@ -1464,8 +1519,8 @@ mod tests {
         let created: storage::Profile = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(created.id, "eva");
 
-        let config = storage::load_profiles().unwrap();
-        assert!(config.profiles.iter().any(|p| p.id == "eva" && p.name == "Eva"),
+        let profiles = t.store().profiles().unwrap();
+        assert!(profiles.iter().any(|p| p.id == "eva" && p.name == "Eva"),
                 "le profil créé via l'API doit être persisté");
     }
 
@@ -1476,8 +1531,8 @@ mod tests {
         // race to POST the same id. storage::add_profile is the chokepoint
         // that must refuse the second write; the HTTP handler must surface
         // that as a non-200 rather than silently returning OK.
-        let (_dir, _guard) = set_temp_data_dir("post-profiles-duplicate");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("post-profiles-duplicate");
+        let router = t.router("owner-token");
         let body = r##"{"id":"eva","name":"Eva","color":"#f472b6"}"##;
 
         let first = Request::builder()
@@ -1496,15 +1551,16 @@ mod tests {
         let resp = router.oneshot(second).await.unwrap();
         assert_ne!(resp.status(), StatusCode::OK, "id dupliqué → non-200, pas un succès silencieux");
 
-        let config = storage::load_profiles().unwrap();
-        assert_eq!(config.profiles.iter().filter(|p| p.id == "eva").count(), 1,
+        let profiles = t.store().profiles().unwrap();
+        assert_eq!(profiles.iter().filter(|p| p.id == "eva").count(), 1,
                    "aucune deuxième entrée ne doit avoir été créée");
     }
 
     #[tokio::test]
     async fn fresh_install_lists_no_profile_and_writes_nothing() {
-        let (dir, _guard) = set_temp_data_dir("fresh-install");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("fresh-install");
+        let dir = t.data_dir();
+        let router = t.router("owner-token");
         let req = Request::builder()
             .method("GET").uri("/api/profiles")
             .header("authorization", "Bearer owner-token")
@@ -1529,7 +1585,7 @@ mod tests {
 
         // Profil créé par l'onboarding, sans données : aucun compte semé, rien d'écrit
         // à la lecture (seul profiles.json existe).
-        storage::add_profile(storage::Profile { id: "camille".into(), name: "Camille".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "camille".into(), name: "Camille".into(), color: "#000".into() }).unwrap();
         let resp = accounts(router).await;
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
@@ -1539,8 +1595,9 @@ mod tests {
 
     #[tokio::test]
     async fn traversal_profile_id_is_rejected_without_writing() {
-        let (dir, _guard) = set_temp_data_dir("traversal");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("traversal");
+        let dir = t.data_dir();
+        let router = t.router("owner-token");
         for uri in ["/api/accounts/..%2F..%2Fescaped", "/api/entry/..%2Fescaped"] {
             let method = if uri.starts_with("/api/entry") { "POST" } else { "GET" };
             let req = Request::builder()
@@ -1565,14 +1622,15 @@ mod tests {
 
     #[tokio::test]
     async fn put_and_delete_profile_routes() {
-        let (dir, _guard) = set_temp_data_dir("profiles-put-delete");
-        storage::add_profile(storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
-        storage::add_profile(storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("profiles-put-delete");
+        let dir = t.data_dir();
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice", r#"{"name":"Alice M."}"#)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
-        assert_eq!(storage::load_profiles().unwrap().profiles[0].name, "Alice M.");
+        assert_eq!(t.store().profiles().unwrap()[0].name, "Alice M.");
 
         let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/zoe", r#"{"name":"Zoé"}"#)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND, "profil inconnu → 404");
@@ -1589,10 +1647,10 @@ mod tests {
 
     #[tokio::test]
     async fn export_is_a_download_and_import_restores_it() {
-        let (_dir, _guard) = set_temp_data_dir("export-import");
-        storage::add_profile(storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
-        storage::add_account("alice", "PEA".into(), storage::EnvelopeType::Pea, 100.0, 0.0, None, None).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("export-import");
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        ops::add_account(t.store(), "alice", "PEA".into(), storage::EnvelopeType::Pea, 100.0, 0.0, None, None).unwrap();
+        let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(owner_req("GET", "/api/export", "")).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
@@ -1602,10 +1660,10 @@ mod tests {
         let exported = String::from_utf8(bytes.to_vec()).unwrap();
         assert!(!exported.contains("owner-token"));
 
-        storage::rename_profile("alice", "Changé").unwrap();
+        ops::rename_profile(t.store(), "alice", "Changé").unwrap();
         let resp = router.clone().oneshot(owner_req("POST", "/api/import", &exported)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
-        assert_eq!(storage::load_profiles().unwrap().profiles[0].name, "Alice", "état restauré");
+        assert_eq!(t.store().profiles().unwrap()[0].name, "Alice", "état restauré");
 
         let resp = router.clone().oneshot(owner_req("POST", "/api/import", "{\"nope\":1}")).await.unwrap();
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
@@ -1620,8 +1678,8 @@ mod tests {
 
     #[tokio::test]
     async fn healthz_is_public_and_reveals_no_data() {
-        let (_dir, _guard) = set_temp_data_dir("healthz");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("healthz");
+        let router = t.router("owner-token");
         let req = Request::builder().method("GET").uri("/healthz").body(Body::empty()).unwrap();
         let resp = router.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK, "sans token");
@@ -1629,6 +1687,35 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["status"], "ok");
         assert_eq!(v["schema_version"], storage::SCHEMA_VERSION);
+        assert_eq!(v["storage"], "json", "le stockage est exposé (json par défaut)");
+        let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["schema_version", "status", "storage", "version"], "rien d'autre");
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn healthz_tells_the_sqlite_backend() {
+        let dir = TempDir::new("healthz-sqlite");
+        let store: Arc<dyn Store> = Arc::new(storage::SqliteStore::open(dir.path()).unwrap());
+        let ctx = AppCtx::new(store, PriceCache::in_dir(&dir.path().join("cache")));
+        let router = build_router("owner-token".into(), ctx, None);
+        let req = Request::builder().method("GET").uri("/healthz").body(Body::empty()).unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["storage"], "sqlite");
+    }
+
+    #[test]
+    fn storage_backend_comes_from_scrat_storage_json_by_default() {
+        use storage::Backend;
+        assert_eq!(Backend::from_env(None), Ok(Backend::Json), "absente : json (comportement inchangé)");
+        assert_eq!(Backend::from_env(Some("")), Ok(Backend::Json), "vide = absente");
+        assert_eq!(Backend::from_env(Some(" json ")), Ok(Backend::Json));
+        assert_eq!(Backend::from_env(Some("sqlite")), Ok(Backend::Sqlite));
+        assert!(Backend::from_env(Some("SQLite")).is_err(), "valeur exacte exigée");
+        assert!(Backend::from_env(Some("postgres")).is_err());
+        assert_eq!(Backend::Sqlite.as_str(), "sqlite");
     }
 
     #[test]
@@ -1646,21 +1733,11 @@ mod tests {
         assert_eq!(first_login_url(Some(""), 3002, "abc"), "http://localhost:3002/?token=abc");
     }
 
-    #[test]
-    fn config_is_created_once_then_reused() {
-        let (_dir, _guard) = set_temp_data_dir("config-once");
-        let (first, created) = storage::load_or_init_config().unwrap();
-        assert!(created, "1er démarrage : code d'accès généré (→ lien imprimé)");
-        let (again, created_again) = storage::load_or_init_config().unwrap();
-        assert!(!created_again, "démarrages suivants : rien n'est réimprimé");
-        assert_eq!(first.web_token, again.web_token);
-    }
-
     #[tokio::test]
     async fn post_entries_batch_route() {
-        let (_dir, _guard) = set_temp_data_dir("entries-batch");
-        let acc = storage::add_account("alice", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("entries-batch");
+        let acc = ops::add_account(t.store(), "alice", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
+        let router = t.router("owner-token");
         let body = format!(
             r#"{{"entries":[{{"account_id":"{0}","date":"2026-01-31","contribution":50.0,"balance":50.0}},{{"account_id":"{0}","date":"2026-01-31","balance":50.0}}]}}"#,
             acc.id
@@ -1677,9 +1754,9 @@ mod tests {
 
     #[tokio::test]
     async fn readonly_token_cannot_export_or_import() {
-        let (_dir, _guard) = set_temp_data_dir("export-ro");
-        let share = legacy_share("Marie".to_string(), None);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("export-ro");
+        let share = legacy_share(&t, "Marie".to_string(), None);
+        let router = t.router("owner-token");
         for method in ["GET", "POST"] {
             let uri = if method == "GET" { "/api/export" } else { "/api/import" };
             let req = Request::builder()
@@ -1692,11 +1769,11 @@ mod tests {
 
     #[tokio::test]
     async fn readonly_token_cannot_rename_or_delete_profiles() {
-        let (_dir, _guard) = set_temp_data_dir("profiles-ro");
-        storage::add_profile(storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
-        storage::add_profile(storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
-        let share = legacy_share("Marie".to_string(), None);
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("profiles-ro");
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        let share = legacy_share(&t, "Marie".to_string(), None);
+        let router = t.router("owner-token");
         for (method, body) in [("PUT", r#"{"name":"X"}"#), ("DELETE", "")] {
             let req = Request::builder()
                 .method(method).uri("/api/profiles/bob")
@@ -1705,13 +1782,13 @@ mod tests {
                 .body(Body::from(body)).unwrap();
             assert_eq!(router.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
         }
-        assert_eq!(storage::load_profiles().unwrap().profiles.len(), 2);
+        assert_eq!(t.store().profiles().unwrap().len(), 2);
     }
 
     #[tokio::test]
     async fn post_profiles_rejects_missing_auth() {
-        let (_dir, _guard) = set_temp_data_dir("post-profiles-auth");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("post-profiles-auth");
+        let router = t.router("owner-token");
         let post = Request::builder()
             .method("POST").uri("/api/profiles")
             .header("content-type", "application/json")
@@ -1722,8 +1799,8 @@ mod tests {
 
     #[tokio::test]
     async fn cors_preflight_allowed_without_auth() {
-        let (_dir, _guard) = set_temp_data_dir("cors-preflight");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("cors-preflight");
+        let router = t.router("owner-token");
         let req = Request::builder()
             .method("OPTIONS").uri("/api/profiles")
             .header("origin", "http://tauri.localhost")
@@ -1738,8 +1815,8 @@ mod tests {
 
     #[tokio::test]
     async fn cors_header_on_authenticated_get() {
-        let (_dir, _guard) = set_temp_data_dir("cors-get");
-        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let t = TestServer::new("cors-get");
+        let router = t.router("owner-token");
         let req = Request::builder()
             .method("GET").uri("/api/profiles")
             .header("origin", "http://tauri.localhost")

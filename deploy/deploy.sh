@@ -11,14 +11,19 @@ cd "$ROOT"
 echo "==> Front"
 npm run build
 
-echo "==> Cross-compile serveur (x86_64 linux, sans Tauri)"
-( cd src-tauri && cargo zigbuild --no-default-features --bin scrat-server \
+echo "==> Cross-compile serveur (x86_64 linux, sans Tauri, SQLite embarqué)"
+# --features sqlite : SQLite compilé dans le binaire (rusqlite bundled). Le
+# stockage reste en JSON tant que rien ne demande SQLite.
+( cd src-tauri && cargo zigbuild --no-default-features --features sqlite --bin scrat-server \
     --target x86_64-unknown-linux-gnu --release )
 
 echo "==> Image scrat:$TAG"
 # DOCKER_BUILDKIT=1 OBLIGATOIRE : deploy/Dockerfile.dockerignore n'est honoré que par
 # BuildKit ; sans lui le builder legacy enverrait ~9,7 Go de contexte (src-tauri/target).
 DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f deploy/Dockerfile -t "scrat:$TAG" -t scrat:latest .
+
+echo "==> Auto-test SQLite de l'image (linux/amd64, en local, avant l'envoi)"
+docker run --rm --platform linux/amd64 "scrat:$TAG" --sqlite-selftest
 
 echo "==> Ship image → $VM (Tailscale SSH)"
 docker save "scrat:$TAG" | gzip | ssh "$VM" 'gunzip | docker load'

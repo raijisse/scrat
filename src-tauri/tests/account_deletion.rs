@@ -6,9 +6,7 @@ use std::collections::HashMap;
 
 #[test]
 fn delete_account_cascades_and_leaves_others_intact() {
-    // Use the shared env-lock helper (consistent with households.rs) so any
-    // future test added here cannot race on the non-thread-safe env::set_var.
-    let (tmp, _guard) = common::set_temp_data_dir("del-acct");
+    let t = common::TestEnv::new("del-acct");
     let profile = "test";
 
     let mut data = AppData::sample_data();
@@ -32,10 +30,10 @@ fn delete_account_cascades_and_leaves_others_intact() {
     }];
     data.portfolio_snapshots.insert("2026-05_a".into(), 50.0);
     data.portfolio_snapshots.insert("2026-05_b".into(), 60.0);
-    storage::save_data(profile, &data).unwrap();
+    t.json().save_data(profile, &data).unwrap();
 
-    assert!(storage::delete_account(profile, "a").unwrap());
-    let after = storage::load_data(profile).unwrap();
+    assert!(storage::ops::delete_account(t.store(), profile, "a").unwrap());
+    let after = t.store().load_data(profile).unwrap();
     assert_eq!(after.accounts.len(), 1);
     assert_eq!(after.accounts[0].id, "b");
     assert!(after.entries.iter().all(|x| x.account_id == "b"));
@@ -43,7 +41,5 @@ fn delete_account_cascades_and_leaves_others_intact() {
     assert_eq!(after.portfolio_snapshots.len(), 1);
     assert!(after.portfolio_snapshots.contains_key("2026-05_b"));
 
-    assert!(!storage::delete_account(profile, "zzz").unwrap()); // unknown id → false
-
-    std::fs::remove_dir_all(&tmp).ok();
+    assert!(!storage::ops::delete_account(t.store(), profile, "zzz").unwrap()); // unknown id → false
 }

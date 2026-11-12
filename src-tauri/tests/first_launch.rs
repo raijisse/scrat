@@ -33,12 +33,13 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 
 #[test]
 fn fresh_install_has_no_profile_and_writes_nothing_on_read() {
-    let (dir, _g) = common::set_temp_data_dir("first-launch-fresh");
+    let t = common::TestEnv::new("first-launch-fresh");
+    let dir = t.data_dir();
 
-    let profiles = storage::load_profiles().unwrap();
-    assert!(profiles.profiles.is_empty(), "aucun profil semé à l'installation");
+    let profiles = t.store().profiles().unwrap();
+    assert!(profiles.is_empty(), "aucun profil semé à l'installation");
 
-    let data = storage::load_data("alice").unwrap();
+    let data = t.store().load_data("alice").unwrap();
     assert!(data.accounts.is_empty(), "aucun compte semé");
     assert!(data.entries.is_empty());
 
@@ -47,14 +48,14 @@ fn fresh_install_has_no_profile_and_writes_nothing_on_read() {
 
 #[test]
 fn new_profile_starts_empty() {
-    let (_dir, _g) = common::set_temp_data_dir("first-launch-new-profile");
-    storage::add_profile(Profile { id: "camille".into(), name: "Camille".into(), color: "#7c3aed".into() }).unwrap();
+    let t = common::TestEnv::new("first-launch-new-profile");
+    storage::ops::add_profile(t.store(), Profile { id: "camille".into(), name: "Camille".into(), color: "#7c3aed".into() }).unwrap();
 
-    let profiles = storage::load_profiles().unwrap();
-    assert_eq!(profiles.profiles.len(), 1, "seul le profil créé par l'onboarding existe");
-    assert_eq!(profiles.profiles[0].name, "Camille");
+    let profiles = t.store().profiles().unwrap();
+    assert_eq!(profiles.len(), 1, "seul le profil créé par l'onboarding existe");
+    assert_eq!(profiles[0].name, "Camille");
 
-    let data = storage::load_data("camille").unwrap();
+    let data = t.store().load_data("camille").unwrap();
     assert!(data.accounts.is_empty() && data.entries.is_empty() && data.positions.is_empty());
     assert!(data.ultimate_target.is_none());
 }
@@ -73,7 +74,8 @@ fn empty_data_has_no_owner_specific_content() {
 /// comptes aux ids historiques (livret-a, per…). Rien ne doit bouger.
 #[test]
 fn existing_multi_profile_instance_is_untouched_by_startup_reads() {
-    let (dir, _g) = common::set_temp_data_dir("first-launch-existing");
+    let t = common::TestEnv::new("first-launch-existing");
+    let dir = t.data_dir();
 
     let profiles_json = r##"{
   "profiles": [
@@ -94,11 +96,11 @@ fn existing_multi_profile_instance_is_untouched_by_startup_reads() {
     let before = snapshot(&dir);
 
     // Ce que fait le serveur au démarrage et à l'ouverture de l'app.
-    let profiles = storage::load_profiles().unwrap();
-    let ids: Vec<_> = profiles.profiles.iter().map(|p| p.id.as_str()).collect();
+    let profiles = t.store().profiles().unwrap();
+    let ids: Vec<_> = profiles.iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["regis", "eva", "bianca"], "ids et ordre conservés");
-    for p in &profiles.profiles {
-        let data = storage::load_data(&p.id).unwrap();
+    for p in &profiles {
+        let data = t.store().load_data(&p.id).unwrap();
         assert_eq!(data.accounts.len(), 1, "{} garde ses comptes", p.id);
         assert_eq!(data.entries.len(), 1, "{} garde ses saisies", p.id);
     }
@@ -110,14 +112,15 @@ fn existing_multi_profile_instance_is_untouched_by_startup_reads() {
 /// ne perd aucune donnée : seul le numéro de schéma est ajouté.
 #[test]
 fn legacy_file_without_schema_version_roundtrips_on_write() {
-    let (dir, _g) = common::set_temp_data_dir("first-launch-legacy-write");
+    let t = common::TestEnv::new("first-launch-legacy-write");
+    let dir = t.data_dir();
     std::fs::create_dir_all(dir.join("eva")).unwrap();
     std::fs::write(
         dir.join("eva").join("data.json"),
         r##"{"accounts":[{"id":"pea","label":"PEA","initial_balance":5000.0,"target":0.0,"color":"#fff","envelope_type":"pea"}],"entries":[],"objective_deadline":"2026-12-31"}"##,
     ).unwrap();
 
-    storage::set_currency("eva", "EUR".into()).unwrap();
+    storage::ops::set_currency(t.store(), "eva", "EUR".into()).unwrap();
     let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("eva").join("data.json")).unwrap()).unwrap();
     assert_eq!(raw["schema_version"], storage::SCHEMA_VERSION);
     assert_eq!(raw["accounts"][0]["id"], "pea", "l'id du compte ne change pas");
@@ -126,29 +129,30 @@ fn legacy_file_without_schema_version_roundtrips_on_write() {
 
 #[test]
 fn file_from_a_newer_schema_is_refused() {
-    let (dir, _g) = common::set_temp_data_dir("first-launch-too-new");
+    let t = common::TestEnv::new("first-launch-too-new");
+    let dir = t.data_dir();
     std::fs::create_dir_all(dir.join("eva")).unwrap();
     let future = storage::SCHEMA_VERSION + 1;
     std::fs::write(
         dir.join("eva").join("data.json"),
         format!(r#"{{"schema_version":{future},"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}}"#),
     ).unwrap();
-    let err = storage::load_data("eva").expect_err("un fichier plus récent que le serveur doit être refusé");
+    let err = t.store().load_data("eva").expect_err("un fichier plus récent que le serveur doit être refusé");
     assert!(err.to_string().contains("plus récente"), "message clair : {err}");
     // Et rien n'a été écrasé par une écriture.
-    assert!(storage::set_currency("eva", "USD".into()).is_err());
+    assert!(storage::ops::set_currency(t.store(), "eva", "USD".into()).is_err());
 }
 
 #[test]
 fn profile_ids_are_validated() {
-    let (_dir, _g) = common::set_temp_data_dir("first-launch-ids");
+    let t = common::TestEnv::new("first-launch-ids");
     for bad in ["../escape", "a/b", "", "Regis", ".hidden", "_trash", "cache"] {
         assert!(storage::validate_profile_id(bad).is_err(), "« {bad} » doit être refusé");
-        assert!(storage::load_data(bad).is_err(), "load_data(« {bad} ») doit être refusé");
+        assert!(t.store().load_data(bad).is_err(), "load_data(« {bad} ») doit être refusé");
     }
     for ok in ["regis", "eva", "bianca", "camille-2", "t", "smoketest"] {
         assert!(storage::validate_profile_id(ok).is_ok(), "« {ok} » doit être accepté");
     }
-    let err = storage::add_profile(Profile { id: "../x".into(), name: "X".into(), color: "#000".into() });
+    let err = storage::ops::add_profile(t.store(), Profile { id: "../x".into(), name: "X".into(), color: "#000".into() });
     assert!(err.is_err());
 }

@@ -25,3 +25,8 @@ services:
     environment:
       SCRAT_DATA_DIR: /data
       SCRAT_CACHE_DIR: /data/cache
+      # Stockage : `json` (défaut, inchangé) ou `sqlite` (/data/scrat.db).
+      # Lu dans /opt/scrat/.env (une ligne `SCRAT_STORAGE=sqlite`), que
+      # `docker compose` charge tout seul ; absent → json. Bascule et retour
+      # arrière : docs/runbook-bascule-sqlite.md.
+      SCRAT_STORAGE: ${SCRAT_STORAGE:-json}

@@ -63,7 +63,8 @@ SCRAT_VM=root@scrat ./deploy/bootstrap.sh
 
 Copier `config.json`, `profiles.json`, `households.json` et `*/data.json` vers `/var/lib/scrat`, ou
 plus simplement : exporter depuis l'ancienne instance (Réglages › Données) et restaurer sur la nouvelle.
-Le code d'accès est dans `/var/lib/scrat/config.json` (`web_token`).
+Le code d'accès est dans `/var/lib/scrat/config.json` (`web_token`) en mode json, dans la base en mode
+sqlite (`docker compose run --rm --no-deps scrat --print-login-url`).
 
 ## 7. Déploiement (depuis le Mac)
 
@@ -71,11 +72,27 @@ Le code d'accès est dans `/var/lib/scrat/config.json` (`web_token`).
 SCRAT_VM=root@scrat ./deploy/deploy.sh
 ```
 
-`deploy.sh` : build du front, cross-compilation de `scrat-server` (zigbuild), image
-(`DOCKER_BUILDKIT=1` obligatoire pour honorer `deploy/Dockerfile.dockerignore`, sinon plusieurs Go de
-contexte), expédition sans registry (`docker save | ssh 'docker load'`), `docker compose up -d`, puis
+`deploy.sh` : build du front, cross-compilation de `scrat-server` (zigbuild, `--features sqlite` :
+SQLite embarqué), image (`DOCKER_BUILDKIT=1` obligatoire pour honorer
+`deploy/Dockerfile.dockerignore`, sinon plusieurs Go de contexte), auto-test SQLite de l'image en local
+(`--sqlite-selftest`, linux/amd64), expédition sans registry (`docker save | ssh 'docker load'`), `docker compose up -d`, puis
 `tailscale serve --https=443 → 127.0.0.1:3001`. Le conteneur tourne en `network_mode: host` sans port
 publié : `SCRAT_BIND` n'y est pas défini, le serveur écoute donc sur `127.0.0.1`.
+
+`deploy.sh` n'envoie ni `docker-compose.yml` ni `backup.sh` : après un changement de ces fichiers,
+`scp deploy/docker-compose.yml deploy/backup.sh root@scrat:/opt/scrat/`.
+
+### Stockage : json ou sqlite
+
+`deploy/docker-compose.yml` passe `SCRAT_STORAGE: ${SCRAT_STORAGE:-json}` au conteneur. `docker compose`
+lit `/opt/scrat/.env` tout seul : sans ce fichier, ou sans ligne `SCRAT_STORAGE`, le serveur reste en
+JSON, comme avant. La bascule (`SCRAT_STORAGE=sqlite` dans `.env`), ses contrôles et le retour arrière
+suivent [runbook-bascule-sqlite.md](runbook-bascule-sqlite.md). `curl -s http://127.0.0.1:3001/healthz`
+(sur la VM) indique le stockage en service.
+
+Les commandes d'exploitation du binaire (`--verify-storage`, `--migrate-storage`, `--dump-json`,
+`--backup-db`, `--print-login-url`, `--purge-orphans`) se lancent avec la même image et le même volume :
+`cd /opt/scrat && docker compose run --rm --no-deps scrat <commande>`.
 
 ## 8. Clients
 
@@ -91,4 +108,8 @@ publié : `SCRAT_BIND` n'y est pas défini, le serveur écoute donc sur `127.0.0
 ## 9. Durabilité
 
 Snapshot planifié du volume dans la console de l'hébergeur, et/ou export régulier depuis Réglages ›
-Données. `deploy/backup.sh` (rclone vers un stockage objet) reste disponible pour une copie hors site.
+Données. `deploy/backup.sh` (rclone vers un stockage objet) reste disponible pour une copie hors site :
+en mode json il envoie le dossier tel quel ; dès que `scrat.db` existe, il en fait d'abord une copie
+cohérente (`scrat-server --backup-db`, dans le conteneur) dans `_backups/offsite/scrat.db` et envoie le
+dossier sans `scrat.db`, `scrat.db-wal` ni `scrat.db-shm` (une base en marche ne se copie pas fichier
+par fichier). En mode sqlite, le serveur garde aussi 7 copies quotidiennes dans `_backups/daily/`.

@@ -39,7 +39,7 @@ export function uniqueProfileId(name: string, existingIds: string[]): string {
 }
 
 /** Folder names of the data dir that the server refuses as profile ids
- *  (mirror of storage::RESERVED_PROFILE_IDS in src-tauri/src/storage.rs). */
+ *  (mirror of storage::RESERVED_PROFILE_IDS in src-tauri/src/storage/model.rs). */
 export const RESERVED_PROFILE_IDS = ["cache", "config", "profiles", "households", "shares"];
 
 /** Small on-charter palette (accents already used elsewhere in the app --

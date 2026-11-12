@@ -11,12 +11,10 @@
 //! copying the previous state to `_backups/<date>-avant-restauration/`.
 //! Profiles absent from the file are moved to `_trash/` (never erased).
 
-use crate::storage::{self, AppData, Households, Profile, StorageError, SCHEMA_VERSION};
+use crate::storage::{self, write_with, AppData, Households, Profile, StorageError, Store, SCHEMA_VERSION};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
-use std::fs;
-use std::path::Path;
 
 /// Value of the `format` key: identifies a Scrat export among other JSON files.
 pub const EXPORT_FORMAT: &str = "scrat-export";
@@ -56,11 +54,11 @@ fn invalid(msg: impl Into<String>) -> StorageError {
 }
 
 /// Snapshot of the whole instance (profiles in their order, data, households).
-pub fn export_bundle() -> Result<ExportBundle, StorageError> {
-    let profiles = storage::load_profiles()?.profiles;
+pub fn export_bundle(store: &dyn Store) -> Result<ExportBundle, StorageError> {
+    let profiles = store.profiles()?;
     let mut data = BTreeMap::new();
     for p in &profiles {
-        data.insert(p.id.clone(), storage::load_data(&p.id)?);
+        data.insert(p.id.clone(), store.load_data(&p.id)?);
     }
     Ok(ExportBundle {
         format: EXPORT_FORMAT.into(),
@@ -69,7 +67,7 @@ pub fn export_bundle() -> Result<ExportBundle, StorageError> {
         exported_at: Some(Utc::now()),
         profiles,
         data,
-        households: storage::load_households()?,
+        households: store.households()?,
     })
 }
 
@@ -119,78 +117,38 @@ fn validate(bundle: &ExportBundle) -> Result<(), StorageError> {
     Ok(())
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
-}
-
-/// Copies the current profiles.json, households.json and listed profile
-/// folders, raw (works even if a data.json no longer parses).
-fn snapshot_current_state(current: &[Profile]) -> Result<String, StorageError> {
-    let base = storage::base_dir();
-    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
-    let mut dest = base.join(BACKUPS_DIR).join(format!("{stamp}-avant-restauration"));
-    let mut n = 2;
-    while dest.exists() {
-        dest = base.join(BACKUPS_DIR).join(format!("{stamp}-avant-restauration-{n}"));
-        n += 1;
-    }
-    fs::create_dir_all(&dest)?;
-    for file in ["profiles.json", "households.json"] {
-        let src = base.join(file);
-        if src.exists() {
-            fs::copy(&src, dest.join(file))?;
-        }
-    }
-    for p in current {
-        let src = storage::profile_dir(&p.id);
-        if src.is_dir() {
-            copy_dir(&src, &dest.join(&p.id))?;
-        }
-    }
-    Ok(dest.strip_prefix(&base).unwrap_or(&dest).to_string_lossy().replace('\\', "/"))
-}
-
-/// Replaces the instance's profiles, data and households with `bundle`.
-/// Validates everything first; nothing is written if the file is refused.
-pub fn import_bundle(mut bundle: ExportBundle) -> Result<ImportReport, StorageError> {
+/// Replaces the instance's profiles, data and households with `bundle`, in
+/// one write. Validates everything first; nothing is written if the file is
+/// refused. The previous state is first copied raw (`Store::snapshot`) to
+/// `_backups/<date>-avant-restauration/`; profiles the bundle no longer lists
+/// go to the trash (never erased).
+pub fn import_bundle(store: &dyn Store, mut bundle: ExportBundle) -> Result<ImportReport, StorageError> {
     validate(&bundle)?;
     for p in &mut bundle.profiles {
         p.name = storage::clean_profile_name(&p.name)?;
     }
-    let _guard = storage::write_lock();
+    write_with(store, |uow| {
+        let current = uow.profiles().cloned().unwrap_or_default();
+        let dest = store.new_slot(BACKUPS_DIR, "avant-restauration");
+        store.snapshot(&dest)?;
+        let backup = storage::store::relative_to(store.data_dir(), &dest);
 
-    let current = storage::load_profiles().map(|c| c.profiles).unwrap_or_default();
-    let backup = snapshot_current_state(&current)?;
-
-    // Profiles that the restored state no longer lists: out of the way, not erased.
-    let keep: HashSet<&str> = bundle.profiles.iter().map(|p| p.id.as_str()).collect();
-    for p in current.iter().filter(|p| !keep.contains(p.id.as_str())) {
-        let src = storage::profile_dir(&p.id);
-        if src.is_dir() {
-            let slot = storage::new_trash_slot(&p.id);
-            fs::create_dir_all(slot.parent().expect("trash slot has a parent"))?;
-            fs::rename(&src, &slot)?;
+        // Profiles that the restored state no longer lists: out of the way, not erased.
+        let keep: HashSet<&str> = bundle.profiles.iter().map(|p| p.id.as_str()).collect();
+        for p in current.iter().filter(|p| !keep.contains(p.id.as_str())) {
+            uow.trash_profile(&p.id, None);
         }
-    }
 
-    for p in &bundle.profiles {
-        let mut data = bundle.data.remove(&p.id).unwrap_or_else(AppData::empty);
-        storage::migrate_schema(&mut data)?;
-        storage::save_data(&p.id, &data)?;
-    }
-    storage::save_households(&bundle.households)?;
-    // The profile list last: until here, clients still see the previous list.
-    storage::save_profiles(&storage::ProfilesConfig { profiles: bundle.profiles.clone() })?;
+        for p in &bundle.profiles {
+            let mut data = bundle.data.remove(&p.id).unwrap_or_else(AppData::empty);
+            storage::migrate_schema(&mut data)?;
+            uow.put_data(&p.id, data);
+        }
+        uow.put_households(std::mem::take(&mut bundle.households));
+        // The profile list last: until here, clients still see the previous list.
+        let restored = bundle.profiles.len();
+        uow.put_profiles(std::mem::take(&mut bundle.profiles));
 
-    Ok(ImportReport { profiles: bundle.profiles.len(), backup })
+        Ok(ImportReport { profiles: restored, backup })
+    })
 }

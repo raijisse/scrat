@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 
 #[test]
 fn clear_ultimate_target_removes_it() {
-    let (_tmp, _guard) = common::set_temp_data_dir("clear-ultimate");
+    let t = common::TestEnv::new("clear-ultimate");
     let profile = "test";
 
     let mut data = AppData::sample_data();
@@ -13,9 +13,9 @@ fn clear_ultimate_target_removes_it() {
         amount: 500000.0,
         target_date: NaiveDate::from_ymd_opt(2040, 12, 31),
     });
-    storage::save_data(profile, &data).unwrap();
-    assert!(storage::load_data(profile).unwrap().ultimate_target.is_some());
+    t.json().save_data(profile, &data).unwrap();
+    assert!(t.store().load_data(profile).unwrap().ultimate_target.is_some());
 
-    storage::clear_ultimate_target(profile).unwrap();
-    assert!(storage::load_data(profile).unwrap().ultimate_target.is_none());
+    storage::ops::clear_ultimate_target(t.store(), profile).unwrap();
+    assert!(t.store().load_data(profile).unwrap().ultimate_target.is_none());
 }

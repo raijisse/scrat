@@ -12,16 +12,17 @@ fn profile(id: &str, name: &str) -> Profile {
 
 #[test]
 fn rename_changes_display_name_only() {
-    let (dir, _g) = common::set_temp_data_dir("profiles-rename");
-    storage::add_profile(profile("alice", "Alice")).unwrap();
-    storage::add_account("alice", "Livret A".into(), EnvelopeType::LivretA, 100.0, 0.0, None, None).unwrap();
+    let t = common::TestEnv::new("profiles-rename");
+    let dir = t.data_dir();
+    storage::ops::add_profile(t.store(), profile("alice", "Alice")).unwrap();
+    storage::ops::add_account(t.store(), "alice", "Livret A".into(), EnvelopeType::LivretA, 100.0, 0.0, None, None).unwrap();
     let data_before = std::fs::read(dir.join("alice").join("data.json")).unwrap();
 
-    let renamed = storage::rename_profile("alice", "  Alice M.  ").unwrap();
+    let renamed = storage::ops::rename_profile(t.store(), "alice", "  Alice M.  ").unwrap();
     assert_eq!(renamed.id, "alice", "l'id ne change jamais");
     assert_eq!(renamed.name, "Alice M.", "nom nettoyé");
 
-    let profiles = storage::load_profiles().unwrap().profiles;
+    let profiles = t.store().profiles().unwrap();
     assert_eq!(profiles.len(), 1);
     assert_eq!((profiles[0].id.as_str(), profiles[0].name.as_str()), ("alice", "Alice M."));
     assert_eq!(std::fs::read(dir.join("alice").join("data.json")).unwrap(), data_before, "données intactes");
@@ -29,27 +30,28 @@ fn rename_changes_display_name_only() {
 
 #[test]
 fn rename_rejects_unknown_profile_and_empty_name() {
-    let (_dir, _g) = common::set_temp_data_dir("profiles-rename-errors");
-    storage::add_profile(profile("alice", "Alice")).unwrap();
-    assert!(matches!(storage::rename_profile("bob", "Bob"), Err(StorageError::NotFound(_))));
-    assert!(matches!(storage::rename_profile("alice", "   "), Err(StorageError::Invalid(_))));
-    assert!(matches!(storage::rename_profile("../x", "X"), Err(StorageError::InvalidProfile(_))));
-    assert_eq!(storage::load_profiles().unwrap().profiles[0].name, "Alice");
+    let t = common::TestEnv::new("profiles-rename-errors");
+    storage::ops::add_profile(t.store(), profile("alice", "Alice")).unwrap();
+    assert!(matches!(storage::ops::rename_profile(t.store(), "bob", "Bob"), Err(StorageError::NotFound(_))));
+    assert!(matches!(storage::ops::rename_profile(t.store(), "alice", "   "), Err(StorageError::Invalid(_))));
+    assert!(matches!(storage::ops::rename_profile(t.store(), "../x", "X"), Err(StorageError::InvalidProfile(_))));
+    assert_eq!(t.store().profiles().unwrap()[0].name, "Alice");
 }
 
 #[test]
 fn delete_moves_profile_folder_to_dated_trash() {
-    let (dir, _g) = common::set_temp_data_dir("profiles-delete");
-    storage::add_profile(profile("alice", "Alice")).unwrap();
-    storage::add_profile(profile("bob", "Bob")).unwrap();
-    storage::add_account("bob", "PEA".into(), EnvelopeType::Pea, 5000.0, 0.0, None, None).unwrap();
-    storage::add_account("alice", "Livret A".into(), EnvelopeType::LivretA, 100.0, 0.0, None, None).unwrap();
+    let t = common::TestEnv::new("profiles-delete");
+    let dir = t.data_dir();
+    storage::ops::add_profile(t.store(), profile("alice", "Alice")).unwrap();
+    storage::ops::add_profile(t.store(), profile("bob", "Bob")).unwrap();
+    storage::ops::add_account(t.store(), "bob", "PEA".into(), EnvelopeType::Pea, 5000.0, 0.0, None, None).unwrap();
+    storage::ops::add_account(t.store(), "alice", "Livret A".into(), EnvelopeType::LivretA, 100.0, 0.0, None, None).unwrap();
     let bob_data = std::fs::read(dir.join("bob").join("data.json")).unwrap();
     let alice_data = std::fs::read(dir.join("alice").join("data.json")).unwrap();
 
-    let trashed = storage::delete_profile("bob").unwrap();
+    let trashed = storage::ops::delete_profile(t.store(), "bob").unwrap();
 
-    let ids: Vec<_> = storage::load_profiles().unwrap().profiles.into_iter().map(|p| p.id).collect();
+    let ids: Vec<_> = t.store().profiles().unwrap().into_iter().map(|p| p.id).collect();
     assert_eq!(ids, ["alice"]);
     assert!(!dir.join("bob").exists(), "le dossier a quitté la liste active");
     let trash_path = dir.join(&trashed);
@@ -63,17 +65,18 @@ fn delete_moves_profile_folder_to_dated_trash() {
 
 #[test]
 fn delete_refuses_last_profile_and_unknown_profile() {
-    let (dir, _g) = common::set_temp_data_dir("profiles-delete-last");
-    storage::add_profile(profile("alice", "Alice")).unwrap();
-    storage::add_account("alice", "Livret A".into(), EnvelopeType::LivretA, 100.0, 0.0, None, None).unwrap();
+    let t = common::TestEnv::new("profiles-delete-last");
+    let dir = t.data_dir();
+    storage::ops::add_profile(t.store(), profile("alice", "Alice")).unwrap();
+    storage::ops::add_account(t.store(), "alice", "Livret A".into(), EnvelopeType::LivretA, 100.0, 0.0, None, None).unwrap();
 
-    let err = storage::delete_profile("alice").expect_err("le dernier profil ne se supprime pas");
+    let err = storage::ops::delete_profile(t.store(), "alice").expect_err("le dernier profil ne se supprime pas");
     assert!(matches!(err, StorageError::Conflict(_)));
     assert!(err.to_string().contains("dernier profil"));
     assert!(dir.join("alice").join("data.json").exists());
-    assert_eq!(storage::load_profiles().unwrap().profiles.len(), 1);
+    assert_eq!(t.store().profiles().unwrap().len(), 1);
     assert!(!dir.join("_trash").exists());
 
-    assert!(matches!(storage::delete_profile("bob"), Err(StorageError::NotFound(_))));
-    assert!(matches!(storage::delete_profile("../alice"), Err(StorageError::InvalidProfile(_))));
+    assert!(matches!(storage::ops::delete_profile(t.store(), "bob"), Err(StorageError::NotFound(_))));
+    assert!(matches!(storage::ops::delete_profile(t.store(), "../alice"), Err(StorageError::InvalidProfile(_))));
 }

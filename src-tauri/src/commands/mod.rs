@@ -1,29 +1,21 @@
-#[cfg(feature = "tauri-app")] pub mod accounts;
-#[cfg(feature = "tauri-app")] pub mod badges;
 #[cfg(feature = "tauri-app")] pub mod offline_cache;
 pub mod portfolio;
-#[cfg(feature = "tauri-app")] pub mod profiles;
-#[cfg(feature = "tauri-app")] pub mod projection;
-#[cfg(feature = "tauri-app")] pub mod properties;
-#[cfg(feature = "tauri-app")] pub mod shares;
 pub mod tax;
 
 use crate::aggregation::compute_monthly_snapshots;
 use crate::projection::compute_projection;
 use crate::net_worth::compute_net_worth;
 use crate::quotes;
-use crate::storage::{self, Account, Entry, Position, Property, PropertyUpdate, BadgeUnlock, StorageError, UltimateTarget};
+use crate::storage::{ops, Account, AppData, Entry, Household, Position, Property, PropertyUpdate, BadgeUnlock, StorageError, UltimateTarget};
 use crate::aggregation::MonthlySnapshot;
 use crate::projection::Projection;
 use crate::net_worth::NetWorth;
-use crate::history::PeriodPerf;
-use chrono::{Datelike, Local};
+use crate::history::{DailyPoint, DividendReceived, PerfStat, PeriodPerf};
+use crate::price_history::PriceHistory;
+use crate::ctx::AppCtx;
+use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
-use std::collections::HashMap;
-#[cfg(feature = "tauri-app")]
-use std::sync::Mutex;
-#[cfg(feature = "tauri-app")]
-use tauri::State;
+use std::collections::{BTreeSet, HashMap};
 
 use portfolio::{Portfolio, build_portfolio_from_cache};
 use crate::web_server::Scope;
@@ -65,30 +57,118 @@ pub struct DashboardData {
     pub benchmark_levels: HashMap<String, std::collections::BTreeMap<chrono::NaiveDate, f64>>,
 }
 
-#[cfg(feature = "tauri-app")]
-pub struct AppState {
-    pub current_profile: Mutex<String>,
-    pub quote_cache: quotes::QuoteCache,
+/// Séries quotidiennes du profil, calculées sur le cache de clôtures complété
+/// pour ses lignes. Le tableau de bord en a besoin avant d'aller chercher
+/// l'historique des indices (les dates à couvrir en dépendent) : elles sont
+/// donc calculées une fois, dans `gather_inputs`, et passées telles quelles.
+#[derive(Debug, Clone)]
+pub struct HistoryParts {
+    pub history: Vec<DailyPoint>,
+    pub period_perf: PeriodPerf,
+    pub account_history: HashMap<String, Vec<DailyPoint>>,
+    pub dividends_received: Vec<DividendReceived>,
+    pub account_returns: HashMap<String, PerfStat>,
 }
 
-/// Assembles the full `DashboardData` payload shared by the Tauri command and
-/// the HTTP handler (`web_server::get_all_data`). Both entry points do the
-/// same work — load data, ensure quotes/FX are cached, build per-account
-/// portfolios, lazily persist previous-month snapshots, and compute
-/// history/net worth/projection/allocation/tax data.
+impl HistoryParts {
+    /// Pur : `prices` = clôtures et dividendes des lignes détenues,
+    /// `portfolio_values` = valeur du jour de chaque compte à positions.
+    pub fn compute(data: &AppData, prices: &PriceHistory, portfolio_values: &HashMap<String, f64>, today: NaiveDate) -> Self {
+        let (history, period_perf, account_history) = crate::history::compute_history(data, prices, portfolio_values, today);
+        let dividends_received = crate::history::compute_dividends(data, prices);
+        let account_returns = crate::history::account_returns(data, &account_history, today);
+        HistoryParts { history, period_perf, account_history, dividends_received, account_returns }
+    }
+}
+
+/// Comparaison aux indices de référence : leur historique (après le
+/// complément de l'indice) et leur cours en direct en euros.
+#[derive(Debug, Clone)]
+pub struct BenchmarkInputs {
+    pub prices: PriceHistory,
+    pub live: HashMap<String, f64>,
+}
+
+/// Tout ce que le tableau de bord lit du monde extérieur (stockage, cours,
+/// caches), figé. `assemble_dashboard` n'en tire que du calcul.
+#[derive(Debug, Clone)]
+pub struct DashboardInputs {
+    pub profile: String,
+    /// Données du profil, relues après les écritures du propriétaire
+    /// (instantanés de fin de mois, historique de parts semé).
+    pub data: AppData,
+    /// Lignes de chaque compte valorisées aux cours en direct, au chargement.
+    pub portfolios: HashMap<String, Portfolio>,
+    pub history: HistoryParts,
+    /// None : pas de comparaison (hors euro, ou aucun compte d'investissement).
+    pub benchmark: Option<BenchmarkInputs>,
+    /// Tous les foyers fiscaux de l'instance, dans l'ordre du fichier
+    /// (vide si illisible).
+    pub households: Vec<Household>,
+    /// Données des déclarants des foyers du profil.
+    pub declarants: HashMap<String, AppData>,
+}
+
+/// Dates où le front peut avoir à rejouer des flux sur un indice, plus celles
+/// des flux de chaque rendement calculé (fenêtres + comptes).
+pub fn benchmark_dates(
+    data: &AppData,
+    account_history: &HashMap<String, Vec<DailyPoint>>,
+    period_perf: &PeriodPerf,
+    account_returns: &HashMap<String, PerfStat>,
+    today: NaiveDate,
+) -> BTreeSet<NaiveDate> {
+    let mut dates = crate::benchmark::replay_dates(data, account_history, today);
+    let windows = [&period_perf.m1, &period_perf.m3, &period_perf.y1, &period_perf.ytd, &period_perf.all];
+    dates.extend(crate::benchmark::flow_dates(windows.into_iter().flatten().chain(account_returns.values())));
+    dates
+}
+
+/// Lignes de chaque compte à positions, valorisées avec `quotes`.
+pub fn build_portfolios(data: &AppData, quotes: &HashMap<String, quotes::QuoteData>) -> HashMap<String, Portfolio> {
+    let mut portfolios: HashMap<String, Portfolio> = HashMap::new();
+    for account in &data.accounts {
+        let positions: Vec<_> = data.positions.iter()
+            .filter(|p| p.account_id == account.id)
+            .cloned()
+            .collect();
+        if !positions.is_empty() {
+            let portfolio = build_portfolio_from_cache(positions, quotes, &data.currency);
+            portfolios.insert(account.id.clone(), portfolio);
+        }
+    }
+    portfolios
+}
+
+fn portfolio_values(portfolios: &HashMap<String, Portfolio>) -> HashMap<String, f64> {
+    portfolios.iter().map(|(id, p)| (id.clone(), p.total_value)).collect()
+}
+
+fn in_profile_households<'a>(all: &'a [Household], profile: &str) -> Vec<&'a Household> {
+    all.iter().filter(|h| h.declarants.iter().any(|d| d.profile_id == profile)).collect()
+}
+
+/// The full `DashboardData` payload served by `GET /api/all/{profile}`:
+/// `gather_inputs` (I/O) then `assemble_dashboard` (pure).
 ///
-/// The only behavioral difference between the two callers is `scope`: owner
-/// (Tauri desktop, always) vs a possibly-read-only HTTP token. Read-only
+/// `scope` is the caller's access: owner vs a read-only share link. Read-only
 /// scope must skip all owner-only side effects (snapshot persistence,
-/// price-history save) — everything else runs
-/// identically regardless of scope.
-pub async fn build_dashboard_data(
-    profile: &str,
-    cache: &quotes::QuoteCache,
-    scope: Scope,
-) -> Result<DashboardData, String> {
-    let data = storage::load_data(profile).map_err(se)?;
+/// price-history save) — everything else runs identically regardless of scope.
+pub async fn build_dashboard_data(ctx: &AppCtx, profile: &str, scope: Scope) -> Result<DashboardData, String> {
     let today = Local::now().date_naive();
+    let inputs = gather_inputs(ctx, profile, scope, today).await?;
+    Ok(assemble_dashboard(inputs, today))
+}
+
+/// Everything the dashboard reads: load data, ensure quotes/FX are cached,
+/// build per-account portfolios, lazily persist previous-month snapshots
+/// (owner), seed legacy shares histories (owner), fill the price cache's
+/// missing tail, compute the daily series, fill the benchmark indices'
+/// history, then the fiscal households and their declarants' data.
+pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: NaiveDate) -> Result<DashboardInputs, String> {
+    let store = &*ctx.store;
+    let cache = &ctx.quotes;
+    let data = store.load_data(profile).map_err(se)?;
 
     // Comparaison à un indice : seulement s'il y a un rendement à comparer, et
     // en euros (les ETF de référence sont cotés en euros).
@@ -106,21 +186,8 @@ pub async fn build_dashboard_data(
     if !fx.is_empty() { quotes::ensure_loaded(cache, &fx).await; }
 
     // Build portfolio values from quote cache
-    let cache_read = cache.read().await;
-    let mut portfolio_values: HashMap<String, f64> = HashMap::new();
-    let mut portfolios: HashMap<String, Portfolio> = HashMap::new();
-    for account in &data.accounts {
-        let positions: Vec<_> = data.positions.iter()
-            .filter(|p| p.account_id == account.id)
-            .cloned()
-            .collect();
-        if !positions.is_empty() {
-            let portfolio = build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
-            portfolio_values.insert(account.id.clone(), portfolio.total_value);
-            portfolios.insert(account.id.clone(), portfolio);
-        }
-    }
-    drop(cache_read);
+    let portfolios = { let c = cache.read().await; build_portfolios(&data, &c.quotes) };
+    let portfolio_values = portfolio_values(&portfolios);
 
     // Lazily create portfolio snapshots for previous month if missing
     let prev_month = {
@@ -165,7 +232,7 @@ pub async fn build_dashboard_data(
                     }
                 }
                 if scope == Scope::Owner {
-                    let _ = storage::insert_portfolio_snapshots(profile, new_snapshots);
+                    let _ = ops::insert_portfolio_snapshots(store, profile, new_snapshots);
                     snapshot_created = true;
                 }
             }
@@ -173,7 +240,7 @@ pub async fn build_dashboard_data(
     }
     // Reload data if snapshots were created
     let data = if snapshot_created {
-        storage::load_data(profile).unwrap_or(data)
+        store.load_data(profile).unwrap_or(data)
     } else {
         data
     };
@@ -181,44 +248,35 @@ pub async fn build_dashboard_data(
     // Seed shares_history for legacy positions (one-shot, cheap no-op after)
     // For read-only tokens we skip the write (and the reload) — computation is unaffected.
     let data = if scope == Scope::Owner && data.positions.iter().any(|p| p.shares_history.is_empty()) {
-        if let Err(e) = storage::seed_shares_history(profile) {
+        if let Err(e) = ops::seed_shares_history(store, profile) {
             eprintln!("[scrat] seed_shares_history failed: {}", e);
         }
-        storage::load_data(profile).unwrap_or(data)
+        store.load_data(profile).unwrap_or(data)
     } else {
         data
     };
 
     // Daily history: fill the price cache's missing tail, then compute
-    let mut price_hist = crate::price_history::load();
-    let (history, mut period_perf, account_history, dividends_received) = {
-        if let Some(earliest) = crate::history::earliest_date(&data) {
-            let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
-            hist_tickers.sort();
-            hist_tickers.dedup();
-            if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await
-                && scope == Scope::Owner
-            {
-                crate::price_history::save(&price_hist);
-            }
+    let mut price_hist = ctx.prices.load();
+    if let Some(earliest) = crate::history::earliest_date(&data) {
+        let mut hist_tickers: Vec<String> = data.positions.iter().map(|p| p.ticker.clone()).collect();
+        hist_tickers.sort();
+        hist_tickers.dedup();
+        if crate::price_history::ensure_price_history(&mut price_hist, &hist_tickers, earliest, today).await
+            && scope == Scope::Owner
+        {
+            ctx.prices.save(&price_hist);
         }
-        let (history, period_perf, account_history) = crate::history::compute_history(&data, &price_hist, &portfolio_values, today);
-        let dividends_received = crate::history::compute_dividends(&data, &price_hist);
-        (history, period_perf, account_history, dividends_received)
-    };
-    let mut account_returns = crate::history::account_returns(&data, &account_history, today);
+    }
+    let history = HistoryParts::compute(&data, &price_hist, &portfolio_values, today);
 
     // Les mêmes flux rejoués sur chaque indice (benchmark.rs), et les niveaux
     // aux dates où le front rejoue lui-même (foyer fusionné, fenêtres d'un compte).
-    let benchmark_levels = if benchmark_on {
-        let mut dates = crate::benchmark::replay_dates(&data, &account_history, today);
-        {
-            let windows = [&period_perf.m1, &period_perf.m3, &period_perf.y1, &period_perf.ytd, &period_perf.all];
-            dates.extend(crate::benchmark::flow_dates(windows.into_iter().flatten().chain(account_returns.values())));
-        }
+    let benchmark = if benchmark_on {
+        let dates = benchmark_dates(&data, &history.account_history, &history.period_perf, &history.account_returns, today);
         if let Some(first) = dates.first().copied() {
             if crate::benchmark::ensure_index_history(&mut price_hist, first, today).await && scope == Scope::Owner {
-                crate::price_history::save(&price_hist);
+                ctx.prices.save(&price_hist);
             }
         }
         let live: HashMap<String, f64> = {
@@ -228,15 +286,83 @@ pub async fn build_dashboard_data(
                 .filter_map(|t| c.quotes.get(*t).filter(|q| q.currency == "EUR").map(|q| (t.to_string(), q.price)))
                 .collect()
         };
-        let PeriodPerf { m1, m3, y1, ytd, all } = &mut period_perf;
-        let stats: Vec<&mut crate::history::PerfStat> = [m1, m3, y1, ytd, all]
-            .into_iter()
-            .filter_map(|w| w.as_mut())
-            .chain(account_returns.values_mut())
-            .collect();
-        crate::benchmark::attach_all(&data.currency, &price_hist, &dates, today, &live, stats)
+        Some(BenchmarkInputs { prices: price_hist, live })
     } else {
-        HashMap::new()
+        None
+    };
+
+    // Foyers fiscaux : le fichier est global à l'instance ; seuls ceux dont ce
+    // profil est déclarant sont gardés (assemble_dashboard), et seules les
+    // données de leurs déclarants sont lues.
+    let households = match ctx.store.households() {
+        Ok(h) => h.households,
+        Err(e) => {
+            eprintln!("[scrat] tax: could not compute household savings: {e}");
+            eprintln!("[scrat] tax: could not compute household ceilings: {e}");
+            Vec::new()
+        }
+    };
+    // Les foyers dont on calcule l'économie d'impôt : ceux qui portent l'id
+    // d'un foyer du profil (assemble_dashboard filtre de la même façon).
+    let taxed: Vec<Household> = {
+        let ids: Vec<&str> = in_profile_households(&households, profile).iter().map(|h| h.id.as_str()).collect();
+        households.iter().filter(|h| ids.contains(&h.id.as_str())).cloned().collect()
+    };
+    let declarants = tax::load_declarant_data(store, &taxed);
+
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants })
+}
+
+/// Les entrées du tableau de bord sans réseau ni écriture : données lues du
+/// store, cours (`quotes`) et clôtures (`prices`) fournis tels quels. Pour
+/// comparer deux backends (`--verify-storage`) : mêmes cours, mêmes clôtures,
+/// même jour → un écart ne peut venir que des données.
+pub fn frozen_inputs(
+    store: &dyn crate::storage::Store,
+    profile: &str,
+    quotes: &HashMap<String, quotes::QuoteData>,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<DashboardInputs, StorageError> {
+    let data = store.load_data(profile)?;
+    let benchmark_on = data.currency == "EUR" && data.accounts.iter().any(|a| a.envelope_type.is_investment());
+    let portfolios = build_portfolios(&data, quotes);
+    let history = HistoryParts::compute(&data, prices, &portfolio_values(&portfolios), today);
+    let benchmark = benchmark_on.then(|| BenchmarkInputs {
+        prices: prices.clone(),
+        live: crate::benchmark::BENCHMARK_TICKERS
+            .iter()
+            .filter_map(|t| quotes.get(*t).filter(|q| q.currency == "EUR").map(|q| (t.to_string(), q.price)))
+            .collect(),
+    });
+    let households = store.households()?.households;
+    let taxed: Vec<Household> = {
+        let ids: Vec<&str> = in_profile_households(&households, profile).iter().map(|h| h.id.as_str()).collect();
+        households.iter().filter(|h| ids.contains(&h.id.as_str())).cloned().collect()
+    };
+    let declarants = tax::load_declarant_data(store, &taxed);
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants })
+}
+
+/// Pure: the dashboard of `inputs.profile` on `today`. Same inputs, same
+/// output — whatever the storage backend they were read from.
+pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> DashboardData {
+    let DashboardInputs { profile, data, portfolios, history, benchmark, households: all_households, declarants } = inputs;
+    let HistoryParts { history, mut period_perf, account_history, dividends_received, mut account_returns } = history;
+    let portfolio_values = portfolio_values(&portfolios);
+
+    let benchmark_levels = match &benchmark {
+        Some(b) => {
+            let dates = benchmark_dates(&data, &account_history, &period_perf, &account_returns, today);
+            let PeriodPerf { m1, m3, y1, ytd, all } = &mut period_perf;
+            let stats: Vec<&mut PerfStat> = [m1, m3, y1, ytd, all]
+                .into_iter()
+                .filter_map(|w| w.as_mut())
+                .chain(account_returns.values_mut())
+                .collect();
+            crate::benchmark::attach_all(&data.currency, &b.prices, &dates, today, &b.live, stats)
+        }
+        None => HashMap::new(),
     };
 
     let maturities = crate::envelopes::compute_maturities(&data, today);
@@ -252,20 +378,18 @@ pub async fn build_dashboard_data(
     // Foyers fiscaux : seulement ceux dont ce profil est déclarant. Le fichier
     // est global à l'instance ; sans ce filtre, le payload d'un profil exposait
     // les revenus imposables des autres foyers (le front n'utilise que les siens).
-    let households: Vec<crate::storage::Household> = storage::load_households()
-        .map(|h| h.households)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|h| h.declarants.iter().any(|d| d.profile_id == profile))
-        .collect();
+    let households: Vec<Household> = in_profile_households(&all_households, &profile).into_iter().cloned().collect();
     let in_households = |id: &str| households.iter().any(|h| h.id == id);
-    let tax_savings: Vec<_> = crate::commands::tax::dashboard_savings()
-        .into_iter()
-        .filter(|s| in_households(&s.household_id))
+    let year = today.year();
+    let tax_savings: Vec<_> = all_households
+        .iter()
+        .filter(|h| in_households(&h.id))
+        .map(|h| crate::tax::compute_tax_saving(h, &declarants, year))
         .collect();
-    let ceiling_status: Vec<_> = crate::commands::tax::dashboard_ceilings()
-        .into_iter()
-        .filter(|c| in_households(&c.household_id))
+    let ceiling_status: Vec<_> = all_households
+        .iter()
+        .filter(|h| in_households(&h.id))
+        .map(|h| crate::tax::ceiling_status(h, &declarants, year))
         .collect();
 
     // TMI du foyer du profil (PER : versements déduits imposés au barème à la sortie).
@@ -276,7 +400,7 @@ pub async fn build_dashboard_data(
         .map(|s| s.marginal_rate);
     net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data, &gain_by_account, &matured, tmi);
 
-    Ok(DashboardData {
+    DashboardData {
         accounts: data.accounts.clone(),
         entries: data.entries.clone(),
         projection: compute_projection(&data, today, &portfolio_values),
@@ -299,12 +423,68 @@ pub async fn build_dashboard_data(
         ceiling_status,
         households,
         history, period_perf, dividends_received, account_history, account_returns, benchmark_levels,
-    })
+    }
 }
 
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub async fn get_all_data(state: State<'_, AppState>) -> Result<DashboardData, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    build_dashboard_data(&profile, &state.quote_cache, Scope::Owner).await
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{ops, CeilingMode, Declarant, EnvelopeType, JsonStore, Profile, Store};
+    use crate::testutil::TempDir;
+
+    fn d(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn household(id: &str, members: &[&str]) -> Household {
+        Household {
+            id: id.into(),
+            label: id.into(),
+            parts: members.len() as f64,
+            declarants: members
+                .iter()
+                .map(|p| Declarant { profile_id: (*p).into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: None })
+                .collect(),
+            mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        }
+    }
+
+    /// Entrées figées (sans réseau) : aucun cours en direct, cache de clôtures
+    /// vide — comme le vérificateur (`--verify-storage --offline`).
+    fn frozen_inputs(store: &dyn Store, profile: &str, today: NaiveDate) -> DashboardInputs {
+        super::frozen_inputs(store, profile, &HashMap::new(), &PriceHistory::default(), today).unwrap()
+    }
+
+    #[test]
+    fn assemble_dashboard_is_a_pure_function_of_its_inputs() {
+        let dir = TempDir::new("assemble-pure");
+        let s = JsonStore::new(dir.path());
+        for id in ["eva", "regis", "bianca"] {
+            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+        }
+        let pea = ops::add_account(&s, "eva", "PEA".into(), EnvelopeType::Pea, 1000.0, 0.0, None, Some(1000.0)).unwrap();
+        let per = ops::add_account(&s, "eva", "PER".into(), EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
+        ops::add_entry(&s, "eva", pea.id.clone(), d("2026-03-31"), 200.0, 1250.0, false).unwrap();
+        ops::add_entry(&s, "eva", per.id.clone(), d("2026-06-30"), 3000.0, 3000.0, true).unwrap();
+        ops::add_position(&s, "eva", pea.id.clone(), "CW8.PA".into(), "MSCI World".into(), 2.0, 500.0).unwrap();
+        ops::set_household(&s, household("couple", &["eva", "regis"])).unwrap();
+        ops::set_household(&s, household("solo", &["bianca"])).unwrap();
+        let before = std::fs::read(dir.path().join("eva").join("data.json")).unwrap();
+
+        let today = d("2026-11-12");
+        let first = serde_json::to_value(assemble_dashboard(frozen_inputs(&s, "eva", today), today)).unwrap();
+        let again = serde_json::to_value(assemble_dashboard(frozen_inputs(&s, "eva", today), today)).unwrap();
+        assert_eq!(first, again, "mêmes entrées, même tableau de bord");
+        assert_eq!(std::fs::read(dir.path().join("eva").join("data.json")).unwrap(), before, "aucune écriture");
+
+        // Seuls les foyers du profil, et leur économie d'impôt (versement PER déductible).
+        assert_eq!(first["households"].as_array().unwrap().len(), 1);
+        assert_eq!(first["households"][0]["id"], "couple");
+        assert_eq!(first["tax_savings"].as_array().unwrap().len(), 1);
+        assert_eq!(first["tax_savings"][0]["total_deductible"], 3000.0);
+        assert_eq!(first["ceiling_status"][0]["household_id"], "couple");
+        // Sans cours ni historique : la ligne est valorisée à son coût.
+        assert_eq!(first["portfolios"][pea.id.as_str()]["total_value"], 1000.0);
+    }
 }

@@ -14,12 +14,13 @@ const OLD_JSON: &str = r##"{
 
 #[test]
 fn test_load_data_migrates_with_backup() {
-    let (dir, _env) = common::set_temp_data_dir("migrate");
+    let t = common::TestEnv::new("migrate");
+    let dir = t.data_dir();
     std::fs::create_dir_all(dir.join("regis")).unwrap();
     let data_path = dir.join("regis").join("data.json");
     std::fs::write(&data_path, OLD_JSON).unwrap();
 
-    let data = storage::load_data("regis").unwrap();
+    let data = t.store().load_data("regis").unwrap();
     assert_eq!(data.accounts[0].envelope_type, storage::EnvelopeType::LivretA);
     assert!(data.accounts[1].needs_typing);
 
@@ -34,7 +35,7 @@ fn test_load_data_migrates_with_backup() {
 
     // Reload: idempotent, backup content is byte-for-byte identical.
     let bak_before = bak_content.clone();
-    let again = storage::load_data("regis").unwrap();
+    let again = t.store().load_data("regis").unwrap();
     assert_eq!(again.accounts[0].envelope_type, storage::EnvelopeType::LivretA);
     let bak_after = std::fs::read_to_string(&bak).unwrap();
     assert_eq!(bak_before, bak_after, "backup must be untouched on reload");
@@ -47,7 +48,8 @@ fn test_load_data_backup_failure_returns_pristine() {
     // BEFORE calling load_data, so fs::copy to produce the .bak fails.
     // KEY assertion: returned AppData still has legacy_category present (account
     // untyped) and data.json on disk is unchanged (no migration persisted).
-    let (dir, _env) = common::set_temp_data_dir("bak-fail");
+    let t = common::TestEnv::new("bak-fail");
+    let dir = t.data_dir();
     let profile_dir = dir.join("regis");
     std::fs::create_dir_all(&profile_dir).unwrap();
     let data_path = profile_dir.join("data.json");
@@ -62,7 +64,7 @@ fn test_load_data_backup_failure_returns_pristine() {
     }
     std::fs::set_permissions(&profile_dir, perms).unwrap();
 
-    let result = storage::load_data("regis");
+    let result = t.store().load_data("regis");
 
     // Restore permissions so cleanup works.
     let mut perms2 = std::fs::metadata(&profile_dir).unwrap().permissions();

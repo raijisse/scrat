@@ -380,11 +380,34 @@ mod tests {
     }
 }
 
-/// Start background task that refreshes quotes every 60 seconds.
-pub fn start_refresh_loop(cache: QuoteCache, get_tickers: impl Fn() -> Vec<String> + Send + 'static) {
+/// Tickers held by the listed profiles, in first-seen order (profile order,
+/// then position order), each once.
+pub fn listed_tickers(store: &dyn crate::storage::Store) -> Vec<String> {
+    let profiles = match store.profiles() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("Failed to load profiles for quote refresh: {}", e);
+            return Vec::new();
+        }
+    };
+    let mut tickers = Vec::new();
+    for profile in &profiles {
+        if let Ok(data) = store.load_data(&profile.id) {
+            for pos in &data.positions {
+                if !tickers.contains(&pos.ticker) {
+                    tickers.push(pos.ticker.clone());
+                }
+            }
+        }
+    }
+    tickers
+}
+
+/// Start background task that refreshes the listed profiles' quotes every 60 seconds.
+pub fn start_refresh_loop(cache: QuoteCache, store: Arc<dyn crate::storage::Store>) {
     tokio::spawn(async move {
         loop {
-            let tickers = get_tickers();
+            let tickers = listed_tickers(&*store);
             if !tickers.is_empty() {
                 let fresh = fetch_quotes(&tickers).await;
                 let now = Instant::now();

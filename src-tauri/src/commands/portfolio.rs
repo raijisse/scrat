@@ -1,16 +1,7 @@
 use crate::quotes;
 use crate::storage::Position;
-#[cfg(feature = "tauri-app")]
-use crate::storage::{self, StorageError};
 use serde::Serialize;
 use std::collections::HashMap;
-#[cfg(feature = "tauri-app")]
-use super::AppState;
-#[cfg(feature = "tauri-app")]
-use tauri::State;
-
-#[cfg(feature = "tauri-app")]
-fn se(e: StorageError) -> String { e.to_string() }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PortfolioLine {
@@ -108,57 +99,6 @@ pub fn build_portfolio_from_cache(positions: Vec<Position>, cache: &HashMap<Stri
     let total_gain = total_value - total_cost;
     let total_gain_pct = if total_cost > 0.0 { (total_gain / total_cost) * 100.0 } else { 0.0 };
     Portfolio { lines, total_cost, total_value, total_gain, total_gain_pct }
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub fn add_position(state: State<'_, AppState>, account_id: String, ticker: String, label: String, shares: f64, avg_cost: f64) -> Result<Position, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    storage::add_position(&profile, account_id, ticker, label, shares, avg_cost).map_err(se)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub fn update_position(state: State<'_, AppState>, position_id: String, shares: f64, avg_cost: f64) -> Result<bool, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    storage::update_position(&profile, &position_id, shares, avg_cost).map_err(se)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub fn delete_position(state: State<'_, AppState>, position_id: String) -> Result<bool, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    storage::delete_position(&profile, &position_id).map_err(se)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub fn set_position_asset_class(state: State<'_, AppState>, position_id: String, asset_class: Option<storage::AssetClass>) -> Result<bool, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    storage::set_position_asset_class(&profile, &position_id, asset_class).map_err(se)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub async fn get_portfolio(state: State<'_, AppState>, account_id: String) -> Result<Portfolio, String> {
-    let profile = state.current_profile.lock().unwrap().clone();
-    let data = storage::load_data(&profile).map_err(se)?;
-    let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
-    let cache = state.quote_cache.read().await;
-    Ok(build_portfolio_from_cache(positions, &cache.quotes, &data.currency))
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub async fn search_ticker(_state: State<'_, AppState>, query: String) -> Result<Vec<quotes::SearchResult>, String> {
-    Ok(quotes::search_ticker(&query).await)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-pub async fn get_quotes(state: State<'_, AppState>) -> Result<HashMap<String, quotes::QuoteData>, String> {
-    let cache = state.quote_cache.read().await;
-    Ok(cache.quotes.clone())
 }
 
 #[cfg(test)]

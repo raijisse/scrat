@@ -23,15 +23,62 @@ data/
   l'onboarding. Lire un profil sans données ne crée aucun fichier.
 - Chaque fichier est écrit de façon atomique (fichier temporaire puis renommage).
 
+## Stockage SQLite (`SCRAT_STORAGE=sqlite`)
+
+Par défaut (`SCRAT_STORAGE` absent ou `json`), tout est en JSON comme ci-dessus. Avec
+`SCRAT_STORAGE=sqlite` (binaire compilé avec la feature `sqlite`, celle de l'image), le même contenu vit
+dans une base relationnelle `scrat.db` du même dossier :
+
+```
+data/
+├── scrat.db             # code d'accès, profils, foyers, liens de partage, données — SECRET (droits 600)
+├── scrat.db-wal, -shm   # journal WAL de la base en marche (ne jamais les copier à part)
+├── config.json, profiles.json, … <profil>/data.json   # JSON d'avant la bascule, FIGÉS (plus écrits)
+├── cache/  _trash/
+└── _backups/
+    ├── daily/scrat-AAAA-MM-JJ.db           # copie avant la 1re écriture du jour, 7 gardées
+    └── <date>-avant-restauration/          # scrat.db + export.json
+```
+
+- **Bascule** : au premier démarrage en sqlite (ou avec `scrat-server --migrate-storage`, serveur
+  arrêté), les JSON sont lus **en lecture seule** (migrations en mémoire, aucun `.bak`), audités, importés
+  dans `scrat.db.tmp` en une transaction, relus et comparés agrégat par agrégat (le moindre écart =
+  échec), puis la base est renommée en `scrat.db`. Les JSON ne sont jamais modifiés. Leur empreinte
+  sha256 est gardée dans la base : si des JSON sont réécrits ensuite (retour en json avec des
+  saisies), le serveur refuse au démarrage la base devenue périmée — `SCRAT_SQLITE_REIMPORT=1` la met
+  dans `_backups/` et réimporte les JSON.
+- **Orphelins** : une saisie, une ligne ou un relevé qui vise un compte ou un bien absent, un lien de
+  partage d'un profil disparu, un identifiant en double font refuser l'import, avec leur liste
+  (profil, type, id, date, montant). `scrat-server --purge-orphans` les montre ; `--apply` les retire des
+  JSON après les avoir copiés dans `_backups/<date>-avant-purge-orphelins/` (serveur arrêté). Jamais
+  automatique.
+- **Vérifier** : `scrat-server --verify-storage` compare les JSON à un import à blanc (rien n'est écrit) ;
+  `--against-db` les compare à `scrat.db` ; configuration, profils, foyers, partages et données de
+  chaque profil à l'identique, puis le tableau de bord de chaque profil calculé des deux côtés sur les
+  mêmes cours ; `integrity_check`. 0 écart = code 0.
+- **Copie à chaud** : `scrat-server --backup-db <fichier>` (VACUUM INTO, contrôlée, droits 600), base
+  en marche. Ne jamais copier `scrat.db` avec `cp` ou `rsync` pendant que le serveur tourne.
+- **Retour en JSON sans perte** : `scrat-server --dump-json <dossier>` réécrit toute la base en dossier
+  JSON complet (code d'accès et liens de partage compris), relu et comparé avant de rendre la main.
+- **Code d'accès** : il est dans la base ; `scrat-server --print-login-url` réaffiche le lien de
+  première connexion.
+- **Suppression d'un profil** : ses données sont écrites dans `_trash/<date>-<id>/data.json` (avec
+  `profile.json`), puis effacées de la base dans la même transaction.
+- **Restauration** : l'état d'avant est copié dans `_backups/<date>-avant-restauration/` (`scrat.db` et
+  `export.json`, restaurable depuis l'interface), puis remplacé en une transaction.
+
+Procédure de bascule sur la VM et retour arrière : [runbook-bascule-sqlite.md](runbook-bascule-sqlite.md).
+
 ## Version du format
 
-`data.json` porte un `schema_version` (actuellement **1**). Un fichier sans ce champ (écrit avant son
+`data.json` (et, en SQLite, `profile_settings.schema_version`) porte un `schema_version` (actuellement
+**1**). Un fichier sans ce champ (écrit avant son
 introduction) est lu comme la version 0, compatible : il reçoit le numéro à sa prochaine écriture,
 sans autre changement. Un fichier d'une version **plus récente** que le serveur est **refusé**
 (message « mets Scrat à jour ») : un serveur plus ancien ne doit pas réécrire, donc tronquer, des
 données qu'il ne comprend pas. `GET /healthz` indique la version de l'application et du format.
 
-Pour faire évoluer le format : incrémenter `SCHEMA_VERSION` (`src-tauri/src/storage.rs`) et ajouter
+Pour faire évoluer le format : incrémenter `SCHEMA_VERSION` (`src-tauri/src/storage/model.rs`) et ajouter
 l'étape correspondante dans `migrate_schema`.
 
 ## Export (Réglages › Données › Exporter, `GET /api/export`)
@@ -67,7 +114,7 @@ Réservé au code d'accès propriétaire (un lien de partage reçoit 403).
    profils valides et uniques, données rattachées à un profil existant du fichier, au moins un profil.
 2. Un fichier d'une version plus récente que le serveur est refusé (409).
 3. L'état actuel est copié tel quel dans `_backups/<date>-avant-restauration/` (profiles.json,
-   households.json, dossiers des profils).
+   households.json, dossiers des profils ; en SQLite : `scrat.db` et `export.json`).
 4. Les profils absents du fichier sont déplacés dans `_trash/` ; ceux du fichier sont écrits ; la liste
    des profils est écrite en dernier.
 5. Le code d'accès et les liens de partage de l'instance ne changent pas.
@@ -87,4 +134,6 @@ soient déjà enregistrés ou répétés dans le fichier.
 `DELETE /api/profiles/{id}` refuse de supprimer le dernier profil. Le dossier du profil est déplacé dans
 `_trash/<date>-<id>/` avec un `profile.json` (nom, couleur). Pour le restaurer : Scrat arrêté, remettre
 le dossier sous son id dans `data/` et rajouter l'entrée dans `profiles.json`. Les foyers fiscaux qui
-citent le profil ne sont pas modifiés.
+citent le profil ne sont pas modifiés. En SQLite, `_trash/<date>-<id>/data.json` est un `data.json`
+ordinaire : le plus simple pour le récupérer est d'exporter, d'ajouter le profil et ses données au
+fichier d'export, puis de restaurer.
