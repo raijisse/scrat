@@ -55,6 +55,10 @@ pub fn data_duplicates(profile: &str, d: &AppData) -> Vec<Duplicate> {
     duplicates(profile, "ligne", d.positions.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "bien", d.properties.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "relevé de bien", d.property_updates.iter().map(|x| x.id.as_str()), &mut out);
+    duplicates(profile, "opération", d.operations.iter().map(|x| x.id.as_str()), &mut out);
+    duplicates(profile, "prêt", d.loans.iter().map(|x| x.id.as_str()), &mut out);
+    duplicates(profile, "correction de prêt", d.loan_adjustments.iter().map(|x| x.id.as_str()), &mut out);
+    duplicates(profile, "assurance de prêt", d.loan_insurance_periods.iter().map(|x| x.id.as_str()), &mut out);
     out
 }
 
@@ -63,7 +67,9 @@ pub fn render_duplicates(found: &[Duplicate]) -> String {
     found.iter().map(|d| format!("  {} | {} | {} | {} fois\n", d.scope, d.kind, d.id, d.count)).collect()
 }
 
-/// Saisies, lignes et relevés orphelins d'un profil.
+/// Saisies, lignes, relevés et prêts orphelins d'un profil. Un prêt sans bien
+/// (`property_id` absent) n'est pas orphelin ; les corrections et assurances
+/// d'un prêt orphelin le sont aussi.
 pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
     let accounts: HashSet<&str> = d.accounts.iter().map(|a| a.id.as_str()).collect();
     let properties: HashSet<&str> = d.properties.iter().map(|p| p.id.as_str()).collect();
@@ -97,21 +103,77 @@ pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
             kind: "relevé de bien".into(),
             id: u.id.clone(),
             date: u.date.to_string(),
-            amount: format!("valeur {} (CRD {})", money(u.estimated_value), money(u.crd)),
+            amount: match u.crd {
+                Some(crd) => format!("valeur {} (CRD {})", money(u.estimated_value), money(crd)),
+                None => format!("valeur {}", money(u.estimated_value)),
+            },
             missing: format!("bien {}", u.property_id),
             detail: String::new(),
+        });
+    }
+    let kept = kept_loans(d);
+    for l in d.loans.iter().filter(|l| !kept.contains(l.id.as_str())) {
+        out.push(Orphan {
+            profile: profile.into(),
+            kind: "prêt".into(),
+            id: l.id.clone(),
+            date: l.start_date.to_string(),
+            amount: format!("emprunté {}", money(l.principal)),
+            missing: format!("bien {}", l.property_id.as_deref().unwrap_or_default()),
+            detail: l.label.clone(),
+        });
+    }
+    let loans: HashSet<&str> = d.loans.iter().map(|l| l.id.as_str()).collect();
+    for a in d.loan_adjustments.iter().filter(|a| !kept.contains(a.loan_id.as_str())) {
+        out.push(Orphan {
+            profile: profile.into(),
+            kind: "correction de prêt".into(),
+            id: a.id.clone(),
+            date: a.date.to_string(),
+            amount: format!("restant dû {}", money(a.outstanding)),
+            missing: if loans.contains(a.loan_id.as_str()) { format!("bien du prêt {}", a.loan_id) } else { format!("prêt {}", a.loan_id) },
+            detail: String::new(),
+        });
+    }
+    for p in d.loan_insurance_periods.iter().filter(|p| !kept.contains(p.loan_id.as_str())) {
+        out.push(Orphan {
+            profile: profile.into(),
+            kind: "assurance de prêt".into(),
+            id: p.id.clone(),
+            date: p.start_date.to_string(),
+            amount: match (p.monthly, p.annual_rate) {
+                (Some(m), _) => format!("{} par mois", money(m)),
+                (_, Some(r)) => format!("taux {r}"),
+                _ => "—".into(),
+            },
+            missing: if loans.contains(p.loan_id.as_str()) { format!("bien du prêt {}", p.loan_id) } else { format!("prêt {}", p.loan_id) },
+            detail: p.label.clone(),
         });
     }
     out
 }
 
-/// Retire des données d'un profil ses saisies, lignes et relevés orphelins.
+/// Prêts dont le bien existe (ou sans bien).
+fn kept_loans(d: &AppData) -> HashSet<&str> {
+    let properties: HashSet<&str> = d.properties.iter().map(|p| p.id.as_str()).collect();
+    d.loans
+        .iter()
+        .filter(|l| l.property_id.as_deref().is_none_or(|p| properties.contains(p)))
+        .map(|l| l.id.as_str())
+        .collect()
+}
+
+/// Retire des données d'un profil ses saisies, lignes, relevés et prêts orphelins.
 pub fn drop_data_orphans(d: &mut AppData) {
     let accounts: HashSet<String> = d.accounts.iter().map(|a| a.id.clone()).collect();
     let properties: HashSet<String> = d.properties.iter().map(|p| p.id.clone()).collect();
     d.entries.retain(|e| accounts.contains(&e.account_id));
     d.positions.retain(|p| accounts.contains(&p.account_id));
     d.property_updates.retain(|u| properties.contains(&u.property_id));
+    let kept: HashSet<String> = kept_loans(d).into_iter().map(String::from).collect();
+    d.loans.retain(|l| kept.contains(&l.id));
+    d.loan_adjustments.retain(|a| kept.contains(&a.loan_id));
+    d.loan_insurance_periods.retain(|p| kept.contains(&p.loan_id));
 }
 
 /// Un lien de partage qui vise un profil absent.

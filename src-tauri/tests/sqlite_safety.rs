@@ -16,8 +16,12 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(tag: &str) -> Self {
+        // L'horloge du Mac n'a que la microseconde : deux tests en parallèle
+        // pouvaient tomber sur le même dossier, et l'un l'effaçait sous l'autre.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let d = std::env::temp_dir().join(format!("scrat-safety-{tag}-{}-{nanos}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("scrat-safety-{tag}-{}-{nanos}-{n}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
         Dir(d)
     }

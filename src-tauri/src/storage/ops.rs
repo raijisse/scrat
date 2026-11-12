@@ -8,7 +8,7 @@
 
 use super::model::{
     clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, validate_profile_id,
-    Account, AppData, AssetClass, BadgeUnlock, BatchReport, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
+    Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
     Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget,
 };
 use super::store::{write_with, Store};
@@ -133,8 +133,9 @@ pub fn add_entry(
             balance,
             deductible,
             modified_at: Utc::now(),
+            operation_id: None,
         };
-        data.entries.push(entry.clone());
+        super::operations::push_legacy_entry(data, entry.clone())?;
         Ok(entry)
     })
 }
@@ -179,7 +180,7 @@ pub fn add_entries(store: &dyn Store, profile: &str, entries: Vec<NewEntry>) -> 
                     *td += e.contribution;
                 }
             }
-            data.entries.push(Entry {
+            let entry = Entry {
                 id: Uuid::new_v4().to_string(),
                 account_id: e.account_id,
                 date: e.date,
@@ -187,7 +188,9 @@ pub fn add_entries(store: &dyn Store, profile: &str, entries: Vec<NewEntry>) -> 
                 balance: e.balance,
                 deductible: e.deductible,
                 modified_at: now,
-            });
+                operation_id: None,
+            };
+            super::operations::push_legacy_entry(data, entry)?;
         }
         Ok(report)
     })
@@ -195,11 +198,11 @@ pub fn add_entries(store: &dyn Store, profile: &str, entries: Vec<NewEntry>) -> 
 
 pub fn delete_entry(store: &dyn Store, profile: &str, entry_id: &str) -> Result<bool, StorageError> {
     write_with(store, |uow| {
-        let Some(pos) = uow.data(profile)?.entries.iter().position(|e| e.id == entry_id) else {
+        if !uow.data(profile)?.entries.iter().any(|e| e.id == entry_id) {
             return Ok(false);
-        };
+        }
         let data = uow.data_mut(profile)?;
-        let removed = data.entries.remove(pos);
+        let Some(removed) = super::operations::remove_legacy_entry(data, entry_id)? else { return Ok(false) };
         // Miroir de add_entry : un versement positif avait été ajouté au Total versé
         // saisi ; le retirer, sinon corriger une saisie (supprimer + ressaisir) le
         // gonfle. Borné à 0 si l'utilisateur a entre-temps saisi un total plus bas.
@@ -310,9 +313,36 @@ pub fn delete_property(store: &dyn Store, profile: &str, property_id: &str) -> R
         let data = uow.data_mut(profile)?;
         data.properties.retain(|p| p.id != property_id);
         // Cascade: drop the property's value updates so nothing orphans.
+        let gone: Vec<String> =
+            data.property_updates.iter().filter(|u| u.property_id == property_id).map(|u| u.id.clone()).collect();
         data.property_updates.retain(|u| u.property_id != property_id);
+        // …and the valuations whose updates here were all of this property.
+        data.operations.retain(|o| {
+            let mine: Vec<&String> = o
+                .effects
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::PropertyUpdate { profile_id, update_id } if profile_id == profile => Some(update_id),
+                    _ => None,
+                })
+                .collect();
+            mine.is_empty() || !mine.iter().all(|id| gone.contains(id))
+        });
+        // …and its loans, with their corrections and insurance periods.
+        drop_loans_where(data, |l| l.property_id.as_deref() == Some(property_id));
         Ok(true)
     })
+}
+
+/// Retire les prêts choisis, leurs corrections et leurs périodes d'assurance.
+pub(crate) fn drop_loans_where(data: &mut AppData, gone: impl Fn(&crate::loans::Loan) -> bool) {
+    let ids: Vec<String> = data.loans.iter().filter(|l| gone(l)).map(|l| l.id.clone()).collect();
+    if ids.is_empty() {
+        return;
+    }
+    data.loans.retain(|l| !ids.contains(&l.id));
+    data.loan_adjustments.retain(|a| !ids.contains(&a.loan_id));
+    data.loan_insurance_periods.retain(|p| !ids.contains(&p.loan_id));
 }
 
 pub fn add_property_update(
@@ -321,13 +351,14 @@ pub fn add_property_update(
     property_id: String,
     date: NaiveDate,
     estimated_value: f64,
-    crd: f64,
+    crd: Option<f64>,
 ) -> Result<PropertyUpdate, StorageError> {
     write_with(store, |uow| {
         let data = uow.data_mut(profile)?;
         if !data.properties.iter().any(|p| p.id == property_id) {
             return Err(StorageError::Invalid(format!("Bien inconnu : « {property_id} »")));
         }
+        let crd = crate::property_equity::crd_to_store(data, &property_id, date, crd);
         let update = PropertyUpdate {
             id: Uuid::new_v4().to_string(),
             property_id,
@@ -335,6 +366,7 @@ pub fn add_property_update(
             estimated_value,
             crd,
             modified_at: Utc::now(),
+            operation_id: None,
         };
         data.property_updates.push(update.clone());
         Ok(update)
@@ -416,6 +448,7 @@ pub fn delete_account(store: &dyn Store, profile: &str, account_id: &str) -> Res
         // portfolio snapshots (keys "YYYY-MM_<id>") so nothing orphans.
         data.entries.retain(|e| e.account_id != account_id);
         data.positions.retain(|p| p.account_id != account_id);
+        data.operations.retain(|o| o.account_id.as_deref() != Some(account_id));
         let suffix = format!("_{account_id}");
         data.portfolio_snapshots.retain(|k, _| {
             !(k.len() == 8 + account_id.len() && k.as_bytes().get(7) == Some(&b'_') && k.ends_with(&suffix))
@@ -737,12 +770,12 @@ mod tests {
 
         assert!(matches!(add_entry(&s, "regis", format!("regis:{}", a.id), d, 100.0, 100.0, false), Err(StorageError::Invalid(_))));
         assert!(matches!(add_entry(&s, "regis", "inconnu".into(), d, 100.0, 100.0, false), Err(StorageError::Invalid(_))));
-        assert!(matches!(add_property_update(&s, "regis", "inconnu".into(), d, 1.0, 0.0), Err(StorageError::Invalid(_))));
+        assert!(matches!(add_property_update(&s, "regis", "inconnu".into(), d, 1.0, Some(0.0)), Err(StorageError::Invalid(_))));
         assert_eq!(fs::read_to_string(&file).unwrap(), before, "rien n'est écrit");
 
         // Les cibles connues passent toujours.
         add_entry(&s, "regis", a.id.clone(), d, 100.0, 100.0, false).unwrap();
-        add_property_update(&s, "regis", p.id.clone(), d, 310_000.0, 0.0).unwrap();
+        add_property_update(&s, "regis", p.id.clone(), d, 310_000.0, Some(0.0)).unwrap();
         let data = s.load_data("regis").unwrap();
         assert_eq!((data.entries.len(), data.property_updates.len()), (1, 1));
     }

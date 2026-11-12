@@ -2,6 +2,10 @@
 //! - `model` : structures sérialisées, format, migrations en mémoire, validations ;
 //! - `store` : trait `Store` (lectures + écriture tout ou rien) et unité de travail `Uow` ;
 //! - `ops` : écritures métier, écrites une fois pour tous les backends ;
+//! - `operations` : opérations atomiques (un geste = une écriture, soldes
+//!   calculés au moment d'écrire, annulables) ;
+//! - `loan_ops` : prêts, corrections du restant dû et périodes d'assurance
+//!   (bien commun : une copie par profil, sous le même id) ;
 //! - `audit` : données orphelines et identifiants en double (migration et
 //!   restauration, mêmes règles pour les deux backends) ;
 //! - `json` : backend JSON (dossier `SCRAT_DATA_DIR`), seul à toucher au disque ;
@@ -14,9 +18,11 @@
 
 pub mod audit;
 pub mod json;
+pub mod loan_ops;
 #[cfg(feature = "sqlite")]
 pub mod migrate;
 pub mod model;
+pub mod operations;
 pub mod ops;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;

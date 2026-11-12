@@ -4,6 +4,7 @@
 //! ici : la persistance est dans les backends (`json.rs`), les écritures métier
 //! dans `ops.rs`.
 
+pub use crate::loans::{Loan, LoanAdjustment, LoanInsurancePeriod};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -171,6 +172,10 @@ pub struct Entry {
     pub deductible: bool,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Opération qui a créé la saisie (`AppData.operations`) ; None : saisie
+    /// d'avant les opérations, ou d'une ancienne route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -190,9 +195,15 @@ pub struct PropertyUpdate {
     pub property_id: String,
     pub date: NaiveDate,
     pub estimated_value: f64,
-    pub crd: f64,
+    /// CRD saisi avec le relevé. None : relevé fait alors que le bien avait un
+    /// prêt (l'échéancier fait foi) ; sans prêt, le dernier CRD saisi avant lui.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crd: Option<f64>,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Opération qui a créé le relevé (voir `Entry::operation_id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -271,11 +282,106 @@ pub struct PaceOverride {
     pub included: bool,  // true = force-inclure un mois que l'auto-détection exclut
 }
 
+/// Genre d'une opération (plan 2026-11-12 §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpKind {
+    Deposit,
+    Withdrawal,
+    Interest,
+    Dividend,
+    Correction,
+    Releve,
+    Buy,
+    Sell,
+    PositionFix,
+    PropertyValuation,
+}
+
+impl OpKind {
+    /// Ses saisies portent un solde constaté (ancre), pas un montant ajouté.
+    pub fn sets_balance(self) -> bool {
+        matches!(self, OpKind::Correction | OpKind::Releve)
+    }
+}
+
+/// Valeur d'avant une opération, gardée quand l'opération inverse ne la
+/// redonnerait pas au bit près (nombre historique non arrondi). `date` :
+/// l'événement de parts visé ; None : le total (parts, total versé).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Exact {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<NaiveDate>,
+    pub before: f64,
+    pub after: f64,
+}
+
+/// Ce qu'une opération a changé, pour pouvoir l'annuler (en ordre inverse).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Effect {
+    /// Saisie créée.
+    Entry { entry_id: String },
+    /// Ligne créée (retirée à l'annulation si rien d'autre ne la vise).
+    PositionCreated { position_id: String },
+    /// Parts : `delta` ajouté à `date` et après ; `row_created` : l'événement
+    /// du jour `date` a été créé par l'opération.
+    Shares {
+        position_id: String,
+        date: NaiveDate,
+        delta: f64,
+        row_created: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exact: Vec<Exact>,
+    },
+    /// PRU. `basis` : coût d'acquisition qu'un achat (ou un dividende
+    /// réinvesti) mélange au PRU, 0 sinon ; `shares` : parts de la ligne juste
+    /// avant l'opération. Annuler ou modifier une opération rejoue le PRU de
+    /// la ligne dans l'ordre du journal à partir d'elle (pas de formule inverse).
+    AvgCost {
+        position_id: String,
+        before: f64,
+        after: f64,
+        basis: f64,
+        #[serde(default)]
+        shares: f64,
+    },
+    AssetClass { position_id: String, before: Option<AssetClass> },
+    TotalDeposits {
+        account_id: String,
+        delta: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exact: Option<Exact>,
+    },
+    /// Relevé de bien, dans le profil `profile_id` (bien commun : un par copie).
+    PropertyUpdate { profile_id: String, update_id: String },
+}
+
+/// Une opération enregistrée : un geste de l'utilisateur, appliqué en une
+/// écriture. Une opération sur plusieurs profils (relevé d'un bien commun)
+/// est enregistrée dans chacun sous le même id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Operation {
+    pub id: String,
+    pub kind: OpKind,
+    pub date: NaiveDate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// La demande telle que reçue : une modification la rejoue.
+    pub request: serde_json::Value,
+    pub effects: Vec<Effect>,
+    pub created_at: DateTime<Utc>,
+    pub modified_at: DateTime<Utc>,
+}
+
 /// Version of the on-disk data format (`data.json` and export bundles).
 /// Files written before versioning have no key → read as 0, which is
 /// compatible with 1 (v1 only added the key itself). Bump it — and add a
 /// step to `migrate_schema` — whenever a change is not backward compatible.
-pub const SCHEMA_VERSION: u32 = 1;
+/// v2 : journal des opérations (`operations`, `operation_id`).
+/// v3 : prêts (`loans`, `loan_adjustments`, `loan_insurance_periods`), CRD
+/// d'un relevé facultatif.
+pub const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -310,6 +416,16 @@ pub struct AppData {
     /// Stamp for scalar fields (currency, objective_deadline, ultimate_target).
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Journal des opérations, dans l'ordre de création (v2).
+    #[serde(default)]
+    pub operations: Vec<Operation>,
+    /// Prêts (v3). Bien commun : une copie par profil, sous le même id.
+    #[serde(default)]
+    pub loans: Vec<Loan>,
+    #[serde(default)]
+    pub loan_adjustments: Vec<LoanAdjustment>,
+    #[serde(default)]
+    pub loan_insurance_periods: Vec<LoanInsurancePeriod>,
 }
 
 fn default_property_share() -> f64 {
@@ -352,6 +468,10 @@ impl AppData {
             projection_interest_enabled: false,
             projection_interest_rate: 0.03,
             modified_at: epoch(),
+            operations: vec![],
+            loans: vec![],
+            loan_adjustments: vec![],
+            loan_insurance_periods: vec![],
         }
     }
 
@@ -384,6 +504,8 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
         return Err(StorageError::TooNew { found: data.schema_version, supported: SCHEMA_VERSION });
     }
     // 0 → 1: the key did not exist yet; nothing else changed.
+    // 1 → 2: `operations` and `operation_id` start empty (serde defaults).
+    // 2 → 3: no loan yet, and every stored `crd` is a number (Some).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -868,6 +990,7 @@ mod tests {
             balance: 13000.0,
             deductible: false,
             modified_at: epoch(),
+            operation_id: None,
         };
         let json = serde_json::to_string(&entry).unwrap();
         let parsed: Entry = serde_json::from_str(&json).unwrap();
@@ -899,13 +1022,35 @@ mod tests {
             property_id: "prop-1".into(),
             date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
             estimated_value: 320000.0,
-            crd: 245000.0,
+            crd: Some(245000.0),
             modified_at: epoch(),
+            operation_id: None,
         };
         let json = serde_json::to_string(&update).unwrap();
+        assert!(json.contains("\"crd\":245000.0"), "{json}");
         let parsed: PropertyUpdate = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.estimated_value, 320000.0);
-        assert_eq!(parsed.crd, 245000.0);
+        assert_eq!(parsed.crd, Some(245000.0));
+    }
+
+    #[test]
+    fn a_v2_statement_reads_its_crd_and_a_statement_without_crd_writes_none() {
+        let v2 = r#"{"id":"u1","property_id":"p","date":"2026-03-01","estimated_value":1.0,"crd":-0.0}"#;
+        let parsed: PropertyUpdate = serde_json::from_str(v2).unwrap();
+        assert_eq!(parsed.crd.map(f64::to_bits), Some((-0.0f64).to_bits()));
+        let none = PropertyUpdate { crd: None, ..parsed };
+        let json = serde_json::to_string(&none).unwrap();
+        assert!(!json.contains("crd"), "{json}");
+        assert!(serde_json::from_str::<PropertyUpdate>(&json).unwrap().crd.is_none());
+    }
+
+    #[test]
+    fn a_v2_data_file_reads_as_v3_without_loans() {
+        let v2 = r#"{"schema_version":2,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","operations":[]}"#;
+        let mut d: AppData = serde_json::from_str(v2).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 3);
+        assert!(d.loans.is_empty() && d.loan_adjustments.is_empty() && d.loan_insurance_periods.is_empty());
     }
 
     #[test]
@@ -1122,6 +1267,7 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2026, 1, 10).unwrap(),
             contribution: 1000.0, balance: 1000.0, deductible: true,
             modified_at: epoch(),
+            operation_id: None,
         };
         let json = serde_json::to_string(&e).unwrap();
         assert!(json.contains("\"deductible\":true"));

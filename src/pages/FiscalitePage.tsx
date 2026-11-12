@@ -66,6 +66,7 @@ export function FiscalitePage() {
     net_worth: netWorth ?? { total_savings: 0, total_equity: 0, total: 0, latent_exit_tax: 0, properties: [] },
     properties: app.properties,
     property_updates: app.propertyUpdates,
+    loans: app.loans,
   };
 
   const exit = exitTax(data, members);

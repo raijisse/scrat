@@ -6,7 +6,9 @@ use crate::aggregation::compute_monthly_snapshots;
 use crate::projection::compute_projection;
 use crate::net_worth::compute_net_worth;
 use crate::quotes;
-use crate::storage::{ops, Account, AppData, Entry, Household, Position, Property, PropertyUpdate, BadgeUnlock, StorageError, UltimateTarget};
+use crate::storage::{ops, Account, AppData, Entry, Household, Position, Property, BadgeUnlock, StorageError, UltimateTarget};
+use crate::loans::{Loan, LoanAdjustment, LoanInsurancePeriod, LoanView};
+use crate::property_equity::PropertyUpdateView;
 use crate::aggregation::MonthlySnapshot;
 use crate::projection::Projection;
 use crate::net_worth::NetWorth;
@@ -37,7 +39,9 @@ pub struct DashboardData {
     pub badges: HashMap<String, BadgeUnlock>,
     pub positions: Vec<Position>,
     pub portfolios: HashMap<String, Portfolio>,
-    pub property_updates: Vec<PropertyUpdate>,
+    /// Relevés des biens, CRD effectif à leur date (`crd_source` : échéancier
+    /// des prêts du bien, ou relevés).
+    pub property_updates: Vec<PropertyUpdateView>,
     pub portfolio_snapshots: HashMap<String, f64>,
     pub envelope_summaries: Vec<crate::envelopes::EnvelopeSummary>,
     pub allocation: crate::allocation::Allocation,
@@ -55,6 +59,34 @@ pub struct DashboardData {
     /// Niveaux (dividendes réinvestis) de chaque indice de référence aux dates
     /// où le front rejoue des flux lui-même : ticker → date → niveau.
     pub benchmark_levels: HashMap<String, std::collections::BTreeMap<chrono::NaiveDate, f64>>,
+    /// Journal des opérations du profil (modifiables, supprimables).
+    pub operations: Vec<crate::storage::Operation>,
+    /// Prêts du profil, dans leur ordre, avec leur échéancier calculé.
+    pub loans: Vec<DashboardLoan>,
+}
+
+/// Un prêt tel que saisi (corrections du restant dû et périodes d'assurance
+/// comprises) et son calcul au jour du tableau de bord.
+#[derive(Debug, Clone, Serialize)]
+pub struct DashboardLoan {
+    pub loan: Loan,
+    pub adjustments: Vec<LoanAdjustment>,
+    pub insurance_periods: Vec<LoanInsurancePeriod>,
+    pub view: LoanView,
+}
+
+pub fn dashboard_loans(data: &AppData, today: NaiveDate) -> Vec<DashboardLoan> {
+    data.loans
+        .iter()
+        .map(|loan| {
+            let adjustments: Vec<LoanAdjustment> =
+                data.loan_adjustments.iter().filter(|a| a.loan_id == loan.id).cloned().collect();
+            let insurance_periods: Vec<LoanInsurancePeriod> =
+                data.loan_insurance_periods.iter().filter(|p| p.loan_id == loan.id).cloned().collect();
+            let view = crate::loans::loan_view(loan, &adjustments, &insurance_periods, today);
+            DashboardLoan { loan: loan.clone(), adjustments, insurance_periods, view }
+        })
+        .collect()
 }
 
 /// Séries quotidiennes du profil, calculées sur le cache de clôtures complété
@@ -371,7 +403,7 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
     let gain_by_account = crate::exit_tax::taxable_gain_by_account(&data, &portfolio_values, &line_gains);
     let matured: std::collections::HashSet<String> =
         maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
-    let mut net_worth = compute_net_worth(&data, &portfolio_values);
+    let mut net_worth = compute_net_worth(&data, &portfolio_values, today);
 
     let allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
 
@@ -414,7 +446,7 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         badges: data.badges.clone(),
         positions: data.positions.clone(),
         portfolios,
-        property_updates: data.property_updates.clone(),
+        property_updates: crate::property_equity::statement_views(&data),
         portfolio_snapshots: data.portfolio_snapshots.clone(),
         envelope_summaries: crate::envelopes::compute_envelope_summaries(&data),
         allocation,
@@ -423,6 +455,8 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         ceiling_status,
         households,
         history, period_perf, dividends_received, account_history, account_returns, benchmark_levels,
+        operations: data.operations.clone(),
+        loans: dashboard_loans(&data, today),
     }
 }
 

@@ -3,6 +3,7 @@ import type {
 } from "../../types";
 import { ENVELOPE_LABELS } from "../../utils";
 import { lastCash } from "../../utils/cash";
+import { currentOf, netOf } from "../../utils/propertyEquity";
 import { exitTaxes, exitTexts, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
 import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
@@ -33,7 +34,7 @@ const CEILING_ORDER: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "pea", 
 export type FiscalData = Pick<
   DashboardData,
   | "accounts" | "entries" | "portfolios" | "projection" | "envelope_summaries" | "maturities"
-  | "households" | "tax_savings" | "ceiling_status" | "net_worth" | "properties" | "property_updates"
+  | "households" | "tax_savings" | "ceiling_status" | "net_worth" | "properties" | "property_updates" | "loans"
 >;
 
 export interface Member {
@@ -505,15 +506,10 @@ export interface ShareRow {
   pct: number;
 }
 
-/** Valeur nette d'un bien pour sa quote-part : dernière estimation − capital restant dû. */
-function propertyEquity(data: Pick<FiscalData, "properties" | "property_updates">, id: string): number {
+/** Valeur nette d'un bien pour sa quote-part : dernière estimation − capital restant dû du jour. */
+function propertyEquity(data: Pick<FiscalData, "properties" | "property_updates" | "loans">, id: string): number {
   const p = data.properties.find((x) => x.id === id);
-  if (!p) return 0;
-  const last = data.property_updates
-    .filter((u) => u.property_id === id)
-    .reduce<{ date: string; estimated_value: number; crd: number } | null>((best, u) => (!best || u.date >= best.date ? u : best), null);
-  const value = last ? last.estimated_value - last.crd : p.purchase_price;
-  return p.share * value;
+  return p ? p.share * netOf(currentOf(data, id)) : 0;
 }
 
 export function householdShares(data: FiscalData, members: Member[], household: Household | null, year: string): ShareRow[] {

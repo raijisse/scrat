@@ -12,7 +12,6 @@ import {
   periodLead,
   periodStart,
   PERF_KEY,
-  propertyAt,
   roundParts,
   splitParts,
   valueAt,
@@ -20,6 +19,7 @@ import {
   type GrowthPeriod,
 } from "../growth";
 import { richToText } from "../richText";
+import { propertyAt } from "../propertyEquity";
 
 // Foyer FICTIF de démo (Camille & Sam) — mêmes fixtures que la maquette, dont
 // model.py est la spécification exécutable des chiffres attendus ici.
@@ -48,9 +48,10 @@ describe("valueAt / propertyAt", () => {
       { id: "a", property_id: "p", date: "2026-01-01", estimated_value: 100, crd: 50 },
       { id: "b", property_id: "p", date: "2026-01-11", estimated_value: 200, crd: 40 },
     ];
-    expect(propertyAt(ups, "2025-12-31")).toBeNull();
-    expect(propertyAt(ups, "2026-01-06")).toEqual({ value: 150, crd: 45 });
-    expect(propertyAt(ups, "2026-02-01")).toEqual({ value: 200, crd: 40 });
+    const data = { properties: [{ id: "p", label: "Maison", purchase_price: 90, share: 1 }], property_updates: ups };
+    expect(propertyAt(data, "p", "2025-12-31")).toBeNull();
+    expect(propertyAt(data, "p", "2026-01-06")).toEqual({ value: 150, crd: 45 });
+    expect(propertyAt(data, "p", "2026-02-01")).toEqual({ value: 200, crd: 40 });
   });
 });
 

@@ -55,15 +55,32 @@ Disposition du dossier, format versionné, export et restauration : voir
 | Module | Rôle |
 |--------|------|
 | `web_server.rs` | routes HTTP, authentification (code propriétaire / partage en lecture seule), `/healthz`, démarrage (`SCRAT_BIND`, `SCRAT_PORT`) |
-| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
+| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `operations.rs` (opérations atomiques : un geste = une écriture, soldes calculés au moment d'écrire, effets notés pour annuler ou modifier, PRU rejoué dans l'ordre du journal ; routes `/api/operation/{profile}` ; les anciennes routes de saisie décalent aussi les soldes calculés qui suivent et refusent (409) la saisie d'une opération), `loan_ops.rs` (prêts, corrections du restant dû, périodes d'assurance ; bien commun : une copie par profil sous le même id ; routes `/api/loan`, `/api/loan-adjustment`, `/api/loan-insurance`), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
 | `cli.rs`, `verify.rs` | choix du stockage au démarrage (`SCRAT_STORAGE=json\|sqlite`, json par défaut) et commandes d'exploitation de `scrat-server` (`--verify-storage`, `--migrate-storage`, `--dump-json`, `--backup-db`, `--restore-db`, `--print-login-url`, `--purge-orphans`) ; le vérificateur compare les agrégats puis les tableaux de bord (`commands::frozen_inputs` + `assemble_dashboard`) des deux stores |
 | `ctx.rs` | `AppCtx` : store + cours en direct + cache des clôtures, construit par `scrat-server` |
 | `backup.rs` | export d'une instance en un fichier, restauration validée |
 | `commands/mod.rs` | `build_dashboard_data` : tout ce que l'écran principal affiche, en un appel (`/api/all/{profil}`) = `gather_inputs` (stockage, cours, caches, écritures du propriétaire) + `assemble_dashboard` (calcul pur sur des entrées figées) |
 | `history.rs`, `aggregation.rs`, `projection.rs`, `net_worth.rs`, `allocation.rs` | calculs : courbes journalières, rendements (TRI), projections, patrimoine net, répartition |
+| `loans.rs`, `property_equity.rs` | prêts amortis (échéancier, CRD à une date, assurance par périodes, validations) ; CRD et valeur nette d'un bien à une date, seul point d'accès côté serveur (échéancier des prêts du bien, sinon relevés) |
 | `envelopes.rs`, `tax.rs`, `exit_tax.rs` | règles fiscales françaises (plafonds, PER, ancienneté, fiscalité de sortie) |
 | `quotes.rs`, `price_history.rs` | cours Yahoo Finance (cache 60 s, boucle de fond) et historique des prix |
 | `lib.rs`, `commands/offline_cache.rs` | app Tauri (fenêtre, menu) ; ses seules commandes = cache hors ligne du client iOS, aucune donnée lue ni écrite |
+
+Prêts (propriétaire seulement, une écriture par geste ; taux en décimal, 0,035 = 3,5 %) :
+
+| Route | Corps | Rend |
+|-------|-------|------|
+| `POST /api/loan/{profil}` | `{loan: {label, kind: amortissable\|in_fine, principal, annual_rate, duration_months, start_date, first_payment_date, deferral_months?, deferral_kind?: partiel\|total}, targets: [{profile_id, property_id}], insurance?: [période]}` — `targets` contient un bien du profil ; bien commun : un par copie | le prêt (copie du profil) |
+| `PUT` / `DELETE /api/loan/{profil}/{id}` | `{loan: {…}}` / — : dans chaque copie | le prêt / `true` |
+| `POST /api/loan-adjustment/{profil}` | `{loan_id, date, outstanding}` (restant dû lu à la banque, date passée) | la correction |
+| `DELETE /api/loan-adjustment/{profil}/{id}` | — | `true` |
+| `POST /api/loan-insurance/{profil}` | `{loan_id, start_date, label, mode: fixed\|rate_on_crd, monthly?, annual_rate?}` | la période |
+| `PUT` / `DELETE /api/loan-insurance/{profil}/{id}` | période sans `loan_id` / — | la période / `true` |
+
+`/api/all` : `loans: [{loan, adjustments, insurance_periods, view}]` (`view` = `LoanView` : mensualité,
+fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût total, échéancier) ;
+`property_updates[].crd` = CRD effectif à leur date et `crd_source` (`pret` | `releve`), de même pour
+`net_worth.properties[]` au jour du calcul.
 
 ## Frontend (`src`)
 
@@ -75,6 +92,25 @@ Disposition du dossier, format versionné, export et restauration : voir
   `web-invoke.ts` + fonction `web-api.ts` + route `web_server.rs` (+ `WRITES` dans `ios-invoke.ts` si
   elle modifie des données). `src/__tests__/command-wiring.test.ts` invoque chaque commande et vérifie
   que ses requêtes correspondent à une route de `build_router`.
+- Écritures des comptes et des biens : `utils/operations.ts` construit les opérations (`Op`) et les envoie
+  en **une requête par geste** (`apply_operation`, `update_operation`, `delete_operation`) ; en vue foyer,
+  au profil du titulaire, ids locaux. Le journal d'un compte (`utils/accountHistory.ts`) fait une ligne
+  par opération, modifiable ou supprimable ; les saisies d'avant le journal sont reconstituées et se
+  suppriment par l'ancienne route. Refus du serveur (400/409) montrés tels quels, sauf « espèces
+  changées entre-temps » → « recharge la page ». La démo (`demo/demoInvoke.ts`) applique les mêmes
+  opérations en mémoire.
+- Valeur et CRD d'un bien : **seul point d'accès** `utils/propertyEquity.ts` (`crdAt`, `valueAt`,
+  `principalAt`, `currentOf`, `propertyCurve`, `equityAt`, `monthlyRepayments`). Avec un prêt, le CRD
+  vient des échéanciers rendus par `/api/all` (`loans[].view`, recalés par les corrections) ; la courbe
+  suit `history.rs::equity_series` point pour point, d'où une décomposition sans résidu ; les
+  projections remboursent mois par mois jusqu'à la dernière échéance. `src/__tests__/crd-access.test.ts`
+  refuse toute autre lecture de `PropertyUpdate.crd` / `PropertySummary.crd`. Le front recalcule un
+  échéancier (aperçu du formulaire, démo) avec `utils/loans.ts`, comparé au serveur sur
+  `src/utils/__tests__/fixtures/loans.golden.json` (écrit par `src-tauri/tests/loan_golden.rs`).
+- Prêts sur la fiche bien (`components/patrimoine/LoansSection.tsx`, `LoanSheets.tsx`) : une carte par
+  prêt, échéancier par année, une requête par geste (`add_loan`, `update_loan`, `delete_loan`,
+  `add/delete_loan_adjustment`, `add/update/delete_loan_insurance`). Avec un prêt, « Mettre à jour » et
+  Faire le point ne demandent que la valeur.
 - Les réglages de profils et de données sont des composants autonomes (`components/settings/`).
 - Taux des livrets réglementés : `src/rules/regulated_rates.json` (périodes datées, sources), lu par
   `utils/livrets.ts` (taux en vigueur, intérêts par quinzaine, revenus mensuels, livrets de la

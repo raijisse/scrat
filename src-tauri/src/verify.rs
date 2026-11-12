@@ -24,7 +24,7 @@ use crate::storage::migrate::{
     audit, diff_instances, diff_values, fingerprint_changes, json_fingerprint, Audit, Diff, FileHash, Instance,
     MigrationError, META_FILES, META_FINGERPRINT, META_IMPORTED_AT, META_SYNCED_AT, META_SYNCED_WRITES,
 };
-use crate::storage::sqlite::DB_FILE;
+use crate::storage::sqlite::{open_unchanged, DB_FILE};
 use crate::storage::{JsonStore, SqliteStore};
 use chrono::NaiveDate;
 use std::collections::HashMap;
@@ -182,12 +182,20 @@ pub async fn verify_storage(
     }
 
     let scratch;
-    let store = if opts.against_db {
+    let view;
+    let blank;
+    let store: &SqliteStore = if opts.against_db {
         let db = base.join(DB_FILE);
         if !db.exists() {
             return Err(MigrationError::Refused(format!("{} n'existe pas : lancer d'abord --migrate-storage", db.display())));
         }
-        let store = SqliteStore::open(base)?;
+        // Vérifier ne change pas la base : d'un format plus ancien, elle est
+        // lue sur une copie mise à niveau (l'image d'avant la relit ensuite).
+        view = open_unchanged(base)?;
+        let store = &view.store;
+        if !view.is_live() {
+            report.lines.push("Base d'un format plus ancien : comparée sur une copie mise à niveau, laissée telle quelle".into());
+        }
         let synced_at = match store.meta(META_SYNCED_AT)? {
             Some(at) => Some(at),
             None => store.meta(META_IMPORTED_AT)?,
@@ -215,13 +223,13 @@ pub async fn verify_storage(
         store
     } else {
         scratch = Scratch::new()?;
-        let store = SqliteStore::open_file(&scratch.0, scratch.0.join(DB_FILE))?;
-        store.import_instance(&inst)?;
+        blank = SqliteStore::open_file(&scratch.0, scratch.0.join(DB_FILE))?;
+        blank.import_instance(&inst)?;
         report.lines.push("Base : import à blanc dans un dossier temporaire (rien n'est écrit dans le dossier de données)".into());
-        store
+        &blank
     };
 
-    let back = Instance::read(&store)?;
+    let back = Instance::read(store)?;
     let (diffs, total) = diff_instances(&inst, &back);
     report.diffs.extend(diffs);
     report.total += total;
@@ -247,7 +255,7 @@ pub async fn verify_storage(
     ));
     for id in inst.all_profile_ids() {
         let left = assemble_dashboard(frozen_inputs(&json, &id, &quotes, prices, today)?, today);
-        let right = assemble_dashboard(frozen_inputs(&store, &id, &quotes, prices, today)?, today);
+        let right = assemble_dashboard(frozen_inputs(store, &id, &quotes, prices, today)?, today);
         let to_value = |d| serde_json::to_value(d).map_err(crate::storage::StorageError::from);
         let (l, r) = (to_value(&left)?, to_value(&right)?);
         let what = format!("tableau de bord de {id}");
@@ -255,7 +263,6 @@ pub async fn verify_storage(
         report.total += n;
         report.lines.push(format!("  {id} : {}", if n == 0 { "identique".to_string() } else { format!("{n} écart(s)") }));
     }
-    drop(store);
     Ok(report)
 }
 
@@ -337,6 +344,65 @@ mod tests {
         let stale = run(dir.path(), true);
         assert!(!stale.ok());
         assert!(stale.render().contains("JSON modifiés depuis : modifié : regis/data.json"), "{}", stale.render());
+    }
+
+    #[test]
+    fn operations_are_verified_like_the_rest_and_a_tampered_effect_is_caught() {
+        use crate::storage::operations::{apply_batch, Batch, Op, ValuationTarget};
+        let dir = TempDir::new("verify-operations");
+        tree(dir.path());
+        let today = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        let ops = vec![
+            Op::Deposit { account_id: "pea".into(), date: today, amount: 25.0, deductible: false },
+            Op::Sell { account_id: "pea".into(), date: today, position_id: "cw8".into(), shares: 2.5, price: 410.0 },
+            Op::PropertyValuation {
+                date: today,
+                estimated_value: 315_000.0,
+                crd: Some(170_000.0),
+                targets: vec![ValuationTarget { profile_id: "eva".into(), property_id: "maison".into() }],
+            },
+        ];
+        apply_batch(&JsonStore::new(dir.path()), "eva", Batch { ops, replaces: vec![], expected_cash: None }, today).unwrap();
+
+        let dry = run(dir.path(), false);
+        assert!(dry.ok(), "{}", dry.render());
+        migrate(dir.path()).unwrap();
+        let after = run(dir.path(), true);
+        assert!(after.ok(), "{}", after.render());
+
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute("UPDATE operations SET effects = '[]' WHERE profile_id = 'eva' AND kind = 'sell'", []).unwrap();
+        drop(conn);
+        let tampered = run(dir.path(), true);
+        assert!(!tampered.ok());
+        let found: Vec<(String, String)> = tampered.diffs.iter().map(|d| (d.what.clone(), d.path.clone())).collect();
+        assert!(found.contains(&("données de eva".into(), "$.operations[1].effects".into())), "{found:?}");
+        assert!(found.iter().any(|(what, path)| what == "tableau de bord de eva" && path.starts_with("$.operations")), "{found:?}");
+    }
+
+    #[test]
+    fn loans_are_verified_like_the_rest_and_a_tampered_loan_or_crd_is_caught() {
+        let dir = TempDir::new("verify-loans");
+        tree(dir.path());
+        assert_eq!(JsonStore::new(dir.path()).load_data("eva").unwrap().loans.len(), 3);
+        let dry = run(dir.path(), false);
+        assert!(dry.ok(), "{}", dry.render());
+        migrate(dir.path()).unwrap();
+        let after = run(dir.path(), true);
+        assert!(after.ok(), "{}", after.render());
+
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute("UPDATE loans SET principal = principal + 1 WHERE profile_id = 'eva' AND id = 'pret'", []).unwrap();
+        // CRD saisi d'un bien à crédit : sans effet sur le tableau de bord, mais une donnée.
+        conn.execute("UPDATE property_updates SET crd = NULL WHERE profile_id = 'eva' AND id = 'u1'", []).unwrap();
+        drop(conn);
+        let tampered = run(dir.path(), true);
+        assert!(!tampered.ok());
+        let found: Vec<(String, String)> = tampered.diffs.iter().map(|d| (d.what.clone(), d.path.clone())).collect();
+        assert!(found.contains(&("données de eva".into(), "$.loans[0].principal".into())), "{found:?}");
+        assert!(found.contains(&("données de eva".into(), "$.property_updates[1].crd".into())), "{found:?}");
+        // Le capital change l'échéancier, donc le CRD, l'historique et le patrimoine.
+        assert!(found.iter().any(|(what, path)| what == "tableau de bord de eva" && path.starts_with("$.history")), "{found:?}");
     }
 
     #[test]

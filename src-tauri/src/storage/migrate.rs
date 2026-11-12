@@ -27,7 +27,7 @@ use super::audit::{data_duplicates, duplicates, render_duplicates, share_orphan}
 use super::json::{write_json_pretty, JsonStore};
 use super::model::{AppData, Households, Profile, ShareTokens, StorageError, WebConfig};
 use super::sqlite::{
-    check_copy, db_files, has_scrat_schema, restrict_permissions, sync_dir, SqliteStore, DAILY_DIR, DAILY_KEEP, DB_FILE,
+    check_copy, db_files, has_scrat_schema, open_unchanged, restrict_permissions, sync_dir, SqliteStore, DAILY_DIR, DAILY_KEEP, DB_FILE,
 };
 use super::store::{new_slot_in, relative_to, write_with, Store};
 use crate::backup::BACKUPS_DIR;
@@ -736,7 +736,11 @@ pub enum DbState {
 
 /// Compare la base `base/scrat.db` (qui doit exister) aux JSON du dossier.
 pub fn db_state(base: &Path) -> Result<DbState, MigrationError> {
-    let store = SqliteStore::open(base)?;
+    db_state_of(&SqliteStore::open(base)?, base)
+}
+
+/// `db_state` sur une base déjà ouverte (ou sa copie, voir `open_unchanged`).
+fn db_state_of(store: &SqliteStore, base: &Path) -> Result<DbState, MigrationError> {
     let synced_at = match store.meta(META_SYNCED_AT)? {
         Some(at) => Some(at),
         None => store.meta(META_IMPORTED_AT)?,
@@ -748,7 +752,6 @@ pub fn db_state(base: &Path) -> Result<DbState, MigrationError> {
     };
     let at_sync: u64 = store.meta(META_SYNCED_WRITES)?.and_then(|v| v.parse().ok()).unwrap_or(0);
     let (total, last_write_at) = store.writes()?;
-    drop(store);
     let writes = DbWrites { total, since_sync: total.saturating_sub(at_sync), last_write_at };
     let current = json_fingerprint(base)?;
     Ok(match stored_digest {
@@ -802,7 +805,18 @@ fn record_sync(store: &SqliteStore, fp: &Fingerprint, writes: u64) -> Result<boo
 /// : comparer aussi quand seule la base a écrit (retour en json, où une
 /// saisie de test supprimée aussitôt ne doit pas bloquer).
 pub fn sync_state(base: &Path, compare_db_writes: bool) -> Result<SyncState, MigrationError> {
-    let (synced_at, changes, writes) = match db_state(base)? {
+    sync_state_of(&SqliteStore::open(base)?, base, compare_db_writes, true)
+}
+
+/// `sync_state` sur une base déjà ouverte. `record` : enregistrer le nouveau
+/// point de synchronisation (jamais sur une copie).
+fn sync_state_of(
+    store: &SqliteStore,
+    base: &Path,
+    compare_db_writes: bool,
+    record: bool,
+) -> Result<SyncState, MigrationError> {
+    let (synced_at, changes, writes) = match db_state_of(store, base)? {
         DbState::Native { writes } => return Ok(SyncState::Native { writes }),
         DbState::UpToDate { writes, .. } if writes.since_sync == 0 => return Ok(SyncState::InSync { resynced: false }),
         DbState::UpToDate { writes, .. } if !compare_db_writes => return Ok(SyncState::DbAhead { writes }),
@@ -811,12 +825,16 @@ pub fn sync_state(base: &Path, compare_db_writes: bool) -> Result<SyncState, Mig
         DbState::Unrelated { writes } => (None, vec!["aucune synchronisation enregistrée avec ces JSON".into()], writes),
     };
     let before = json_fingerprint(base)?;
-    let store = SqliteStore::open(base)?;
     let total = store.writes()?.0;
     let json = Instance::read(&JsonStore::open_read_only(base))?;
-    let (_, diffs) = diff_instances(&json, &Instance::read(&store)?);
-    if diffs == 0 && json_fingerprint(base)? == before && record_sync(&store, &before, total)? {
-        return Ok(SyncState::InSync { resynced: true });
+    let (_, diffs) = diff_instances(&json, &Instance::read(store)?);
+    if diffs == 0 && json_fingerprint(base)? == before {
+        if !record {
+            return Ok(SyncState::InSync { resynced: false });
+        }
+        if record_sync(store, &before, total)? {
+            return Ok(SyncState::InSync { resynced: true });
+        }
     }
     Ok(if changes.is_empty() {
         SyncState::DbAhead { writes }
@@ -866,7 +884,10 @@ pub fn check_json_mode(base: &Path) -> Result<String, MigrationError> {
     if !has_scrat_schema(&base.join(DB_FILE))? {
         return Ok(format!("{ignored} (aucune donnée Scrat dedans)."));
     }
-    let writes = match sync_state(base, true)? {
+    // Une base d'un format plus ancien reste telle quelle : l'image d'avant
+    // doit pouvoir la relire (retour arrière).
+    let view = open_unchanged(base)?;
+    let writes = match sync_state_of(&view.store, base, true, view.is_live())? {
         SyncState::InSync { resynced } => {
             return Ok(format!(
                 "{ignored} : la base n'a aucune écriture que les JSON n'aient pas{}.",
@@ -1283,12 +1304,7 @@ pub fn purge_orphans(base: &Path, apply: bool) -> Result<PurgeReport, MigrationE
     let writer = JsonStore::new(base);
     write_with(&writer, |uow| {
         for p in &profiles {
-            let d = uow.data_mut(p)?;
-            let accounts: HashSet<String> = d.accounts.iter().map(|a| a.id.clone()).collect();
-            let properties: HashSet<String> = d.properties.iter().map(|x| x.id.clone()).collect();
-            d.entries.retain(|e| accounts.contains(&e.account_id));
-            d.positions.retain(|x| accounts.contains(&x.account_id));
-            d.property_updates.retain(|u| properties.contains(&u.property_id));
+            super::audit::drop_data_orphans(uow.data_mut(p)?);
         }
         if !dead_shares.is_empty() {
             uow.shares_mut()?.tokens.retain(|s| !dead_shares.contains(s.id.as_str()));
@@ -1529,6 +1545,7 @@ mod tests {
             balance: 123.45,
             deductible: false,
             modified_at: chrono::Utc::now(),
+            operation_id: None,
         });
         d.positions.push(Position {
             id: "orph-p".into(),
@@ -1546,8 +1563,9 @@ mod tests {
             property_id: "disparu".into(),
             date: day,
             estimated_value: 200_000.0,
-            crd: 90_000.0,
+            crd: Some(90_000.0),
             modified_at: chrono::Utc::now(),
+            operation_id: None,
         });
         ops::replace_data(&s, "eva", d).unwrap();
         let dead = ShareToken {
@@ -1687,10 +1705,18 @@ mod tests {
         let db = SqliteStore::open(dir.path()).unwrap();
         // Des écritures après la bascule : le retour doit les garder.
         let pea = db.load_data("regis").unwrap().accounts[0].id.clone();
-        ops::add_entry(&db, "regis", pea, NaiveDate::from_ymd_opt(2026, 11, 12).unwrap(), 0.0, 4321.0, false).unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        ops::add_entry(&db, "regis", pea.clone(), day, 0.0, 4321.0, false).unwrap();
         ops::add_profile(&db, profile("zoe")).unwrap();
         ops::add_share(&db, "Zoé".into(), None, ShareTarget::Profile("zoe".into())).unwrap();
+        let deposit = crate::storage::operations::Op::Deposit { account_id: pea, date: day, amount: 5.0, deductible: false };
+        let batch = crate::storage::operations::Batch { ops: vec![deposit], replaces: vec![], expected_cash: None };
+        crate::storage::operations::apply_batch(&db, "regis", batch, day).unwrap();
         let state = Instance::read(&db).unwrap();
+        assert_eq!(state.data["regis"].operations.len(), 1, "le journal fait partie du retour en JSON");
+        let eva = &state.data["eva"];
+        assert_eq!((eva.loans.len(), eva.loan_adjustments.len(), eva.loan_insurance_periods.len()), (3, 2, 2), "les prêts aussi");
+        assert!(eva.property_updates.iter().any(|u| u.crd.is_none()), "et un relevé sans CRD");
 
         let dest = TempDir::new("migrate-dump-dest");
         let target = dest.path().join("json");

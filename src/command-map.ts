@@ -1,4 +1,4 @@
-import type { AssetClass, EnvelopeType, Household } from "./types";
+import type { AssetClass, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op } from "./types";
 
 /**
  * Typed manifest of every command the front can `invoke` (see web-invoke.ts).
@@ -108,6 +108,28 @@ export interface CommandMap {
   get_portfolio: { accountId: string };
   search_ticker: { query: string };
 
+  // opérations atomiques : un geste = une requête, soldes calculés par le
+  // serveur. `profileId` : le titulaire (vue foyer) ; profil courant sinon.
+  /** `replaces` : opérations défaites dans la même écriture (étape refaite).
+   *  `expectedCash` : espèces vues par le client ; périmées → 409. */
+  apply_operation: { profileId?: string; ops: Op[]; replaces?: string[]; expectedCash?: number | null };
+  update_operation: { profileId?: string; operationId: string; op: Op; expectedCash?: number | null };
+  delete_operation: { profileId?: string; operationId: string };
+
+  // prêts : une écriture par geste. `targets` : le bien financé dans chaque
+  // profil propriétaire (bien commun) ; ensuite le serveur suit toutes les
+  // copies du prêt. `profileId` : comme les opérations.
+  add_loan: { profileId?: string; loan: LoanFields; targets: LoanTarget[]; insurance?: InsuranceFields[] };
+  update_loan: { profileId?: string; loanId: string; loan: LoanFields };
+  delete_loan: { profileId?: string; loanId: string };
+  /** Restant dû constaté (date passée) : l'échéancier est recalé à partir de là. */
+  add_loan_adjustment: { profileId?: string; loanId: string; date: string; outstanding: number };
+  delete_loan_adjustment: { profileId?: string; adjustmentId: string };
+  /** Changement d'assurance : une nouvelle période datée. */
+  add_loan_insurance: { profileId?: string; loanId: string; period: InsuranceFields };
+  update_loan_insurance: { profileId?: string; periodId: string; period: InsuranceFields };
+  delete_loan_insurance: { profileId?: string; periodId: string };
+
   // tax / households
   set_household: { household: Household };
   delete_household: { householdId: string };
@@ -167,6 +189,17 @@ export const WEB_COMMANDS = [
   "delete_position",
   "get_portfolio",
   "search_ticker",
+  "apply_operation",
+  "update_operation",
+  "delete_operation",
+  "add_loan",
+  "update_loan",
+  "delete_loan",
+  "add_loan_adjustment",
+  "delete_loan_adjustment",
+  "add_loan_insurance",
+  "update_loan_insurance",
+  "delete_loan_insurance",
   "set_household",
   "delete_household",
   "simulate_per_contribution",

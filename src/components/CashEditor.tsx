@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { invoke } from "../invoke-adapter";
+import type { Op } from "../types";
 import { useMoney } from "../utils/money";
 import { todayLocalIso } from "../utils/dates";
+import { applyOps, cashOp, operationError, reinvestOp } from "../utils/operations";
 import "./CashEditor.css";
 
 export interface CashPosition { id: string; ticker: string; label: string; shares: number; avgCost: number; currentPrice: number | null; }
@@ -23,7 +24,6 @@ interface Props {
 
 type Action = null | "versement" | "retrait" | "dividende" | "corriger";
 type DivMode = "cash" | "reinvest";
-const round2 = (x: number) => Math.round(x * 100) / 100;
 
 export function CashEditor({ accountId, currentCash, currency = "EUR", positions, isPer = false, isInterest = false, initialCorrectBalance, onDone }: Props) {
   const money = useMoney();
@@ -33,35 +33,35 @@ export function CashEditor({ accountId, currentCash, currency = "EUR", positions
   const [posId, setPosId] = useState(positions[0]?.id ?? "");
   const [deductible, setDeductible] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const today = () => todayLocalIso();
   const x = parseFloat(amount);
   const amountInvalid = !Number.isFinite(x) || x <= 0;
   const reset = () => { setAction(null); setAmount(""); setDivMode("cash"); setDeductible(true); };
 
+  /** Le geste en une opération ; le serveur calcule le solde. */
+  function build(): Op | null {
+    const base = { accountId, date: today(), amount: x };
+    if (action === "versement") return cashOp("versement", { ...base, deductible: isPer && deductible });
+    if (action === "retrait") return cashOp("retrait", base);
+    if (action === "corriger") return cashOp("correction", base);
+    if (action === "dividende" && (isInterest || divMode === "cash")) return cashOp(isInterest ? "interets" : "dividende", base);
+    const pos = positions.find((p) => p.id === posId);
+    return pos ? reinvestOp({ ...base, positionId: pos.id, price: pos.currentPrice ?? pos.avgCost }) : null;
+  }
+
   const run = async () => {
-    if (busy || amountInvalid) return;
+    const op = build();
+    if (busy || amountInvalid || !op) return;
     setBusy(true);
+    setError(null);
     try {
-      if (action === "versement")
-        await invoke("add_entry", { accountId, date: today(), contribution: x, balance: round2(currentCash + x), deductible: isPer && deductible });
-      else if (action === "retrait")
-        await invoke("add_entry", { accountId, date: today(), contribution: -x, balance: round2(currentCash - x), deductible: false });
-      else if (action === "corriger")
-        await invoke("add_entry", { accountId, date: today(), contribution: 0, balance: round2(x), deductible: false });
-      else if (action === "dividende" && divMode === "cash")
-        await invoke("add_entry", { accountId, date: today(), contribution: 0, balance: round2(currentCash + x), deductible: false });
-      else if (action === "dividende" && divMode === "reinvest") {
-        const pos = positions.find((p) => p.id === posId);
-        if (pos) {
-          const price = pos.currentPrice ?? pos.avgCost;
-          const newShares = pos.shares + x / price;
-          const newPru = round2((pos.shares * pos.avgCost + x) / newShares);
-          await invoke("update_position", { positionId: pos.id, shares: round2(newShares), avgCost: newPru });
-        }
-      }
+      await applyOps([op], { expectedCash: currentCash });
       onDone();
       reset();
+    } catch (e) {
+      setError(operationError(e));
     } finally {
       setBusy(false);
     }
@@ -99,6 +99,7 @@ export function CashEditor({ accountId, currentCash, currency = "EUR", positions
               <input type="checkbox" checked={deductible} onChange={(e) => setDeductible(e.target.checked)} aria-label="Versement déductible" /> Versement déductible
             </label>
           )}
+          {error && <p className="cash-editor-error" role="alert">{error}</p>}
           <div className="cash-editor-buttons">
             <button className="form-submit" onClick={run} disabled={busy || amountInvalid}>OK</button>
             <button className="form-cancel" onClick={reset}>Annuler</button>

@@ -1,5 +1,7 @@
-import type { Account, DailyPoint, DashboardData, Entry, EnvelopeType, PeriodPerf, Property, PropertyUpdate } from "../types";
+import type { Account, DailyPoint, DashboardData, Entry, EnvelopeType, PeriodPerf } from "../types";
 import type { RichText } from "./richText";
+import { todayLocalIso } from "./dates";
+import { netOf, propertyCurve, repaidBetween } from "./propertyEquity";
 
 /**
  * D'où vient la variation du patrimoine — portage TypeScript de model.py
@@ -25,31 +27,6 @@ export function valueAt(series: DailyPoint[], date: string): number {
     } else hi = mid - 1;
   }
   return found < 0 ? 0 : series[found].total;
-}
-
-function dayDiff(a: string, b: string): number {
-  return Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) -
-    Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 86_400_000);
-}
-
-/** Valeur estimée et capital restant dû d'un bien à `date`, interpolés
- *  linéairement entre deux mises à jour (comme l'historique du backend), tenus
- *  après la dernière, null avant la première. */
-export function propertyAt(updates: PropertyUpdate[], date: string): { value: number; crd: number } | null {
-  if (!updates.length || date < updates[0].date) return null;
-  let prev = updates[0];
-  for (const u of updates.slice(1)) {
-    if (u.date <= date) {
-      prev = u;
-      continue;
-    }
-    const t = dayDiff(prev.date, date) / dayDiff(prev.date, u.date);
-    return {
-      value: prev.estimated_value + t * (u.estimated_value - prev.estimated_value),
-      crd: prev.crd + t * (u.crd - prev.crd),
-    };
-  }
-  return { value: prev.estimated_value, crd: prev.crd };
 }
 
 // ─── Classement des comptes ──────────────────────────────────────────────────
@@ -149,19 +126,15 @@ export function accountPeriod(
 
 type Data = Pick<
   DashboardData,
-  "accounts" | "entries" | "history" | "account_history" | "properties" | "property_updates"
+  "accounts" | "entries" | "history" | "account_history" | "properties" | "property_updates" | "loans"
 >;
-
-function sortedUpdates(data: Data, p: Property): PropertyUpdate[] {
-  return data.property_updates.filter((u) => u.property_id === p.id).sort((a, b) => a.date.localeCompare(b.date));
-}
 
 /**
  * Décompose la variation du patrimoine entre `from` (valeur tenue à cette date)
  * et `to`. Les flux datés de `from` lui-même appartiennent à la période
  * précédente : ]from, to].
  */
-export function decompose(data: Data, from: string, to: string): PeriodBreakdown {
+export function decompose(data: Data, from: string, to: string, today = todayLocalIso()): PeriodBreakdown {
   const start = valueAt(data.history, from);
   const end = valueAt(data.history, to);
   const perAccount: AccountBreakdown[] = [];
@@ -185,18 +158,18 @@ export function decompose(data: Data, from: string, to: string): PeriodBreakdown
   let capitalRembourse = 0;
   let reval = 0;
   for (const p of data.properties) {
-    const ups = sortedUpdates(data, p);
-    const pb = propertyAt(ups, to);
+    const curve = propertyCurve(data, p.id, today);
+    const pb = curve.at(to);
     if (!pb) continue;
-    let pa = propertyAt(ups, from);
+    let pa = curve.at(from);
     if (!pa) {
       // Bien entré dans le suivi pendant la période : sa part nette du premier
-      // relevé est un ajout, la suite se décompose normalement.
-      pa = { value: ups[0].estimated_value, crd: ups[0].crd };
-      ajoutes += p.share * (pa.value - pa.crd);
+      // jour suivi est un ajout, la suite se décompose normalement.
+      pa = curve.at(curve.since!)!;
+      ajoutes += p.share * netOf(pa);
       addedPropertyIds.push(p.id);
     }
-    capitalRembourse += p.share * (pa.crd - pb.crd);
+    capitalRembourse += p.share * repaidBetween(pa, pb);
     reval += p.share * (pb.value - pa.value);
   }
 
@@ -241,7 +214,7 @@ export interface ApportsPoint {
  * `history` dans [from, to] (plus un point à `from` s'il n'y en a pas). La
  * bande entre les deux est la valorisation. Linéaire en nombre de points.
  */
-export function apportsSeries(data: Data, from: string, to: string): ApportsPoint[] {
+export function apportsSeries(data: Data, from: string, to: string, today = todayLocalIso()): ApportsPoint[] {
   const dates = data.history.filter((p) => p.date > from && p.date <= to).map((p) => p.date);
   dates.unshift(from);
   const start = valueAt(data.history, from);
@@ -266,10 +239,10 @@ export function apportsSeries(data: Data, from: string, to: string): ApportsPoin
   // entré pendant la période).
   const props = data.properties
     .map((p) => {
-      const ups = sortedUpdates(data, p);
-      const pa = propertyAt(ups, from);
-      const base = pa ?? (ups.length && ups[0].date <= to ? { value: ups[0].estimated_value, crd: ups[0].crd } : null);
-      return base ? { p, ups, base, addedOn: pa ? null : ups[0].date } : null;
+      const curve = propertyCurve(data, p.id, today);
+      const pa = curve.at(from);
+      const base = pa ?? (curve.since != null && curve.since <= to ? curve.at(curve.since) : null);
+      return base ? { p, curve, base, addedOn: pa ? null : curve.since } : null;
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
@@ -278,10 +251,10 @@ export function apportsSeries(data: Data, from: string, to: string): ApportsPoin
   return dates.map((date) => {
     while (i < events.length && events[i].date <= date) cum += events[i++].amount;
     let fromProps = 0;
-    for (const { p, ups, base, addedOn } of props) {
+    for (const { p, curve, base, addedOn } of props) {
       if (addedOn && date < addedOn) continue;
-      const now = propertyAt(ups, date)!;
-      fromProps += p.share * (base.crd - now.crd) + (addedOn ? p.share * (base.value - base.crd) : 0);
+      const now = curve.at(date)!;
+      fromProps += p.share * repaidBetween(base, now) + (addedOn ? p.share * netOf(base) : 0);
     }
     return { date, value: valueAt(data.history, date), apports: start + cum + fromProps };
   });

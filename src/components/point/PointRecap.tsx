@@ -7,7 +7,7 @@ import {
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
 import { fmtDate } from "../../utils/format";
-import type { PropertyUpdate } from "../../types";
+import type { EquityData } from "../../utils/propertyEquity";
 
 export interface GoalLine {
   /** Profil (foyer) ; absent en périmètre profil. */
@@ -34,7 +34,7 @@ interface Props {
   steps: PointStep[];
   /** Étapes validées (les autres ont été passées). */
   savedKeys: Set<string>;
-  updates: PropertyUpdate[];
+  equity: EquityData;
   elapsedMs: number;
   today: string;
   currency: string;
@@ -86,7 +86,7 @@ function RowSub({ row, isFoyer, names, currency }: { row: RecapRow; isFoyer: boo
 /** Récapitulatif : la phrase récit, la décomposition, chaque compte, les objectifs. */
 export function PointRecap(p: Props) {
   const { breakdown: b, currency } = p;
-  const rows = b ? recapRows(p.steps.filter((s) => p.savedKeys.has(s.key)), b, p.updates) : [];
+  const rows = b ? recapRows(p.steps.filter((s) => p.savedKeys.has(s.key)), b, p.equity) : [];
   const moved = rows.filter((r) => !r.unchanged);
   const still = rows.filter((r) => r.unchanged);
   const parts = b ? splitParts(b) : null;

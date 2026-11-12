@@ -2,9 +2,8 @@ import { useMemo, useState } from "react";
 import type { DashboardData, NetWorth, Projection } from "../../types";
 import { buildChartPoints, downsample, withProjection } from "../../utils/chartSeries";
 import { fmtPct } from "../../utils/format";
-import {
-  computeMonthlyContributions, computeMonthlyCrdDelta, impliedReturn, projectCompound, projectLinear, trendHistory,
-} from "../../utils/projections";
+import { computeMonthlyContributions, impliedReturn, projectCompound, projectLinear, trendHistory } from "../../utils/projections";
+import { monthlyRepayments } from "../../utils/propertyEquity";
 import type { RichText as RichParts } from "../../utils/richText";
 import type { LivretStream } from "../../utils/livrets";
 import { NetWorthAreaChart } from "../NetWorthAreaChart";
@@ -30,7 +29,7 @@ function readHorizon(): Horizon {
   }
 }
 
-type Data = Pick<DashboardData, "history" | "accounts" | "entries" | "account_history" | "properties" | "property_updates">;
+type Data = Pick<DashboardData, "history" | "accounts" | "entries" | "account_history" | "properties" | "property_updates" | "loans">;
 
 interface Props {
   data: Data;
@@ -77,7 +76,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
     }
     const p = projectCompound(data.history, months, {
       realEstateStart: netWorth?.total_equity ?? 0,
-      realEstateMonthly: computeMonthlyCrdDelta(data.properties, data.property_updates),
+      realEstateMonthly: monthlyRepayments(data),
       monthlyContribution: computeMonthlyContributions(projection),
       annualRate: rate,
       livrets,

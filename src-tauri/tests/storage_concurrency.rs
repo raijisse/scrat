@@ -127,6 +127,7 @@ fn save_data_backs_up_previous_version_before_overwrite() {
         balance: 22950.0,
         deductible: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        operation_id: None,
     });
     t.json().save_data("regis", &real).expect("first save should succeed");
 

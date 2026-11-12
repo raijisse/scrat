@@ -63,6 +63,7 @@ export function PatrimoinePage() {
     portfolios: app.portfolios,
     properties: app.properties,
     property_updates: app.propertyUpdates,
+    loans: app.loans,
     net_worth: app.netWorth ?? { total_savings: 0, total_equity: 0, total: 0, latent_exit_tax: 0, properties: [] },
     history: app.history,
     positions: app.allPositions,
@@ -74,7 +75,7 @@ export function PatrimoinePage() {
     () => buildPatrimoine(data, { ownerOf, qui, from, to: today }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [app.accounts, app.entries, app.projection, app.accountHistory, app.accountReturns, app.envelopeSummaries, app.maturities,
-      app.portfolios, app.properties, app.propertyUpdates, app.netWorth, app.history, app.households, app.taxSavings, isFoyer, qui, from, today],
+      app.portfolios, app.properties, app.propertyUpdates, app.loans, app.netWorth, app.history, app.households, app.taxSavings, isFoyer, qui, from, today],
   );
 
   const go = (f: Partial<PatrimoineFilters>) => navigate(patrimoinePath({ ...filters, qui, ...f }), { replace: true });

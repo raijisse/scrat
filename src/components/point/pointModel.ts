@@ -1,12 +1,12 @@
 import type {
-  Account, EnvelopeSummary, EnvelopeType, Entry, Portfolio, Position, Projection, Property, PropertyUpdate,
+  Account, DashboardLoan, EnvelopeSummary, EnvelopeType, Entry, Portfolio, Position, Projection, Property, PropertyUpdate,
 } from "../../types";
 import { splitScopedId } from "../../ScopeContext";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { localIsoDate } from "../../utils/dates";
 import { lastCash } from "../../utils/cash";
-import { propertyAt, roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
-import { crdMonthlyDrop } from "../../utils/projections";
+import { roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
+import { crdAt, crdMonthlyDrop, hasLoans, propertyCurve, repaidBetween, statementCrd, type EquityData } from "../../utils/propertyEquity";
 
 /**
  * « Faire le point » pas à pas : quelles étapes, dans quel ordre, avec quelles
@@ -21,6 +21,7 @@ export interface PointInput {
   portfolios: Record<string, Portfolio>;
   properties: Property[];
   propertyUpdates: PropertyUpdate[];
+  loans?: DashboardLoan[];
   envelopeSummaries?: EnvelopeSummary[];
   projection?: Projection | null;
 }
@@ -112,8 +113,10 @@ export interface PropertyStep extends StepBase {
   share: number;
   lastValue: number;
   lastCrd: number;
-  /** Baisse mensuelle du CRD (bien entier), 0 sans prêt connu. */
+  /** Baisse mensuelle du CRD (bien entier) d'après les relevés, 0 sans pente connue. */
   crdMonthly: number;
+  /** Avec un prêt : le CRD du jour selon son échéancier, affiché sans être demandé. */
+  loanCrd: number | null;
 }
 
 export type PointStep = CashStep | PortfolioStep | PropertyStep;
@@ -246,7 +249,9 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
     // Le relevé le plus récent fait foi ; la pente du CRD se lit sur les relevés
     // de tous les propriétaires (chacun porte la valeur et le CRD du bien entier).
     const lastValue = last?.estimated_value ?? props[0].purchase_price;
-    const lastCrd = last?.crd ?? 0;
+    const lastCrd = last ? statementCrd(last) : 0;
+    const equity = { properties: input.properties, property_updates: input.propertyUpdates, loans: input.loans };
+    const withLoan = props.find((p) => hasLoans(equity, p.id));
     steps.push({
       kind: "property",
       key: `bien:${k}`,
@@ -259,6 +264,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       lastValue,
       lastCrd,
       crdMonthly: crdMonthlyDrop(ups),
+      loanCrd: withLoan ? crdAt(equity, withLoan.id, today) : null,
     });
   }
   return steps;
@@ -374,8 +380,10 @@ export function shareStep(shares: number): number {
   return 10 ** -decimals;
 }
 
-/** CRD proposé : le dernier relevé, moins le remboursement mensuel connu depuis. */
+/** CRD proposé : celui du prêt s'il y en a un ; sinon le dernier relevé, moins
+ *  le remboursement mensuel connu depuis. */
 export function suggestCrd(step: PropertyStep, today: string): number {
+  if (step.loanCrd != null) return step.loanCrd;
   if (!step.lastDate || step.crdMonthly <= 0) return step.lastCrd;
   const months = daysBetween(step.lastDate, today) / 30.44;
   return Math.max(0, Math.round(step.lastCrd - step.crdMonthly * months));
@@ -445,13 +453,13 @@ export interface RecapRow {
 
 /**
  * Une ligne par étape du point, chiffrée sur la même période que la phrase
- * récit (decompose) : variation, versé, effet marché. Les biens se lisent sur
- * leurs relevés (quote-part × valeur et CRD interpolés).
+ * récit (decompose) : variation, versé, effet marché. Les biens se lisent
+ * comme la courbe (quote-part × valeur et CRD, cf. utils/propertyEquity).
  */
 export function recapRows(
   steps: PointStep[],
   b: Pick<PeriodBreakdown, "from" | "to" | "perAccount">,
-  updates: PropertyUpdate[],
+  equity: EquityData,
 ): RecapRow[] {
   return steps.map((step) => {
     let delta = 0;
@@ -459,11 +467,11 @@ export function recapRows(
     let market = 0;
     if (step.kind === "property") {
       for (const ref of step.refs) {
-        const ups = updates.filter((u) => u.property_id === ref.id).sort((x, y) => x.date.localeCompare(y.date));
-        const a = propertyAt(ups, b.from);
-        const z = propertyAt(ups, b.to);
+        const curve = propertyCurve(equity, ref.id, b.to);
+        const a = curve.at(b.from);
+        const z = curve.at(b.to);
         if (!a || !z) continue;
-        saved += ref.share * (a.crd - z.crd);
+        saved += ref.share * repaidBetween(a, z);
         market += ref.share * (z.value - a.value);
       }
       delta = saved + market;

@@ -1,4 +1,5 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget } from "./types";
+import { ApiError } from "./api-error";
 
 let _apiBase = "";
 
@@ -57,7 +58,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
     // The server answers business errors with a user-facing French message
     // (e.g. "Impossible de supprimer le dernier profil"): surface it.
     const detail = typeof res.text === "function" ? await res.text().catch(() => "") : "";
-    throw new Error(detail.trim() || `${res.status} ${res.statusText}`);
+    throw new ApiError(res.status, detail.trim() || `${res.status} ${res.statusText}`);
   }
   return res.json();
 }
@@ -416,6 +417,85 @@ export function addProperty(
     purchase_price: purchasePrice,
     share,
   });
+}
+
+/** Un lot d'opérations en une écriture (tout ou rien) ; rend les opérations créées. */
+export function applyOperation(
+  profile: string,
+  ops: Op[],
+  replaces: string[],
+  expectedCash: number | null,
+): Promise<OperationRecord[]> {
+  return postJson(`/api/operation/${profile}`, { ops, replaces, expected_cash: expectedCash });
+}
+
+/** Modifie une opération : défaite puis rejouée sous le même id, en une écriture. */
+export function updateOperation(
+  profile: string,
+  operationId: string,
+  op: Op,
+  expectedCash: number | null,
+): Promise<OperationRecord> {
+  return fetch(`${_apiBase}/api/operation/${profile}/${encodeURIComponent(operationId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ op, expected_cash: expectedCash }),
+  }).then((r) => handleResponse(r));
+}
+
+/** Supprime une opération et tout ce qu'elle a fait. */
+export function deleteOperation(profile: string, operationId: string): Promise<boolean> {
+  return fetch(`${_apiBase}/api/operation/${profile}/${encodeURIComponent(operationId)}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  }).then((r) => handleResponse(r));
+}
+
+function sendJson<T>(method: "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  return fetch(`${_apiBase}${path}`, {
+    method,
+    headers: body === undefined ? authHeaders() : { "Content-Type": "application/json", ...authHeaders() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }).then((r) => handleResponse(r));
+}
+
+// ─── Prêts : une écriture par geste ; un bien commun a une copie du prêt par
+// profil (même id), que le serveur tient à jour ensemble. ─────────────────────
+
+/** Crée le prêt dans chaque bien visé (un par profil propriétaire), avec ses assurances de départ. */
+export function addLoan(profile: string, loan: LoanFields, targets: LoanTarget[], insurance: InsuranceFields[]): Promise<Loan> {
+  return postJson(`/api/loan/${profile}`, { loan, targets, insurance });
+}
+
+export function updateLoan(profile: string, loanId: string, loan: LoanFields): Promise<Loan> {
+  return sendJson("PUT", `/api/loan/${profile}/${encodeURIComponent(loanId)}`, { loan });
+}
+
+/** Supprime le prêt, ses corrections et ses assurances. */
+export function deleteLoan(profile: string, loanId: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/loan/${profile}/${encodeURIComponent(loanId)}`);
+}
+
+/** Restant dû lu sur un relevé de la banque : l'échéancier est recalé à partir de sa date. */
+export function addLoanAdjustment(profile: string, loanId: string, date: string, outstanding: number): Promise<LoanAdjustment> {
+  return postJson(`/api/loan-adjustment/${profile}`, { loan_id: loanId, date, outstanding });
+}
+
+export function deleteLoanAdjustment(profile: string, adjustmentId: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/loan-adjustment/${profile}/${encodeURIComponent(adjustmentId)}`);
+}
+
+/** Nouvelle période d'assurance (changement d'assureur à sa date d'effet). */
+export function addLoanInsurance(profile: string, loanId: string, period: InsuranceFields): Promise<LoanInsurancePeriod> {
+  return postJson(`/api/loan-insurance/${profile}`, { loan_id: loanId, ...period });
+}
+
+export function updateLoanInsurance(profile: string, periodId: string, period: InsuranceFields): Promise<LoanInsurancePeriod> {
+  return sendJson("PUT", `/api/loan-insurance/${profile}/${encodeURIComponent(periodId)}`, period);
+}
+
+export function deleteLoanInsurance(profile: string, periodId: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/loan-insurance/${profile}/${encodeURIComponent(periodId)}`);
 }
 
 export function setHousehold(household: Household): Promise<boolean> {

@@ -1,5 +1,7 @@
-import type { DailyPoint, DashboardData, Projection, Property, PropertyUpdate } from "../types";
+import type { DailyPoint, DashboardData, Projection } from "../types";
 import { decompose } from "./growth";
+import { equityCurve, netOf, propertyCurve, type EquityData } from "./propertyEquity";
+import { todayLocalIso } from "./dates";
 import type { LivretStream } from "./livrets";
 
 export interface YearlyCheckpoint {
@@ -19,8 +21,9 @@ export interface ProjectionStreams {
   savingsMonthly: number;
   /** Équity immobilière de départ — ne capitalise PAS au taux. */
   realEstateStart: number;
-  /** Croissance mensuelle de l'équity immo (réduction du CRD). */
-  realEstateMonthly: number;
+  /** Croissance mensuelle de l'équity immo (capital remboursé) : constante, ou
+   *  mois par mois (`[k − 1]` = mois k, 0 au-delà ; cf. monthlyRepayments). */
+  realEstateMonthly: RealEstateGrowth;
   /** Objectif patrimonial total. */
   target: number;
   /** Rendement annuel appliqué au SEUL capital financier (0 = linéaire). */
@@ -31,6 +34,17 @@ export interface ProjectionStreams {
 }
 
 const monthlyRate = (annual: number) => (annual > 0 ? Math.pow(1 + annual, 1 / 12) - 1 : 0);
+
+export type RealEstateGrowth = number | readonly number[];
+
+/** Capital remboursé au mois `k` (1 = le mois qui vient). */
+function realEstateAt(g: RealEstateGrowth, k: number): number {
+  return typeof g === "number" ? g : g[k - 1] ?? 0;
+}
+
+function realEstateGrows(g: RealEstateGrowth): boolean {
+  return typeof g === "number" ? g > 0 : g.some((x) => x > 0);
+}
 
 interface LivretState {
   balance: number;
@@ -89,16 +103,17 @@ export function computeYearlyCheckpoints(inputs: ProjectionStreams, now = new Da
   // Le financier ne peut croître que via des versements, ou via le taux appliqué à un
   // principal non nul (0 * (1+rm) reste 0) : sans l'un ou l'autre, un taux positif est inerte.
   const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0) || livrets.canGrow;
-  if (!financialCanGrow && realEstateMonthly <= 0) return checkpoints;
+  if (!financialCanGrow && !realEstateGrows(realEstateMonthly)) return checkpoints;
   let financial = financialStart;
   let realEstate = realEstateStart;
   const total = () => financial + realEstate + livrets.total;
   let startMonth = now.getMonth();
+  let k = 0;
   for (let year = currentYear; total() < target && year <= currentYear + 20; year++) {
     for (let m = startMonth; m <= 11; m++) {
       financial = financial * (1 + rm) + savingsMonthly;
       livrets.month();
-      realEstate += realEstateMonthly;
+      realEstate += realEstateAt(realEstateMonthly, ++k);
       if (total() >= target) break;
     }
     const reached = total() >= target;
@@ -112,7 +127,7 @@ export function computeYearlyCheckpoints(inputs: ProjectionStreams, now = new Da
 /**
  * Nombre de mois pour atteindre `target`. Le capital financier capitalise au
  * taux mensuel `(1+annualRate)^(1/12)-1` et reçoit `savingsMonthly` ; l'immo
- * croît linéairement via `realEstateMonthly` (aucun taux). 0 si déjà atteint,
+ * croît du seul capital remboursé `realEstateMonthly` (aucun taux). 0 si déjà atteint,
  * null si hors d'atteinte (> 100 ans) ou progression nulle.
  */
 export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | null {
@@ -121,45 +136,16 @@ export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | 
   if (financialStart + realEstateStart + livrets.total >= target) return 0;
   const rm = monthlyRate(inputs.annualRate ?? 0);
   const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0) || livrets.canGrow;
-  if (!financialCanGrow && realEstateMonthly <= 0) return null;
+  if (!financialCanGrow && !realEstateGrows(realEstateMonthly)) return null;
   let financial = financialStart;
   let realEstate = realEstateStart;
   for (let m = 1; m <= 1200; m++) {
     financial = financial * (1 + rm) + savingsMonthly;
     livrets.month();
-    realEstate += realEstateMonthly;
+    realEstate += realEstateAt(realEstateMonthly, m);
     if (financial + realEstate + livrets.total >= target) return m;
   }
   return null;
-}
-
-/**
- * Baisse mensuelle du capital restant dû d'UN bien (sans quote-part) : pente
- * en jours sur les mises à jour des 12 mois qui précèdent la dernière. Deux
- * relevés le même mois, ou une réestimation à CRD constant, ne l'annulent
- * plus (l'ancienne version ne lisait que les deux dernières, en mois civils).
- * 0 sans prêt connu (moins de deux dates) ou si le CRD a monté (renégociation).
- */
-export function crdMonthlyDrop(updates: PropertyUpdate[]): number {
-  const ups = [...updates].sort((a, b) => a.date.localeCompare(b.date));
-  if (ups.length < 2) return 0;
-  const last = ups[ups.length - 1];
-  const from = addMonthsIso(last.date, -12);
-  const win = ups.filter((u) => u.date >= from);
-  // Rien d'autre dans l'année : on garde le relevé précédent, même ancien.
-  const first = win.length >= 2 ? win[0] : ups[ups.length - 2];
-  const days = isoDayNumber(last.date) - isoDayNumber(first.date);
-  const drop = first.crd - last.crd;
-  if (days <= 0 || drop <= 0) return 0;
-  return (drop / days) * DAYS_PER_MONTH;
-}
-
-/** Remboursement mensuel du capital, quote-part comprise, sur tous les biens. */
-export function computeMonthlyCrdDelta(properties: Property[], updates: PropertyUpdate[]): number {
-  return properties.reduce(
-    (sum, prop) => sum + crdMonthlyDrop(updates.filter((u) => u.property_id === prop.id)) * prop.share,
-    0,
-  );
 }
 
 /** Rythme mensuel du SEUL capital financier (versements + gains), hors immo. */
@@ -265,40 +251,20 @@ export function impliedAnnualReturn(
   return Math.pow(1 + monthly, 12) - 1;
 }
 
-/** Équity immobilière à une date — même règle que le serveur (history.rs,
- *  equity_series) : share × (valeur − CRD) interpolé entre mises à jour, borné
- *  aux extrémités ; sans mise à jour, share × prix d'achat. */
-export function equityAt(properties: Property[], updates: PropertyUpdate[], iso: string): number {
-  const day = isoDayNumber(iso);
-  let total = 0;
-  for (const prop of properties) {
-    const pts = updates
-      .filter((u) => u.property_id === prop.id)
-      .map((u) => ({ x: isoDayNumber(u.date), v: (u.estimated_value - u.crd) * prop.share }))
-      .sort((a, b) => a.x - b.x);
-    if (pts.length === 0) { total += prop.purchase_price * prop.share; continue; }
-    if (day <= pts[0].x) { total += pts[0].v; continue; }
-    const last = pts[pts.length - 1];
-    if (day >= last.x) { total += last.v; continue; }
-    const i = pts.findIndex((p) => p.x > day);
-    const a = pts[i - 1], b = pts[i];
-    total += a.v + ((b.v - a.v) * (day - a.x)) / (b.x - a.x);
-  }
-  return total;
-}
-
 /** Historique du patrimoine sans l'immobilier : une réévaluation de bien ou le
- *  CRD remboursé ne doivent pas passer pour du rendement financier. */
-export function financialHistory(history: DailyPoint[], properties: Property[], updates: PropertyUpdate[]): DailyPoint[] {
-  if (properties.length === 0) return history;
-  return history.map((p) => ({ date: p.date, total: p.total - equityAt(properties, updates, p.date) }));
+ *  CRD remboursé ne doivent pas passer pour du rendement financier. Part nette
+ *  des biens comptée comme la courbe du serveur (utils/propertyEquity). */
+export function financialHistory(history: DailyPoint[], data: EquityData, today = todayLocalIso()): DailyPoint[] {
+  if (data.properties.length === 0) return history;
+  const equity = equityCurve(data, today);
+  return history.map((p) => ({ date: p.date, total: p.total - equity(p.date) }));
 }
 
 export interface CompoundStreams {
   /** Équity immobilière actuelle : ne capitalise pas. */
   realEstateStart: number;
-  /** Croissance mensuelle de l'équity immo (réduction du CRD). */
-  realEstateMonthly: number;
+  /** Capital remboursé, constant ou mois par mois (cf. ProjectionStreams). */
+  realEstateMonthly: RealEstateGrowth;
   /** Versements mensuels moyens (hors gains), cf. computeMonthlyContributions. */
   monthlyContribution: number;
   /** Rendement annuel attendu, appliqué au seul capital financier hors livrets. */
@@ -333,8 +299,9 @@ export function projectCompound(
   for (let k = 1; k <= horizonMonths; k++) {
     financial = (financial > 0 ? financial * (1 + rm) : financial) + otherMonthly;
     livrets.month();
-    realEstate += s.realEstateMonthly;
-    contributed += s.monthlyContribution + s.realEstateMonthly;
+    const repaid = realEstateAt(s.realEstateMonthly, k);
+    realEstate += repaid;
+    contributed += s.monthlyContribution + repaid;
     const total = Math.max(0, financial + realEstate + livrets.total);
     points.push({ date: addMonthsIso(last.date, k), total, contributed: Math.min(total, Math.max(0, contributed)) });
   }
@@ -348,7 +315,7 @@ export interface CompoundPoint extends DailyPoint {
   contributed: number;
 }
 
-type TrendData = Pick<DashboardData, "history" | "accounts" | "entries" | "account_history" | "properties" | "property_updates">;
+type TrendData = Pick<DashboardData, "history" | "accounts" | "entries" | "account_history" | "properties" | "property_updates" | "loans">;
 
 /**
  * L'historique sans « marches fantômes » (calc01) : le serveur vaut 0 un
@@ -371,9 +338,9 @@ export function trendHistory(data: TrendData): DailyPoint[] {
     steps.push({ date: s[0].date, amount: s[0].total - sameDay });
   }
   for (const p of data.properties) {
-    const ups = data.property_updates.filter((u) => u.property_id === p.id).sort((a, b) => a.date.localeCompare(b.date));
-    if (!ups.length || ups[0].date <= start) continue;
-    steps.push({ date: ups[0].date, amount: p.share * (ups[0].estimated_value - ups[0].crd) });
+    const curve = propertyCurve(data, p.id);
+    if (curve.since == null || curve.since <= start) continue;
+    steps.push({ date: curve.since, amount: p.share * netOf(curve.at(curve.since)!) });
   }
   if (steps.length === 0) return h;
   return h.map((pt) => ({
@@ -395,9 +362,9 @@ export function impliedReturn(data: TrendData, today = new Date()): number | nul
   const to = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
   const from = addMonthsIso(to, -LINEAR_WINDOW_MONTHS);
   if (h[0].date > from) return null;
-  const b = decompose(data, from, to);
+  const b = decompose(data, from, to, to);
   const market = b.marches + b.interetsLivrets + b.crypto + b.autres + b.residu;
-  const fin = financialHistory(h.filter((p) => p.date >= from && p.date <= to), data.properties, data.property_updates);
+  const fin = financialHistory(h.filter((p) => p.date >= from && p.date <= to), data, to);
   let weighted = 0;
   let days = 0;
   for (let i = 0; i < fin.length; i++) {

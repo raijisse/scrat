@@ -61,6 +61,8 @@ export interface Entry {
   contribution: number;
   balance: number;
   deductible?: boolean;
+  /** Opération qui a créé la saisie ; absente sur une saisie d'avant le journal. */
+  operation_id?: string | null;
   /** RFC3339, estampillé par le backend (default epoch sur les anciennes entrées).
    *  Départage de récence à date égale — l'ordre du tableau n'est PAS fiable après
    *  une sync (le merge trie par id, cf. src-tauri/src/sync.rs). */
@@ -108,12 +110,19 @@ export interface Property {
   share: number;
 }
 
+/** D'où vient un CRD : l'échéancier des prêts du bien, ou les relevés. */
+export type CrdSource = "pret" | "releve";
+
 export interface PropertyUpdate {
   id: string;
   property_id: string;
   date: string;
   estimated_value: number;
+  /** Lu par utils/propertyEquity.ts seulement (CRD effectif à la date du relevé). */
   crd: number;
+  /** Absent des serveurs et caches d'avant les prêts (= relevé). */
+  crd_source?: CrdSource;
+  operation_id?: string | null;
 }
 
 export interface PropertySummary {
@@ -121,9 +130,106 @@ export interface PropertySummary {
   label: string;
   purchase_price: number;
   estimated_value: number;
+  /** CRD du bien entier au jour du calcul ; lu par utils/propertyEquity.ts seulement. */
   crd: number;
+  crd_source?: CrdSource;
   share: number;
   equity: number;
+}
+
+// ─── Prêts (src-tauri/src/loans.rs) ──────────────────────────────────────────
+
+export type LoanKind = "amortissable" | "in_fine";
+/** partiel : intérêts (et assurance) payés pendant le différé ; total : intérêts capitalisés. */
+export type DeferralKind = "partiel" | "total";
+export type InsuranceMode = "fixed" | "rate_on_crd";
+
+/** Ce que l'utilisateur saisit d'un prêt. Taux en décimal (0,035 = 3,5 %), 0 = PTZ. */
+export interface LoanFields {
+  label: string;
+  kind: LoanKind;
+  principal: number;
+  annual_rate: number;
+  /** Nombre total d'échéances, différé compris. */
+  duration_months: number;
+  /** Déblocage des fonds. */
+  start_date: string;
+  first_payment_date: string;
+  deferral_months: number;
+  deferral_kind: DeferralKind;
+}
+
+export interface Loan extends LoanFields {
+  id: string;
+  property_id?: string | null;
+  modified_at?: string;
+}
+
+/** Restant dû lu sur un relevé de la banque : l'échéancier est recalé à partir de sa date. */
+export interface LoanAdjustment {
+  id: string;
+  loan_id: string;
+  date: string;
+  outstanding: number;
+  modified_at?: string;
+}
+
+/** Une période d'assurance : assureur, date d'effet, montant fixe ou taux annuel sur le CRD. */
+export interface InsuranceFields {
+  start_date: string;
+  label: string;
+  mode: InsuranceMode;
+  monthly?: number | null;
+  annual_rate?: number | null;
+}
+
+export interface LoanInsurancePeriod extends InsuranceFields {
+  id: string;
+  loan_id: string;
+  modified_at?: string;
+}
+
+/** Une échéance. `payment` = capital + intérêts (assurance à part). */
+export interface Installment {
+  number: number;
+  date: string;
+  payment: number;
+  principal: number;
+  interest: number;
+  insurance: number;
+  crd_after: number;
+}
+
+export interface LoanView {
+  loan_id: string;
+  /** Échéance après différé, hors assurance. */
+  monthly_payment: number;
+  /** Assurance de la prochaine échéance (0 une fois remboursé). */
+  current_insurance: number;
+  end_date: string;
+  /** CRD effectif (échéancier corrigé). */
+  crd_today: number;
+  capital_repaid: number;
+  interest_paid: number;
+  insurance_paid: number;
+  total_interest: number;
+  total_insurance: number;
+  /** Intérêts + assurance sur toute la durée. */
+  total_cost: number;
+  schedule: Installment[];
+}
+
+/** Un prêt tel que /api/all le rend : saisi, et calculé au jour du tableau de bord. */
+export interface DashboardLoan {
+  loan: Loan;
+  adjustments: LoanAdjustment[];
+  insurance_periods: LoanInsurancePeriod[];
+  view: LoanView;
+}
+
+export interface LoanTarget {
+  profile_id: string;
+  property_id: string;
 }
 
 export interface NetWorth {
@@ -355,4 +461,75 @@ export interface DashboardData {
   /** Niveaux des indices aux dates où le front rejoue des flux (foyer,
    *  fenêtres d'un compte). Absent des caches et serveurs antérieurs. */
   benchmark_levels?: BenchmarkLevels;
+  /** Journal des opérations (format 2). Absent des caches et serveurs antérieurs. */
+  operations?: OperationRecord[];
+  /** Prêts (format 3), avec leur échéancier. Absent des caches et serveurs antérieurs. */
+  loans?: DashboardLoan[];
+}
+
+// ─── Opérations atomiques (src-tauri/src/storage/operations.rs) ──────────────
+
+export type OpKind =
+  | "deposit"
+  | "withdrawal"
+  | "interest"
+  | "dividend"
+  | "correction"
+  | "releve"
+  | "buy"
+  | "sell"
+  | "position_fix"
+  | "property_valuation";
+
+export interface ReleveLine {
+  position_id: string;
+  shares: number;
+  avg_cost?: number;
+}
+
+export interface ValuationTarget {
+  profile_id: string;
+  property_id: string;
+}
+
+/** Un geste, tel que le serveur l'applique (soldes calculés côté serveur). */
+export type Op =
+  | { kind: "deposit"; account_id: string; date: string; amount: number; deductible?: boolean }
+  | { kind: "withdrawal"; account_id: string; date: string; amount: number }
+  | { kind: "interest"; account_id: string; date: string; amount: number }
+  | { kind: "dividend"; account_id: string; date: string; amount: number; reinvest?: { position_id: string; price: number } }
+  | { kind: "correction"; account_id: string; date: string; balance: number }
+  | {
+      kind: "releve"; account_id: string; date: string; balance: number;
+      contribution?: number; deductible?: boolean; positions?: ReleveLine[];
+    }
+  | {
+      kind: "buy"; account_id: string; date: string;
+      position_id?: string; new_line?: { ticker: string; label?: string; asset_class?: AssetClass };
+      shares: number; price: number; deposit?: number; paid?: boolean;
+    }
+  | { kind: "sell"; account_id: string; date: string; position_id: string; shares: number; price: number }
+  | { kind: "position_fix"; position_id: string; shares: number; avg_cost: number; asset_class?: AssetClass }
+  | { kind: "property_valuation"; date: string; estimated_value: number; crd?: number; targets: ValuationTarget[] };
+
+/** Ce qu'une opération a changé (pour l'annuler) ; le front lit ses saisies et ses parts. */
+export type OpEffect =
+  | { type: "entry"; entry_id: string }
+  | { type: "position_created"; position_id: string }
+  | { type: "shares"; position_id: string; date: string; delta: number; row_created: boolean }
+  | { type: "avg_cost"; position_id: string; before: number; after: number; basis: number; shares?: number }
+  | { type: "asset_class"; position_id: string; before: AssetClass | null }
+  | { type: "total_deposits"; account_id: string; delta: number }
+  | { type: "property_update"; profile_id: string; update_id: string };
+
+/** Une opération enregistrée : se modifie (PUT) ou se supprime (DELETE) d'un appel. */
+export interface OperationRecord {
+  id: string;
+  kind: OpKind;
+  date: string;
+  account_id?: string | null;
+  request: Op;
+  effects: OpEffect[];
+  created_at: string;
+  modified_at: string;
 }

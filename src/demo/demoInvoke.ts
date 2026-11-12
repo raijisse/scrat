@@ -1,19 +1,25 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
-  Account, DailyPoint, DashboardData, Entry, Household, Portfolio, PortfolioLine, Position, Profile,
-  Property, PropertyUpdate, SearchResult, ShareLink, SimResult,
+  Account, DailyPoint, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod,
+  LoanTarget, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile, Property, PropertyUpdate, SearchResult,
+  ShareLink, SimResult,
 } from "../types";
+import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
+import { coverageStart, lastAnchorDate, round2, round6 } from "../utils/operations";
+import { loanView, validateAdjustment, validateInsurance, validateLoan } from "../utils/loans";
+import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
  * mémoire à partir de réponses get_all_data figées (foyer fictif).
  *
  * Lectures : copies des données. Écritures : appliquées en mémoire pour que
- * l'interface réagisse (relevé, objectif, compte, position, bien, foyer), sans
- * refaire les calculs du serveur : soldes, patrimoine et courbes bougent de
- * l'écart saisi, les indicateurs dérivés (rendements, projections, fiscalité)
- * restent ceux du jeu de données. Rien ne sort de la page, rien n'est gardé.
+ * l'interface réagisse (relevé, objectif, compte, position, bien, prêt, foyer),
+ * sans refaire les calculs du serveur : soldes, patrimoine et courbes bougent
+ * de l'écart saisi, les indicateurs dérivés (rendements, projections, fiscalité)
+ * restent ceux du jeu de données. Les prêts, eux, sont calculés comme par le
+ * serveur (utils/loans.ts). Rien ne sort de la page, rien n'est gardé.
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,6 +31,15 @@ type Handlers = { [C in WebCommand]: (args: CommandMap[C]) => unknown };
 export interface DemoSeed {
   profiles: Profile[];
   data: Record<string, DashboardData>;
+  /** Prêts fictifs posés au démarrage, comme saisis (bien commun : une copie par profil). */
+  loans?: DemoLoan[];
+}
+
+export interface DemoLoan {
+  id: string;
+  loan: LoanFields;
+  targets: LoanTarget[];
+  insurance: (InsuranceFields & { id: string })[];
 }
 
 export interface DemoOptions {
@@ -36,11 +51,13 @@ export const DEMO_RESTORE_REFUSED = "Restauration indisponible dans la démo : r
 
 const clone = <T,>(x: T): T => structuredClone(x);
 
-function latestEntry(entries: Entry[], accountId: string): Entry | undefined {
+/** Dernière saisie du compte au soir de `until` ; à date égale, la dernière
+ *  insérée (règle du serveur, de lastCash et de expected_cash). */
+function latestEntry(entries: Entry[], accountId: string, until?: string): Entry | undefined {
   let best: Entry | undefined;
   for (const e of entries) {
-    if (e.account_id !== accountId) continue;
-    if (!best || e.date > best.date || (e.date === best.date && (e.modified_at ?? "") >= (best.modified_at ?? ""))) best = e;
+    if (e.account_id !== accountId || (until != null && e.date > until)) continue;
+    if (!best || e.date >= best.date) best = e;
   }
   return best;
 }
@@ -131,18 +148,23 @@ function emptyDashboard(currency = "EUR"): DashboardData {
     tax_savings: [], households: [], ceiling_status: [], maturities: [],
     history: [], account_history: {}, account_returns: {},
     period_perf: { m1: null, m3: null, y1: null, ytd: null, all: null },
-    dividends_received: [],
+    dividends_received: [], operations: [], loans: [],
   };
 }
 
-/** Champs « stockés » d'un profil, au format d'une sauvegarde Scrat. */
-function rawProfileData(d: DashboardData, year: number) {
+/** Champs « stockés » d'un profil, au format d'une sauvegarde Scrat (format 3 :
+ *  un relevé garde le CRD saisi, aucun sous un prêt). */
+function rawProfileData(d: DashboardData, year: number, typed: (u: PropertyUpdate) => number | null) {
+  const loans = d.loans ?? [];
   return {
-    schema_version: 1,
+    schema_version: 3,
     accounts: d.accounts,
     entries: d.entries,
     properties: d.properties,
-    property_updates: d.property_updates,
+    property_updates: d.property_updates.map(({ crd_source: _source, ...u }) => ({ ...u, crd: typed(u) })),
+    loans: loans.map((l) => l.loan),
+    loan_adjustments: loans.flatMap((l) => l.adjustments),
+    loan_insurance_periods: loans.flatMap((l) => l.insurance_periods),
     objective_deadline: `${year}-12-31`,
     badges: d.badges,
     ultimate_target: d.ultimate_target,
@@ -151,6 +173,7 @@ function rawProfileData(d: DashboardData, year: number) {
     portfolio_snapshots: d.portfolio_snapshots,
     projection_interest_enabled: d.projection_interest_enabled ?? false,
     projection_interest_rate: d.projection_interest_rate ?? 0.03,
+    operations: d.operations ?? [],
   };
 }
 
@@ -166,6 +189,17 @@ function exchangeOf(ticker: string): string {
   return "";
 }
 
+const frDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+const invalid = (msg: string) => new ApiError(400, msg);
+const conflict = (msg: string) => new ApiError(409, msg);
+
+/** Le compte que vise une opération (espèces ou lignes). */
+function accountOfOp(d: DashboardData, op: Op): string | null {
+  if (op.kind === "property_valuation") return null;
+  if (op.kind === "position_fix") return d.positions.find((p) => p.id === op.position_id)?.account_id ?? null;
+  return op.account_id;
+}
+
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): InvokeFn {
@@ -178,6 +212,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   let seq = 0;
   const newId = () => `demo-${Date.now().toString(36)}-${++seq}`;
   const stamp = () => new Date().toISOString();
+  /** CRD saisi de chaque relevé (`profil|relevé`) ; null : saisi sous un prêt, sans CRD. */
+  const typedCrd = new Map<string, number | null>();
+  const crdKey = (pid: string, updateId: string) => `${pid}|${updateId}`;
 
   function profileData(id: string): DashboardData {
     const d = data[id];
@@ -245,6 +282,487 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     d.projection.total_target = d.projection.per_account.reduce((t, p) => t + p.target, 0);
   }
 
+  // --- opérations : les règles de storage::operations, en plus simple (pas
+  // de restitution au bit près ; PRU remis tel quel s'il n'a pas bougé depuis).
+
+  /** Espèces au soir du jour `date`. */
+  function cashAt(d: DashboardData, accountId: string, date: string): number {
+    return latestEntry(d.entries, accountId, date)?.balance ?? accountOf(d, accountId).initial_balance;
+  }
+
+  function isAnchor(d: DashboardData, e: Entry): boolean {
+    const kind = e.operation_id ? d.operations?.find((o) => o.id === e.operation_id)?.kind : undefined;
+    return !e.operation_id || kind == null || kind === "correction" || kind === "releve";
+  }
+
+  /** Décale les saisies calculées après (date, rang), jusqu'au prochain solde constaté. */
+  function shiftLater(d: DashboardData, accountId: string, date: string, rank: number, shift: number): void {
+    if (!shift) return;
+    const later = d.entries
+      .map((e, i) => ({ e, i }))
+      .filter(({ e, i }) => e.account_id === accountId && (e.date > date || (e.date === date && i > rank)))
+      .sort((a, b) => a.e.date.localeCompare(b.e.date) || a.i - b.i);
+    for (const { e } of later) {
+      if (isAnchor(d, e)) break;
+      e.balance = round2(e.balance + shift);
+      if (e.balance < -0.005) throw conflict(`Espèces négatives le ${frDay(e.date)} : vérifie les montants`);
+    }
+  }
+
+  function depositsDelta(d: DashboardData, accountId: string, contribution: number): void {
+    const account = accountOf(d, accountId);
+    if (account.total_deposits != null) account.total_deposits = Math.max(0, account.total_deposits + contribution);
+    bumpEnvelope(d, accountId, "deposits", contribution);
+  }
+
+  /** Saisie d'une opération au soir du jour `date` (après celles du jour). */
+  function opEntry(
+    d: DashboardData, opId: string, accountId: string, date: string, contribution: number, deductible: boolean,
+    cash: { delta: number } | { balance: number },
+  ): OpEffect {
+    const latest = cashOf(d, accountId);
+    const before = cashAt(d, accountId, date);
+    const balance = round2("balance" in cash ? cash.balance : before + cash.delta);
+    if (balance < -0.005) throw conflict(`Espèces insuffisantes le ${frDay(date)} : ajoute un versement`);
+    shiftLater(d, accountId, date, Number.MAX_SAFE_INTEGER, balance - before);
+    const entry: Entry = { id: newId(), account_id: accountId, date, contribution, balance, deductible, operation_id: opId, modified_at: stamp() };
+    d.entries.push(entry);
+    if (contribution > 0) depositsDelta(d, accountId, contribution);
+    shiftAccount(d, accountId, date, cashOf(d, accountId) - latest);
+    return { type: "entry", entry_id: entry.id };
+  }
+
+  function removeOpEntry(d: DashboardData, entryId: string): void {
+    const i = d.entries.findIndex((e) => e.id === entryId);
+    if (i < 0) return;
+    const e = d.entries[i];
+    const latest = cashOf(d, e.account_id);
+    const prev = d.entries
+      .map((x, j) => ({ x, j }))
+      .filter(({ x, j }) => x.account_id === e.account_id && (x.date < e.date || (x.date === e.date && j < i)))
+      .sort((a, b) => a.x.date.localeCompare(b.x.date) || a.j - b.j)
+      .pop()?.x.balance ?? accountOf(d, e.account_id).initial_balance;
+    shiftLater(d, e.account_id, e.date, i, prev - e.balance);
+    d.entries.splice(i, 1);
+    if (e.contribution > 0) depositsDelta(d, e.account_id, -e.contribution);
+    shiftAccount(d, e.account_id, e.date, cashOf(d, e.account_id) - latest);
+  }
+
+  /** Parts de la ligne au jour `date` (sans historique : son total). */
+  function sharesBase(p: Position, date: string): number {
+    if (!p.shares_history?.length) return p.shares;
+    let v = 0;
+    for (const h of [...p.shares_history].sort((a, b) => a.date.localeCompare(b.date))) if (h.date <= date) v = h.shares;
+    return v;
+  }
+
+  /** `delta` parts au jour `date` et après. */
+  function changeShares(d: DashboardData, p: Position, date: string, delta: number): OpEffect {
+    const hist = (p.shares_history ?? []).map((h) => ({ ...h }));
+    const base = sharesBase(p, date);
+    for (const h of hist) if (h.date >= date) h.shares = round6(h.shares + delta);
+    const created = !hist.some((h) => h.date === date);
+    if (created) hist.push({ date, shares: round6(base + delta) });
+    hist.sort((a, b) => a.date.localeCompare(b.date));
+    const total = round6(p.shares + delta);
+    if (total < -1e-9 || hist.some((h) => h.shares < -1e-9)) throw conflict(`Parts négatives le ${frDay(date)} : vérifie les quantités`);
+    p.shares_history = hist;
+    p.shares = Math.max(0, total);
+    repricePosition(d, p);
+    return { type: "shares", position_id: p.id, date, delta, row_created: created };
+  }
+
+  function setAvg(p: Position, after: number): OpEffect {
+    const before = p.avg_cost;
+    p.avg_cost = after;
+    return { type: "avg_cost", position_id: p.id, before, after, basis: 0 };
+  }
+
+  const blended = (s0: number, a0: number, n: number, cost: number, fallback: number) =>
+    s0 + n > 1e-9 ? round6(Math.max(0, (s0 * a0 + cost) / (s0 + n))) : fallback;
+
+  function lineOf(d: DashboardData, positionId: string, accountId: string): Position {
+    const p = findPosition(d, positionId);
+    if (!p) throw invalid(`Ligne inconnue : « ${positionId} »`);
+    if (p.account_id !== accountId) throw invalid(`La ligne « ${p.label} » n'est pas dans ce compte`);
+    return p;
+  }
+
+  function checkCoverage(d: DashboardData, accountId: string, date: string): void {
+    const lines = d.positions.filter((p) => p.account_id === accountId);
+    if (lines.length === 0) return;
+    const start = coverageStart(lines);
+    if (start && date < start) throw invalid(`Date antérieure au début de l'historique des parts du compte (le ${frDay(start)})`);
+    if (!start && date < today()) throw invalid("Historique des parts incomplet : opération datée du jour seulement");
+  }
+
+  const positive = (x: number, what: string) => {
+    if (!(x > 0)) throw invalid(`${what} : nombre positif attendu`);
+    return x;
+  };
+
+  /** Applique `op` dans le profil `pid` sous l'id `id` et l'enregistre au journal. */
+  function applyOp(pid: string, op: Op, id: string, reuseLine?: string): OperationRecord {
+    const d = profileData(pid);
+    if ("date" in op && op.date > today()) throw invalid(`Date dans le futur : ${frDay(op.date)}`);
+    const now = stamp();
+    const effects: OpEffect[] = [];
+    const record = (date: string, accountId: string | null): OperationRecord =>
+      ({ id, kind: op.kind, date, account_id: accountId, request: clone(op), effects, created_at: now, modified_at: now });
+
+    if (op.kind === "property_valuation") {
+      if (!op.targets.some((t) => t.profile_id === pid)) throw invalid("Le relevé doit viser un bien du profil");
+      for (const t of op.targets) {
+        const td = profileData(t.profile_id);
+        if (!td.properties.some((x) => x.id === t.property_id)) throw invalid(`Bien inconnu : « ${t.property_id} »`);
+        const u = valuate(t.profile_id, t.property_id, op.date, op.estimated_value, op.crd ?? null, id);
+        effects.push({ type: "property_update", profile_id: t.profile_id, update_id: u.id });
+      }
+      const r = record(op.date, null);
+      for (const t of op.targets) (profileData(t.profile_id).operations ??= []).push(t.profile_id === pid ? r : clone(r));
+      return r;
+    }
+
+    const accountId = accountOfOp(d, op);
+    if (!accountId) throw invalid("Ligne inconnue");
+    accountOf(d, accountId);
+    const anchor = lastAnchorDate(accountId, d.entries, d.operations ?? [], id);
+    // Enregistrée d'abord : ses propres saisies de relevé comptent comme soldes constatés.
+    const r = record(op.kind === "position_fix" ? today() : op.date, accountId);
+    (d.operations ??= []).push(r);
+    const movement = (date: string) => {
+      if (anchor && date < anchor) throw invalid(`Date antérieure au dernier relevé du compte (le ${frDay(anchor)})`);
+    };
+    switch (op.kind) {
+      case "deposit":
+        movement(op.date);
+        effects.push(opEntry(d, id, accountId, op.date, positive(op.amount, "Montant"), !!op.deductible, { delta: op.amount }));
+        break;
+      case "withdrawal":
+        movement(op.date);
+        effects.push(opEntry(d, id, accountId, op.date, -positive(op.amount, "Montant"), false, { delta: -op.amount }));
+        break;
+      case "interest":
+        movement(op.date);
+        effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: positive(op.amount, "Montant") }));
+        break;
+      case "dividend":
+        if (op.reinvest) {
+          const p = lineOf(d, op.reinvest.position_id, accountId);
+          checkCoverage(d, accountId, op.date);
+          const n = positive(op.amount, "Montant") / positive(op.reinvest.price, "Cours");
+          const [s0, a0] = [p.shares, p.avg_cost];
+          effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, op.amount, a0)));
+          repricePosition(d, p);
+        } else {
+          movement(op.date);
+          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: positive(op.amount, "Montant") }));
+        }
+        break;
+      case "correction":
+        effects.push(opEntry(d, id, accountId, op.date, 0, false, { balance: op.balance }));
+        break;
+      case "releve": {
+        effects.push(opEntry(d, id, accountId, op.date, op.contribution ?? 0, !!op.deductible, { balance: op.balance }));
+        if (op.positions?.length) checkCoverage(d, accountId, op.date);
+        for (const line of op.positions ?? []) {
+          const p = lineOf(d, line.position_id, accountId);
+          const delta = line.shares - sharesBase(p, op.date);
+          if (Math.abs(delta) > 1e-9) effects.push(changeShares(d, p, op.date, delta));
+          if (line.avg_cost != null && line.avg_cost !== p.avg_cost) effects.push(setAvg(p, line.avg_cost));
+          repricePosition(d, p);
+        }
+        break;
+      }
+      case "buy": {
+        const n = positive(op.shares, "Parts");
+        const price = positive(op.price, "Cours");
+        const paid = op.paid ?? true;
+        const dep = round2(op.deposit ?? 0);
+        const anchored = anchor != null && op.date < anchor;
+        if (paid && anchored && dep > 0) throw invalid(`Versement impossible avant le dernier relevé du compte (le ${frDay(anchor!)})`);
+        checkCoverage(d, accountId, op.date);
+        let p: Position;
+        if (op.position_id) p = lineOf(d, op.position_id, accountId);
+        else if (op.new_line) {
+          const kept = reuseLine ? findPosition(d, reuseLine) : undefined;
+          if (kept) p = kept;
+          else {
+            const ticker = op.new_line.ticker.trim();
+            if (!ticker) throw invalid("Nouvelle ligne : symbole manquant");
+            p = {
+              id: reuseLine ?? newId(), account_id: accountId, ticker, label: op.new_line.label?.trim() || ticker,
+              shares: 0, avg_cost: price, shares_history: [], asset_class: op.new_line.asset_class ?? null,
+            };
+            d.positions.push(p);
+            effects.push({ type: "position_created", position_id: p.id });
+          }
+        } else throw invalid("Achat : une ligne détenue (position_id) ou une nouvelle ligne (new_line)");
+        const [s0, a0] = [p.shares, p.avg_cost];
+        effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, n * price, price)));
+        repricePosition(d, p);
+        if (paid && !anchored) {
+          if (dep > 0) effects.push(opEntry(d, id, accountId, op.date, dep, false, { delta: dep }));
+          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: -round2(n * price) }));
+        }
+        break;
+      }
+      case "sell": {
+        const n = positive(op.shares, "Parts");
+        const price = positive(op.price, "Cours");
+        const p = lineOf(d, op.position_id, accountId);
+        checkCoverage(d, accountId, op.date);
+        effects.push(changeShares(d, p, op.date, -n));
+        if (!(anchor != null && op.date < anchor)) effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: round2(n * price) }));
+        break;
+      }
+      case "position_fix": {
+        const p = findPosition(d, op.position_id)!;
+        const delta = op.shares - sharesBase(p, today());
+        if (Math.abs(delta) > 1e-9) effects.push(changeShares(d, p, today(), delta));
+        if (op.avg_cost !== p.avg_cost) effects.push(setAvg(p, op.avg_cost));
+        if (op.asset_class && op.asset_class !== p.asset_class) {
+          effects.push({ type: "asset_class", position_id: p.id, before: p.asset_class ?? null });
+          p.asset_class = op.asset_class;
+        }
+        repricePosition(d, p);
+        break;
+      }
+    }
+    return r;
+  }
+
+  /** Défait l'opération `id` et la retire de chaque journal qui l'enregistre. */
+  function undoOp(pid: string, id: string): { record: OperationRecord; at: number } {
+    const d = profileData(pid);
+    const at = (d.operations ?? []).findIndex((o) => o.id === id);
+    if (at < 0) throw new ApiError(404, `Opération introuvable : « ${id} »`);
+    const record = d.operations![at];
+    for (const e of [...record.effects].reverse()) {
+      switch (e.type) {
+        case "entry":
+          removeOpEntry(d, e.entry_id);
+          break;
+        case "shares": {
+          const p = findPosition(d, e.position_id);
+          if (!p) break;
+          const hist = (p.shares_history ?? []).map((h) => (h.date >= e.date ? { ...h, shares: round6(h.shares - e.delta) } : h));
+          p.shares_history = e.row_created ? hist.filter((h) => h.date !== e.date) : hist;
+          p.shares = Math.max(0, round6(p.shares - e.delta));
+          repricePosition(d, p);
+          break;
+        }
+        case "avg_cost": {
+          const p = findPosition(d, e.position_id);
+          if (p && p.avg_cost === e.after) p.avg_cost = e.before;
+          break;
+        }
+        case "asset_class": {
+          const p = findPosition(d, e.position_id);
+          if (p) p.asset_class = e.before;
+          break;
+        }
+        case "position_created": {
+          const targeted = d.operations!.some(
+            (o) => o.id !== id && o.effects.some((x) => (x.type === "shares" || x.type === "avg_cost") && x.position_id === e.position_id),
+          );
+          const p = findPosition(d, e.position_id);
+          if (p && !targeted && Math.abs(p.shares) < 1e-9) {
+            d.positions = d.positions.filter((x) => x.id !== p.id);
+            repricePosition(d, p, true);
+          }
+          break;
+        }
+        case "property_update":
+          if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id);
+          break;
+        default:
+          break;
+      }
+    }
+    for (const h of Object.values(data)) if (h.operations) h.operations = h.operations.filter((o) => o.id !== id);
+    return { record, at };
+  }
+
+  /** Tout ou rien, comme une transaction : l'état d'avant revient sur un refus. */
+  function atomically<T>(fn: () => T): T {
+    const snapshot = clone(data);
+    try {
+      return fn();
+    } catch (e) {
+      for (const k of Object.keys(data)) delete data[k];
+      Object.assign(data, snapshot);
+      throw e;
+    }
+  }
+
+  function checkExpectedCash(pid: string, ops: Op[], expected: number | null | undefined): void {
+    if (expected == null) return;
+    const d = profileData(pid);
+    const accounts = [...new Set(ops.map((op) => accountOfOp(d, op)).filter((x): x is string => !!x))];
+    if (accounts.length !== 1) throw invalid("expected_cash : les opérations doivent viser un seul compte");
+    if (Math.abs(cashOf(d, accounts[0]) - expected) > 0.005) {
+      throw conflict("Les espèces de ce compte ont changé entre-temps : recharge puis recommence.");
+    }
+  }
+
+  // --- biens et prêts : les règles de property_equity.rs et loan_ops.rs. Un
+  // relevé garde le CRD saisi (typedCrd) ; un bien qui a des prêts prend celui
+  // de leurs échéanciers, partout ; supprimer les prêts rend les CRD saisis.
+
+  /** CRD saisi d'un relevé : le sien, sinon celui du dernier relevé saisi avant lui, sinon 0. */
+  function typedCrdOf(pid: string, d: DashboardData, u: PropertyUpdate): number {
+    const own = typedCrd.get(crdKey(pid, u.id));
+    if (own != null) return own;
+    const at = d.property_updates.indexOf(u);
+    let best: { date: string; i: number; crd: number } | null = null;
+    d.property_updates.forEach((v, i) => {
+      if (v.property_id !== u.property_id || !(v.date < u.date || (v.date === u.date && i < at))) return;
+      const crd = typedCrd.get(crdKey(pid, v.id));
+      if (crd == null) return;
+      if (!best || v.date > best.date || (v.date === best.date && i > best.i)) best = { date: v.date, i, crd };
+    });
+    return (best as { crd: number } | null)?.crd ?? 0;
+  }
+
+  /** Dernier CRD saisi connu à `date` (relevés datés au plus ce jour), 0 sans relevé. */
+  function knownCrd(pid: string, d: DashboardData, propertyId: string, date: string): number {
+    let last: PropertyUpdate | null = null;
+    for (const u of d.property_updates) if (u.property_id === propertyId && u.date <= date && (!last || u.date >= last.date)) last = u;
+    return last ? typedCrdOf(pid, d, last) : 0;
+  }
+
+  /** Ce que la courbe compte d'un bien, figé avant un changement. */
+  function snapshotProperty(d: DashboardData, propertyId: string): EquityData {
+    return clone({
+      properties: d.properties.filter((p) => p.id === propertyId),
+      property_updates: d.property_updates.filter((u) => u.property_id === propertyId),
+      loans: loansOf(d, propertyId),
+    });
+  }
+
+  /** Après un changement d'un bien ou de ses prêts : échéanciers, CRD des
+   *  relevés, patrimoine net du jour, et la courbe de l'écart à chaque date. */
+  function syncProperty(pid: string, propertyId: string, before: EquityData): void {
+    const d = profileData(pid);
+    const property = d.properties.find((p) => p.id === propertyId);
+    if (!property) return;
+    for (const l of loansOf(d, propertyId)) l.view = loanView(l.loan, l.adjustments, l.insurance_periods, today());
+    const withLoans = hasLoans(d, propertyId);
+    for (const u of d.property_updates) {
+      if (u.property_id !== propertyId) continue;
+      u.crd = withLoans ? crdAt(d, propertyId, u.date) : typedCrdOf(pid, d, u);
+      u.crd_source = withLoans ? "pret" : "releve";
+    }
+    const now = currentOf(d, propertyId, today());
+    const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
+    if (summary) {
+      const equity = (now.value - now.crd) * summary.share;
+      const delta = equity - summary.equity;
+      Object.assign(summary, { estimated_value: now.value, crd: now.crd, crd_source: now.source, equity });
+      d.net_worth.total_equity += delta;
+      d.net_worth.total += delta;
+    }
+    const curve = (x: EquityData) => equityCurve({ ...x, properties: [property] }, today());
+    const after = curve({ properties: [property], property_updates: d.property_updates, loans: d.loans });
+    const was = curve(before);
+    for (const p of d.history) p.total += after(p.date) - was(p.date);
+  }
+
+  /** Relevé de bien : sous un prêt, aucun CRD n'est gardé (l'échéancier fait foi). */
+  function valuate(pid: string, propertyId: string, date: string, estimatedValue: number, crd: number | null, operationId?: string): PropertyUpdate {
+    const d = profileData(pid);
+    const before = snapshotProperty(d, propertyId);
+    const update: PropertyUpdate = {
+      id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd: 0, ...(operationId ? { operation_id: operationId } : {}),
+    };
+    typedCrd.set(crdKey(pid, update.id), hasLoans(d, propertyId) ? null : crd ?? knownCrd(pid, d, propertyId, date));
+    d.property_updates.push(update);
+    syncProperty(pid, propertyId, before);
+    return update;
+  }
+
+  function unvaluate(pid: string, updateId: string): void {
+    const d = profileData(pid);
+    const u = d.property_updates.find((x) => x.id === updateId);
+    if (!u) return;
+    const before = snapshotProperty(d, u.property_id);
+    d.property_updates = d.property_updates.filter((x) => x.id !== updateId);
+    typedCrd.delete(crdKey(pid, updateId));
+    syncProperty(pid, u.property_id, before);
+  }
+
+  const loanNotFound = (id: string) => new ApiError(404, `Prêt introuvable : « ${id} »`);
+
+  /** Les profils qui ont une copie du prêt : `pid` d'abord (404 s'il ne l'a pas). */
+  function loanHolders(pid: string, loanId: string): string[] {
+    if (!(profileData(pid).loans ?? []).some((l) => l.loan.id === loanId)) throw loanNotFound(loanId);
+    return [pid, ...Object.keys(data).filter((id) => id !== pid && (data[id].loans ?? []).some((l) => l.loan.id === loanId))];
+  }
+
+  /** Change chaque copie du prêt, puis recalcule son bien. */
+  function eachCopy(pid: string, loanId: string, change: (d: DashboardData, at: number) => void): void {
+    for (const h of loanHolders(pid, loanId)) {
+      const d = profileData(h);
+      const at = d.loans!.findIndex((l) => l.loan.id === loanId);
+      const propertyId = d.loans![at].loan.property_id ?? "";
+      const before = snapshotProperty(d, propertyId);
+      change(d, at);
+      syncProperty(h, propertyId, before);
+    }
+  }
+
+  function cleanLabel(label: string, empty: string): string {
+    const l = label.trim();
+    if (!l) throw invalid(empty);
+    return l;
+  }
+
+  function checkLoan(fields: LoanFields): LoanFields {
+    const loan = { ...fields, label: cleanLabel(fields.label, "Donne un nom au prêt.") };
+    const err = validateLoan(loan);
+    if (err) throw invalid(err);
+    return loan;
+  }
+
+  function checkPeriod(fields: InsuranceFields): InsuranceFields {
+    const period: InsuranceFields = {
+      start_date: fields.start_date, label: cleanLabel(fields.label, "Indique l'assureur."), mode: fields.mode,
+      ...(fields.monthly != null ? { monthly: fields.monthly } : {}),
+      ...(fields.annual_rate != null ? { annual_rate: fields.annual_rate } : {}),
+    };
+    const err = validateInsurance(period);
+    if (err) throw invalid(err);
+    return period;
+  }
+
+  function addLoan(pid: string, fields: LoanFields, targets: LoanTarget[], insurance: InsuranceFields[], ids?: { loan: string; periods: string[] }): Loan {
+    profileData(pid);
+    if (!targets.some((t) => t.profile_id === pid)) throw invalid("Le prêt doit financer un bien du profil.");
+    const checked = checkLoan(fields);
+    const periods = insurance.map(checkPeriod);
+    const id = ids?.loan ?? newId();
+    const periodIds = periods.map((_, i) => ids?.periods[i] ?? newId());
+    let created: Loan | null = null;
+    targets.forEach((t, i) => {
+      if (targets.slice(0, i).some((u) => u.profile_id === t.profile_id)) throw invalid(`Profil visé deux fois : « ${t.profile_id} »`);
+      const d = profileData(t.profile_id);
+      if (!d.properties.some((p) => p.id === t.property_id)) throw invalid(`Bien inconnu : « ${t.property_id} »`);
+      const before = snapshotProperty(d, t.property_id);
+      const loan: Loan = { id, property_id: t.property_id, ...checked, modified_at: stamp() };
+      const insurance_periods: LoanInsurancePeriod[] = periods.map((p, k) => ({ id: periodIds[k], loan_id: id, ...p, modified_at: stamp() }));
+      (d.loans ??= []).push({ loan, adjustments: [], insurance_periods, view: loanView(loan, [], insurance_periods, today()) });
+      syncProperty(t.profile_id, t.property_id, before);
+      if (t.profile_id === pid) created = loan;
+    });
+    return created!;
+  }
+
+  for (const [pid, d] of Object.entries(data)) for (const u of d.property_updates) typedCrd.set(crdKey(pid, u.id), u.crd);
+  for (const l of seed.loans ?? []) {
+    addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
+  }
+
   const handlers: Handlers = {
     // --- profils
     get_profiles: () => clone(profiles),
@@ -297,11 +815,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const year = Number(today().slice(0, 4));
       return clone({
         format: "scrat-export",
-        schema_version: 1,
+        schema_version: 3,
         app_version: "démo",
         exported_at: stamp(),
         profiles,
-        data: Object.fromEntries(Object.entries(data).map(([id, d]) => [id, rawProfileData(d, year)])),
+        data: Object.fromEntries(Object.entries(data).map(([id, d]) => [id, rawProfileData(d, year, (u) => typedCrd.get(crdKey(id, u.id)) ?? null)])),
         households: { households },
       });
     },
@@ -471,7 +989,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.properties.push(property);
       const equity = purchasePrice * share;
       d.net_worth.properties.push({
-        property_id: property.id, label, purchase_price: purchasePrice, estimated_value: purchasePrice, crd: 0, share, equity,
+        property_id: property.id, label, purchase_price: purchasePrice, estimated_value: purchasePrice, crd: 0, crd_source: "releve", share, equity,
       });
       d.net_worth.total_equity += equity;
       d.net_worth.total += equity;
@@ -479,22 +997,84 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       return clone(property);
     },
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
-      const d = cur();
-      const property = d.properties.find((p) => p.id === propertyId);
-      if (!property) throw new Error(`Bien inconnu : « ${propertyId} »`);
-      const isLatest = d.property_updates.every((u) => u.property_id !== propertyId || u.date <= date);
-      const update: PropertyUpdate = { id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd };
-      d.property_updates.push(update);
-      const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
-      if (isLatest && summary) {
-        const equity = (estimatedValue - crd) * summary.share;
-        const delta = equity - summary.equity;
-        Object.assign(summary, { estimated_value: estimatedValue, crd, equity });
-        d.net_worth.total_equity += delta;
-        d.net_worth.total += delta;
-        if (delta) shiftSeries(d.history, date, delta);
-      }
-      return clone(update);
+      if (!cur().properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
+      return clone(valuate(current, propertyId, date, estimatedValue, crd));
+    },
+
+    // --- prêts (bien commun : chaque copie suit, comme loan_ops.rs)
+    add_loan: ({ profileId, loan, targets, insurance }) =>
+      clone(atomically(() => addLoan(profileId || current, loan, targets, insurance ?? []))),
+    update_loan: ({ profileId, loanId, loan }) => {
+      const fields = checkLoan(loan);
+      let updated: Loan | null = null;
+      atomically(() =>
+        eachCopy(profileId || current, loanId, (d, at) => {
+          const l = d.loans![at];
+          const next: Loan = { ...l.loan, ...fields, modified_at: stamp() };
+          for (const a of l.adjustments) {
+            const err = validateAdjustment(next, a);
+            if (err) throw invalid(err);
+          }
+          l.loan = next;
+          updated ??= next;
+        }),
+      );
+      return clone(updated!);
+    },
+    delete_loan: ({ profileId, loanId }) => {
+      atomically(() => eachCopy(profileId || current, loanId, (d, at) => void d.loans!.splice(at, 1)));
+      return true;
+    },
+    add_loan_adjustment: ({ profileId, loanId, date, outstanding }) => {
+      if (date > today()) throw invalid(`Date dans le futur : ${frDay(date)}`);
+      const adjustment: LoanAdjustment = { id: newId(), loan_id: loanId, date, outstanding, modified_at: stamp() };
+      atomically(() =>
+        eachCopy(profileId || current, loanId, (d, at) => {
+          const err = validateAdjustment(d.loans![at].loan, adjustment);
+          if (err) throw invalid(err);
+          d.loans![at].adjustments.push({ ...adjustment });
+        }),
+      );
+      return clone(adjustment);
+    },
+    delete_loan_adjustment: ({ profileId, adjustmentId }) => {
+      const pid = profileId || current;
+      const loan = (profileData(pid).loans ?? []).find((l) => l.adjustments.some((a) => a.id === adjustmentId));
+      if (!loan) throw new ApiError(404, `Correction introuvable : « ${adjustmentId} »`);
+      atomically(() =>
+        eachCopy(pid, loan.loan.id, (d, at) => {
+          d.loans![at].adjustments = d.loans![at].adjustments.filter((a) => a.id !== adjustmentId);
+        }),
+      );
+      return true;
+    },
+    add_loan_insurance: ({ profileId, loanId, period }) => {
+      const p: LoanInsurancePeriod = { id: newId(), loan_id: loanId, ...checkPeriod(period), modified_at: stamp() };
+      atomically(() => eachCopy(profileId || current, loanId, (d, at) => void d.loans![at].insurance_periods.push({ ...p })));
+      return clone(p);
+    },
+    update_loan_insurance: ({ profileId, periodId, period }) => {
+      const pid = profileId || current;
+      const loan = (profileData(pid).loans ?? []).find((l) => l.insurance_periods.some((x) => x.id === periodId));
+      if (!loan) throw new ApiError(404, `Assurance introuvable : « ${periodId} »`);
+      const p: LoanInsurancePeriod = { id: periodId, loan_id: loan.loan.id, ...checkPeriod(period), modified_at: stamp() };
+      atomically(() =>
+        eachCopy(pid, loan.loan.id, (d, at) => {
+          d.loans![at].insurance_periods = d.loans![at].insurance_periods.map((x) => (x.id === periodId ? { ...p } : x));
+        }),
+      );
+      return clone(p);
+    },
+    delete_loan_insurance: ({ profileId, periodId }) => {
+      const pid = profileId || current;
+      const loan = (profileData(pid).loans ?? []).find((l) => l.insurance_periods.some((x) => x.id === periodId));
+      if (!loan) throw new ApiError(404, `Assurance introuvable : « ${periodId} »`);
+      atomically(() =>
+        eachCopy(pid, loan.loan.id, (d, at) => {
+          d.loans![at].insurance_periods = d.loans![at].insurance_periods.filter((x) => x.id !== periodId);
+        }),
+      );
+      return true;
     },
 
     // --- titres
@@ -534,6 +1114,46 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (!p) return false;
       d.positions = d.positions.filter((x) => x.id !== positionId);
       repricePosition(d, p, true);
+      return true;
+    },
+
+    // --- opérations atomiques
+    apply_operation: ({ profileId, ops, replaces, expectedCash }) => {
+      const pid = profileId || current;
+      profileData(pid);
+      if (ops.length === 0 && !replaces?.length) throw invalid("Aucune opération");
+      return clone(atomically(() => {
+        checkExpectedCash(pid, ops, expectedCash);
+        const order = (replaces ?? []).map((id) => {
+          const at = (profileData(pid).operations ?? []).findIndex((o) => o.id === id);
+          if (at < 0) throw new ApiError(404, `Opération introuvable : « ${id} »`);
+          return { id, at };
+        });
+        for (const { id } of order.sort((a, b) => b.at - a.at)) undoOp(pid, id);
+        return ops.map((op) => applyOp(pid, op, newId()));
+      }));
+    },
+    update_operation: ({ profileId, operationId, op, expectedCash }) => {
+      const pid = profileId || current;
+      return clone(atomically(() => {
+        checkExpectedCash(pid, [op], expectedCash);
+        const { record, at } = undoOp(pid, operationId);
+        const created = record.effects.find((e) => e.type === "position_created");
+        const reuse = created?.type === "position_created" && op.kind === "buy" && op.new_line ? created.position_id : undefined;
+        const next = applyOp(pid, op, operationId, reuse);
+        next.created_at = record.created_at;
+        for (const h of Object.values(data)) {
+          const i = (h.operations ?? []).findIndex((o) => o.id === operationId);
+          if (i < 0) continue;
+          const [moved] = h.operations!.splice(i, 1);
+          moved.created_at = record.created_at;
+          h.operations!.splice(Math.min(at, h.operations!.length), 0, moved);
+        }
+        return next;
+      }));
+    },
+    delete_operation: ({ profileId, operationId }) => {
+      atomically(() => undoOp(profileId || current, operationId));
       return true;
     },
 

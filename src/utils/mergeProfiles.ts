@@ -3,6 +3,10 @@ import type {
   AllocationSlice,
   DailyPoint,
   DashboardData,
+  DashboardLoan,
+  Op,
+  OpEffect,
+  OperationRecord,
   PerfStat,
   PeriodPerf,
   PropertySummary,
@@ -33,6 +37,58 @@ function prefixKeys<T>(profileId: string, rec: Record<string, T>): Record<string
   return Object.fromEntries(Object.entries(rec).map(([k, v]) => [px(profileId, k), v]));
 }
 
+/** Ids d'une opération préfixés comme le reste du foyer : ses saisies et ses
+ *  lignes se retrouvent dans les données fusionnées. Le bien d'un relevé
+ *  appartient au profil de sa cible, pas forcément à celui du journal. */
+function prefixOperation(o: OperationRecord, p: (id: string) => string): OperationRecord {
+  const r: Op = o.request;
+  let request: Op;
+  switch (r.kind) {
+    case "property_valuation":
+      request = { ...r, targets: r.targets.map((t) => ({ ...t, property_id: px(t.profile_id, t.property_id) })) };
+      break;
+    case "position_fix":
+      request = { ...r, position_id: p(r.position_id) };
+      break;
+    case "buy":
+      request = { ...r, account_id: p(r.account_id), ...(r.position_id ? { position_id: p(r.position_id) } : {}) };
+      break;
+    case "sell":
+      request = { ...r, account_id: p(r.account_id), position_id: p(r.position_id) };
+      break;
+    case "dividend":
+      request = { ...r, account_id: p(r.account_id), ...(r.reinvest ? { reinvest: { ...r.reinvest, position_id: p(r.reinvest.position_id) } } : {}) };
+      break;
+    case "releve":
+      request = { ...r, account_id: p(r.account_id), ...(r.positions ? { positions: r.positions.map((l) => ({ ...l, position_id: p(l.position_id) })) } : {}) };
+      break;
+    default:
+      request = { ...r, account_id: p(r.account_id) };
+  }
+  const effect = (e: OpEffect): OpEffect => {
+    switch (e.type) {
+      case "entry": return { ...e, entry_id: p(e.entry_id) };
+      case "total_deposits": return { ...e, account_id: p(e.account_id) };
+      case "property_update": return { ...e, update_id: px(e.profile_id, e.update_id) };
+      default: return { ...e, position_id: p(e.position_id) };
+    }
+  };
+  return { ...o, id: p(o.id), ...(o.account_id ? { account_id: p(o.account_id) } : {}), request, effects: o.effects.map(effect) };
+}
+
+/** Un prêt du foyer : ids préfixés comme son bien. Un bien commun a une copie
+ *  du prêt par profil (même id d'origine) : chacune suit sa copie du bien et
+ *  compte pour sa quote-part (utils/propertyEquity). */
+function prefixLoan(l: DashboardLoan, p: (id: string) => string): DashboardLoan {
+  const id = p(l.loan.id);
+  return {
+    loan: { ...l.loan, id, ...(l.loan.property_id ? { property_id: p(l.loan.property_id) } : {}) },
+    adjustments: l.adjustments.map((a) => ({ ...a, id: p(a.id), loan_id: id })),
+    insurance_periods: l.insurance_periods.map((x) => ({ ...x, id: p(x.id), loan_id: id })),
+    view: { ...l.view, loan_id: id },
+  };
+}
+
 /** Préfixe tout ce qui est indexé par id de compte / de bien (cf. spec
  *  « Collision d'ids » : `default_data()` sème les mêmes ids dans chaque profil). */
 function prefixPart({ profileId, data }: ProfilePart): DashboardData {
@@ -40,7 +96,7 @@ function prefixPart({ profileId, data }: ProfilePart): DashboardData {
   return {
     ...data,
     accounts: data.accounts.map((a) => ({ ...a, id: p(a.id) })),
-    entries: data.entries.map((e) => ({ ...e, id: p(e.id), account_id: p(e.account_id) })),
+    entries: data.entries.map((e) => ({ ...e, id: p(e.id), account_id: p(e.account_id), ...(e.operation_id ? { operation_id: p(e.operation_id) } : {}) })),
     projection: {
       ...data.projection,
       per_account: data.projection.per_account.map((a) => ({ ...a, account_id: p(a.account_id) })),
@@ -64,7 +120,9 @@ function prefixPart({ profileId, data }: ProfilePart): DashboardData {
         },
       ]),
     ),
-    property_updates: data.property_updates.map((u) => ({ ...u, id: p(u.id), property_id: p(u.property_id) })),
+    property_updates: data.property_updates.map((u) => ({ ...u, id: p(u.id), property_id: p(u.property_id), ...(u.operation_id ? { operation_id: p(u.operation_id) } : {}) })),
+    operations: (data.operations ?? []).map((o) => prefixOperation(o, p)),
+    loans: (data.loans ?? []).map((l) => prefixLoan(l, p)),
     // clés « YYYY-MM_<account_id> » : on ne préfixe que la partie compte
     portfolio_snapshots: Object.fromEntries(
       Object.entries(data.portfolio_snapshots).map(([k, v]) => {
@@ -86,7 +144,8 @@ function prefixPart({ profileId, data }: ProfilePart): DashboardData {
 
 /** Biens fusionnés par libellé normalisé : quote-parts et fonds propres sommés ;
  *  valeur estimée / CRD / prix d'achat = ceux du profil dont la dernière mise à
- *  jour du bien est la plus récente (à défaut, du premier profil qui le porte). */
+ *  jour du bien est la plus récente (à défaut, du premier profil qui le porte).
+ *  Les montants passent tels quels : seul utils/propertyEquity les lit. */
 function mergeProperties(parts: DashboardData[]): PropertySummary[] {
   const groups = new Map<string, { summary: PropertySummary; lastUpdate: string }[]>();
   for (const part of parts) {
@@ -193,6 +252,8 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       properties: cat((d) => d.properties),
       positions: cat((d) => d.positions),
       property_updates: cat((d) => d.property_updates),
+      operations: cat((d) => d.operations ?? []),
+      loans: cat((d) => d.loans ?? []),
       envelope_summaries: cat((d) => d.envelope_summaries),
       maturities: cat((d) => d.maturities),
       dividends_received: cat((d) => d.dividends_received),

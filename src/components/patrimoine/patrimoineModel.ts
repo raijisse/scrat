@@ -2,7 +2,8 @@ import type { Account, AssetClass, DashboardData, Property, PropertyUpdate } fro
 import type { PatrimoineGroup } from "../shell/routes";
 import type { GlyphName } from "../ui";
 import { CLASS_LABELS } from "../../utils";
-import { decompose, propertyAt } from "../../utils/growth";
+import { decompose } from "../../utils/growth";
+import { currentOf, netOf, propertyCurve } from "../../utils/propertyEquity";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import {
   ceilingOf, currentBalanceOf, lastReadingDate, maturityOf, perfViewOf, versedNet,
@@ -50,7 +51,7 @@ export type PatrimoineData = Pick<
   DashboardData,
   | "accounts" | "entries" | "projection" | "account_history" | "account_returns" | "envelope_summaries"
   | "maturities" | "portfolios" | "properties" | "property_updates" | "net_worth" | "history" | "positions"
-  | "households" | "tax_savings"
+  | "households" | "tax_savings" | "loans"
 >;
 
 export interface AccountLine {
@@ -163,15 +164,14 @@ function propertyLines(data: PatrimoineData, o: Options): Omit<PropertyLine, "we
     // prend le relevé le plus récent), sinon celle du premier titulaire.
     const refId = summary?.property_id ?? members[0].id;
     const ups = sortedUpdates(data.property_updates, [refId]);
-    const value = summary?.estimated_value ?? ups[ups.length - 1]?.estimated_value ?? 0;
-    const crd = summary?.crd ?? ups[ups.length - 1]?.crd ?? 0;
+    const { value, crd } = currentOf(data, refId, o.to);
     const share = shown.reduce((t, m) => t + m.share, 0);
     let variation: PropertyLine["variation"] = null;
-    const end = propertyAt(ups, o.to);
+    const curve = propertyCurve(data, refId, o.to);
+    const end = curve.at(o.to);
     if (end) {
-      const start = propertyAt(ups, o.from);
-      const net = (x: { value: number; crd: number }) => share * (x.value - x.crd);
-      variation = { delta: net(end) - (start ? net(start) : 0), added: !start };
+      const start = curve.at(o.from);
+      variation = { delta: share * netOf(end) - (start ? share * netOf(start) : 0), added: !start };
     }
     const first = ups[0];
     const reval = ups.length >= 2 && first && Math.abs(value - first.estimated_value) >= 0.5
@@ -213,7 +213,7 @@ const CLASS_GLYPH: Partial<Record<AssetClass, GlyphName>> = {
 export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineView {
   const perAccount = data.projection?.per_account ?? [];
   const shownAccounts = data.accounts.filter((a) => o.qui === "tous" || o.ownerOf(a.id) === o.qui);
-  const breakdown = data.history.length > 0 ? decompose(data, o.from, o.to) : null;
+  const breakdown = data.history.length > 0 ? decompose(data, o.from, o.to, o.to) : null;
   const perAcc = new Map(breakdown?.perAccount.map((p) => [p.accountId, p]) ?? []);
   const maturities = new Map(data.maturities.map((m) => [m.account_id, m]));
   // Sur tous les comptes : l'abattement AV se répartit entre les contrats du titulaire.

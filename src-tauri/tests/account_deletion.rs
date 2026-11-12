@@ -21,6 +21,7 @@ fn delete_account_cascades_and_leaves_others_intact() {
         id: id.into(), account_id: acc.into(), date: NaiveDate::from_ymd_opt(2026, 5, 1).unwrap(),
         contribution: 0.0, balance: bal, deductible: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        operation_id: None,
     };
     data.entries = vec![e("e1", "a", 100.0), e("e2", "b", 200.0)];
     data.positions = vec![Position {

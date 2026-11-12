@@ -17,6 +17,7 @@ import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
 import { fmtPct } from "../../utils/format";
+import { operationError } from "../../utils/operations";
 import "./Point.css";
 
 type Phase = "intro" | "step" | "saving" | "recap";
@@ -35,7 +36,7 @@ interface Before {
  */
 export function PointFlow() {
   const data = useAppData();
-  const { accounts, entries, allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection, currency, everLoaded, profiles, currentProfile, reload } = data;
+  const { accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, currency, everLoaded, profiles, currentProfile, reload } = data;
   const { isFoyer, members, scope, summaries } = useScope();
   const { reason } = useWriteProfile();
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
@@ -58,10 +59,10 @@ export function PointFlow() {
   const [lastPoint, setLastPoint] = useState<string | null>(null);
   useEffect(() => {
     if (!everLoaded || steps) return;
-    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection };
+    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
     setSteps(buildPointSteps(input, ctx, now, all));
     setLastPoint(lastPointDate(entries, propertyUpdates, localIsoDate(now)));
-  }, [everLoaded, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection, ctx, now, all]);
+  }, [everLoaded, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now, all]);
 
   const [phase, setPhase] = useState<Phase>("intro");
   const [index, setIndex] = useState(0);
@@ -133,12 +134,12 @@ export function PointFlow() {
     }
     setBusy(true);
     try {
-      const res = await saveStep(step, values, { current: currentProfile, today, previous: saved.current[step.key] });
+      const res = await saveStep(step, values, { current: currentProfile, today, replaces: saved.current[step.key]?.operationIds });
       saved.current = { ...saved.current, [step.key]: res };
       advance(step.key, "done");
     } catch (e) {
       console.error("[scrat] point : écriture refusée", e);
-      setError("Échec de l'enregistrement — réessaie.");
+      setError(operationError(e, "Échec de l'enregistrement — réessaie."));
     } finally {
       setBusy(false);
     }
@@ -215,7 +216,7 @@ export function PointFlow() {
     const from = lastPoint ?? data.history[0]?.date ?? null;
     const breakdown =
       from && from < today && data.history.length
-        ? decompose({ accounts, entries, history: data.history, account_history: data.accountHistory, properties, property_updates: propertyUpdates }, from, today)
+        ? decompose({ accounts, entries, history: data.history, account_history: data.accountHistory, properties, property_updates: propertyUpdates, loans }, from, today, today)
         : null;
     const savedKeys = new Set(Object.entries(states).filter(([, s]) => s === "done").map(([k]) => k));
     const b0 = before.current;
@@ -252,7 +253,7 @@ export function PointFlow() {
           breakdown={breakdown}
           steps={list}
           savedKeys={savedKeys}
-          updates={propertyUpdates}
+          equity={{ properties, property_updates: propertyUpdates, loans }}
           elapsedMs={elapsed}
           today={today}
           currency={currency}
@@ -279,7 +280,7 @@ export function PointFlow() {
         ? `${owners} · bien commun`
         : isFoyer
           ? owners
-          : "Valeur estimée et capital restant dû"
+          : step.loanCrd != null ? "Valeur estimée" : "Valeur estimée et capital restant dû"
       : [
           isFoyer ? owners : null,
           step.kind === "portfolio" ? "cours du jour" : step.ceilingPct != null ? `${fmtPct(step.ceilingPct, { decimals: 0 })} du plafond` : null,

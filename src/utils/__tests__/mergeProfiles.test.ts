@@ -250,4 +250,35 @@ describe("mergeProfiles", () => {
     expect(d.badges).toEqual({ a: { unlocked_at: "x" } });
     expect(d.projection_interest_rate).toBe(0.03);
   });
+
+  it("journal des opérations : ids préfixés comme les saisies et lignes qu'il vise ; le bien d'un relevé, par son profil", () => {
+    const stamp = "2026-11-01T00:00:00Z";
+    const regis = fixture({
+      entries: [{ id: "e1", account_id: "pea", date: "2026-11-01", contribution: 0, balance: 1, operation_id: "op1" }],
+      operations: [
+        {
+          id: "op1", kind: "buy", date: "2026-11-01", account_id: "pea",
+          request: { kind: "buy", account_id: "pea", date: "2026-11-01", position_id: "p1", shares: 1, price: 1 },
+          effects: [{ type: "shares", position_id: "p1", date: "2026-11-01", delta: 1, row_created: true }, { type: "entry", entry_id: "e1" }],
+          created_at: stamp, modified_at: stamp,
+        },
+        {
+          id: "v1", kind: "property_valuation", date: "2026-11-01", account_id: null,
+          request: { kind: "property_valuation", date: "2026-11-01", estimated_value: 1, targets: [{ profile_id: "regis", property_id: "apt" }, { profile_id: "eva", property_id: "apt2" }] },
+          effects: [{ type: "property_update", profile_id: "eva", update_id: "u2" }],
+          created_at: stamp, modified_at: stamp,
+        },
+      ],
+    });
+    const d = merge(["regis", regis], ["eva", fixture()]);
+    expect(d.entries.find((x) => x.id === "regis:e1")?.operation_id).toBe("regis:op1");
+    const [buy, val] = d.operations!;
+    expect(buy).toMatchObject({
+      id: "regis:op1", account_id: "regis:pea",
+      request: { account_id: "regis:pea", position_id: "regis:p1" },
+      effects: [{ position_id: "regis:p1" }, { entry_id: "regis:e1" }],
+    });
+    expect(val.request).toMatchObject({ targets: [{ property_id: "regis:apt" }, { property_id: "eva:apt2" }] });
+    expect(val.effects).toEqual([{ type: "property_update", profile_id: "eva", update_id: "eva:u2" }]);
+  });
 });

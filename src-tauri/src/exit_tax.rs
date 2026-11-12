@@ -303,6 +303,7 @@ mod tests {
             balance,
             deductible: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
         }
     }
 

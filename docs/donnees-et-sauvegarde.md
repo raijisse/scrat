@@ -86,18 +86,27 @@ une copie en service : `--restore-db` ; un `-wal`/`-shm` trouvé sans `scrat.db`
   `profile.json`), puis effacées de la base dans la même transaction.
 - **Restauration** : l'état d'avant est copié dans `_backups/<date>-avant-restauration/` (`scrat.db` et
   `export.json`, restaurable depuis l'interface), puis remplacé en une transaction. Comme en json : un
-  fichier avec des identifiants en double est refusé (avec leur liste) ; les orphelins (saisie, ligne ou
-  relevé d'un compte ou d'un bien absent, lien de partage d'un profil retiré) sont écartés et listés
-  dans le résultat.
+  fichier avec des identifiants en double est refusé (avec leur liste) ; les orphelins (saisie, ligne,
+  relevé ou prêt d'un compte ou d'un bien absent, correction ou assurance d'un tel prêt, lien de partage
+  d'un profil retiré) sont écartés et listés dans le résultat.
 
 Procédure de bascule sur la VM et retour arrière : [runbook-bascule-sqlite.md](runbook-bascule-sqlite.md).
 
 ## Version du format
 
 `data.json` (et, en SQLite, `profile_settings.schema_version`) porte un `schema_version` (actuellement
-**1**). Un fichier sans ce champ (écrit avant son
-introduction) est lu comme la version 0, compatible : il reçoit le numéro à sa prochaine écriture,
-sans autre changement. Un fichier d'une version **plus récente** que le serveur est **refusé**
+**3** : prêts `loans`, `loan_adjustments`, `loan_insurance_periods`, et `crd` d'un relevé facultatif ;
+2 = journal des opérations `operations`, `operation_id` des saisies et relevés). Un fichier sans ce
+champ (écrit avant son introduction) est lu comme la version 0, compatible ; un fichier au format 1 ou 2
+est lu au format 3 (journal vide, aucun prêt, chaque relevé avec son CRD) : chacun reçoit le numéro à sa
+prochaine écriture, sans autre changement.
+
+Prêts : un bien qui a des prêts prend le CRD de leurs échéanciers partout (patrimoine, courbe, relevés
+renvoyés par `/api/all` avec `crd_source` = `pret`) ; les CRD saisis avant restent dans les relevés et
+l'export, et reviennent si l'on supprime les prêts. Un relevé saisi pendant un prêt n'a pas de CRD.
+En SQLite, une base plus ancienne est mise à niveau en place à son ouverture (copie
+`_backups/<date>-avant-schema-vN/scrat.db` d'abord, puis une transaction) ; le serveur en mode json et
+`--verify-storage` la lisent sur une copie temporaire, sans la mettre à niveau. Un fichier d'une version **plus récente** que le serveur est **refusé**
 (message « mets Scrat à jour ») : un serveur plus ancien ne doit pas réécrire, donc tronquer, des
 données qu'il ne comprend pas. `GET /healthz` indique la version de l'application et du format.
 
@@ -111,7 +120,7 @@ Un seul fichier JSON :
 ```json
 {
   "format": "scrat-export",
-  "schema_version": 1,
+  "schema_version": 3,
   "app_version": "0.2.0",
   "exported_at": "2026-11-11T21:00:00Z",
   "profiles": [ { "id": "camille", "name": "Camille", "color": "#7c3aed" } ],

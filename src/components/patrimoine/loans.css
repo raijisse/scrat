@@ -1,0 +1,225 @@
+/* ─── Fiche bien › prêts ─── */
+.loan-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.loan-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.loan-section-title {
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.loan-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.loan-empty p {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+
+.loan-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.loan-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Cinq chiffres côte à côte, filets verticaux comme la bande de KPI. */
+.loan-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.loan-kpis > div {
+  min-width: 0;
+  padding: 2px 16px;
+  border-left: 1px solid var(--border);
+}
+.loan-kpis > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.loan-kpis dd {
+  margin: 8px 0 2px;
+  color: var(--text-bright);
+}
+.loan-kpis dd .num {
+  font-weight: var(--fw-medium);
+  letter-spacing: var(--ls-num);
+}
+.loan-kpis dd.loan-kpi-sub {
+  margin: 0;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--text-tertiary);
+}
+.loan-kpi-text {
+  font-size: var(--fs-4);
+  font-weight: var(--fw-medium);
+}
+
+.loan-list {
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.loan-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 44px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.loan-list-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.loan-list-main b {
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+}
+.loan-list-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.loan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.loan-schedule {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.loan-schedule-title {
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.loan-year {
+  border-top: 1px solid var(--border);
+}
+.loan-year:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.loan-year summary {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-height: 44px;
+  padding: 8px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.loan-year summary::-webkit-details-marker {
+  display: none;
+}
+.loan-year summary::before {
+  content: "";
+  grid-row: 1;
+  grid-column: 1;
+  justify-self: end;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin-right: 10px;
+  border-right: 1.5px solid var(--text-tertiary);
+  border-bottom: 1.5px solid var(--text-tertiary);
+  transform: rotate(-45deg);
+  transition: transform var(--d-fast) var(--ease);
+}
+.loan-year[open] summary::before {
+  transform: rotate(45deg);
+}
+.loan-year summary:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.loan-year-label {
+  grid-row: 1;
+  grid-column: 1;
+  font-family: var(--font-num);
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.loan-year-count {
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
+}
+.loan-year-paid {
+  text-align: right;
+  color: var(--text-primary);
+}
+.loan-year-crd {
+  min-width: 9em;
+  text-align: right;
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
+}
+.loan-year .ui-table-wrap {
+  margin-bottom: var(--sp-3);
+}
+
+@media (max-width: 899px) {
+  .loan-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--sp-4);
+  }
+  .loan-kpis > div:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .loan-kpis > div:nth-child(n + 3) {
+    padding-top: var(--sp-4);
+    border-top: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 599px) {
+  .loan-kpis > div {
+    padding: 2px 12px;
+  }
+  .loan-kpis > div:nth-child(odd) {
+    padding-left: 0;
+  }
+  .loan-actions .ui-btn {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+  }
+  .loan-year summary {
+    grid-template-columns: 4.5em minmax(0, 1fr) auto;
+  }
+  .loan-year-count {
+    display: none;
+  }
+  .loan-year-crd {
+    min-width: 0;
+  }
+  /* Durée et unité restent côte à côte : deux champs courts. */
+  .pat-row2.loan-row-keep {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

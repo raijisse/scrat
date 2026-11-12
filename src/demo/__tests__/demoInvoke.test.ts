@@ -1,22 +1,25 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_PROFILES } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PROFILES } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
-import type { DashboardData, Entry, Position, Profile } from "../../types";
+import type { DashboardData, Entry, LoanAdjustment, OperationRecord, Position, Profile } from "../../types";
+import { loanView } from "../../utils/loans";
+import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
 import sam from "../fixtures/sam.json";
 
 const TODAY = "2026-11-12";
 
-function seed(): DemoSeed {
+function seed(withLoans = false): DemoSeed {
   return {
     profiles: DEMO_PROFILES,
     data: { camille: camille as unknown as DashboardData, sam: sam as unknown as DashboardData },
+    ...(withLoans ? { loans: DEMO_LOANS } : {}),
   };
 }
 
-function demo() {
-  return createDemoInvoke(seed(), { today: () => TODAY });
+function demo(withLoans = false) {
+  return createDemoInvoke(seed(withLoans), { today: () => TODAY });
 }
 
 async function all(invoke: ReturnType<typeof demo>, profileId = "camille"): Promise<DashboardData> {
@@ -217,14 +220,108 @@ describe("démo : écritures simulées en mémoire", () => {
   });
 });
 
+describe("démo : opérations, sans réseau", () => {
+  const cashOf = (d: DashboardData, accountId: string) =>
+    d.entries.filter((e) => e.account_id === accountId).sort((a, b) => a.date.localeCompare(b.date)).pop()!.balance;
+
+  it("un versement : solde calculé, saisie liée à l'opération, journal ; le supprimer rend l'état d'avant", async () => {
+    const invoke = demo();
+    const before = await all(invoke);
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 100 }], expectedCash: 130 });
+    let d = await all(invoke);
+    expect(cashOf(d, "pea")).toBe(230);
+    expect(d.entries.find((e) => e.operation_id === op.id)).toMatchObject({ contribution: 100, balance: 230 });
+    expect(d.operations?.map((o) => o.id)).toEqual([op.id]);
+    expect(balanceOf(d, "pea")).toBeCloseTo(balanceOf(before, "pea") + 100, 6);
+    await invoke("delete_operation", { operationId: op.id });
+    d = await all(invoke);
+    expect(d.entries).toEqual(before.entries);
+    expect(d.operations).toEqual([]);
+    expect(d.net_worth.total).toBeCloseTo(before.net_worth.total, 6);
+  });
+
+  it("modifier rejoue l'opération sous le même id", async () => {
+    const invoke = demo();
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 100 }] });
+    const next: OperationRecord = await invoke("update_operation", { operationId: op.id, op: { kind: "withdrawal", account_id: "pea", date: TODAY, amount: 30 } });
+    expect(next.id).toBe(op.id);
+    const d = await all(invoke);
+    expect(cashOf(d, "pea")).toBe(100);
+    expect(d.entries.filter((e) => e.operation_id === op.id)).toHaveLength(1);
+  });
+
+  it("achat d'une nouvelle ligne avec versement préalable, puis suppression", async () => {
+    const invoke = demo();
+    const before = await all(invoke);
+    const [op]: OperationRecord[] = await invoke("apply_operation", {
+      ops: [{ kind: "buy", account_id: "pea", date: TODAY, new_line: { ticker: "MC.PA", label: "LVMH" }, shares: 1, price: 600, deposit: 500, paid: true }],
+    });
+    let d = await all(invoke);
+    expect(d.positions.find((p) => p.ticker === "MC.PA")).toMatchObject({ shares: 1, avg_cost: 600 });
+    expect(cashOf(d, "pea")).toBe(30);
+    await invoke("delete_operation", { operationId: op.id });
+    d = await all(invoke);
+    expect(d.positions.some((p) => p.ticker === "MC.PA")).toBe(false);
+    expect(cashOf(d, "pea")).toBe(130);
+    expect(balanceOf(d, "pea")).toBeCloseTo(balanceOf(before, "pea"), 6);
+  });
+
+  it("refus comme le serveur : espèces vues périmées (409), mouvement avant le dernier relevé (400), lot invalide sans écriture", async () => {
+    const invoke = demo();
+    const before = await all(invoke);
+    const stale = invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 1 }], expectedCash: 99 });
+    await expect(stale).rejects.toBeInstanceOf(ApiError);
+    await expect(stale).rejects.toMatchObject({ status: 409 });
+    await expect(invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: "2026-09-01", amount: 1 }] }))
+      .rejects.toMatchObject({ status: 400, message: "Date antérieure au dernier relevé du compte (le 03/10/2026)" });
+    await expect(invoke("apply_operation", {
+      ops: [{ kind: "deposit", account_id: "pea", date: TODAY, amount: 10 }, { kind: "withdrawal", account_id: "pea", date: TODAY, amount: 10000 }],
+    })).rejects.toMatchObject({ status: 409 });
+    expect(await all(invoke)).toEqual(before);
+  });
+
+  it("étape refaite : `replaces` défait l'ancien relevé dans la même écriture", async () => {
+    const invoke = demo();
+    const [first]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "releve", account_id: "ldds", date: TODAY, balance: 7000, contribution: 400 }] });
+    await invoke("apply_operation", { ops: [{ kind: "releve", account_id: "ldds", date: TODAY, balance: 7100, contribution: 500 }], replaces: [first.id] });
+    const d = await all(invoke);
+    expect(d.entries.filter((e) => e.account_id === "ldds" && e.date === TODAY).map((e) => e.balance)).toEqual([7100]);
+    expect(d.operations).toHaveLength(1);
+  });
+
+  it("relevé d'un bien commun : une opération, une copie par profil, supprimée partout", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    const targets = [{ profile_id: "camille", property_id: apt }, { profile_id: "sam", property_id: apt }];
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 400000, crd: 150000, targets }] });
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(d.property_updates.find((u) => u.operation_id === op.id)).toMatchObject({ estimated_value: 400000, crd: 150000 });
+      expect(d.operations?.map((o) => o.id)).toEqual([op.id]);
+    }
+    await invoke("delete_operation", { operationId: op.id });
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(d.property_updates.some((u) => u.operation_id === op.id)).toBe(false);
+      expect(d.operations).toEqual([]);
+    }
+  });
+});
+
 describe("démo : couverture des commandes", () => {
   it("répond à toutes les commandes du front, sans aucun appel réseau", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const invoke = demo();
+    const invoke = demo(true);
     const d = await all(invoke);
     const pos = d.positions[0];
     const entry = d.entries[0];
     const hh = d.households[0];
+    const [existing]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 5 }] });
+    const loanFields = { ...DEMO_LOANS[0].loan, label: "Second prêt", principal: 20_000, annual_rate: 0 };
+    const second = await invoke("add_loan", { loan: loanFields, targets: [{ profile_id: "camille", property_id: DEMO_APARTMENT }] });
+    const adj: LoanAdjustment = await invoke("add_loan_adjustment", { loanId: "demo-pret-appartement", date: "2025-01-10", outstanding: 212_000 });
+    const period = { start_date: "2025-01-10", label: "Assureur", mode: "fixed" as const, monthly: 10 };
+    const ins = await invoke("add_loan_insurance", { loanId: "demo-pret-appartement", period });
     const ARGS: Record<string, Record<string, unknown> | undefined> = {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
@@ -254,6 +351,17 @@ describe("démo : couverture des commandes", () => {
       delete_position: { positionId: pos.id },
       get_portfolio: { accountId: "pea" },
       search_ticker: { query: "a" },
+      apply_operation: { profileId: "camille", ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 10 }] },
+      update_operation: { operationId: existing.id, op: { kind: "deposit", account_id: "ldds", date: TODAY, amount: 7 } },
+      delete_operation: { operationId: existing.id },
+      add_loan: { loan: loanFields, targets: [{ profile_id: "camille", property_id: DEMO_APARTMENT }], insurance: [period] },
+      update_loan: { loanId: second.id, loan: { ...loanFields, duration_months: 120 } },
+      delete_loan: { loanId: second.id },
+      add_loan_adjustment: { loanId: "demo-pret-appartement", date: "2025-01-10", outstanding: 210_000 },
+      delete_loan_adjustment: { adjustmentId: adj.id },
+      add_loan_insurance: { loanId: "demo-pret-appartement", period },
+      update_loan_insurance: { periodId: "demo-assurance-banque", period: { ...period, monthly: 60 } },
+      delete_loan_insurance: { periodId: ins.id },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
       simulate_per_contribution: { householdId: hh.id, extra: 100 },
@@ -276,5 +384,82 @@ describe("démo : couverture des commandes", () => {
     expect(bundle.profiles.map((p: Profile) => p.id)).toEqual(["camille", "sam"]);
     expect(bundle.data.camille.accounts.length).toBeGreaterThan(0);
     expect(bundle.data.camille.objective_deadline).toMatch(/^\d{4}-12-31$/);
+  });
+});
+
+describe("démo : prêt de l'appartement", () => {
+  const LOAN = DEMO_LOANS[0];
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1e-6);
+
+  it("posé chez Camille et Sam sous le même id, l'échéancier fait le CRD partout", async () => {
+    const invoke = demo(true);
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(d.loans?.map((l) => l.loan.id)).toEqual([LOAN.id]);
+      const l = d.loans![0];
+      expect(l.view).toEqual(loanView(l.loan, l.adjustments, l.insurance_periods, TODAY));
+      expect(l.view.monthly_payment).toBe(975.84);
+      for (const u of d.property_updates) expect(u.crd_source).toBe("pret");
+      const s = d.net_worth.properties[0];
+      expect([s.crd, s.crd_source]).toEqual([l.view.crd_today, "pret"]);
+      near(s.equity, (s.estimated_value - s.crd) * s.share);
+    }
+  });
+
+  it("le changement d'assurance ne touche que la prime : 69,13 € avant, le taux sur le CRD après", async () => {
+    const l = (await all(demo(true))).loans![0];
+    const before = l.view.schedule.find((r) => r.date === "2025-02-05")!;
+    const after = l.view.schedule.find((r) => r.date === "2025-03-05")!;
+    expect(before.insurance).toBe(69.13);
+    expect(after.insurance).toBe(Math.round((0.001 / 12) * l.view.schedule.find((r) => r.date === "2025-02-05")!.crd_after * 100) / 100);
+    expect(l.view.current_insurance).toBeLessThan(20);
+  });
+
+  it("supprimer le prêt rend les CRD saisis, le patrimoine et la courbe d'avant", async () => {
+    const plain = await all(demo());
+    const invoke = demo(true);
+    await invoke("delete_loan", { loanId: LOAN.id });
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      const ref = p === "camille" ? plain : await all(demo(), "sam");
+      expect(d.loans).toEqual([]);
+      expect(d.property_updates.map((u) => [u.id, u.crd])).toEqual(ref.property_updates.map((u) => [u.id, u.crd]));
+      near(d.net_worth.total, ref.net_worth.total);
+      d.history.forEach((pt, i) => near(pt.total, ref.history[i].total));
+    }
+  });
+
+  it("une correction du restant dû recale l'échéancier dans chaque copie", async () => {
+    const invoke = demo(true);
+    const crd = (await all(invoke)).loans![0].view.crd_today;
+    await invoke("add_loan_adjustment", { loanId: LOAN.id, date: "2026-01-05", outstanding: 200_000 });
+    for (const p of ["camille", "sam"]) {
+      const l = (await all(invoke, p)).loans![0];
+      expect(l.adjustments.map((a) => a.outstanding)).toEqual([200_000]);
+      expect(l.view.crd_today).toBeLessThan(crd);
+    }
+    await expect(invoke("add_loan_adjustment", { loanId: LOAN.id, date: "2030-01-01", outstanding: 1 })).rejects.toThrow(/futur/);
+  });
+
+  it("un relevé sous un prêt n'a pas de CRD : l'export n'en garde aucun", async () => {
+    const invoke = demo(true);
+    const targets = LOAN.targets;
+    const [op]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 330_000, targets }] });
+    const d = await all(invoke);
+    const u = d.property_updates.find((x) => x.operation_id === op.id)!;
+    expect(u.crd).toBe(d.loans![0].view.crd_today);
+    const bundle = await invoke("export_data");
+    expect(bundle.schema_version).toBe(3);
+    expect(bundle.data.camille.property_updates.find((x: { id: string }) => x.id === u.id).crd).toBeNull();
+    expect(bundle.data.camille.loans.map((l: { id: string }) => l.id)).toEqual([LOAN.id]);
+  });
+
+  it("refuse ce que le serveur refuse, sans rien écrire", async () => {
+    const invoke = demo(true);
+    const before = await all(invoke);
+    await expect(invoke("update_loan", { loanId: LOAN.id, loan: { ...LOAN.loan, annual_rate: 3.5 } })).rejects.toThrow(/entre 0/);
+    await expect(invoke("add_loan", { loan: LOAN.loan, targets: [{ profile_id: "sam", property_id: DEMO_APARTMENT }] })).rejects.toThrow(/bien du profil/);
+    await expect(invoke("delete_loan", { loanId: "inconnu" })).rejects.toThrow(/introuvable/);
+    expect(await all(invoke)).toEqual(before);
   });
 });

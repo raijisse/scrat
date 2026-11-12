@@ -1,0 +1,256 @@
+import { useState, type ReactNode } from "react";
+import { invoke } from "../../invoke-adapter";
+import type { DashboardLoan, LoanAdjustment, LoanInsurancePeriod } from "../../types";
+import { fmtDate, fmtPct } from "../../utils/format";
+import { Button, Card, CardHeader, Chip, DataTable, IconButton, Money, type Column } from "../ui";
+import { AdjustmentSheet, ConfirmSheet, InsuranceSheet, LoanFormSheet } from "./LoanSheets";
+import { durationLabel, scheduleByYear, type ScheduleRow } from "./loanModel";
+import "./loans.css";
+
+/**
+ * Fiche bien › prêts : une carte par prêt (mensualité assurance comprise,
+ * fin, restant dû du jour, capital remboursé, coût total), ses assurances et
+ * corrections, et l'échéancier par année (l'année en cours dépliée).
+ */
+
+type Open =
+  | { kind: "add" }
+  | { kind: "edit"; loan: DashboardLoan }
+  | { kind: "adjust"; loan: DashboardLoan }
+  | { kind: "insurance"; loan: DashboardLoan; period?: LoanInsurancePeriod }
+  | { kind: "delete"; loan: DashboardLoan }
+  | { kind: "delete-adjustment"; loan: DashboardLoan; adjustment: LoanAdjustment }
+  | { kind: "delete-insurance"; loan: DashboardLoan; period: LoanInsurancePeriod };
+
+interface Props {
+  loans: DashboardLoan[];
+  currency: string;
+  /** Profil qui reçoit les écritures (périmètre profil : ids non préfixés) et le bien ; null : lecture seule. */
+  write: { profileId: string; propertyId: string } | null;
+  /** Ce qui remplace les actions sans écriture possible (« Choisir le profil »). */
+  writeBlock?: ReactNode;
+  propertyLabel: string;
+  /** Co-déclarants du profil : un bien commun reçoit le prêt dans chaque copie. */
+  coOwnerIds: string[];
+  today: string;
+  onSaved: () => void | Promise<void>;
+}
+
+export function LoansSection({ loans, currency, write, writeBlock, propertyLabel, coOwnerIds, today, onSaved }: Props) {
+  const [open, setOpen] = useState<Open | null>(null);
+  const close = () => setOpen(null);
+  const profileId = write?.profileId ?? "";
+
+  const add = write ? <Button icon="plus" onClick={() => setOpen({ kind: "add" })}>Ajouter un prêt</Button> : writeBlock;
+  return (
+    <section className="loan-section" aria-label="Prêts">
+      <div className="loan-section-head">
+        <h2 className="loan-section-title">{loans.length > 1 ? "Prêts" : "Prêt"}</h2>
+        {loans.length > 0 && add}
+      </div>
+      {loans.length === 0 ? (
+        <Card className="loan-empty">
+          <p>Ajoute ton prêt : le restant dû suit alors son échéancier, sans saisie.</p>
+          {add}
+        </Card>
+      ) : (
+        loans.map((l) => (
+          <LoanCard key={l.loan.id} l={l} currency={currency} today={today} canWrite={!!write} onOpen={setOpen} />
+        ))
+      )}
+
+      {open && write && (open.kind === "add" || open.kind === "edit") && (
+        <LoanFormSheet
+          profileId={profileId}
+          propertyId={write.propertyId}
+          propertyLabel={propertyLabel}
+          loan={open.kind === "edit" ? open.loan : undefined}
+          coOwnerIds={coOwnerIds}
+          currency={currency}
+          onClose={close}
+          onSaved={onSaved}
+        />
+      )}
+      {open?.kind === "adjust" && write && (
+        <AdjustmentSheet profileId={profileId} loan={open.loan} currency={currency} onClose={close} onSaved={onSaved} />
+      )}
+      {open?.kind === "insurance" && write && (
+        <InsuranceSheet
+          profileId={profileId}
+          loan={open.loan}
+          period={open.period}
+          currency={currency}
+          onClose={close}
+          onSaved={onSaved}
+        />
+      )}
+      {open?.kind === "delete" && write && (
+        <ConfirmSheet
+          title={`Supprimer « ${open.loan.loan.label} » ?`}
+          body="Ses assurances et corrections partent avec lui ; le restant dû redevient celui de tes estimations."
+          confirmLabel="Supprimer le prêt"
+          onConfirm={() => invoke("delete_loan", { profileId, loanId: open.loan.loan.id })}
+          onClose={close}
+          onSaved={onSaved}
+        />
+      )}
+      {open?.kind === "delete-adjustment" && write && (
+        <ConfirmSheet
+          title="Retirer la correction ?"
+          body={<>Restant dû constaté le {fmtDate(open.adjustment.date)} : <Money value={open.adjustment.outstanding} currency={currency} decimals={2} />.</>}
+          confirmLabel="Retirer"
+          onConfirm={() => invoke("delete_loan_adjustment", { profileId, adjustmentId: open.adjustment.id })}
+          onClose={close}
+          onSaved={onSaved}
+        />
+      )}
+      {open?.kind === "delete-insurance" && write && (
+        <ConfirmSheet
+          title={`Retirer l'assurance « ${open.period.label} » ?`}
+          body={`En vigueur depuis le ${fmtDate(open.period.start_date)}.`}
+          confirmLabel="Retirer"
+          onConfirm={() => invoke("delete_loan_insurance", { profileId, periodId: open.period.id })}
+          onClose={close}
+          onSaved={onSaved}
+        />
+      )}
+    </section>
+  );
+}
+
+function premiumLabel(p: LoanInsurancePeriod, currency: string): ReactNode {
+  return p.mode === "fixed"
+    ? <><Money value={p.monthly ?? 0} currency={currency} decimals={2} />/mois</>
+    : <>{fmtPct(p.annual_rate ?? 0, { ratio: true, decimals: 2 })}/an du restant dû</>;
+}
+
+function LoanCard({ l, currency, today, canWrite, onOpen }: {
+  l: DashboardLoan; currency: string; today: string; canWrite: boolean; onOpen: (o: Open) => void;
+}) {
+  const v = l.view;
+  const ended = v.end_date < today;
+  const chips = [
+    l.loan.annual_rate === 0 && "PTZ",
+    l.loan.kind === "in_fine" && "In fine",
+    l.loan.deferral_months > 0 && `Différé ${l.loan.deferral_months} mois`,
+    ended && "Remboursé",
+  ].filter(Boolean) as string[];
+  const lastAdjustment = [...l.adjustments].sort((a, b) => a.date.localeCompare(b.date)).pop();
+
+  return (
+    <Card className="loan-card">
+      <CardHeader
+        level={3}
+        title={l.loan.label}
+        sub={
+          <>
+            <Money value={l.loan.principal} currency={currency} /> à {fmtPct(l.loan.annual_rate, { ratio: true, decimals: 2 })} sur{" "}
+            {durationLabel(l.loan.duration_months)}, débloqué le {fmtDate(l.loan.start_date)}
+          </>
+        }
+        action={chips.length > 0 ? <span className="loan-chips">{chips.map((c) => <Chip key={c} size="md">{c}</Chip>)}</span> : undefined}
+      />
+      <dl className="loan-kpis">
+        <div>
+          <dt className="label-micro">Mensualité</dt>
+          <dd><Money value={ended ? 0 : v.monthly_payment + v.current_insurance} currency={currency} decimals={2} size="md" /></dd>
+          {v.current_insurance > 0 && <dd className="loan-kpi-sub">dont assurance <Money value={v.current_insurance} currency={currency} decimals={2} /></dd>}
+        </div>
+        <div>
+          <dt className="label-micro">Fin</dt>
+          <dd className="loan-kpi-text">{fmtDate(v.end_date)}</dd>
+        </div>
+        <div>
+          <dt className="label-micro">Restant dû</dt>
+          <dd><Money value={v.crd_today} currency={currency} size="md" /></dd>
+          <dd className="loan-kpi-sub">au {fmtDate(today)}</dd>
+        </div>
+        <div>
+          <dt className="label-micro">Capital remboursé</dt>
+          <dd><Money value={v.capital_repaid} currency={currency} size="md" /></dd>
+        </div>
+        <div>
+          <dt className="label-micro">Coût total</dt>
+          <dd><Money value={v.total_cost} currency={currency} size="md" /></dd>
+          <dd className="loan-kpi-sub">intérêts et assurance</dd>
+        </div>
+      </dl>
+
+      {(l.insurance_periods.length > 0 || l.adjustments.length > 0) && (
+        <ul className="loan-list">
+          {[...l.insurance_periods].sort((a, b) => a.start_date.localeCompare(b.start_date)).map((p) => (
+            <li key={p.id}>
+              <span className="loan-list-main">
+                <b>{p.label}</b> · depuis le {fmtDate(p.start_date)} · {premiumLabel(p, currency)}
+              </span>
+              {canWrite && (
+                <span className="loan-list-actions">
+                  <IconButton icon="pencil" variant="ghost" label={`Modifier l'assurance ${p.label}`} onClick={() => onOpen({ kind: "insurance", loan: l, period: p })} />
+                  <IconButton icon="x" variant="ghost" label={`Retirer l'assurance ${p.label}`} onClick={() => onOpen({ kind: "delete-insurance", loan: l, period: p })} />
+                </span>
+              )}
+            </li>
+          ))}
+          {l.adjustments.map((a) => (
+            <li key={a.id}>
+              <span className="loan-list-main">
+                Restant dû constaté le {fmtDate(a.date)} : <Money value={a.outstanding} currency={currency} decimals={2} />
+              </span>
+              {canWrite && (
+                <span className="loan-list-actions">
+                  <IconButton icon="x" variant="ghost" label={`Retirer la correction du ${fmtDate(a.date)}`} onClick={() => onOpen({ kind: "delete-adjustment", loan: l, adjustment: a })} />
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canWrite && (
+        <div className="loan-actions">
+          <Button icon="pencil" onClick={() => onOpen({ kind: "edit", loan: l })}>Modifier</Button>
+          <Button icon="refresh" onClick={() => onOpen({ kind: "adjust", loan: l })}>Corriger le restant dû</Button>
+          <Button icon="shield" onClick={() => onOpen({ kind: "insurance", loan: l })}>Changer d'assurance</Button>
+          <Button variant="ghost" icon="x" onClick={() => onOpen({ kind: "delete", loan: l })}>Supprimer</Button>
+        </div>
+      )}
+
+      <Schedule l={l} currency={currency} today={today} recalibrated={lastAdjustment?.date ?? null} />
+    </Card>
+  );
+}
+
+function Schedule({ l, currency, today, recalibrated }: { l: DashboardLoan; currency: string; today: string; recalibrated: string | null }) {
+  const years = scheduleByYear(l);
+  const thisYear = Number(today.slice(0, 4));
+  // Jusqu'à 40 ans d'échéances : seules les années dépliées rendent leur tableau.
+  const [shown, setShown] = useState(() => new Set([thisYear]));
+  const toggle = (year: number, open: boolean) =>
+    setShown((s) => (open === s.has(year) ? s : new Set(open ? [...s, year] : [...s].filter((y) => y !== year))));
+  const money = (v: number) => <Money value={v} currency={currency} decimals={2} />;
+  const columns: Column<ScheduleRow>[] = [
+    { key: "date", header: "Échéance", width: "22%", render: (r) => fmtDate(r.date) },
+    { key: "mensualite", header: "Mensualité", numeric: true, width: "17%", render: (r) => money(r.payment + r.insurance) },
+    { key: "capital", header: "Capital", numeric: true, width: "15%", hideBelow: "sm", render: (r) => money(r.principal) },
+    { key: "interets", header: "Intérêts", numeric: true, width: "15%", hideBelow: "sm", render: (r) => money(r.interest) },
+    { key: "assurance", header: "Assurance", numeric: true, width: "13%", hideBelow: "md", render: (r) => money(r.insurance) },
+    { key: "crd", header: "Restant dû", numeric: true, width: "18%", render: (r) => money(r.crd) },
+  ];
+  return (
+    <div className="loan-schedule">
+      <h4 className="loan-schedule-title">Échéancier</h4>
+      {recalibrated && <p className="pat-field-hint">Restant dû recalé sur ta correction du {fmtDate(recalibrated)}.</p>}
+      {years.map((y) => (
+        <details key={y.year} className="loan-year" open={shown.has(y.year)} onToggle={(e) => toggle(y.year, e.currentTarget.open)}>
+          <summary>
+            <span className="loan-year-label">{y.year}</span>
+            <span className="loan-year-count">{y.rows.length} échéance{y.rows.length > 1 ? "s" : ""}</span>
+            <span className="loan-year-paid">{money(y.paid)}</span>
+            <span className="loan-year-crd">reste <Money value={y.crdEnd} currency={currency} /></span>
+          </summary>
+          {shown.has(y.year) && <DataTable columns={columns} rows={y.rows} rowKey={(r) => String(r.number)} caption={`Échéancier ${y.year}`} />}
+        </details>
+      ))}
+    </div>
+  );
+}

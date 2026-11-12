@@ -285,6 +285,16 @@
 .pt-input--main {
   padding: 14px 16px;
 }
+/* CRD tenu par l'échéancier : lu, pas saisi. */
+.pt-input--read {
+  align-items: center;
+  min-height: calc(var(--tap) + 16px);
+  background: var(--bg-primary);
+  box-shadow: none;
+  font-size: 24px;
+  letter-spacing: -0.04em;
+  color: var(--text-secondary);
+}
 .pt-input--main input.amount-input {
   min-height: 48px;
   font-size: 34px;

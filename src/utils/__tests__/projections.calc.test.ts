@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Account, DailyPoint, PropertyUpdate } from "../../types";
-import { computeMonthlyCrdDelta, computeYearlyCheckpoints, crdMonthlyDrop, impliedReturn, projectLinear, trendHistory } from "../projections";
+import { computeYearlyCheckpoints, impliedReturn, projectLinear, trendHistory } from "../projections";
+import { crdMonthlyDrop, monthlyRepayments } from "../propertyEquity";
 
 const up = (date: string, crd: number, value = 300000): PropertyUpdate => ({
   id: date, property_id: "apt", date, estimated_value: value, crd,
@@ -31,10 +32,12 @@ describe("crdMonthlyDrop (calc13)", () => {
     expect(crdMonthlyDrop([up("2026-01-01", 200000), up("2026-03-01", 210000)])).toBe(0);
   });
 
-  it("quote-part appliquée par bien", () => {
+  it("quote-part appliquée par bien, jusqu'à un CRD nul", () => {
     const props = [{ id: "apt", label: "", purchase_price: 0, share: 0.5 }];
     const ups = [up("2026-01-01", 200000), up("2026-07-01", 194000)];
-    expect(computeMonthlyCrdDelta(props, ups)).toBeCloseTo(crdMonthlyDrop(ups) * 0.5);
+    const plan = monthlyRepayments({ properties: props, property_updates: ups }, "2026-07-01");
+    expect(plan[0]).toBeCloseTo(crdMonthlyDrop(ups) * 0.5);
+    expect(plan.reduce((t, x) => t + x, 0)).toBeCloseTo(194000 * 0.5, 6);
   });
 });
 

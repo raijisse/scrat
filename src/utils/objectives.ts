@@ -1,9 +1,11 @@
-import type { Account, DashboardData, Projection, Property, PropertyUpdate } from "../types";
+import type { Account, DashboardData, DashboardLoan, Projection, Property, PropertyUpdate } from "../types";
 import { accountPeriod } from "./growth";
 import {
-  computeMonthlyContributions, computeMonthlyCrdDelta, computeSavingsMonthlyGrowth, computeYearlyCheckpoints,
+  computeMonthlyContributions, computeSavingsMonthlyGrowth, computeYearlyCheckpoints,
   monthsToTargetWithInterest, type YearlyCheckpoint,
 } from "./projections";
+import { monthlyRepayments } from "./propertyEquity";
+import { localIsoDate } from "./dates";
 import type { LivretStream } from "./livrets";
 
 /**
@@ -195,6 +197,8 @@ export interface GoalInput {
   projection: Projection | null;
   properties: Property[];
   propertyUpdates: PropertyUpdate[];
+  /** Prêts des biens : leur échéancier fait le capital remboursé à venir. */
+  loans?: DashboardLoan[];
   /** Taux appliqué aux placements (0 ou null = rythme actuel). */
   rate: number | null;
   /** Livrets réglementés (livretStreams) : avec un taux, ils suivent le leur. */
@@ -219,7 +223,7 @@ export interface GoalModel {
  * seuls : les gains passés feraient double emploi avec lui. Sans taux, le
  * rythme des 12 derniers mois, livrets compris.
  */
-export function goalModel({ target, netWorth, projection, properties, propertyUpdates, rate, livrets = [], now }: GoalInput): GoalModel {
+export function goalModel({ target, netWorth, projection, properties, propertyUpdates, loans, rate, livrets = [], now }: GoalInput): GoalModel {
   const current = netWorth?.total ?? 0;
   const r = rate && rate > 0 ? rate : 0;
   const ls = r > 0 ? livrets : [];
@@ -229,7 +233,7 @@ export function goalModel({ target, netWorth, projection, properties, propertyUp
       ? computeMonthlyContributions(projection) - ls.reduce((t, l) => t + l.monthly, 0)
       : computeSavingsMonthlyGrowth(projection),
     realEstateStart: netWorth?.total_equity ?? 0,
-    realEstateMonthly: computeMonthlyCrdDelta(properties, propertyUpdates),
+    realEstateMonthly: monthlyRepayments({ properties, property_updates: propertyUpdates, loans }, localIsoDate(now)),
     target: target.amount,
     annualRate: r,
     livrets: ls,

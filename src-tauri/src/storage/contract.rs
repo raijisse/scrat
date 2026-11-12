@@ -14,6 +14,7 @@
 
 use super::model::*;
 use super::ops;
+use crate::loans::{DeferralKind, InsuranceMode, LoanKind};
 use super::store::{write_with, Store};
 use super::JsonStore;
 use crate::backup;
@@ -70,16 +71,20 @@ fn files_fingerprint(root: &Path, skip: &[&str]) -> String {
     out.join("\n")
 }
 
-struct JsonHarness {
+pub(crate) struct JsonHarness {
     dir: TempDir,
     store: Arc<JsonStore>,
 }
 
 impl JsonHarness {
-    fn new(tag: &str) -> Self {
+    pub(crate) fn new(tag: &str) -> Self {
         let dir = TempDir::new(&format!("contract-json-{tag}"));
         let store = Arc::new(JsonStore::new(dir.path()));
         JsonHarness { dir, store }
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        self.dir.path()
     }
 }
 
@@ -264,6 +269,7 @@ pub(crate) fn rich_data() -> AppData {
         balance,
         deductible: false,
         modified_at: ts("2026-03-04T05:06:07.123456789Z"),
+        operation_id: None,
     };
     let mut pea = account("pea", "PEA « Bourso » — été");
     pea.initial_balance = 1234.56;
@@ -301,9 +307,10 @@ pub(crate) fn rich_data() -> AppData {
             Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z") },
         ],
         property_updates: vec![
-            PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: 180_000.12, modified_at: epoch() },
-            PropertyUpdate { id: "u1".into(), property_id: "maison".into(), date: day(2025, 6, 1), estimated_value: 305_000.0, crd: -0.0, modified_at: epoch() },
-            PropertyUpdate { id: "u3".into(), property_id: "appart".into(), date: day(2026, 6, 1), estimated_value: 151_000.0, crd: 0.0, modified_at: epoch() },
+            PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: Some(180_000.12), modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u1".into(), property_id: "maison".into(), date: day(2025, 6, 1), estimated_value: 305_000.0, crd: Some(-0.0), modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u3".into(), property_id: "appart".into(), date: day(2026, 6, 1), estimated_value: 151_000.0, crd: Some(0.0), modified_at: epoch(), operation_id: None },
+            PropertyUpdate { id: "u4".into(), property_id: "maison".into(), date: day(2026, 10, 1), estimated_value: 312_000.0, crd: None, modified_at: ts("2026-10-01T08:00:00Z"), operation_id: None },
         ],
         objective_deadline: day(2026, 12, 31),
         badges: [
@@ -356,6 +363,78 @@ pub(crate) fn rich_data() -> AppData {
         projection_interest_enabled: true,
         projection_interest_rate: 0.045,
         modified_at: ts("2026-10-30T21:23:03.033569929Z"),
+        operations: vec![],
+        loans: vec![
+            Loan {
+                id: "pret".into(),
+                property_id: Some("maison".into()),
+                label: "Prêt « principal »".into(),
+                kind: LoanKind::Amortissable,
+                principal: 200_000.0,
+                annual_rate: 0.035,
+                duration_months: 300,
+                start_date: day(2024, 1, 10),
+                first_payment_date: day(2024, 1, 31),
+                deferral_months: 0,
+                deferral_kind: DeferralKind::Partiel,
+                modified_at: ts("2026-11-12T10:00:00.123456789Z"),
+            },
+            Loan {
+                id: "ptz".into(),
+                property_id: Some("maison".into()),
+                label: "PTZ".into(),
+                kind: LoanKind::Amortissable,
+                principal: 40_000.0,
+                annual_rate: 0.0,
+                duration_months: 240,
+                start_date: day(2024, 1, 10),
+                first_payment_date: day(2024, 2, 5),
+                deferral_months: 60,
+                deferral_kind: DeferralKind::Total,
+                modified_at: epoch(),
+            },
+            // Sans bien : hors périmètre des routes, mais le stockage le garde.
+            Loan {
+                id: "auto".into(),
+                property_id: None,
+                label: String::new(),
+                kind: LoanKind::InFine,
+                principal: 0.1 + 0.2,
+                annual_rate: 0.04,
+                duration_months: 12,
+                start_date: day(2026, 1, 1),
+                first_payment_date: day(2026, 2, 1),
+                deferral_months: 0,
+                deferral_kind: DeferralKind::Partiel,
+                modified_at: epoch(),
+            },
+        ],
+        loan_adjustments: vec![
+            LoanAdjustment { id: "c2".into(), loan_id: "pret".into(), date: day(2026, 9, 30), outstanding: 180_000.12, modified_at: epoch() },
+            LoanAdjustment { id: "c1".into(), loan_id: "pret".into(), date: day(2025, 3, 20), outstanding: -0.0, modified_at: ts("2025-03-20T09:00:00Z") },
+        ],
+        loan_insurance_periods: vec![
+            LoanInsurancePeriod {
+                id: "i2".into(),
+                loan_id: "pret".into(),
+                start_date: day(2026, 12, 1),
+                label: "Délégation".into(),
+                mode: InsuranceMode::RateOnCrd,
+                monthly: None,
+                annual_rate: Some(0.0012),
+                modified_at: epoch(),
+            },
+            LoanInsurancePeriod {
+                id: "i1".into(),
+                loan_id: "pret".into(),
+                start_date: day(2024, 1, 10),
+                label: "Banque".into(),
+                mode: InsuranceMode::Fixed,
+                monthly: Some(45.5),
+                annual_rate: None,
+                modified_at: epoch(),
+            },
+        ],
     }
 }
 
@@ -366,6 +445,9 @@ pub(crate) fn small_data() -> AppData {
     d.entries.retain(|e| e.account_id == "pea");
     d.properties.clear();
     d.property_updates.clear();
+    d.loans.clear();
+    d.loan_adjustments.clear();
+    d.loan_insurance_periods.clear();
     d.positions.truncate(1);
     d.ultimate_target = Some(UltimateTarget { amount: 50_000.0, target_date: Some(day(2030, 1, 1)) });
     d.currency = "USD".into();
@@ -999,9 +1081,54 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     step("instantanés", json!(null), &mut check);
     let maison = ops::add_property(s, "regis", "Maison".into(), 300_000.0, 0.5).unwrap();
     let garage = ops::add_property(s, "regis", "Garage".into(), 20_000.0, 1.0).unwrap();
-    let u = ops::add_property_update(s, "regis", maison.id.clone(), d, 310_000.0, 180_000.0).unwrap();
-    let ug = ops::add_property_update(s, "regis", garage.id.clone(), d, 21_000.0, 0.0).unwrap();
+    let u = ops::add_property_update(s, "regis", maison.id.clone(), d, 310_000.0, Some(180_000.0)).unwrap();
+    let ug = ops::add_property_update(s, "regis", garage.id.clone(), d, 21_000.0, Some(0.0)).unwrap();
     step("biens", json!([maison, garage, u, ug]), &mut check);
+    {
+        use super::loan_ops::*;
+        use crate::loans::{DeferralKind, InsuranceMode, LoanKind};
+        let fields = |principal: f64| LoanFields {
+            label: "Prêt".into(),
+            kind: LoanKind::Amortissable,
+            principal,
+            annual_rate: 0.035,
+            duration_months: 300,
+            start_date: day(2024, 1, 10),
+            first_payment_date: day(2024, 1, 31),
+            deferral_months: 0,
+            deferral_kind: DeferralKind::Partiel,
+        };
+        let insurance = |label: &str| InsuranceFields {
+            start_date: day(2024, 1, 10),
+            label: label.into(),
+            mode: InsuranceMode::Fixed,
+            monthly: Some(30.0),
+            annual_rate: None,
+        };
+        let on = |profile: &str, property: &str| LoanTarget { profile_id: profile.into(), property_id: property.into() };
+        let pret = add_loan(s, "regis", NewLoan { loan: fields(200_000.0), targets: vec![on("regis", &maison.id)], insurance: vec![insurance("Banque")] })
+            .unwrap();
+        let pret_garage = add_loan(s, "regis", NewLoan { loan: fields(10_000.0), targets: vec![on("regis", &garage.id)], insurance: vec![] }).unwrap();
+        let adj = add_loan_adjustment(s, "regis", NewAdjustment { loan_id: pret.id.clone(), date: d, outstanding: 150_000.0 }, d).unwrap();
+        let ins = add_loan_insurance(s, "regis", NewInsurance { loan_id: pret.id.clone(), period: insurance("Délégation") }).unwrap();
+        let ins2 = update_loan_insurance(s, "regis", &ins.id, insurance("Délégation Lemoine")).unwrap();
+        let edited = update_loan(s, "regis", &pret.id, LoanEdit { loan: fields(210_000.0) }).unwrap();
+        let without_crd = ops::add_property_update(s, "regis", maison.id.clone(), d, 311_000.0, Some(1.0)).unwrap();
+        step("prêts", json!([pret, pret_garage, adj, ins, ins2, edited, without_crd]), &mut check);
+        delete_loan_adjustment(s, "regis", &adj.id).unwrap();
+        delete_loan_insurance(s, "regis", &ins.id).unwrap();
+        step("correction et assurance retirées", json!(null), &mut check);
+        let eva_maison = ops::add_property(s, "eva", "Maison".into(), 300_000.0, 0.5).unwrap();
+        let common = add_loan(
+            s,
+            "eva",
+            NewLoan { loan: fields(100_000.0), targets: vec![on("eva", &eva_maison.id), on("regis", &maison.id)], insurance: vec![] },
+        )
+        .unwrap();
+        step("prêt commun", json!(common), &mut check);
+        delete_loan(s, "regis", &common.id).unwrap();
+        step("prêt commun supprimé", json!(null), &mut check);
+    }
     step("bien supprimé", json!(ops::delete_property(s, "regis", &garage.id).unwrap()), &mut check);
     step("badge", json!([ops::unlock_badge(s, "regis", "first".into(), d).unwrap(), ops::unlock_badge(s, "regis", "first".into(), d).unwrap()]), &mut check);
     ops::set_currency(s, "eva", "USD".into()).unwrap();
@@ -1013,6 +1140,29 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     ops::set_pace_override(s, "regis", "gone", "2026-04", true).unwrap();
     ops::set_projection_interest(s, "regis", true, 0.045).unwrap();
     step("réglages", json!(null), &mut check);
+    {
+        use super::operations::{apply_batch, delete_operation, update_operation, Batch, Op, Replay};
+        // Le jour réel : add_position et update_position datent l'historique des parts d'aujourd'hui.
+        let today = chrono::Local::now().date_naive();
+        let deposit = |amount: f64| Op::Deposit { account_id: pea.id.clone(), date: today, amount, deductible: false };
+        let buy = Op::Buy {
+            account_id: pea.id.clone(),
+            date: today,
+            position_id: Some(cw8.id.clone()),
+            new_line: None,
+            shares: 1.0,
+            price: 400.0,
+            deposit: 0.0,
+            paid: true,
+        };
+        let batch = Batch { ops: vec![deposit(100.0), buy], replaces: vec![], expected_cash: None };
+        let created = apply_batch(s, "regis", batch, today).unwrap();
+        step("opérations", json!(created), &mut check);
+        let replay = Replay { op: deposit(150.0), expected_cash: None };
+        step("opération modifiée", json!(update_operation(s, "regis", &created[0].id, replay, today).unwrap()), &mut check);
+        delete_operation(s, "regis", &created[1].id).unwrap();
+        step("opération supprimée", json!(null), &mut check);
+    }
     step("ligne supprimée", json!(ops::delete_position(s, "regis", &ai.id).unwrap()), &mut check);
     step("compte supprimé", json!(ops::delete_account(s, "regis", &livret.id).unwrap()), &mut check);
     for hh in households_fixture().households {

@@ -9,6 +9,7 @@ pub mod envelopes;
 pub mod exit_tax;
 pub mod history;
 pub mod loans;
+pub mod property_equity;
 pub mod tax;
 pub mod net_worth;
 pub mod price_history;

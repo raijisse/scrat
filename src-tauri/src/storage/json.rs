@@ -541,6 +541,81 @@ mod tests {
     }
 
     #[test]
+    fn a_v1_data_file_reads_as_v2_and_is_written_as_v2_on_the_next_write() {
+        let dir = TempDir::new("json-v1-to-v2");
+        std::fs::create_dir_all(dir.path().join("eva")).unwrap();
+        let v1 = r##"{
+  "schema_version": 1,
+  "accounts": [{"id": "pea", "label": "PEA", "initial_balance": 0.0, "target": 0.0, "color": "#fff",
+    "envelope_type": "pea", "total_deposits": 100.0, "modified_at": "2026-01-31T10:00:00Z"}],
+  "entries": [{"id": "e0", "account_id": "pea", "date": "2026-01-31", "contribution": 100.0, "balance": 100.0,
+    "deductible": false, "modified_at": "2026-01-31T10:00:00Z"}],
+  "property_updates": [],
+  "objective_deadline": "2026-12-31"
+}"##;
+        let file = dir.path().join("eva").join("data.json");
+        std::fs::write(&file, v1).unwrap();
+        let s = JsonStore::new(dir.path());
+        let data = s.load_data("eva").unwrap();
+        assert_eq!(data.schema_version, SCHEMA_VERSION);
+        assert!(data.operations.is_empty() && data.entries[0].operation_id.is_none());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), v1, "une lecture n'écrit rien");
+
+        // La première écriture (ici une opération) écrit le format 2.
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 2, 1).unwrap();
+        let deposit = crate::storage::operations::Op::Deposit { account_id: "pea".into(), date: day, amount: 50.0, deductible: false };
+        let batch = crate::storage::operations::Batch { ops: vec![deposit], replaces: vec![], expected_cash: None };
+        crate::storage::operations::apply_batch(&s, "eva", batch, day).unwrap();
+        let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let original: serde_json::Value = serde_json::from_str(v1).unwrap();
+        assert_eq!(written["schema_version"], SCHEMA_VERSION);
+        assert_eq!(written["operations"].as_array().unwrap().len(), 1);
+        assert_eq!(written["entries"][0], original["entries"][0], "saisie d'avant inchangée, sans operation_id");
+        assert_eq!(written["entries"][1]["balance"], 150.0);
+        assert_eq!(written["accounts"][0]["total_deposits"], 150.0);
+        assert!(dir.path().join("eva").join("data.json.bak").exists(), "copie du fichier v1 avant réécriture");
+    }
+
+    #[test]
+    fn a_v2_data_file_reads_as_v3_and_keeps_its_crds_when_written_as_v3() {
+        let dir = TempDir::new("json-v2-to-v3");
+        std::fs::create_dir_all(dir.path().join("eva")).unwrap();
+        let v2 = r##"{
+  "schema_version": 2,
+  "accounts": [],
+  "entries": [],
+  "properties": [{"id": "maison", "label": "Maison", "purchase_price": 300000.0, "share": 0.5,
+    "modified_at": "2026-01-31T10:00:00Z"}],
+  "property_updates": [
+    {"id": "u1", "property_id": "maison", "date": "2025-06-01", "estimated_value": 305000.0, "crd": -0.0,
+      "modified_at": "1970-01-01T00:00:00Z"},
+    {"id": "u2", "property_id": "maison", "date": "2026-06-01", "estimated_value": 310000.0, "crd": 180000.12,
+      "modified_at": "1970-01-01T00:00:00Z", "operation_id": "op1"}
+  ],
+  "objective_deadline": "2026-12-31",
+  "operations": []
+}"##;
+        let file = dir.path().join("eva").join("data.json");
+        std::fs::write(&file, v2).unwrap();
+        let s = JsonStore::new(dir.path());
+        let data = s.load_data("eva").unwrap();
+        assert_eq!(data.schema_version, SCHEMA_VERSION);
+        assert_eq!(data.property_updates.iter().map(|u| u.crd).collect::<Vec<_>>(), [Some(-0.0), Some(180_000.12)]);
+        assert!(data.loans.is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), v2, "une lecture n'écrit rien");
+
+        ops::set_currency(&s, "eva", "EUR".into()).unwrap();
+        let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let original: serde_json::Value = serde_json::from_str(v2).unwrap();
+        assert_eq!(written["schema_version"], 3);
+        assert_eq!(written["property_updates"], original["property_updates"], "relevés et CRD inchangés");
+        assert_eq!(written["loans"], serde_json::json!([]));
+        assert_eq!(written["loan_adjustments"], serde_json::json!([]));
+        assert_eq!(written["loan_insurance_periods"], serde_json::json!([]));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("\"crd\": -0.0"), "zéro négatif écrit tel quel");
+    }
+
+    #[test]
     fn config_is_created_once_then_reused() {
         let dir = TempDir::new("json-config-once");
         let s = JsonStore::new(dir.path());
