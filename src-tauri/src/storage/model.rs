@@ -189,7 +189,7 @@ pub struct Property {
     pub modified_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PropertyUpdate {
     pub id: String,
     pub property_id: String,
@@ -354,7 +354,21 @@ pub enum Effect {
         exact: Option<Exact>,
     },
     /// Relevé de bien, dans le profil `profile_id` (bien commun : un par copie).
-    PropertyUpdate { profile_id: String, update_id: String },
+    /// `replaced` : les relevés de la copie au même jour, retirés par lui (un
+    /// relevé par bien et par jour), rendus tels quels à leur rang à l'annulation.
+    PropertyUpdate {
+        profile_id: String,
+        update_id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        replaced: Vec<ReplacedStatement>,
+    },
+}
+
+/// Un relevé de bien remplacé, et son rang dans `property_updates`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplacedStatement {
+    pub index: usize,
+    pub update: PropertyUpdate,
 }
 
 /// Une opération enregistrée : un geste de l'utilisateur, appliqué en une
@@ -708,6 +722,33 @@ pub fn set_yearly_targets_in_memory(data: &mut AppData, archive_year: u16, new_t
         }
         // Every account is touched (target_history rolled forward), so stamp all.
         account.modified_at = Utc::now();
+    }
+}
+
+/// Retire les relevés du bien `property_id` datés `date`, avec leur rang
+/// (croissant) : un bien n'a qu'un relevé par jour, celui qu'on enregistre
+/// les remplace. Deux relevés le même jour se lisaient « le dernier saisi
+/// fait foi » : l'autre restait, invisible, et pouvait être faux.
+pub fn take_same_day_statements(data: &mut AppData, property_id: &str, date: NaiveDate) -> Vec<ReplacedStatement> {
+    let at: Vec<usize> = data
+        .property_updates
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.property_id == property_id && u.date == date)
+        .map(|(i, _)| i)
+        .collect();
+    let mut out: Vec<ReplacedStatement> =
+        at.iter().rev().map(|&index| ReplacedStatement { index, update: data.property_updates.remove(index) }).collect();
+    out.reverse();
+    out
+}
+
+/// Remet les relevés retirés par `take_same_day_statements`, chacun à son
+/// rang : remis dans l'ordre croissant, chacun retrouve sa place.
+pub fn restore_statements(data: &mut AppData, replaced: &[ReplacedStatement]) {
+    for r in replaced {
+        let at = r.index.min(data.property_updates.len());
+        data.property_updates.insert(at, r.update.clone());
     }
 }
 
