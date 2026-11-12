@@ -75,6 +75,13 @@ Disposition du dossier, format versionné, export et restauration : voir
   `web-invoke.ts` + fonction `web-api.ts` + route `web_server.rs` (+ `WRITES` dans `ios-invoke.ts` si
   elle modifie des données). `src/__tests__/command-wiring.test.ts` invoque chaque commande et vérifie
   que ses requêtes correspondent à une route de `build_router`.
+- Écritures des comptes et des biens : `utils/operations.ts` construit les opérations (`Op`) et les envoie
+  en **une requête par geste** (`apply_operation`, `update_operation`, `delete_operation`) ; en vue foyer,
+  au profil du titulaire, ids locaux. Le journal d'un compte (`utils/accountHistory.ts`) fait une ligne
+  par opération, modifiable ou supprimable ; les saisies d'avant le journal sont reconstituées et se
+  suppriment par l'ancienne route. Refus du serveur (400/409) montrés tels quels, sauf « espèces
+  changées entre-temps » → « recharge la page ». La démo (`demo/demoInvoke.ts`) applique les mêmes
+  opérations en mémoire.
 - Les réglages de profils et de données sont des composants autonomes (`components/settings/`).
 - Taux des livrets réglementés : `src/rules/regulated_rates.json` (périodes datées, sources), lu par
   `utils/livrets.ts` (taux en vigueur, intérêts par quinzaine, revenus mensuels, livrets de la
