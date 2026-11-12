@@ -7,6 +7,11 @@
 //!
 //! `scrat-server --healthcheck` : interroge /healthz en local et sort en 0/1
 //! (HEALTHCHECK Docker, sans curl dans l'image).
+//!
+//! `scrat-server --sqlite-selftest` : crée une base SQLite WAL jetable dans le
+//! dossier temporaire, y écrit puis la relit, affiche la version de SQLite et
+//! sort en 0/1 (2 si le binaire est compilé sans la feature `sqlite`). Ne
+//! touche pas à SCRAT_DATA_DIR.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -37,9 +42,32 @@ fn healthcheck() -> i32 {
     }
 }
 
+#[cfg(feature = "sqlite")]
+fn sqlite_selftest() -> i32 {
+    match scrat_lib::sqlite_selftest::run() {
+        Ok(report) => {
+            println!("{report}");
+            println!("sqlite-selftest: OK");
+            0
+        }
+        Err(e) => {
+            eprintln!("sqlite-selftest: échec : {e}");
+            1
+        }
+    }
+}
+
+#[cfg(not(feature = "sqlite"))]
+fn sqlite_selftest() -> i32 {
+    eprintln!("sqlite-selftest: binaire compilé sans la feature `sqlite` (cargo build --features sqlite)");
+    2
+}
+
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
-        std::process::exit(healthcheck());
+    match std::env::args().nth(1).as_deref() {
+        Some("--healthcheck") => std::process::exit(healthcheck()),
+        Some("--sqlite-selftest") => std::process::exit(sqlite_selftest()),
+        _ => {}
     }
 
     // Sur un serveur on ne veut jamais le répertoire par défaut : échec bruyant.

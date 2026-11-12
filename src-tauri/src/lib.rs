@@ -11,8 +11,17 @@ pub mod net_worth;
 pub mod price_history;
 pub mod projection;
 pub mod quotes;
+#[cfg(feature = "sqlite")]
+pub mod sqlite_selftest;
 pub mod storage;
 pub mod web_server;
+
+// SQLite n'est lié qu'au binaire serveur : l'app Tauri est un client HTTP.
+#[cfg(all(feature = "sqlite", feature = "tauri-app"))]
+compile_error!(
+    "la feature `sqlite` est réservée au binaire serveur : \
+     cargo build --no-default-features --features sqlite --bin scrat-server"
+);
 
 /// Verrou unique des tests qui changent SCRAT_DATA_DIR : std::env n'est pas
 /// thread-safe, et deux verrous séparés (storage, web_server) laissaient les

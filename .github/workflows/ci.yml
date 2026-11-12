@@ -35,8 +35,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      # Serveur seul (sans l'app Tauri ni ses dépendances système). Les tests
-      # pointent chacun SCRAT_DATA_DIR vers un dossier temporaire ; un seul
-      # thread car ils modifient des variables d'environnement.
-      - run: cargo test --locked --no-default-features -- --test-threads=1
-      - run: cargo build --locked --no-default-features --bin scrat-server
+      # Serveur seul (sans l'app Tauri ni ses dépendances système), avec SQLite
+      # embarqué comme en production. Les tests pointent chacun SCRAT_DATA_DIR
+      # vers un dossier temporaire ; un seul thread car ils modifient des
+      # variables d'environnement.
+      - run: cargo test --locked --no-default-features --features sqlite -- --test-threads=1
+      - run: cargo build --locked --no-default-features --features sqlite --bin scrat-server

@@ -21,11 +21,15 @@ COPY public ./public
 COPY src ./src
 RUN npm run build
 
-# --- 2. Serveur (Rust, sans l'app Tauri) -----------------------------------------
+# --- 2. Serveur (Rust, sans l'app Tauri, SQLite embarqué) ----------------------------
+# --features sqlite : SQLite compilé depuis ses sources (rusqlite bundled), sans
+# bibliothèque système ; le stockage reste en JSON par défaut. L'auto-test
+# vérifie la base WAL sur l'architecture construite.
 FROM rust:1-bookworm AS server
 WORKDIR /src/src-tauri
 COPY src-tauri/ ./
-RUN cargo build --release --locked --no-default-features --bin scrat-server
+RUN cargo build --release --locked --no-default-features --features sqlite --bin scrat-server \
+ && ./target/release/scrat-server --sqlite-selftest
 
 # --- 3. Image finale ---------------------------------------------------------------
 FROM debian:bookworm-slim
