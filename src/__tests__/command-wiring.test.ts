@@ -67,6 +67,27 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   apply_operation: { ops: [{ kind: "deposit", account_id: "acc", date: "2026-01-01", amount: 10 }], expectedCash: 100 },
   update_operation: { profileId: "bob", operationId: "op1", op: { kind: "correction", account_id: "acc", date: "2026-01-01", balance: 5 } },
   delete_operation: { operationId: "op1" },
+  add_loan: {
+    loan: {
+      label: "Prêt", kind: "amortissable", principal: 200000, annual_rate: 0.035, duration_months: 300,
+      start_date: "2024-01-10", first_payment_date: "2024-02-05", deferral_months: 0, deferral_kind: "partiel",
+    },
+    targets: [{ profile_id: "alice", property_id: "p1" }],
+    insurance: [{ start_date: "2024-01-10", label: "Banque", mode: "fixed", monthly: 40 }],
+  },
+  update_loan: {
+    profileId: "bob", loanId: "l1",
+    loan: {
+      label: "Prêt", kind: "in_fine", principal: 100000, annual_rate: 0.03, duration_months: 120,
+      start_date: "2024-01-10", first_payment_date: "2024-02-05", deferral_months: 0, deferral_kind: "partiel",
+    },
+  },
+  delete_loan: { loanId: "l1" },
+  add_loan_adjustment: { loanId: "l1", date: "2026-01-05", outstanding: 180000 },
+  delete_loan_adjustment: { adjustmentId: "a1" },
+  add_loan_insurance: { loanId: "l1", period: { start_date: "2026-03-05", label: "Délégation", mode: "rate_on_crd", annual_rate: 0.0012 } },
+  update_loan_insurance: { periodId: "i1", period: { start_date: "2026-03-05", label: "Délégation", mode: "fixed", monthly: 20 } },
+  delete_loan_insurance: { periodId: "i1" },
   set_household: {
     household: { id: "h1", label: "Foyer", parts: 2, declarants: [{ profile_id: "alice", taxable_income: 40000 }] },
   },

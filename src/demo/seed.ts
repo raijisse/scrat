@@ -1,5 +1,5 @@
 import type { DashboardData, Profile } from "../types";
-import type { DemoSeed } from "./demoInvoke";
+import type { DemoLoan, DemoSeed } from "./demoInvoke";
 
 /** Foyer fictif de la démo publique. Les données (fixtures/*.json) sont des
  *  réponses get_all_data du vrai serveur, calculées sur un foyer généré : les
@@ -7,6 +7,38 @@ import type { DemoSeed } from "./demoInvoke";
 export const DEMO_PROFILES: Profile[] = [
   { id: "camille", name: "Camille", color: "#8b5cf6" },
   { id: "sam", name: "Sam", color: "#06b6d4" },
+];
+
+/** L'appartement commun des fixtures. */
+export const DEMO_APARTMENT = "f838201f-5db6-5e16-a89e-a50bfc01f9c7";
+
+/** Le prêt fictif de l'appartement, posé au démarrage chez Camille et Sam :
+ *  ses paramètres retrouvent à quelques centaines d'euros les CRD des relevés
+ *  des fixtures ; l'assurance de la banque est remplacée en 2025 par une
+ *  délégation au taux sur le restant dû (loi Lemoine). */
+export const DEMO_LOANS: DemoLoan[] = [
+  {
+    id: "demo-pret-appartement",
+    loan: {
+      label: "Prêt immobilier",
+      kind: "amortissable",
+      principal: 244_000,
+      annual_rate: 0.015,
+      duration_months: 300,
+      start_date: "2021-05-20",
+      first_payment_date: "2021-06-05",
+      deferral_months: 0,
+      deferral_kind: "partiel",
+    },
+    targets: [
+      { profile_id: "camille", property_id: DEMO_APARTMENT },
+      { profile_id: "sam", property_id: DEMO_APARTMENT },
+    ],
+    insurance: [
+      { id: "demo-assurance-banque", start_date: "2021-05-20", label: "Contrat groupe de la banque", mode: "fixed", monthly: 69.13 },
+      { id: "demo-assurance-delegation", start_date: "2025-03-05", label: "Délégation d'assurance", mode: "rate_on_crd", annual_rate: 0.001 },
+    ],
+  },
 ];
 
 /** Charge les données à part du bundle principal (un chunk par profil). */
@@ -21,5 +53,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
       camille: camille.default as unknown as DashboardData,
       sam: sam.default as unknown as DashboardData,
     },
+    loans: DEMO_LOANS,
   };
 }

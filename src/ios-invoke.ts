@@ -30,6 +30,8 @@ const WRITES = new Set([
   "set_account_asset_class", "set_position_asset_class",
   "create_share", "revoke_share",
   "apply_operation", "update_operation", "delete_operation",
+  "add_loan", "update_loan", "delete_loan", "add_loan_adjustment", "delete_loan_adjustment",
+  "add_loan_insurance", "update_loan_insurance", "delete_loan_insurance",
 ]);
 
 /** Purely local commands (no network) → must never touch the offline flag. */

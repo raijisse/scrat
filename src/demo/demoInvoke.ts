@@ -1,21 +1,25 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
-  Account, DailyPoint, DashboardData, Entry, Household, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile,
-  Property, PropertyUpdate, SearchResult, ShareLink, SimResult,
+  Account, DailyPoint, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod,
+  LoanTarget, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile, Property, PropertyUpdate, SearchResult,
+  ShareLink, SimResult,
 } from "../types";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
 import { coverageStart, lastAnchorDate, round2, round6 } from "../utils/operations";
+import { loanView, validateAdjustment, validateInsurance, validateLoan } from "../utils/loans";
+import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
  * mémoire à partir de réponses get_all_data figées (foyer fictif).
  *
  * Lectures : copies des données. Écritures : appliquées en mémoire pour que
- * l'interface réagisse (relevé, objectif, compte, position, bien, foyer), sans
- * refaire les calculs du serveur : soldes, patrimoine et courbes bougent de
- * l'écart saisi, les indicateurs dérivés (rendements, projections, fiscalité)
- * restent ceux du jeu de données. Rien ne sort de la page, rien n'est gardé.
+ * l'interface réagisse (relevé, objectif, compte, position, bien, prêt, foyer),
+ * sans refaire les calculs du serveur : soldes, patrimoine et courbes bougent
+ * de l'écart saisi, les indicateurs dérivés (rendements, projections, fiscalité)
+ * restent ceux du jeu de données. Les prêts, eux, sont calculés comme par le
+ * serveur (utils/loans.ts). Rien ne sort de la page, rien n'est gardé.
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,6 +31,15 @@ type Handlers = { [C in WebCommand]: (args: CommandMap[C]) => unknown };
 export interface DemoSeed {
   profiles: Profile[];
   data: Record<string, DashboardData>;
+  /** Prêts fictifs posés au démarrage, comme saisis (bien commun : une copie par profil). */
+  loans?: DemoLoan[];
+}
+
+export interface DemoLoan {
+  id: string;
+  loan: LoanFields;
+  targets: LoanTarget[];
+  insurance: (InsuranceFields & { id: string })[];
 }
 
 export interface DemoOptions {
@@ -135,18 +148,23 @@ function emptyDashboard(currency = "EUR"): DashboardData {
     tax_savings: [], households: [], ceiling_status: [], maturities: [],
     history: [], account_history: {}, account_returns: {},
     period_perf: { m1: null, m3: null, y1: null, ytd: null, all: null },
-    dividends_received: [],
+    dividends_received: [], operations: [], loans: [],
   };
 }
 
-/** Champs « stockés » d'un profil, au format d'une sauvegarde Scrat. */
-function rawProfileData(d: DashboardData, year: number) {
+/** Champs « stockés » d'un profil, au format d'une sauvegarde Scrat (format 3 :
+ *  un relevé garde le CRD saisi, aucun sous un prêt). */
+function rawProfileData(d: DashboardData, year: number, typed: (u: PropertyUpdate) => number | null) {
+  const loans = d.loans ?? [];
   return {
-    schema_version: 2,
+    schema_version: 3,
     accounts: d.accounts,
     entries: d.entries,
     properties: d.properties,
-    property_updates: d.property_updates,
+    property_updates: d.property_updates.map(({ crd_source: _source, ...u }) => ({ ...u, crd: typed(u) })),
+    loans: loans.map((l) => l.loan),
+    loan_adjustments: loans.flatMap((l) => l.adjustments),
+    loan_insurance_periods: loans.flatMap((l) => l.insurance_periods),
     objective_deadline: `${year}-12-31`,
     badges: d.badges,
     ultimate_target: d.ultimate_target,
@@ -194,6 +212,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   let seq = 0;
   const newId = () => `demo-${Date.now().toString(36)}-${++seq}`;
   const stamp = () => new Date().toISOString();
+  /** CRD saisi de chaque relevé (`profil|relevé`) ; null : saisi sous un prêt, sans CRD. */
+  const typedCrd = new Map<string, number | null>();
+  const crdKey = (pid: string, updateId: string) => `${pid}|${updateId}`;
 
   function profileData(id: string): DashboardData {
     const d = data[id];
@@ -394,11 +415,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       for (const t of op.targets) {
         const td = profileData(t.profile_id);
         if (!td.properties.some((x) => x.id === t.property_id)) throw invalid(`Bien inconnu : « ${t.property_id} »`);
-        const last = td.property_updates
-          .filter((u) => u.property_id === t.property_id && u.date <= op.date)
-          .sort((a, b) => a.date.localeCompare(b.date))
-          .pop();
-        const u = valuate(td, t.property_id, op.date, op.estimated_value, op.crd ?? last?.crd ?? 0, id);
+        const u = valuate(t.profile_id, t.property_id, op.date, op.estimated_value, op.crd ?? null, id);
         effects.push({ type: "property_update", profile_id: t.profile_id, update_id: u.id });
       }
       const r = record(op.date, null);
@@ -557,7 +574,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           break;
         }
         case "property_update":
-          if (data[e.profile_id]) unvaluate(data[e.profile_id], e.update_id);
+          if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id);
           break;
         default:
           break;
@@ -589,35 +606,161 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     }
   }
 
-  /** Relevé de bien ; la valeur nette suit s'il devient le dernier. */
-  function valuate(d: DashboardData, propertyId: string, date: string, estimatedValue: number, crd: number, operationId?: string): PropertyUpdate {
-    const isLatest = d.property_updates.every((u) => u.property_id !== propertyId || u.date <= date);
+  // --- biens et prêts : les règles de property_equity.rs et loan_ops.rs. Un
+  // relevé garde le CRD saisi (typedCrd) ; un bien qui a des prêts prend celui
+  // de leurs échéanciers, partout ; supprimer les prêts rend les CRD saisis.
+
+  /** CRD saisi d'un relevé : le sien, sinon celui du dernier relevé saisi avant lui, sinon 0. */
+  function typedCrdOf(pid: string, d: DashboardData, u: PropertyUpdate): number {
+    const own = typedCrd.get(crdKey(pid, u.id));
+    if (own != null) return own;
+    const at = d.property_updates.indexOf(u);
+    let best: { date: string; i: number; crd: number } | null = null;
+    d.property_updates.forEach((v, i) => {
+      if (v.property_id !== u.property_id || !(v.date < u.date || (v.date === u.date && i < at))) return;
+      const crd = typedCrd.get(crdKey(pid, v.id));
+      if (crd == null) return;
+      if (!best || v.date > best.date || (v.date === best.date && i > best.i)) best = { date: v.date, i, crd };
+    });
+    return (best as { crd: number } | null)?.crd ?? 0;
+  }
+
+  /** Dernier CRD saisi connu à `date` (relevés datés au plus ce jour), 0 sans relevé. */
+  function knownCrd(pid: string, d: DashboardData, propertyId: string, date: string): number {
+    let last: PropertyUpdate | null = null;
+    for (const u of d.property_updates) if (u.property_id === propertyId && u.date <= date && (!last || u.date >= last.date)) last = u;
+    return last ? typedCrdOf(pid, d, last) : 0;
+  }
+
+  /** Ce que la courbe compte d'un bien, figé avant un changement. */
+  function snapshotProperty(d: DashboardData, propertyId: string): EquityData {
+    return clone({
+      properties: d.properties.filter((p) => p.id === propertyId),
+      property_updates: d.property_updates.filter((u) => u.property_id === propertyId),
+      loans: loansOf(d, propertyId),
+    });
+  }
+
+  /** Après un changement d'un bien ou de ses prêts : échéanciers, CRD des
+   *  relevés, patrimoine net du jour, et la courbe de l'écart à chaque date. */
+  function syncProperty(pid: string, propertyId: string, before: EquityData): void {
+    const d = profileData(pid);
+    const property = d.properties.find((p) => p.id === propertyId);
+    if (!property) return;
+    for (const l of loansOf(d, propertyId)) l.view = loanView(l.loan, l.adjustments, l.insurance_periods, today());
+    const withLoans = hasLoans(d, propertyId);
+    for (const u of d.property_updates) {
+      if (u.property_id !== propertyId) continue;
+      u.crd = withLoans ? crdAt(d, propertyId, u.date) : typedCrdOf(pid, d, u);
+      u.crd_source = withLoans ? "pret" : "releve";
+    }
+    const now = currentOf(d, propertyId, today());
+    const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
+    if (summary) {
+      const equity = (now.value - now.crd) * summary.share;
+      const delta = equity - summary.equity;
+      Object.assign(summary, { estimated_value: now.value, crd: now.crd, crd_source: now.source, equity });
+      d.net_worth.total_equity += delta;
+      d.net_worth.total += delta;
+    }
+    const curve = (x: EquityData) => equityCurve({ ...x, properties: [property] }, today());
+    const after = curve({ properties: [property], property_updates: d.property_updates, loans: d.loans });
+    const was = curve(before);
+    for (const p of d.history) p.total += after(p.date) - was(p.date);
+  }
+
+  /** Relevé de bien : sous un prêt, aucun CRD n'est gardé (l'échéancier fait foi). */
+  function valuate(pid: string, propertyId: string, date: string, estimatedValue: number, crd: number | null, operationId?: string): PropertyUpdate {
+    const d = profileData(pid);
+    const before = snapshotProperty(d, propertyId);
     const update: PropertyUpdate = {
-      id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd, ...(operationId ? { operation_id: operationId } : {}),
+      id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd: 0, ...(operationId ? { operation_id: operationId } : {}),
     };
+    typedCrd.set(crdKey(pid, update.id), hasLoans(d, propertyId) ? null : crd ?? knownCrd(pid, d, propertyId, date));
     d.property_updates.push(update);
-    if (isLatest) setPropertySummary(d, propertyId, date, estimatedValue, crd);
+    syncProperty(pid, propertyId, before);
     return update;
   }
 
-  function unvaluate(d: DashboardData, updateId: string): void {
+  function unvaluate(pid: string, updateId: string): void {
+    const d = profileData(pid);
     const u = d.property_updates.find((x) => x.id === updateId);
     if (!u) return;
+    const before = snapshotProperty(d, u.property_id);
     d.property_updates = d.property_updates.filter((x) => x.id !== updateId);
-    const latest = d.property_updates.filter((x) => x.property_id === u.property_id).sort((a, b) => a.date.localeCompare(b.date)).pop();
-    const purchase = d.properties.find((p) => p.id === u.property_id)?.purchase_price ?? 0;
-    setPropertySummary(d, u.property_id, u.date, latest?.estimated_value ?? purchase, latest?.crd ?? 0);
+    typedCrd.delete(crdKey(pid, updateId));
+    syncProperty(pid, u.property_id, before);
   }
 
-  function setPropertySummary(d: DashboardData, propertyId: string, date: string, estimatedValue: number, crd: number): void {
-    const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
-    if (!summary) return;
-    const equity = (estimatedValue - crd) * summary.share;
-    const delta = equity - summary.equity;
-    Object.assign(summary, { estimated_value: estimatedValue, crd, equity });
-    d.net_worth.total_equity += delta;
-    d.net_worth.total += delta;
-    if (delta) shiftSeries(d.history, date, delta);
+  const loanNotFound = (id: string) => new ApiError(404, `Prêt introuvable : « ${id} »`);
+
+  /** Les profils qui ont une copie du prêt : `pid` d'abord (404 s'il ne l'a pas). */
+  function loanHolders(pid: string, loanId: string): string[] {
+    if (!(profileData(pid).loans ?? []).some((l) => l.loan.id === loanId)) throw loanNotFound(loanId);
+    return [pid, ...Object.keys(data).filter((id) => id !== pid && (data[id].loans ?? []).some((l) => l.loan.id === loanId))];
+  }
+
+  /** Change chaque copie du prêt, puis recalcule son bien. */
+  function eachCopy(pid: string, loanId: string, change: (d: DashboardData, at: number) => void): void {
+    for (const h of loanHolders(pid, loanId)) {
+      const d = profileData(h);
+      const at = d.loans!.findIndex((l) => l.loan.id === loanId);
+      const propertyId = d.loans![at].loan.property_id ?? "";
+      const before = snapshotProperty(d, propertyId);
+      change(d, at);
+      syncProperty(h, propertyId, before);
+    }
+  }
+
+  function cleanLabel(label: string, empty: string): string {
+    const l = label.trim();
+    if (!l) throw invalid(empty);
+    return l;
+  }
+
+  function checkLoan(fields: LoanFields): LoanFields {
+    const loan = { ...fields, label: cleanLabel(fields.label, "Donne un nom au prêt.") };
+    const err = validateLoan(loan);
+    if (err) throw invalid(err);
+    return loan;
+  }
+
+  function checkPeriod(fields: InsuranceFields): InsuranceFields {
+    const period: InsuranceFields = {
+      start_date: fields.start_date, label: cleanLabel(fields.label, "Indique l'assureur."), mode: fields.mode,
+      ...(fields.monthly != null ? { monthly: fields.monthly } : {}),
+      ...(fields.annual_rate != null ? { annual_rate: fields.annual_rate } : {}),
+    };
+    const err = validateInsurance(period);
+    if (err) throw invalid(err);
+    return period;
+  }
+
+  function addLoan(pid: string, fields: LoanFields, targets: LoanTarget[], insurance: InsuranceFields[], ids?: { loan: string; periods: string[] }): Loan {
+    profileData(pid);
+    if (!targets.some((t) => t.profile_id === pid)) throw invalid("Le prêt doit financer un bien du profil.");
+    const checked = checkLoan(fields);
+    const periods = insurance.map(checkPeriod);
+    const id = ids?.loan ?? newId();
+    const periodIds = periods.map((_, i) => ids?.periods[i] ?? newId());
+    let created: Loan | null = null;
+    targets.forEach((t, i) => {
+      if (targets.slice(0, i).some((u) => u.profile_id === t.profile_id)) throw invalid(`Profil visé deux fois : « ${t.profile_id} »`);
+      const d = profileData(t.profile_id);
+      if (!d.properties.some((p) => p.id === t.property_id)) throw invalid(`Bien inconnu : « ${t.property_id} »`);
+      const before = snapshotProperty(d, t.property_id);
+      const loan: Loan = { id, property_id: t.property_id, ...checked, modified_at: stamp() };
+      const insurance_periods: LoanInsurancePeriod[] = periods.map((p, k) => ({ id: periodIds[k], loan_id: id, ...p, modified_at: stamp() }));
+      (d.loans ??= []).push({ loan, adjustments: [], insurance_periods, view: loanView(loan, [], insurance_periods, today()) });
+      syncProperty(t.profile_id, t.property_id, before);
+      if (t.profile_id === pid) created = loan;
+    });
+    return created!;
+  }
+
+  for (const [pid, d] of Object.entries(data)) for (const u of d.property_updates) typedCrd.set(crdKey(pid, u.id), u.crd);
+  for (const l of seed.loans ?? []) {
+    addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
 
   const handlers: Handlers = {
@@ -672,11 +815,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const year = Number(today().slice(0, 4));
       return clone({
         format: "scrat-export",
-        schema_version: 2,
+        schema_version: 3,
         app_version: "démo",
         exported_at: stamp(),
         profiles,
-        data: Object.fromEntries(Object.entries(data).map(([id, d]) => [id, rawProfileData(d, year)])),
+        data: Object.fromEntries(Object.entries(data).map(([id, d]) => [id, rawProfileData(d, year, (u) => typedCrd.get(crdKey(id, u.id)) ?? null)])),
         households: { households },
       });
     },
@@ -846,7 +989,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.properties.push(property);
       const equity = purchasePrice * share;
       d.net_worth.properties.push({
-        property_id: property.id, label, purchase_price: purchasePrice, estimated_value: purchasePrice, crd: 0, share, equity,
+        property_id: property.id, label, purchase_price: purchasePrice, estimated_value: purchasePrice, crd: 0, crd_source: "releve", share, equity,
       });
       d.net_worth.total_equity += equity;
       d.net_worth.total += equity;
@@ -854,9 +997,84 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       return clone(property);
     },
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
-      const d = cur();
-      if (!d.properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
-      return clone(valuate(d, propertyId, date, estimatedValue, crd));
+      if (!cur().properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
+      return clone(valuate(current, propertyId, date, estimatedValue, crd));
+    },
+
+    // --- prêts (bien commun : chaque copie suit, comme loan_ops.rs)
+    add_loan: ({ profileId, loan, targets, insurance }) =>
+      clone(atomically(() => addLoan(profileId || current, loan, targets, insurance ?? []))),
+    update_loan: ({ profileId, loanId, loan }) => {
+      const fields = checkLoan(loan);
+      let updated: Loan | null = null;
+      atomically(() =>
+        eachCopy(profileId || current, loanId, (d, at) => {
+          const l = d.loans![at];
+          const next: Loan = { ...l.loan, ...fields, modified_at: stamp() };
+          for (const a of l.adjustments) {
+            const err = validateAdjustment(next, a);
+            if (err) throw invalid(err);
+          }
+          l.loan = next;
+          updated ??= next;
+        }),
+      );
+      return clone(updated!);
+    },
+    delete_loan: ({ profileId, loanId }) => {
+      atomically(() => eachCopy(profileId || current, loanId, (d, at) => void d.loans!.splice(at, 1)));
+      return true;
+    },
+    add_loan_adjustment: ({ profileId, loanId, date, outstanding }) => {
+      if (date > today()) throw invalid(`Date dans le futur : ${frDay(date)}`);
+      const adjustment: LoanAdjustment = { id: newId(), loan_id: loanId, date, outstanding, modified_at: stamp() };
+      atomically(() =>
+        eachCopy(profileId || current, loanId, (d, at) => {
+          const err = validateAdjustment(d.loans![at].loan, adjustment);
+          if (err) throw invalid(err);
+          d.loans![at].adjustments.push({ ...adjustment });
+        }),
+      );
+      return clone(adjustment);
+    },
+    delete_loan_adjustment: ({ profileId, adjustmentId }) => {
+      const pid = profileId || current;
+      const loan = (profileData(pid).loans ?? []).find((l) => l.adjustments.some((a) => a.id === adjustmentId));
+      if (!loan) throw new ApiError(404, `Correction introuvable : « ${adjustmentId} »`);
+      atomically(() =>
+        eachCopy(pid, loan.loan.id, (d, at) => {
+          d.loans![at].adjustments = d.loans![at].adjustments.filter((a) => a.id !== adjustmentId);
+        }),
+      );
+      return true;
+    },
+    add_loan_insurance: ({ profileId, loanId, period }) => {
+      const p: LoanInsurancePeriod = { id: newId(), loan_id: loanId, ...checkPeriod(period), modified_at: stamp() };
+      atomically(() => eachCopy(profileId || current, loanId, (d, at) => void d.loans![at].insurance_periods.push({ ...p })));
+      return clone(p);
+    },
+    update_loan_insurance: ({ profileId, periodId, period }) => {
+      const pid = profileId || current;
+      const loan = (profileData(pid).loans ?? []).find((l) => l.insurance_periods.some((x) => x.id === periodId));
+      if (!loan) throw new ApiError(404, `Assurance introuvable : « ${periodId} »`);
+      const p: LoanInsurancePeriod = { id: periodId, loan_id: loan.loan.id, ...checkPeriod(period), modified_at: stamp() };
+      atomically(() =>
+        eachCopy(pid, loan.loan.id, (d, at) => {
+          d.loans![at].insurance_periods = d.loans![at].insurance_periods.map((x) => (x.id === periodId ? { ...p } : x));
+        }),
+      );
+      return clone(p);
+    },
+    delete_loan_insurance: ({ profileId, periodId }) => {
+      const pid = profileId || current;
+      const loan = (profileData(pid).loans ?? []).find((l) => l.insurance_periods.some((x) => x.id === periodId));
+      if (!loan) throw new ApiError(404, `Assurance introuvable : « ${periodId} »`);
+      atomically(() =>
+        eachCopy(pid, loan.loan.id, (d, at) => {
+          d.loans![at].insurance_periods = d.loans![at].insurance_periods.filter((x) => x.id !== periodId);
+        }),
+      );
+      return true;
     },
 
     // --- titres

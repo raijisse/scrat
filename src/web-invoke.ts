@@ -126,6 +126,15 @@ export function createWebApiInvoke(
     update_operation: (args) =>
       api.updateOperation(args.profileId || _currentProfile, args.operationId, args.op, args.expectedCash ?? null),
     delete_operation: (args) => api.deleteOperation(args.profileId || _currentProfile, args.operationId),
+    add_loan: (args) => api.addLoan(args.profileId || _currentProfile, args.loan, args.targets, args.insurance ?? []),
+    update_loan: (args) => api.updateLoan(args.profileId || _currentProfile, args.loanId, args.loan),
+    delete_loan: (args) => api.deleteLoan(args.profileId || _currentProfile, args.loanId),
+    add_loan_adjustment: (args) =>
+      api.addLoanAdjustment(args.profileId || _currentProfile, args.loanId, args.date, args.outstanding),
+    delete_loan_adjustment: (args) => api.deleteLoanAdjustment(args.profileId || _currentProfile, args.adjustmentId),
+    add_loan_insurance: (args) => api.addLoanInsurance(args.profileId || _currentProfile, args.loanId, args.period),
+    update_loan_insurance: (args) => api.updateLoanInsurance(args.profileId || _currentProfile, args.periodId, args.period),
+    delete_loan_insurance: (args) => api.deleteLoanInsurance(args.profileId || _currentProfile, args.periodId),
     set_household: (args) => api.setHousehold(args.household),
     delete_household: (args) => api.deleteHousehold(args.householdId),
     whoami: () => api.whoami(),
