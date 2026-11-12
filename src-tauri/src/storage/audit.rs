@@ -59,6 +59,9 @@ pub fn data_duplicates(profile: &str, d: &AppData) -> Vec<Duplicate> {
     duplicates(profile, "prêt", d.loans.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "correction de prêt", d.loan_adjustments.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "assurance de prêt", d.loan_insurance_periods.iter().map(|x| x.id.as_str()), &mut out);
+    duplicates(profile, "versement programmé", d.plans.iter().map(|x| x.id.as_str()), &mut out);
+    let keys: Vec<String> = d.plan_occurrences.iter().map(|o| occurrence_key(&o.plan_id, o.date)).collect();
+    duplicates(profile, "échéance", keys.iter().map(String::as_str), &mut out);
     out
 }
 
@@ -67,9 +70,15 @@ pub fn render_duplicates(found: &[Duplicate]) -> String {
     found.iter().map(|d| format!("  {} | {} | {} | {} fois\n", d.scope, d.kind, d.id, d.count)).collect()
 }
 
-/// Saisies, lignes, relevés et prêts orphelins d'un profil. Un prêt sans bien
-/// (`property_id` absent) n'est pas orphelin ; les corrections et assurances
-/// d'un prêt orphelin le sont aussi.
+/// Clé d'une échéance enregistrée (une par plan et par jour).
+fn occurrence_key(plan_id: &str, date: chrono::NaiveDate) -> String {
+    format!("{plan_id}@{date}")
+}
+
+/// Saisies, lignes, relevés, prêts et versements programmés orphelins d'un
+/// profil. Un prêt sans bien (`property_id` absent) n'est pas orphelin ; les
+/// corrections et assurances d'un prêt orphelin le sont aussi, comme les
+/// échéances d'un versement programmé orphelin.
 pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
     let accounts: HashSet<&str> = d.accounts.iter().map(|a| a.id.as_str()).collect();
     let properties: HashSet<&str> = d.properties.iter().map(|p| p.id.as_str()).collect();
@@ -150,7 +159,41 @@ pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
             detail: p.label.clone(),
         });
     }
+    for p in d.plans.iter().filter(|p| !accounts.contains(p.account_id.as_str())) {
+        out.push(Orphan {
+            profile: profile.into(),
+            kind: "versement programmé".into(),
+            id: p.id.clone(),
+            date: p.start_date.to_string(),
+            amount: money(p.amount),
+            missing: format!("compte {}", p.account_id),
+            detail: p.label.clone(),
+        });
+    }
+    let kept = kept_plans(d);
+    let plans: HashSet<&str> = d.plans.iter().map(|p| p.id.as_str()).collect();
+    for o in d.plan_occurrences.iter().filter(|o| !kept.contains(o.plan_id.as_str())) {
+        out.push(Orphan {
+            profile: profile.into(),
+            kind: "échéance".into(),
+            id: occurrence_key(&o.plan_id, o.date),
+            date: o.date.to_string(),
+            amount: "—".into(),
+            missing: if plans.contains(o.plan_id.as_str()) {
+                format!("compte du versement programmé {}", o.plan_id)
+            } else {
+                format!("versement programmé {}", o.plan_id)
+            },
+            detail: o.operation_id.clone().unwrap_or_default(),
+        });
+    }
     out
+}
+
+/// Versements programmés dont le compte existe.
+fn kept_plans(d: &AppData) -> HashSet<&str> {
+    let accounts: HashSet<&str> = d.accounts.iter().map(|a| a.id.as_str()).collect();
+    d.plans.iter().filter(|p| accounts.contains(p.account_id.as_str())).map(|p| p.id.as_str()).collect()
 }
 
 /// Prêts dont le bien existe (ou sans bien).
@@ -163,7 +206,8 @@ fn kept_loans(d: &AppData) -> HashSet<&str> {
         .collect()
 }
 
-/// Retire des données d'un profil ses saisies, lignes, relevés et prêts orphelins.
+/// Retire des données d'un profil ses saisies, lignes, relevés, prêts et
+/// versements programmés orphelins.
 pub fn drop_data_orphans(d: &mut AppData) {
     let accounts: HashSet<String> = d.accounts.iter().map(|a| a.id.clone()).collect();
     let properties: HashSet<String> = d.properties.iter().map(|p| p.id.clone()).collect();
@@ -174,6 +218,9 @@ pub fn drop_data_orphans(d: &mut AppData) {
     d.loans.retain(|l| kept.contains(&l.id));
     d.loan_adjustments.retain(|a| kept.contains(&a.loan_id));
     d.loan_insurance_periods.retain(|p| kept.contains(&p.loan_id));
+    let kept: HashSet<String> = kept_plans(d).into_iter().map(String::from).collect();
+    d.plans.retain(|p| kept.contains(&p.id));
+    d.plan_occurrences.retain(|o| kept.contains(&o.plan_id));
 }
 
 /// Un lien de partage qui vise un profil absent.

@@ -288,6 +288,8 @@ mod tests {
             loans: vec![],
             loan_adjustments: vec![],
             loan_insurance_periods: vec![],
+            plans: vec![],
+            plan_occurrences: vec![],
         }
     }
 

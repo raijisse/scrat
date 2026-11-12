@@ -1,0 +1,636 @@
+//! Versements programmés et investissement programmé (plan lot 5 §1) : le plan,
+//! ses frais, ses échéances et la proposition de chacune. Pur : aucune écriture
+//! (voir `storage::plan_ops`).
+//!
+//! Une échéance n'est jamais enregistrée d'office : le serveur la calcule tant
+//! qu'elle n'est ni confirmée ni passée (`PlanOccurrence`), l'utilisateur la
+//! confirme d'un geste.
+
+use crate::price_history::PriceHistory;
+use crate::storage::model::{AppData, EnvelopeType};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanKind {
+    /// Versement d'espèces sur le compte.
+    Deposit,
+    /// Versement puis achat d'une ligne détenue (DCA).
+    Buy,
+}
+
+/// Frais d'une échéance. `preset` : un préréglage de `src/rules/broker_fees.json`
+/// (son barème fait foi) ; sinon saisie libre : max(min, fixed + pct × montant).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeeModel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub fixed: f64,
+    /// Décimal (0.005 = 0,5 %).
+    #[serde(default)]
+    pub pct: f64,
+    #[serde(default)]
+    pub min: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecurringPlan {
+    pub id: String,
+    pub account_id: String,
+    pub kind: PlanKind,
+    /// Montant de chaque échéance, en devise du profil.
+    pub amount: f64,
+    /// 1–28, ou 0 = dernier jour du mois.
+    pub day_of_month: u32,
+    pub start_date: NaiveDate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub paused: bool,
+    /// Ligne achetée (achat seulement).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_id: Option<String>,
+    #[serde(default)]
+    pub fees: FeeModel,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OccurrenceStatus {
+    Confirmed,
+    Skipped,
+}
+
+/// Une échéance enregistrée : confirmée (avec son opération) ou passée.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanOccurrence {
+    pub plan_id: String,
+    pub date: NaiveDate,
+    pub status: OccurrenceStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
+}
+
+fn epoch() -> DateTime<Utc> {
+    DateTime::<Utc>::from_timestamp(0, 0).expect("epoch")
+}
+
+// ---------------------------------------------------------------------------
+// Préréglages de frais (src/rules/broker_fees.json)
+// ---------------------------------------------------------------------------
+
+const BROKER_FEES_JSON: &str = include_str!("../../src/rules/broker_fees.json");
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Bracket {
+    /// Montant jusqu'auquel la tranche s'applique ; absent : au-delà.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up_to: Option<f64>,
+    #[serde(default)]
+    pub fixed: f64,
+    #[serde(default)]
+    pub pct: f64,
+    #[serde(default)]
+    pub min: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeeSource {
+    pub what: String,
+    pub url: String,
+    pub date: NaiveDate,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeePreset {
+    pub id: String,
+    pub label: String,
+    pub envelopes: Vec<EnvelopeType>,
+    pub kinds: Vec<PlanKind>,
+    pub brackets: Vec<Bracket>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap_pct: Option<f64>,
+    pub source: FeeSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeePresets {
+    pub checked_on: NaiveDate,
+    pub note: String,
+    pub presets: Vec<FeePreset>,
+}
+
+pub fn presets() -> &'static FeePresets {
+    static PRESETS: OnceLock<FeePresets> = OnceLock::new();
+    PRESETS.get_or_init(|| serde_json::from_str(BROKER_FEES_JSON).expect("src/rules/broker_fees.json illisible"))
+}
+
+pub fn preset(id: &str) -> Option<&'static FeePreset> {
+    presets().presets.iter().find(|p| p.id == id)
+}
+
+impl FeePreset {
+    /// Frais d'un ordre de `amount`, avant arrondi.
+    fn fee(&self, amount: f64) -> f64 {
+        let bracket = self
+            .brackets
+            .iter()
+            .find(|b| b.up_to.is_none_or(|up| amount <= up))
+            .or(self.brackets.last());
+        let fee = bracket.map_or(0.0, |b| (b.fixed + b.pct * amount).max(b.min));
+        match self.cap_pct {
+            Some(cap) => fee.min(cap * amount),
+            None => fee,
+        }
+    }
+}
+
+fn round2(x: f64) -> f64 {
+    let v = (x * 100.0).round() / 100.0;
+    if v == 0.0 {
+        0.0
+    } else {
+        v
+    }
+}
+
+/// Frais d'une échéance de `amount`, au centime.
+pub fn fee_for(fees: &FeeModel, amount: f64) -> f64 {
+    let raw = match fees.preset.as_deref().and_then(preset) {
+        Some(p) => p.fee(amount),
+        None => (fees.fixed + fees.pct * amount).max(fees.min),
+    };
+    round2(raw.max(0.0))
+}
+
+// ---------------------------------------------------------------------------
+// Échéances
+// ---------------------------------------------------------------------------
+
+fn last_day(year: i32, month: u32) -> u32 {
+    let (y, m) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    NaiveDate::from_ymd_opt(y, m, 1).and_then(|d| d.pred_opt()).map_or(28, |d| d.day())
+}
+
+/// La date du plan dans le mois (jour 0 : le dernier ; au-delà du mois : son dernier jour).
+pub fn plan_date(day_of_month: u32, year: i32, month: u32) -> NaiveDate {
+    let last = last_day(year, month);
+    let day = if day_of_month == 0 { last } else { day_of_month.min(last) };
+    NaiveDate::from_ymd_opt(year, month, day).expect("jour borné au mois")
+}
+
+/// Échéances dues au jour `today`, dans l'ordre : une par mois, de `start_date`
+/// à aujourd'hui (et `end_date`), sauf dans un mois qui a déjà une échéance
+/// enregistrée (confirmée ou passée) — supprimer l'opération confirmée remet
+/// donc la sienne en proposition, et changer le jour du plan ne redemande pas
+/// un mois réglé. Un plan en pause ne propose rien.
+pub fn due_dates(plan: &RecurringPlan, occurrences: &[PlanOccurrence], today: NaiveDate) -> Vec<NaiveDate> {
+    if plan.paused {
+        return Vec::new();
+    }
+    let end = plan.end_date.map_or(today, |e| e.min(today));
+    let covered: HashSet<(i32, u32)> =
+        occurrences.iter().filter(|o| o.plan_id == plan.id).map(|o| (o.date.year(), o.date.month())).collect();
+    let mut out = Vec::new();
+    let (mut year, mut month) = (plan.start_date.year(), plan.start_date.month());
+    loop {
+        let date = plan_date(plan.day_of_month, year, month);
+        if date > end {
+            break;
+        }
+        if date >= plan.start_date && !covered.contains(&(year, month)) {
+            out.push(date);
+        }
+        (year, month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    }
+    out
+}
+
+/// Le mois de `date` a-t-il déjà une échéance enregistrée pour ce plan ?
+pub fn month_recorded(plan_id: &str, occurrences: &[PlanOccurrence], date: NaiveDate) -> bool {
+    occurrences
+        .iter()
+        .any(|o| o.plan_id == plan_id && o.date.year() == date.year() && o.date.month() == date.month())
+}
+
+// ---------------------------------------------------------------------------
+// Proposition
+// ---------------------------------------------------------------------------
+
+/// Parts entières (PEA, PEA-PME, CTO) ou fractionnaires (assurance-vie, PER…).
+pub fn whole_shares(envelope: EnvelopeType) -> bool {
+    matches!(envelope, EnvelopeType::Pea | EnvelopeType::PeaPme | EnvelopeType::Cto)
+}
+
+/// Parts achetables avec `budget` au cours `price`, arrondies vers le bas
+/// (à l'unité, ou au millionième) : jamais plus que le budget.
+pub fn affordable_shares(budget: f64, price: f64, whole: bool) -> f64 {
+    if !(budget > 0.0 && price > 0.0) {
+        return 0.0;
+    }
+    let raw = budget / price;
+    // Une marge infime absorbe le bruit flottant (0.3 / 0.1 = 2.9999999999999996).
+    if whole {
+        (raw + 1e-9).floor()
+    } else {
+        ((raw * 1e6) + 1e-6).floor() / 1e6
+    }
+}
+
+/// Ce que le client peut changer avant de confirmer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Overrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fees: Option<f64>,
+}
+
+impl Overrides {
+    pub fn is_empty(&self) -> bool {
+        self.price.is_none() && self.shares.is_none() && self.fees.is_none()
+    }
+}
+
+/// L'opération que confirmer enregistrerait.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Proposal {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_id: Option<String>,
+    /// Cours retenu ; None : inconnu (à saisir), ou versement.
+    pub price: Option<f64>,
+    /// Jour de la clôture retenue (celui de l'échéance, sinon la dernière
+    /// avant) ; None : cours saisi, inconnu, ou versement.
+    pub price_date: Option<NaiveDate>,
+    /// Parts achetées ; None : cours inconnu ; 0 : versement seul.
+    pub shares: Option<f64>,
+    pub fees: f64,
+    /// Parts × cours + frais.
+    pub cost: f64,
+    /// Reste en espèces sur le compte.
+    pub remainder: f64,
+}
+
+fn check_override(x: Option<f64>, what: &str, positive: bool) -> Result<Option<f64>, String> {
+    match x {
+        Some(v) if !v.is_finite() || v < 0.0 || (positive && v == 0.0) => Err(format!("{what} invalide")),
+        other => Ok(other),
+    }
+}
+
+/// La proposition de l'échéance : `close` = (jour, cours) de la clôture
+/// retenue. Achat : frais = barème sur le montant, parts =
+/// (montant − frais) / cours arrondies vers le bas ; le reste reste en
+/// espèces. Aucune part : versement seul, sans frais.
+pub fn propose(
+    plan: &RecurringPlan,
+    envelope: EnvelopeType,
+    close: Option<(NaiveDate, f64)>,
+    overrides: &Overrides,
+) -> Result<Proposal, String> {
+    let amount = plan.amount;
+    if plan.kind == PlanKind::Deposit {
+        if !overrides.is_empty() {
+            return Err("Un versement programmé n'a ni cours, ni parts, ni frais".into());
+        }
+        return Ok(Proposal {
+            position_id: None,
+            price: None,
+            price_date: None,
+            shares: None,
+            fees: 0.0,
+            cost: 0.0,
+            remainder: amount,
+        });
+    }
+    let typed_price = check_override(overrides.price, "Cours", true)?;
+    let typed_shares = check_override(overrides.shares, "Parts", false)?;
+    let typed_fees = check_override(overrides.fees, "Frais", false)?.map(round2);
+    let whole = whole_shares(envelope);
+    if let Some(n) = typed_shares {
+        if whole && n.fract() != 0.0 {
+            return Err("Parts entières sur ce compte".into());
+        }
+    }
+    let (price, price_date) = match (typed_price, close) {
+        (Some(p), _) => (Some(p), None),
+        (None, Some((day, p))) if p > 0.0 => (Some(p), Some(day)),
+        _ => (None, None),
+    };
+    let order_fees = typed_fees.unwrap_or_else(|| fee_for(&plan.fees, amount));
+    let shares = match (typed_shares, price) {
+        (Some(n), _) => Some(if whole { n } else { (n * 1e6).round() / 1e6 }),
+        (None, Some(p)) => Some(affordable_shares(amount - order_fees, p, whole)),
+        (None, None) => None,
+    };
+    let (fees, cost) = match (shares, price) {
+        (Some(n), Some(p)) if n > 0.0 => (order_fees, round2(n * p + order_fees)),
+        // Aucune part : pas d'ordre, donc pas de frais.
+        _ => (0.0, 0.0),
+    };
+    Ok(Proposal {
+        position_id: plan.position_id.clone(),
+        price,
+        price_date,
+        shares,
+        fees,
+        cost,
+        remainder: round2(amount - cost),
+    })
+}
+
+/// Une échéance due et sa proposition.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DueOccurrence {
+    pub plan_id: String,
+    pub account_id: String,
+    pub kind: PlanKind,
+    pub date: NaiveDate,
+    pub amount: f64,
+    pub proposal: Proposal,
+}
+
+/// Dernière clôture connue de `ticker` au jour `date` (ou avant).
+pub fn close_at(prices: &PriceHistory, ticker: &str, date: NaiveDate) -> Option<(NaiveDate, f64)> {
+    prices.prices.get(ticker)?.range(..=date).next_back().map(|(d, p)| (*d, *p))
+}
+
+/// Toutes les échéances dues du profil au jour `today`, par date puis dans
+/// l'ordre des plans. Un plan dont le compte (ou la ligne) a disparu ne
+/// propose rien.
+pub fn due_occurrences(data: &AppData, prices: &PriceHistory, today: NaiveDate) -> Vec<DueOccurrence> {
+    let mut out = Vec::new();
+    for plan in &data.plans {
+        let Some(account) = data.accounts.iter().find(|a| a.id == plan.account_id) else { continue };
+        let ticker = match (plan.kind, &plan.position_id) {
+            (PlanKind::Buy, Some(id)) => match data.positions.iter().find(|p| &p.id == id && p.account_id == account.id) {
+                Some(p) => Some(p.ticker.as_str()),
+                None => continue,
+            },
+            (PlanKind::Buy, None) => continue,
+            (PlanKind::Deposit, _) => None,
+        };
+        for date in due_dates(plan, &data.plan_occurrences, today) {
+            let close = ticker.and_then(|t| close_at(prices, t, date));
+            let Ok(proposal) = propose(plan, account.envelope_type, close, &Overrides::default()) else { continue };
+            out.push(DueOccurrence {
+                plan_id: plan.id.clone(),
+                account_id: plan.account_id.clone(),
+                kind: plan.kind,
+                date,
+                amount: plan.amount,
+                proposal,
+            });
+        }
+    }
+    out.sort_by_key(|d| d.date);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn plan(day: u32, start: &str) -> RecurringPlan {
+        RecurringPlan {
+            id: "p".into(),
+            account_id: "pea".into(),
+            kind: PlanKind::Buy,
+            amount: 200.0,
+            day_of_month: day,
+            start_date: d(start),
+            end_date: None,
+            paused: false,
+            position_id: Some("cw8".into()),
+            fees: FeeModel::default(),
+            label: String::new(),
+            modified_at: epoch(),
+        }
+    }
+
+    fn occ(date: &str, status: OccurrenceStatus) -> PlanOccurrence {
+        PlanOccurrence { plan_id: "p".into(), date: d(date), status, operation_id: None }
+    }
+
+    #[test]
+    fn last_day_of_the_month_including_february_and_leap_years() {
+        let p = plan(0, "2025-12-01");
+        assert_eq!(
+            due_dates(&p, &[], d("2026-04-30")),
+            [d("2025-12-31"), d("2026-01-31"), d("2026-02-28"), d("2026-03-31"), d("2026-04-30")]
+        );
+        let leap = plan(0, "2028-02-01");
+        assert_eq!(due_dates(&leap, &[], d("2028-03-01")), [d("2028-02-29")]);
+        assert_eq!(plan_date(28, 2026, 2), d("2026-02-28"));
+        assert_eq!(plan_date(31, 2026, 4), d("2026-04-30"), "jour au-delà du mois : son dernier jour");
+    }
+
+    #[test]
+    fn from_the_start_date_up_to_today_catching_up_several_months() {
+        let p = plan(5, "2026-07-10");
+        // Juillet : le 5 précède le début ; août → novembre dus, le 5 novembre compris.
+        assert_eq!(due_dates(&p, &[], d("2026-11-05")), [d("2026-08-05"), d("2026-09-05"), d("2026-10-05"), d("2026-11-05")]);
+        assert_eq!(due_dates(&p, &[], d("2026-08-04")), Vec::<NaiveDate>::new(), "rien avant la 1re échéance");
+        let same_day = plan(10, "2026-07-10");
+        assert_eq!(due_dates(&same_day, &[], d("2026-07-10")), [d("2026-07-10")]);
+    }
+
+    #[test]
+    fn recorded_months_paused_plans_and_end_date() {
+        let p = plan(5, "2026-08-01");
+        let recorded = [occ("2026-08-05", OccurrenceStatus::Confirmed), occ("2026-10-05", OccurrenceStatus::Skipped)];
+        assert_eq!(due_dates(&p, &recorded, d("2026-11-12")), [d("2026-09-05"), d("2026-11-05")]);
+        // Le jour a changé depuis : un mois réglé ne revient pas.
+        let moved = RecurringPlan { day_of_month: 20, ..p.clone() };
+        assert_eq!(due_dates(&moved, &recorded, d("2026-11-12")), [d("2026-09-20")]);
+        // Une autre échéance d'un autre plan ne compte pas.
+        let other = PlanOccurrence { plan_id: "autre".into(), ..occ("2026-09-05", OccurrenceStatus::Confirmed) };
+        assert_eq!(due_dates(&p, &[other], d("2026-09-30")), [d("2026-08-05"), d("2026-09-05")]);
+
+        let paused = RecurringPlan { paused: true, ..p.clone() };
+        assert!(due_dates(&paused, &[], d("2026-11-12")).is_empty());
+        let ended = RecurringPlan { end_date: Some(d("2026-09-30")), ..p.clone() };
+        assert_eq!(due_dates(&ended, &[], d("2026-11-12")), [d("2026-08-05"), d("2026-09-05")]);
+        let ends_on_due = RecurringPlan { end_date: Some(d("2026-09-05")), ..p };
+        assert_eq!(due_dates(&ends_on_due, &[], d("2026-11-12")), [d("2026-08-05"), d("2026-09-05")]);
+    }
+
+    #[test]
+    fn free_fees_take_the_minimum_or_fixed_plus_percentage() {
+        let fees = FeeModel { preset: None, fixed: 0.5, pct: 0.004, min: 1.99 };
+        assert_eq!(fee_for(&fees, 100.0), 1.99, "minimum");
+        assert_eq!(fee_for(&fees, 1000.0), 4.5, "0,50 + 0,4 % × 1 000");
+        assert_eq!(fee_for(&FeeModel::default(), 500.0), 0.0);
+    }
+
+    #[test]
+    fn boursobank_presets_follow_the_brochure_brackets_and_the_pea_cap() {
+        let fee = |id: &str, amount: f64| fee_for(&FeeModel { preset: Some(id.into()), ..FeeModel::default() }, amount);
+        // Découverte : 1,99 € jusqu'à 500 €, puis 0,60 % ; sur PEA, plafond de 0,5 % de l'ordre.
+        assert_eq!(fee("boursobank-decouverte-cto", 100.0), 1.99);
+        assert_eq!(fee("boursobank-decouverte-cto", 500.0), 1.99);
+        assert_eq!(fee("boursobank-decouverte-cto", 1000.0), 6.0);
+        assert_eq!(fee("boursobank-decouverte-pea", 100.0), 0.5);
+        assert_eq!(fee("boursobank-decouverte-pea", 450.0), 1.99);
+        assert_eq!(fee("boursobank-decouverte-pea", 1000.0), 5.0);
+        // Classic (CTO) : 5,50 € jusqu'à 1 000 €, puis 0,48 % avec un minimum de 8,95 €.
+        assert_eq!(fee("boursobank-classic-cto", 800.0), 5.5);
+        assert_eq!(fee("boursobank-classic-cto", 1500.0), 8.95);
+        assert_eq!(fee("boursobank-classic-cto", 3000.0), 14.4);
+        assert_eq!(fee("boursobank-etf-boursomarkets", 300.0), 0.0);
+        assert_eq!(fee("linxea-spirit-2-etf", 1000.0), 0.6);
+        assert_eq!(fee("lucya-cardif", 1000.0), 0.0);
+    }
+
+    #[test]
+    fn every_preset_is_sourced_dated_and_well_formed() {
+        let all = presets();
+        assert!(!all.presets.is_empty());
+        let mut ids = HashSet::new();
+        for p in &all.presets {
+            assert!(ids.insert(p.id.as_str()), "id en double : {}", p.id);
+            assert!(p.source.url.starts_with("https://"), "{}", p.id);
+            assert!(!p.source.what.is_empty() && p.source.date <= all.checked_on, "{}", p.id);
+            assert!(!p.envelopes.is_empty() && !p.kinds.is_empty() && !p.brackets.is_empty(), "{}", p.id);
+            assert!(!p.envelopes.contains(&EnvelopeType::Other), "type de compte inconnu : {}", p.id);
+            let last = p.brackets.last().unwrap();
+            assert!(last.up_to.is_none(), "dernière tranche sans plafond : {}", p.id);
+            for b in &p.brackets {
+                assert!(b.fixed >= 0.0 && b.pct >= 0.0 && b.pct < 0.1 && b.min >= 0.0, "{}", p.id);
+            }
+            // Un préréglage de versement n'a pas de frais : un versement n'en porte aucun.
+            if p.kinds.contains(&PlanKind::Deposit) {
+                assert_eq!(p.fee(10_000.0), 0.0, "{}", p.id);
+            }
+        }
+    }
+
+    #[test]
+    fn whole_shares_on_pea_and_cto_fractional_elsewhere_remainder_stays_cash() {
+        let mut p = plan(5, "2026-01-01");
+        p.amount = 250.0;
+        p.fees = FeeModel { preset: None, fixed: 0.0, pct: 0.0, min: 1.99 };
+        let close = Some((d("2026-11-04"), 48.0));
+        let pea = propose(&p, EnvelopeType::Pea, close, &Overrides::default()).unwrap();
+        assert_eq!(pea.shares, Some(5.0), "(250 − 1,99) / 48 = 5,16");
+        assert_eq!((pea.fees, pea.cost, pea.remainder), (1.99, 241.99, 8.01));
+        assert_eq!((pea.price, pea.price_date), (Some(48.0), Some(d("2026-11-04"))));
+
+        let av = propose(&p, EnvelopeType::AssuranceVie, close, &Overrides::default()).unwrap();
+        assert_eq!(av.shares, Some(5.166875));
+        assert_eq!((av.cost, av.remainder), (250.0, 0.0));
+        let per = propose(&p, EnvelopeType::Per, Some((d("2026-11-04"), 3.0)), &Overrides::default()).unwrap();
+        assert_eq!(per.shares, Some(82.67), "(250 − 1,99) / 3, au millionième vers le bas");
+
+        // Le montant ne couvre pas une part : versement seul, sans frais.
+        let dear = propose(&p, EnvelopeType::Cto, Some((d("2026-11-04"), 600.0)), &Overrides::default()).unwrap();
+        assert_eq!((dear.shares, dear.fees, dear.cost, dear.remainder), (Some(0.0), 0.0, 0.0, 250.0));
+        // Cours inconnu : à saisir.
+        let unknown = propose(&p, EnvelopeType::Pea, None, &Overrides::default()).unwrap();
+        assert_eq!((unknown.price, unknown.shares), (None, None));
+    }
+
+    #[test]
+    fn fees_minimum_applies_before_the_division_and_overrides_recompute() {
+        let mut p = plan(5, "2026-01-01");
+        p.amount = 100.0;
+        p.fees = FeeModel { preset: Some("boursobank-decouverte-cto".into()), ..FeeModel::default() };
+        let close = Some((d("2026-11-05"), 24.5));
+        let cto = propose(&p, EnvelopeType::Cto, close, &Overrides::default()).unwrap();
+        assert_eq!((cto.shares, cto.fees, cto.cost), (Some(4.0), 1.99, 99.99), "(100 − 1,99) / 24,5 = 4,0004");
+        // Cours modifié : parts recalculées ; parts et frais modifiés : pris tels quels.
+        let typed = Overrides { price: Some(25.0), ..Overrides::default() };
+        let re = propose(&p, EnvelopeType::Cto, close, &typed).unwrap();
+        assert_eq!((re.price, re.price_date, re.shares), (Some(25.0), None, Some(3.0)));
+        let all = Overrides { price: Some(20.0), shares: Some(4.0), fees: Some(1.0) };
+        let set = propose(&p, EnvelopeType::Cto, close, &all).unwrap();
+        assert_eq!((set.shares, set.fees, set.cost, set.remainder), (Some(4.0), 1.0, 81.0, 19.0));
+        assert!(propose(&p, EnvelopeType::Cto, close, &Overrides { shares: Some(1.5), ..Overrides::default() }).is_err());
+        assert!(propose(&p, EnvelopeType::Cto, close, &Overrides { price: Some(0.0), ..Overrides::default() }).is_err());
+        assert!(propose(&p, EnvelopeType::Cto, close, &Overrides { fees: Some(f64::NAN), ..Overrides::default() }).is_err());
+
+        let deposit = RecurringPlan { kind: PlanKind::Deposit, position_id: None, ..p };
+        let dep = propose(&deposit, EnvelopeType::AssuranceVie, None, &Overrides::default()).unwrap();
+        assert_eq!((dep.shares, dep.fees, dep.remainder), (None, 0.0, 100.0));
+        assert!(propose(&deposit, EnvelopeType::AssuranceVie, None, &all).is_err());
+    }
+
+    #[test]
+    fn affordable_shares_never_exceed_the_budget() {
+        assert_eq!(affordable_shares(0.3, 0.1, true), 3.0, "bruit flottant absorbé");
+        assert_eq!(affordable_shares(0.3, 0.1, false), 3.0);
+        assert_eq!(affordable_shares(100.0, 3.0, false), 33.333333);
+        assert_eq!(affordable_shares(-1.0, 3.0, true), 0.0);
+        for (budget, price) in [(98.01, 24.5), (1234.56, 7.89), (0.01, 0.003)] {
+            for whole in [true, false] {
+                assert!(affordable_shares(budget, price, whole) * price <= budget + 1e-9, "{budget} {price}");
+            }
+        }
+    }
+
+    #[test]
+    fn due_occurrences_carry_their_proposal_by_date() {
+        let mut data = AppData::empty();
+        data.accounts.push(crate::storage::model::Account {
+            id: "pea".into(),
+            label: "PEA".into(),
+            initial_balance: 0.0,
+            target: 0.0,
+            color: String::new(),
+            target_history: Default::default(),
+            total_deposits: None,
+            envelope_type: EnvelopeType::Pea,
+            opening_date: None,
+            needs_typing: false,
+            legacy_category: None,
+            asset_class: None,
+            modified_at: epoch(),
+        });
+        data.positions.push(crate::storage::model::Position {
+            id: "cw8".into(),
+            account_id: "pea".into(),
+            ticker: "CW8.PA".into(),
+            label: "World".into(),
+            shares: 1.0,
+            avg_cost: 400.0,
+            shares_history: vec![],
+            asset_class: None,
+            modified_at: epoch(),
+        });
+        let buy = RecurringPlan { amount: 1000.0, ..plan(5, "2026-09-01") };
+        let deposit = RecurringPlan {
+            id: "v".into(),
+            kind: PlanKind::Deposit,
+            position_id: None,
+            day_of_month: 0,
+            ..plan(0, "2026-09-01")
+        };
+        let gone = RecurringPlan { id: "g".into(), account_id: "disparu".into(), ..plan(5, "2026-09-01") };
+        data.plans = vec![deposit, buy, gone];
+        data.plan_occurrences = vec![occ("2026-10-05", OccurrenceStatus::Confirmed)];
+        let mut prices = PriceHistory::default();
+        prices.merge_prices("CW8.PA", [(d("2026-09-04"), 490.0), (d("2026-11-04"), 510.0)].into_iter().collect());
+
+        let due = due_occurrences(&data, &prices, d("2026-11-05"));
+        let got: Vec<(&str, NaiveDate)> = due.iter().map(|o| (o.plan_id.as_str(), o.date)).collect();
+        assert_eq!(got, [("p", d("2026-09-05")), ("v", d("2026-09-30")), ("v", d("2026-10-31")), ("p", d("2026-11-05"))]);
+        assert_eq!(due[0].proposal.price, Some(490.0), "dernière clôture avant le 5");
+        assert_eq!(due[0].proposal.shares, Some(2.0));
+        assert_eq!(due[3].proposal.price_date, Some(d("2026-11-04")));
+        assert_eq!(due[1].proposal.remainder, 200.0);
+    }
+}

@@ -435,6 +435,52 @@ pub(crate) fn rich_data() -> AppData {
                 modified_at: epoch(),
             },
         ],
+        plans: vec![
+            RecurringPlan {
+                id: "dca".into(),
+                account_id: "pea".into(),
+                kind: PlanKind::Buy,
+                amount: 250.0,
+                day_of_month: 0,
+                start_date: day(2026, 1, 31),
+                end_date: None,
+                paused: false,
+                position_id: Some("cw8".into()),
+                fees: FeeModel { preset: Some("boursobank-decouverte-pea".into()), fixed: 0.0, pct: 0.0, min: 0.0 },
+                label: "DCA « Monde » — été".into(),
+                modified_at: ts("2026-11-12T10:00:00.123456789Z"),
+            },
+            // Plan sans ligne ni préréglage, en pause, avec une fin.
+            RecurringPlan {
+                id: "a-versement".into(),
+                account_id: "0-per".into(),
+                kind: PlanKind::Deposit,
+                amount: 0.1 + 0.2,
+                day_of_month: 28,
+                start_date: day(2025, 2, 28),
+                end_date: Some(day(2027, 12, 31)),
+                paused: true,
+                position_id: None,
+                fees: FeeModel { preset: None, fixed: 1.5, pct: 0.0035, min: -0.0 },
+                label: String::new(),
+                modified_at: epoch(),
+            },
+        ],
+        plan_occurrences: vec![
+            PlanOccurrence { plan_id: "dca".into(), date: day(2026, 3, 31), status: OccurrenceStatus::Skipped, operation_id: None },
+            PlanOccurrence {
+                plan_id: "dca".into(),
+                date: day(2026, 2, 28),
+                status: OccurrenceStatus::Confirmed,
+                operation_id: Some("op-fevrier".into()),
+            },
+            PlanOccurrence {
+                plan_id: "a-versement".into(),
+                date: day(2025, 2, 28),
+                status: OccurrenceStatus::Confirmed,
+                operation_id: Some("op-x".into()),
+            },
+        ],
     }
 }
 
@@ -448,6 +494,8 @@ pub(crate) fn small_data() -> AppData {
     d.loans.clear();
     d.loan_adjustments.clear();
     d.loan_insurance_periods.clear();
+    d.plans.clear();
+    d.plan_occurrences.clear();
     d.positions.truncate(1);
     d.ultimate_target = Some(UltimateTarget { amount: 50_000.0, target_date: Some(day(2030, 1, 1)) });
     d.currency = "USD".into();

@@ -1,0 +1,237 @@
+{
+  "checked_on": "2026-11-12",
+  "note": "Frais par échéance d'un plan programmé (versement ou achat). Un barème est une suite de tranches : la première dont `up_to` couvre le montant de l'échéance s'applique (la dernière n'a pas de `up_to`), frais = max(min, fixed + pct × montant), puis plafonnés à `cap_pct` × montant s'il y en a un. pct et cap_pct en décimal (0.006 = 0,60 %). `kinds` : deposit (versement) et/ou buy (achat) ; `envelopes` : types de compte (snake_case de EnvelopeType). Un tarif non vérifié à la source n'a pas de préréglage : saisie libre. sources[].date = date de consultation.",
+  "presets": [
+    {
+      "id": "boursobank-decouverte-pea",
+      "label": "BoursoBank Découverte",
+      "envelopes": ["pea", "pea_pme"],
+      "kinds": ["buy"],
+      "brackets": [{ "up_to": 500, "fixed": 1.99 }, { "pct": 0.006 }],
+      "cap_pct": 0.005,
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : courtage actions Euronext, Découverte 1,99 € jusqu'à 500 € puis 0,60 % au-delà ; sur PEA, PEA 18-25 ans et PEA-PME, frais plafonnés à 0,5 % du montant total de l'ordre",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-decouverte-cto",
+      "label": "BoursoBank Découverte",
+      "envelopes": ["cto"],
+      "kinds": ["buy"],
+      "brackets": [{ "up_to": 500, "fixed": 1.99 }, { "pct": 0.006 }],
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : courtage actions Euronext, Découverte 1,99 € jusqu'à 500 € puis 0,60 % au-delà",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-classic-cto",
+      "label": "BoursoBank Classic",
+      "envelopes": ["cto"],
+      "kinds": ["buy"],
+      "brackets": [{ "up_to": 1000, "fixed": 5.5 }, { "pct": 0.0048, "min": 8.95 }],
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : courtage actions Euronext, Classic (uniquement CTO) 5,50 € jusqu'à 1 000 € puis 0,48 % au-delà (avec un min de 8,95 €)",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-trader-pea",
+      "label": "BoursoBank Trader",
+      "envelopes": ["pea", "pea_pme"],
+      "kinds": ["buy"],
+      "brackets": [{ "up_to": 7750, "fixed": 16.65 }, { "pct": 0.0022 }],
+      "cap_pct": 0.005,
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : courtage actions Euronext, Trader 16,65 € jusqu'à 7 750 € puis 0,22 % au-delà ; sur PEA et PEA-PME, frais plafonnés à 0,5 % du montant total de l'ordre",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-trader-cto",
+      "label": "BoursoBank Trader",
+      "envelopes": ["cto"],
+      "kinds": ["buy"],
+      "brackets": [{ "up_to": 7750, "fixed": 16.65 }, { "pct": 0.0022 }],
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : courtage actions Euronext, Trader 16,65 € jusqu'à 7 750 € puis 0,22 % au-delà",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-ultimate-trader-pea",
+      "label": "BoursoBank Ultimate Trader",
+      "envelopes": ["pea", "pea_pme"],
+      "kinds": ["buy"],
+      "brackets": [{ "up_to": 10000, "fixed": 9.9 }, { "pct": 0.0012 }],
+      "cap_pct": 0.005,
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : courtage actions Euronext, Ultimate Trader 9,90 € jusqu'à 10 000 € puis 0,12 % au-delà ; sur PEA et PEA-PME, frais plafonnés à 0,5 % du montant total de l'ordre (forfait de 119 €/mois sous 30 ordres, p. 23, hors frais par ordre)",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-ultimate-trader-cto",
+      "label": "BoursoBank Ultimate Trader",
+      "envelopes": ["cto"],
+      "kinds": ["buy"],
+      "brackets": [{ "up_to": 10000, "fixed": 9.9 }, { "pct": 0.0012 }],
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : courtage actions Euronext, Ultimate Trader 9,90 € jusqu'à 10 000 € puis 0,12 % au-delà (forfait de 119 €/mois sous 30 ordres, p. 23, hors frais par ordre)",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-etf-boursomarkets",
+      "label": "BoursoBank ETF Boursomarkets",
+      "envelopes": ["pea", "pea_pme", "cto"],
+      "kinds": ["buy"],
+      "brackets": [{}],
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026 : ETF des produits Boursomarkets 0 € de courtage par ordre à l'achat (p. 20), ordre minimum 100 € (p. 23) ; partenaire Amundi (page Boursomarkets)",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "boursobank-plan-epargne",
+      "label": "BoursoBank Plan d'épargne",
+      "envelopes": ["pea", "cto"],
+      "kinds": ["buy"],
+      "brackets": [{}],
+      "source": {
+        "what": "Brochure tarifaire BoursoBank, tarifs applicables au 5 octobre 2026, p. 20 : Plan d'Épargne, droits d'entrée 0 €, commission de négociation gratuite, minimum 10 € par fonds et par mois (frais de gestion : voir DIC)",
+        "url": "https://s.brsimg.com/content/brochure_tarifaire/boursorama_bt.pdf",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "linxea-spirit-2",
+      "label": "Linxea Spirit 2",
+      "envelopes": ["assurance_vie"],
+      "kinds": ["deposit", "buy"],
+      "brackets": [{}],
+      "source": {
+        "what": "Linxea Spirit 2 : 0 % de frais de versement et d'arbitrage en ligne (hors SCPI, SCI, ETF, FCPR et actions), versement programmé dès 100 €/mois",
+        "url": "https://www.linxea.com/assurance-vie/linxea-spirit-2",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "linxea-spirit-2-etf",
+      "label": "Linxea Spirit 2 · ETF",
+      "envelopes": ["assurance_vie"],
+      "kinds": ["buy"],
+      "brackets": [{ "pct": 0.0006 }],
+      "source": {
+        "what": "Linxea Spirit 2 : transactions ETF / ETC 0,06 %",
+        "url": "https://www.linxea.com/assurance-vie/linxea-spirit-2",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "linxea-avenir-2",
+      "label": "Linxea Avenir 2",
+      "envelopes": ["assurance_vie"],
+      "kinds": ["deposit", "buy"],
+      "brackets": [{}],
+      "source": {
+        "what": "Linxea Avenir 2 : 0 % de frais de versement en ligne (hors SCPI, SCI, ETF, FCPR), versement programmé dès 50 €/mois",
+        "url": "https://www.linxea.com/epargne/assurance-vie/linxea-avenir",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "linxea-avenir-2-etf",
+      "label": "Linxea Avenir 2 · ETF",
+      "envelopes": ["assurance_vie"],
+      "kinds": ["buy"],
+      "brackets": [{ "pct": 0.001 }],
+      "source": {
+        "what": "Linxea Avenir 2 : transactions ETF 0,1 % (hors gestion pilotée)",
+        "url": "https://www.linxea.com/epargne/assurance-vie/linxea-avenir",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "lucya-cardif",
+      "label": "Lucya Cardif",
+      "envelopes": ["assurance_vie"],
+      "kinds": ["deposit", "buy"],
+      "brackets": [{}],
+      "source": {
+        "what": "Les frais de l'assurance-vie, contrat Lucya Cardif (Cardif, mise à jour octobre 2026) : frais sur versement 0 % maximum (hors ETF et titres vifs actions)",
+        "url": "https://document-information-cle.cardif.fr/documents/18841382/18862686/Lucya%20Cardif/1a51042c-c193-ac25-1e7f-a81984c03716",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "lucya-cardif-etf",
+      "label": "Lucya Cardif · ETF",
+      "envelopes": ["assurance_vie"],
+      "kinds": ["buy"],
+      "brackets": [{ "pct": 0.001 }],
+      "source": {
+        "what": "Les frais de l'assurance-vie, contrat Lucya Cardif (Cardif, mise à jour octobre 2026) : versements et arbitrages sur ETF et titres vifs actions, frais sur opération financière de 0,10 % maximum",
+        "url": "https://document-information-cle.cardif.fr/documents/18841382/18862686/Lucya%20Cardif/1a51042c-c193-ac25-1e7f-a81984c03716",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "linxea-spirit-per",
+      "label": "Linxea Spirit PER",
+      "envelopes": ["per"],
+      "kinds": ["deposit", "buy"],
+      "brackets": [{}],
+      "source": {
+        "what": "Linxea Spirit PER : versement 0 %, arbitrage en ligne 0 % (hors SCPI, SCI, ETF, FCPR et actions), versement programmé dès 50 € par mois",
+        "url": "https://www.linxea.com/per/linxea-spirit-per/",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "linxea-spirit-per-etf",
+      "label": "Linxea Spirit PER · ETF",
+      "envelopes": ["per"],
+      "kinds": ["buy"],
+      "brackets": [{ "pct": 0.0006 }],
+      "source": {
+        "what": "Linxea Spirit PER : transactions ETF / ETC 0,06 %",
+        "url": "https://www.linxea.com/per/linxea-spirit-per/",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "lucya-cardif-per",
+      "label": "Lucya Cardif PER",
+      "envelopes": ["per"],
+      "kinds": ["deposit", "buy"],
+      "brackets": [{}],
+      "source": {
+        "what": "Les frais du PER assurantiel, contrat Lucya Cardif PER (Cardif, mise à jour octobre 2026) : frais sur versement 0 % (hors ETF et titres vifs actions)",
+        "url": "https://document-information-cle.cardif.fr/documents/18841382/18862686/Lucya%20Cardif%20PER/8690dac5-d915-cc4d-967b-d4670d99d429",
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "lucya-cardif-per-etf",
+      "label": "Lucya Cardif PER · ETF",
+      "envelopes": ["per"],
+      "kinds": ["buy"],
+      "brackets": [{ "pct": 0.001 }],
+      "source": {
+        "what": "Les frais du PER assurantiel, contrat Lucya Cardif PER (Cardif, mise à jour octobre 2026) : versements et arbitrages sur ETF et titres vifs actions, frais sur opération financière de 0,10 % maximum",
+        "url": "https://document-information-cle.cardif.fr/documents/18841382/18862686/Lucya%20Cardif%20PER/8690dac5-d915-cc4d-967b-d4670d99d429",
+        "date": "2026-11-12"
+      }
+    }
+  ]
+}
