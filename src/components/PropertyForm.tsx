@@ -3,6 +3,7 @@ import { invoke } from "../invoke-adapter";
 import type { PropertyUpdate } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { todayLocalIso } from "../utils/dates";
+import { applyOps, operationError, valuationOp } from "../utils/operations";
 import { AmountInput, Button, Money, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
 
@@ -72,10 +73,13 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
   );
 }
 
-/** Nouvelle estimation d'un bien : valeur estimée et capital restant dû, datés. */
+/** Nouvelle estimation d'un bien : valeur estimée et capital restant dû,
+ *  datés, en une opération (relevé de bien). */
 export function PropertyUpdateSheet({
-  propertyId, label, last, currency, onClose, onSaved,
+  profileId, propertyId, label, last, currency, onClose, onSaved,
 }: {
+  /** Profil qui détient le bien (id local `propertyId`). */
+  profileId: string;
   propertyId: string;
   label: string;
   last: PropertyUpdate | null;
@@ -98,11 +102,11 @@ export function PropertyUpdateSheet({
     setBusy(true);
     setError(null);
     try {
-      await invoke("add_property_update", { propertyId, date, estimatedValue: v, crd: c });
+      await applyOps([valuationOp({ date, value: v, crd: c, targets: [{ profile_id: profileId, property_id: propertyId }] })], { profileId });
       onSaved();
       onClose();
-    } catch {
-      setError("L'estimation n'a pas été enregistrée. Réessaie.");
+    } catch (err) {
+      setError(operationError(err, "L'estimation n'a pas été enregistrée. Réessaie."));
       setBusy(false);
     }
   };

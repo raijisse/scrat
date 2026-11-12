@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { accountEntriesNewestFirst, buildOperations, sharesLabel } from "../accountHistory";
-import type { Entry, Position } from "../../types";
+import type { Entry, OperationRecord, Position } from "../../types";
 
 const e = (id: string, account_id: string, date: string, contribution = 0, balance = 0, modified_at?: string): Entry => ({
   id, account_id, date, contribution, balance, modified_at,
@@ -95,5 +95,56 @@ describe("buildOperations — journal typé (ux-d11)", () => {
     expect(sharesLabel(1)).toBe("+1 part");
     expect(sharesLabel(6)).toBe("+6 parts");
     expect(sharesLabel(-2)).toBe("−2 parts");
+  });
+});
+
+describe("buildOperations — opérations enregistrées (format 2)", () => {
+  const pea = { id: "pea", envelope_type: "pea" as const, initial_balance: 0 };
+  const stamp = "2026-11-01T09:00:00Z";
+  const rec = (o: Omit<OperationRecord, "created_at" | "modified_at">): OperationRecord => ({ ...o, created_at: stamp, modified_at: stamp });
+  const opEntry = (id: string, date: string, contribution: number, balance: number, operation_id: string): Entry => ({ ...e(id, "pea", date, contribution, balance), operation_id });
+
+  it("un achat financé = une seule ligne (parts, versement, règlement), modifiable ; le reste reste reconstitué", () => {
+    const entries = [e("e1", "pea", "2026-01-03", 1000, 1000), opEntry("d", "2026-03-01", 400, 1400, "buy1"), opEntry("r", "2026-03-01", 0, 200, "buy1")];
+    const positions = [pos({ shares: 5, shares_history: [{ date: "2026-01-03", shares: 2 }, { date: "2026-03-01", shares: 5 }] })];
+    const buy = rec({
+      id: "buy1", kind: "buy", date: "2026-03-01", account_id: "pea",
+      request: { kind: "buy", account_id: "pea", date: "2026-03-01", position_id: "p1", shares: 3, price: 400, deposit: 400, paid: true },
+      effects: [
+        { type: "entry", entry_id: "d" },
+        { type: "shares", position_id: "p1", date: "2026-03-01", delta: 3, row_created: true },
+        { type: "avg_cost", position_id: "p1", before: 400, after: 400, basis: 1200 },
+        { type: "entry", entry_id: "r" },
+      ],
+    });
+    const ops = buildOperations(pea, entries, positions, [], [buy]);
+    expect(ops.map((o) => [o.date, o.kind, o.amount ?? o.shares])).toEqual([
+      ["2026-03-01", "achat", 3],
+      ["2026-01-03", "versement", 1000],
+      ["2026-01-03", "achat", 2],
+    ]);
+    expect(ops[0].operation?.id).toBe("buy1");
+    expect(ops[0].cashDelta).toBe(-800);
+    expect(ops[0].entryId).toBeUndefined();
+    expect(ops[2].operation).toBeUndefined();
+  });
+
+  it("relevé : inchangé (masqué) ou « Relevé » avec l'écart ; correction : l'écart au solde d'avant", () => {
+    const releve = (id: string, date: string, balance: number, contribution = 0) =>
+      rec({ id, kind: "releve", date, account_id: "pea", request: { kind: "releve", account_id: "pea", date, balance, contribution }, effects: [] });
+    const fix = rec({ id: "c1", kind: "correction", date: "2026-04-01", account_id: "pea", request: { kind: "correction", account_id: "pea", date: "2026-04-01", balance: 90 }, effects: [] });
+    const entries = [
+      e("e1", "pea", "2026-01-03", 100, 100),
+      opEntry("a", "2026-02-01", 0, 100, "r1"),
+      opEntry("b", "2026-03-01", 50, 160, "r2"),
+      opEntry("c", "2026-04-01", 0, 90, "c1"),
+    ];
+    const ops = buildOperations(pea, entries, [], [], [releve("r1", "2026-02-01", 100), releve("r2", "2026-03-01", 160, 50), fix]);
+    expect(ops.map((o) => [o.kind, o.amount])).toEqual([["correction", -70], ["point", 60], ["releve", 0], ["versement", 100]]);
+  });
+
+  it("une saisie dont l'opération est inconnue reste reconstituée (ancienne)", () => {
+    const ops = buildOperations(pea, [opEntry("x", "2026-01-03", 100, 100, "perdue")], [], [], []);
+    expect(ops[0]).toMatchObject({ kind: "versement", entryId: "x" });
   });
 });

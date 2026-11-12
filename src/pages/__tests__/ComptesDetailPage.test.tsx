@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act, cleanup } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import type { DashboardData, Profile } from "../../types";
+import type { DashboardData, Entry, OperationRecord, Profile } from "../../types";
+import { ApiError } from "../../api-error";
 import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
 import samJson from "../../utils/__tests__/fixtures/sam.all.json";
 import { mergeProfiles } from "../../utils/mergeProfiles";
@@ -27,6 +28,7 @@ function appFrom(d: DashboardData) {
     accountReturns: d.account_returns, accountHistory: d.account_history, taxSavings: d.tax_savings, currency: d.currency,
     netWorth: d.net_worth, properties: d.properties, propertyUpdates: d.property_updates, history: d.history,
     households: d.households, everLoaded: true, currentProfile: "camille", profiles, reload, deleteEntry,
+    operations: d.operations ?? [],
   };
 }
 let app = appFrom(camille);
@@ -122,7 +124,7 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     expect(deleteEntry).toHaveBeenCalledTimes(1);
   });
 
-  it("Opération › Versement : Entrée enregistre, solde des espèces recalculé", async () => {
+  it("Opération › Versement : Entrée enregistre en une requête, solde calculé par le serveur", async () => {
     renderAt("pea");
     fireEvent.click(screen.getByRole("button", { name: "Opération" }));
     const dialog = screen.getByRole("dialog", { name: "Opération" });
@@ -130,7 +132,9 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     const input = within(dialog).getByLabelText("Montant versé");
     fireEvent.change(input, { target: { value: "100,50" } });
     await act(async () => { fireEvent.submit(input.closest("form")!); });
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", { accountId: "pea", date: todayLocalIso(), contribution: 100.5, balance: 230.5, deductible: false });
+    expect(invokeMock.mock.calls).toEqual([
+      ["apply_operation", { ops: [{ kind: "deposit", account_id: "pea", date: todayLocalIso(), amount: 100.5, deductible: false }], expectedCash: 130 }],
+    ]);
     expect(reload).toHaveBeenCalled();
   });
 
@@ -145,7 +149,7 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     const input = within(dialog).getByLabelText("Montant versé");
     fireEvent.change(input, { target: { value: "10" } });
     await act(async () => { fireEvent.submit(input.closest("form")!); });
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ contribution: 10 }));
+    expect(invokeMock).toHaveBeenCalledWith("apply_operation", expect.objectContaining({ ops: [expect.objectContaining({ kind: "deposit", amount: 10 })] }));
     expect(screen.getByRole("dialog", { name: "Opération" })).toBeInTheDocument();
     await act(async () => { release(); });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Opération" })).toBeNull());
@@ -169,14 +173,16 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     expect((within(op).getByLabelText("Cours d'achat") as HTMLInputElement).value).toMatch(/^\d+(,\d{1,4})?$/);
   });
 
-  it("Mettre à jour : un relevé = nouveau solde + part versée, en une saisie", async () => {
+  it("Mettre à jour : un relevé = nouveau solde + part versée, en une requête", async () => {
     renderAt("pea");
     fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
     const dialog = screen.getByRole("dialog", { name: "Mettre à jour les liquidités" });
     fireEvent.change(within(dialog).getByLabelText(/^Liquidités au/), { target: { value: "430" } });
     fireEvent.change(within(dialog).getByLabelText(/^Dont versé/), { target: { value: "300" } });
     await act(async () => { fireEvent.submit(dialog.querySelector("form")!); });
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ accountId: "pea", contribution: 300, balance: 430 }));
+    expect(invokeMock.mock.calls).toEqual([
+      ["apply_operation", { ops: [{ kind: "releve", account_id: "pea", date: todayLocalIso(), balance: 430, contribution: 300, deductible: false }], expectedCash: 130 }],
+    ]);
   });
 
   it("supprimer le compte : confirmation tapée, puis retour au patrimoine", async () => {
@@ -291,18 +297,16 @@ describe("Fiche compte — vue foyer", () => {
     expect(s.setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
   });
 
-  it("« Mettre à jour » écrit chez le titulaire (id local), sans quitter le foyer", async () => {
+  it("« Mettre à jour » écrit chez le titulaire (id local) en une requête, sans quitter le foyer", async () => {
     const s = foyer();
     renderAt("sam:livret-a", s);
     fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
     const dialog = screen.getByRole("dialog", { name: /Mettre à jour/ });
     fireEvent.change(within(dialog).getAllByRole("textbox")[0], { target: { value: "17 029" } });
     await act(async () => { fireEvent.submit(dialog.querySelector("form")!); });
-    const cmds = invokeMock.mock.calls.map((c) => c[0]);
-    expect(cmds).toEqual(["set_current_profile", "add_entry", "set_current_profile"]);
-    expect(invokeMock.mock.calls[0][1]).toEqual({ profileId: "sam" });
-    expect(invokeMock.mock.calls[1][1]).toMatchObject({ accountId: "livret-a", balance: 17029 });
-    expect(invokeMock.mock.calls[2][1]).toEqual({ profileId: "camille" });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock.mock.calls[0][0]).toBe("apply_operation");
+    expect(invokeMock.mock.calls[0][1]).toMatchObject({ profileId: "sam", ops: [{ kind: "releve", account_id: "livret-a", balance: 17029 }] });
     expect(s.setScope).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalled();
   });
@@ -313,7 +317,129 @@ describe("Fiche compte — vue foyer", () => {
     const op = screen.getByRole("dialog", { name: "Opération" });
     fireEvent.change(within(op).getByLabelText(/Montant/), { target: { value: "100" } });
     await act(async () => { fireEvent.submit(op.querySelector("form")!); });
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ accountId: "livret-a", contribution: 100 }));
-    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(["set_current_profile", "add_entry", "set_current_profile"]);
+    expect(invokeMock.mock.calls).toEqual([
+      ["apply_operation", expect.objectContaining({ profileId: "sam", ops: [expect.objectContaining({ kind: "deposit", account_id: "livret-a", amount: 100 })] })],
+    ]);
+  });
+});
+
+describe("Fiche compte — un geste = une requête", () => {
+  it("Achat daté : une opération ; avant le dernier relevé, les parts seules bougent", async () => {
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("button", { name: "Opération" }));
+    const op = screen.getByRole("dialog", { name: "Opération" });
+    fireEvent.click(within(op).getByRole("tab", { name: "Achat" }));
+    fireEvent.change(within(op).getByLabelText("Parts"), { target: { value: "1" } });
+    fireEvent.change(within(op).getByLabelText("Cours d'achat"), { target: { value: "500" } });
+    fireEvent.change(within(op).getByLabelText(/^Date/), { target: { value: "2026-09-15" } });
+    expect(within(op).getByText(/Avant le dernier relevé \(le 3 octobre 2026\) : parts seules/)).toBeInTheDocument();
+    expect(within(op).queryByLabelText("Versement préalable")).toBeNull();
+    await act(async () => { fireEvent.submit(op.querySelector("form")!); });
+    expect(invokeMock.mock.calls).toEqual([
+      ["apply_operation", {
+        ops: [{ kind: "buy", account_id: "pea", date: "2026-09-15", position_id: camille.positions[0].id, shares: 1, price: 500, deposit: 0, paid: true }],
+        expectedCash: 130,
+      }],
+    ]);
+  });
+
+  it("Achat : pas avant le début de l'historique des parts (3 janvier 2025)", () => {
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("button", { name: "Opération" }));
+    const op = screen.getByRole("dialog", { name: "Opération" });
+    fireEvent.click(within(op).getByRole("tab", { name: "Vente" }));
+    const date = within(op).getByLabelText(/^Date/);
+    expect(date).toHaveAttribute("min", "2025-01-03");
+    fireEvent.change(date, { target: { value: "2024-12-31" } });
+    expect(date).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("espèces vues périmées (409) : message court, la feuille reste ouverte", async () => {
+    invokeMock.mockRejectedValueOnce(new ApiError(409, "Les espèces de ce compte ont changé entre-temps : recharge puis recommence."));
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("button", { name: "Opération" }));
+    const op = screen.getByRole("dialog", { name: "Opération" });
+    fireEvent.change(within(op).getByLabelText("Montant versé"), { target: { value: "10" } });
+    await act(async () => { fireEvent.submit(op.querySelector("form")!); });
+    expect(within(op).getByRole("alert")).toHaveTextContent("Le solde a changé entre-temps, recharge la page.");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("Corriger une ligne : parts, PRU et classe d'actif en une requête", async () => {
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("row", { name: /CW8\.PA : détail et actions/ }));
+    const sheet = screen.getByRole("dialog", { name: "CW8.PA" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Corriger" }));
+    fireEvent.change(within(sheet).getByLabelText("Parts"), { target: { value: "26" } });
+    fireEvent.change(within(sheet).getByLabelText("Classe d'actifs"), { target: { value: "bonds" } });
+    await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+    expect(invokeMock.mock.calls).toEqual([
+      ["apply_operation", { ops: [{ kind: "position_fix", position_id: camille.positions[0].id, shares: 26, avg_cost: 468, asset_class: "bonds" }] }],
+    ]);
+  });
+});
+
+describe("Fiche compte — journal modifiable", () => {
+  // Un versement enregistré par le serveur (format 2) : saisie liée à son opération.
+  const opEntry: Entry = { id: "e-op", account_id: "pea", date: "2026-10-20", contribution: 100, balance: 230, deductible: false, operation_id: "op-dep" };
+  const record: OperationRecord = {
+    id: "op-dep", kind: "deposit", date: "2026-10-20", account_id: "pea",
+    request: { kind: "deposit", account_id: "pea", date: "2026-10-20", amount: 100, deductible: false },
+    effects: [{ type: "entry", entry_id: "e-op" }], created_at: "2026-10-20T09:00:00Z", modified_at: "2026-10-20T09:00:00Z",
+  };
+  const withOp = (): DashboardData => ({ ...camille, entries: [...camille.entries, opEntry], operations: [record] });
+
+  it("une opération enregistrée se modifie : feuille pré-remplie, une requête PUT", async () => {
+    app = appFrom(withOp());
+    renderAt("pea");
+    const row = screen.getAllByTestId("op-row")[0];
+    expect(flat(row.textContent)).toMatch(/20 oct\. 2026.*Versement.*\+100,00/);
+    fireEvent.click(row);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Versement" })).getByRole("button", { name: "Modifier" }));
+    const edit = screen.getByRole("dialog", { name: "Modifier le versement" });
+    expect(within(edit).queryByRole("tab")).toBeNull();
+    const input = within(edit).getByLabelText("Montant versé") as HTMLInputElement;
+    expect(input.value).toBe("100");
+    expect((within(edit).getByLabelText(/^Date/) as HTMLInputElement).value).toBe("2026-10-20");
+    fireEvent.change(input, { target: { value: "150" } });
+    await act(async () => { fireEvent.submit(edit.querySelector("form")!); });
+    expect(invokeMock.mock.calls).toEqual([
+      ["update_operation", { operationId: "op-dep", op: { kind: "deposit", account_id: "pea", date: "2026-10-20", amount: 150, deductible: false }, expectedCash: 230 }],
+    ]);
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("une opération enregistrée se supprime d'une requête DELETE", async () => {
+    app = appFrom(withOp());
+    renderAt("pea");
+    fireEvent.click(screen.getAllByTestId("op-row")[0]);
+    const dialog = screen.getByRole("dialog", { name: "Versement" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Supprimer l'opération" }));
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Confirmer la suppression" })); });
+    expect(invokeMock.mock.calls).toEqual([["delete_operation", { operationId: "op-dep" }]]);
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it("une saisie ancienne reste supprimable par l'ancienne route, sans « Modifier »", () => {
+    app = appFrom(withOp());
+    renderAt("pea");
+    fireEvent.click(screen.getAllByTestId("op-row")[1]);
+    const dialog = screen.getByRole("dialog", { name: "Versement" });
+    expect(within(dialog).queryByRole("button", { name: "Modifier" })).toBeNull();
+    expect(within(dialog).getByText(/Saisie ancienne/)).toBeInTheDocument();
+  });
+
+  it("en foyer, l'opération du titulaire se modifie chez lui (ids locaux)", async () => {
+    const r = mergeProfiles([{ profileId: "camille", data: withOp() }, { profileId: "sam", data: sam }]);
+    if (!r.ok) throw new Error("fusion");
+    app = appFrom(r.data);
+    renderAt("camille:pea", scope({ scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, members: profiles }));
+    fireEvent.click(screen.getAllByTestId("op-row")[0]);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Versement" })).getByRole("button", { name: "Modifier" }));
+    const edit = screen.getByRole("dialog", { name: "Modifier le versement" });
+    await act(async () => { fireEvent.submit(edit.querySelector("form")!); });
+    expect(invokeMock.mock.calls).toEqual([
+      ["update_operation", { profileId: "camille", operationId: "op-dep", op: { kind: "deposit", account_id: "pea", date: "2026-10-20", amount: 100, deductible: false }, expectedCash: 230 }],
+    ]);
   });
 });

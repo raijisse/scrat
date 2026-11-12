@@ -17,9 +17,9 @@ import { useOwners } from "../components/patrimoine/AccountCells";
 import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
 import { EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
-import { OperationSheet, type OpTab } from "../components/patrimoine/OperationSheet";
-import { invokeAs } from "../components/point/pointWrites";
+import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
+import { lastAnchorDate } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
@@ -45,6 +45,7 @@ type Panel =
   | { kind: "update" }
   | { kind: "position"; line: PortfolioLine }
   | { kind: "journal"; op: Operation }
+  | { kind: "edit-op"; op: Operation }
   | { kind: "goal" }
   | { kind: "menu" }
   | { kind: "edit" }
@@ -77,9 +78,10 @@ export function ComptesDetailPage() {
   const account = app.accounts.find((a) => a.id === accountId);
   const today = todayLocalIso();
   const ops = useMemo(
-    () => (account ? buildOperations(account, app.entries, app.allPositions, app.dividendsReceived) : []),
-    [account, app.entries, app.allPositions, app.dividendsReceived],
+    () => (account ? buildOperations(account, app.entries, app.allPositions, app.dividendsReceived, app.operations ?? []) : []),
+    [account, app.entries, app.allPositions, app.dividendsReceived, app.operations],
   );
+  const operations = app.operations ?? [];
   if (!account) return <Navigate to={patrimoinePath()} replace />;
 
   const id = account.id;
@@ -93,6 +95,8 @@ export function ComptesDetailPage() {
   const balance = currentBalanceOf(account, app.projection?.per_account ?? []);
   const versed = versedNet(account, app.entries);
   const reading = lastReadingDate(id, app.entries);
+  // Borne des mouvements d'espèces : le dernier solde constaté (règle du serveur).
+  const anchor = lastAnchorDate(id, app.entries, operations);
   const m = app.maturities.find((x) => x.account_id === id);
   const maturity = maturityOf(account, m);
   const ceiling = ceilingOf(app.envelopeSummaries.find((e) => e.account_id === id));
@@ -137,12 +141,17 @@ export function ComptesDetailPage() {
   const writeBlock = write.reason === "foyer"
     ? chooseBtn
     : <span className="pat-field-hint">{write.reason === "lecture" ? "Lecture seule." : "Hors ligne : lecture seule."}</span>;
-  // En foyer, le titulaire est connu (id préfixé) : relevés et opérations
-  // s'écrivent chez lui sans quitter la vue, comme dans le point (writeAs).
-  const ownerRun = write.reason === "foyer" && ownerId ? invokeAs(ownerId, app.currentProfile) : undefined;
-  const canOperate = write.canWrite || !!ownerRun;
+  // En foyer, le titulaire est connu (id préfixé) : les opérations visent son
+  // profil directement, sans quitter la vue.
+  const writeTo = write.reason === "foyer" && ownerId ? ownerId : undefined;
+  const canOperate = write.canWrite || !!writeTo;
   const open = (p: Panel) => setPanel(p);
   const close = () => setPanel(null);
+  // Modifier une opération du journal : les aperçus partent des espèces d'avant
+  // elle, et sa propre saisie ne borne pas sa date.
+  const editing = panel?.kind === "edit-op" && panel.op.operation ? { record: panel.op.operation, cashDelta: panel.op.cashDelta ?? 0 } : null;
+  const editBound = editing ? lastAnchorDate(id, app.entries, operations, editing.record.id) : null;
+  const editable = (op: Operation) => !!op.operation && (op.operation.kind === "releve" || tabOfOperation(op.operation.kind) !== null);
   // Les feuilles attendent la relecture avant de se fermer : une opération
   // ouverte aussitôt après partirait sinon des espèces d'avant l'écriture.
   const done = async () => { await app.reload(); };
@@ -170,7 +179,7 @@ export function ComptesDetailPage() {
             <Button variant="secondary" icon="pencil" onClick={() => open({ kind: "update" })}>Mettre à jour</Button>
             <Button variant="primary" icon="plus" onClick={() => open({ kind: "op" })}>Opération</Button>
           </>
-        ) : ownerRun ? (
+        ) : writeTo ? (
           <>
             <IconButton icon="more" label="Gérer le compte" onClick={() => open({ kind: "menu" })} />
             <Button variant="secondary" icon="pencil" onClick={() => open({ kind: "update" })}>Mettre à jour</Button>
@@ -374,32 +383,51 @@ export function ComptesDetailPage() {
         <OperationSheet
           account={account}
           cash={cash}
-          lastDate={reading}
+          lastDate={anchor}
           lines={lines}
           initialTab={panel.tab}
           initialPositionId={panel.positionId}
           currency={app.currency}
           onClose={close}
           onDone={done}
-          run={ownerRun}
+          profileId={writeTo}
         />
       )}
       {panel?.kind === "update" && (
-        <UpdateBalanceSheet account={account} cash={cash} lastDate={reading} currency={app.currency} onClose={close} onDone={done} run={ownerRun} />
+        <UpdateBalanceSheet account={account} cash={cash} lastDate={anchor} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} />
+      )}
+      {editing && (
+        editing.record.kind === "releve" ? (
+          <UpdateBalanceSheet account={account} cash={cash} lastDate={editBound} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
+        ) : (
+          <OperationSheet account={account} cash={cash} lastDate={editBound} lines={lines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
+        )
       )}
       {panel?.kind === "position" && (
         <PositionSheet
           line={panel.line}
           currency={app.currency}
-          canWrite={write.canWrite}
+          canWrite={canOperate}
           writeBlock={writeBlock}
           onClose={close}
           onDone={done}
+          profileId={writeTo}
           onAction={(tab) => open({ kind: "op", tab, positionId: panel.line.position.id })}
         />
       )}
       {panel?.kind === "journal" && (
-        <OperationDetailSheet op={panel.op} currency={app.currency} canWrite={write.canWrite} writeBlock={writeBlock} onClose={close} onDelete={(entryId) => app.deleteEntry(entryId)} />
+        <OperationDetailSheet
+          op={panel.op}
+          currency={app.currency}
+          canOperate={canOperate}
+          canWriteLegacy={write.canWrite}
+          writeBlock={writeBlock}
+          profileId={writeTo}
+          onClose={close}
+          onEdit={editable(panel.op) ? () => open({ kind: "edit-op", op: panel.op }) : undefined}
+          onDeleteEntry={(entryId) => app.deleteEntry(entryId)}
+          onDone={done}
+        />
       )}
       {panel?.kind === "goal" && <GoalSheet account={account} onClose={close} onDone={done} />}
       {panel?.kind === "menu" && (

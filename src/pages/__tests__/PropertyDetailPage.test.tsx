@@ -63,14 +63,19 @@ describe("Fiche bien", () => {
     expect(flat(rows[1].textContent)).toMatch(/1er oct\. 2026.*322 500/);
   });
 
-  it("mise à jour : valeur et capital restant dû, pré-remplis", async () => {
+  it("mise à jour : valeur et capital restant dû, pré-remplis ; un relevé de bien en une requête", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
     const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
     expect((within(sheet).getByLabelText("Valeur estimée du bien") as HTMLInputElement).value).toBe("322500");
     fireEvent.change(within(sheet).getByLabelText("Capital restant dû"), { target: { value: "198 000" } });
     await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
-    expect(invokeMock).toHaveBeenCalledWith("add_property_update", expect.objectContaining({ propertyId: id, estimatedValue: 322500, crd: 198000 }));
+    expect(invokeMock.mock.calls).toEqual([
+      ["apply_operation", {
+        profileId: "camille",
+        ops: [{ kind: "property_valuation", date: expect.any(String), estimated_value: 322500, crd: 198000, targets: [{ profile_id: "camille", property_id: id }] }],
+      }],
+    ]);
     expect(reload).toHaveBeenCalled();
   });
 });

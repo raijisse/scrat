@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "../../invoke-adapter";
-import type { Account, PortfolioLine, Position, SearchResult } from "../../types";
+import type { Account, Op, OperationRecord, PortfolioLine, Position, SearchResult } from "../../types";
 import { AmountInput, Button, Callout, Chip, Money, Sheet, Tabs } from "../ui";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
@@ -8,16 +8,15 @@ import { fmtNumber } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
 import { holdsSecurities } from "../../utils/accountRows";
 import {
-  failureMessage, fundingOf, inputValue, planBuy, planCash, planNewLine, planReinvest, planSell, round2, settle, type WriteFn,
-  type Step,
-} from "./operations";
+  applyOps, buyOp, cashOp, coverageStart, fundingOf, inputValue, operationError, reinvestOp, round2, sellOp, settle, updateOp,
+} from "../../utils/operations";
 
 /**
  * « Opération » : une feuille à onglets, un seul formulaire par geste
  * (ux-d10) — Versement · Retrait · Achat · Vente · Dividende / Intérêts ·
- * Correction. Montants en AmountInput (virgule, clavier décimal), Entrée
- * valide. Les espèces sont celles de la dernière saisie : une date antérieure
- * au dernier relevé fausserait les soldes suivants, d'où la borne.
+ * Correction. Un geste = une opération envoyée en une requête ; le serveur
+ * calcule les soldes. Montants en AmountInput (virgule, clavier décimal),
+ * Entrée valide. Ouverte sur une opération du journal, elle la modifie.
  */
 
 export type OpTab = "versement" | "retrait" | "achat" | "vente" | "dividende" | "interets" | "correction";
@@ -32,6 +31,30 @@ const TAB_LABEL: Record<OpTab, string> = {
   correction: "Correction",
 };
 
+const EDIT_TITLE: Record<OpTab, string> = {
+  versement: "Modifier le versement",
+  retrait: "Modifier le retrait",
+  achat: "Modifier l'achat",
+  vente: "Modifier la vente",
+  dividende: "Modifier le dividende",
+  interets: "Modifier les intérêts",
+  correction: "Modifier la correction",
+};
+
+/** L'onglet qui modifie une opération du journal (null : pas par cette feuille). */
+export function tabOfOperation(kind: OperationRecord["kind"]): OpTab | null {
+  switch (kind) {
+    case "deposit": return "versement";
+    case "withdrawal": return "retrait";
+    case "interest": return "interets";
+    case "dividend": return "dividende";
+    case "correction": return "correction";
+    case "buy": return "achat";
+    case "sell": return "vente";
+    default: return null;
+  }
+}
+
 export function tabsFor(account: Pick<Account, "envelope_type" | "asset_class">, hasLines: boolean): OpTab[] {
   if (!holdsSecurities(account)) return ["versement", "retrait", "interets", "correction"];
   return hasLines
@@ -39,55 +62,99 @@ export function tabsFor(account: Pick<Account, "envelope_type" | "asset_class">,
     : ["versement", "retrait", "achat", "correction"];
 }
 
+export interface Editing {
+  record: OperationRecord;
+  /** Ce que l'opération a fait aux espèces : les aperçus partent d'avant elle. */
+  cashDelta: number;
+}
+
 interface Props {
   account: Account;
   /** Espèces actuelles (dernière saisie). */
   cash: number;
-  /** Date du dernier relevé : borne basse des dates saisissables. */
+  /** Dernier solde constaté : un mouvement d'espèces ne peut pas le précéder. */
   lastDate: string | null;
   lines: PortfolioLine[];
   initialTab?: OpTab;
   initialPositionId?: string;
   currency: string;
   onClose: () => void;
-  /** Après écriture (même partielle) : recharger. La feuille attend la fin du
-   *  rechargement avant de se fermer (espèces à jour pour l'opération suivante). */
+  /** Après écriture : recharger. La feuille attend la fin du rechargement
+   *  avant de se fermer (espèces à jour pour l'opération suivante). */
   onDone: () => void | Promise<void>;
-  /** Écriture : chez le titulaire en vue foyer (invokeAs) ; `invoke` sinon. */
-  run?: WriteFn;
+  /** Titulaire du compte en vue foyer ; profil courant sinon. */
+  profileId?: string;
+  /** Opération du journal à modifier : onglet et ligne figés. */
+  editing?: Editing;
 }
 
 const NEW_LINE = "__new__";
 
-export function OperationSheet({ account, cash, lastDate, lines, initialTab, initialPositionId, currency, onClose, onDone, run = invoke }: Props) {
+/** Champs d'une opération du journal, pour pré-remplir sa modification. */
+function prefill(req: Op | undefined) {
+  const r = req as Partial<Record<string, unknown>> | undefined;
+  const num = (k: string) => (typeof r?.[k] === "number" ? (r[k] as number) : null);
+  const reinvest = req?.kind === "dividend" ? req.reinvest : undefined;
+  return {
+    amount: req?.kind === "correction" ? inputValue(req.balance, 2) : inputValue(num("amount"), 2),
+    date: typeof r?.date === "string" ? (r.date as string) : null,
+    deductible: req?.kind === "deposit" ? !!req.deductible : true,
+    shares: inputValue(num("shares"), 6),
+    price: inputValue(reinvest?.price ?? num("price"), 4),
+    deposit: req?.kind === "buy" && (req.deposit ?? 0) > 0 ? inputValue(req.deposit, 2) : "",
+    divMode: (reinvest ? "reinvest" : "cash") as "cash" | "reinvest",
+    held: req?.kind === "buy" ? req.paid === false : null,
+  };
+}
+
+/** La ligne visée par une opération du journal (ids de la vue courante). */
+function lineOfRecord(record: OperationRecord | undefined): string | null {
+  const e = record?.effects.find((x) => x.type === "shares" || x.type === "position_created");
+  return e && "position_id" in e ? e.position_id : null;
+}
+
+export function OperationSheet({
+  account, cash: cashNow, lastDate, lines, initialTab, initialPositionId, currency, onClose, onDone, profileId, editing,
+}: Props) {
   const today = todayLocalIso();
-  const tabs = tabsFor(account, lines.length > 0);
-  const [tab, setTab] = useState<OpTab>(initialTab && tabs.includes(initialTab) ? initialTab : tabs[0]);
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(today);
-  const [deductible, setDeductible] = useState(true);
-  const [positionId, setPositionId] = useState(initialPositionId ?? lines[0]?.position.id ?? NEW_LINE);
-  const [shares, setShares] = useState("");
-  const [price, setPrice] = useState("");
-  const [deposit, setDeposit] = useState("");
-  const [divMode, setDivMode] = useState<"cash" | "reinvest">("cash");
+  const record = editing?.record;
+  const editTab = record ? tabOfOperation(record.kind) : null;
+  const tabs = editTab ? [editTab] : tabsFor(account, lines.length > 0);
+  const init = prefill(record?.request);
+  // En modification, les espèces d'avant l'opération : aperçus et bornes en partent.
+  const cash = editing ? round2(cashNow - editing.cashDelta) : cashNow;
+  const [tab, setTab] = useState<OpTab>(editTab ?? (initialTab && tabs.includes(initialTab) ? initialTab : tabs[0]));
+  const [amount, setAmount] = useState(init.amount);
+  const [date, setDate] = useState(init.date ?? today);
+  const [deductible, setDeductible] = useState(init.deductible);
+  const [positionId, setPositionId] = useState(lineOfRecord(record) ?? initialPositionId ?? lines[0]?.position.id ?? NEW_LINE);
+  const [shares, setShares] = useState(init.shares);
+  const [price, setPrice] = useState(init.price);
+  const [deposit, setDeposit] = useState(init.deposit);
+  const [divMode, setDivMode] = useState<"cash" | "reinvest">(init.divMode);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [pick, setPick] = useState<SearchResult | null>(null);
   // Compte qui n'a encore qu'un solde : ses premières lignes sont déjà détenues (rend10).
   const firstLines = lines.length === 0 && cash > 0;
-  const [held, setHeld] = useState(firstLines);
+  const [held, setHeld] = useState(init.held ?? firstLines);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Onglet et ligne déjà pré-remplis : une modification part de l'opération,
+  // et le double effet du StrictMode ne doit pas écraser la saisie.
+  const prefilled = useRef(record ? `${tab}|${positionId}` : "");
 
   const line = lines.find((l) => l.position.id === positionId) ?? null;
   const pos: Position | null = line?.position ?? null;
-  const isNew = tab === "achat" && (positionId === NEW_LINE || !pos);
+  const isNew = tab === "achat" && !record && (positionId === NEW_LINE || !pos);
 
   // Cours pré-rempli, arrondi (ux-m07), à chaque changement de ligne.
   useEffect(() => {
+    const key = `${tab}|${positionId}`;
+    if (key === prefilled.current) return;
+    prefilled.current = key;
     if ((tab === "achat" || tab === "vente" || tab === "dividende") && line) setPrice(inputValue(line.current_price ?? line.position.avg_cost));
     if (tab === "correction") setAmount(inputValue(cash, 2));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,15 +166,26 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
   const n = parseAmount(shares);
   const p = parseAmount(price);
   const dep = parseAmount(deposit);
-  const datedTab = tab === "versement" || tab === "retrait" || tab === "dividende" || tab === "interets" || tab === "correction";
-  const dateInvalid = datedTab && (!date || date > today || (lastDate != null && date < lastDate));
   const isPer = account.envelope_type === "per";
 
+  // Titres (achat, vente, réinvestissement) : datés à partir du début de
+  // l'historique des parts ; avant le dernier relevé, les parts seules bougent.
+  const titles = tab === "achat" || tab === "vente" || (tab === "dividende" && divMode === "reinvest");
+  const hasLines = lines.length > 0;
+  const coverage = hasLines ? coverageStart(lines.map((l) => l.position)) : null;
+  const sharesOnlyToday = titles && hasLines && coverage === null;
+  const opDate = sharesOnlyToday ? today : date;
+  const minDate = titles ? coverage : lastDate;
+  const dateInvalid = !opDate || opDate > today || (minDate != null && opDate < minDate);
+  const beforeReading = titles && lastDate != null && opDate < lastDate;
+
   const funding = fundingOf(n, p, cash);
-  const paid = !(isNew && held);
-  const needsDeposit = tab === "achat" && paid && funding.shortfall > 0;
+  const paid = !(tab === "achat" && (isNew ? held : init.held === true));
+  const needsDeposit = tab === "achat" && paid && !beforeReading && funding.shortfall > 0;
   const depositValue = needsDeposit && deposit === "" ? inputValue(funding.shortfall, 2) : deposit;
   const depositNum = needsDeposit ? (deposit === "" ? funding.shortfall : dep) : 0;
+  const soldBefore = record?.request.kind === "sell" ? record.request.shares : 0;
+  const heldShares = (pos?.shares ?? 0) + soldBefore;
 
   let invalid = busy || dateInvalid;
   if (tab === "versement" || tab === "retrait" || tab === "interets") invalid ||= !(x > 0);
@@ -115,7 +193,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
   if (tab === "correction") invalid ||= !Number.isFinite(x) || x < 0;
   if (tab === "dividende") invalid ||= !(x > 0) || (divMode === "reinvest" && (!pos || !(p > 0)));
   if (tab === "achat") invalid ||= !(n > 0) || !(p > 0) || (isNew && !pick) || (needsDeposit && !(depositNum >= funding.shortfall));
-  const oversell = tab === "vente" && pos != null && n > pos.shares + 1e-9;
+  const oversell = tab === "vente" && pos != null && n > heldShares + 1e-9;
   if (tab === "vente") invalid ||= !pos || !(n > 0) || !(p > 0) || oversell;
 
   const search = (value: string) => {
@@ -128,20 +206,39 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
     }, 300);
   };
 
-  function plan(): Step[] {
-    const base = { accountId: account.id, cash };
+  function build(): Op {
+    const base = { accountId: account.id, date: opDate };
     switch (tab) {
-      case "versement": return planCash("versement", { ...base, date, amount: x, deductible: isPer && deductible });
-      case "retrait": return planCash("retrait", { ...base, date, amount: x });
-      case "interets": return planCash("interets", { ...base, date, amount: x });
-      case "correction": return planCash("correction", { ...base, date, amount: x });
-      case "dividende": return divMode === "reinvest" && pos ? planReinvest(pos, x, p) : planCash("dividende", { ...base, date, amount: x });
+      case "versement": return cashOp("versement", { ...base, amount: x, deductible: isPer && deductible });
+      case "retrait": return cashOp("retrait", { ...base, amount: x });
+      case "interets": return cashOp("interets", { ...base, amount: x });
+      case "correction": return cashOp("correction", { ...base, amount: x });
+      case "dividende":
+        return divMode === "reinvest" && pos
+          ? reinvestOp({ ...base, positionId: pos.id, amount: x, price: p })
+          : cashOp("dividende", { ...base, amount: x });
       case "achat":
         return isNew
-          ? planNewLine({ ...base, date: today, ticker: pick!.symbol, label: pick!.name, shares: n, price: p, deposit: depositNum, paid })
-          : planBuy(pos!, { ...base, date: today, shares: n, price: p, deposit: depositNum });
-      case "vente": return planSell(pos!, { ...base, date: today, shares: n, price: p });
+          ? buyOp({
+              ...base, shares: n, price: p, deposit: depositNum, paid,
+              // Ligne crypto : classée crypto d'emblée, dans la même requête.
+              newLine: { ticker: pick!.symbol, label: pick!.name, assetClass: pick!.quote_type === "CRYPTOCURRENCY" ? "crypto" : undefined },
+            })
+          : buyOp({ ...base, positionId: pos!.id, shares: n, price: p, deposit: depositNum, paid });
+      case "vente": return sellOp({ ...base, positionId: pos!.id, shares: n, price: p });
     }
+  }
+
+  /** Une modification rejoue la demande d'origine : la ligne (nouvelle ou
+   *  détenue) et le règlement restent ceux de l'opération. */
+  function edited(req: Op, next: Op): Op {
+    if (req.kind === "buy" && next.kind === "buy") {
+      return { ...req, date: next.date, shares: next.shares, price: next.price, deposit: req.paid === false ? 0 : next.deposit };
+    }
+    if (req.kind === "dividend" && next.kind === "dividend" && req.reinvest) {
+      return { ...req, date: next.date, amount: next.amount, reinvest: { ...req.reinvest, price: next.reinvest?.price ?? req.reinvest.price } };
+    }
+    return next;
   }
 
   const submit = async (e?: FormEvent) => {
@@ -149,22 +246,14 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
     if (invalid) return;
     setBusy(true);
     setError(null);
-    const steps = plan();
-    const done: Step[] = [];
-    for (const s of steps) {
-      try {
-        const res = await run<Position | undefined>(s.cmd, s.args);
-        done.push(s);
-        // Ligne crypto : classée crypto d'emblée (au mieux, sans bloquer).
-        if (s.cmd === "add_position" && pick?.quote_type === "CRYPTOCURRENCY" && res?.id) {
-          try { await run("set_position_asset_class", { positionId: res.id, assetClass: "crypto" }); } catch { /* best effort */ }
-        }
-      } catch {
-        setError(failureMessage(done, s));
-        if (done.length > 0) await settle(onDone);
-        setBusy(false);
-        return;
-      }
+    try {
+      const op = build();
+      if (record) await updateOp(record.id, edited(record.request, op), { profileId, expectedCash: cashNow });
+      else await applyOps([op], { profileId, expectedCash: cashNow });
+    } catch (err) {
+      setError(operationError(err));
+      setBusy(false);
+      return;
     }
     await settle(onDone);
     setBusy(false);
@@ -186,10 +275,20 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
       {hint && <span className="pat-field-hint">{hint}</span>}
     </label>
   );
+  const dateHint = titles
+    ? sharesOnlyToday
+      ? "Historique des parts incomplet : datée du jour."
+      : beforeReading
+        ? `Avant le dernier relevé (le ${frenchDay(lastDate!)}) : parts seules, liquidités inchangées.`
+        : coverage ? `Au plus tôt le ${frenchDay(coverage)} (début de l'historique des parts).` : undefined
+    : lastDate ? `Au plus tôt le ${frenchDay(lastDate)} (dernier relevé).` : undefined;
   const dateField = field(
     "Date",
-    <input className="pat-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />,
-    lastDate ? `Au plus tôt le ${frenchDay(lastDate)} (dernier relevé).` : undefined,
+    <input
+      className="pat-input" type="date" value={opDate} min={minDate ?? undefined} max={today}
+      onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} disabled={sharesOnlyToday}
+    />,
+    dateHint,
   );
   const amountField = (label: string) =>
     field(label, <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="done" data-autofocus placeholder="0,00" />);
@@ -198,7 +297,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
   );
   const lineSelect = (withNew: boolean) => (
     field("Ligne", (
-      <select className="pat-input" value={positionId} onChange={(e) => setPositionId(e.target.value)}>
+      <select className="pat-input" value={positionId} onChange={(e) => setPositionId(e.target.value)} disabled={!!record}>
         {lines.map((l) => <option key={l.position.id} value={l.position.id}>{l.position.ticker} — {l.position.label}</option>)}
         {withNew && <option value={NEW_LINE}>Nouvelle ligne…</option>}
       </select>
@@ -210,7 +309,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
     <Sheet
       open
       onClose={onClose}
-      title="Opération"
+      title={record ? EDIT_TITLE[tab] : "Opération"}
       description={account.label}
       dismissible={!busy}
       footer={
@@ -220,13 +319,15 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
         </div>
       }
     >
-      <Tabs<OpTab>
-        className="pat-tabs"
-        label="Type d'opération"
-        value={tab}
-        onChange={(t) => { setTab(t); setError(null); setNotice(null); if (t !== "correction") setAmount(""); }}
-        items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))}
-      />
+      {!record && (
+        <Tabs<OpTab>
+          className="pat-tabs"
+          label="Type d'opération"
+          value={tab}
+          onChange={(t) => { setTab(t); setError(null); setNotice(null); if (t !== "correction") setAmount(""); }}
+          items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))}
+        />
+      )}
       <form id="op-form" className="pat-form" onSubmit={submit} noValidate>
         {notice && <Callout icon="checkc">{notice}</Callout>}
 
@@ -263,7 +364,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
             {field(
               holdsSecurities(account) ? "Liquidités réelles" : "Nouveau solde",
               <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} />,
-              <>Aujourd'hui : <Money value={cash} currency={currency} decimals={2} /> · l'écart compte comme gain ou perte.</>,
+              <>{record ? "Avant : " : "Aujourd'hui : "}<Money value={cash} currency={currency} decimals={2} /> · l'écart compte comme gain ou perte.</>,
             )}
             {dateField}
             {Number.isFinite(x) && Math.abs(x - cash) >= 0.005 && (
@@ -278,13 +379,14 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
             {amountField("Montant du dividende")}
             <div className="pat-field" role="radiogroup" aria-label="Destination">
               <span>Destination</span>
-              <label className="pat-check"><input type="radio" name="div" checked={divMode === "cash"} onChange={() => setDivMode("cash")} /> Reçu en espèces</label>
-              <label className="pat-check"><input type="radio" name="div" checked={divMode === "reinvest"} onChange={() => setDivMode("reinvest")} /> Réinvesti dans une ligne</label>
+              <label className="pat-check"><input type="radio" name="div" checked={divMode === "cash"} disabled={!!record} onChange={() => setDivMode("cash")} /> Reçu en espèces</label>
+              <label className="pat-check"><input type="radio" name="div" checked={divMode === "reinvest"} disabled={!!record} onChange={() => setDivMode("reinvest")} /> Réinvesti dans une ligne</label>
             </div>
             {divMode === "reinvest" ? (
               <>
                 {lineSelect(false)}
                 {field("Cours de réinvestissement", <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} />)}
+                {dateField}
               </>
             ) : (
               <>
@@ -296,7 +398,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
         )}
         {tab === "achat" && (
           <>
-            {lines.length > 0 && lineSelect(true)}
+            {lines.length > 0 && lineSelect(!record)}
             {isNew && (
               <>
                 {firstLines && (
@@ -326,31 +428,31 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
             )}
             <div className="pat-row2">
               {field("Parts", <AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} enterKeyHint="next" data-autofocus={!isNew || undefined} placeholder="ex. 12,5" />)}
-              {field(isNew && held ? "Prix de revient (PRU)" : "Cours d'achat", <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} placeholder="ex. 450,00" />)}
+              {field(!paid ? "Prix de revient (PRU)" : "Cours d'achat", <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} placeholder="ex. 450,00" />)}
             </div>
+            {dateField}
             {funding.cost > 0 && (
-              <div className="pat-sum"><span>{paid ? "Coût de l'achat" : "Valeur au prix de revient"}</span><Money value={funding.cost} currency={currency} decimals={2} /></div>
+              <div className="pat-sum"><span>{paid && !beforeReading ? "Coût de l'achat" : "Valeur au prix de revient"}</span><Money value={funding.cost} currency={currency} decimals={2} /></div>
             )}
             {needsDeposit && field(
               "Versement préalable",
               <AmountInput className="pat-input" value={depositValue} onChange={(raw) => setDeposit(raw)} />,
               <>Liquidités insuffisantes (<Money value={cash} currency={currency} decimals={2} />) : au moins <Money value={funding.shortfall} currency={currency} decimals={2} /> à verser, le surplus reste en espèces.</>,
             )}
-            <p className="pat-field-hint">Les parts sont datées du jour de la saisie.</p>
           </>
         )}
         {tab === "vente" && (
           <>
             {lineSelect(false)}
             <div className="pat-row2">
-              {field("Parts vendues", <AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} enterKeyHint="next" data-autofocus />, pos ? `Détenues : ${fmtNumber(pos.shares, { maxDecimals: 6 })}` : undefined)}
+              {field("Parts vendues", <AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} enterKeyHint="next" data-autofocus />, pos ? `Détenues : ${fmtNumber(heldShares, { maxDecimals: 6 })}` : undefined)}
               {field("Cours de vente", <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} />)}
             </div>
-            {oversell && <p className="pat-field-error">Tu ne détiens que {fmtNumber(pos!.shares, { maxDecimals: 6 })} parts.</p>}
+            {dateField}
+            {oversell && <p className="pat-field-error">Tu ne détiens que {fmtNumber(heldShares, { maxDecimals: 6 })} parts.</p>}
             {n > 0 && p > 0 && !oversell && (
               <div className="pat-sum"><span>Produit de la vente</span><Money value={n * p} currency={currency} decimals={2} /></div>
             )}
-            <p className="pat-field-hint">Les parts sont datées du jour de la saisie.</p>
           </>
         )}
         {error && <p className="pat-field-error" role="alert">{error}</p>}

@@ -9,7 +9,10 @@ import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
 import { OPERATION_LABEL, sharesLabel, type Operation } from "../../utils/accountHistory";
 import { holdsSecurities } from "../../utils/accountRows";
-import { inputValue, round2, round6, settle, type WriteFn } from "./operations";
+import {
+  applyOps, deleteOp, inputValue, operationError, positionFixOp, releveOp, round2, settle, updateOp,
+} from "../../utils/operations";
+import type { Editing } from "./OperationSheet";
 
 /** Pied standard d'une feuille : Annuler + action principale. */
 function Foot({ form, label, disabled, onClose }: { form: string; label: string; disabled: boolean; onClose: () => void }) {
@@ -22,23 +25,29 @@ function Foot({ form, label, disabled, onClose }: { form: string; label: string;
 }
 
 /**
- * « Mettre à jour » : le relevé du compte en une saisie — nouveau solde (ou
+ * « Mettre à jour » : le relevé du compte en une opération — nouveau solde (ou
  * liquidités) et la part versée depuis le dernier relevé. L'écart non versé
  * est de l'intérêt ou de l'effet marché ; c'est ce qui remplace l'ancien
- * formulaire « Versement + Solde » des livrets (ux-d10).
+ * formulaire « Versement + Solde » des livrets (ux-d10). Ouverte sur un relevé
+ * du journal, elle le modifie (ses lignes recomptées restent telles quelles).
  */
 export function UpdateBalanceSheet({
-  account, cash, lastDate, currency, onClose, onDone, run = invoke,
+  account, cash: cashNow, lastDate, currency, onClose, onDone, profileId, editing,
 }: {
   account: Account; cash: number; lastDate: string | null; currency: string; onClose: () => void; onDone: () => void | Promise<void>;
-  /** Écriture : chez le titulaire en vue foyer (invokeAs) ; `invoke` sinon. */
-  run?: WriteFn;
+  /** Titulaire du compte en vue foyer ; profil courant sinon. */
+  profileId?: string;
+  editing?: Editing;
 }) {
   const today = todayLocalIso();
-  const [balance, setBalance] = useState(inputValue(cash, 2));
-  const [versed, setVersed] = useState("");
-  const [date, setDate] = useState(today);
-  const [deductible, setDeductible] = useState(true);
+  const req = editing?.record.request.kind === "releve" ? editing.record.request : null;
+  // En modification, les espèces d'avant le relevé : l'écart en part.
+  const cash = editing ? round2(cashNow - editing.cashDelta) : cashNow;
+  const [balance, setBalance] = useState(inputValue(req?.balance ?? cash, 2));
+  const [versed, setVersed] = useState(req?.contribution ? inputValue(req.contribution, 2) : "");
+  const [date, setDate] = useState(req?.date ?? today);
+  // Un versement PER non déductible le reste ; sinon, déductible par défaut.
+  const [deductible, setDeductible] = useState(!req || !!req.deductible || !((req.contribution ?? 0) > 0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const b = parseAmount(balance);
@@ -54,12 +63,17 @@ export function UpdateBalanceSheet({
     if (invalid) return;
     setBusy(true);
     setError(null);
+    const op = releveOp({ accountId: account.id, date, balance: b, contribution: v, deductible: isPer && v > 0 && deductible });
     try {
-      await run("add_entry", { accountId: account.id, date, contribution: round2(v), balance: round2(b), deductible: isPer && v > 0 && deductible });
+      if (editing && req && op.kind === "releve") {
+        await updateOp(editing.record.id, { ...req, date, balance: op.balance, contribution: op.contribution, deductible: op.deductible }, { profileId, expectedCash: cashNow });
+      } else {
+        await applyOps([op], { profileId, expectedCash: cashNow });
+      }
       await settle(onDone);
       onClose();
-    } catch {
-      setError("Le relevé n'a pas été enregistré. Réessaie.");
+    } catch (err) {
+      setError(operationError(err, "Le relevé n'a pas été enregistré. Réessaie."));
       setBusy(false);
     }
   };
@@ -68,7 +82,7 @@ export function UpdateBalanceSheet({
     <Sheet
       open
       onClose={onClose}
-      title={securities ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
+      title={editing ? "Modifier le relevé" : securities ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
       description={account.label}
       dismissible={!busy}
       footer={<Foot form="update-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={onClose} />}
@@ -110,7 +124,7 @@ export function UpdateBalanceSheet({
 
 /** Une ligne de portefeuille : détail, et Acheter / Vendre / Corriger (ux-m16). */
 export function PositionSheet({
-  line, currency, canWrite, writeBlock, onClose, onAction, onDone,
+  line, currency, canWrite, writeBlock, onClose, onAction, onDone, profileId,
 }: {
   line: PortfolioLine;
   currency: string;
@@ -120,6 +134,8 @@ export function PositionSheet({
   onClose: () => void;
   onAction: (tab: "achat" | "vente") => void;
   onDone: () => void | Promise<void>;
+  /** Titulaire du compte en vue foyer ; profil courant sinon. */
+  profileId?: string;
 }) {
   const p = line.position;
   const [editing, setEditing] = useState(false);
@@ -139,12 +155,11 @@ export function PositionSheet({
     setBusy(true);
     setError(null);
     try {
-      await invoke("update_position", { positionId: p.id, shares: round6(n), avgCost: c });
-      if ((p.asset_class ?? "") !== cls) await invoke("set_position_asset_class", { positionId: p.id, assetClass: cls || null });
+      await applyOps([positionFixOp(p, { shares: n, avgCost: c, assetClass: cls })], { profileId });
       await settle(onDone);
       onClose();
-    } catch {
-      setError("La ligne n'a pas été mise à jour.");
+    } catch (err) {
+      setError(operationError(err, "La ligne n'a pas été mise à jour."));
       setBusy(false);
     }
   };
@@ -206,52 +221,85 @@ export function PositionSheet({
   );
 }
 
-/** Une opération du journal : détail, et suppression d'une saisie d'espèces. */
+/**
+ * Une opération du journal : détail, puis Modifier / Supprimer. Une opération
+ * enregistrée se modifie ou se supprime en une requête ; une saisie d'avant le
+ * journal se supprime par l'ancienne route (la ressaisir la corrige).
+ */
 export function OperationDetailSheet({
-  op, currency, canWrite, writeBlock, onClose, onDelete,
+  op, currency, canOperate, canWriteLegacy, writeBlock, profileId, onClose, onEdit, onDeleteEntry, onDone,
 }: {
   op: Operation;
   currency: string;
-  canWrite: boolean;
+  /** Écrire une opération : profil courant, ou titulaire en vue foyer. */
+  canOperate: boolean;
+  /** Supprimer une saisie ancienne : profil courant seulement. */
+  canWriteLegacy: boolean;
   writeBlock: ReactNode;
+  profileId?: string;
   onClose: () => void;
-  onDelete: (entryId: string) => Promise<void>;
+  /** Ouvre la modification ; absent : l'opération se supprime seulement. */
+  onEdit?: () => void;
+  onDeleteEntry: (entryId: string) => Promise<void>;
+  onDone: () => void | Promise<void>;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const record = op.operation;
   const remove = async () => {
-    if (!op.entryId) return;
+    if (!record && !op.entryId) return;
     if (!confirm) { setConfirm(true); return; }
     setBusy(true);
+    setError(null);
     try {
-      await onDelete(op.entryId);
+      if (record) {
+        await deleteOp(record.id, { profileId });
+        await settle(onDone);
+      } else {
+        await onDeleteEntry(op.entryId!);
+      }
       onClose();
-    } catch {
-      setError("La suppression a échoué.");
+    } catch (err) {
+      setError(operationError(err, "La suppression a échoué."));
       setBusy(false);
     }
   };
+  const deleteButton = (
+    <Button variant="danger" icon="x" onClick={remove} disabled={busy}>{confirm ? "Confirmer la suppression" : "Supprimer l'opération"}</Button>
+  );
+  let actions: ReactNode;
+  if (record) {
+    actions = canOperate ? (
+      <div className="pat-sheet-foot">
+        {onEdit && <Button variant="secondary" icon="pencil" onClick={onEdit} disabled={busy}>Modifier</Button>}
+        {deleteButton}
+      </div>
+    ) : <div className="pat-sheet-foot">{writeBlock}</div>;
+  } else if (!op.entryId) {
+    actions = <p className="pat-field-hint">Un mouvement de titres se corrige depuis la ligne (Positions › la ligne › Corriger).</p>;
+  } else if (canWriteLegacy) {
+    actions = (
+      <>
+        <p className="pat-field-hint">Saisie ancienne : pour la corriger, supprime-la puis ressaisis-la.</p>
+        <div className="pat-sheet-foot">{deleteButton}</div>
+      </>
+    );
+  } else {
+    actions = <div className="pat-sheet-foot">{writeBlock}</div>;
+  }
   return (
     <Sheet open onClose={onClose} title={OPERATION_LABEL[op.kind]} description={fmtDate(op.date, "long")} dismissible={!busy}>
       <div className="pat-form">
         <KeyValueList
           rows={[
             { label: "Détail", value: <RichText parts={op.detail} currency={currency} /> },
-            op.amount != null
-              ? { label: "Montant", value: <Money value={op.amount} currency={currency} decimals={2} signed /> }
-              : { label: "Parts", value: <span className="num">{sharesLabel(op.shares ?? 0)}</span> },
+            ...(op.amount != null
+              ? [{ label: "Montant", value: <Money value={op.amount} currency={currency} decimals={2} signed /> }]
+              : op.shares != null ? [{ label: "Parts", value: <span className="num">{sharesLabel(op.shares)}</span> }] : []),
           ]}
         />
-        {!op.entryId ? (
-          <p className="pat-field-hint">Un mouvement de titres se corrige depuis la ligne (Positions › la ligne › Corriger).</p>
-        ) : canWrite ? (
-          <div className="pat-sheet-foot">
-            <Button variant="danger" icon="x" onClick={remove} disabled={busy}>{confirm ? "Confirmer la suppression" : "Supprimer l'opération"}</Button>
-          </div>
-        ) : (
-          <div className="pat-sheet-foot">{writeBlock}</div>
-        )}
+        {actions}
         {error && <p className="pat-field-error" role="alert">{error}</p>}
       </div>
     </Sheet>

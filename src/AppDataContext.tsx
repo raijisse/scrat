@@ -16,7 +16,7 @@ import {
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
-  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels,
+  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord,
 } from "./types";
 
 interface AppData {
@@ -58,6 +58,8 @@ interface AppData {
   /** Niveaux des indices de comparaison (fenêtres d'un compte recalculées au front). */
   benchmarkLevels: BenchmarkLevels;
   dividendsReceived: DividendReceived[];
+  /** Journal des opérations (ids préfixés en foyer) ; vide avant le format 2. */
+  operations: OperationRecord[];
   currency: string;
   loading: boolean;
   /** iOS : Mac injoignable ET aucun instantané en cache → écran de secours. */
@@ -207,6 +209,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [periodPerf, setPeriodPerf] = useState<PeriodPerf | null>(null);
   const [benchmarkLevels, setBenchmarkLevels] = useState<BenchmarkLevels>({});
   const [dividendsReceived, setDividendsReceived] = useState<DividendReceived[]>([]);
+  const [operations, setOperations] = useState<OperationRecord[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   // Passe à true à la 1re lecture réussie de get_all_data : tant que c'est faux
@@ -243,9 +246,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   // profil pendant un chargement lent ne doit pas réafficher le foyer).
   const reloadSeq = useRef(0);
 
-  // Toujours le profil explicite, jamais « le courant » : writeAs (écriture
-  // chez l'autre membre du foyer) bascule le profil courant le temps d'écrire,
-  // et un rechargement de fond tombé pendant la bascule lirait l'autre profil.
+  // Toujours le profil explicite, jamais « le courant » : un rechargement de
+  // fond ne doit pas dépendre d'un profil courant qui change pendant qu'il tourne.
   const fetchProfile = useCallback<Fetch>(
     (profileId) => invoke<DashboardData>("get_all_data", { profileId }),
     [],
@@ -304,6 +306,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setPeriodPerf(data.period_perf ?? null);
       setBenchmarkLevels(data.benchmark_levels ?? {});
       setDividendsReceived(data.dividends_received ?? []);
+      setOperations(data.operations ?? []);
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
@@ -524,7 +527,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,

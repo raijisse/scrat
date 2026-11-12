@@ -167,7 +167,7 @@ export function PropertyDetailPage() {
       )}
 
       {updating && writeId && (
-        <PropertyUpdateSheet propertyId={writeId} label={property.label} last={last} currency={app.currency} onClose={() => setUpdating(false)} onSaved={() => void app.reload()} />
+        <PropertyUpdateSheet profileId={ownerOf(writeId)} propertyId={writeId} label={property.label} last={last} currency={app.currency} onClose={() => setUpdating(false)} onSaved={() => void app.reload()} />
       )}
     </div>
   );

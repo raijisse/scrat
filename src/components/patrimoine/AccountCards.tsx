@@ -169,7 +169,7 @@ export function PositionsCard({
 
 const OP_ICON: Record<OperationKind, GlyphName> = {
   versement: "in", retrait: "out", achat: "cart", vente: "coin", reglement: "cart", produit: "coin",
-  dividende: "coin", interets: "percent", correction: "pencil", initial: "spark", releve: "check",
+  dividende: "coin", interets: "percent", correction: "pencil", ligne: "pencil", point: "point", initial: "spark", releve: "check",
 };
 
 const PAGE = 8;
@@ -185,7 +185,7 @@ export function OperationsCard({ ops, currency, onOpen }: { ops: Operation[]; cu
   const amount = (o: Operation) =>
     o.amount != null
       ? <Money value={o.amount} currency={currency} decimals={2} signed />
-      : <span className="ops-shares">{sharesLabel(o.shares ?? 0)}</span>;
+      : o.shares != null ? <span className="ops-shares">{sharesLabel(o.shares)}</span> : <span className="u-faint">—</span>;
 
   return (
     <Card>
