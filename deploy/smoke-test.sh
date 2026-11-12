@@ -4,7 +4,7 @@
 # puis vérifie via curl que le serveur packagé démarre, sert le front et
 # applique l'authentification sur l'API.
 #
-# Vérifié dans src-tauri/src/web_server.rs et storage.rs avant d'écrire ce
+# Vérifié dans src-tauri/src/web_server.rs et storage/ avant d'écrire ce
 # script (ne pas se fier à la route/paramètres/réseau suivants sans relire le
 # code si web_server.rs change) :
 #   - Route "toutes les données" = `/api/all/{profile}` (PAS `/api/all` seul :
@@ -13,8 +13,8 @@
 #     par `auth_middleware`, web_server.rs ~L177-191).
 #   - Requête sans aucun token → 401 UNAUTHORIZED (branche `.ok_or(StatusCode::
 #     UNAUTHORIZED)` quand ni query ni header ne sont fournis).
-#   - `config.json` est le SEUL fichier à seeder : `storage::load_config()`,
-#     `load_profiles()` et `load_data(profile)` retombent tous sur des valeurs
+#   - `config.json` est le SEUL fichier à seeder : `Store::config_or_init()`,
+#     `Store::profiles()` et `Store::load_data(profile)` retombent tous sur des valeurs
 #     par défaut et se persistent eux-mêmes s'ils sont absents (pas d'erreur,
 #     pas de 500) — donc un profil arbitraire ("smoketest") fonctionne sans
 #     préexister dans profiles.json.
