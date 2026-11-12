@@ -45,6 +45,8 @@ urlencoding = "2"
 # Dockerfile racine. Uniquement avec la feature `sqlite` (serveur). Sans les
 # features par défaut, qui tirent la variante WebAssembly (sqlite-wasm-rs).
 rusqlite = { version = "0.42", default-features = false, features = ["bundled", "cache"], optional = true }
+# Empreinte sha256 des fichiers JSON importés (base périmée = refus). Pur Rust.
+sha2 = { version = "0.10", optional = true }
 
 [dev-dependencies]
 # tower::ServiceExt::oneshot drives build_router() in tests without binding a socket.
@@ -57,7 +59,7 @@ default = ["tauri-app"]
 tauri-app = ["dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-plugin-notification"]
 # Stockage SQLite, réservé au binaire serveur (jamais avec tauri-app) :
 #   cargo build --no-default-features --features sqlite --bin scrat-server
-sqlite = ["dep:rusqlite"]
+sqlite = ["dep:rusqlite", "dep:sha2"]
 
 [[bin]]
 name = "scrat"

@@ -313,6 +313,37 @@ pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: Nai
     Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants })
 }
 
+/// Les entrées du tableau de bord sans réseau ni écriture : données lues du
+/// store, cours (`quotes`) et clôtures (`prices`) fournis tels quels. Pour
+/// comparer deux backends (`--verify-storage`) : mêmes cours, mêmes clôtures,
+/// même jour → un écart ne peut venir que des données.
+pub fn frozen_inputs(
+    store: &dyn crate::storage::Store,
+    profile: &str,
+    quotes: &HashMap<String, quotes::QuoteData>,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<DashboardInputs, StorageError> {
+    let data = store.load_data(profile)?;
+    let benchmark_on = data.currency == "EUR" && data.accounts.iter().any(|a| a.envelope_type.is_investment());
+    let portfolios = build_portfolios(&data, quotes);
+    let history = HistoryParts::compute(&data, prices, &portfolio_values(&portfolios), today);
+    let benchmark = benchmark_on.then(|| BenchmarkInputs {
+        prices: prices.clone(),
+        live: crate::benchmark::BENCHMARK_TICKERS
+            .iter()
+            .filter_map(|t| quotes.get(*t).filter(|q| q.currency == "EUR").map(|q| (t.to_string(), q.price)))
+            .collect(),
+    });
+    let households = store.households()?.households;
+    let taxed: Vec<Household> = {
+        let ids: Vec<&str> = in_profile_households(&households, profile).iter().map(|h| h.id.as_str()).collect();
+        households.iter().filter(|h| ids.contains(&h.id.as_str())).cloned().collect()
+    };
+    let declarants = tax::load_declarant_data(store, &taxed);
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants })
+}
+
 /// Pure: the dashboard of `inputs.profile` on `today`. Same inputs, same
 /// output — whatever the storage backend they were read from.
 pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> DashboardData {
@@ -420,17 +451,9 @@ mod tests {
     }
 
     /// Entrées figées (sans réseau) : aucun cours en direct, cache de clôtures
-    /// vide — ce que fera le vérificateur de l'étape B3 avec deux backends.
+    /// vide — comme le vérificateur (`--verify-storage --offline`).
     fn frozen_inputs(store: &dyn Store, profile: &str, today: NaiveDate) -> DashboardInputs {
-        let data = store.load_data(profile).unwrap();
-        let portfolios = build_portfolios(&data, &HashMap::new());
-        let prices = PriceHistory::default();
-        let history = HistoryParts::compute(&data, &prices, &portfolio_values(&portfolios), today);
-        let households = store.households().unwrap().households;
-        let taxed: Vec<Household> = in_profile_households(&households, profile).into_iter().cloned().collect();
-        let declarants = tax::load_declarant_data(store, &taxed);
-        let benchmark = Some(BenchmarkInputs { prices, live: HashMap::new() });
-        DashboardInputs { profile: profile.into(), data, portfolios, history, benchmark, households, declarants }
+        super::frozen_inputs(store, profile, &HashMap::new(), &PriceHistory::default(), today).unwrap()
     }
 
     #[test]

@@ -31,6 +31,9 @@ pub fn resolve_data_dir(value: Option<String>) -> Result<PathBuf, String> {
     }
 }
 
+/// Fichiers globaux du dossier de données (hors `<profil>/data.json`).
+pub const GLOBAL_FILES: [&str; 4] = ["config.json", "households.json", "profiles.json", "shares.json"];
+
 fn lock(m: &Mutex<()>) -> MutexGuard<'_, ()> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -55,6 +58,26 @@ impl JsonStore {
     /// Ouvre un dossier sans jamais y écrire (import vers un autre backend).
     pub fn open_read_only(base: impl Into<PathBuf>) -> Self {
         JsonStore { read_only: true, ..JsonStore::new(base) }
+    }
+
+    /// Les fichiers qui portent les données de l'instance, relatifs au
+    /// dossier et triés : fichiers globaux présents, puis `<id>/data.json`
+    /// des profils qui ont des données. Ni copies `.bak`, ni cache, ni
+    /// corbeille. C'est ce que l'import SQLite lit et dont il prend l'empreinte.
+    pub fn source_files(&self) -> Result<Vec<String>, StorageError> {
+        let mut files: Vec<String> = GLOBAL_FILES
+            .iter()
+            .filter(|name| self.base.join(name).is_file())
+            .map(|name| name.to_string())
+            .collect();
+        files.extend(self.data_profiles()?.into_iter().map(|id| format!("{id}/data.json")));
+        files.sort();
+        Ok(files)
+    }
+
+    /// Écrit la configuration (`config.json`, code d'accès).
+    pub fn save_config(&self, config: &WebConfig) -> Result<(), StorageError> {
+        write_json_pretty(&self.config_path(), config)
     }
 
     fn config_path(&self) -> PathBuf {
@@ -203,8 +226,9 @@ fn undo_trash(undo: &[(PathBuf, PathBuf, bool)]) {
     }
 }
 
-/// JSON indenté, écrit dans un fichier temporaire puis renommé.
-fn write_json_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), StorageError> {
+/// JSON indenté, écrit dans un fichier temporaire puis renommé (format des
+/// fichiers de données : le retour en JSON, `--dump-json`, l'écrit aussi).
+pub(crate) fn write_json_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), StorageError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -255,10 +279,38 @@ impl Store for JsonStore {
         }
     }
 
+    fn config(&self) -> Result<Option<WebConfig>, StorageError> {
+        let path = self.config_path();
+        if !path.exists() {
+            return Ok(None);
+        }
+        Ok(Some(serde_json::from_str(&fs::read_to_string(&path)?)?))
+    }
+
     /// Profiles of this instance. A fresh install has none (and nothing is
     /// written here): the first profile is created by the onboarding.
     fn profiles(&self) -> Result<Vec<Profile>, StorageError> {
         Ok(self.load_profiles()?.profiles)
+    }
+
+    /// Les sous-dossiers `<id>/data.json` dont le nom est un id valide (ni
+    /// `_trash`, ni `_backups`, ni `cache`, ni fichiers parasites).
+    fn data_profiles(&self) -> Result<Vec<String>, StorageError> {
+        let entries = match fs::read_dir(&self.base) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut ids = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let Ok(id) = entry.file_name().into_string() else { continue };
+            if validate_profile_id(&id).is_ok() && entry.path().is_dir() && self.data_path(&id).is_file() {
+                ids.push(id);
+            }
+        }
+        ids.sort();
+        Ok(ids)
     }
 
     /// A profile exists if profiles.json lists it, or if it already has a

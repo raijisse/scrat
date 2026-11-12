@@ -880,12 +880,14 @@ async fn post_import(
 // ---------------------------------------------------------------------------
 
 /// Public liveness probe (no token): Docker HEALTHCHECK, reverse proxies,
-/// uptime monitors. Reveals only the version numbers.
-async fn healthz() -> Json<serde_json::Value> {
+/// uptime monitors. Reveals only the version numbers and the storage backend
+/// (`json` | `sqlite`, checked after a cutover).
+async fn healthz(backend: storage::Backend) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "schema_version": storage::SCHEMA_VERSION,
+        "storage": backend.as_str(),
     }))
 }
 
@@ -956,6 +958,7 @@ fn find_dist() -> Option<PathBuf> {
 pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Router {
     let auth = AuthState { token: Arc::new(token), store: ctx.store.clone() };
     let guard_store = ctx.store.clone();
+    let backend = ctx.store.backend();
 
     let api = Router::new()
         .route("/api/profiles", get(get_profiles))
@@ -1012,7 +1015,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route_layer(middleware::from_fn_with_state(guard_store, profile_guard))
         .route_layer(middleware::from_fn_with_state(auth, auth_middleware))
         // Added after route_layer → outside the auth middleware (and the guard).
-        .route("/healthz", get(healthz));
+        .route("/healthz", get(move || healthz(backend)));
 
     let app = match dist_dir {
         Some(dir) => {
@@ -1058,7 +1061,15 @@ pub fn start(ctx: AppCtx) {
             if created {
                 let url = first_login_url(std::env::var("SCRAT_PUBLIC_URL").ok().as_deref(), port, &config.web_token);
                 println!("Première connexion : {url}");
-                println!("  (ouvre ce lien une fois : le navigateur garde le code d'accès ; il est aussi dans config.json)");
+                match ctx.store.backend() {
+                    storage::Backend::Json => println!(
+                        "  (ouvre ce lien une fois : le navigateur garde le code d'accès ; il est aussi dans config.json)"
+                    ),
+                    storage::Backend::Sqlite => println!(
+                        "  (ouvre ce lien une fois : le navigateur garde le code d'accès ; \
+                         scrat-server --print-login-url le réaffiche)"
+                    ),
+                }
             }
 
             // Start the quote refresh loop (tickers of the listed profiles)

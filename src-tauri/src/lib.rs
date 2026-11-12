@@ -2,6 +2,7 @@ pub mod aggregation;
 pub mod allocation;
 pub mod backup;
 pub mod benchmark;
+pub mod cli;
 pub mod commands;
 pub mod ctx;
 pub mod envelopes;
@@ -17,6 +18,8 @@ pub mod sqlite_selftest;
 pub mod storage;
 #[cfg(test)]
 pub(crate) mod testutil;
+#[cfg(feature = "sqlite")]
+pub mod verify;
 pub mod web_server;
 
 // SQLite n'est lié qu'au binaire serveur : l'app Tauri est un client HTTP.

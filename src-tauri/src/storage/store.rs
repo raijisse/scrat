@@ -9,11 +9,31 @@ use super::model::{AppData, Households, Profile, ShareToken, ShareTokens, Storag
 use chrono::{DateTime, Utc};
 use std::path::{Path, PathBuf};
 
-/// Backend de persistance (exposé dans /healthz à l'étape B3).
+/// Backend de persistance (`SCRAT_STORAGE`, exposé dans /healthz).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
     Json,
     Sqlite,
+}
+
+impl Backend {
+    /// Le nom de `SCRAT_STORAGE` et de /healthz.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Backend::Json => "json",
+            Backend::Sqlite => "sqlite",
+        }
+    }
+
+    /// Valeur de `SCRAT_STORAGE` (lue par l'appelant) : absente ou vide →
+    /// JSON, le défaut ; toute autre valeur que `json` ou `sqlite` est refusée.
+    pub fn from_env(value: Option<&str>) -> Result<Backend, String> {
+        match value.map(str::trim) {
+            None | Some("") | Some("json") => Ok(Backend::Json),
+            Some("sqlite") => Ok(Backend::Sqlite),
+            Some(other) => Err(format!("SCRAT_STORAGE invalide : « {other} » (json ou sqlite)")),
+        }
+    }
 }
 
 pub trait Store: Send + Sync {
@@ -23,8 +43,12 @@ pub trait Store: Send + Sync {
     /// Configuration de l'instance, créée (avec un code d'accès neuf) au tout
     /// premier démarrage ; le booléen dit qu'elle vient d'être créée.
     fn config_or_init(&self) -> Result<(WebConfig, bool), StorageError>;
+    /// Configuration de l'instance si elle existe, sans jamais la créer.
+    fn config(&self) -> Result<Option<WebConfig>, StorageError>;
     /// Profils listés, dans leur ordre (le 1er = profil par défaut).
     fn profiles(&self) -> Result<Vec<Profile>, StorageError>;
+    /// Ids des profils qui ont des données (listés ou « dossier seul »), triés.
+    fn data_profiles(&self) -> Result<Vec<String>, StorageError>;
     /// Listé, ou avec des données (profil « dossier seul »). Id validé.
     fn profile_exists(&self, id: &str) -> Result<bool, StorageError>;
     /// Données d'un profil ; vides s'il n'a jamais été écrit (rien n'est créé).
@@ -37,7 +61,8 @@ pub trait Store: Send + Sync {
     /// ne sont appliqués que si `f` réussit. Les écritures sont sérialisées.
     fn write(&self, f: &mut dyn FnMut(&mut Uow<'_>) -> Result<(), StorageError>) -> Result<(), StorageError>;
     /// Copie brute de l'état courant dans `dest` (JSON : profils, foyers et
-    /// dossiers des profils listés ; SQLite : VACUUM INTO).
+    /// dossiers des profils listés ; SQLite : `scrat.db` par VACUUM INTO, plus
+    /// `export.json`, le même contenu au format d'export).
     fn snapshot(&self, dest: &Path) -> Result<(), StorageError>;
     /// Emplacement libre `<data_dir>/<dir>/<AAAA-MM-JJ_HHMMSS>-<name>[-n]`
     /// (corbeille, copies avant restauration). Rien n'est créé.

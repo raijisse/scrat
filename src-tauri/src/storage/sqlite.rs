@@ -345,6 +345,8 @@ fn col_opt<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<O
 pub struct SqliteStore {
     base: PathBuf,
     db: PathBuf,
+    /// Copies quotidiennes (serveur seulement, `with_daily_copies`).
+    daily: Option<DailyCopies>,
     /// Lecteurs inactifs (lecture seule), réutilisés d'une lecture à l'autre.
     /// Déclarés avant le rédacteur : fermés avant lui (ordre des champs), si
     /// bien que la dernière connexion fermée, celle qui peut écrire, reporte
@@ -352,6 +354,22 @@ pub struct SqliteStore {
     readers: Mutex<Vec<Connection>>,
     /// Seule connexion qui écrit : sérialise les écritures (et `config_or_init`).
     writer: Mutex<Connection>,
+}
+
+/// Dossier des copies quotidiennes de la base, dans le dossier de données.
+pub const DAILY_DIR: &str = "_backups/daily";
+
+/// Copies quotidiennes gardées par défaut (plan §10, point 12).
+pub const DAILY_KEEP: usize = 7;
+
+/// L'équivalent SQLite du `data.json.bak` quotidien : avant la première
+/// écriture du jour (et au démarrage), une copie cohérente de la base
+/// `_backups/daily/scrat-AAAA-MM-JJ.db`, les `keep` plus récentes gardées.
+struct DailyCopies {
+    dir: PathBuf,
+    keep: usize,
+    /// Dernier jour pour lequel la copie existe (évite un accès disque par écriture).
+    done: Mutex<Option<chrono::NaiveDate>>,
 }
 
 impl SqliteStore {
@@ -383,12 +401,117 @@ impl SqliteStore {
             return Err(StorageError::Database("clés étrangères inactives".into()));
         }
         ensure_schema(&writer)?;
-        Ok(SqliteStore { base, db, writer: Mutex::new(writer), readers: Mutex::new(Vec::new()) })
+        Ok(SqliteStore { base, db, daily: None, writer: Mutex::new(writer), readers: Mutex::new(Vec::new()) })
     }
 
     /// Le fichier de la base.
     pub fn db_path(&self) -> &Path {
         &self.db
+    }
+
+    /// Active les copies quotidiennes (`_backups/daily/`, les `keep` dernières).
+    pub fn with_daily_copies(mut self, keep: usize) -> Self {
+        self.daily = Some(DailyCopies { dir: self.base.join(DAILY_DIR), keep: keep.max(1), done: Mutex::new(None) });
+        self
+    }
+
+    /// Fait la copie du jour si elle manque (copies quotidiennes actives).
+    /// Rend son chemin quand elle vient d'être créée.
+    pub fn daily_copy_if_due(&self) -> Result<Option<PathBuf>, StorageError> {
+        let conn = lock(&self.writer);
+        self.daily_copy_locked(&conn)
+    }
+
+    /// Copie du jour, le rédacteur verrouillé (hors transaction) : elle reflète
+    /// l'état validé avant la première écriture du jour.
+    fn daily_copy_locked(&self, conn: &Connection) -> Result<Option<PathBuf>, StorageError> {
+        let Some(daily) = &self.daily else { return Ok(None) };
+        let today = chrono::Local::now().date_naive();
+        let mut done = lock(&daily.done);
+        if *done == Some(today) {
+            return Ok(None);
+        }
+        let target = daily.dir.join(format!("scrat-{}.db", today.format("%Y-%m-%d")));
+        let created = if target.exists() {
+            None
+        } else {
+            fs::create_dir_all(&daily.dir)?;
+            vacuum_into(conn, &target)?;
+            Some(target)
+        };
+        prune_daily(&daily.dir, daily.keep)?;
+        *done = Some(today);
+        Ok(created)
+    }
+
+    /// Copie cohérente de la base dans `file` (VACUUM INTO, base en marche
+    /// possible), droits 600. Refuse un fichier existant.
+    pub fn backup_to(&self, file: &Path) -> Result<(), StorageError> {
+        if file.exists() {
+            return Err(StorageError::Invalid(format!("{} existe déjà", file.display())));
+        }
+        if let Some(parent) = file.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        let conn = self.take_reader()?;
+        let result = vacuum_into(&conn, file);
+        self.give_back(conn);
+        result
+    }
+
+    /// Valeur de la table `meta`.
+    pub fn meta(&self, key: &str) -> Result<Option<String>, StorageError> {
+        self.read(|c| Ok(c.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional()?))
+    }
+
+    /// Écrit des valeurs de `meta`, en une transaction.
+    pub fn set_meta(&self, values: &[(&str, String)]) -> Result<(), StorageError> {
+        let conn = lock(&self.writer);
+        let tx = begin_immediate(&conn)?;
+        for (key, value) in values {
+            tx.execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", params![key, value])?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Aucune configuration ni aucun profil (base neuve).
+    pub fn is_empty(&self) -> Result<bool, StorageError> {
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM config) AND NOT EXISTS (SELECT 1 FROM profiles)
+                    AND NOT EXISTS (SELECT 1 FROM households) AND NOT EXISTS (SELECT 1 FROM shares)",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
+    /// Importe une instance entière dans une base neuve, en une transaction :
+    /// configuration, données de chaque profil (listé ou « dossier seul »),
+    /// foyers, partages, liste des profils. Rien n'est écrit si une clé
+    /// étrangère manque ou si un identifiant est en double.
+    pub fn import_instance(&self, inst: &super::migrate::Instance) -> Result<(), StorageError> {
+        let conn = lock(&self.writer);
+        let tx = begin_immediate(&conn)?;
+        let empty: bool = tx.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM config) AND NOT EXISTS (SELECT 1 FROM profiles)
+                AND NOT EXISTS (SELECT 1 FROM households) AND NOT EXISTS (SELECT 1 FROM shares)",
+            [],
+            |r| r.get(0),
+        )?;
+        if !empty {
+            return Err(StorageError::Invalid(format!("{} n'est pas vide : import refusé", self.db.display())));
+        }
+        if let Some(config) = &inst.config {
+            tx.execute("INSERT INTO config (id, web_token, port) VALUES (1, ?1, ?2)", params![config.web_token, config.port])?;
+        }
+        for (profile, data) in &inst.data {
+            write_data(&tx, profile, data)?;
+        }
+        write_households(&tx, &inst.households)?;
+        write_shares(&tx, &inst.shares)?;
+        write_profiles(&tx, &inst.profiles)?;
+        Ok(tx.commit()?)
     }
 
     /// `PRAGMA integrity_check` + `foreign_key_check` : `Ok(())` si la base est saine.
@@ -513,6 +636,87 @@ fn ensure_schema(conn: &Connection) -> Result<(), StorageError> {
 /// COMMIT). Abandonnée (ROLLBACK) si elle n'est pas validée.
 fn begin_immediate(conn: &Connection) -> rusqlite::Result<Transaction<'_>> {
     Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+}
+
+/// Fichiers d'une base SQLite : la base et ses fichiers WAL.
+pub fn db_files(db: &Path) -> [PathBuf; 3] {
+    let name = db.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    [db.to_path_buf(), db.with_file_name(format!("{name}-wal")), db.with_file_name(format!("{name}-shm"))]
+}
+
+/// Droits 600 (la base contient le code d'accès et les liens de partage).
+pub fn restrict_permissions(path: &Path) -> Result<(), StorageError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// Copie cohérente de la base dans `file` (inexistant) : VACUUM INTO dans un
+/// fichier temporaire voisin, droits 600, fsync, puis renommage — jamais de
+/// copie à moitié écrite sous le nom final.
+fn vacuum_into(conn: &Connection, file: &Path) -> Result<(), StorageError> {
+    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let tmp = file.with_file_name(format!("{name}.scrat-tmp"));
+    let _ = fs::remove_file(&tmp);
+    conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy()])?;
+    let done = (|| -> Result<(), StorageError> {
+        restrict_permissions(&tmp)?;
+        fs::File::open(&tmp)?.sync_all()?;
+        fs::rename(&tmp, file)?;
+        Ok(())
+    })();
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
+}
+
+/// Contrôle d'une copie de la base (sans rien y écrire, ni `-wal` ni `-shm`) :
+/// `integrity_check`, `foreign_key_check` et un résumé de son contenu.
+pub fn check_copy(file: &Path) -> Result<String, StorageError> {
+    let path = file.canonicalize()?.to_string_lossy().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+    let conn = Connection::open_with_flags(
+        format!("file:{path}?immutable=1"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let integrity: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if integrity != "ok" {
+        return Err(StorageError::Database(format!("integrity_check : {integrity}")));
+    }
+    let orphans: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+    if orphans != 0 {
+        return Err(StorageError::Database(format!("{orphans} ligne(s) orpheline(s) (foreign_key_check)")));
+    }
+    let (profiles, entries): (i64, i64) = conn.query_row(
+        "SELECT (SELECT COUNT(*) FROM profiles WHERE listed = 1), (SELECT COUNT(*) FROM entries)",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let bytes = fs::metadata(file)?.len();
+    Ok(format!("{bytes} octets, intégrité ok, {profiles} profil(s), {entries} saisie(s)"))
+}
+
+/// Garde les `keep` copies quotidiennes les plus récentes (`scrat-AAAA-MM-JJ.db`).
+fn prune_daily(dir: &Path, keep: usize) -> Result<(), StorageError> {
+    let mut copies: Vec<PathBuf> = fs::read_dir(dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            name.len() == "scrat-AAAA-MM-JJ.db".len() && name.starts_with("scrat-") && name.ends_with(".db")
+        })
+        .collect();
+    copies.sort();
+    let excess = copies.len().saturating_sub(keep);
+    for old in &copies[..excess] {
+        fs::remove_file(old)?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1063,11 +1267,28 @@ impl Store for SqliteStore {
         Ok((config, true))
     }
 
+    fn config(&self) -> Result<Option<WebConfig>, StorageError> {
+        self.read(|c| {
+            Ok(c.query_row("SELECT web_token, port FROM config WHERE id = 1", [], |r| {
+                Ok(WebConfig { web_token: r.get(0)?, port: r.get(1)? })
+            })
+            .optional()?)
+        })
+    }
+
     fn profiles(&self) -> Result<Vec<Profile>, StorageError> {
         self.read(|c| {
             Ok(c.prepare_cached("SELECT id, name, color FROM profiles WHERE listed = 1 ORDER BY ord")?
                 .query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)? }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
+        })
+    }
+
+    fn data_profiles(&self) -> Result<Vec<String>, StorageError> {
+        self.read(|c| {
+            Ok(c.prepare_cached("SELECT profile_id FROM profile_settings ORDER BY profile_id")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?)
         })
     }
 
@@ -1119,6 +1340,11 @@ impl Store for SqliteStore {
 
     fn write(&self, f: &mut dyn FnMut(&mut Uow<'_>) -> Result<(), StorageError>) -> Result<(), StorageError> {
         let conn = lock(&self.writer);
+        // Avant la première écriture du jour : la copie de l'état de la veille.
+        // Un échec n'empêche pas l'écriture (comme le `.bak` du JSON).
+        if let Err(e) = self.daily_copy_locked(&conn) {
+            eprintln!("[scrat] copie quotidienne de la base impossible : {e}");
+        }
         let tx = begin_immediate(&conn)?;
         let mut uow = Uow::new(self);
         f(&mut uow)?;
@@ -1132,14 +1358,24 @@ impl Store for SqliteStore {
         result
     }
 
-    /// Copie cohérente de la base en marche : `<dest>/scrat.db` (VACUUM INTO).
+    /// Copie cohérente de la base en marche : `<dest>/scrat.db` (VACUUM INTO),
+    /// puis `<dest>/export.json`, le même état au format d'export (restaurable
+    /// depuis l'interface). Lue hors de la transaction d'écriture en cours :
+    /// c'est l'état validé, d'avant l'écriture qui l'appelle.
     fn snapshot(&self, dest: &Path) -> Result<(), StorageError> {
         fs::create_dir_all(dest)?;
-        let target = dest.join(DB_FILE);
-        let conn = self.take_reader()?;
-        let result = conn.execute("VACUUM INTO ?1", [target.to_string_lossy()]).map(|_| ());
-        self.give_back(conn);
-        Ok(result?)
+        self.backup_to(&dest.join(DB_FILE))?;
+        // La base suffit à revenir en arrière ; l'export est un plus : son
+        // échec (données illisibles) n'empêche pas la restauration.
+        match crate::backup::export_bundle(self) {
+            Ok(bundle) => {
+                let path = dest.join("export.json");
+                fs::write(&path, serde_json::to_vec_pretty(&bundle)?)?;
+                restrict_permissions(&path)?;
+            }
+            Err(e) => eprintln!("[scrat] export.json de la copie {} impossible : {e}", dest.display()),
+        }
+        Ok(())
     }
 
     fn new_slot(&self, dir: &str, name: &str) -> PathBuf {
