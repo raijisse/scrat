@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "rea
 import type { ApportsPoint } from "../../utils/growth";
 import { Money } from "../ui";
 import { fmtDate } from "../../utils/format";
+import { usePrivacy } from "../../PrivacyContext";
 import "./AccountChart.css";
 
 /**
@@ -61,13 +62,17 @@ interface Props {
   height?: number;
   /** Libellé de la couche du bas (« Versé net »). */
   apportsLabel?: string;
+  /** Nom de la bande valeur − versé : « Plus-value », « Intérêts » pour un livret. */
+  gainLabel?: string;
 }
 
-export function AccountChart({ series, currency, height = 240, apportsLabel = "Versé net" }: Props) {
+export function AccountChart({ series, currency, height = 240, apportsLabel = "Versé net", gainLabel = "Plus-value" }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const [hover, setHover] = useState<number | null>(null);
   const uid = useId().replace(/:/g, "");
+  // Confidentialité : les graduations « 20 k » trahiraient l'ordre de grandeur du solde masqué.
+  const { hidden } = usePrivacy();
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -153,7 +158,7 @@ export function AccountChart({ series, currency, height = 240, apportsLabel = "V
         {ticks.map((v) => (
           <g key={v}>
             <line className="acct-chart-grid" x1={padL} x2={padL + iw} y1={y(v)} y2={y(v)} />
-            <text className="acct-chart-ylab" x={padL + iw + 8} y={y(v) + 4}>{shortAmount(v)}</text>
+            {!hidden && <text className="acct-chart-ylab" x={padL + iw + 8} y={y(v) + 4}>{shortAmount(v)}</text>}
           </g>
         ))}
         <path className="acct-chart-area" d={area} />
@@ -179,7 +184,7 @@ export function AccountChart({ series, currency, height = 240, apportsLabel = "V
           <div className="acct-chart-tip-date">{fmtDate(h.date)}</div>
           <div><span>Valeur</span><Money value={h.value} currency={currency} /></div>
           <div><span>{apportsLabel}</span><Money value={h.apports} currency={currency} /></div>
-          <div><span>Plus-value</span><Money value={h.value - h.apports} currency={currency} signed tone="auto" /></div>
+          <div><span>{gainLabel}</span><Money value={h.value - h.apports} currency={currency} signed tone="auto" /></div>
         </div>
       )}
     </div>

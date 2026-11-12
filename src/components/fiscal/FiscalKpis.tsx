@@ -65,7 +65,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
         value={<Money value={gross - latentTax} currency={currency} />}
         sub={
           <>
-            si tout était retiré aujourd'hui · patrimoine brut <Money value={gross} currency={currency} />
+            si tout était retiré aujourd'hui · avant impôt <Money value={gross} currency={currency} />
           </>
         }
       />

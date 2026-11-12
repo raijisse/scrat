@@ -534,7 +534,7 @@ export function propertyRowLabel(data: Pick<FiscalData, "properties">): string {
 export function fiscalNarrative(o: { year: string; taxSaved: number; room: number; foyer: boolean }): RichText | null {
   const parts: RichText = [];
   if (o.taxSaved >= 0.5) {
-    const who = o.foyer ? "vos versements PER vous ont" : "tes versements PER t'ont";
+    const who = o.foyer ? "les versements PER du foyer ont" : "tes versements PER t'ont";
     parts.push(`En ${o.year}, ${who} fait économiser `, { money: o.taxSaved }, " d'impôt");
   }
   if (o.room >= 0.5) {

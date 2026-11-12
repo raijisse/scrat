@@ -11,7 +11,7 @@ import type { CeilingView, PerfView } from "../../utils/accountRows";
 import { OPERATION_LABEL, sharesLabel, type Operation, type OperationKind } from "../../utils/accountHistory";
 import type { ApportsPoint } from "../../utils/growth";
 import { RichText } from "../ui";
-import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
+import { fmtDate, fmtNumber, fmtPct, fmtPrice } from "../../utils/format";
 import { useIsPhone } from "../../platform";
 import "./geo.css";
 
@@ -32,6 +32,7 @@ export function EvolutionCard({
   apportsLabel: string;
 }) {
   const phone = useIsPhone();
+  const gainLabel = perf.kind === "none" && perf.reason === "regulated" ? "Intérêts" : "Plus-value";
   return (
     <Card>
       <div className="acct-evo-head">
@@ -52,11 +53,11 @@ export function EvolutionCard({
       </div>
       {series.length >= 2 ? (
         <>
-          <AccountChart series={series} currency={currency} height={phone ? 180 : 240} apportsLabel={apportsLabel} />
+          <AccountChart series={series} currency={currency} height={phone ? 180 : 240} apportsLabel={apportsLabel} gainLabel={gainLabel} />
           <ul className="acct-legend">
             <li><i className="sw-line" />Valeur</li>
             <li><i className="sw-apports" />{apportsLabel}</li>
-            <li><i className="sw-band" />Plus-value</li>
+            <li><i className="sw-band" />{gainLabel}</li>
           </ul>
         </>
       ) : (
@@ -93,30 +94,30 @@ export function PositionsCard({
     {
       key: "ligne",
       header: "Ligne",
-      width: showDay ? "24%" : "29%",
+      width: showDay ? "22%" : "26%",
       render: (r) => r.kind === "cash"
         ? <span className="pos-line"><b>Liquidités</b><small>espèces du compte</small></span>
         : <span className="pos-line"><b>{r.line.position.ticker}</b><small>{r.line.position.label}</small></span>,
     },
-    { key: "parts", header: "Parts", numeric: true, width: "8%", hideBelow: "sm", render: (r) => (r.kind === "cash" ? "" : fmtNumber(r.line.position.shares, { maxDecimals: 4 })) },
+    { key: "parts", header: "Parts", numeric: true, width: showDay ? "9%" : "10%", hideBelow: "sm", render: (r) => (r.kind === "cash" ? "" : fmtNumber(r.line.position.shares, { maxDecimals: 4 })) },
     {
       key: "cours",
       header: "Cours",
       numeric: true,
-      width: showDay ? "14%" : "15%",
+      width: showDay ? "16%" : "18%",
       hideBelow: "sm",
       render: (r) => r.kind === "cash" ? "" : (
         <Cell2
-          main={r.line.current_price != null ? fmtNumber(r.line.current_price, { decimals: 2 }) : "—"}
-          sub={<span className="num">PRU {fmtNumber(r.line.position.avg_cost, { decimals: 2 })}</span>}
+          main={r.line.current_price != null ? fmtPrice(r.line.current_price) : "—"}
+          sub={<span className="num">PRU {fmtPrice(r.line.position.avg_cost)}</span>}
         />
       ),
     },
-    { key: "valeur", header: "Valeur", numeric: true, width: showDay ? "16%" : "18%", render: (r) => <Money value={r.kind === "cash" ? r.value : valueOf(r.line)} currency={currency} decimals={2} /> },
+    { key: "valeur", header: "Valeur", numeric: true, width: showDay ? "16%" : "17%", render: (r) => <Money value={r.kind === "cash" ? r.value : valueOf(r.line)} currency={currency} decimals={2} /> },
     {
       key: "poids",
       header: "Poids",
-      width: "13%",
+      width: showDay ? "12%" : "13%",
       hideBelow: "sm",
       render: (r) => {
         const w = weight(r.kind === "cash" ? r.value : valueOf(r.line));
@@ -127,7 +128,7 @@ export function PositionsCard({
       key: "pv",
       header: "Plus-value",
       numeric: true,
-      width: "16%",
+      width: showDay ? "15%" : "16%",
       render: (r) => r.kind === "cash" || r.line.unrealized_gain == null ? <span className="pat-dash">—</span> : (
         <Cell2
           main={<Money value={r.line.unrealized_gain} currency={currency} signed tone="auto" />}
@@ -141,7 +142,7 @@ export function PositionsCard({
       key: "jour",
       header: "Jour",
       numeric: true,
-      width: "9%",
+      width: "10%",
       hideBelow: "md",
       render: (r) => r.kind === "cash" || r.line.change_pct == null ? "" : (
         <span className={r.line.change_pct > 0 ? "money-pos" : r.line.change_pct < 0 ? "money-neg" : ""}>{fmtPct(r.line.change_pct, { signed: true, decimals: 2 })}</span>
@@ -251,12 +252,12 @@ export function OperationsCard({ ops, currency, onOpen }: { ops: Operation[]; cu
 }
 
 export function TaxCard({
-  plan, ceiling, currency, label, onFix,
-}: { plan: FiscalPlan | null; ceiling: CeilingView | null; currency: string; label: string; onFix?: () => void }) {
+  plan, ceiling, currency, label, onFix, title = "Fiscalité du plan",
+}: { plan: FiscalPlan | null; ceiling: CeilingView | null; currency: string; label: string; onFix?: () => void; title?: string }) {
   if (!plan && !ceiling) return null;
   return (
     <Card>
-      <CardHeader title="Fiscalité du plan" />
+      <CardHeader title={title} />
       <div className="ui-stack" style={{ gap: 12 }}>
         {plan?.callout && (
           <Callout tone={plan.callout.tone} icon={plan.callout.icon}>

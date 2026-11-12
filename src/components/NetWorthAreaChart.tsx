@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { useMoney } from "../utils/money";
+import { usePrivacy } from "../PrivacyContext";
 import { EASE, ROUTE_MS } from "../motion";
 import "./NetWorthAreaChart.css";
 
@@ -33,6 +34,12 @@ export function compactTick(n: number): string {
   if (a >= 1e6) return `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })}\u202fM`;
   if (a >= 1e3) return `${Math.round(n / 1e3).toLocaleString("fr-FR")}\u202fk`;
   return `${Math.round(n)}`;
+}
+
+/** Formateur de l'axe des montants : vide en mode confidentialité (les
+ *  graduations donneraient l'ordre de grandeur du patrimoine masqué). */
+export function yAxisTick(hidden: boolean): (n: number) => string {
+  return hidden ? () => "" : compactTick;
 }
 
 function NWTooltip({
@@ -167,6 +174,7 @@ function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWo
 export function NetWorthAreaChart({ data, currency, height = 160, background = false, axisY = false }: Props) {
   const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
+  const { hidden } = usePrivacy();
   useHorizonTransition(rootRef, data);
   // Au-delà de 18 mois affichés, le jour n'aide plus : « nov. 2027 ».
   const spanDays = data.length > 1 ? (data[data.length - 1].t - data[0].t) / 86_400_000 : 0;
@@ -207,7 +215,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             hide={!axisY}
             orientation="right"
             domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
-            tickFormatter={compactTick}
+            tickFormatter={yAxisTick(hidden)}
             tick={{ fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
             tickLine={false}
             axisLine={false}

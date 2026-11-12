@@ -60,7 +60,7 @@ describe("Fiche bien", () => {
     renderPage();
     const rows = within(screen.getByRole("table", { name: "Historique des estimations" })).getAllByRole("row");
     expect(rows).toHaveLength(9);
-    expect(flat(rows[1].textContent)).toMatch(/1 oct\. 2026.*322 500/);
+    expect(flat(rows[1].textContent)).toMatch(/1er oct\. 2026.*322 500/);
   });
 
   it("mise à jour : valeur et capital restant dû, pré-remplis", async () => {

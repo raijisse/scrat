@@ -44,6 +44,27 @@ function maturityText(m: MaturityView): string {
   return `${m.years} ans le ${date}${m.monthsRemaining != null ? ` · ${inMonths(m.monthsRemaining)}` : ""}`;
 }
 
+/** Titre de la carte fiscale d'une fiche : seuls PEA, PER, PEE et PEL sont des
+ *  « plans » ; l'assurance-vie est un contrat, un livret un livret. */
+export function taxCardTitle(account: Pick<Account, "envelope_type" | "asset_class">): string {
+  switch (account.envelope_type) {
+    case "pea":
+    case "pea_pme":
+    case "per":
+    case "pee":
+    case "pel":
+      return "Fiscalité du plan";
+    case "assurance_vie":
+      return "Fiscalité du contrat";
+    case "livret_a":
+    case "ldds":
+    case "lep":
+      return "Fiscalité du livret";
+    default:
+      return "Fiscalité du compte";
+  }
+}
+
 /** Badge fiscal d'une ligne (colonne « Plafond · échéance » sans plafond). */
 export function fiscalBadge(
   account: Pick<Account, "envelope_type" | "asset_class">,

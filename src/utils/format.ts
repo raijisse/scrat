@@ -81,5 +81,13 @@ function toDate(input: string | Date): Date | null {
 export function fmtDate(input: string | Date, style: DateStyle = "court"): string {
   const d = toDate(input);
   if (!d) return typeof input === "string" ? input : "";
-  return d.toLocaleDateString("fr-FR", DATE_OPTIONS[style]);
+  const s = d.toLocaleDateString("fr-FR", DATE_OPTIONS[style]);
+  // « 1er octobre » : Intl écrit « 1 octobre ».
+  return style !== "numerique" && d.getDate() === 1 ? s.replace(/^1(?=\s)/, "1er") : s;
+}
+
+/** Cours d'une ligne : 2 décimales, à l'unité au-delà de 1 000 (bitcoin, or)
+ *  où les centimes n'apportent rien et débordaient la colonne. */
+export function fmtPrice(value: number): string {
+  return fmtNumber(value, { decimals: Math.abs(value) >= 1000 ? 0 : 2 });
 }

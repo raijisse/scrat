@@ -115,7 +115,7 @@ describe("FiscalitePage — vue foyer", () => {
     hidden = true;
     renderPage();
     expect(document.body.textContent).not.toMatch(/54\s?287|1\s?851|180\s?€/);
-    expect(screen.getByText(/vos versements PER vous ont fait économiser/)).toBeInTheDocument();
+    expect(screen.getByText(/les versements PER du foyer ont fait économiser/)).toBeInTheDocument();
   });
 });
 

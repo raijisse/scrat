@@ -1,6 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { NetWorthAreaChart } from "../NetWorthAreaChart";
+import { NetWorthAreaChart, yAxisTick } from "../NetWorthAreaChart";
+
+// Page Objectifs : en mode confidentialité, « 145 k · 295 k · 452 k » sur l'axe
+// de la projection donnaient l'ordre de grandeur du patrimoine masqué.
+describe("yAxisTick", () => {
+  it("étiquette courte en temps normal", () => {
+    expect(yAxisTick(false)(250_000)).toBe("250 k");
+  });
+  it("rien quand les montants sont cachés", () => {
+    expect(yAxisTick(true)(250_000)).toBe("");
+    expect(yAxisTick(true)(1_200_000)).toBe("");
+  });
+});
 
 describe("NetWorthAreaChart", () => {
   it("renders without crashing on a single point", () => {
