@@ -1193,10 +1193,18 @@ pub fn dump_json_in_place(store: &SqliteStore) -> Result<DumpReport, MigrationEr
         None
     } else {
         let slot = new_slot_in(&base, BACKUPS_DIR, "json-figes");
+        let mut moved = Vec::new();
         for rel in &frozen {
             let target = slot.join(rel);
-            fs::create_dir_all(target.parent().expect("chemin relatif"))?;
-            fs::rename(base.join(rel), &target)?;
+            let step = fs::create_dir_all(target.parent().expect("chemin relatif"))
+                .and_then(|()| fs::rename(base.join(rel), &target));
+            if let Err(e) = step {
+                for rel in &moved {
+                    let _ = fs::rename(slot.join(rel), base.join(rel));
+                }
+                return Err(e.into());
+            }
+            moved.push(rel);
         }
         sync_dir(&slot);
         sync_dir(&base);
