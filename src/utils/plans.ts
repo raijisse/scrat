@@ -171,9 +171,9 @@ export function propose(
 export type ContributionSource = "plans" | "mixed" | "pace";
 
 export const CONTRIBUTION_LABEL: Record<ContributionSource, string> = {
-  plans: "Versements programmés",
-  mixed: "Programmés + rythme moyen",
-  pace: "Rythme moyen",
+  plans: "Apports : programmés",
+  mixed: "Apports : programmés + rythme moyen",
+  pace: "Apports : rythme moyen",
 };
 
 /**

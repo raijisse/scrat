@@ -25,6 +25,13 @@ describe("projectLinear", () => {
     expect(r.points[12].total).toBeCloseTo(22_000 + 12_000, -2);
   });
 
+  it("versements programmés : l'écart mensuel s'ajoute à la pente", () => {
+    const h = monthly(13, 10_000, 1000);
+    const r = projectLinear(h, 12, TODAY, 250)!;
+    expect(r.monthlyRate).toBeCloseTo(1250, -1);
+    expect(r.points[12].total).toBeCloseTo(22_000 + 12 * 1250, -2);
+  });
+
   it("ignore les points de plus de 12 mois", () => {
     const h: DailyPoint[] = [
       { date: "2024-01-29", total: 1_000_000 },
