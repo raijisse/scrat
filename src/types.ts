@@ -108,6 +108,8 @@ export interface Property {
   label: string;
   purchase_price: number;
   share: number;
+  /** Horodatage serveur : le contrôle des fiches périmées (PropertyOwners.modified_at). */
+  modified_at?: string;
 }
 
 /** Un propriétaire et sa quote-part (fraction : 0,55 = 55 %). */
@@ -123,10 +125,20 @@ export interface PropertyOwnerCopy extends PropertyOwner {
   loans: number;
 }
 
-/** Copies d'un bien (le profil d'abord) et profils qui peuvent en être propriétaires. */
+/** La copie du profil (libellé, prix), les copies du bien (le profil d'abord), les profils
+ *  qui peuvent en être propriétaires, et le `modified_at` le plus récent des copies. */
 export interface PropertyOwners {
+  label: string;
+  purchase_price: number;
   owners: PropertyOwnerCopy[];
   members: string[];
+  modified_at: string;
+}
+
+/** Ce que la fiche a lu, renvoyé avec la modification : périmé → 409. */
+export interface PropertySeen {
+  copies: { profile_id: string; property_id: string }[];
+  modified_at: string;
 }
 
 /** D'où vient un CRD : l'échéancier des prêts du bien, ou les relevés. */

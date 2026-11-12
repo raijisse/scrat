@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
 import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PROFILES } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
-import type { DashboardData, Entry, LoanAdjustment, OperationRecord, Position, Profile } from "../../types";
+import type { DashboardData, Entry, LoanAdjustment, OperationRecord, Position, Profile, PropertyOwners, PropertySeen } from "../../types";
 import { loanView } from "../../utils/loans";
 import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
@@ -20,6 +20,11 @@ function seed(withLoans = false): DemoSeed {
 
 function demo(withLoans = false) {
   return createDemoInvoke(seed(withLoans), { today: () => TODAY });
+}
+
+/** Ce que la fiche « Modifier le bien » renvoie de sa lecture. */
+function seenOf(read: PropertyOwners): PropertySeen {
+  return { copies: read.owners.map((o) => ({ profile_id: o.profile_id, property_id: o.property_id })), modified_at: read.modified_at };
 }
 
 async function all(invoke: ReturnType<typeof demo>, profileId = "camille"): Promise<DashboardData> {
@@ -322,6 +327,7 @@ describe("démo : couverture des commandes", () => {
     const adj: LoanAdjustment = await invoke("add_loan_adjustment", { loanId: "demo-pret-appartement", date: "2025-01-10", outstanding: 212_000 });
     const period = { start_date: "2025-01-10", label: "Assureur", mode: "fixed" as const, monthly: 10 };
     const ins = await invoke("add_loan_insurance", { loanId: "demo-pret-appartement", period });
+    const apartment: PropertyOwners = await invoke("get_property_owners", { propertyId: DEMO_APARTMENT });
     const ARGS: Record<string, Record<string, unknown> | undefined> = {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
@@ -345,7 +351,7 @@ describe("démo : couverture des commandes", () => {
       get_property_owners: { propertyId: DEMO_APARTMENT },
       update_property: {
         propertyId: DEMO_APARTMENT, label: "Appartement Lyon 7e", purchasePrice: 298_000,
-        owners: [{ profile_id: "camille", share: 0.5 }, { profile_id: "sam", share: 0.5 }],
+        owners: [{ profile_id: "camille", share: 0.5 }, { profile_id: "sam", share: 0.5 }], seen: seenOf(apartment),
       },
       add_property_update: { propertyId: d.properties[0].id, date: TODAY, estimatedValue: 1, crd: 0 },
       unlock_badge: { badgeId: "b", date: TODAY },
@@ -399,8 +405,11 @@ describe("démo : propriétaires de l'appartement", () => {
     { profile_id: "camille", share: camilleShare },
     ...(samShare != null ? [{ profile_id: "sam", share: samShare }] : []),
   ];
-  const edit = (invoke: ReturnType<typeof demo>, label: string, list: { profile_id: string; share: number }[], profileId = "camille", propertyId = DEMO_APARTMENT) =>
-    invoke("update_property", { profileId, propertyId, label, purchasePrice: 298_000, owners: list });
+  /** « Modifier le bien » depuis une fiche à jour. */
+  const edit = async (invoke: ReturnType<typeof demo>, label: string, list: { profile_id: string; share: number }[], profileId = "camille", propertyId = DEMO_APARTMENT) => {
+    const seen = seenOf(await invoke("get_property_owners", { profileId, propertyId }));
+    return invoke("update_property", { profileId, propertyId, label, purchasePrice: 298_000, owners: list, seen });
+  };
   const foyerEquity = async (invoke: ReturnType<typeof demo>) => {
     let t = 0;
     for (const p of ["camille", "sam"]) t += (await all(invoke, p)).net_worth.properties.reduce((s, x) => s + x.equity, 0);
@@ -409,8 +418,20 @@ describe("démo : propriétaires de l'appartement", () => {
 
   it("lit les copies et le foyer", async () => {
     const res = await demo(true)("get_property_owners", { propertyId: DEMO_APARTMENT });
+    expect([res.label, res.purchase_price]).toEqual([APT, 298_000]);
     expect(res.members).toEqual(["camille", "sam"]);
     expect(res.owners.map((o: { profile_id: string; share: number; loans: number }) => [o.profile_id, o.share, o.loans])).toEqual([["camille", 0.5, 1], ["sam", 0.5, 1]]);
+  });
+
+  it("une fiche périmée (propriétaires ou libellé changés depuis sa lecture) : 409, rien d'écrit", async () => {
+    const invoke = demo(true);
+    const opened = seenOf(await invoke("get_property_owners", { propertyId: DEMO_APARTMENT }));
+    await edit(invoke, "Appart' Lyon", owners(0.5, 0.5), "sam");
+    const before = [await all(invoke), await all(invoke, "sam")];
+    await expect(
+      invoke("update_property", { propertyId: DEMO_APARTMENT, label: APT, purchasePrice: 298_000, owners: owners(1), seen: opened }),
+    ).rejects.toMatchObject({ status: 409, message: "Le bien a changé, rouvre la fiche." });
+    expect([await all(invoke), await all(invoke, "sam")]).toEqual(before);
   });
 
   it("changer les parts puis revenir : patrimoine et courbe d'avant", async () => {

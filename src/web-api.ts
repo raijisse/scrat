@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, PropertyOwner, PropertyOwners } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, PropertyOwner, PropertyOwners, PropertySeen } from "./types";
 import { ApiError } from "./api-error";
 
 let _apiBase = "";
@@ -422,8 +422,9 @@ export function updateProperty(
   label: string,
   purchasePrice: number,
   owners: PropertyOwner[],
+  seen: PropertySeen,
 ): Promise<Property | null> {
-  return sendJson("PUT", `/api/property/${profile}/${encodeURIComponent(propertyId)}`, { label, purchase_price: purchasePrice, owners });
+  return sendJson("PUT", `/api/property/${profile}/${encodeURIComponent(propertyId)}`, { label, purchase_price: purchasePrice, owners, seen });
 }
 
 /** Un lot d'opérations en une écriture (tout ou rien) ; rend les opérations créées. */

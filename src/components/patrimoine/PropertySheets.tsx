@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
-import type { Property, PropertyOwnerCopy, PropertyOwners } from "../../types";
+import type { Property, PropertyOwnerCopy, PropertyOwners, PropertySeen } from "../../types";
+import { ApiError } from "../../api-error";
 import { parseAmount } from "../../utils/parseAmount";
 import { operationError } from "../../utils/operations";
 import {
@@ -113,13 +114,25 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
 }
 
 const CONFIRM_GUARD_MS = 400;
+const STALE_MESSAGE = "Le bien a changé entre-temps : vérifie puis enregistre.";
+
+const priceText = (x: number) => String(x).replace(".", ",");
+
+function seenOf(read: PropertyOwners): PropertySeen {
+  return { copies: read.owners.map((o) => ({ profile_id: o.profile_id, property_id: o.property_id })), modified_at: read.modified_at };
+}
+
+function changedSince(a: PropertyOwners, b: PropertyOwners): boolean {
+  const ids = (r: PropertyOwners) => r.owners.map((o) => `${o.profile_id}:${o.property_id}`).sort().join(" ");
+  return a.modified_at !== b.modified_at || ids(a) !== ids(b);
+}
 
 /** Après l'écriture : la copie du profil (null s'il n'est plus propriétaire)
  *  et les copies déjà là qui restent. */
 export type PropertySaved = { mine: Property | null; kept: PropertyOwnerCopy[] };
 
 export function EditPropertySheet({
-  profileId, propertyId, label, purchasePrice, onClose, onSaved,
+  profileId, propertyId, label, purchasePrice, onClose, onSaved, onStale,
 }: {
   /** Profil qui détient la copie `propertyId` et reçoit l'écriture. */
   profileId: string;
@@ -128,10 +141,14 @@ export function EditPropertySheet({
   purchasePrice: number;
   onClose: () => void;
   onSaved: (saved: PropertySaved) => void | Promise<void>;
+  /** Le bien a changé ailleurs depuis l'ouverture : la fiche s'est relue. */
+  onStale?: () => void;
 }) {
-  const [copies, setCopies] = useState<PropertyOwnerCopy[] | null>(null);
-  const [members, setMembers] = useState<string[]>([profileId]);
-  const [draft, setDraft] = useState<Draft>({ label, price: String(purchasePrice).replace(".", ","), rows: null });
+  // Ce que le serveur a rendu : la modification le renvoie (`seen`), périmé → 409.
+  const [read, setRead] = useState<PropertyOwners | null>(null);
+  const copies = read?.owners ?? null;
+  const members = read?.members ?? [profileId];
+  const [draft, setDraft] = useState<Draft>({ label, price: priceText(purchasePrice), rows: null });
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -139,15 +156,16 @@ export function EditPropertySheet({
   const removed = copies ? removedCopies(copies, owners) : [];
   const warning = removalLine(removed, nameOf);
 
+  const apply = (res: PropertyOwners) => {
+    setRead(res);
+    // Libellé et prix du serveur, pas ceux de la page : une page périmée déferait un renommage.
+    setDraft({ label: res.label, price: priceText(res.purchase_price), rows: ownerRows(res.members, res.owners) });
+  };
+
   useEffect(() => {
     let live = true;
     invoke<PropertyOwners>("get_property_owners", { profileId, propertyId }).then(
-      (res) => {
-        if (!live) return;
-        setCopies(res.owners);
-        setMembers(res.members);
-        setDraft((d) => ({ ...d, rows: ownerRows(res.members, res.owners) }));
-      },
+      (res) => live && apply(res),
       (err) => live && setFailed(operationError(err, "Propriétaires illisibles. Réessaie.")),
     );
     return () => {
@@ -181,18 +199,33 @@ export function EditPropertySheet({
     void save();
   };
 
+  /** Relit les propriétaires après un 409 : vrai si le bien a changé depuis la lecture. */
+  const reread = async (): Promise<boolean> => {
+    const res = await invoke<PropertyOwners>("get_property_owners", { profileId, propertyId }).catch(() => null);
+    if (!res || !read || !changedSince(read, res)) return false;
+    apply(res);
+    return true;
+  };
+
   const save = async () => {
-    if (busy || !copies) return;
+    if (busy || !copies || !read) return;
     setBusy(true);
     setFailed(null);
     try {
-      const mine = await invoke<Property | null>("update_property", { profileId, propertyId, label: draft.label.trim(), purchasePrice: price, owners });
+      const mine = await invoke<Property | null>("update_property", {
+        profileId, propertyId, label: draft.label.trim(), purchasePrice: price, owners, seen: seenOf(read),
+      });
       await onSaved({ mine, kept: copies.filter((c) => !removed.includes(c)) });
       onClose();
     } catch (err) {
-      setFailed(operationError(err, "Le bien n'a pas été modifié. Réessaie."));
       setConfirming(false);
       setBusy(false);
+      if (err instanceof ApiError && err.status === 409 && (await reread())) {
+        setFailed(STALE_MESSAGE);
+        onStale?.();
+        return;
+      }
+      setFailed(operationError(err, "Le bien n'a pas été modifié. Réessaie."));
     }
   };
 

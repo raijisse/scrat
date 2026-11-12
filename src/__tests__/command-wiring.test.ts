@@ -54,7 +54,10 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   set_account_asset_class: { accountId: "acc", assetClass: null },
   add_property: { label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "alice", share: 0.5 }] },
   get_property_owners: { propertyId: "p1" },
-  update_property: { profileId: "bob", propertyId: "p1", label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "bob", share: 1 }] },
+  update_property: {
+    profileId: "bob", propertyId: "p1", label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "bob", share: 1 }],
+    seen: { copies: [{ profile_id: "bob", property_id: "p1" }], modified_at: "2026-01-01T00:00:00Z" },
+  },
   add_property_update: { propertyId: "p1", date: "2026-01-01", estimatedValue: 320000, crd: 150000 },
   get_badges: undefined,
   unlock_badge: { badgeId: "first", date: "2026-01-01" },

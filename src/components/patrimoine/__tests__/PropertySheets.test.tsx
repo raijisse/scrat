@@ -15,6 +15,11 @@ const appData = {
 vi.mock("../../../AppDataContext", () => ({ useAppData: () => appData }));
 
 const copy = (profile_id: string, share: number) => ({ profile_id, property_id: `p-${profile_id}`, share, statements: 8, loans: 1 });
+type Copy = ReturnType<typeof copy>;
+const T1 = "2026-11-01T10:00:00.123456Z";
+/** Réponse de get_property_owners. */
+const read = (owners: Copy[], modified_at = T1, label = "Maison") => ({ label, purchase_price: 300000, owners, members: ["regis", "eva"], modified_at });
+const seenOf = (owners: Copy[], modified_at = T1) => ({ copies: owners.map((o) => ({ profile_id: o.profile_id, property_id: o.property_id })), modified_at });
 
 let clock = 0;
 /** Le temps qui passe entre deux gestes (la confirmation ignore un clic trop rapproché). */
@@ -55,7 +60,7 @@ describe("propriétaires d'un bien", () => {
 
   it("modifier : parts préremplies ; retirer Eva demande une confirmation qui dit ce qui part", async () => {
     invokeMock.mockImplementation(async (cmd: string) =>
-      cmd === "get_property_owners" ? { owners: [copy("regis", 0.55), copy("eva", 0.45)], members: ["regis", "eva"] } : { id: "p-regis", share: 1 },
+      cmd === "get_property_owners" ? read([copy("regis", 0.55), copy("eva", 0.45)]) : { id: "p-regis", share: 1 },
     );
     const onSaved = vi.fn();
     render(<EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={onSaved} />);
@@ -72,6 +77,7 @@ describe("propriétaires d'un bien", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("update_property", {
         profileId: "regis", propertyId: "p-regis", label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "regis", share: 1 }],
+        seen: seenOf([copy("regis", 0.55), copy("eva", 0.45)]),
       }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ mine: { id: "p-regis", share: 1 }, kept: [copy("regis", 0.55)] }));
@@ -79,8 +85,9 @@ describe("propriétaires d'un bien", () => {
 
   it("modifier sans retirer personne : pas de confirmation ; le refus du serveur s'affiche tel quel", async () => {
     invokeMock
-      .mockResolvedValueOnce({ owners: [copy("regis", 1)], members: ["regis", "eva"] })
-      .mockRejectedValueOnce(new ApiError(409, "Eva a déjà un bien « Studio »."));
+      .mockResolvedValueOnce(read([copy("regis", 1)]))
+      .mockRejectedValueOnce(new ApiError(409, "Eva a déjà un bien « Studio »."))
+      .mockResolvedValueOnce(read([copy("regis", 1)]));
     render(<EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />);
     await screen.findByLabelText("Part de Eva (%)");
     fireEvent.change(screen.getByLabelText("Nom du bien"), { target: { value: "Studio" } });
@@ -91,7 +98,7 @@ describe("propriétaires d'un bien", () => {
   describe("retirer un propriétaire ne part pas du geste qui ouvre la confirmation", () => {
     const removeEva = async () => {
       invokeMock.mockImplementation(async (cmd: string) =>
-        cmd === "get_property_owners" ? { owners: [copy("regis", 0.55), copy("eva", 0.45)], members: ["regis", "eva"] } : { id: "p-regis", share: 1 },
+        cmd === "get_property_owners" ? read([copy("regis", 0.55), copy("eva", 0.45)]) : { id: "p-regis", share: 1 },
       );
       render(<EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />);
       const eva = (await screen.findByLabelText("Part de Eva (%)")) as HTMLInputElement;
@@ -122,6 +129,35 @@ describe("propriétaires d'un bien", () => {
       expect(invokeMock).not.toHaveBeenCalledWith("update_property", expect.anything());
       expect(screen.getByRole("alert").textContent).toContain("chez Eva");
     });
+  });
+
+  it("fiche périmée : le 409 relit les propriétaires, le libellé et le prix ; rien n'est retiré sans les avoir montrés", async () => {
+    const then = [copy("regis", 1)];
+    const now = [copy("regis", 0.55), copy("eva", 0.45)];
+    const T2 = "2026-11-02T09:00:00Z";
+    invokeMock
+      .mockResolvedValueOnce(read(then))
+      .mockRejectedValueOnce(new ApiError(409, "Le bien a changé, rouvre la fiche."))
+      .mockResolvedValueOnce(read(now, T2, "Maison de Nantes"))
+      .mockResolvedValueOnce({ id: "p-regis", share: 0.55 });
+    const onStale = vi.fn();
+    render(<EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} onStale={onStale} />);
+    await screen.findByLabelText("Part de Eva (%)");
+    fireEvent.change(screen.getByLabelText("Prix d'achat"), { target: { value: "305000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByText("Le bien a changé entre-temps : vérifie puis enregistre.")).toBeTruthy();
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "update_property", expect.objectContaining({ owners: [{ profile_id: "regis", share: 1 }], seen: seenOf(then) }));
+    expect(onStale).toHaveBeenCalled();
+    expect((screen.getByLabelText("Nom du bien") as HTMLInputElement).value).toBe("Maison de Nantes");
+    expect((screen.getByLabelText("Prix d'achat") as HTMLInputElement).value).toBe("300000");
+    expect((screen.getByLabelText("Part de Eva (%)") as HTMLInputElement).value).toBe("45");
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenLastCalledWith("update_property", {
+        profileId: "regis", propertyId: "p-regis", label: "Maison de Nantes", purchasePrice: 300000,
+        owners: [{ profile_id: "regis", share: 0.55 }, { profile_id: "eva", share: 0.45 }], seen: seenOf(now, T2),
+      }),
+    );
   });
 });
 

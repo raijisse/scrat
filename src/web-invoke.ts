@@ -80,7 +80,7 @@ export function createWebApiInvoke(
     add_property: (args) => api.addProperty(_currentProfile, args.label, args.purchasePrice, args.owners),
     get_property_owners: (args) => api.getPropertyOwners(args.profileId || _currentProfile, args.propertyId),
     update_property: (args) =>
-      api.updateProperty(args.profileId || _currentProfile, args.propertyId, args.label, args.purchasePrice, args.owners),
+      api.updateProperty(args.profileId || _currentProfile, args.propertyId, args.label, args.purchasePrice, args.owners, args.seen),
     get_badges: () => api.getBadges(_currentProfile),
     unlock_badge: () => Promise.resolve(false),
     set_ultimate_target: (args) => api.setUltimateTarget(_currentProfile, args.amount, args.targetDate ?? null),

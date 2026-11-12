@@ -592,10 +592,10 @@ async fn put_property(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     Path((profile, id)): Path<(String, String)>,
-    Json(fields): Json<storage::property_ops::PropertyFields>,
+    Json(edit): Json<storage::property_ops::PropertyEdit>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
-    Ok(Json(storage::property_ops::update_property(&*ctx.store, &profile, &id, fields).map_err(storage_err)?))
+    Ok(Json(storage::property_ops::update_property(&*ctx.store, &profile, &id, edit).map_err(storage_err)?))
 }
 
 async fn post_account_target(
@@ -1943,11 +1943,31 @@ mod tests {
         assert_eq!(owners["owners"][1]["profile_id"], "eva");
         assert_eq!(owners["owners"][1]["share"], 0.45);
 
-        let edit = |label: &str, owners: &str| format!(r#"{{"label":"{label}","purchase_price":300000,"owners":{owners}}}"#);
-        let (status, text) = call(owner_req("PUT", &format!("/api/property/regis/{id}"), &edit("Maison", r#"[{"profile_id":"regis","share":0.6},{"profile_id":"eva","share":0.4}]"#))).await;
+        assert_eq!((owners["label"].as_str(), owners["purchase_price"].as_f64()), (Some("Maison"), Some(300_000.0)));
+        // Ce que la fiche a lu : ses copies et leur `modified_at` le plus récent.
+        let seen = |owners: &serde_json::Value| {
+            let copies: Vec<_> =
+                owners["owners"].as_array().unwrap().iter().map(|o| serde_json::json!({"profile_id": o["profile_id"], "property_id": o["property_id"]})).collect();
+            serde_json::json!({"copies": copies, "modified_at": owners["modified_at"]}).to_string()
+        };
+        let read = |profile: &str, id: &str| {
+            let req = get_as(&format!("/api/property/{profile}/{id}"), "owner-token");
+            let call = call.clone();
+            async move { json(&call(req).await.1) }
+        };
+        let edit = |label: &str, owners: &str, seen: &str| format!(r#"{{"label":"{label}","purchase_price":300000,"owners":{owners},"seen":{seen}}}"#);
+        let opened = seen(&owners);
+        let (status, text) = call(owner_req("PUT", &format!("/api/property/regis/{id}"), &edit("Maison", r#"[{"profile_id":"regis","share":0.6},{"profile_id":"eva","share":0.4}]"#, &opened))).await;
         assert_eq!(status, StatusCode::OK, "{text}");
         assert_eq!(json(&text)["share"], 0.6);
-        let (_, text) = call(owner_req("PUT", &format!("/api/property/eva/{}", owners["owners"][1]["property_id"].as_str().unwrap()), &edit("Maison", r#"[{"profile_id":"regis","share":1}]"#))).await;
+        // La même fiche, périmée par son propre enregistrement : 409.
+        let (status, text) = call(owner_req("PUT", &format!("/api/property/regis/{id}"), &edit("Maison", r#"[{"profile_id":"regis","share":1}]"#, &opened))).await;
+        assert_eq!((status, text.as_str()), (StatusCode::CONFLICT, "Le bien a changé, rouvre la fiche."));
+        let (status, _) = call(owner_req("PUT", &format!("/api/property/regis/{id}"), r#"{"label":"Maison","purchase_price":300000,"owners":[]}"#)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "sans `seen` : refusé");
+        let eva_id = owners["owners"][1]["property_id"].as_str().unwrap().to_string();
+        let fresh = seen(&read("eva", &eva_id).await);
+        let (_, text) = call(owner_req("PUT", &format!("/api/property/eva/{eva_id}"), &edit("Maison", r#"[{"profile_id":"regis","share":1}]"#, &fresh))).await;
         assert_eq!(text, "null", "Eva n'est plus propriétaire");
 
         // Lecture seule : ni lecture des propriétaires, ni écriture.
@@ -1964,12 +1984,13 @@ mod tests {
 
         let before = t.store().load_data("regis").unwrap();
         let regis_only = r#"[{"profile_id":"regis","share":1}]"#;
+        let now = seen(&read("regis", &id).await);
         for (method, uri, body, status, word) in [
-            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", r#"[{"profile_id":"regis","share":0.7},{"profile_id":"eva","share":0.4}]"#), StatusCode::BAD_REQUEST, "110"),
-            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", r#"[{"profile_id":"zoe","share":1}]"#), StatusCode::BAD_REQUEST, "foyer"),
-            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", "[]"), StatusCode::BAD_REQUEST, "propriétaire"),
-            ("PUT", "/api/property/regis/zzz".into(), edit("Maison", regis_only), StatusCode::NOT_FOUND, "introuvable"),
-            ("POST", "/api/property/regis".into(), edit("maison", regis_only), StatusCode::CONFLICT, "Maison"),
+            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", r#"[{"profile_id":"regis","share":0.7},{"profile_id":"eva","share":0.4}]"#, &now), StatusCode::BAD_REQUEST, "110"),
+            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", r#"[{"profile_id":"zoe","share":1}]"#, &now), StatusCode::BAD_REQUEST, "foyer"),
+            ("PUT", format!("/api/property/regis/{id}"), edit("Maison", "[]", &now), StatusCode::BAD_REQUEST, "propriétaire"),
+            ("PUT", "/api/property/regis/zzz".into(), edit("Maison", regis_only, &now), StatusCode::NOT_FOUND, "introuvable"),
+            ("POST", "/api/property/regis".into(), edit("maison", regis_only, &now), StatusCode::CONFLICT, "Maison"),
             ("POST", "/api/property/regis".into(), r#"{"label":"Cave","purchase_price":1}"#.into(), StatusCode::BAD_REQUEST, "propriétaire"),
             ("GET", "/api/property/regis/zzz".into(), String::new(), StatusCode::NOT_FOUND, "introuvable"),
         ] {

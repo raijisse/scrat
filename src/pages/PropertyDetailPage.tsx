@@ -239,6 +239,7 @@ export function PropertyDetailPage() {
           purchasePrice={property.purchase_price}
           onClose={() => setEditing(false)}
           onSaved={afterEdit}
+          onStale={() => void app.reload()}
         />
       )}
     </div>

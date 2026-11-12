@@ -1,7 +1,7 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
   Account, DailyPoint, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod,
-  LoanTarget, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile, Property, PropertyOwner, PropertyUpdate, SearchResult,
+  LoanTarget, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile, Property, PropertyOwner, PropertySeen, PropertyUpdate, SearchResult,
   ShareLink, SimResult,
 } from "../types";
 import { ApiError } from "../api-error";
@@ -213,7 +213,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   let current = profiles[0]?.id ?? "";
   let seq = 0;
   const newId = () => `demo-${Date.now().toString(36)}-${++seq}`;
-  const stamp = () => new Date().toISOString();
+  let lastStamp = 0;
+  /** Strictement croissant : une écriture de bien périme les fiches ouvertes avant elle. */
+  const stamp = () => new Date((lastStamp = Math.max(Date.now(), lastStamp + 1))).toISOString();
   /** CRD saisi de chaque relevé (`profil|relevé`) ; null : saisi sous un prêt, sans CRD. */
   const typedCrd = new Map<string, number | null>();
   const crdKey = (pid: string, updateId: string) => `${pid}|${updateId}`;
@@ -802,12 +804,25 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     return label.trim();
   }
 
+  // Horodatage des copies (Property.modified_at du serveur ; absent = jamais écrit).
+  const EPOCH = "1970-01-01T00:00:00.000Z";
+  const latestStamp = (copies: { property: Property }[]) =>
+    copies.map((c) => c.property.modified_at ?? EPOCH).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+
+  /** 409 si les copies ne sont plus celles que la fiche a lues (property_ops.rs::check_seen). */
+  function checkSeen(copies: { pid: string; property: Property }[], seen: PropertySeen): void {
+    const ids = (xs: string[]) => [...xs].sort().join(" ");
+    const now = ids(copies.map((c) => `${c.pid}:${c.property.id}`));
+    const then = ids(seen.copies.map((c) => `${c.profile_id}:${c.property_id}`));
+    if (now !== then || Date.parse(latestStamp(copies)) !== Date.parse(seen.modified_at)) throw conflict("Le bien a changé, rouvre la fiche.");
+  }
+
   /** Change un bien en place (libellé et prix s'ils sont donnés, quote-part), puis patrimoine et courbe. */
   function retouchProperty(pid: string, propertyId: string, fields: Partial<Omit<Property, "id">> & { share: number }): Property {
     const d = profileData(pid);
     const before = snapshotProperty(d, propertyId);
     const property = d.properties.find((p) => p.id === propertyId)!;
-    Object.assign(property, fields);
+    Object.assign(property, fields, { modified_at: stamp() });
     const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
     if (summary) Object.assign(summary, { label: property.label, purchase_price: property.purchase_price, share: property.share });
     syncProperty(pid, propertyId, before);
@@ -867,7 +882,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     let mine: Property | null = null;
     for (const o of owners) {
       const d = profileData(o.profile_id);
-      const property: Property = { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share };
+      const property: Property = { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share, modified_at: stamp() };
       d.properties.push(property);
       const equity = purchasePrice * o.share;
       d.net_worth.properties.push({
@@ -881,9 +896,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     return mine!;
   }
 
-  function updateProperty(pid: string, propertyId: string, label: string, purchasePrice: number, owners: PropertyOwner[]): Property | null {
+  function updateProperty(pid: string, propertyId: string, label: string, purchasePrice: number, owners: PropertyOwner[], seen: PropertySeen): Property | null {
     const members = householdMembers(pid);
     const copies = propertyCopies(pid, propertyId, members);
+    checkSeen(copies, seen);
     const clean = checkOwners(label, purchasePrice, owners, members);
     const key = normalizeLabel(clean);
     if (key !== normalizeLabel(copies[0].property.label)) checkFree(members, key, (m) => copies.find((c) => c.pid === m)?.property.id);
@@ -900,7 +916,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         const p = retouchProperty(o.profile_id, copy.property.id, { ...change, share: o.share });
         if (o.profile_id === pid) mine = p;
       } else {
-        addCopy(o.profile_id, { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share }, { pid, propertyId });
+        addCopy(o.profile_id, { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share, modified_at: stamp() }, { pid, propertyId });
       }
     }
     for (const c of copies) if (!owners.some((o) => o.profile_id === c.pid)) dropCopy(c.pid, c.property.id);
@@ -1136,7 +1152,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     get_property_owners: ({ profileId, propertyId }) => {
       const pid = profileId || current;
       const members = householdMembers(pid);
-      const owners = propertyCopies(pid, propertyId, members).map(({ pid: p, property }) => {
+      const copies = propertyCopies(pid, propertyId, members);
+      const owners = copies.map(({ pid: p, property }) => {
         const d = profileData(p);
         return {
           profile_id: p, property_id: property.id, share: property.share,
@@ -1144,10 +1161,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           loans: loansOf(d, property.id).length,
         };
       });
-      return clone({ owners, members });
+      const own = copies[0].property;
+      return clone({ label: own.label, purchase_price: own.purchase_price, owners, members, modified_at: latestStamp(copies) });
     },
-    update_property: ({ profileId, propertyId, label, purchasePrice, owners }) =>
-      clone(atomically(() => updateProperty(profileId || current, propertyId, label, purchasePrice, owners))),
+    update_property: ({ profileId, propertyId, label, purchasePrice, owners, seen }) =>
+      clone(atomically(() => updateProperty(profileId || current, propertyId, label, purchasePrice, owners, seen))),
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
       if (!cur().properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
       return clone(valuate(current, propertyId, date, estimatedValue, crd));

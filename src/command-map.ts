@@ -1,4 +1,4 @@
-import type { AssetClass, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PropertyOwner } from "./types";
+import type { AssetClass, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PropertyOwner, PropertySeen } from "./types";
 
 /**
  * Typed manifest of every command the front can `invoke` (see web-invoke.ts).
@@ -85,8 +85,8 @@ export interface CommandMap {
   /** Copies du bien (quote-parts) et profils qui peuvent en être propriétaires. */
   get_property_owners: { profileId?: string; propertyId: string };
   /** Libellé et prix dans chaque copie s'ils changent ; un propriétaire ajouté reçoit une copie
-   *  complète, un retiré perd la sienne. Rend la copie du profil, ou null. */
-  update_property: { profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[] };
+   *  complète, un retiré perd la sienne. Rend la copie du profil, ou null. `seen` périmé → 409. */
+  update_property: { profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[]; seen: PropertySeen };
   add_property_update: {
     propertyId: string;
     date: string;
