@@ -40,10 +40,10 @@ describe("equityAt / financialHistory", () => {
     { id: "2", property_id: "m", date: "2026-03-02", estimated_value: 360_000, crd: 196_000 },
   ];
 
-  it("interpole share × (valeur − CRD) entre mises à jour, bornée aux extrémités", () => {
+  it("share × (valeur interpolée − CRD tenu) entre mises à jour, bornée aux extrémités", () => {
     const data = { properties: props, property_updates: ups };
     expect(equityAt(data, "2025-06-01")).toBe(50_000);
-    expect(equityAt(data, "2026-01-31")).toBeCloseTo(50_000 + (82_000 - 50_000) * 30 / 60, 6);
+    expect(equityAt(data, "2026-01-31")).toBeCloseTo(0.5 * (300_000 + (60_000 * 30) / 60 - 200_000), 6);
     expect(equityAt(data, "2027-01-01")).toBe(82_000);
     expect(equityAt({ properties: props, property_updates: [] }, "2026-01-01")).toBe(150_000); // sans mise à jour : prix d'achat
   });

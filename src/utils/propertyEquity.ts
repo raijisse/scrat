@@ -100,7 +100,10 @@ function dedup(points: Dated[]): Dated[] {
   return out;
 }
 
-/** Interpolation linéaire en jours, tenue aux extrémités (DatedSeries::value_at). */
+/** Valeur interpolée en jours ; CRD tenu jusqu'au point suivant : il ne baisse
+ *  qu'aux échéances, qu'un relevé ne date pas (incident du 12/11/2026 : réparti
+ *  au prorata, il inventait un remboursement). Tenus aux extrémités, comme
+ *  history.rs::equity_series (property_equity::hold_crd). */
 function interpolate(points: Dated[], date: string): PropertyPoint {
   const first = points[0];
   if (date <= first.date) return { value: first.value, crd: first.crd };
@@ -117,7 +120,7 @@ function interpolate(points: Dated[], date: string): PropertyPoint {
   const a = points[lo - 1];
   const b = points[lo];
   const t = (dayNumber(date) - dayNumber(a.date)) / (dayNumber(b.date) - dayNumber(a.date));
-  return { value: a.value + t * (b.value - a.value), crd: a.crd + t * (b.crd - a.crd) };
+  return { value: a.value + t * (b.value - a.value), crd: a.crd };
 }
 
 function statementPoints(data: EquityData, propertyId: string): Dated[] {
@@ -137,8 +140,8 @@ export function valueAt(data: EquityData, propertyId: string, date: string): num
   return valueOn(statementPoints(data, propertyId), propertyOf(data, propertyId), date);
 }
 
-/** CRD réel à `date` : celui des prêts (échéance par échéance), sinon celui des
- *  relevés (interpolé, tenu hors de leur plage), 0 sans rien. */
+/** CRD réel à `date` : celui des prêts (échéance par échéance), sinon celui du
+ *  dernier relevé à cette date (le premier avant tout relevé), 0 sans rien. */
 export function crdAt(data: EquityData, propertyId: string, date: string): number {
   const loans = loansOf(data, propertyId);
   if (loans.length) return loansCrdAt(loans, date);
@@ -160,7 +163,8 @@ export function currentOf(data: EquityData, propertyId: string, today = todayLoc
 
 /** Les points de la courbe du serveur pour ce bien : ses relevés ; avec un
  *  prêt, aussi les déblocages, échéances et corrections passés, et `today`
- *  (valeur interpolée, CRD des échéanciers). Entre deux points, la courbe est linéaire. */
+ *  (valeur interpolée, CRD des échéanciers). Entre deux points, la valeur est
+ *  linéaire et le CRD tenu (interpolate). */
 function curvePoints(data: EquityData, propertyId: string, today: string): Dated[] {
   const statements = statementPoints(data, propertyId);
   const loans = loansOf(data, propertyId);

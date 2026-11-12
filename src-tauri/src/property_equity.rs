@@ -142,7 +142,8 @@ pub fn statement_views(data: &AppData) -> Vec<PropertyUpdateView> {
 /// Points de la courbe de valeur nette d'un bien à crédit, quote-part
 /// appliquée : relevés de valeur, déblocages, échéances, corrections, et
 /// `today` (jusqu'à `today` seulement). Valeur interpolée entre relevés (à
-/// plat hors de leur plage, prix d'achat sans relevé), CRD des échéanciers.
+/// plat hors de leur plage, prix d'achat sans relevé), CRD des échéanciers,
+/// tenu d'un point au suivant (cf. `hold_crd`).
 pub fn equity_points_with_loans(data: &AppData, property: &Property, today: NaiveDate) -> Vec<(NaiveDate, f64)> {
     let statements: Vec<(NaiveDate, f64)> = data
         .property_updates
@@ -161,11 +162,31 @@ pub fn equity_points_with_loans(data: &AppData, property: &Property, today: Naiv
     dates.retain(|d| *d <= today || statements.iter().any(|(s, _)| s == d));
     dates.sort();
     dates.dedup();
-    dates
+    let points: Vec<(NaiveDate, f64, f64)> = dates
         .into_iter()
-        .map(|d| {
-            let v = value.value_at(d).unwrap_or(property.purchase_price);
-            (d, (v - loans_crd_at(data, &property.id, d)) * property.share)
-        })
-        .collect()
+        .map(|d| (d, value.value_at(d).unwrap_or(property.purchase_price), loans_crd_at(data, &property.id, d)))
+        .collect();
+    hold_crd(&points, property.share)
+}
+
+/// Valeur nette d'un bien, quote-part appliquée, sur des points (date,
+/// valeur, CRD) triés et de dates distinctes. La série du patrimoine est
+/// linéaire entre deux points ; la valeur l'est aussi, pas le CRD : il ne
+/// baisse qu'aux échéances (incident du 12/11/2026 : réparti au prorata des
+/// jours, il inventait un remboursement). D'où un point la veille de chaque
+/// point, valeur interpolée et CRD du précédent : jour par jour, la série
+/// donne la valeur interpolée moins le CRD tenu.
+pub fn hold_crd(points: &[(NaiveDate, f64, f64)], share: f64) -> Vec<(NaiveDate, f64)> {
+    let mut out = Vec::with_capacity(points.len() * 2);
+    for (i, &(date, value, crd)) in points.iter().enumerate() {
+        if let Some(&(prev, prev_value, prev_crd)) = i.checked_sub(1).map(|j| &points[j]) {
+            let gap = (date - prev).num_days();
+            if gap > 1 {
+                let eve_value = prev_value + (value - prev_value) * (gap - 1) as f64 / gap as f64;
+                out.push((date - chrono::Duration::days(1), (eve_value - prev_crd) * share));
+            }
+        }
+        out.push((date, (value - crd) * share));
+    }
+    out
 }

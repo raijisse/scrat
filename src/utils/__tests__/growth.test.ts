@@ -43,14 +43,15 @@ describe("valueAt / propertyAt", () => {
     expect(valueAt(s, "2026-01-20")).toBe(100);
     expect(valueAt(s, "2030-01-01")).toBe(150);
   });
-  it("interpole valeur et CRD d'un bien entre deux relevés", () => {
+  it("interpole la valeur d'un bien entre deux relevés, tient le CRD jusqu'au suivant", () => {
     const ups = [
       { id: "a", property_id: "p", date: "2026-01-01", estimated_value: 100, crd: 50 },
       { id: "b", property_id: "p", date: "2026-01-11", estimated_value: 200, crd: 40 },
     ];
     const data = { properties: [{ id: "p", label: "Maison", purchase_price: 90, share: 1 }], property_updates: ups };
     expect(propertyAt(data, "p", "2025-12-31")).toBeNull();
-    expect(propertyAt(data, "p", "2026-01-06")).toEqual({ value: 150, crd: 45 });
+    expect(propertyAt(data, "p", "2026-01-06")).toEqual({ value: 150, crd: 50 });
+    expect(propertyAt(data, "p", "2026-01-11")).toEqual({ value: 200, crd: 40 });
     expect(propertyAt(data, "p", "2026-02-01")).toEqual({ value: 200, crd: 40 });
   });
 });
