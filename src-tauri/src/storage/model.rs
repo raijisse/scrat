@@ -334,9 +334,18 @@ pub enum Effect {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         exact: Vec<Exact>,
     },
-    /// PRU. `basis` : coût d'acquisition ajouté (négatif pour une vente), qui
-    /// donne la formule inverse quand une opération plus récente a changé le PRU.
-    AvgCost { position_id: String, before: f64, after: f64, basis: f64 },
+    /// PRU. `basis` : coût d'acquisition qu'un achat (ou un dividende
+    /// réinvesti) mélange au PRU, 0 sinon ; `shares` : parts de la ligne juste
+    /// avant l'opération. Annuler ou modifier une opération rejoue le PRU de
+    /// la ligne dans l'ordre du journal à partir d'elle (pas de formule inverse).
+    AvgCost {
+        position_id: String,
+        before: f64,
+        after: f64,
+        basis: f64,
+        #[serde(default)]
+        shares: f64,
+    },
     AssetClass { position_id: String, before: Option<AssetClass> },
     TotalDeposits {
         account_id: String,

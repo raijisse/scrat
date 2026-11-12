@@ -15,9 +15,13 @@
 //! (créé au besoin) et à tous les suivants ; un total négatif est refusé, et
 //! D ne peut précéder le début de l'historique des parts du compte.
 //!
-//! Annuler défait les effets en ordre inverse : PRU d'avant s'il n'a pas
-//! bougé depuis, sinon formule inverse ; ligne créée retirée si rien d'autre
-//! ne la vise ; nombres historiques non arrondis restitués au bit près.
+//! Annuler défait les effets en ordre inverse ; le PRU de chaque ligne
+//! touchée est rejoué dans l'ordre du journal à partir de l'opération retirée
+//! (un achat mélange, une vente garde le PRU, un relevé le fixe), sur les
+//! parts que chaque opération avait vues ; ligne créée retirée si rien
+//! d'autre ne la vise ; événement de parts créé retiré quand plus aucune
+//! opération du jour ne le vise ; nombres historiques non arrondis restitués
+//! au bit près (annulation en ordre inverse).
 
 use super::model::{
     latest_balance, validate_profile_id, Account, AppData, AssetClass, Effect, Entry, Exact, OpKind, Operation,
@@ -543,6 +547,8 @@ fn change_shares(data: &mut AppData, position_id: &str, date: NaiveDate, delta: 
 }
 
 /// `created_line` : la même opération a créé la ligne (avant elle, 0 part).
+/// Rend vrai si l'événement que l'opération avait créé reste (une autre
+/// opération du même jour l'a aussi changé).
 fn undo_shares(
     data: &mut AppData,
     position_id: &str,
@@ -551,8 +557,8 @@ fn undo_shares(
     row_created: bool,
     exact: &[Exact],
     created_line: bool,
-) -> Result<(), StorageError> {
-    let Some(p) = data.positions.iter_mut().find(|p| p.id == position_id) else { return Ok(()) };
+) -> Result<bool, StorageError> {
+    let Some(p) = data.positions.iter_mut().find(|p| p.id == position_id) else { return Ok(false) };
     let restore = |at: Option<NaiveDate>, v: f64| {
         exact
             .iter()
@@ -592,10 +598,12 @@ fn undo_shares(
             };
             if (p.shares_history[k].shares - base).abs() <= SHARES_EPS {
                 p.shares_history.remove(k);
+                return Ok(false);
             }
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 /// PRU après l'achat de `n` parts au cours `price`.
@@ -608,23 +616,125 @@ fn blended(s0: f64, a0: f64, n: f64, cost: f64, fallback: f64) -> f64 {
     }
 }
 
-fn set_avg(data: &mut AppData, position_id: &str, after: f64, basis: f64) -> Result<Effect, StorageError> {
+/// `shares` : parts de la ligne avant l'opération ; `basis` : coût que
+/// l'opération mélange au PRU (0 : vente, PRU saisi).
+fn set_avg(data: &mut AppData, position_id: &str, after: f64, basis: f64, shares: f64) -> Result<Effect, StorageError> {
     let p = position_mut(data, position_id)?;
     let before = p.avg_cost;
     p.avg_cost = after;
-    Ok(Effect::AvgCost { position_id: position_id.to_string(), before, after, basis })
+    Ok(Effect::AvgCost { position_id: position_id.to_string(), before, after, basis, shares })
 }
 
-/// `shares_delta` : parts ajoutées par la même opération à cette ligne, pas
-/// encore retirées (les effets sont défaits en ordre inverse).
-fn undo_avg(data: &mut AppData, position_id: &str, before: f64, after: f64, basis: f64, shares_delta: f64) {
-    let Some(p) = data.positions.iter_mut().find(|p| p.id == position_id) else { return };
-    if p.avg_cost.to_bits() == after.to_bits() {
-        p.avg_cost = before;
-        return;
+/// PRU après l'opération, rejouée sur le PRU `p` et les `shares` parts d'avant :
+/// un achat (ou un dividende réinvesti) mélange son coût, une vente garde le
+/// PRU, un relevé ou une correction de ligne le fixe (`set`).
+fn replayed_avg(kind: OpKind, p: f64, shares: f64, added: f64, basis: f64, set: f64) -> f64 {
+    match kind {
+        OpKind::Buy | OpKind::Dividend => blended(shares, p, added, basis, p),
+        OpKind::Sell => p,
+        _ => set,
     }
-    let remaining = p.shares - shares_delta;
-    p.avg_cost = if remaining > SHARES_EPS { round6(((p.shares * p.avg_cost - basis) / remaining).max(0.0)) } else { before };
+}
+
+/// Parts ajoutées à la ligne par l'opération.
+fn shares_added(op: &Operation, line: &str) -> f64 {
+    op.effects
+        .iter()
+        .map(|e| match e {
+            Effect::Shares { position_id, delta, .. } if position_id == line => *delta,
+            _ => 0.0,
+        })
+        .sum()
+}
+
+/// (avant, après, coût, parts d'avant) de l'effet PRU de l'opération sur la ligne.
+fn avg_of(op: &Operation, line: &str) -> Option<(f64, f64, f64, f64)> {
+    op.effects.iter().find_map(|e| match e {
+        Effect::AvgCost { position_id, before, after, basis, shares } if position_id == line => {
+            Some((*before, *after, *basis, *shares))
+        }
+        _ => None,
+    })
+}
+
+fn avg_mut<'a>(op: &'a mut Operation, line: &str) -> Option<(&'a mut f64, &'a mut f64, f64, &'a mut f64)> {
+    op.effects.iter_mut().find_map(|e| match e {
+        Effect::AvgCost { position_id, before, after, basis, shares } if position_id == line => {
+            Some((before, after, *basis, shares))
+        }
+        _ => None,
+    })
+}
+
+fn lines_of(op: &Operation, out: &mut Vec<String>) {
+    for e in &op.effects {
+        if let Effect::Shares { position_id, .. } | Effect::AvgCost { position_id, .. } = e {
+            if !out.contains(position_id) {
+                out.push(position_id.clone());
+            }
+        }
+    }
+}
+
+/// PRU de chaque ligne de `old`, qui a quitté le rang `at` du journal (et de
+/// l'opération qui l'y remplace, `inserted`) : rejoué dans l'ordre du journal
+/// à partir de ce rang, sur les parts que chaque opération a vues, moins
+/// celles de `old`, plus celles de la remplaçante. `prev` : PRU des lignes
+/// avant le changement. Un PRU changé à la main entre deux opérations (ou
+/// après la dernière) est gardé.
+fn rechain(data: &mut AppData, at: usize, old: &Operation, inserted: bool, prev: &HashMap<String, f64>) {
+    let mut lines = Vec::new();
+    lines_of(old, &mut lines);
+    if inserted {
+        lines_of(&data.operations[at], &mut lines);
+    }
+    let later = at + usize::from(inserted);
+    for line in lines {
+        let Some(&now) = prev.get(&line) else { continue };
+        if !data.positions.iter().any(|p| p.id == line) {
+            continue;
+        }
+        let old_avg = avg_of(old, &line);
+        let added = if inserted { shares_added(&data.operations[at], &line) } else { 0.0 };
+        let net = added - shares_added(old, &line);
+        if net != 0.0 {
+            for op in &mut data.operations[later..] {
+                if let Some((_, _, _, shares)) = avg_mut(op, &line) {
+                    *shares = add_shares(*shares, net);
+                }
+            }
+        }
+        let next_before = data.operations[later..].iter().find_map(|o| avg_of(o, &line)).map(|a| a.0);
+        let mut p = old_avg.map(|a| a.0).or(next_before).unwrap_or(now);
+        // PRU d'avant que les opérations suivantes ont vu : s'il diffère du
+        // leur, il a été changé à la main entre-temps.
+        let mut link = old_avg.map_or(p, |a| a.1);
+        if inserted {
+            let after_ops: f64 = data.operations[later..].iter().map(|o| shares_added(o, &line)).sum();
+            let new = &mut data.operations[at];
+            let kind = new.kind;
+            if let Some((before, after, basis, shares)) = avg_mut(new, &line) {
+                *shares = old_avg.map_or_else(|| add_shares(*shares, -after_ops), |a| a.3);
+                *before = p;
+                *after = replayed_avg(kind, p, *shares, added, basis, *after);
+                p = *after;
+            }
+        }
+        for op in &mut data.operations[later..] {
+            let (kind, n) = (op.kind, shares_added(op, &line));
+            let Some((before, after, basis, shares)) = avg_mut(op, &line) else { continue };
+            if before.to_bits() != link.to_bits() {
+                p = *before;
+            }
+            link = *after;
+            *before = p;
+            *after = replayed_avg(kind, p, *shares, n, basis, *after);
+            p = *after;
+        }
+        if let Some(pos) = data.positions.iter_mut().find(|x| x.id == line) {
+            pos.avg_cost = if link.to_bits() == now.to_bits() { p } else { now };
+        }
+    }
 }
 
 fn add_deposits(data: &mut AppData, account_id: &str, amount: f64) -> Option<Effect> {
@@ -736,7 +846,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             check_coverage(data, account_id, *date, ctx.today)?;
             let n = x / price;
             let mut effects = vec![change_shares(data, &r.position_id, *date, n)?];
-            effects.push(set_avg(data, &r.position_id, blended(s0, a0, n, x, a0), x)?);
+            effects.push(set_avg(data, &r.position_id, blended(s0, a0, n, x, a0), x, s0)?);
             Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
         }
         Op::Correction { account_id, date, balance } => {
@@ -775,8 +885,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
                     effects.push(change_shares(data, &line.position_id, *date, delta)?);
                 }
                 if let Some(a) = line.avg_cost.map(clean).filter(|a| a.to_bits() != a0.to_bits()) {
-                    let s1 = position(data, &line.position_id)?.shares;
-                    effects.push(set_avg(data, &line.position_id, a, s1 * a - s0 * a0)?);
+                    effects.push(set_avg(data, &line.position_id, a, 0.0, s0)?);
                 }
             }
             Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
@@ -836,7 +945,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             };
             let (s0, a0) = line_of(data, &target, account_id)?;
             effects.push(change_shares(data, &target, *date, n)?);
-            effects.push(set_avg(data, &target, blended(s0, a0, n, n * p, p), n * p)?);
+            effects.push(set_avg(data, &target, blended(s0, a0, n, n * p, p), n * p, s0)?);
             if *paid && anchored.is_none() {
                 if dep > 0.0 {
                     effects.push(insert_entry(data, ctx, account_id, *date, dep, false, Cash::Delta(dep))?);
@@ -854,10 +963,10 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
             account(data, account_id)?;
             let n = positive(*shares, "Parts")?;
             let p = positive(*price, "Cours")?;
-            let (_, a0) = line_of(data, position_id, account_id)?;
+            let (s0, a0) = line_of(data, position_id, account_id)?;
             check_coverage(data, account_id, *date, ctx.today)?;
             let mut effects = vec![change_shares(data, position_id, *date, -n)?];
-            effects.push(set_avg(data, position_id, a0, -n * a0)?);
+            effects.push(set_avg(data, position_id, a0, 0.0, s0)?);
             let anchored = last_anchor(data, &ctx.kinds, account_id).is_some_and(|last| *date < last);
             let proceeds = round2(n * p);
             if !anchored && proceeds > 0.0 {
@@ -879,8 +988,7 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
                 effects.push(change_shares(data, position_id, date, delta)?);
             }
             if avg.to_bits() != a0.to_bits() {
-                let s1 = position(data, position_id)?.shares;
-                effects.push(set_avg(data, position_id, avg, s1 * avg - s0 * a0)?);
+                effects.push(set_avg(data, position_id, avg, 0.0, s0)?);
             }
             if let Some(class) = (*asset_class).filter(|c| Some(*c) != class0) {
                 position_mut(data, position_id)?.asset_class = Some(class);
@@ -892,7 +1000,17 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
     }
 }
 
-fn undo_effect(data: &mut AppData, kinds: &Kinds, record: &Operation, effect: &Effect) -> Result<(), StorageError> {
+/// Événement de parts dont la création passe d'une opération annulée à une
+/// autre du même jour : (opération, ligne, jour).
+type Handover = (String, String, NaiveDate);
+
+fn undo_effect(
+    data: &mut AppData,
+    kinds: &Kinds,
+    record: &Operation,
+    effect: &Effect,
+    handovers: &mut Vec<Handover>,
+) -> Result<(), StorageError> {
     match effect {
         Effect::Entry { entry_id } => remove_entry(data, kinds, entry_id)?,
         Effect::PositionCreated { position_id } => undo_created(data, &record.id, position_id),
@@ -901,19 +1019,29 @@ fn undo_effect(data: &mut AppData, kinds: &Kinds, record: &Operation, effect: &E
                 .effects
                 .iter()
                 .any(|e| matches!(e, Effect::PositionCreated { position_id: p } if p == position_id));
-            undo_shares(data, position_id, *date, *delta, *row_created, exact, created_line)?
+            let kept = undo_shares(data, position_id, *date, *delta, *row_created, exact, created_line)?;
+            // L'événement reste pour une autre opération du même jour : c'est
+            // elle qui le retirera, sinon il survivrait aussi à son annulation.
+            if kept && !created_line {
+                let heir = data.operations.iter_mut().filter(|o| o.id != record.id).find_map(|o| {
+                    let id = o.id.clone();
+                    o.effects.iter_mut().find_map(|e| match e {
+                        Effect::Shares { position_id: p, date: day, row_created, .. }
+                            if p == position_id && day == date =>
+                        {
+                            Some((id.clone(), row_created))
+                        }
+                        _ => None,
+                    })
+                });
+                if let Some((id, flag)) = heir {
+                    *flag = true;
+                    handovers.push((id, position_id.clone(), *date));
+                }
+            }
         }
-        Effect::AvgCost { position_id, before, after, basis } => {
-            let shares_delta: f64 = record
-                .effects
-                .iter()
-                .filter_map(|e| match e {
-                    Effect::Shares { position_id: p, delta, .. } if p == position_id => Some(*delta),
-                    _ => None,
-                })
-                .sum();
-            undo_avg(data, position_id, *before, *after, *basis, shares_delta)
-        }
+        // Rejoué dans l'ordre du journal une fois l'opération retirée (`rechain`).
+        Effect::AvgCost { .. } => {}
         Effect::AssetClass { position_id, before } => {
             if let Some(p) = data.positions.iter_mut().find(|p| &p.id == position_id) {
                 p.asset_class = *before;
@@ -1037,11 +1165,27 @@ fn apply_op(
     Ok(record)
 }
 
+/// PRU de chaque ligne du profil.
+fn avg_costs(data: &AppData) -> HashMap<String, f64> {
+    data.positions.iter().map(|p| (p.id.clone(), p.avg_cost)).collect()
+}
+
+/// Ce que `undo` a défait : l'opération, sa place dans chaque journal, et
+/// les événements de parts confiés à une autre opération.
+struct Undone {
+    record: Operation,
+    places: Vec<(String, usize)>,
+    handovers: Vec<Handover>,
+}
+
 /// Défait l'opération `id` du profil et la retire de chaque journal qui
-/// l'enregistre. Rend l'opération et sa place dans chaque journal.
-fn undo(uow: &mut Uow<'_>, profile: &str, id: &str) -> Result<(Operation, Vec<(String, usize)>), StorageError> {
+/// l'enregistre. `rechain_avg` : rejouer aussi les PRU (une modification les
+/// rejoue une fois la nouvelle version remise à sa place).
+fn undo(uow: &mut Uow<'_>, profile: &str, id: &str, rechain_avg: bool) -> Result<Undone, StorageError> {
     let record = uow.data(profile)?.operations.iter().find(|o| o.id == id).cloned().ok_or_else(|| not_found(id))?;
     let kinds = kinds_of(uow.data(profile)?);
+    let prev = avg_costs(uow.data(profile)?);
+    let mut handovers = Vec::new();
     for effect in record.effects.iter().rev() {
         match effect {
             Effect::PropertyUpdate { profile_id, update_id } => {
@@ -1053,7 +1197,7 @@ fn undo(uow: &mut Uow<'_>, profile: &str, id: &str) -> Result<(Operation, Vec<(S
                     uow.data_mut(profile_id)?.property_updates.retain(|u| &u.id != update_id);
                 }
             }
-            other => undo_effect(uow.data_mut(profile)?, &kinds, &record, other)?,
+            other => undo_effect(uow.data_mut(profile)?, &kinds, &record, other, &mut handovers)?,
         }
     }
     let mut places = Vec::new();
@@ -1066,7 +1210,12 @@ fn undo(uow: &mut Uow<'_>, profile: &str, id: &str) -> Result<(Operation, Vec<(S
             places.push((p, i));
         }
     }
-    Ok((record, places))
+    if rechain_avg {
+        if let Some(&(_, at)) = places.iter().find(|(p, _)| p == profile) {
+            rechain(uow.data_mut(profile)?, at, &record, false, &prev);
+        }
+    }
+    Ok(Undone { record, places, handovers })
 }
 
 /// Espèces vues par le client pour le compte des opérations (un seul) :
@@ -1111,7 +1260,7 @@ pub fn apply_batch(store: &dyn Store, profile: &str, batch: Batch, today: NaiveD
         }
         replaced.sort_by(|a, b| b.0.cmp(&a.0));
         for (_, id) in replaced {
-            undo(uow, profile, id)?;
+            undo(uow, profile, id, true)?;
         }
         batch
             .ops
@@ -1119,6 +1268,20 @@ pub fn apply_batch(store: &dyn Store, profile: &str, batch: Batch, today: NaiveD
             .map(|op| apply_op(uow, profile, Uuid::new_v4().to_string(), op, today, now, None))
             .collect()
     })
+}
+
+/// Marque (ou démarque) l'opération `op_id` comme créatrice de l'événement
+/// de parts du jour `day` de la ligne. Faux si elle ne le vise pas.
+fn set_row_created(data: &mut AppData, op_id: &str, line: &str, day: NaiveDate, value: bool) -> bool {
+    let Some(op) = data.operations.iter_mut().find(|o| o.id == op_id) else { return false };
+    let Some(flag) = op.effects.iter_mut().find_map(|e| match e {
+        Effect::Shares { position_id, date, row_created, .. } if position_id == line && *date == day => Some(row_created),
+        _ => None,
+    }) else {
+        return false;
+    };
+    *flag = value;
+    true
 }
 
 /// Modifie l'opération `id` : annulée puis rejouée sous le même id, à la même
@@ -1134,14 +1297,14 @@ pub fn update_operation(
     write_with(store, |uow| {
         let now = Utc::now();
         check_expected_cash(uow.data(profile)?, std::slice::from_ref(&replay.op), replay.expected_cash)?;
-        let (old, places) = undo(uow, profile, id)?;
+        let prev = avg_costs(uow.data(profile)?);
+        let Undone { record: old, places, handovers } = undo(uow, profile, id, false)?;
         let created = old.effects.iter().find_map(|e| match e {
             Effect::PositionCreated { position_id } => Some(position_id.as_str()),
             _ => None,
         });
         let reuse = created.filter(|_| matches!(&replay.op, Op::Buy { new_line: Some(_), .. }));
-        let mut new = apply_op(uow, profile, id.to_string(), &replay.op, today, now, reuse)?;
-        new.created_at = old.created_at;
+        let new = apply_op(uow, profile, id.to_string(), &replay.op, today, now, reuse)?;
         for p in holders(&new, profile) {
             let journal = &mut uow.data_mut(&p)?.operations;
             let Some(i) = journal.iter().rposition(|o| o.id == id) else { continue };
@@ -1150,14 +1313,24 @@ pub fn update_operation(
             let at = places.iter().find(|(q, _)| *q == p).map_or(journal.len(), |(_, k)| (*k).min(journal.len()));
             journal.insert(at, rec);
         }
-        Ok(new)
+        let data = uow.data_mut(profile)?;
+        let Some(at) = data.operations.iter().position(|o| o.id == id) else { return Ok(new) };
+        // L'événement de parts confié à une autre opération du jour revient à
+        // la nouvelle version quand elle le vise encore.
+        for (heir, line, day) in &handovers {
+            if set_row_created(data, id, line, *day, true) {
+                set_row_created(data, heir, line, *day, false);
+            }
+        }
+        rechain(data, at, &old, true, &prev);
+        Ok(data.operations[at].clone())
     })
 }
 
 /// Supprime l'opération `id` (et ce qu'elle a fait), dans chaque profil.
 pub fn delete_operation(store: &dyn Store, profile: &str, id: &str) -> Result<(), StorageError> {
     validate_profile_id(profile)?;
-    write_with(store, |uow| undo(uow, profile, id).map(|_| ()))
+    write_with(store, |uow| undo(uow, profile, id, true).map(|_| ()))
 }
 
 #[cfg(test)]
@@ -1271,6 +1444,21 @@ mod tests {
         serde_json::to_string_pretty(&(s.load_data("regis").unwrap(), s.load_data("eva").unwrap())).unwrap()
     }
 
+    /// Comme `snapshot`, parts au milliardième : une quantité historique hors
+    /// de cette grille (BTC 7.972899999999999) ne revient au bit près que si
+    /// les opérations sont annulées en ordre inverse. Le reste (PRU compris)
+    /// est comparé au bit près.
+    fn snapshot_1e9(s: &dyn Store) -> String {
+        let mut regis = s.load_data("regis").unwrap();
+        for p in &mut regis.positions {
+            p.shares = add_shares(p.shares, 0.0);
+            for r in &mut p.shares_history {
+                r.shares = add_shares(r.shares, 0.0);
+            }
+        }
+        serde_json::to_string_pretty(&(regis, s.load_data("eva").unwrap())).unwrap()
+    }
+
     fn run(s: &dyn Store, ops: Vec<Op>) -> Result<Vec<Operation>, StorageError> {
         apply_batch(s, "regis", Batch { ops, replaces: vec![], expected_cash: None }, today())
     }
@@ -1382,7 +1570,159 @@ mod tests {
         editing_replays_in_place_and_replaces_undoes_the_previous_step,
         deleting_an_old_statement_shifts_the_computed_entries_after_it,
         old_routes_leave_operation_entries_alone_and_shift_later_balances,
+        two_operations_on_a_line_deleted_in_either_order_restore_the_initial_state,
+        three_trades_deleted_in_every_order_restore_the_initial_state,
+        an_identical_edit_leaves_the_lines_unchanged_and_an_edit_blends_at_its_place,
     );
+
+    /// Achat d'une ligne déjà détenue : parts et PRU seulement.
+    fn held(date: &str, position: &str, shares: f64, price: f64) -> Op {
+        Op::Buy {
+            account_id: "pea".into(),
+            date: d(date),
+            position_id: Some(position.into()),
+            new_line: None,
+            shares,
+            price,
+            deposit: 0.0,
+            paid: false,
+        }
+    }
+
+    /// Des opérations sur les lignes du PEA : achats et ventes du jour et
+    /// antidatés, dividende réinvesti, relevé et correction de ligne.
+    fn line_ops() -> Vec<Op> {
+        vec![
+            held(TODAY, "cw8", 2.0, 450.0),
+            held(TODAY, "cw8", 3.0, 470.0),
+            sell(TODAY, "cw8", 1.0, 500.0),
+            sell("2026-03-01", "cw8", 1.0, 420.0),
+            held("2026-02-01", "cw8", 1.0, 380.0),
+            Op::Dividend {
+                account_id: "pea".into(),
+                date: today(),
+                amount: 40.0,
+                reinvest: Some(Reinvest { position_id: "cw8".into(), price: 404.0 }),
+            },
+            Op::Releve {
+                account_id: "pea".into(),
+                date: today(),
+                balance: 900.0,
+                contribution: 0.0,
+                deductible: false,
+                positions: vec![ReleveLine { position_id: "cw8".into(), shares: 12.0, avg_cost: Some(410.0) }],
+            },
+            Op::PositionFix { position_id: "cw8".into(), shares: 11.0, avg_cost: 395.0, asset_class: None },
+            held(TODAY, "btc", 0.1, 35.0),
+            sell("2026-03-01", "btc", 0.2, 33.0),
+        ]
+    }
+
+    /// Relecture C–D (U1, U3, U4) : PRU rejoué dans l'ordre du journal (pas de
+    /// formule inverse), événement de parts créé retiré quel que soit l'ordre.
+    fn two_operations_on_a_line_deleted_in_either_order_restore_the_initial_state(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let initial_1e9 = snapshot_1e9(s);
+        let ops = line_ops();
+        let mut failures = Vec::new();
+        for (i, x) in ops.iter().enumerate() {
+            for (j, y) in ops.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                for first_created_first in [true, false] {
+                    let a = one(s, x.clone());
+                    let b = one(s, y.clone());
+                    let (p, q) = if first_created_first { (&a, &b) } else { (&b, &a) };
+                    delete_operation(s, "regis", &p.id).unwrap();
+                    delete_operation(s, "regis", &q.id).unwrap();
+                    if snapshot_1e9(s) != initial_1e9 {
+                        failures.push(format!("{i} puis {j}, {} supprimée d'abord", if first_created_first { i } else { j }));
+                        ops::replace_data(s, "regis", serde_json::from_str::<(AppData, AppData)>(&initial).unwrap().0)
+                            .unwrap();
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "état initial non restitué : {failures:?}");
+    }
+
+    fn three_trades_deleted_in_every_order_restore_the_initial_state(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let trio = [held(TODAY, "cw8", 2.0, 130.0), sell("2026-06-01", "cw8", 1.0, 120.0), held("2026-02-01", "cw8", 4.0, 90.0)];
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            let created: Vec<Operation> = trio.iter().map(|op| one(s, op.clone())).collect();
+            for k in order {
+                delete_operation(s, "regis", &created[k].id).unwrap();
+            }
+            assert_eq!(snapshot(s), initial, "ordre de suppression {order:?}");
+        }
+    }
+
+    /// Lignes et effets de parts et de PRU de chaque opération (les saisies
+    /// rejouées changent d'id, `exact` dépend de l'ordre d'application :
+    /// hors comparaison).
+    fn lines_and_trades(s: &dyn Store) -> String {
+        let data = regis(s);
+        let effects: Vec<(String, Vec<Effect>)> = data
+            .operations
+            .iter()
+            .map(|o| {
+                let kept = o.effects.iter().filter(|e| !matches!(e, Effect::Entry { .. })).cloned().map(|mut e| {
+                    if let Effect::Shares { exact, .. } = &mut e {
+                        exact.clear();
+                    }
+                    e
+                });
+                (o.id.clone(), kept.collect())
+            })
+            .collect();
+        serde_json::to_string_pretty(&(&data.positions, effects)).unwrap()
+    }
+
+    /// Relecture C–D (U5) : modifier une opération la rejoue à sa place du
+    /// journal, sur les parts d'alors (pas celles d'après une vente plus récente).
+    fn an_identical_edit_leaves_the_lines_unchanged_and_an_edit_blends_at_its_place(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let initial_1e9 = snapshot_1e9(s);
+        let ops = line_ops();
+        let mut failures = Vec::new();
+        // Achats, ventes, dividende : la demande fixe l'écart de parts.
+        for (i, x) in ops.iter().enumerate().filter(|(_, op)| !matches!(op, Op::Releve { .. } | Op::PositionFix { .. })) {
+            for (j, y) in ops.iter().enumerate().filter(|(j, _)| *j != i) {
+                let a = one(s, x.clone());
+                let b = one(s, y.clone());
+                let before = lines_and_trades(s);
+                update_operation(s, "regis", &a.id, Replay { op: x.clone(), expected_cash: None }, today()).unwrap();
+                if lines_and_trades(s) != before {
+                    failures.push(format!("{i} modifiée à l'identique après {j}"));
+                }
+                delete_operation(s, "regis", &b.id).unwrap();
+                delete_operation(s, "regis", &a.id).unwrap();
+                assert_eq!(snapshot_1e9(s), initial_1e9, "{i} puis {j}");
+                ops::replace_data(s, "regis", serde_json::from_str::<(AppData, AppData)>(&initial).unwrap().0).unwrap();
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+
+        // U5 : 10 parts à 400, achat de 2 à 130 puis vente de 1 : PRU 355 ;
+        // l'achat refait à l'identique le garde, refait à 160 donne 360.
+        let a = one(s, held(TODAY, "cw8", 2.0, 130.0));
+        one(s, sell(TODAY, "cw8", 1.0, 120.0));
+        assert_eq!(pos(&regis(s), "cw8").avg_cost, 355.0);
+        update_operation(s, "regis", &a.id, Replay { op: held(TODAY, "cw8", 2.0, 130.0), expected_cash: None }, today())
+            .unwrap();
+        assert_eq!(pos(&regis(s), "cw8").avg_cost, 355.0);
+        update_operation(s, "regis", &a.id, Replay { op: held(TODAY, "cw8", 2.0, 160.0), expected_cash: None }, today())
+            .unwrap();
+        assert_eq!(pos(&regis(s), "cw8").avg_cost, 360.0, "(10 × 400 + 2 × 160) / 12");
+    }
 
     fn legacy(s: &dyn Store, date: &str, contribution: f64, balance: f64) -> Entry {
         ops::add_entry(s, "regis", "pea".into(), d(date), contribution, balance, false).unwrap()
@@ -1655,7 +1995,7 @@ mod tests {
         let data = regis(s);
         assert_eq!((pos(&data, "cw8").shares, pos(&data, "cw8").avg_cost), (4.0, 500.0), "PRU repart du cours");
         assert_eq!(cash(&data), 5000.0);
-        // La vente annulée, l'achat plus récent reste : PRU par formule inverse.
+        // La vente annulée, l'achat plus récent reste : rejoué sur 10 + 4 parts.
         delete_operation(s, "regis", &sale.id).unwrap();
         let data = regis(s);
         let cw8 = pos(&data, "cw8");

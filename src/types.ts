@@ -517,7 +517,7 @@ export type OpEffect =
   | { type: "entry"; entry_id: string }
   | { type: "position_created"; position_id: string }
   | { type: "shares"; position_id: string; date: string; delta: number; row_created: boolean }
-  | { type: "avg_cost"; position_id: string; before: number; after: number; basis: number }
+  | { type: "avg_cost"; position_id: string; before: number; after: number; basis: number; shares?: number }
   | { type: "asset_class"; position_id: string; before: AssetClass | null }
   | { type: "total_deposits"; account_id: string; delta: number }
   | { type: "property_update"; profile_id: string; update_id: string };
