@@ -11,8 +11,9 @@ import "./Toast.css";
 
 export interface ToastOptions {
   message: ReactNode;
-  /** Défait l'écriture annoncée. Absent : pas de bouton « Annuler ». */
-  undo?: () => Promise<unknown>;
+  /** Défait l'écriture annoncée ; rend ce qui a été défait, dit à la place
+   *  d'« Annulé ». Absent : pas de bouton « Annuler ». */
+  undo?: () => Promise<ReactNode | void>;
   /** Ce qu'on dit d'une annulation refusée (la phrase du serveur, de préférence). */
   undoFailed?: (e: unknown) => ReactNode;
 }
@@ -28,21 +29,21 @@ export function useToast(): ToastApi {
   return useContext(ToastContext);
 }
 
-/** Le temps de lire et de changer d'avis ; plus court une fois annulé. */
+/** Le temps de lire et de changer d'avis ; autant pour lire ce qui a été
+ *  défait (une petite pastille de 3 s passait inaperçue). */
 const SHOWN_MS = 8000;
-const SETTLED_MS = 3000;
 
 type Phase = "shown" | "busy" | "undone" | "failed";
 
 function ToastItem({ t, onDone }: { t: ToastOptions; onDone: () => void }) {
   const [phase, setPhase] = useState<Phase>("shown");
-  const [failure, setFailure] = useState<ReactNode>(null);
+  const [said, setSaid] = useState<ReactNode>(null);
   const [held, setHeld] = useState(false);
   const busy = useRef(false);
 
   useEffect(() => {
     if (held || phase === "busy") return;
-    const timer = setTimeout(onDone, phase === "shown" ? SHOWN_MS : SETTLED_MS);
+    const timer = setTimeout(onDone, SHOWN_MS);
     return () => clearTimeout(timer);
   }, [held, phase, onDone]);
 
@@ -51,15 +52,15 @@ function ToastItem({ t, onDone }: { t: ToastOptions; onDone: () => void }) {
     busy.current = true;
     setPhase("busy");
     try {
-      await t.undo();
+      setSaid((await t.undo()) || "Annulé");
       setPhase("undone");
     } catch (e) {
-      setFailure(t.undoFailed ? t.undoFailed(e) : "Annulation impossible.");
+      setSaid(t.undoFailed ? t.undoFailed(e) : "Annulation impossible.");
       setPhase("failed");
     }
   };
 
-  const text = phase === "undone" ? "Annulé" : phase === "failed" ? failure : t.message;
+  const text = phase === "undone" || phase === "failed" ? said : t.message;
   return (
     <div
       className="ui-toast"

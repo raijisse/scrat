@@ -5,6 +5,8 @@ import type { DashboardLoan, Loan, Property, PropertyUpdate } from "../../../typ
 import { loanView } from "../../../utils/loans";
 import { buildPointSteps, suggestCrd, type PointInput, type PropertyStep } from "../pointModel";
 import { initialDraft, PropertyForm, readDraft, type StepDraft } from "../PointStepForms";
+import { PointIntro } from "../PointIntro";
+import { MemoryRouter } from "react-router-dom";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -58,10 +60,24 @@ describe("Faire le point — bien avec un prêt", () => {
     render(<Harness onRead={(d) => (draft = d)} />);
     expect(screen.getByLabelText("Valeur estimée")).toBeInTheDocument();
     expect(screen.queryByLabelText("Capital restant dû")).toBeNull();
+    // Seul champ : la touche du clavier dit « OK », pas « Suivant ».
+    expect(screen.getByLabelText("Valeur estimée")).toHaveAttribute("enterkeyhint", "done");
+    expect(screen.queryByRole("link", { name: "Ajouter le prêt" })).toBeNull();
     expect(screen.getByText("selon ton prêt")).toBeInTheDocument();
     expect(readDraft(step, draft, TODAY)).toEqual({ kind: "property", value: 322500, crd: null });
     // Ce qui part est ce qui est affiché : la valeur pré-remplie, sans CRD.
     expect(readDraft(step, initialDraft(step), TODAY)).toEqual({ kind: "property", value: 322500, crd: null });
+  });
+
+  it("l'intro annonce la valeur seule (le restant dû n'est pas demandé)", () => {
+    render(
+      <MemoryRouter>
+        <PointIntro steps={[step]} eyebrow="" currency="EUR" isFoyer memberOrder={["camille", "sam"]} names={(id) => id} offline={false} onStart={() => {}} onLeave={() => {}} onRedoAll={() => {}} />
+      </MemoryRouter>,
+    );
+    const item = screen.getByText("Appartement Lyon 7e").closest("button")!;
+    expect(item).toHaveTextContent("valeur · au 1er oct. 2026");
+    expect(item).not.toHaveTextContent(/restant dû/);
   });
 
   it("le relevé part sans CRD : le serveur garde celui de l'échéancier", async () => {

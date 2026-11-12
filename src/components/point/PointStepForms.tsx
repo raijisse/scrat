@@ -83,6 +83,7 @@ function Field({
   value,
   onChange,
   inputRef,
+  last = false,
   children,
 }: {
   id: string;
@@ -92,6 +93,8 @@ function Field({
   value: string;
   onChange: (raw: string) => void;
   inputRef?: React.Ref<HTMLInputElement>;
+  /** Dernier champ de l'étape : seul lui enregistre sur Entrée (enterToNextField). */
+  last?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -106,7 +109,7 @@ function Field({
           id={id}
           value={value}
           onChange={(raw) => onChange(raw)}
-          enterKeyHint="next"
+          enterKeyHint={last ? "done" : "next"}
           onFocus={(e) => e.currentTarget.select()}
         />
         <span className="pt-cur" aria-hidden="true">€</span>
@@ -200,6 +203,7 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
         aside="modifiable"
         value={shown}
         onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
+        last
       >
         {offer && (
           <div className="pt-hint">
@@ -240,12 +244,14 @@ function Stepper({
   value,
   step,
   onChange,
+  last = false,
 }: {
   id: string;
   label: string;
   value: string;
   step: number;
   onChange: (raw: string) => void;
+  last?: boolean;
 }) {
   const n = num(value);
   const bump = (d: number) => {
@@ -263,7 +269,7 @@ function Stepper({
         className="pt-stepper-input num"
         type="text"
         inputMode="decimal"
-        enterKeyHint="next"
+        enterKeyHint={last ? "done" : "next"}
         autoComplete="off"
         aria-label={`Parts de ${label}`}
         value={value}
@@ -360,6 +366,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
               value={draft.shares[i]}
               step={shareStep(p.shares)}
               onChange={(raw) => onDraft({ ...draft, shares: draft.shares.map((s, k) => (k === i ? raw : s)) })}
+              last={i === step.positions.length - 1}
             />
           </div>
         ))}
@@ -374,8 +381,14 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
 
 // ─── Bien immobilier ─────────────────────────────────────────────────────────
 
-export function PropertyForm({ step, draft, onDraft, today, currency }: FormProps<PropertyStep, Extract<StepDraft, { kind: "property" }>>) {
+export function PropertyForm({
+  step, draft, onDraft, today, currency, onLeaveTo,
+}: FormProps<PropertyStep, Extract<StepDraft, { kind: "property" }>> & {
+  /** Quitter le point vers `to` (confirmation si la saisie n'est pas enregistrée). */
+  onLeaveTo?: (to: string) => void;
+}) {
   const ref = useAutofocus(step.key);
+  const loanLink = `${propertyPath(step.refs[0].id)}?pret=ajouter`;
   const value = num(draft.value);
   const crd = step.loanCrd ?? num(draft.crd);
   // Remboursé d'après la saisie seulement : sans prêt, rien n'est estimé.
@@ -390,6 +403,7 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         value={draft.value}
         onChange={(raw) => onDraft({ ...draft, value: raw })}
         inputRef={ref}
+        last={step.loanCrd != null}
       />
       {step.loanCrd != null ? (
         <div className="pt-field">
@@ -408,6 +422,7 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         aside={<>{was(step.lastDate)} : <Money value={step.lastCrd} currency={currency} /></>}
         value={draft.crd}
         onChange={(raw) => onDraft({ ...draft, crd: raw })}
+        last
       >
         {repaid > 0 && (
           <div className="pt-hint">
@@ -419,12 +434,17 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
           </div>
         )}
         <div className="pt-hint">
-          <span>
-            <Link className="pt-link" to={`${propertyPath(step.refs[0].id)}?pret=ajouter`}>
-              Ajoute le prêt
-            </Link>{" "}
-            : le restant dû se calculera seul.
-          </span>
+          <Link
+            className="pt-link"
+            to={loanLink}
+            onClick={(e) => {
+              if (!onLeaveTo) return;
+              e.preventDefault();
+              onLeaveTo(loanLink);
+            }}
+          >
+            Ajouter le prêt
+          </Link>
         </div>
       </Field>
       )}

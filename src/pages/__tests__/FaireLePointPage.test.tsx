@@ -15,12 +15,16 @@ vi.mock("../../ScopeContext", async (orig) => ({
 }));
 import { FaireLePointPage } from "../FaireLePointPage";
 import { ApiError } from "../../api-error";
+import { stepClock } from "../../components/point/stepGuard";
 
 const reload = vi.fn();
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 12, 10));
+  // Chaque lecture de l'horloge du garde-fou : une seconde plus tard (un humain).
+  let clock = 0;
+  vi.spyOn(stepClock, "now").mockImplementation(() => (clock += 1000));
   invokeMock.mockReset();
   invokeMock.mockImplementation(async (cmd: string) => (cmd === "apply_operation" ? [{ id: "op-new" }] : true));
   reload.mockReset().mockResolvedValue({});

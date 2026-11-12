@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
-import { foyerHouseholds, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
+import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
+import { coDeclarantIds } from "../components/patrimoine/coOwners";
 import { Avatar, Button, Card, CardHeader, Chip, DataTable, EmptyState, Glyph, KeyValueList, KpiStrip, Money, PageHeader, type Column } from "../components/ui";
 import { patrimoinePath, propertyPath } from "../components/shell/routes";
 import { PropertyUpdateSheet } from "../components/PropertyForm";
@@ -83,10 +84,7 @@ export function PropertyDetailPage() {
   const reval = first && last && updates.length >= 2 ? last.estimated_value - first.estimated_value : null;
   const writeId = isFoyer ? null : property.id;
   const me = writeId ? ownerOf(writeId) : "";
-  const coOwnerIds = me
-    ? [...new Set(foyerHouseholds(app.households ?? [], app.profiles ?? []).filter((h) => h.declarants.some((d) => d.profile_id === me)).flatMap((h) => h.declarants.map((d) => d.profile_id)))]
-        .filter((id) => id !== me)
-    : [];
+  const coOwnerIds = me ? coDeclarantIds(app.households ?? [], app.profiles ?? [], me) : [];
 
   const holderChips = holders.map((h) => {
     const o = owners(h.profileId);
@@ -221,6 +219,7 @@ export function PropertyDetailPage() {
           last={last}
           statementDates={updates.map((u) => u.date)}
           loanCrd={loans.length ? crd : null}
+          coOwnerIds={coOwnerIds}
           currency={app.currency}
           onClose={() => setUpdating(false)}
           onSaved={() => void app.reload()}

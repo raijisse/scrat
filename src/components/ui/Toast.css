@@ -2,8 +2,10 @@
    de la barre d'action du bas et du clavier virtuel. */
 .ui-toast-region {
   position: fixed;
-  /* --toast-top : posé par Faire le point en plein écran (sous sa barre du haut). */
+  /* --toast-top / --toast-bottom : posés par Faire le point en plein écran
+     (au-dessus de sa barre d'action, cf. PointChrome placeToast). */
   top: var(--toast-top, calc(12px + env(safe-area-inset-top)));
+  bottom: var(--toast-bottom, auto);
   left: 50%;
   z-index: var(--z-toast);
   width: max-content;

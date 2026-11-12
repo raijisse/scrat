@@ -108,8 +108,10 @@ describe("Fiche bien — prêt", () => {
     const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
     expect(within(sheet).queryByLabelText("Capital restant dû")).toBeNull();
     expect(flat(sheet.textContent)).toContain(`Restant dû selon ton prêt : ${eur(dl.view.crd_today)}`);
+    await act(async () => {}); // la lecture des biens de Sam (co-déclarant)
     await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
-    expect(invokeMock.mock.calls[0]).toEqual(["apply_operation", {
+    // Sam n'a pas ce bien (sa lecture ne le rend pas) : sa copie n'est pas visée.
+    expect(invokeMock.mock.calls.find(([c]) => c === "apply_operation")).toEqual(["apply_operation", {
       profileId: "camille",
       ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 322500, targets: [{ profile_id: "camille", property_id: id }] }],
     }]);

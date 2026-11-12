@@ -195,16 +195,18 @@ export function operationError(e: unknown, fallback = "L'opération n'a pas ét�
 /**
  * La confirmation d'une écriture (toast) : `message`, et « Annuler » qui la
  * défait (`undo`, une requête) puis relit les données. Ce qu'un bouton
- * enregistre se voit ainsi après le clic, et se rattrape d'un geste.
+ * enregistre se voit ainsi après le clic, et se rattrape d'un geste. Une fois
+ * annulé, le toast dit ce qui a été défait : `undone`, ou la phrase que rend `undo`.
  */
-export function writtenToast(message: string, undo: () => Promise<unknown>, reload?: () => unknown): ToastOptions {
+export function writtenToast(message: string, undo: () => Promise<unknown>, reload?: () => unknown, undone?: string): ToastOptions {
   return {
     message,
     undo: async () => {
-      await undo();
+      const said = await undo();
       await settle(async () => {
         await reload?.();
       });
+      return typeof said === "string" ? said : undone;
     },
     undoFailed: (e) => operationError(e, "Annulation impossible. Réessaie."),
   };

@@ -40,6 +40,20 @@ describe("Toast — confirmation d'une écriture, avec Annuler", () => {
     expect(screen.queryByRole("button", { name: "Annuler" })).toBeNull();
   });
 
+  it("Annuler dit ce qui a été retiré, et le message reste aussi longtemps que celui de l'écriture", async () => {
+    vi.useFakeTimers();
+    renderWith({ message: "Livret A : relevé du 12 nov. 2026 enregistré", undo: async () => "Relevé de Livret A retiré" });
+    fireEvent.click(screen.getByRole("button", { name: "Écrire" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Relevé de Livret A retiré");
+    act(() => vi.advanceTimersByTime(7_000));
+    expect(screen.getByRole("status")).toHaveTextContent("Relevé de Livret A retiré");
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("une annulation refusée le dit, sans prétendre avoir défait", async () => {
     renderWith({ message: "Relevé enregistré", undo: () => Promise.reject(new Error("500")), undoFailed: () => "Annulation impossible." });
     fireEvent.click(screen.getByRole("button", { name: "Écrire" }));

@@ -1,4 +1,4 @@
-import type { Op } from "../../types";
+import type { Op, ValuationTarget } from "../../types";
 import { applyOps, deleteCreated, releveOp, valuationOp } from "../../utils/operations";
 import { nextAvgCost, type PointStep } from "./pointModel";
 
@@ -30,17 +30,19 @@ interface Ctx {
   today: string;
   /** Opérations déjà écrites par cette étape : défaites dans la même écriture. */
   replaces?: string[];
+  /** Vue profil : les copies du bien chez les co-déclarants (coOwners.ts),
+   *  relevées par la même opération. En vue foyer, `refs` les a déjà. */
+  coOwners?: ValuationTarget[];
 }
 
 function plan(step: PointStep, values: StepValues, ctx: Ctx): { profileId: string; op: Op } {
   if (step.kind === "property" && values.kind === "property") {
     const mine = step.refs.find((r) => r.profileId === ctx.current) ?? step.refs[0];
+    const targets: ValuationTarget[] = step.refs.map((r) => ({ profile_id: r.profileId, property_id: r.localId }));
+    for (const t of ctx.coOwners ?? []) if (!targets.some((x) => x.profile_id === t.profile_id)) targets.push(t);
     return {
       profileId: mine.profileId,
-      op: valuationOp({
-        date: ctx.today, value: values.value, ...(values.crd != null ? { crd: values.crd } : {}),
-        targets: step.refs.map((r) => ({ profile_id: r.profileId, property_id: r.localId })),
-      }),
+      op: valuationOp({ date: ctx.today, value: values.value, ...(values.crd != null ? { crd: values.crd } : {}), targets }),
     };
   }
   if (step.kind === "cash" && values.kind === "cash") {

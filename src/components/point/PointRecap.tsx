@@ -36,6 +36,11 @@ interface Props {
   savedKeys: Set<string>;
   /** Ce que chaque étape validée a enregistré. */
   recorded: Record<string, StepValues>;
+  /** Annuler le relevé d'une étape : le toast d'une écriture disparaît à la
+   *  suivante, le récap garde ce moyen de le retirer. */
+  onUndo?: (key: string) => void;
+  /** Étape dont l'annulation est en cours. */
+  undoing?: string | null;
   equity: EquityData;
   elapsedMs: number;
   today: string;
@@ -194,7 +199,7 @@ export function PointRecap(p: Props) {
         )}
 
         {recorded.length > 0 && (
-          <ul className="pt-rows" aria-label="Relevés enregistrés">
+          <ul className={p.onUndo ? "pt-rows pt-rows--undo" : "pt-rows"} aria-label="Relevés enregistrés">
             {recorded.map((s, i) => {
               const r = rows.get(s.key);
               return (
@@ -210,6 +215,17 @@ export function PointRecap(p: Props) {
                     <Money value={r.delta} signed currency={currency} className="pt-row-num" />
                   ) : (
                     <span className="pt-row-num u-faint">—</span>
+                  )}
+                  {p.onUndo && (
+                    <button
+                      type="button"
+                      className="pt-link pt-link--muted pt-row-undo"
+                      aria-label={`Annuler le relevé de ${labels[i]}`}
+                      disabled={p.undoing != null}
+                      onClick={() => p.onUndo?.(s.key)}
+                    >
+                      Annuler
+                    </button>
                   )}
                 </li>
               );
