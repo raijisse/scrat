@@ -273,6 +273,26 @@ docker compose up -d
 
 La tarball du §1 est **obligatoire** avant les étapes C et D (elles changeront le format).
 
+### d. Après C (format 2, opérations)
+
+C passe le format à 2 (journal des opérations). En json, chaque `data.json` est réécrit au format 2 à
+sa première écriture ; en sqlite, la base est mise à niveau (DDL v2) à sa première ouverture, en une
+transaction, après une copie `_backups/<date>-avant-schema-v2/scrat.db`. Une image d'avant C refuse
+ensuite ces données (« format 2 ») : tarball du §1 d'abord.
+
+Revenir à l'image d'avant C, en sqlite, en perdant ce qui a été saisi depuis la mise à niveau :
+
+```bash
+docker compose stop scrat
+mkdir -p /var/lib/scrat/_backups/base-v2 && mv /var/lib/scrat/scrat.db* /var/lib/scrat/_backups/base-v2/
+SCRAT_TAG=<tag d'avant C> docker compose run --rm -T --no-deps scrat \
+  --restore-db /data/_backups/<date>-avant-schema-v2/scrat.db
+SCRAT_TAG=<tag d'avant C> docker compose up -d
+```
+
+(Sans le déplacement, l'ancienne image refuse `--restore-db` : elle ouvre d'abord la base en service, au
+format 2.) En json : `tar -xzf` de la tarball, comme au c.
+
 ## 8. Répétition locale (Mac)
 
 ```bash

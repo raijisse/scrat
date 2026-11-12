@@ -95,9 +95,11 @@ Procédure de bascule sur la VM et retour arrière : [runbook-bascule-sqlite.md]
 ## Version du format
 
 `data.json` (et, en SQLite, `profile_settings.schema_version`) porte un `schema_version` (actuellement
-**1**). Un fichier sans ce champ (écrit avant son
-introduction) est lu comme la version 0, compatible : il reçoit le numéro à sa prochaine écriture,
-sans autre changement. Un fichier d'une version **plus récente** que le serveur est **refusé**
+**2** : journal des opérations `operations`, `operation_id` des saisies et relevés). Un fichier sans ce
+champ (écrit avant son introduction) est lu comme la version 0, compatible ; un fichier au format 1 est
+lu au format 2 (journal vide) : chacun reçoit le numéro à sa prochaine écriture, sans autre changement.
+En SQLite, une base plus ancienne est mise à niveau en place à son ouverture (copie
+`_backups/<date>-avant-schema-vN/scrat.db` d'abord, puis une transaction). Un fichier d'une version **plus récente** que le serveur est **refusé**
 (message « mets Scrat à jour ») : un serveur plus ancien ne doit pas réécrire, donc tronquer, des
 données qu'il ne comprend pas. `GET /healthz` indique la version de l'application et du format.
 
@@ -111,7 +113,7 @@ Un seul fichier JSON :
 ```json
 {
   "format": "scrat-export",
-  "schema_version": 1,
+  "schema_version": 2,
   "app_version": "0.2.0",
   "exported_at": "2026-11-11T21:00:00Z",
   "profiles": [ { "id": "camille", "name": "Camille", "color": "#7c3aed" } ],
