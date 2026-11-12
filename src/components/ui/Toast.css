@@ -1,0 +1,84 @@
+/* Confirmation d'écriture : en haut, au-dessus des feuilles et du point, loin
+   de la barre d'action du bas et du clavier virtuel. */
+.ui-toast-region {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: var(--z-toast);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.ui-toast-region:empty {
+  display: none;
+}
+.ui-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--r-pill);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float), 0 0 0 1px var(--violet-soft-border);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+  pointer-events: auto;
+  animation: ui-toast-in var(--d-ui) var(--ease);
+}
+.ui-toast-ic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.ui-toast-ic--warn {
+  background: var(--warn-soft-bg);
+  color: var(--warn);
+}
+.ui-toast-text {
+  min-width: 0;
+  padding-right: 6px;
+  line-height: 1.35;
+}
+.ui-toast-action {
+  flex: none;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--violet-soft-bg);
+  font: inherit;
+  font-weight: var(--fw-strong);
+  color: var(--violet);
+  cursor: pointer;
+}
+.ui-toast-action:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ui-toast-action:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.ui-toast-action:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+@media (pointer: coarse) {
+  .ui-toast-action {
+    min-height: 36px;
+  }
+}
+@keyframes ui-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}

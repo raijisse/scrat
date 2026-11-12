@@ -24,3 +24,4 @@ export { Segmented, type SegmentedOption } from "./Segmented";
 export { Sheet } from "./Sheet";
 export { GrowthSplit, Legend, StackedBar, type BarKind, type BarSegment, type LegendItem } from "./StackedBar";
 export { Tabs, type TabItem } from "./Tabs";
+export { ToastProvider, useToast, type ToastOptions } from "./Toast";
