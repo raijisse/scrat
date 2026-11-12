@@ -107,14 +107,23 @@ ou passée, les dues sont calculées) :
 | `PUT` / `DELETE /api/plans/{profil}/{id}` | le plan / — (ses échéances enregistrées partent, ses opérations restent) | le plan / `true` |
 | `POST /api/plans/{profil}/{id}/confirm` | `{date, overrides?: {price?, shares?, fees?}}` — la date doit être due | `{occurrence, operation}` |
 | `POST /api/plans/{profil}/{id}/skip` | `{date}` | l'échéance passée |
+| `POST /api/plans/{profil}/{id}/unskip` | `{date}` — « Annuler » après « Pas cette fois » (404 sans échéance passée, 409 si elle est confirmée) | `true` |
 | `POST /api/plan-confirmations/{profil}` | `{items: [{profile_id?, plan_id, date, overrides?}]}` — « Tout confirmer », plusieurs profils en foyer, tout ou rien | `[{occurrence, operation}]` |
 
 Confirmer un achat = un seul `buy` (versement du montant, parts, cours, `fees` réglés avec l'ordre et
-comptés dans le PRU, versement PER déduit) ; aucune part achetable = un versement seul ; cours inconnu
-= à saisir (400). Supprimer l'opération confirmée (ou la remplacer) retire l'échéance : elle redevient
-due. Reprendre un plan en pause le fait repartir du jour. `/api/all` : `plans` et `due_occurrences`
-(`[{plan_id, account_id, kind, date, amount, proposal: {position_id?, price, price_date, shares, fees,
-cost, remainder}}]`).
+comptés dans le PRU, versement PER déduit) ; parts = le plus que le montant paie avec les frais de
+l'**ordre exécuté** (barème et plafond PEA sur l'ordre) ; aucune part achetable = un versement seul ;
+cours inconnu, ou dernière clôture de plus de 5 jours ouvrés avant l'échéance = à saisir (400). Le front
+renvoie cours, parts et frais affichés en `overrides` : ce qui est enregistré est ce qui était montré.
+Une échéance avant un solde constaté du compte (relevé, correction, saisie d'avant le journal) ou, pour
+un achat, avant le début de l'historique des parts est `covered_by` : déjà comptée, refusée à la
+confirmation (400), réglée par « Pas cette fois » ; un relevé le jour même = `statement_same_day`.
+Supprimer l'opération confirmée (ou la remplacer) retire l'échéance : elle redevient due ; supprimer
+l'achat qui avait ouvert la ligne d'un achat programmé retire le plan avec la ligne (l'audit signale un
+plan sans sa ligne). Reprendre un plan en pause le fait repartir du jour. `/api/all` : `plans` et
+`due_occurrences` (`[{plan_id, account_id, kind, date, amount, proposal: {position_id?, price,
+price_date, shares, fees, cost, remainder}, covered_by?: {kind: statement|shares_history, date?},
+statement_same_day?}]`).
 
 ## Frontend (`src`)
 
@@ -144,11 +153,14 @@ cost, remainder}}]`).
 - Versements programmés : `utils/plans.ts` refait le calcul de `plans.rs` (échéances, barèmes, proposition)
   pour l'aperçu d'une correction et la démo, choisit les préréglages de frais selon le courtier lu dans le
   nom du compte, et envoie chaque geste en **une requête** (`add/update/delete_plan`,
-  `confirm_plan_occurrence`, `skip_plan_occurrence`, `confirm_plan_occurrences`). Accueil : carte
+  `confirm_plan_occurrence`, `skip_plan_occurrence`, `unskip_plan_occurrence`, `confirm_plan_occurrences`),
+  avec un toast « Annuler » après Confirmer et « Pas cette fois ». Accueil : carte
   « À confirmer » (`components/home/DueCard.tsx`) seulement s'il y a des échéances dues, pastille sur
   l'onglet Accueil ; fiche compte : carte « Programmés » (`PlansCard.tsx`, `PlanSheet.tsx`) dès qu'il y a
-  un plan, le premier se programme depuis « Gérer le compte ». Objectifs : les plans actifs d'un compte
-  remplacent son rythme moyen dans les projections (`withPlans`), une puce dit lequel.
+  un plan, le premier se programme depuis « Gérer le compte ». Les plans actifs d'un compte remplacent
+  son rythme moyen (`withPlans` : moyenne des 12 prochaines échéances, fin comprise ; un achat sans sa
+  ligne ne compte pas) dans Objectifs (une puce dit lequel), la carte objectif de la fiche compte et
+  l'alerte « livret presque plein ».
 - Propriétaires d'un bien (`components/patrimoine/PropertySheets.tsx`, `PropertyOwnersEditor.tsx`,
   règles dans `utils/propertyOwners.ts`) : création et « Modifier le bien » (profil et foyer, depuis la
   copie affichée), une part par membre du foyer, dans l'ordre des profils ; retirer un propriétaire se

@@ -42,8 +42,8 @@ Serveur fait (E1, 12/11, format 4) — précisions par rapport au texte ci-dessu
   le jour du plan ne redemande pas un mois réglé) ; supprimer l'opération confirmée remet la sienne en
   proposition.
 - Reprendre un plan en pause le fait repartir du jour : les mois de la pause ne sont pas proposés.
-- Préréglages : un barème par tranches avec un plafond (PEA : 0,5 % de l'ordre), évalué sur le montant de
-  l'échéance ; la saisie libre garde max(min, fixed + pct × montant). Retenus, à la source et datés :
+- Préréglages : un barème par tranches avec un plafond (PEA : 0,5 % de l'ordre), évalué sur l'ordre
+  exécuté (correctif de la revue, ci-dessous) ; la saisie libre : max(min, fixed + pct × ordre). Retenus, à la source et datés :
   BoursoBank (brochure du 5 octobre 2026 : Découverte, Classic, Trader, Ultimate Trader, ETF
   Boursomarkets à 0 €, Plan d'épargne à 0 €), Linxea Spirit 2, Avenir 2, Spirit PER (0 % sur versement,
   ETF 0,06 % ou 0,1 %), Lucya Cardif et Lucya Cardif PER (0 % sur versement, ETF 0,10 % maximum).
@@ -64,6 +64,27 @@ Front fait (E2, 12/11) — précisions par rapport au texte ci-dessous :
   le sien. Puce : « Apports : programmés », « programmés + rythme moyen » ou « rythme moyen ».
 - Démo : chez Camille, un achat mensuel de 750 € de CW8 sur le PEA (frais saisis) et un versement mensuel
   de 150 € sur l'assurance-vie Linxea, une échéance due chacun à l'ouverture ; export au format 4.
+
+Correctifs de la revue adverse (12/11, branche `step-up/lot5-fix`, base `feat/step-up-communaute` fusionnée) :
+- Une échéance avant un solde constaté du compte (relevé, correction, saisie d'avant le journal), ou, pour
+  un achat, avant le début de l'historique des parts, est **déjà comptée** (`covered_by`) : la carte dit
+  « dans le relevé du … » et n'offre que « Pas cette fois » ; ni la pastille ni « Tout confirmer » ne la
+  comptent ; le serveur la refuse (400). Un relevé le jour même de l'échéance est signalé
+  (`statement_same_day`, « relevé le même jour »), confirmer reste possible.
+- Frais : barème et plafond sur l'**ordre exécuté** (parts × cours), saisie libre comprise ; parts = le
+  plus que le montant paie, frais de l'ordre compris (600 € à 350 € en PEA Découverte : 1 part, 1,75 €).
+- Supprimer (ou refaire) l'achat qui avait ouvert la ligne d'un achat programmé retire le plan avec la
+  ligne, dans la même écriture ; l'audit et `--verify-storage` signalent un plan sans sa ligne.
+- Confirmer envoie le cours, les parts et les frais affichés : le serveur enregistre ce qui était montré.
+- Une clôture de plus de 5 jours ouvrés avant l'échéance n'est pas proposée (cours à saisir) ; une
+  clôture d'un autre jour est datée sur la carte (« cours du … »).
+- « Pas cette fois » et Confirmer ont un toast « Annuler » (`POST /api/plans/{profile}/{id}/unskip`,
+  suppression de l'opération). Non fait : reprendre un plan en pause repart toujours du jour (un mois
+  laissé dû avant la pause n'est plus proposé) ; il faudrait dater la pause dans le modèle.
+- Rythme : `withPlans` (moyenne des 12 prochaines échéances, fin comprise ; un achat sans sa ligne ne
+  compte pas) sert aussi la carte objectif de la fiche compte et l'alerte « livret presque plein ».
+- Textes : « Payé et restant dû · bien entier » et « depuis le … · bien entier » quand la quote-part est
+  inférieure à 100 % ; cas de déblocage du PER et « estimé d'après tes relevés » derrière « i ».
 
 Front :
 - **Accueil** : carte « À confirmer » si des échéances sont dues, avec une ligne par échéance (compte,
