@@ -17,6 +17,21 @@ interface BundleSummary {
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Ce que la restauration a écarté (saisie d'un compte disparu…). */
+interface Dropped {
+  profile: string;
+  kind: string;
+  date: string;
+}
+
+interface ImportResult {
+  profiles: number;
+  backup: string;
+  dropped?: Dropped[];
+}
+
+const MAX_DROPPED_SHOWN = 5;
+
 /** Lecture rapide d'un fichier de sauvegarde pour le résumer avant de
  *  restaurer. La validation complète (et le refus d'un fichier plus récent)
  *  est faite par le serveur. */
@@ -46,6 +61,7 @@ export function DataSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dropped, setDropped] = useState<Dropped[]>([]);
   const [pending, setPending] = useState<BundleSummary | null>(null);
   const [understood, setUnderstood] = useState(false);
   const locked = busy || offline;
@@ -64,7 +80,7 @@ export function DataSettings() {
   };
 
   const pickBackup = async (file: File | undefined) => {
-    setError(null); setNotice(null); setUnderstood(false);
+    setError(null); setNotice(null); setDropped([]); setUnderstood(false);
     if (!file) return;
     try {
       setPending(summarize(await readFileText(file)));
@@ -76,11 +92,12 @@ export function DataSettings() {
 
   const restore = async () => {
     if (!pending) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setDropped([]);
     try {
-      const res = await invoke<{ profiles: number; backup: string }>("import_data", { bundle: pending.bundle });
+      const res = await invoke<ImportResult>("import_data", { bundle: pending.bundle });
       setPending(null);
       setNotice(`Restauration faite : ${res.profiles} profil${res.profiles > 1 ? "s" : ""}. L'état précédent est conservé sur le serveur dans ${res.backup}.`);
+      setDropped(res.dropped ?? []);
       await refreshProfiles();
       await reload();
     } catch (e) {
@@ -133,6 +150,18 @@ export function DataSettings() {
 
       {error && <p className="set-error" role="alert">{error}</p>}
       {notice && <p className="set-ok" role="status">{notice}</p>}
+      {dropped.length > 0 && (
+        <div className="set-ok">
+          {dropped.length} élément{dropped.length > 1 ? "s" : ""} écarté{dropped.length > 1 ? "s" : ""} : compte, bien
+          ou profil absent.
+          <ul>
+            {dropped.slice(0, MAX_DROPPED_SHOWN).map((d, i) => (
+              <li key={i}>{d.profile} · {d.kind} · {d.date}</li>
+            ))}
+            {dropped.length > MAX_DROPPED_SHOWN && <li>et {dropped.length - MAX_DROPPED_SHOWN} autre(s)</li>}
+          </ul>
+        </div>
+      )}
     </Card>
   );
 }

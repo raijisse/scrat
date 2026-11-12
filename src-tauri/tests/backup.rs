@@ -151,3 +151,28 @@ fn restore_rejects_malformed_bundles() {
     }
     assert!(t.store().profiles().unwrap().is_empty());
 }
+
+#[test]
+fn restore_drops_orphans_and_lists_them_but_refuses_duplicates_without_a_copy() {
+    let t = common::TestEnv::new("backup-orphans");
+    seed_instance(&t);
+    let mut bundle = backup::export_bundle(t.store()).unwrap();
+    let camille = bundle.data.get_mut("camille").unwrap();
+    let mut orphan = camille.entries[0].clone();
+    orphan.id = "orpheline".into();
+    orphan.account_id = "compte-supprime".into();
+    camille.entries.push(orphan);
+
+    let mut duplicated = bundle.clone();
+    let first = duplicated.data["camille"].entries[0].clone();
+    duplicated.data.get_mut("camille").unwrap().entries.push(first);
+    let err = backup::import_bundle(t.store(), duplicated).unwrap_err();
+    assert!(matches!(err, StorageError::Invalid(_)) && err.to_string().contains("camille | saisie"), "{err}");
+    assert!(!t.data_dir().join("_backups").exists(), "refus avant toute copie");
+
+    let report = backup::import_bundle(t.store(), bundle).unwrap();
+    assert_eq!(report.dropped.len(), 1);
+    assert_eq!((report.dropped[0].profile.as_str(), report.dropped[0].kind.as_str()), ("camille", "saisie"));
+    assert_eq!(report.dropped[0].missing, "compte compte-supprime");
+    assert_eq!(t.store().load_data("camille").unwrap().entries.len(), 1, "l'orpheline n'est pas écrite");
+}

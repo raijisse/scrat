@@ -2,6 +2,8 @@
 //! - `model` : structures sérialisées, format, migrations en mémoire, validations ;
 //! - `store` : trait `Store` (lectures + écriture tout ou rien) et unité de travail `Uow` ;
 //! - `ops` : écritures métier, écrites une fois pour tous les backends ;
+//! - `audit` : données orphelines et identifiants en double (migration et
+//!   restauration, mêmes règles pour les deux backends) ;
 //! - `json` : backend JSON (dossier `SCRAT_DATA_DIR`), seul à toucher au disque ;
 //! - `sqlite` : backend SQLite (`scrat.db`, feature `sqlite`, serveur seulement) ;
 //! - `migrate` : passage JSON → SQLite et retour (empreinte, audit des
@@ -10,6 +12,7 @@
 //! Le reste du code reçoit un `&dyn Store` (via `AppCtx` côté serveur) : il ne
 //! lit aucune variable d'environnement et n'ouvre aucun fichier de données.
 
+pub mod audit;
 pub mod json;
 #[cfg(feature = "sqlite")]
 pub mod migrate;
@@ -22,6 +25,7 @@ pub mod store;
 #[cfg(test)]
 pub(crate) mod contract;
 
+pub use audit::{Duplicate, Orphan};
 pub use json::{resolve_data_dir, JsonStore};
 pub use model::*;
 #[cfg(feature = "sqlite")]

@@ -72,6 +72,22 @@ describe("DataSettings — sauvegarde", () => {
     expect(await screen.findByText(/_backups\/2026-11-11-avant-restauration/)).toBeInTheDocument();
   });
 
+  it("liste ce que la restauration a écarté, sans montant", async () => {
+    const bundle = { format: "scrat-export", profiles: [{ id: "alice", name: "Alice" }] };
+    invokeMock.mockResolvedValue({
+      profiles: 1,
+      backup: "_backups/x",
+      dropped: [{ profile: "alice", kind: "saisie", id: "e9", date: "2026-03-15", amount: "solde 123.45 (versement 10.00)" }],
+    });
+    render(<DataSettings />);
+    fireEvent.change(screen.getByLabelText(/Fichier de sauvegarde/i), { target: { files: [file("s.json", JSON.stringify(bundle))] } });
+    fireEvent.click(await screen.findByLabelText(/J'ai compris/i));
+    fireEvent.click(screen.getByRole("button", { name: /Restaurer cette sauvegarde/i }));
+    expect(await screen.findByText(/1 élément écarté/)).toBeInTheDocument();
+    expect(screen.getByText("alice · saisie · 2026-03-15")).toBeInTheDocument();
+    expect(screen.queryByText(/123/)).not.toBeInTheDocument();
+  });
+
   it("refuse un fichier qui n'est pas une sauvegarde Scrat, sans appeler le serveur", async () => {
     render(<DataSettings />);
     fireEvent.change(screen.getByLabelText(/Fichier de sauvegarde/i), { target: { files: [file("x.json", '{"hello":1}')] } });

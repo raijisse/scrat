@@ -67,6 +67,17 @@ pub trait Store: Send + Sync {
     /// Emplacement libre `<data_dir>/<dir>/<AAAA-MM-JJ_HHMMSS>-<name>[-n]`
     /// (corbeille, copies avant restauration). Rien n'est créé.
     fn new_slot(&self, dir: &str, name: &str) -> PathBuf;
+    /// Retire un emplacement de `new_slot` devenu sans objet (copie d'avant
+    /// une restauration qui a échoué). Seulement sous le dossier de données.
+    fn remove_slot(&self, slot: &Path) -> Result<(), StorageError> {
+        if !slot.starts_with(self.data_dir()) || slot == self.data_dir() {
+            return Err(StorageError::Invalid(format!("{} hors du dossier de données", slot.display())));
+        }
+        match std::fs::remove_dir_all(slot) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Écriture typée : exécute `f` dans `store.write` et rend sa valeur.

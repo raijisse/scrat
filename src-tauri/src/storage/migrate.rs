@@ -18,6 +18,8 @@
 //! - `dump_json` : la base réécrite en dossier JSON complet (retour arrière
 //!   sans perte), relu et comparé avant de rendre la main.
 
+pub use super::audit::{data_orphans, Duplicate, Orphan};
+use super::audit::{data_duplicates, duplicates, render_duplicates, share_orphan};
 use super::json::{write_json_pretty, JsonStore};
 use super::model::{AppData, Households, Profile, ShareTokens, StorageError, WebConfig};
 use super::sqlite::{db_files, restrict_permissions, sync_dir, SqliteStore, DAILY_KEEP, DB_FILE};
@@ -279,31 +281,6 @@ pub fn fingerprint_changes(before: &[FileHash], after: &[FileHash]) -> Vec<Strin
 // Audit : orphelins et doublons
 // ---------------------------------------------------------------------------
 
-/// Une donnée qui vise un compte, un bien ou un profil absent. Refusée par
-/// les clés étrangères de SQLite (et invisible en JSON).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Orphan {
-    pub profile: String,
-    /// `saisie`, `ligne`, `relevé de bien`, `lien de partage`.
-    pub kind: String,
-    pub id: String,
-    pub date: String,
-    pub amount: String,
-    /// La cible absente (`compte pea`, `bien maison`, `profil zoe`).
-    pub missing: String,
-    pub detail: String,
-}
-
-/// Un identifiant présent plusieurs fois là où il doit être unique.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Duplicate {
-    /// Profil, ou `instance` pour les fichiers globaux.
-    pub scope: String,
-    pub kind: String,
-    pub id: String,
-    pub count: usize,
-}
-
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Audit {
     pub orphans: Vec<Orphan>,
@@ -331,71 +308,13 @@ impl Audit {
         }
         if !self.duplicates.is_empty() {
             out.push_str(&format!("{} identifiant(s) en double (à corriger à la main) :\n", self.duplicates.len()));
-            for d in &self.duplicates {
-                out.push_str(&format!("  {} | {} | {} | {} fois\n", d.scope, d.kind, d.id, d.count));
-            }
+            out.push_str(&render_duplicates(&self.duplicates));
         }
         if !self.invalid_profiles.is_empty() {
             out.push_str(&format!("Ids de profils invalides dans profiles.json : {}\n", self.invalid_profiles.join(", ")));
         }
         out
     }
-}
-
-fn money(v: f64) -> String {
-    format!("{v:.2}")
-}
-
-fn duplicates<'a>(scope: &str, kind: &str, ids: impl Iterator<Item = &'a str>, out: &mut Vec<Duplicate>) {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for id in ids {
-        *counts.entry(id).or_default() += 1;
-    }
-    for (id, count) in counts.into_iter().filter(|(_, n)| *n > 1) {
-        out.push(Duplicate { scope: scope.into(), kind: kind.into(), id: id.into(), count });
-    }
-}
-
-/// Saisies, lignes et relevés orphelins d'un profil.
-pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
-    let accounts: HashSet<&str> = d.accounts.iter().map(|a| a.id.as_str()).collect();
-    let properties: HashSet<&str> = d.properties.iter().map(|p| p.id.as_str()).collect();
-    let mut out = Vec::new();
-    for e in d.entries.iter().filter(|e| !accounts.contains(e.account_id.as_str())) {
-        out.push(Orphan {
-            profile: profile.into(),
-            kind: "saisie".into(),
-            id: e.id.clone(),
-            date: e.date.to_string(),
-            amount: format!("solde {} (versement {})", money(e.balance), money(e.contribution)),
-            missing: format!("compte {}", e.account_id),
-            detail: if e.deductible { "déductible".into() } else { String::new() },
-        });
-    }
-    for p in d.positions.iter().filter(|p| !accounts.contains(p.account_id.as_str())) {
-        let first = p.shares_history.iter().map(|s| s.date).min();
-        out.push(Orphan {
-            profile: profile.into(),
-            kind: "ligne".into(),
-            id: p.id.clone(),
-            date: first.map(|d| d.to_string()).unwrap_or_else(|| "—".into()),
-            amount: format!("{} parts × PRU {} = {}", p.shares, money(p.avg_cost), money(p.shares * p.avg_cost)),
-            missing: format!("compte {}", p.account_id),
-            detail: format!("{} ({})", p.ticker, p.label),
-        });
-    }
-    for u in d.property_updates.iter().filter(|u| !properties.contains(u.property_id.as_str())) {
-        out.push(Orphan {
-            profile: profile.into(),
-            kind: "relevé de bien".into(),
-            id: u.id.clone(),
-            date: u.date.to_string(),
-            amount: format!("valeur {} (CRD {})", money(u.estimated_value), money(u.crd)),
-            missing: format!("bien {}", u.property_id),
-            detail: String::new(),
-        });
-    }
-    out
 }
 
 /// Les liens de partage qui visent un profil ni listé ni avec des données.
@@ -406,15 +325,7 @@ pub fn share_orphans(inst: &Instance) -> Vec<Orphan> {
         .tokens
         .iter()
         .filter(|s| s.profile_id.as_deref().is_some_and(|p| !known.contains(p)))
-        .map(|s| Orphan {
-            profile: s.profile_id.clone().unwrap_or_default(),
-            kind: "lien de partage".into(),
-            id: s.id.clone(),
-            date: s.created_at.date_naive().to_string(),
-            amount: "—".into(),
-            missing: format!("profil {}", s.profile_id.as_deref().unwrap_or_default()),
-            detail: s.label.clone(),
-        })
+        .map(share_orphan)
         .collect()
 }
 
@@ -428,11 +339,7 @@ pub fn audit(inst: &Instance) -> Audit {
     }
     duplicates("instance", "profil", inst.profiles.iter().map(|p| p.id.as_str()), &mut a.duplicates);
     for (id, d) in &inst.data {
-        duplicates(id, "compte", d.accounts.iter().map(|x| x.id.as_str()), &mut a.duplicates);
-        duplicates(id, "saisie", d.entries.iter().map(|x| x.id.as_str()), &mut a.duplicates);
-        duplicates(id, "ligne", d.positions.iter().map(|x| x.id.as_str()), &mut a.duplicates);
-        duplicates(id, "bien", d.properties.iter().map(|x| x.id.as_str()), &mut a.duplicates);
-        duplicates(id, "relevé de bien", d.property_updates.iter().map(|x| x.id.as_str()), &mut a.duplicates);
+        a.duplicates.extend(data_duplicates(id, d));
         a.orphans.extend(data_orphans(id, d));
     }
     duplicates("instance", "foyer", inst.households.households.iter().map(|h| h.id.as_str()), &mut a.duplicates);
