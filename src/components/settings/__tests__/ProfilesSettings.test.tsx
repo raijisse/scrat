@@ -6,9 +6,10 @@ const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 const refreshProfiles = vi.fn().mockResolvedValue(undefined);
 const addProfile = vi.fn().mockResolvedValue(undefined);
+const createProfile = vi.fn().mockResolvedValue({ id: "zoe", name: "Zoé", color: "#000" });
 let appData = {
   profiles: [] as Profile[], currentProfile: "alice", households: [] as Household[],
-  refreshProfiles, addProfile,
+  refreshProfiles, addProfile, createProfile,
 };
 vi.mock("../../../AppDataContext", () => ({ useAppData: () => appData }));
 
@@ -22,6 +23,7 @@ beforeEach(() => {
   invokeMock.mockResolvedValue(true);
   refreshProfiles.mockClear();
   addProfile.mockClear();
+  createProfile.mockClear();
   appData = { ...appData, profiles: [ALICE, BOB], currentProfile: "alice", households: [] };
 });
 
@@ -85,10 +87,14 @@ describe("ProfilesSettings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/dernier profil/);
   });
 
-  it("ajoute un profil", async () => {
+  it("ajoute un profil sans quitter les Réglages (pas de bascule vers le nouveau profil)", async () => {
+    // Régression : addProfile basculait sur le profil vide, ce qui ouvrait la
+    // mise en place puis l'accueil ; ici on reste sur Réglages.
     render(<ProfilesSettings />);
     fireEvent.change(screen.getByLabelText(/Ajouter un profil/i), { target: { value: "Zoé" } });
     fireEvent.click(screen.getByRole("button", { name: /^Ajouter$/i }));
-    await waitFor(() => expect(addProfile).toHaveBeenCalledWith("Zoé"));
+    await waitFor(() => expect(createProfile).toHaveBeenCalledWith("Zoé", { switchTo: false }));
+    expect(addProfile).not.toHaveBeenCalled();
+    expect(await screen.findByRole("status")).toHaveTextContent(/« Zoé » ajouté/);
   });
 });

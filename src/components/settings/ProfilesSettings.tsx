@@ -14,7 +14,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  *  marchent aussi en vue foyer. */
 export function ProfilesSettings() {
   // Defaults: tolerate partial contexts (tests, future shells).
-  const { profiles = [], currentProfile = "", households = [], refreshProfiles, addProfile } = useAppData();
+  const { profiles = [], currentProfile = "", households = [], refreshProfiles, createProfile } = useAppData();
   const offline = useOffline();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
@@ -53,9 +53,12 @@ export function ProfilesSettings() {
     await refreshProfiles();
   });
 
+  // Ajouter depuis les Réglages ne bascule pas sur le nouveau profil (vide) :
+  // la mise en place puis l'accueil s'ouvraient, on quittait les Réglages.
   const add = () => run(async () => {
-    await addProfile(addName.trim());
+    const created = await createProfile(addName.trim(), { switchTo: false });
     setAddName("");
+    setNotice(`« ${created.name} » ajouté. Ouvre son profil depuis le sélecteur, en haut à gauche, pour saisir ses comptes.`);
   });
 
   const deletable = profiles.length > 1;
