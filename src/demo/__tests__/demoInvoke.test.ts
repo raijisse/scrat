@@ -266,6 +266,18 @@ describe("démo : opérations, sans réseau", () => {
     expect(balanceOf(d, "pea")).toBeCloseTo(balanceOf(before, "pea"), 6);
   });
 
+  it("achat avec frais : réglés avec l'ordre et comptés dans le PRU, comme le serveur", async () => {
+    const invoke = demo();
+    const [op]: OperationRecord[] = await invoke("apply_operation", {
+      ops: [{ kind: "buy", account_id: "pea", date: TODAY, new_line: { ticker: "MC.PA", label: "LVMH" }, shares: 1, price: 600, deposit: 500, paid: true, fees: 3 }],
+    });
+    const d = await all(invoke);
+    expect(d.positions.find((p) => p.ticker === "MC.PA")).toMatchObject({ shares: 1, avg_cost: 603 });
+    expect(cashOf(d, "pea")).toBe(27);
+    await invoke("delete_operation", { operationId: op.id });
+    expect(cashOf(await all(invoke), "pea")).toBe(130);
+  });
+
   it("refus comme le serveur : espèces vues périmées (409), mouvement avant le dernier relevé (400), lot invalide sans écriture", async () => {
     const invoke = demo();
     const before = await all(invoke);

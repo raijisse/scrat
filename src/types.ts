@@ -465,6 +465,67 @@ export interface DashboardData {
   operations?: OperationRecord[];
   /** Prêts (format 3), avec leur échéancier. Absent des caches et serveurs antérieurs. */
   loans?: DashboardLoan[];
+  /** Versements programmés (format 4). Absent des caches et serveurs antérieurs. */
+  plans?: RecurringPlan[];
+  /** Échéances à confirmer, par date, avec leur proposition. */
+  due_occurrences?: DueOccurrence[];
+}
+
+// ─── Versements programmés (src-tauri/src/plans.rs) ──────────────────────────
+
+export type PlanKind = "deposit" | "buy";
+
+/** `preset` : un préréglage de src/rules/broker_fees.json (son barème fait
+ *  foi) ; sinon frais = max(min, fixed + pct × montant), pct en décimal. */
+export interface FeeModel {
+  preset?: string;
+  fixed: number;
+  pct: number;
+  min: number;
+}
+
+export interface RecurringPlan {
+  id: string;
+  account_id: string;
+  kind: PlanKind;
+  amount: number;
+  /** 1–28, ou 0 = dernier jour du mois. */
+  day_of_month: number;
+  start_date: string;
+  end_date?: string;
+  paused: boolean;
+  position_id?: string;
+  fees: FeeModel;
+  label: string;
+  modified_at: string;
+}
+
+export interface PlanOccurrence {
+  plan_id: string;
+  date: string;
+  status: "confirmed" | "skipped";
+  operation_id?: string;
+}
+
+export interface PlanProposal {
+  position_id?: string;
+  /** null : cours inconnu (à saisir), ou versement. */
+  price: number | null;
+  price_date: string | null;
+  /** null : cours inconnu ; 0 : versement seul. */
+  shares: number | null;
+  fees: number;
+  cost: number;
+  remainder: number;
+}
+
+export interface DueOccurrence {
+  plan_id: string;
+  account_id: string;
+  kind: PlanKind;
+  date: string;
+  amount: number;
+  proposal: PlanProposal;
 }
 
 // ─── Opérations atomiques (src-tauri/src/storage/operations.rs) ──────────────
@@ -507,6 +568,10 @@ export type Op =
       kind: "buy"; account_id: string; date: string;
       position_id?: string; new_line?: { ticker: string; label?: string; asset_class?: AssetClass };
       shares: number; price: number; deposit?: number; paid?: boolean;
+      /** Frais de l'ordre : réglés avec lui, comptés dans le PRU. */
+      fees?: number;
+      /** Versement préalable déduit (PER). */
+      deductible?: boolean;
     }
   | { kind: "sell"; account_id: string; date: string; position_id: string; shares: number; price: number }
   | { kind: "position_fix"; position_id: string; shares: number; avg_cost: number; asset_class?: AssetClass }

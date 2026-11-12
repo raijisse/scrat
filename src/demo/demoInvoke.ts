@@ -479,6 +479,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         const price = positive(op.price, "Cours");
         const paid = op.paid ?? true;
         const dep = round2(op.deposit ?? 0);
+        const fees = round2(op.fees ?? 0);
+        if (!(fees >= 0)) throw invalid("Frais : nombre positif ou nul attendu");
         const anchored = anchor != null && op.date < anchor;
         if (paid && anchored && dep > 0) throw invalid(`Versement impossible avant le dernier relevé du compte (le ${frDay(anchor!)})`);
         checkCoverage(d, accountId, op.date);
@@ -499,11 +501,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           }
         } else throw invalid("Achat : une ligne détenue (position_id) ou une nouvelle ligne (new_line)");
         const [s0, a0] = [p.shares, p.avg_cost];
-        effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, n * price, price)));
+        effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, n * price + fees, price)));
         repricePosition(d, p);
         if (paid && !anchored) {
-          if (dep > 0) effects.push(opEntry(d, id, accountId, op.date, dep, false, { delta: dep }));
-          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: -round2(n * price) }));
+          if (dep > 0) effects.push(opEntry(d, id, accountId, op.date, dep, !!op.deductible, { delta: dep }));
+          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: -round2(n * price + fees) }));
         }
         break;
       }
