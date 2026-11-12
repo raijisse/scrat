@@ -236,3 +236,48 @@ pub fn share_orphan(s: &ShareToken) -> Orphan {
         detail: s.label.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::contract::rich_data;
+
+    #[test]
+    fn plans_of_a_missing_account_and_their_occurrences_are_orphans_and_dropped() {
+        let mut d = rich_data();
+        assert!(data_orphans("eva", &d).is_empty() && data_duplicates("eva", &d).is_empty());
+        // Le compte du plan en pause disparaît ; une échéance vise un plan inconnu.
+        d.accounts.retain(|a| a.id != "0-per");
+        d.entries.retain(|e| e.account_id != "0-per");
+        let mut lost = d.plan_occurrences[0].clone();
+        lost.plan_id = "inconnu".into();
+        d.plan_occurrences.push(lost);
+        let found: Vec<(String, String, String)> =
+            data_orphans("eva", &d).into_iter().map(|o| (o.kind, o.id, o.missing)).collect();
+        assert_eq!(
+            found,
+            [
+                ("versement programmé".into(), "a-versement".into(), "compte 0-per".into()),
+                ("échéance".into(), "a-versement@2025-02-28".into(), "compte du versement programmé a-versement".into()),
+                ("échéance".into(), "inconnu@2026-03-31".into(), "versement programmé inconnu".into()),
+            ]
+        );
+        drop_data_orphans(&mut d);
+        assert!(data_orphans("eva", &d).is_empty());
+        assert_eq!(d.plans.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["dca"]);
+        assert_eq!(d.plan_occurrences.len(), 2, "celles du plan gardé restent");
+    }
+
+    #[test]
+    fn a_plan_id_or_a_due_date_recorded_twice_is_a_duplicate() {
+        let mut d = rich_data();
+        d.plans.push(d.plans[0].clone());
+        d.plan_occurrences.push(d.plan_occurrences[1].clone());
+        let found: Vec<(String, String, usize)> =
+            data_duplicates("eva", &d).into_iter().map(|x| (x.kind, x.id, x.count)).collect();
+        assert_eq!(
+            found,
+            [("versement programmé".into(), "dca".into(), 2), ("échéance".into(), "dca@2026-02-28".into(), 2)]
+        );
+    }
+}
