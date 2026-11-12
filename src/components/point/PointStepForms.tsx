@@ -20,7 +20,8 @@ export type StepDraft =
 const amount = (n: number) => fmtNumber(n, { decimals: 2 });
 const qty = (n: number) => fmtNumber(n, { maxDecimals: 8 });
 
-/** Saisie pré-remplie : le dernier solde, les parts détenues, la valeur et le CRD estimés. */
+/** Saisie pré-remplie : le dernier solde, les parts détenues, la dernière valeur et le
+ *  dernier CRD (celui du prêt s'il y en a un). Enregistrer écrit exactement ces champs. */
 export function initialDraft(step: PointStep): StepDraft {
   if (step.kind === "cash") return { kind: "cash", balance: amount(step.lastCash), contribution: amount(0), touched: false };
   if (step.kind === "portfolio") {

@@ -720,7 +720,7 @@
   }
 }
 
-/* Au doigt, 44 px : les liens d'en-tête (Plus tard, Retour, Passer) et « Le
+/* Au doigt, 44 px : les liens d'en-tête (Plus tard, Retour), « Ajoute le prêt » et « Le
    préciser » ont une zone élargie ; les boutons ± du nombre de parts passent à 44. */
 @media (pointer: coarse) {
   .pt-link {
