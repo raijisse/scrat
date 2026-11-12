@@ -14,9 +14,11 @@ interface Props {
   account: Account;
   onClose: () => void;
   onSaved: () => void;
+  /** Ouvre l'opération « Correction » : c'est elle qui change le solde actuel. */
+  onCorrectBalance?: () => void;
 }
 
-export function AccountEditModal({ account, onClose, onSaved }: Props) {
+export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance }: Props) {
   const [label, setLabel] = useState(account.label);
   const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(account.envelope_type);
   const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
@@ -104,8 +106,20 @@ export function AccountEditModal({ account, onClose, onSaved }: Props) {
             )}
             {isLivret && (
               <div className="envelope-modal-field">
-                <label className="envelope-modal-label" htmlFor="edit-account-balance">Solde actuel</label>
-                <input id="edit-account-balance" className={balanceMask.masked ? `form-input ${MASKED_CLASS}` : "form-input"} type="number" step="any" value={balance} onChange={(e) => { balanceMask.setTyped(e.target.value); setBalance(e.target.value); }} />
+                {/* initial_balance : le point de départ, pas le solde du jour (le dernier relevé l'emporte). */}
+                <label className="envelope-modal-label" htmlFor="edit-account-balance">Solde à l'ouverture</label>
+                <input id="edit-account-balance" aria-describedby="edit-account-balance-help" className={balanceMask.masked ? `form-input ${MASKED_CLASS}` : "form-input"} type="number" step="any" value={balance} onChange={(e) => { balanceMask.setTyped(e.target.value); setBalance(e.target.value); }} />
+                <p id="edit-account-balance-help" className="envelope-modal-help">
+                  Le point de départ du compte ; le solde actuel vient du dernier relevé.
+                  {onCorrectBalance && (
+                    <>
+                      {" "}
+                      <button type="button" className="ui-link envelope-modal-link" onClick={onCorrectBalance}>
+                        Corriger le solde actuel
+                      </button>
+                    </>
+                  )}
+                </p>
               </div>
             )}
             {!isLivret && (

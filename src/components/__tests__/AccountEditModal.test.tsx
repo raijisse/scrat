@@ -18,7 +18,7 @@ describe("AccountEditModal", () => {
     render(<AccountEditModal account={livret} onClose={vi.fn()} onSaved={onSaved} />);
     const labelInput = screen.getByLabelText("Libellé") as HTMLInputElement;
     expect(labelInput.value).toBe("Livret A");
-    expect((screen.getByLabelText("Solde actuel") as HTMLInputElement).value).toBe("5000");
+    expect((screen.getByLabelText("Solde à l'ouverture") as HTMLInputElement).value).toBe("5000");
     fireEvent.change(labelInput, { target: { value: "Livret A — Eva" } });
     fireEvent.click(screen.getByRole("button", { name: /Enregistrer/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("update_account", expect.objectContaining({ accountId: "l1", label: "Livret A — Eva", initialBalance: 5000 })));
@@ -29,7 +29,7 @@ describe("AccountEditModal", () => {
     localStorage.setItem(PRIVACY_KEY, "hidden");
     try {
       const { unmount } = render(<PrivacyProvider><AccountEditModal account={livret} onClose={vi.fn()} onSaved={vi.fn()} /></PrivacyProvider>);
-      const balance = screen.getByLabelText("Solde actuel");
+      const balance = screen.getByLabelText("Solde à l'ouverture");
       expect(balance).toHaveClass("amount-input--masked");
       fireEvent.change(balance, { target: { value: "5100" } });
       expect(balance).not.toHaveClass("amount-input--masked");
@@ -41,9 +41,21 @@ describe("AccountEditModal", () => {
     }
   });
 
+  it("le champ dit ce qu'il écrit (initial_balance) ; « Corriger le solde actuel » ouvre la correction", () => {
+    // Régression : libellé « Solde actuel », mais c'est initial_balance qui
+    // s'écrit — le dernier relevé l'emporte, la saisie semblait ignorée.
+    const onCorrect = vi.fn();
+    const onClose = vi.fn();
+    render(<AccountEditModal account={livret} onClose={onClose} onSaved={vi.fn()} onCorrectBalance={onCorrect} />);
+    expect(screen.getByText(/le solde actuel vient du dernier relevé/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Corriger le solde actuel" }));
+    expect(onCorrect).toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
   it("hides the balance field for an investment account and keeps its initial_balance unchanged", async () => {
     render(<AccountEditModal account={pea} onClose={vi.fn()} onSaved={vi.fn()} />);
-    expect(screen.queryByLabelText("Solde actuel")).toBeNull();
+    expect(screen.queryByLabelText("Solde à l'ouverture")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Enregistrer/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("update_account", expect.objectContaining({ accountId: "p1", initialBalance: 0 })));
   });

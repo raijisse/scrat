@@ -368,7 +368,9 @@ export function ComptesDetailPage() {
           </div>
         </Sheet>
       )}
-      {panel?.kind === "edit" && <AccountEditModal account={account} onClose={close} onSaved={done} />}
+      {panel?.kind === "edit" && (
+        <AccountEditModal account={account} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
+      )}
       {panel?.kind === "delete" && (
         <DeleteAccountModal
           accountLabel={account.label}
