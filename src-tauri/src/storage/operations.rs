@@ -1,0 +1,1740 @@
+//! Opérations atomiques côté serveur (plan 2026-11-12 §4) : un geste
+//! (versement, achat, relevé…) arrive en une requête et s'applique en une
+//! écriture tout ou rien ; les soldes sont calculés ici, au moment de
+//! l'écriture, et chaque changement est noté (`Effect`) pour pouvoir annuler.
+//!
+//! Espèces : une saisie « ancre » porte un solde constaté (relevé, correction,
+//! ou saisie sans opération : ancienne route, données d'avant) ; une saisie
+//! « calculée » porte le solde de la veille plus son montant (versement,
+//! retrait, intérêts, dividende, règlement d'achat, produit de vente).
+//! Insérer ou retirer une saisie décale les saisies calculées qui la suivent,
+//! jusqu'à la prochaine ancre ; un mouvement daté avant la dernière ancre est
+//! refusé (l'ancre le contient déjà, ou non : on ne peut pas savoir).
+//!
+//! Parts : une opération datée D ajoute son écart à l'événement du jour D
+//! (créé au besoin) et à tous les suivants ; un total négatif est refusé, et
+//! D ne peut précéder le début de l'historique des parts du compte.
+//!
+//! Annuler défait les effets en ordre inverse : PRU d'avant s'il n'a pas
+//! bougé depuis, sinon formule inverse ; ligne créée retirée si rien d'autre
+//! ne la vise ; nombres historiques non arrondis restitués au bit près.
+
+use super::model::{
+    latest_balance, validate_profile_id, Account, AppData, AssetClass, Effect, Entry, Exact, OpKind, Operation,
+    Position, PropertyUpdate, SharesAt, StorageError,
+};
+use super::store::{write_with, Store, Uow};
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+/// Écart d'espèces toléré (demi-centime).
+const CASH_EPS: f64 = 0.005;
+/// En deçà, une quantité de parts vaut zéro.
+const SHARES_EPS: f64 = 1e-9;
+
+// ---------------------------------------------------------------------------
+// Demandes
+// ---------------------------------------------------------------------------
+
+/// Une opération demandée. Montants en devise du profil, dates jamais dans
+/// le futur.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Op {
+    Deposit {
+        account_id: String,
+        date: NaiveDate,
+        amount: f64,
+        #[serde(default)]
+        deductible: bool,
+    },
+    Withdrawal { account_id: String, date: NaiveDate, amount: f64 },
+    Interest { account_id: String, date: NaiveDate, amount: f64 },
+    /// En espèces, ou réinvesti en parts (`reinvest`).
+    Dividend {
+        account_id: String,
+        date: NaiveDate,
+        amount: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reinvest: Option<Reinvest>,
+    },
+    /// Nouveau solde d'espèces.
+    Correction { account_id: String, date: NaiveDate, balance: f64 },
+    /// Faire le point : solde constaté, versé, lignes recomptées.
+    Releve {
+        account_id: String,
+        date: NaiveDate,
+        balance: f64,
+        #[serde(default)]
+        contribution: f64,
+        #[serde(default)]
+        deductible: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        positions: Vec<ReleveLine>,
+    },
+    /// Ligne détenue (`position_id`) ou nouvelle (`new_line`). `deposit` :
+    /// versement préalable. `paid = false` : ligne déjà détenue (reprise d'un
+    /// portefeuille), espèces inchangées.
+    Buy {
+        account_id: String,
+        date: NaiveDate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new_line: Option<NewLine>,
+        shares: f64,
+        price: f64,
+        #[serde(default)]
+        deposit: f64,
+        #[serde(default = "paid_by_default")]
+        paid: bool,
+    },
+    /// Tout vendre garde la ligne, à 0 part.
+    Sell { account_id: String, date: NaiveDate, position_id: String, shares: f64, price: f64 },
+    /// Parts et PRU d'une ligne, ce jour (et sa classe d'actif).
+    PositionFix {
+        position_id: String,
+        shares: f64,
+        avg_cost: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asset_class: Option<AssetClass>,
+    },
+    /// Relevé d'un bien dans chaque profil cité (bien commun : une copie par
+    /// profil). `crd` absent : le dernier connu.
+    PropertyValuation {
+        date: NaiveDate,
+        estimated_value: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crd: Option<f64>,
+        targets: Vec<ValuationTarget>,
+    },
+}
+
+fn paid_by_default() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reinvest {
+    pub position_id: String,
+    pub price: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReleveLine {
+    pub position_id: String,
+    pub shares: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_cost: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewLine {
+    pub ticker: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_class: Option<AssetClass>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ValuationTarget {
+    pub profile_id: String,
+    pub property_id: String,
+}
+
+/// `POST /api/operation/{profile}`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Batch {
+    pub ops: Vec<Op>,
+    /// Opérations annulées et retirées avant d'appliquer `ops` (étape refaite).
+    #[serde(default)]
+    pub replaces: Vec<String>,
+    /// Espèces du compte visé telles que le client les voit : périmées → 409.
+    #[serde(default)]
+    pub expected_cash: Option<f64>,
+}
+
+/// `PUT /api/operation/{profile}/{id}` : la nouvelle version.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Replay {
+    pub op: Op,
+    #[serde(default)]
+    pub expected_cash: Option<f64>,
+}
+
+impl Op {
+    fn kind(&self) -> OpKind {
+        match self {
+            Op::Deposit { .. } => OpKind::Deposit,
+            Op::Withdrawal { .. } => OpKind::Withdrawal,
+            Op::Interest { .. } => OpKind::Interest,
+            Op::Dividend { .. } => OpKind::Dividend,
+            Op::Correction { .. } => OpKind::Correction,
+            Op::Releve { .. } => OpKind::Releve,
+            Op::Buy { .. } => OpKind::Buy,
+            Op::Sell { .. } => OpKind::Sell,
+            Op::PositionFix { .. } => OpKind::PositionFix,
+            Op::PropertyValuation { .. } => OpKind::PropertyValuation,
+        }
+    }
+
+    /// Le compte dont l'opération touche les espèces ou les lignes.
+    fn account<'a>(&'a self, data: &'a AppData) -> Option<&'a str> {
+        match self {
+            Op::Deposit { account_id, .. }
+            | Op::Withdrawal { account_id, .. }
+            | Op::Interest { account_id, .. }
+            | Op::Dividend { account_id, .. }
+            | Op::Correction { account_id, .. }
+            | Op::Releve { account_id, .. }
+            | Op::Buy { account_id, .. }
+            | Op::Sell { account_id, .. } => Some(account_id),
+            Op::PositionFix { position_id, .. } => {
+                data.positions.iter().find(|p| &p.id == position_id).map(|p| p.account_id.as_str())
+            }
+            Op::PropertyValuation { .. } => None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Outils
+// ---------------------------------------------------------------------------
+
+fn invalid(msg: impl Into<String>) -> StorageError {
+    StorageError::Invalid(msg.into())
+}
+
+fn conflict(msg: impl Into<String>) -> StorageError {
+    StorageError::Conflict(msg.into())
+}
+
+fn not_found(id: &str) -> StorageError {
+    StorageError::NotFound(format!("Opération introuvable : « {id} »"))
+}
+
+fn fr(d: NaiveDate) -> String {
+    d.format("%d/%m/%Y").to_string()
+}
+
+/// Sans zéro négatif (`-0.0` s'écrirait tel quel).
+fn clean(x: f64) -> f64 {
+    if x == 0.0 {
+        0.0
+    } else {
+        x
+    }
+}
+
+fn round2(x: f64) -> f64 {
+    clean((x * 100.0).round() / 100.0)
+}
+
+fn round6(x: f64) -> f64 {
+    clean((x * 1e6).round() / 1e6)
+}
+
+/// Somme de parts au milliardième (bruit flottant) ; un reste négatif
+/// minuscule vaut zéro.
+fn add_shares(x: f64, delta: f64) -> f64 {
+    let v = clean(((x + delta) * 1e9).round() / 1e9);
+    if (-SHARES_EPS..0.0).contains(&v) {
+        0.0
+    } else {
+        v
+    }
+}
+
+/// `after` redonne-t-il `before` au bit près en retirant `delta` ?
+fn shares_invert(before: f64, after: f64, delta: f64) -> bool {
+    add_shares(after, -delta).to_bits() == before.to_bits()
+}
+
+fn finite(x: f64, what: &str) -> Result<f64, StorageError> {
+    if x.is_finite() {
+        Ok(x)
+    } else {
+        Err(invalid(format!("{what} invalide")))
+    }
+}
+
+/// Montant d'un mouvement : au centime, strictement positif.
+fn amount_of(x: f64) -> Result<f64, StorageError> {
+    let v = round2(finite(x, "Montant")?);
+    if v <= 0.0 {
+        return Err(invalid("Le montant doit être positif"));
+    }
+    Ok(v)
+}
+
+fn positive(x: f64, what: &str) -> Result<f64, StorageError> {
+    if !x.is_finite() || x <= 0.0 {
+        return Err(invalid(format!("{what} : nombre positif attendu")));
+    }
+    Ok(x)
+}
+
+fn non_negative(x: f64, what: &str) -> Result<f64, StorageError> {
+    if !x.is_finite() || x < 0.0 {
+        return Err(invalid(format!("{what} : nombre positif ou nul attendu")));
+    }
+    Ok(clean(x))
+}
+
+fn check_date(date: NaiveDate, today: NaiveDate) -> Result<(), StorageError> {
+    if date > today {
+        return Err(invalid(format!("Date dans le futur : {}", fr(date))));
+    }
+    Ok(())
+}
+
+fn account<'a>(data: &'a AppData, id: &str) -> Result<&'a Account, StorageError> {
+    data.accounts.iter().find(|a| a.id == id).ok_or_else(|| invalid(format!("Compte inconnu : « {id} »")))
+}
+
+fn position<'a>(data: &'a AppData, id: &str) -> Result<&'a Position, StorageError> {
+    data.positions.iter().find(|p| p.id == id).ok_or_else(|| invalid(format!("Ligne inconnue : « {id} »")))
+}
+
+fn position_mut<'a>(data: &'a mut AppData, id: &str) -> Result<&'a mut Position, StorageError> {
+    data.positions.iter_mut().find(|p| p.id == id).ok_or_else(|| invalid(format!("Ligne inconnue : « {id} »")))
+}
+
+/// La ligne `id`, qui doit être dans le compte `account_id`.
+fn line_of(data: &AppData, id: &str, account_id: &str) -> Result<(f64, f64), StorageError> {
+    let p = position(data, id)?;
+    if p.account_id != account_id {
+        return Err(invalid(format!("La ligne « {} » n'est pas dans ce compte", p.label)));
+    }
+    Ok((p.shares, p.avg_cost))
+}
+
+/// Genre de chaque opération enregistrée (et de celle en cours).
+type Kinds = HashMap<String, OpKind>;
+
+fn kinds_of(data: &AppData) -> Kinds {
+    data.operations.iter().map(|o| (o.id.clone(), o.kind)).collect()
+}
+
+/// Une saisie dont le solde est constaté (et non calculé).
+fn is_anchor(e: &Entry, kinds: &Kinds) -> bool {
+    match &e.operation_id {
+        None => true,
+        Some(id) => kinds.get(id).is_none_or(|k| k.sets_balance()),
+    }
+}
+
+/// Date du dernier solde constaté du compte.
+fn last_anchor(data: &AppData, kinds: &Kinds, account_id: &str) -> Option<NaiveDate> {
+    data.entries.iter().filter(|e| e.account_id == account_id && is_anchor(e, kinds)).map(|e| e.date).max()
+}
+
+/// Espèces au soir du jour `date` : la dernière saisie du jour l'emporte
+/// (ordre d'insertion), comme `latest_balance`.
+fn cash_at(data: &AppData, account: &Account, date: NaiveDate) -> f64 {
+    data.entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.account_id == account.id && e.date <= date)
+        .max_by_key(|(i, e)| (e.date, *i))
+        .map_or(account.initial_balance, |(_, e)| e.balance)
+}
+
+/// Saisies du compte après la position (date, rang), dans l'ordre.
+fn entries_after(data: &AppData, account_id: &str, date: NaiveDate, rank: usize) -> Vec<usize> {
+    let mut later: Vec<usize> = data
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| e.account_id == account_id && (e.date, *i) > (date, rank))
+        .map(|(i, _)| i)
+        .collect();
+    later.sort_by_key(|i| (data.entries[*i].date, *i));
+    later
+}
+
+/// Décale de `shift` les saisies calculées de `later`, jusqu'à la première
+/// ancre. Rend la date de la première devenue négative (une baisse seulement).
+fn shift_computed(data: &mut AppData, kinds: &Kinds, later: &[usize], shift: f64) -> Option<NaiveDate> {
+    let mut negative = None;
+    if shift == 0.0 {
+        return None;
+    }
+    for &i in later {
+        if is_anchor(&data.entries[i], kinds) {
+            break;
+        }
+        let e = &mut data.entries[i];
+        e.balance = round2(e.balance + shift);
+        if shift < 0.0 && e.balance < -CASH_EPS && negative.is_none() {
+            negative = Some(e.date);
+        }
+    }
+    negative
+}
+
+enum Cash {
+    /// Mouvement : espèces du jour + montant.
+    Delta(f64),
+    /// Solde constaté.
+    Balance(f64),
+}
+
+struct Ctx<'a> {
+    op_id: &'a str,
+    today: NaiveDate,
+    now: DateTime<Utc>,
+    kinds: Kinds,
+}
+
+/// Ajoute une saisie au soir du jour `date` (après celles du jour) et décale
+/// les saisies calculées qui suivent.
+fn insert_entry(
+    data: &mut AppData,
+    ctx: &Ctx,
+    account_id: &str,
+    date: NaiveDate,
+    contribution: f64,
+    deductible: bool,
+    cash: Cash,
+) -> Result<Effect, StorageError> {
+    let before = cash_at(data, account(data, account_id)?, date);
+    let (balance, lowers) = match cash {
+        Cash::Delta(d) => (round2(before + d), d < 0.0),
+        Cash::Balance(b) => (round2(b), b < before),
+    };
+    let later = entries_after(data, account_id, date, usize::MAX);
+    if let Some(day) = shift_computed(data, &ctx.kinds, &later, balance - before) {
+        return Err(conflict(format!("Espèces négatives le {} : vérifie les montants", fr(day))));
+    }
+    if lowers && balance < -CASH_EPS {
+        return Err(conflict(format!("Espèces insuffisantes le {} : ajoute un versement", fr(date))));
+    }
+    let id = Uuid::new_v4().to_string();
+    data.entries.push(Entry {
+        id: id.clone(),
+        account_id: account_id.to_string(),
+        date,
+        contribution,
+        balance,
+        deductible,
+        modified_at: ctx.now,
+        operation_id: Some(ctx.op_id.to_string()),
+    });
+    Ok(Effect::Entry { entry_id: id })
+}
+
+/// Retire une saisie et décale d'autant les saisies calculées qui la suivaient.
+fn remove_entry(data: &mut AppData, kinds: &Kinds, entry_id: &str) -> Result<(), StorageError> {
+    let Some(i) = data.entries.iter().position(|e| e.id == entry_id) else { return Ok(()) };
+    let (account_id, date, balance) = {
+        let e = &data.entries[i];
+        (e.account_id.clone(), e.date, e.balance)
+    };
+    if let Some(initial) = data.accounts.iter().find(|a| a.id == account_id).map(|a| a.initial_balance) {
+        let before = data
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(j, e)| e.account_id == account_id && (e.date, *j) < (date, i))
+            .max_by_key(|(j, e)| (e.date, *j))
+            .map_or(initial, |(_, e)| e.balance);
+        let later = entries_after(data, &account_id, date, i);
+        if let Some(day) = shift_computed(data, kinds, &later, before - balance) {
+            return Err(conflict(format!("Annulation impossible : espèces négatives le {}", fr(day))));
+        }
+    }
+    data.entries.remove(i);
+    Ok(())
+}
+
+/// Le début de l'historique des parts du compte borne les dates des achats
+/// et ventes (avant, la quantité de chaque ligne n'est pas connue).
+fn check_coverage(data: &AppData, account_id: &str, date: NaiveDate, today: NaiveDate) -> Result<(), StorageError> {
+    let lines: Vec<Position> = data.positions.iter().filter(|p| p.account_id == account_id).cloned().collect();
+    if lines.is_empty() {
+        return Ok(());
+    }
+    match crate::history::coverage_start(&lines) {
+        Some(start) if date < start => Err(invalid(format!(
+            "Date antérieure au début de l'historique des parts du compte (le {})",
+            fr(start)
+        ))),
+        None if date < today => Err(invalid("Historique des parts incomplet : opération datée du jour seulement")),
+        _ => Ok(()),
+    }
+}
+
+/// Parts de la ligne au jour `date` avant l'opération (une ligne sans
+/// historique : son total).
+fn shares_base(p: &Position, date: NaiveDate) -> f64 {
+    if p.shares_history.is_empty() {
+        p.shares
+    } else {
+        p.shares_at(date).unwrap_or(0.0)
+    }
+}
+
+/// Ajoute `delta` parts au jour `date` et après.
+fn change_shares(data: &mut AppData, position_id: &str, date: NaiveDate, delta: f64) -> Result<Effect, StorageError> {
+    let p = position_mut(data, position_id)?;
+    let base = shares_base(p, date);
+    let mut exact = Vec::new();
+    let mut negative = None;
+    for row in p.shares_history.iter_mut().filter(|r| r.date >= date) {
+        let before = row.shares;
+        row.shares = add_shares(before, delta);
+        if !shares_invert(before, row.shares, delta) {
+            exact.push(Exact { date: Some(row.date), before, after: row.shares });
+        }
+        if row.shares < 0.0 {
+            negative = negative.or(Some(row.date));
+        }
+    }
+    let row_created = !p.shares_history.iter().any(|r| r.date == date);
+    if row_created {
+        let shares = add_shares(base, delta);
+        if shares < 0.0 {
+            negative = negative.or(Some(date));
+        }
+        let at = p.shares_history.iter().position(|r| r.date > date).unwrap_or(p.shares_history.len());
+        p.shares_history.insert(at, SharesAt { date, shares });
+    }
+    let before = p.shares;
+    p.shares = add_shares(before, delta);
+    if !shares_invert(before, p.shares, delta) {
+        exact.push(Exact { date: None, before, after: p.shares });
+    }
+    if p.shares < 0.0 {
+        negative = negative.or(Some(date));
+    }
+    if let Some(day) = negative {
+        return Err(conflict(format!("Parts négatives le {} : vérifie les quantités", fr(day))));
+    }
+    Ok(Effect::Shares { position_id: position_id.to_string(), date, delta, row_created, exact })
+}
+
+/// `created_line` : la même opération a créé la ligne (avant elle, 0 part).
+fn undo_shares(
+    data: &mut AppData,
+    position_id: &str,
+    date: NaiveDate,
+    delta: f64,
+    row_created: bool,
+    exact: &[Exact],
+    created_line: bool,
+) -> Result<(), StorageError> {
+    let Some(p) = data.positions.iter_mut().find(|p| p.id == position_id) else { return Ok(()) };
+    let restore = |at: Option<NaiveDate>, v: f64| {
+        exact
+            .iter()
+            .find(|x| x.date == at && x.after.to_bits() == v.to_bits())
+            .map_or_else(|| add_shares(v, -delta), |x| x.before)
+    };
+    let mut negative = None;
+    for row in p.shares_history.iter_mut().filter(|r| r.date >= date) {
+        row.shares = restore(Some(row.date), row.shares);
+        if row.shares < 0.0 {
+            negative = negative.or(Some(row.date));
+        }
+    }
+    p.shares = restore(None, p.shares);
+    if p.shares < 0.0 {
+        negative = negative.or(Some(date));
+    }
+    if let Some(day) = negative {
+        return Err(conflict(format!("Annulation impossible : parts négatives le {}", fr(day))));
+    }
+    // L'événement créé disparaît s'il ne dit plus rien : égal à la quantité
+    // d'avant (une autre opération du même jour l'a sinon changé).
+    if row_created {
+        if let Some(k) = p.shares_history.iter().position(|r| r.date == date) {
+            let earlier = p
+                .shares_history
+                .iter()
+                .enumerate()
+                .filter(|(j, r)| *j != k && r.date < date)
+                .max_by_key(|(j, r)| (r.date, *j))
+                .map(|(_, r)| r.shares);
+            let base = match earlier {
+                Some(s) => s,
+                // Ligne sans historique daté avant l'opération : son total.
+                None if p.shares_history.len() == 1 && !created_line => p.shares,
+                None => 0.0,
+            };
+            if (p.shares_history[k].shares - base).abs() <= SHARES_EPS {
+                p.shares_history.remove(k);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// PRU après l'achat de `n` parts au cours `price`.
+fn blended(s0: f64, a0: f64, n: f64, cost: f64, fallback: f64) -> f64 {
+    let total = s0 + n;
+    if total > SHARES_EPS {
+        round6(((s0 * a0 + cost) / total).max(0.0))
+    } else {
+        fallback
+    }
+}
+
+fn set_avg(data: &mut AppData, position_id: &str, after: f64, basis: f64) -> Result<Effect, StorageError> {
+    let p = position_mut(data, position_id)?;
+    let before = p.avg_cost;
+    p.avg_cost = after;
+    Ok(Effect::AvgCost { position_id: position_id.to_string(), before, after, basis })
+}
+
+/// `shares_delta` : parts ajoutées par la même opération à cette ligne, pas
+/// encore retirées (les effets sont défaits en ordre inverse).
+fn undo_avg(data: &mut AppData, position_id: &str, before: f64, after: f64, basis: f64, shares_delta: f64) {
+    let Some(p) = data.positions.iter_mut().find(|p| p.id == position_id) else { return };
+    if p.avg_cost.to_bits() == after.to_bits() {
+        p.avg_cost = before;
+        return;
+    }
+    let remaining = p.shares - shares_delta;
+    p.avg_cost = if remaining > SHARES_EPS { round6(((p.shares * p.avg_cost - basis) / remaining).max(0.0)) } else { before };
+}
+
+fn add_deposits(data: &mut AppData, account_id: &str, amount: f64) -> Option<Effect> {
+    let td = data.accounts.iter_mut().find(|a| a.id == account_id)?.total_deposits.as_mut()?;
+    let before = *td;
+    *td += amount;
+    let after = *td;
+    let exact = ((after - amount).to_bits() != before.to_bits()).then_some(Exact { date: None, before, after });
+    Some(Effect::TotalDeposits { account_id: account_id.to_string(), delta: amount, exact })
+}
+
+fn undo_deposits(data: &mut AppData, account_id: &str, delta: f64, exact: &Option<Exact>) {
+    let Some(td) = data.accounts.iter_mut().find(|a| a.id == account_id).and_then(|a| a.total_deposits.as_mut()) else {
+        return;
+    };
+    *td = match exact {
+        Some(x) if x.after.to_bits() == td.to_bits() => x.before,
+        // Comme delete_entry : borné à 0 si le total a été baissé à la main entre-temps.
+        _ => clean((*td - delta).max(0.0)),
+    };
+}
+
+fn targets_position(e: &Effect, id: &str) -> bool {
+    match e {
+        Effect::PositionCreated { position_id }
+        | Effect::Shares { position_id, .. }
+        | Effect::AvgCost { position_id, .. }
+        | Effect::AssetClass { position_id, .. } => position_id == id,
+        _ => false,
+    }
+}
+
+/// Une ligne créée part avec l'opération, sauf si une autre opération la
+/// vise ou si elle garde des parts ou un historique venus d'ailleurs.
+fn undo_created(data: &mut AppData, op_id: &str, position_id: &str) {
+    let targeted =
+        data.operations.iter().any(|o| o.id != op_id && o.effects.iter().any(|e| targets_position(e, position_id)));
+    if targeted {
+        return;
+    }
+    if let Some(i) = data.positions.iter().position(|p| p.id == position_id) {
+        let p = &data.positions[i];
+        if p.shares_history.is_empty() && p.shares.abs() <= SHARES_EPS {
+            data.positions.remove(i);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Application d'une opération (un profil)
+// ---------------------------------------------------------------------------
+
+struct Applied {
+    date: NaiveDate,
+    account_id: Option<String>,
+    effects: Vec<Effect>,
+}
+
+/// Mouvement d'espèces au jour `date` : jamais avant le dernier solde constaté.
+fn check_movement(data: &AppData, ctx: &Ctx, account_id: &str, date: NaiveDate) -> Result<(), StorageError> {
+    check_date(date, ctx.today)?;
+    account(data, account_id)?;
+    match last_anchor(data, &ctx.kinds, account_id) {
+        Some(last) if date < last => {
+            Err(invalid(format!("Date antérieure au dernier relevé du compte (le {})", fr(last))))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Un mouvement simple : saisie calculée (et total versé pour un versement).
+fn movement(
+    data: &mut AppData,
+    ctx: &Ctx,
+    account_id: &str,
+    date: NaiveDate,
+    delta: f64,
+    contribution: f64,
+    deductible: bool,
+) -> Result<Applied, StorageError> {
+    check_movement(data, ctx, account_id, date)?;
+    let mut effects = vec![insert_entry(data, ctx, account_id, date, contribution, deductible, Cash::Delta(delta))?];
+    if contribution > 0.0 {
+        effects.extend(add_deposits(data, account_id, contribution));
+    }
+    Ok(Applied { date, account_id: Some(account_id.to_string()), effects })
+}
+
+fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) -> Result<Applied, StorageError> {
+    match op {
+        Op::Deposit { account_id, date, amount, deductible } => {
+            let x = amount_of(*amount)?;
+            movement(data, ctx, account_id, *date, x, x, *deductible)
+        }
+        Op::Withdrawal { account_id, date, amount } => {
+            let x = amount_of(*amount)?;
+            movement(data, ctx, account_id, *date, -x, -x, false)
+        }
+        Op::Interest { account_id, date, amount } | Op::Dividend { account_id, date, amount, reinvest: None } => {
+            let x = amount_of(*amount)?;
+            movement(data, ctx, account_id, *date, x, 0.0, false)
+        }
+        Op::Dividend { account_id, date, amount, reinvest: Some(r) } => {
+            let x = amount_of(*amount)?;
+            let price = positive(r.price, "Cours")?;
+            check_date(*date, ctx.today)?;
+            account(data, account_id)?;
+            let (s0, a0) = line_of(data, &r.position_id, account_id)?;
+            check_coverage(data, account_id, *date, ctx.today)?;
+            let n = x / price;
+            let mut effects = vec![change_shares(data, &r.position_id, *date, n)?];
+            effects.push(set_avg(data, &r.position_id, blended(s0, a0, n, x, a0), x)?);
+            Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
+        }
+        Op::Correction { account_id, date, balance } => {
+            check_date(*date, ctx.today)?;
+            let b = non_negative(*balance, "Solde")?;
+            let effects = vec![insert_entry(data, ctx, account_id, *date, 0.0, false, Cash::Balance(b))?];
+            Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
+        }
+        Op::Releve { account_id, date, balance, contribution, deductible, positions } => {
+            check_date(*date, ctx.today)?;
+            account(data, account_id)?;
+            let b = non_negative(*balance, "Solde")?;
+            let c = round2(finite(*contribution, "Versement")?);
+            let mut seen = std::collections::HashSet::new();
+            for line in positions {
+                line_of(data, &line.position_id, account_id)?;
+                non_negative(line.shares, "Parts")?;
+                if let Some(a) = line.avg_cost {
+                    non_negative(a, "PRU")?;
+                }
+                if !seen.insert(line.position_id.as_str()) {
+                    return Err(invalid(format!("Ligne en double dans le relevé : « {} »", line.position_id)));
+                }
+            }
+            if !positions.is_empty() {
+                check_coverage(data, account_id, *date, ctx.today)?;
+            }
+            let mut effects = vec![insert_entry(data, ctx, account_id, *date, c, *deductible, Cash::Balance(b))?];
+            if c > 0.0 {
+                effects.extend(add_deposits(data, account_id, c));
+            }
+            for line in positions {
+                let (s0, a0) = line_of(data, &line.position_id, account_id)?;
+                let delta = clean(line.shares) - shares_base(position(data, &line.position_id)?, *date);
+                if delta.abs() > SHARES_EPS {
+                    effects.push(change_shares(data, &line.position_id, *date, delta)?);
+                }
+                if let Some(a) = line.avg_cost.map(clean).filter(|a| a.to_bits() != a0.to_bits()) {
+                    let s1 = position(data, &line.position_id)?.shares;
+                    effects.push(set_avg(data, &line.position_id, a, s1 * a - s0 * a0)?);
+                }
+            }
+            Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
+        }
+        Op::Buy { account_id, date, position_id, new_line, shares, price, deposit, paid } => {
+            check_date(*date, ctx.today)?;
+            account(data, account_id)?;
+            let n = positive(*shares, "Parts")?;
+            let p = positive(*price, "Cours")?;
+            let dep = round2(non_negative(*deposit, "Versement")?);
+            if !*paid && dep > 0.0 {
+                return Err(invalid("Versement sans règlement : une ligne déjà détenue ne se paie pas"));
+            }
+            let anchored = last_anchor(data, &ctx.kinds, account_id).filter(|last| date < last);
+            if let (true, Some(last), true) = (*paid, anchored, dep > 0.0) {
+                return Err(invalid(format!(
+                    "Versement impossible avant le dernier relevé du compte (le {})",
+                    fr(last)
+                )));
+            }
+            check_coverage(data, account_id, *date, ctx.today)?;
+            let mut effects = Vec::new();
+            let target = match (position_id, new_line) {
+                (Some(id), None) => {
+                    line_of(data, id, account_id)?;
+                    id.clone()
+                }
+                (None, Some(line)) => match reuse_line.filter(|id| data.positions.iter().any(|x| x.id == *id)) {
+                    // Modification d'un achat dont la ligne est gardée (d'autres opérations la visent).
+                    Some(id) => {
+                        line_of(data, id, account_id)?;
+                        id.to_string()
+                    }
+                    None => {
+                        let ticker = line.ticker.trim();
+                        if ticker.is_empty() {
+                            return Err(invalid("Nouvelle ligne : symbole manquant"));
+                        }
+                        let label = if line.label.trim().is_empty() { ticker } else { line.label.trim() };
+                        let id = reuse_line.map_or_else(|| Uuid::new_v4().to_string(), str::to_string);
+                        data.positions.push(Position {
+                            id: id.clone(),
+                            account_id: account_id.clone(),
+                            ticker: ticker.to_string(),
+                            label: label.to_string(),
+                            shares: 0.0,
+                            avg_cost: p,
+                            shares_history: Vec::new(),
+                            asset_class: line.asset_class,
+                            modified_at: ctx.now,
+                        });
+                        effects.push(Effect::PositionCreated { position_id: id.clone() });
+                        id
+                    }
+                },
+                _ => return Err(invalid("Achat : une ligne détenue (position_id) ou une nouvelle ligne (new_line)")),
+            };
+            let (s0, a0) = line_of(data, &target, account_id)?;
+            effects.push(change_shares(data, &target, *date, n)?);
+            effects.push(set_avg(data, &target, blended(s0, a0, n, n * p, p), n * p)?);
+            if *paid && anchored.is_none() {
+                if dep > 0.0 {
+                    effects.push(insert_entry(data, ctx, account_id, *date, dep, false, Cash::Delta(dep))?);
+                    effects.extend(add_deposits(data, account_id, dep));
+                }
+                let cost = round2(n * p);
+                if cost > 0.0 {
+                    effects.push(insert_entry(data, ctx, account_id, *date, 0.0, false, Cash::Delta(-cost))?);
+                }
+            }
+            Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
+        }
+        Op::Sell { account_id, date, position_id, shares, price } => {
+            check_date(*date, ctx.today)?;
+            account(data, account_id)?;
+            let n = positive(*shares, "Parts")?;
+            let p = positive(*price, "Cours")?;
+            let (_, a0) = line_of(data, position_id, account_id)?;
+            check_coverage(data, account_id, *date, ctx.today)?;
+            let mut effects = vec![change_shares(data, position_id, *date, -n)?];
+            effects.push(set_avg(data, position_id, a0, -n * a0)?);
+            let anchored = last_anchor(data, &ctx.kinds, account_id).is_some_and(|last| *date < last);
+            let proceeds = round2(n * p);
+            if !anchored && proceeds > 0.0 {
+                effects.push(insert_entry(data, ctx, account_id, *date, 0.0, false, Cash::Delta(proceeds))?);
+            }
+            Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
+        }
+        Op::PositionFix { position_id, shares, avg_cost, asset_class } => {
+            let target = non_negative(*shares, "Parts")?;
+            let avg = non_negative(*avg_cost, "PRU")?;
+            let (account_id, s0, a0, class0) = {
+                let p = position(data, position_id)?;
+                (p.account_id.clone(), p.shares, p.avg_cost, p.asset_class)
+            };
+            let date = ctx.today;
+            let mut effects = Vec::new();
+            let delta = target - shares_base(position(data, position_id)?, date);
+            if delta.abs() > SHARES_EPS {
+                effects.push(change_shares(data, position_id, date, delta)?);
+            }
+            if avg.to_bits() != a0.to_bits() {
+                let s1 = position(data, position_id)?.shares;
+                effects.push(set_avg(data, position_id, avg, s1 * avg - s0 * a0)?);
+            }
+            if let Some(class) = (*asset_class).filter(|c| Some(*c) != class0) {
+                position_mut(data, position_id)?.asset_class = Some(class);
+                effects.push(Effect::AssetClass { position_id: position_id.clone(), before: class0 });
+            }
+            Ok(Applied { date, account_id: Some(account_id), effects })
+        }
+        Op::PropertyValuation { .. } => unreachable!("relevé de bien : apply_valuation"),
+    }
+}
+
+fn undo_effect(data: &mut AppData, kinds: &Kinds, record: &Operation, effect: &Effect) -> Result<(), StorageError> {
+    match effect {
+        Effect::Entry { entry_id } => remove_entry(data, kinds, entry_id)?,
+        Effect::PositionCreated { position_id } => undo_created(data, &record.id, position_id),
+        Effect::Shares { position_id, date, delta, row_created, exact } => {
+            let created_line = record
+                .effects
+                .iter()
+                .any(|e| matches!(e, Effect::PositionCreated { position_id: p } if p == position_id));
+            undo_shares(data, position_id, *date, *delta, *row_created, exact, created_line)?
+        }
+        Effect::AvgCost { position_id, before, after, basis } => {
+            let shares_delta: f64 = record
+                .effects
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::Shares { position_id: p, delta, .. } if p == position_id => Some(*delta),
+                    _ => None,
+                })
+                .sum();
+            undo_avg(data, position_id, *before, *after, *basis, shares_delta)
+        }
+        Effect::AssetClass { position_id, before } => {
+            if let Some(p) = data.positions.iter_mut().find(|p| &p.id == position_id) {
+                p.asset_class = *before;
+            }
+        }
+        Effect::TotalDeposits { account_id, delta, exact } => undo_deposits(data, account_id, *delta, exact),
+        Effect::PropertyUpdate { update_id, .. } => data.property_updates.retain(|u| &u.id != update_id),
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Dans une écriture (plusieurs profils possibles)
+// ---------------------------------------------------------------------------
+
+/// Les profils qui enregistrent l'opération : le sien et ceux de ses relevés de bien.
+fn holders(record: &Operation, profile: &str) -> Vec<String> {
+    let mut out = vec![profile.to_string()];
+    for e in &record.effects {
+        if let Effect::PropertyUpdate { profile_id, .. } = e {
+            if !out.contains(profile_id) {
+                out.push(profile_id.clone());
+            }
+        }
+    }
+    out
+}
+
+fn apply_valuation(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    id: String,
+    op: &Op,
+    today: NaiveDate,
+    now: DateTime<Utc>,
+) -> Result<Operation, StorageError> {
+    let Op::PropertyValuation { date, estimated_value, crd, targets } = op else {
+        unreachable!("apply_valuation : relevé de bien seulement")
+    };
+    check_date(*date, today)?;
+    let value = non_negative(*estimated_value, "Valeur du bien")?;
+    let crd = crd.map(|c| non_negative(c, "Capital restant dû")).transpose()?;
+    if !targets.iter().any(|t| t.profile_id == profile) {
+        return Err(invalid("Le relevé doit viser un bien du profil"));
+    }
+    for (i, t) in targets.iter().enumerate() {
+        validate_profile_id(&t.profile_id)?;
+        if targets[..i].iter().any(|u| u.profile_id == t.profile_id) {
+            return Err(invalid(format!("Profil visé deux fois : « {} »", t.profile_id)));
+        }
+        if !uow.profile_exists(&t.profile_id)? {
+            return Err(StorageError::NotFound(format!("Profil introuvable : « {} »", t.profile_id)));
+        }
+    }
+    let mut effects = Vec::new();
+    for t in targets {
+        let data = uow.data_mut(&t.profile_id)?;
+        if !data.properties.iter().any(|p| p.id == t.property_id) {
+            return Err(invalid(format!("Bien inconnu : « {} »", t.property_id)));
+        }
+        let crd = crd.unwrap_or_else(|| {
+            data.property_updates
+                .iter()
+                .enumerate()
+                .filter(|(_, u)| u.property_id == t.property_id && u.date <= *date)
+                .max_by_key(|(i, u)| (u.date, *i))
+                .map_or(0.0, |(_, u)| u.crd)
+        });
+        let update_id = Uuid::new_v4().to_string();
+        data.property_updates.push(PropertyUpdate {
+            id: update_id.clone(),
+            property_id: t.property_id.clone(),
+            date: *date,
+            estimated_value: value,
+            crd,
+            modified_at: now,
+            operation_id: Some(id.clone()),
+        });
+        effects.push(Effect::PropertyUpdate { profile_id: t.profile_id.clone(), update_id });
+    }
+    let record = Operation {
+        id,
+        kind: OpKind::PropertyValuation,
+        date: *date,
+        account_id: None,
+        request: serde_json::to_value(op)?,
+        effects,
+        created_at: now,
+        modified_at: now,
+    };
+    for t in targets {
+        uow.data_mut(&t.profile_id)?.operations.push(record.clone());
+    }
+    Ok(record)
+}
+
+/// Applique `op` sous l'id `id` et l'enregistre au journal du profil (de
+/// chaque profil visé pour un relevé de bien).
+fn apply_op(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    id: String,
+    op: &Op,
+    today: NaiveDate,
+    now: DateTime<Utc>,
+    reuse_line: Option<&str>,
+) -> Result<Operation, StorageError> {
+    if matches!(op, Op::PropertyValuation { .. }) {
+        return apply_valuation(uow, profile, id, op, today, now);
+    }
+    let data = uow.data_mut(profile)?;
+    let mut kinds = kinds_of(data);
+    kinds.insert(id.clone(), op.kind());
+    let ctx = Ctx { op_id: &id, today, now, kinds };
+    let applied = apply_in(data, op, &ctx, reuse_line)?;
+    let record = Operation {
+        id: id.clone(),
+        kind: op.kind(),
+        date: applied.date,
+        account_id: applied.account_id,
+        request: serde_json::to_value(op)?,
+        effects: applied.effects,
+        created_at: now,
+        modified_at: now,
+    };
+    data.operations.push(record.clone());
+    Ok(record)
+}
+
+/// Défait l'opération `id` du profil et la retire de chaque journal qui
+/// l'enregistre. Rend l'opération et sa place dans chaque journal.
+fn undo(uow: &mut Uow<'_>, profile: &str, id: &str) -> Result<(Operation, Vec<(String, usize)>), StorageError> {
+    let record = uow.data(profile)?.operations.iter().find(|o| o.id == id).cloned().ok_or_else(|| not_found(id))?;
+    let kinds = kinds_of(uow.data(profile)?);
+    for effect in record.effects.iter().rev() {
+        match effect {
+            Effect::PropertyUpdate { profile_id, update_id } => {
+                // Profil supprimé depuis : rien à défaire (et rien à recréer).
+                if profile_id != profile && !uow.profile_exists(profile_id)? {
+                    continue;
+                }
+                if uow.data(profile_id)?.property_updates.iter().any(|u| &u.id == update_id) {
+                    uow.data_mut(profile_id)?.property_updates.retain(|u| &u.id != update_id);
+                }
+            }
+            other => undo_effect(uow.data_mut(profile)?, &kinds, &record, other)?,
+        }
+    }
+    let mut places = Vec::new();
+    for p in holders(&record, profile) {
+        if p != profile && !uow.profile_exists(&p)? {
+            continue;
+        }
+        if let Some(i) = uow.data(&p)?.operations.iter().position(|o| o.id == id) {
+            uow.data_mut(&p)?.operations.remove(i);
+            places.push((p, i));
+        }
+    }
+    Ok((record, places))
+}
+
+/// Espèces vues par le client pour le compte des opérations (un seul) :
+/// plus d'un demi-centime d'écart → 409 (quelqu'un a écrit entre-temps).
+fn check_expected_cash(data: &AppData, ops: &[Op], expected: Option<f64>) -> Result<(), StorageError> {
+    let Some(expected) = expected else { return Ok(()) };
+    finite(expected, "Espèces attendues")?;
+    let mut accounts: Vec<&str> = ops.iter().filter_map(|op| op.account(data)).collect();
+    accounts.sort_unstable();
+    accounts.dedup();
+    let &[account_id] = accounts.as_slice() else {
+        return Err(invalid("expected_cash : les opérations doivent viser un seul compte"));
+    };
+    let cash = latest_balance(data, account(data, account_id)?);
+    if (cash - expected).abs() > CASH_EPS {
+        return Err(conflict("Les espèces de ce compte ont changé entre-temps : recharge puis recommence."));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------
+
+/// Applique un lot en une écriture : `replaces` défaits (les plus récents
+/// d'abord), puis chaque opération de `ops`. Une seule erreur et rien n'est
+/// écrit. Rend les opérations créées.
+pub fn apply_batch(store: &dyn Store, profile: &str, batch: Batch, today: NaiveDate) -> Result<Vec<Operation>, StorageError> {
+    validate_profile_id(profile)?;
+    if batch.ops.is_empty() && batch.replaces.is_empty() {
+        return Err(invalid("Aucune opération"));
+    }
+    write_with(store, |uow| {
+        let now = Utc::now();
+        check_expected_cash(uow.data(profile)?, &batch.ops, batch.expected_cash)?;
+        let mut replaced: Vec<(usize, &str)> = Vec::new();
+        for id in &batch.replaces {
+            let at = uow.data(profile)?.operations.iter().position(|o| &o.id == id).ok_or_else(|| not_found(id))?;
+            if !replaced.iter().any(|(_, r)| *r == id.as_str()) {
+                replaced.push((at, id.as_str()));
+            }
+        }
+        replaced.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, id) in replaced {
+            undo(uow, profile, id)?;
+        }
+        batch
+            .ops
+            .iter()
+            .map(|op| apply_op(uow, profile, Uuid::new_v4().to_string(), op, today, now, None))
+            .collect()
+    })
+}
+
+/// Modifie l'opération `id` : annulée puis rejouée sous le même id, à la même
+/// place du journal, date de création gardée — en une écriture.
+pub fn update_operation(
+    store: &dyn Store,
+    profile: &str,
+    id: &str,
+    replay: Replay,
+    today: NaiveDate,
+) -> Result<Operation, StorageError> {
+    validate_profile_id(profile)?;
+    write_with(store, |uow| {
+        let now = Utc::now();
+        check_expected_cash(uow.data(profile)?, std::slice::from_ref(&replay.op), replay.expected_cash)?;
+        let (old, places) = undo(uow, profile, id)?;
+        let created = old.effects.iter().find_map(|e| match e {
+            Effect::PositionCreated { position_id } => Some(position_id.as_str()),
+            _ => None,
+        });
+        let reuse = created.filter(|_| matches!(&replay.op, Op::Buy { new_line: Some(_), .. }));
+        let mut new = apply_op(uow, profile, id.to_string(), &replay.op, today, now, reuse)?;
+        new.created_at = old.created_at;
+        for p in holders(&new, profile) {
+            let journal = &mut uow.data_mut(&p)?.operations;
+            let Some(i) = journal.iter().rposition(|o| o.id == id) else { continue };
+            let mut rec = journal.remove(i);
+            rec.created_at = old.created_at;
+            let at = places.iter().find(|(q, _)| *q == p).map_or(journal.len(), |(_, k)| (*k).min(journal.len()));
+            journal.insert(at, rec);
+        }
+        Ok(new)
+    })
+}
+
+/// Supprime l'opération `id` (et ce qu'elle a fait), dans chaque profil.
+pub fn delete_operation(store: &dyn Store, profile: &str, id: &str) -> Result<(), StorageError> {
+    validate_profile_id(profile)?;
+    write_with(store, |uow| undo(uow, profile, id).map(|_| ()))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Les mêmes scénarios sur chaque backend (plan §6) : chaque genre,
+    //! antidatage, vente totale, appliquer puis supprimer = état initial au
+    //! bit près, lot invalide qui n'écrit rien, 409, bien commun.
+    use super::*;
+    use crate::storage::contract::{Harness, JsonHarness};
+    use crate::storage::model::{epoch, EnvelopeType, Profile, Property};
+    use crate::storage::ops;
+
+    fn d(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    const TODAY: &str = "2026-11-12";
+
+    fn today() -> NaiveDate {
+        d(TODAY)
+    }
+
+    fn account(id: &str, envelope_type: EnvelopeType, initial_balance: f64, total_deposits: Option<f64>) -> Account {
+        Account {
+            id: id.into(),
+            label: id.to_uppercase(),
+            initial_balance,
+            target: 0.0,
+            color: "#7c6fd8".into(),
+            target_history: HashMap::new(),
+            total_deposits,
+            envelope_type,
+            opening_date: None,
+            needs_typing: false,
+            legacy_category: None,
+            asset_class: None,
+            modified_at: epoch(),
+        }
+    }
+
+    fn line(id: &str, ticker: &str, shares: f64, avg_cost: f64, since: &str) -> Position {
+        Position {
+            id: id.into(),
+            account_id: "pea".into(),
+            ticker: ticker.into(),
+            label: ticker.into(),
+            shares,
+            avg_cost,
+            shares_history: vec![SharesAt { date: d(since), shares }],
+            asset_class: None,
+            modified_at: epoch(),
+        }
+    }
+
+    fn property(id: &str) -> Property {
+        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch() }
+    }
+
+    fn update(id: &str, property_id: &str) -> PropertyUpdate {
+        PropertyUpdate {
+            id: id.into(),
+            property_id: property_id.into(),
+            date: d("2026-06-01"),
+            estimated_value: 300_000.0,
+            crd: 150_000.12,
+            modified_at: epoch(),
+            operation_id: None,
+        }
+    }
+
+    /// Régis : un PEA (relevé du 31/01/2026 à 500, total versé non arrondi,
+    /// deux lignes dont une quantité historique non arrondie), un livret,
+    /// un bien commun avec Eva (une copie chacun).
+    fn setup(s: &dyn Store) {
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        let regis = AppData {
+            accounts: vec![
+                account("pea", EnvelopeType::Pea, 0.0, Some(0.1 + 0.2)),
+                account("livret", EnvelopeType::LivretA, 1000.0, None),
+            ],
+            entries: vec![Entry {
+                id: "e0".into(),
+                account_id: "pea".into(),
+                date: d("2026-01-31"),
+                contribution: 500.0,
+                balance: 500.0,
+                deductible: false,
+                modified_at: epoch(),
+                operation_id: None,
+            }],
+            positions: vec![
+                line("cw8", "CW8.PA", 10.0, 400.0, "2026-01-15"),
+                line("btc", "BTC-EUR", 7.972899999999999, 30.0, "2026-01-10"),
+            ],
+            properties: vec![property("maison")],
+            property_updates: vec![update("u0", "maison")],
+            ..AppData::empty()
+        };
+        let eva = AppData {
+            properties: vec![property("maison-eva")],
+            property_updates: vec![update("u0e", "maison-eva")],
+            ..AppData::empty()
+        };
+        ops::replace_data(s, "regis", regis).unwrap();
+        ops::replace_data(s, "eva", eva).unwrap();
+    }
+
+    /// L'état des deux profils, tel que sérialisé (comparé au bit près).
+    fn snapshot(s: &dyn Store) -> String {
+        serde_json::to_string_pretty(&(s.load_data("regis").unwrap(), s.load_data("eva").unwrap())).unwrap()
+    }
+
+    fn run(s: &dyn Store, ops: Vec<Op>) -> Result<Vec<Operation>, StorageError> {
+        apply_batch(s, "regis", Batch { ops, replaces: vec![], expected_cash: None }, today())
+    }
+
+    fn one(s: &dyn Store, op: Op) -> Operation {
+        run(s, vec![op]).unwrap().remove(0)
+    }
+
+    fn regis(s: &dyn Store) -> AppData {
+        s.load_data("regis").unwrap()
+    }
+
+    fn cash(data: &AppData) -> f64 {
+        latest_balance(data, data.accounts.iter().find(|a| a.id == "pea").unwrap())
+    }
+
+    fn td(data: &AppData) -> f64 {
+        data.accounts.iter().find(|a| a.id == "pea").unwrap().total_deposits.unwrap()
+    }
+
+    fn pos<'a>(data: &'a AppData, id: &str) -> &'a Position {
+        data.positions.iter().find(|p| p.id == id).unwrap()
+    }
+
+    /// Soldes des saisies créées par l'opération, dans l'ordre.
+    fn balances_of(data: &AppData, op: &Operation) -> Vec<(f64, f64)> {
+        data.entries.iter().filter(|e| e.operation_id.as_deref() == Some(&op.id)).map(|e| (e.contribution, e.balance)).collect()
+    }
+
+    fn history(p: &Position) -> Vec<(String, f64)> {
+        p.shares_history.iter().map(|r| (r.date.to_string(), r.shares)).collect()
+    }
+
+    fn deposit(date: &str, amount: f64) -> Op {
+        Op::Deposit { account_id: "pea".into(), date: d(date), amount, deductible: false }
+    }
+
+    fn withdrawal(date: &str, amount: f64) -> Op {
+        Op::Withdrawal { account_id: "pea".into(), date: d(date), amount }
+    }
+
+    fn buy(date: &str, position: &str, shares: f64, price: f64, deposit: f64) -> Op {
+        Op::Buy {
+            account_id: "pea".into(),
+            date: d(date),
+            position_id: Some(position.into()),
+            new_line: None,
+            shares,
+            price,
+            deposit,
+            paid: true,
+        }
+    }
+
+    fn buy_new(ticker: &str, shares: f64, price: f64, paid: bool) -> Op {
+        Op::Buy {
+            account_id: "pea".into(),
+            date: today(),
+            position_id: None,
+            new_line: Some(NewLine { ticker: ticker.into(), label: String::new(), asset_class: None }),
+            shares,
+            price,
+            deposit: 0.0,
+            paid,
+        }
+    }
+
+    fn sell(date: &str, position: &str, shares: f64, price: f64) -> Op {
+        Op::Sell { account_id: "pea".into(), date: d(date), position_id: position.into(), shares, price }
+    }
+
+    fn valuation(targets: &[(&str, &str)]) -> Op {
+        Op::PropertyValuation {
+            date: today(),
+            estimated_value: 320_000.0,
+            crd: None,
+            targets: targets
+                .iter()
+                .map(|(p, x)| ValuationTarget { profile_id: p.to_string(), property_id: x.to_string() })
+                .collect(),
+        }
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    macro_rules! on_both_backends {
+        ($($name:ident),* $(,)?) => {
+            mod json_backend {
+                $( #[test] fn $name() { super::$name(&super::JsonHarness::new(stringify!($name))); } )*
+            }
+            #[cfg(feature = "sqlite")]
+            mod sqlite_backend {
+                $( #[test] fn $name() { super::$name(&crate::storage::contract::SqliteHarness::new(stringify!($name))); } )*
+            }
+        };
+    }
+
+    on_both_backends!(
+        each_kind_applies_then_deletes_back_to_the_same_bytes,
+        backdating_shifts_later_computed_balances_up_to_the_next_statement,
+        backdated_trades_respect_the_statement_and_the_shares_history,
+        a_full_sale_keeps_the_line_and_undo_out_of_order_stays_coherent,
+        an_invalid_batch_writes_nothing,
+        stale_expected_cash_and_unknown_operations_are_refused,
+        a_line_created_then_bought_again_survives_its_creation_undo,
+        a_shared_property_valuation_is_one_operation_in_each_profile,
+        editing_replays_in_place_and_replaces_undoes_the_previous_step,
+    );
+
+    type Check = fn(&AppData, &Operation);
+
+    fn case(op: Op, check: Check) -> (Op, Check) {
+        (op, check)
+    }
+
+    fn each_kind_applies_then_deletes_back_to_the_same_bytes(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let cases: Vec<(Op, Check)> = vec![
+            case(Op::Deposit { account_id: "pea".into(), date: today(), amount: 150.0, deductible: true }, |data, op| {
+                assert_eq!(balances_of(data, op), [(150.0, 650.0)]);
+                assert!(data.entries.iter().any(|e| e.operation_id.as_deref() == Some(&op.id) && e.deductible));
+                assert!(close(td(data), 150.3), "versé + 150");
+            }),
+            case(withdrawal(TODAY, 100.0), |data, op| {
+                assert_eq!(balances_of(data, op), [(-100.0, 400.0)]);
+                assert!(close(td(data), 0.3), "un retrait ne touche pas au versé");
+            }),
+            case(Op::Interest { account_id: "pea".into(), date: today(), amount: 12.34 }, |data, op| {
+                assert_eq!(balances_of(data, op), [(0.0, 512.34)]);
+            }),
+            case(Op::Dividend { account_id: "pea".into(), date: today(), amount: 20.0, reinvest: None }, |data, op| {
+                assert_eq!(balances_of(data, op), [(0.0, 520.0)]);
+            }),
+            case(
+                Op::Dividend {
+                    account_id: "pea".into(),
+                    date: today(),
+                    amount: 40.0,
+                    reinvest: Some(Reinvest { position_id: "cw8".into(), price: 404.0 }),
+                },
+                |data, op| {
+                    assert!(balances_of(data, op).is_empty(), "réinvesti : pas d'espèces");
+                    let cw8 = pos(data, "cw8");
+                    assert!(close(cw8.shares, 10.0 + 40.0 / 404.0));
+                    assert!(close(cw8.avg_cost, round6(4040.0 / (10.0 + 40.0 / 404.0))));
+                    assert_eq!(history(cw8)[1].0, TODAY);
+                },
+            ),
+            case(Op::Correction { account_id: "pea".into(), date: today(), balance: 777.77 }, |data, op| {
+                assert_eq!(balances_of(data, op), [(0.0, 777.77)]);
+            }),
+            case(
+                Op::Releve {
+                    account_id: "pea".into(),
+                    date: today(),
+                    balance: 900.0,
+                    contribution: 100.0,
+                    deductible: false,
+                    positions: vec![
+                        ReleveLine { position_id: "cw8".into(), shares: 12.0, avg_cost: Some(410.0) },
+                        ReleveLine { position_id: "btc".into(), shares: 8.5, avg_cost: None },
+                    ],
+                },
+                |data, op| {
+                    assert_eq!(balances_of(data, op), [(100.0, 900.0)]);
+                    assert!(close(td(data), 100.3));
+                    let cw8 = pos(data, "cw8");
+                    assert_eq!((cw8.shares, cw8.avg_cost), (12.0, 410.0));
+                    assert_eq!(history(cw8), [("2026-01-15".into(), 10.0), (TODAY.into(), 12.0)]);
+                    assert_eq!(pos(data, "btc").shares, 8.5);
+                },
+            ),
+            case(buy(TODAY, "cw8", 5.0, 420.0, 2000.0), |data, op| {
+                assert_eq!(balances_of(data, op), [(2000.0, 2500.0), (0.0, 400.0)], "versement puis règlement");
+                assert!(close(td(data), 2000.3));
+                let cw8 = pos(data, "cw8");
+                assert_eq!((cw8.shares, cw8.avg_cost), (15.0, 406.666667));
+            }),
+            case(buy_new("AI.PA", 3.0, 150.0, true), |data, op| {
+                let id = op.effects.iter().find_map(|e| match e {
+                    Effect::PositionCreated { position_id } => Some(position_id.clone()),
+                    _ => None,
+                });
+                let ai = pos(data, &id.unwrap());
+                assert_eq!((ai.ticker.as_str(), ai.label.as_str(), ai.shares, ai.avg_cost), ("AI.PA", "AI.PA", 3.0, 150.0));
+                assert_eq!(history(ai), [(TODAY.into(), 3.0)]);
+                assert_eq!(balances_of(data, op), [(0.0, 50.0)]);
+            }),
+            case(buy_new("SAN.PA", 2.0, 80.0, false), |data, op| {
+                assert!(balances_of(data, op).is_empty(), "ligne déjà détenue : espèces intactes");
+                assert_eq!(data.positions.len(), 3);
+            }),
+            case(sell(TODAY, "cw8", 10.0, 450.0), |data, op| {
+                let cw8 = pos(data, "cw8");
+                assert_eq!((cw8.shares, cw8.avg_cost), (0.0, 400.0), "vente totale : ligne gardée à 0");
+                assert_eq!(history(cw8), [("2026-01-15".into(), 10.0), (TODAY.into(), 0.0)]);
+                assert_eq!(balances_of(data, op), [(0.0, 5000.0)]);
+            }),
+            case(
+                Op::PositionFix { position_id: "btc".into(), shares: 9.0, avg_cost: 31.0, asset_class: Some(AssetClass::Crypto) },
+                |data, op| {
+                    let btc = pos(data, "btc");
+                    assert_eq!((btc.shares, btc.avg_cost, btc.asset_class), (9.0, 31.0, Some(AssetClass::Crypto)));
+                    assert_eq!(history(btc).last().unwrap(), &(TODAY.to_string(), 9.0));
+                    assert_eq!(op.account_id.as_deref(), Some("pea"));
+                },
+            ),
+            case(buy("2026-01-20", "cw8", 2.0, 400.0, 0.0), |data, op| {
+                assert!(balances_of(data, op).is_empty(), "avant le dernier relevé : parts seules");
+                assert_eq!(history(pos(data, "cw8")), [("2026-01-15".into(), 10.0), ("2026-01-20".into(), 12.0)]);
+            }),
+            case(valuation(&[("regis", "maison"), ("eva", "maison-eva")]), |data, op| {
+                let u = data.property_updates.iter().find(|u| u.operation_id.as_deref() == Some(&op.id)).unwrap();
+                assert_eq!((u.estimated_value, u.crd), (320_000.0, 150_000.12), "CRD absent : le dernier connu");
+            }),
+        ];
+        for (op, check) in cases {
+            let created = one(s, op.clone());
+            let data = regis(s);
+            check(&data, &created);
+            assert_eq!(data.operations.last().map(|o| &o.id), Some(&created.id));
+            assert_eq!(created.request, serde_json::to_value(&op).unwrap(), "demande gardée telle quelle");
+            delete_operation(s, "regis", &created.id).unwrap();
+            assert_eq!(snapshot(s), initial, "{op:?} : supprimée, état initial au bit près");
+        }
+    }
+
+    fn backdating_shifts_later_computed_balances_up_to_the_next_statement(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let a = one(s, deposit("2026-03-01", 100.0));
+        assert_eq!(balances_of(&regis(s), &a), [(100.0, 600.0)]);
+        let b = one(s, deposit("2026-02-15", 50.0));
+        let data = regis(s);
+        assert_eq!(balances_of(&data, &b), [(50.0, 550.0)]);
+        assert_eq!(balances_of(&data, &a), [(100.0, 650.0)], "saisie calculée suivante décalée");
+        assert_eq!(cash(&data), 650.0);
+
+        let before = snapshot(s);
+        assert!(matches!(run(s, vec![deposit("2026-01-15", 10.0)]), Err(StorageError::Invalid(_))), "avant le relevé");
+        assert!(matches!(run(s, vec![deposit("2026-11-13", 10.0)]), Err(StorageError::Invalid(_))), "futur");
+        assert!(matches!(run(s, vec![withdrawal("2026-02-20", 600.0)]), Err(StorageError::Conflict(_))), "négatif");
+        assert!(matches!(run(s, vec![deposit(TODAY, 0.001)]), Err(StorageError::Invalid(_))), "montant nul");
+        assert_eq!(snapshot(s), before, "refus : rien d'écrit");
+
+        // Une correction (solde constaté) arrête le décalage et borne les dates.
+        let c = one(s, Op::Correction { account_id: "pea".into(), date: d("2026-02-20"), balance: 1000.0 });
+        assert_eq!(balances_of(&regis(s), &a), [(100.0, 1100.0)]);
+        assert!(matches!(run(s, vec![deposit("2026-02-16", 1.0)]), Err(StorageError::Invalid(_))));
+        delete_operation(s, "regis", &b.id).unwrap();
+        assert_eq!(balances_of(&regis(s), &a), [(100.0, 1100.0)], "après la correction : inchangée");
+        delete_operation(s, "regis", &c.id).unwrap();
+        assert_eq!(balances_of(&regis(s), &a), [(100.0, 600.0)]);
+        delete_operation(s, "regis", &a.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    fn backdated_trades_respect_the_statement_and_the_shares_history(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let before = snapshot(s);
+        let refused = |r: Result<Vec<Operation>, StorageError>| match r {
+            Err(StorageError::Invalid(_)) => "400",
+            Err(StorageError::Conflict(_)) => "409",
+            other => panic!("refus attendu : {other:?}"),
+        };
+        assert_eq!(refused(run(s, vec![buy("2026-01-20", "cw8", 1.0, 400.0, 100.0)])), "400", "versement avant le relevé");
+        assert_eq!(refused(run(s, vec![buy("2026-01-05", "cw8", 1.0, 400.0, 0.0)])), "400", "avant l'historique des parts");
+        assert_eq!(refused(run(s, vec![sell("2026-01-20", "cw8", 11.0, 400.0)])), "409", "plus que détenu");
+        assert_eq!(refused(run(s, vec![sell("2026-01-12", "cw8", 1.0, 400.0)])), "409", "ligne pas encore détenue");
+        assert_eq!(refused(run(s, vec![buy("2026-11-13", "cw8", 1.0, 400.0, 0.0)])), "400", "futur");
+        assert_eq!(snapshot(s), before);
+
+        // Vente antidatée après le relevé : parts à la date, produit en espèces.
+        let v = one(s, sell("2026-03-01", "cw8", 4.0, 500.0));
+        let data = regis(s);
+        assert_eq!(history(pos(&data, "cw8")), [("2026-01-15".into(), 10.0), ("2026-03-01".into(), 6.0)]);
+        assert_eq!(balances_of(&data, &v), [(0.0, 2500.0)]);
+        // Un achat plus ancien décale les parts d'après.
+        let a = one(s, buy("2026-02-01", "cw8", 1.0, 400.0, 0.0));
+        let data = regis(s);
+        assert_eq!(
+            history(pos(&data, "cw8")),
+            [("2026-01-15".into(), 10.0), ("2026-02-01".into(), 11.0), ("2026-03-01".into(), 7.0)]
+        );
+        assert_eq!(balances_of(&data, &a), [(0.0, 100.0)]);
+        assert_eq!(balances_of(&data, &v), [(0.0, 2100.0)], "produit de vente décalé du règlement");
+        delete_operation(s, "regis", &a.id).unwrap();
+        delete_operation(s, "regis", &v.id).unwrap();
+        assert_eq!(snapshot(s), before);
+    }
+
+    fn a_full_sale_keeps_the_line_and_undo_out_of_order_stays_coherent(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let sale = one(s, sell(TODAY, "cw8", 10.0, 450.0));
+        assert_eq!(cash(&regis(s)), 5000.0);
+        // Le produit de la vente a été retiré : l'annuler rendrait les espèces négatives.
+        let w = one(s, withdrawal(TODAY, 4800.0));
+        let before = h.fingerprint();
+        assert!(matches!(delete_operation(s, "regis", &sale.id), Err(StorageError::Conflict(_))));
+        assert_eq!(h.fingerprint(), before);
+        delete_operation(s, "regis", &w.id).unwrap();
+
+        let rebuy = one(s, buy(TODAY, "cw8", 4.0, 500.0, 2000.0));
+        let data = regis(s);
+        assert_eq!((pos(&data, "cw8").shares, pos(&data, "cw8").avg_cost), (4.0, 500.0), "PRU repart du cours");
+        assert_eq!(cash(&data), 5000.0);
+        // La vente annulée, l'achat plus récent reste : PRU par formule inverse.
+        delete_operation(s, "regis", &sale.id).unwrap();
+        let data = regis(s);
+        let cw8 = pos(&data, "cw8");
+        assert_eq!(cw8.shares, 14.0);
+        assert_eq!(cw8.avg_cost, round6(6000.0 / 14.0), "10 parts à 400 + 4 à 500");
+        assert_eq!(history(cw8), [("2026-01-15".into(), 10.0), (TODAY.into(), 14.0)]);
+        assert_eq!(balances_of(&data, &rebuy), [(2000.0, 2500.0), (0.0, 500.0)], "règlement décalé du produit retiré");
+    }
+
+    fn an_invalid_batch_writes_nothing(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let before = h.fingerprint();
+        let unknown = Op::Deposit { account_id: "absent".into(), date: today(), amount: 1.0, deductible: false };
+        assert!(matches!(run(s, vec![deposit(TODAY, 10.0), unknown]), Err(StorageError::Invalid(_))));
+        assert!(matches!(run(s, vec![deposit(TODAY, 10.0), withdrawal(TODAY, 1000.0)]), Err(StorageError::Conflict(_))));
+        assert!(matches!(
+            run(s, vec![deposit(TODAY, 10.0), valuation(&[("regis", "maison"), ("zoe", "x")])]),
+            Err(StorageError::NotFound(_))
+        ));
+        assert!(matches!(run(s, vec![]), Err(StorageError::Invalid(_))));
+        assert_eq!(h.fingerprint(), before, "rien n'est écrit");
+    }
+
+    fn stale_expected_cash_and_unknown_operations_are_refused(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let before = h.fingerprint();
+        let batch = |expected: f64, ops: Vec<Op>| Batch { ops, replaces: vec![], expected_cash: Some(expected) };
+        let r = apply_batch(s, "regis", batch(499.0, vec![deposit(TODAY, 10.0)]), today());
+        assert!(matches!(r, Err(StorageError::Conflict(_))), "{r:?}");
+        let two = vec![deposit(TODAY, 10.0), Op::Interest { account_id: "livret".into(), date: today(), amount: 1.0 }];
+        assert!(matches!(apply_batch(s, "regis", batch(500.0, two), today()), Err(StorageError::Invalid(_))));
+        let replaces = Batch { ops: vec![deposit(TODAY, 1.0)], replaces: vec!["zzz".into()], expected_cash: None };
+        assert!(matches!(apply_batch(s, "regis", replaces, today()), Err(StorageError::NotFound(_))));
+        assert!(matches!(delete_operation(s, "regis", "zzz"), Err(StorageError::NotFound(_))));
+        let replay = Replay { op: deposit(TODAY, 1.0), expected_cash: None };
+        assert!(matches!(update_operation(s, "regis", "zzz", replay, today()), Err(StorageError::NotFound(_))));
+        assert_eq!(h.fingerprint(), before, "rien n'est écrit");
+        // À un demi-centime près, c'est bon.
+        apply_batch(s, "regis", batch(500.004, vec![deposit(TODAY, 10.0)]), today()).unwrap();
+        assert_eq!(cash(&regis(s)), 510.0);
+    }
+
+    fn a_line_created_then_bought_again_survives_its_creation_undo(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let first = one(s, buy_new("AI.PA", 3.0, 10.0, true));
+        let id = match &first.effects[0] {
+            Effect::PositionCreated { position_id } => position_id.clone(),
+            other => panic!("{other:?}"),
+        };
+        let second = one(s, buy(TODAY, &id, 2.0, 20.0, 0.0));
+        assert_eq!(pos(&regis(s), &id).avg_cost, 14.0);
+        delete_operation(s, "regis", &first.id).unwrap();
+        let data = regis(s);
+        let ai = pos(&data, &id);
+        assert_eq!((ai.shares, ai.avg_cost), (2.0, 20.0), "reste l'achat le plus récent, à son cours");
+        assert_eq!(history(ai), [(TODAY.into(), 2.0)], "historique daté gardé");
+        delete_operation(s, "regis", &second.id).unwrap();
+        assert_eq!(pos(&regis(s), &id).shares, 0.0);
+    }
+
+    fn a_shared_property_valuation_is_one_operation_in_each_profile(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let op = one(s, valuation(&[("regis", "maison"), ("eva", "maison-eva")]));
+        for (profile, property) in [("regis", "maison"), ("eva", "maison-eva")] {
+            let data = s.load_data(profile).unwrap();
+            let rec = data.operations.iter().find(|o| o.id == op.id).expect("enregistrée dans chaque profil");
+            assert_eq!(rec.effects, op.effects);
+            assert!(data.property_updates.iter().any(|u| u.property_id == property && u.operation_id.as_ref() == Some(&op.id)));
+        }
+        // Supprimée depuis l'autre profil : partout.
+        delete_operation(s, "eva", &op.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+
+        let before = h.fingerprint();
+        assert!(matches!(run(s, vec![valuation(&[("eva", "maison-eva")])]), Err(StorageError::Invalid(_))), "hors profil");
+        assert!(matches!(run(s, vec![valuation(&[("regis", "absent")])]), Err(StorageError::Invalid(_))));
+        assert!(matches!(
+            run(s, vec![valuation(&[("regis", "maison"), ("regis", "maison")])]),
+            Err(StorageError::Invalid(_))
+        ));
+        assert!(matches!(
+            run(s, vec![valuation(&[("regis", "maison"), ("../x", "maison")])]),
+            Err(StorageError::InvalidProfile(_))
+        ));
+        assert_eq!(h.fingerprint(), before);
+    }
+
+    fn editing_replays_in_place_and_replaces_undoes_the_previous_step(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let a = one(s, deposit(TODAY, 100.0));
+        let b = one(s, deposit(TODAY, 50.0));
+        let replay = Replay { op: deposit(TODAY, 150.0), expected_cash: Some(650.0) };
+        let edited = update_operation(s, "regis", &a.id, replay, today()).unwrap();
+        assert_eq!((edited.id.as_str(), edited.created_at), (a.id.as_str(), a.created_at));
+        let data = regis(s);
+        assert_eq!(data.operations.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), [a.id.as_str(), b.id.as_str()]);
+        assert_eq!(cash(&data), 700.0);
+        assert!(close(td(&data), 200.3));
+
+        // Une ligne créée garde son id quand on modifie l'achat.
+        let n = one(s, buy_new("AI.PA", 3.0, 10.0, true));
+        let id = match &n.effects[0] {
+            Effect::PositionCreated { position_id } => position_id.clone(),
+            other => panic!("{other:?}"),
+        };
+        let replay = Replay { op: buy_new("AI.PA", 4.0, 10.0, true), expected_cash: None };
+        update_operation(s, "regis", &n.id, replay, today()).unwrap();
+        assert_eq!(pos(&regis(s), &id).shares, 4.0);
+
+        // Étape refaite : l'ancienne opération part dans la même écriture.
+        let r1 = one(s, Op::Releve {
+            account_id: "pea".into(),
+            date: today(),
+            balance: 900.0,
+            contribution: 0.0,
+            deductible: false,
+            positions: vec![],
+        });
+        let again = Batch {
+            ops: vec![Op::Releve {
+                account_id: "pea".into(),
+                date: today(),
+                balance: 950.0,
+                contribution: 0.0,
+                deductible: false,
+                positions: vec![],
+            }],
+            replaces: vec![r1.id.clone()],
+            expected_cash: Some(900.0),
+        };
+        let r2 = apply_batch(s, "regis", again, today()).unwrap().remove(0);
+        let data = regis(s);
+        assert!(!data.operations.iter().any(|o| o.id == r1.id));
+        assert!(data.operations.iter().any(|o| o.id == r2.id));
+        assert_eq!(cash(&data), 950.0);
+    }
+
+    #[test]
+    fn json_files_return_to_the_same_bytes() {
+        let h = JsonHarness::new("ops-json-bytes");
+        let s = h.store();
+        setup(s);
+        let file = h.dir().join("regis").join("data.json");
+        let before = std::fs::read(&file).unwrap();
+        for op in [deposit(TODAY, 10.0), buy(TODAY, "btc", 0.5, 30.0, 0.0), buy_new("AI.PA", 1.0, 5.0, true)] {
+            let created = one(s, op);
+            delete_operation(s, "regis", &created.id).unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn operation_requests_and_effects_have_a_stable_wire_format() {
+        let op: Op = serde_json::from_str(
+            r#"{"kind":"buy","account_id":"pea","date":"2026-11-12","new_line":{"ticker":"CW8.PA"},"shares":1,"price":2}"#,
+        )
+        .unwrap();
+        assert!(matches!(op, Op::Buy { paid: true, deposit, .. } if deposit == 0.0), "défauts : payé, sans versement");
+        let effect = Effect::Shares { position_id: "p".into(), date: today(), delta: 1.5, row_created: true, exact: vec![] };
+        assert_eq!(
+            serde_json::to_string(&effect).unwrap(),
+            r#"{"type":"shares","position_id":"p","date":"2026-11-12","delta":1.5,"row_created":true}"#
+        );
+        assert!(serde_json::from_str::<Batch>(r#"{"ops":[{"kind":"teleport"}]}"#).is_err());
+    }
+}
