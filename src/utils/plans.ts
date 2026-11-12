@@ -46,7 +46,7 @@ const cents = (x: number) => {
   return v === 0 ? 0 : v;
 };
 
-/** Frais d'une échéance de `amount`, au centime : le barème du préréglage, sinon max(min, fixe + % × montant). */
+/** Frais d'un ordre de `amount`, au centime : le barème du préréglage, sinon max(min, fixe + % × ordre). */
 export function feeFor(fees: FeeModel, amount: number): number {
   const p = fees.preset ? presetById(fees.preset) : undefined;
   const raw = p ? presetFee(p, amount) : Math.max(fees.min, fees.fixed + fees.pct * amount);
@@ -126,10 +126,24 @@ function checked(x: number | undefined, what: string, positive: boolean): number
   return x;
 }
 
+/** Le plus de parts que `amount` paie, frais de l'ordre compris (plans.rs `shares_within`). */
+function sharesWithin(amount: number, price: number, whole: boolean, fees: (order: number) => number): number {
+  const fits = (n: number) => cents(n * price + fees(n * price)) <= amount;
+  let n = affordableShares(amount - fees(amount), price, whole);
+  for (let i = 0; i < 4; i++) {
+    const more = affordableShares(amount - fees(n * price), price, whole);
+    if (!(more > n && fits(more))) break;
+    n = more;
+  }
+  while (n > 0 && !fits(n)) n = whole ? n - 1 : affordableShares(n * price - 0.01, price, false);
+  return n;
+}
+
 /**
- * L'opération que confirmer enregistrerait (plans.rs `propose`) : frais du
- * barème, parts = (montant − frais) / cours vers le bas, le reste en espèces ;
- * aucune part : versement seul, sans frais. Lève une erreur sur une correction invalide.
+ * L'opération que confirmer enregistrerait (plans.rs `propose`) : le plus de
+ * parts que le montant paie avec les frais de l'ordre exécuté (barème et
+ * plafond sur l'ordre), le reste en espèces ; aucune part : versement seul,
+ * sans frais. Lève une erreur sur une correction invalide.
  */
 export function propose(
   plan: Pick<RecurringPlan, "kind" | "amount" | "fees" | "position_id">,
@@ -152,13 +166,15 @@ export function propose(
   const [price, priceDate] = typedPrice != null
     ? [typedPrice, null]
     : close && close.price > 0 ? [close.price, close.date] : [null, null];
-  const orderFees = typedFees != null ? cents(typedFees) : feeFor(plan.fees, amount);
+  const typed = typedFees != null ? cents(typedFees) : null;
   const shares = typedShares != null
     ? whole ? typedShares : Math.round(typedShares * 1e6) / 1e6
-    : price != null ? affordableShares(amount - orderFees, price, whole) : null;
+    : price == null ? null
+    : typed != null ? affordableShares(amount - typed, price, whole)
+    : sharesWithin(amount, price, whole, (order) => feeFor(plan.fees, order));
   const bought = shares != null && price != null && shares > 0;
-  const fees = bought ? orderFees : 0;
-  const cost = bought ? cents(shares * price + orderFees) : 0;
+  const fees = bought ? typed ?? feeFor(plan.fees, shares * price) : 0;
+  const cost = bought ? cents(shares * price + fees) : 0;
   return {
     ...(plan.position_id ? { position_id: plan.position_id } : {}),
     price, price_date: priceDate, shares, fees, cost, remainder: cents(amount - cost),

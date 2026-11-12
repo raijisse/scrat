@@ -97,6 +97,22 @@ describe("plans : frais et proposition, comme plans.rs", () => {
     expect(() => propose(deposit, "assurance_vie", null, { price: 20 })).toThrow();
   });
 
+  // Revue lot 5 : le barème et le plafond PEA (0,5 % de l'ordre) valent pour l'ordre exécuté.
+  it("frais du barème sur l'ordre exécuté, pas sur le montant de l'échéance", () => {
+    const pea = (amount: number) => plan(5, "2026-11-01", { amount, fees: { preset: "boursobank-decouverte-pea", fixed: 0, pct: 0, min: 0 } });
+    const at = (price: number) => ({ date: "2026-11-05", price });
+    expect(propose(pea(600), "pea", at(350))).toMatchObject({ shares: 1, fees: 1.75, cost: 351.75, remainder: 248.25 });
+    expect(propose(pea(1000), "pea", at(550))).toMatchObject({ shares: 1, fees: 2.75 });
+    expect(propose(pea(1000), "pea", at(100), { shares: 3 })).toMatchObject({ shares: 3, fees: 1.5 });
+    expect(propose(pea(1000), "pea", at(100), { fees: 4 })).toMatchObject({ shares: 9, fees: 4 });
+    for (const [amount, price, shares, fees] of [[200, 40, 4, 0.8], [500, 99, 5, 1.99], [1200, 110, 10, 5.5]]) {
+      expect(propose(pea(amount), "pea", at(price)), `${amount} à ${price}`).toMatchObject({ shares, fees });
+    }
+    // Les frais d'un ordre plus petit laissent de quoi acheter une part de plus.
+    const cto = plan(5, "2026-11-01", { amount: 503, fees: { preset: "boursobank-decouverte-cto", fixed: 0, pct: 0, min: 0 } });
+    expect(propose(cto, "cto", at(250))).toMatchObject({ shares: 2, fees: 1.99, cost: 501.99, remainder: 1.01 });
+  });
+
   it("jamais plus que le budget", () => {
     expect(affordableShares(0.3, 0.1, true)).toBe(3);
     expect(affordableShares(0.3, 0.1, false)).toBe(3);

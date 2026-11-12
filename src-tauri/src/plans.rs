@@ -23,7 +23,7 @@ pub enum PlanKind {
 }
 
 /// Frais d'une échéance. `preset` : un préréglage de `src/rules/broker_fees.json`
-/// (son barème fait foi) ; sinon saisie libre : max(min, fixed + pct × montant).
+/// (son barème fait foi) ; sinon saisie libre : max(min, fixed + pct × ordre).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FeeModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,7 +162,7 @@ fn round2(x: f64) -> f64 {
     }
 }
 
-/// Frais d'une échéance de `amount`, au centime.
+/// Frais d'un ordre de `amount`, au centime.
 pub fn fee_for(fees: &FeeModel, amount: f64) -> f64 {
     let raw = match fees.preset.as_deref().and_then(preset) {
         Some(p) => p.fee(amount),
@@ -288,10 +288,32 @@ fn check_override(x: Option<f64>, what: &str, positive: bool) -> Result<Option<f
     }
 }
 
+/// Le plus de parts que `amount` paie, frais de l'ordre compris. Les frais se
+/// calculent sur l'ordre exécuté (plafond PEA : 0,5 % de l'ordre) : ceux du
+/// montant ne servent qu'à partir d'un nombre sûr.
+fn shares_within(amount: f64, price: f64, whole: bool, fees: impl Fn(f64) -> f64) -> f64 {
+    let fits = |n: f64| round2(n * price + fees(n * price)) <= amount;
+    let mut n = affordable_shares(amount - fees(amount), price, whole);
+    // Les frais d'un ordre plus petit laissent parfois de quoi acheter davantage.
+    for _ in 0..4 {
+        let more = affordable_shares(amount - fees(n * price), price, whole);
+        if more > n && fits(more) {
+            n = more;
+        } else {
+            break;
+        }
+    }
+    // Barème non monotone : on redescend jusqu'à tenir dans le montant.
+    while n > 0.0 && !fits(n) {
+        n = if whole { n - 1.0 } else { affordable_shares(n * price - 0.01, price, false) };
+    }
+    n
+}
+
 /// La proposition de l'échéance : `close` = (jour, cours) de la clôture
-/// retenue. Achat : frais = barème sur le montant, parts =
-/// (montant − frais) / cours arrondies vers le bas ; le reste reste en
-/// espèces. Aucune part : versement seul, sans frais.
+/// retenue. Achat : le plus de parts que le montant paie avec les frais de
+/// l'ordre (parts entières ou au millionième) ; le reste reste en espèces.
+/// Aucune part : versement seul, sans frais.
 pub fn propose(
     plan: &RecurringPlan,
     envelope: EnvelopeType,
@@ -327,14 +349,17 @@ pub fn propose(
         (None, Some((day, p))) if p > 0.0 => (Some(p), Some(day)),
         _ => (None, None),
     };
-    let order_fees = typed_fees.unwrap_or_else(|| fee_for(&plan.fees, amount));
-    let shares = match (typed_shares, price) {
-        (Some(n), _) => Some(if whole { n } else { (n * 1e6).round() / 1e6 }),
-        (None, Some(p)) => Some(affordable_shares(amount - order_fees, p, whole)),
-        (None, None) => None,
+    let shares = match (typed_shares, price, typed_fees) {
+        (Some(n), _, _) => Some(if whole { n } else { (n * 1e6).round() / 1e6 }),
+        (None, Some(p), Some(f)) => Some(affordable_shares(amount - f, p, whole)),
+        (None, Some(p), None) => Some(shares_within(amount, p, whole, |order| fee_for(&plan.fees, order))),
+        (None, None, _) => None,
     };
     let (fees, cost) = match (shares, price) {
-        (Some(n), Some(p)) if n > 0.0 => (order_fees, round2(n * p + order_fees)),
+        (Some(n), Some(p)) if n > 0.0 => {
+            let f = typed_fees.unwrap_or_else(|| fee_for(&plan.fees, n * p));
+            (f, round2(n * p + f))
+        }
         // Aucune part : pas d'ordre, donc pas de frais.
         _ => (0.0, 0.0),
     };
@@ -567,6 +592,63 @@ mod tests {
         let dep = propose(&deposit, EnvelopeType::AssuranceVie, None, &Overrides::default()).unwrap();
         assert_eq!((dep.shares, dep.fees, dep.remainder), (None, 0.0, 100.0));
         assert!(propose(&deposit, EnvelopeType::AssuranceVie, None, &all).is_err());
+    }
+
+    /// Revue lot 5 : le barème (et le plafond PEA de 0,5 % « de l'ordre »)
+    /// s'applique à l'ordre exécuté, pas au montant de l'échéance.
+    #[test]
+    fn preset_fees_apply_to_the_executed_order() {
+        let mut p = plan(5, "2026-11-01");
+        p.fees = FeeModel { preset: Some("boursobank-decouverte-pea".into()), ..FeeModel::default() };
+        let close = |price: f64| Some((d("2026-11-05"), price));
+        // 600 € à 350 € : 1 part, ordre de 350 € → 1,99 € plafonné à 1,75 €.
+        p.amount = 600.0;
+        let one = propose(&p, EnvelopeType::Pea, close(350.0), &Overrides::default()).unwrap();
+        assert_eq!((one.shares, one.fees, one.cost, one.remainder), (Some(1.0), 1.75, 351.75, 248.25));
+        // 1 000 € à 550 € : ordre de 550 € → 0,60 % = 3,30 € plafonné à 2,75 € (et non 5 €).
+        p.amount = 1000.0;
+        let dear = propose(&p, EnvelopeType::Pea, close(550.0), &Overrides::default()).unwrap();
+        assert_eq!((dear.shares, dear.fees), (Some(1.0), 2.75));
+        // Parts saisies : les frais suivent l'ordre saisi.
+        let typed = propose(&p, EnvelopeType::Pea, close(100.0), &Overrides { shares: Some(3.0), ..Overrides::default() }).unwrap();
+        assert_eq!((typed.shares, typed.fees), (Some(3.0), 1.5));
+        // Frais saisis : pris tels quels.
+        let set = propose(&p, EnvelopeType::Pea, close(100.0), &Overrides { fees: Some(4.0), ..Overrides::default() }).unwrap();
+        assert_eq!((set.shares, set.fees), (Some(9.0), 4.0));
+    }
+
+    /// Barème Découverte PEA tranche par tranche, plafond de 0,5 % de l'ordre.
+    #[test]
+    fn pea_brackets_and_cap_per_order() {
+        let fees = FeeModel { preset: Some("boursobank-decouverte-pea".into()), ..FeeModel::default() };
+        for (order, fee) in [(100.0, 0.5), (398.0, 1.99), (500.0, 1.99), (500.01, 2.5), (550.0, 2.75), (2000.0, 10.0)] {
+            assert_eq!(fee_for(&fees, order), fee, "ordre de {order} €");
+        }
+        let mut p = plan(5, "2026-11-01");
+        p.fees = fees;
+        for (amount, price, shares, fee) in [(200.0, 40.0, 4.0, 0.8), (500.0, 99.0, 5.0, 1.99), (1200.0, 110.0, 10.0, 5.5)] {
+            p.amount = amount;
+            let got = propose(&p, EnvelopeType::Pea, Some((d("2026-11-05"), price)), &Overrides::default()).unwrap();
+            assert_eq!((got.shares, got.fees), (Some(shares), fee), "{amount} € à {price} €");
+            assert!(got.cost <= amount, "jamais plus que l'échéance");
+        }
+    }
+
+    /// Les frais de l'ordre (plus bas que ceux du montant) laissent parfois de
+    /// quoi acheter une part de plus.
+    #[test]
+    fn the_fees_of_the_order_can_leave_room_for_one_more_share() {
+        let mut p = plan(5, "2026-11-01");
+        p.amount = 503.0;
+        p.fees = FeeModel { preset: Some("boursobank-decouverte-cto".into()), ..FeeModel::default() };
+        let got = propose(&p, EnvelopeType::Cto, Some((d("2026-11-05"), 250.0)), &Overrides::default()).unwrap();
+        assert_eq!((got.shares, got.fees, got.cost, got.remainder), (Some(2.0), 1.99, 501.99, 1.01));
+        // Fractionnaire, pourcentage seul : tout le montant part, frais compris.
+        let mut av = plan(5, "2026-11-01");
+        av.amount = 1000.0;
+        av.fees = FeeModel { preset: Some("linxea-spirit-2-etf".into()), ..FeeModel::default() };
+        let got = propose(&av, EnvelopeType::AssuranceVie, Some((d("2026-11-05"), 10.0)), &Overrides::default()).unwrap();
+        assert!(got.cost <= 1000.0 && got.remainder < 0.01, "{got:?}");
     }
 
     #[test]

@@ -548,9 +548,9 @@ mod tests {
         // Fins de mois depuis janvier, février et mars enregistrés ; le plan en pause ne propose rien.
         let due: Vec<(&str, NaiveDate)> = dash.due_occurrences.iter().map(|o| (o.plan_id.as_str(), o.date)).collect();
         assert_eq!(due, [("dca", d("2026-01-31")), ("dca", d("2026-04-30"))]);
-        // 250 € sur PEA, Découverte plafonné à 0,5 % : 1,25 € ; (250 − 1,25) / 50 = 4 parts.
+        // 250 € sur PEA : 4 parts à 50 €, Découverte plafonné à 0,5 % de l'ordre de 200 € : 1 €.
         let p = &dash.due_occurrences[0].proposal;
-        assert_eq!((p.price, p.shares, p.fees, p.cost, p.remainder), (Some(50.0), Some(4.0), 1.25, 201.25, 48.75));
+        assert_eq!((p.price, p.shares, p.fees, p.cost, p.remainder), (Some(50.0), Some(4.0), 1.0, 201.0, 49.0));
         assert_eq!(dash.due_occurrences[1].proposal.price_date, Some(d("2026-04-29")));
     }
 }
