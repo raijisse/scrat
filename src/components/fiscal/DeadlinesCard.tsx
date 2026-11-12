@@ -85,7 +85,6 @@ export function DeadlinesCard({ items, model, className }: { items: Deadline[]; 
           compact
           icon="clock"
           title="Aucune échéance à suivre"
-          body="PEA, assurance-vie, PEE et PER ont des dates qui changent leur fiscalité : elles apparaîtront ici."
         />
       ) : (
         <>

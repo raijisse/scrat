@@ -24,7 +24,7 @@ export function CeilingsCard({ rows, missing, members, foyer, currency, classNam
         sub={
           hasLivret && (
             <>
-              Encore <Money value={room} currency={currency} /> à placer sans impôt sur {foyer ? "les livrets du foyer" : "tes livrets"}.
+              Reste <Money value={room} currency={currency} /> sur {foyer ? "les livrets du foyer" : "tes livrets"}
             </>
           )
         }

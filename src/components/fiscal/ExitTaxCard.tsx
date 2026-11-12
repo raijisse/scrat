@@ -1,5 +1,5 @@
 import { useNavigate, useInRouterContext } from "react-router-dom";
-import { Card, CardHeader, Cell2, DataTable, InfoTip, Money, type Column } from "../ui";
+import { Card, CardHeader, Cell2, DataTable, Money, type Column } from "../ui";
 import { accountPath, patrimoinePath } from "../shell/routes";
 import type { ExitTaxSummary, Member } from "./fiscalModel";
 
@@ -30,7 +30,7 @@ function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
 
 /** Les règles du calcul, derrière l'icône du sous-titre. */
 const EXIT_TAX_INFO =
-  "Taux 2026. PFU : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : PS seuls après 5 ans. Assurance-vie : 12,8 % + PS 17,2 % ; après 8 ans, abattement puis 7,5 %. PER : versements déduits à la TMI, gains au PFU. PEE : PS seuls. Crypto : PFU. PEL : non estimé.";
+  "Si tout était retiré aujourd'hui, estimé. Taux 2026. PFU : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : PS seuls après 5 ans. Assurance-vie : 12,8 % + PS 17,2 % ; après 8 ans, abattement puis 7,5 %. PER : versements déduits à la TMI, gains au PFU. PEE : PS seuls. Crypto : PFU. PEL : non estimé.";
 
 export function ExitTaxCard({
   summary,
@@ -114,11 +114,7 @@ export function ExitTaxCard({
     <Card stretch className={className}>
       <CardHeader
         title="Impôt latent et valeur nette de sortie"
-        sub={
-          <>
-            Si tout était retiré aujourd'hui · estimé{"\u00a0"}<InfoTip label="Calcul de l'impôt latent" text={EXIT_TAX_INFO} />
-          </>
-        }
+        info={EXIT_TAX_INFO}
       />
       {inRouter ? (
         <NavTable rows={rows} columns={columns} />

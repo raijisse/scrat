@@ -40,7 +40,7 @@ describe("HouseholdModal", () => {
     renderModal();
     fireEvent.click(screen.getByLabelText("Régis"));
     fireEvent.click(screen.getByLabelText("Eva"));
-    const parts = screen.getByLabelText(/parts/i) as HTMLInputElement;
+    const parts = screen.getByLabelText("Parts (quotient familial)") as HTMLInputElement;
     expect(parts.value).toBe("2");
     fireEvent.change(screen.getByLabelText(/Enfants à charge/i), { target: { value: "1" } });
     expect(parts.value).toBe("2.5");
@@ -94,11 +94,13 @@ describe("HouseholdModal", () => {
     expect(screen.getByLabelText(/Plafond disponible de Régis/i)).toBeInTheDocument();
   });
 
-  it("le texte du plafond suit la LF 2026 : reports inclus, sans « 3 dernières années »", () => {
+  it("la définition du plafond suit la LF 2026 : reports inclus, sans « 3 dernières années »", () => {
     renderModal();
-    expect(screen.getByText(/reports des années précédentes inclus/)).toBeInTheDocument();
-    expect(screen.getByText(/après\s+70 ans ne sont plus déductibles/)).toBeInTheDocument();
-    expect(screen.queryByText(/3 dernières années/)).toBeNull();
+    fireEvent.click(screen.getByLabelText("Régis"));
+    const info = screen.getByRole("button", { name: "Plafond PER : définition" }).getAttribute("title") ?? "";
+    expect(info).toMatch(/reports inclus/);
+    expect(info).toMatch(/après 70 ans/);
+    expect(info).not.toMatch(/3 dernières années/);
   });
 
   it("la mutualisation ne se propose qu'à deux déclarants", () => {

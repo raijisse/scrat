@@ -369,7 +369,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
         id: `per-lock:${a.id}`,
         tone: "locked",
         title: `${n.full} · bloqué jusqu'à la retraite`,
-        body: "Sauf déblocage anticipé (résidence principale, accident de la vie).",
+        body: "Sauf déblocage anticipé.",
         chip: "retraite",
       });
     }

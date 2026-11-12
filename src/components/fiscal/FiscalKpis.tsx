@@ -31,7 +31,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
       text
     );
 
-  let saved: { value: ReactNode; sub: ReactNode };
+  let saved: { value: ReactNode; sub: ReactNode; info?: string };
   if (!per) saved = { value: DASH, sub: <>pas de foyer fiscal · {fill("le configurer")}</> };
   else if (!per.complete) saved = { value: DASH, sub: <>revenus du foyer à renseigner · {fill("compléter")}</> };
   else
@@ -40,10 +40,10 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
       sub: (
         <>
           {householdWide && "foyer · "}
-          <Money value={per.deductible} currency={currency} /> versés sur le PER × TMI{" "}
-          {fmtPct(per.tmi ?? 0, { ratio: true, decimals: 0 })}
+          <Money value={per.deductible} currency={currency} /> versés sur le PER
         </>
       ),
+      info: `Versements déductibles × TMI ${fmtPct(per.tmi ?? 0, { ratio: true, decimals: 0 })}, hors décote, plafonnement du quotient familial et contribution sur les hauts revenus.`,
     };
 
   let room: { value: ReactNode; sub: ReactNode };
@@ -52,7 +52,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
   else
     room = {
       value: <Money value={per.remaining} currency={currency} />,
-      sub: [householdWide && "foyer", per.mutualized && "plafonds mutualisés", per.ceilingState === "estimated" && "estimation", "avant le 31 déc."]
+      sub: [householdWide && "foyer", per.mutualized && "plafonds mutualisés", per.ceilingState === "estimated" && "estimation", `avant le 31 déc. ${year}`]
         .filter(Boolean)
         .join(" · "),
     };
@@ -76,7 +76,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
         value={<Money value={latentTax} currency={currency} />}
         sub={taxByType.length ? <>estimé · <RichText parts={taxByType} currency={currency} /></> : "aucun gain imposable estimé"}
       />
-      <KpiTile className="ui-span-3" label={`Impôt évité en ${year}`} value={saved.value} sub={saved.sub} />
+      <KpiTile className="ui-span-3" label={`Impôt évité en ${year}`} value={saved.value} sub={saved.sub} info={saved.info} />
       <KpiTile className="ui-span-3" label="PER déductible restant" value={room.value} sub={room.sub} />
     </div>
   );
