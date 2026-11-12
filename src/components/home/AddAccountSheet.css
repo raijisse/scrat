@@ -1,0 +1,59 @@
+.aas-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.aas-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.aas-item:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+[data-theme="geek"] .aas-item:hover:not(:disabled) {
+  background: var(--bg-row-hover);
+}
+.aas-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.aas-ic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: calc(var(--r-control) + 2px);
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.aas-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.aas-text b {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.aas-text small {
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
+}
+.aas-chev {
+  flex: none;
+  color: var(--text-tertiary);
+}

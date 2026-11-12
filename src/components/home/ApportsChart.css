@@ -1,0 +1,180 @@
+.apc {
+  min-width: 0;
+}
+
+.apc-plot {
+  position: relative;
+  width: 100%;
+  border-radius: var(--r-xs);
+  /* Pas de cadre bleu au toucher (audit ux-m12) : le focus ne se dessine
+     qu'au clavier. */
+  -webkit-tap-highlight-color: transparent;
+}
+.apc-plot:focus {
+  outline: none;
+}
+.apc-plot:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 4px;
+}
+.apc-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.apc-grid {
+  stroke: var(--grid-line);
+  stroke-width: 1;
+}
+.apc-y,
+.apc-x {
+  font-family: var(--font-num);
+  font-size: 11px;
+  letter-spacing: -0.02em;
+  fill: var(--text-tertiary);
+}
+
+.apc-apports-area { fill: var(--violet-tint); }
+.apc-band-gain { fill: var(--band-gain); }
+.apc-band-loss { fill: var(--band-loss); }
+.apc-apports-line {
+  fill: none;
+  stroke: var(--violet);
+  stroke-opacity: 0.55;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.apc-value-line {
+  fill: none;
+  stroke: var(--violet);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.apc-end-halo {
+  fill: var(--violet);
+  fill-opacity: 0.18;
+}
+.apc-end {
+  fill: var(--violet);
+  stroke: var(--bg-card);
+  stroke-width: 2;
+}
+
+.apc-ev-line {
+  stroke: var(--text-tertiary);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.apc-ev-dot {
+  fill: var(--bg-card);
+  stroke: var(--text-tertiary);
+  stroke-width: 1.5;
+}
+.apc-ev-label {
+  font-family: var(--font-family);
+  font-size: 11.5px;
+  fill: var(--text-secondary);
+}
+
+.apc-cursor line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.apc-cursor-value {
+  fill: var(--violet);
+  stroke: var(--bg-card);
+  stroke-width: 2;
+}
+.apc-cursor-apports {
+  fill: var(--bg-card);
+  stroke: var(--violet);
+  stroke-width: 1.5;
+}
+.apc-hit {
+  fill: transparent;
+  cursor: crosshair;
+  /* Le défilement vertical de la page reste possible au doigt. */
+  touch-action: pan-y;
+}
+
+/* Info-bulle : date, valeur, apports, valorisation (montants via <Money>). */
+.apc-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  min-width: 188px;
+  padding: 10px 12px;
+  margin-left: 12px;
+  border-radius: var(--r-control);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+[data-theme="geek"] .apc-tip {
+  border: 1px solid var(--border);
+}
+.apc-tip--left {
+  margin-left: 0;
+  transform: translateX(calc(-100% - 12px));
+}
+.apc-tip-date {
+  margin-bottom: 6px;
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.apc-tip dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px 16px;
+}
+.apc-tip dd {
+  text-align: right;
+  color: var(--text-bright);
+}
+.apc-tip dd .num {
+  font-size: var(--fs-2);
+}
+
+.apc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 10px;
+  list-style: none;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.apc-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.apc-sw {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.apc-sw--line {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--violet);
+}
+.apc-sw--apports {
+  background: var(--violet-tint);
+  box-shadow: inset 0 0 0 1px var(--violet-soft-border);
+}
+.apc-sw--band {
+  background: var(--band-gain);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 30%, transparent);
+}
+
+.apc--compact .apc-legend {
+  gap: 4px 14px;
+  margin-top: 8px;
+}

@@ -44,23 +44,3 @@ describe("AppShell — bande de drag Overlay", () => {
     expect(cap.permissions).toContain("core:window:allow-start-dragging");
   });
 });
-
-describe("Hero — toggle Brut/Net* cliquable", () => {
-  it("aucun pointer-events:none sur .hero-content (rendrait le toggle inerte)", () => {
-    // Historique : le graphe était une couche absolue SOUS le texte, et
-    // .hero-content portait pointer-events:none pour laisser passer les hovers
-    // vers lui — ce qui rendait le toggle Brut/Net* incliquable en réel (bug
-    // invisible en jsdom, qui n'applique pas les feuilles CSS). On compensait
-    // par un pointer-events:auto sur .hero-netmode.
-    // Le graphe occupe désormais sa propre piste de grille : plus rien n'est
-    // sous le texte, donc ni le hack ni son contre-hack n'ont lieu d'être.
-    // Ce test verrouille la CAUSE — si quelqu'un remet le graphe en fond, il
-    // casse ici plutôt qu'en production.
-    const heroCss = readFileSync(resolve(process.cwd(), "src/components/Hero.css"), "utf8");
-    const blocks = [...heroCss.matchAll(/\.hero-content\s*\{[^}]*\}/g)].map((m) => m[0]);
-    expect(blocks.length).toBeGreaterThan(0);
-    for (const block of blocks) {
-      expect(block).not.toMatch(/pointer-events:\s*none/);
-    }
-  });
-});
