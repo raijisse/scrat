@@ -466,12 +466,32 @@ impl SqliteStore {
 
     /// Écrit des valeurs de `meta`, en une transaction.
     pub fn set_meta(&self, values: &[(&str, String)]) -> Result<(), StorageError> {
+        self.set_meta_if_writes(None, values).map(|_| ())
+    }
+
+    /// Comme `set_meta`, seulement si le compteur d'écritures vaut encore
+    /// `expected` (sinon rien n'est écrit et `false`) : un état constaté
+    /// (« les JSON sont la base ») ne s'enregistre pas par-dessus une
+    /// écriture survenue entre-temps.
+    pub fn set_meta_if_writes(&self, expected: Option<u64>, values: &[(&str, String)]) -> Result<bool, StorageError> {
         let conn = lock(&self.writer);
         let tx = begin_immediate(&conn)?;
+        if let Some(expected) = expected {
+            if write_count(&tx)? != expected {
+                return Ok(false);
+            }
+        }
         for (key, value) in values {
             tx.execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", params![key, value])?;
         }
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Écritures validées depuis la création de la base (`meta.writes`), et
+    /// l'horodatage de la dernière.
+    pub fn writes(&self) -> Result<(u64, Option<String>), StorageError> {
+        self.read(|c| Ok((write_count(c)?, meta_value(c, META_LAST_WRITE_AT)?)))
     }
 
     /// Aucune configuration ni aucun profil (base neuve).
@@ -631,6 +651,34 @@ fn ensure_schema(conn: &Connection) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// Compteur d'écritures dans `meta` : une base qui a écrit depuis sa
+/// synchronisation avec les JSON a des données qu'eux n'ont pas.
+pub const META_WRITES: &str = "writes";
+pub const META_LAST_WRITE_AT: &str = "last_write_at";
+
+fn meta_value(c: &Connection, key: &str) -> Result<Option<String>, StorageError> {
+    Ok(c.prepare_cached("SELECT value FROM meta WHERE key = ?1")?.query_row([key], |r| r.get(0)).optional()?)
+}
+
+fn write_count(c: &Connection) -> Result<u64, StorageError> {
+    match meta_value(c, META_WRITES)? {
+        None => Ok(0),
+        Some(v) => v.parse().map_err(|_| StorageError::Database(format!("meta.{META_WRITES} illisible : {v}"))),
+    }
+}
+
+/// Compte une écriture, dans sa transaction.
+fn count_write(tx: &Connection) -> Result<(), StorageError> {
+    tx.prepare_cached(
+        "INSERT INTO meta (key, value) VALUES (?1, '1')
+         ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
+    )?
+    .execute([META_WRITES])?;
+    tx.prepare_cached("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value")?
+        .execute(params![META_LAST_WRITE_AT, text(&Utc::now())?])?;
+    Ok(())
+}
+
 /// `BEGIN IMMEDIATE` sur une connexion partagée : le verrou d'écriture de la
 /// base est pris d'emblée (aucune autre écriture entre la lecture et le
 /// COMMIT). Abandonnée (ROLLBACK) si elle n'est pas validée.
@@ -656,6 +704,42 @@ pub fn restrict_permissions(path: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// fsync d'un dossier (un renommage ou une création n'est durable qu'une fois
+/// son dossier synchronisé) ; sans objet hors Unix, erreurs ignorées.
+pub(crate) fn sync_dir(dir: &Path) {
+    if let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+}
+
+/// Écrit `bytes` dans `path` durablement : fichier temporaire voisin, droits
+/// 600 si `private`, fsync, renommage, puis fsync du dossier, de son parent
+/// et du grand-parent (un emplacement `_trash/<date>-<id>/` ou
+/// `_backups/<date>-…/` peut être neuf à chacun de ces niveaux).
+pub(crate) fn write_durable(path: &Path, bytes: &[u8], private: bool) -> Result<(), StorageError> {
+    use std::io::Write;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let tmp = path.with_file_name(format!("{name}.scrat-tmp"));
+    let done = (|| -> Result<(), StorageError> {
+        let mut f = fs::File::create(&tmp)?;
+        if private {
+            restrict_permissions(&tmp)?;
+        }
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+        return done;
+    }
+    for dir in path.ancestors().skip(1).take(3) {
+        sync_dir(dir);
+    }
+    Ok(())
+}
+
 /// Copie cohérente de la base dans `file` (inexistant) : VACUUM INTO dans un
 /// fichier temporaire voisin, droits 600, fsync, puis renommage — jamais de
 /// copie à moitié écrite sous le nom final.
@@ -672,6 +756,8 @@ fn vacuum_into(conn: &Connection, file: &Path) -> Result<(), StorageError> {
     })();
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
+    } else if let Some(parent) = file.parent() {
+        sync_dir(parent);
     }
     done
 }
@@ -699,6 +785,14 @@ pub fn check_copy(file: &Path) -> Result<String, StorageError> {
     )?;
     let bytes = fs::metadata(file)?.len();
     Ok(format!("{bytes} octets, intégrité ok, {profiles} profil(s), {entries} saisie(s)"))
+}
+
+/// `file` (qui existe) porte-t-il le schéma de Scrat ? Lu sans rien créer ni
+/// écrire : ni schéma ni mode WAL imposés à un fichier qui n'est pas à nous.
+pub fn has_scrat_schema(file: &Path) -> Result<bool, StorageError> {
+    let conn = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(conn.query_row(SCHEMA_EXISTS, [], |r| r.get(0))?)
 }
 
 /// Garde les `keep` copies quotidiennes les plus récentes (`scrat-AAAA-MM-JJ.db`).
@@ -1231,11 +1325,12 @@ fn trash(tx: &Connection, t: &TrashMove, created: &mut Vec<PathBuf>) -> Result<(
     if t.card.is_some() || data.is_some() {
         fs::create_dir_all(&t.slot)?;
         created.push(t.slot.clone());
+        // Durables avant le COMMIT qui efface les données de la base.
         if let Some(data) = &data {
-            fs::write(t.slot.join("data.json"), serde_json::to_string_pretty(data)?)?;
+            write_durable(&t.slot.join("data.json"), serde_json::to_string_pretty(data)?.as_bytes(), false)?;
         }
         if let Some(card) = &t.card {
-            fs::write(t.slot.join("profile.json"), serde_json::to_string_pretty(card)?)?;
+            write_durable(&t.slot.join("profile.json"), serde_json::to_string_pretty(card)?.as_bytes(), false)?;
         }
     }
     delete_data(tx, &t.id)
@@ -1263,6 +1358,7 @@ impl Store for SqliteStore {
         }
         let config = WebConfig { web_token: Uuid::new_v4().to_string().replace('-', ""), port: 3001 };
         tx.execute("INSERT INTO config (id, web_token, port) VALUES (1, ?1, ?2)", params![config.web_token, config.port])?;
+        count_write(&tx)?;
         tx.commit()?;
         Ok((config, true))
     }
@@ -1349,7 +1445,9 @@ impl Store for SqliteStore {
         let mut uow = Uow::new(self);
         f(&mut uow)?;
         let mut created = Vec::new();
-        let result = self.apply(&tx, uow.into_changes(), &mut created).and_then(|()| Ok(tx.commit()?));
+        let changes = uow.into_changes();
+        let counted = if changes.is_empty() { Ok(()) } else { count_write(&tx) };
+        let result = counted.and_then(|()| self.apply(&tx, changes, &mut created)).and_then(|()| Ok(tx.commit()?));
         if result.is_err() {
             for slot in &created {
                 let _ = fs::remove_dir_all(slot);
@@ -1368,11 +1466,7 @@ impl Store for SqliteStore {
         // La base suffit à revenir en arrière ; l'export est un plus : son
         // échec (données illisibles) n'empêche pas la restauration.
         match crate::backup::export_bundle(self) {
-            Ok(bundle) => {
-                let path = dest.join("export.json");
-                fs::write(&path, serde_json::to_vec_pretty(&bundle)?)?;
-                restrict_permissions(&path)?;
-            }
+            Ok(bundle) => write_durable(&dest.join("export.json"), &serde_json::to_vec_pretty(&bundle)?, true)?,
             Err(e) => eprintln!("[scrat] export.json de la copie {} impossible : {e}", dest.display()),
         }
         Ok(())
@@ -1515,7 +1609,6 @@ mod tests {
         orphan.entries[0].account_id = "absent".into();
         let err = ops::replace_data(s, "regis", orphan).unwrap_err();
         assert!(matches!(err, StorageError::Invalid(_)), "{err}");
-        // add_position ne vérifie pas le compte (le JSON l'écrit orpheline) : ici refusée.
         let err = ops::add_position(s, "eva", "absent".into(), "X".into(), "X".into(), 1.0, 1.0).unwrap_err();
         assert!(matches!(err, StorageError::Invalid(_)), "{err}");
         let mut update = small_data();
@@ -1652,6 +1745,25 @@ mod tests {
         // Et le même état au format d'export, restaurable depuis l'interface.
         let bundle = crate::backup::parse_bundle(&std::fs::read(dest.join("export.json")).unwrap()).unwrap();
         assert_same(&bundle.data["eva"], &s.load_data("eva").unwrap(), "export.json");
+        let mut names: Vec<String> =
+            std::fs::read_dir(&dest).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["export.json", "scrat.db"], "aucun fichier temporaire laissé");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dest.join("export.json")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "export.json contient toutes les données");
+        }
+
+        // Corbeille : data.json et profile.json écrits, sans fichier temporaire.
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::delete_profile(s, "eva").unwrap();
+        let trash = std::fs::read_dir(s.data_dir().join(crate::storage::TRASH_DIR)).unwrap().flatten().next().unwrap().path();
+        let mut names: Vec<String> =
+            std::fs::read_dir(&trash).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["data.json", "profile.json"]);
     }
 
     #[test]

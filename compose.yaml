@@ -19,7 +19,8 @@ services:
       # Tailscale (`tailscale serve --bg 3001`) plutôt que d'ouvrir le port.
       - "127.0.0.1:3001:3001"
     volumes:
-      # Toutes tes données. Sauvegarder Scrat = copier ce dossier.
+      # Toutes tes données. Sauvegarder Scrat = copier ce dossier (en
+      # SCRAT_STORAGE=sqlite, la base se copie avec --backup-db : README).
       - ./data:/data
     environment:
       TZ: Europe/Paris

@@ -22,7 +22,7 @@ use crate::price_history::PriceHistory;
 use crate::quotes::{self, QuoteData};
 use crate::storage::migrate::{
     audit, diff_instances, diff_values, fingerprint_changes, json_fingerprint, Audit, Diff, FileHash, Instance,
-    MigrationError,
+    MigrationError, META_FILES, META_FINGERPRINT, META_IMPORTED_AT, META_SYNCED_AT, META_SYNCED_WRITES,
 };
 use crate::storage::sqlite::DB_FILE;
 use crate::storage::{JsonStore, SqliteStore};
@@ -188,17 +188,24 @@ pub async fn verify_storage(
             return Err(MigrationError::Refused(format!("{} n'existe pas : lancer d'abord --migrate-storage", db.display())));
         }
         let store = SqliteStore::open(base)?;
-        let imported_at = store.meta("json_imported_at")?;
-        let digest = store.meta("json_fingerprint")?;
-        match (imported_at, digest) {
-            (Some(at), Some(d)) if d == fingerprint.digest => {
-                report.lines.push(format!("Base : {} importée le {at}, JSON inchangés depuis", db.display()))
-            }
+        let synced_at = match store.meta(META_SYNCED_AT)? {
+            Some(at) => Some(at),
+            None => store.meta(META_IMPORTED_AT)?,
+        };
+        let digest = store.meta(META_FINGERPRINT)?;
+        let at_sync: u64 = store.meta(META_SYNCED_WRITES)?.and_then(|v| v.parse().ok()).unwrap_or(0);
+        let writes = store.writes()?.0.saturating_sub(at_sync);
+        match (synced_at, digest) {
+            (Some(at), Some(d)) if d == fingerprint.digest => report.lines.push(format!(
+                "Base : {} synchronisée avec ces JSON le {at} (import ou --dump-json), JSON inchangés depuis, \
+                 {writes} écriture(s) en base depuis",
+                db.display()
+            )),
             (Some(at), _) => {
                 let stored: Vec<FileHash> =
-                    store.meta("json_files")?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+                    store.meta(META_FILES)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
                 report.lines.push(format!(
-                    "Base : {} importée le {at} ; JSON modifiés depuis : {}",
+                    "Base : {} synchronisée le {at} ; JSON modifiés depuis : {} ; {writes} écriture(s) en base depuis",
                     db.display(),
                     fingerprint_changes(&stored, &fingerprint.files).join(", ")
                 ));

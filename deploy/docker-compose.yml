@@ -30,3 +30,6 @@ services:
       # `docker compose` charge tout seul ; absent → json. Bascule et retour
       # arrière : docs/runbook-bascule-sqlite.md.
       SCRAT_STORAGE: ${SCRAT_STORAGE:-json}
+      # `1` : démarrer en json malgré une scrat.db qui a des écritures absentes
+      # des JSON (refusé sinon). Dérogation ponctuelle, à retirer ensuite.
+      SCRAT_JSON_IGNORE_DB: ${SCRAT_JSON_IGNORE_DB:-}

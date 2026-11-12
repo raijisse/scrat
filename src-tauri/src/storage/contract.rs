@@ -218,6 +218,7 @@ contract!(
     concurrent_writes_lose_nothing,
     export_then_import_is_identical,
     restore_trashes_absent_profiles_and_keeps_shares,
+    add_position_refuses_an_unknown_account,
     too_new_data_is_refused,
     config_is_created_once,
     households_and_shares_persist,
@@ -761,6 +762,16 @@ fn restore_trashes_absent_profiles_and_keeps_shares(h: &dyn Harness) {
     let now = Utc::now();
     assert_eq!(s.find_share(&kept.token, now).unwrap().map(|x| x.id), Some(kept.id));
     assert_eq!(s.find_share(&foyer.token, now).unwrap().map(|x| x.id), Some(foyer.id));
+}
+
+fn add_position_refuses_an_unknown_account(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::replace_data(s, "eva", rich_data()).unwrap();
+    let before = h.fingerprint();
+    let err = ops::add_position(s, "eva", "absent".into(), "X".into(), "X".into(), 1.0, 1.0).unwrap_err();
+    assert!(matches!(&err, StorageError::Invalid(m) if m == "Compte inconnu : « absent »"), "{err}");
+    assert_eq!(h.fingerprint(), before, "rien n'est écrit");
 }
 
 fn too_new_data_is_refused(h: &dyn Harness) {

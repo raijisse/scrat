@@ -42,7 +42,8 @@ COPY --from=server /src/src-tauri/target/release/scrat-server /app/scrat-server
 COPY --from=front /src/dist /app/dist
 
 # Toutes les données (profils, comptes, code d'accès) vivent dans /data :
-# sauvegarder Scrat = copier ce dossier. Le cache des cours y est aussi.
+# sauvegarder Scrat = copier ce dossier (en SCRAT_STORAGE=sqlite, la base se
+# copie avec --backup-db : README). Le cache des cours y est aussi.
 ENV SCRAT_DATA_DIR=/data \
     SCRAT_CACHE_DIR=/data/cache \
     SCRAT_BIND=0.0.0.0 \

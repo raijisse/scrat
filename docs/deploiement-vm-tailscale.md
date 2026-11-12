@@ -91,7 +91,7 @@ suivent [runbook-bascule-sqlite.md](runbook-bascule-sqlite.md). `curl -s http://
 (sur la VM) indique le stockage en service.
 
 Les commandes d'exploitation du binaire (`--verify-storage`, `--migrate-storage`, `--dump-json`,
-`--backup-db`, `--print-login-url`, `--purge-orphans`) se lancent avec la même image et le même volume :
+`--backup-db`, `--restore-db`, `--print-login-url`, `--purge-orphans`) se lancent avec la même image et le même volume :
 `cd /opt/scrat && docker compose run --rm --no-deps scrat <commande>`.
 
 ## 8. Clients

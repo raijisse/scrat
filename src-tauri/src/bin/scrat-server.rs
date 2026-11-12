@@ -2,11 +2,15 @@
 //! web Axum SANS l'app Tauri. Le répertoire de données DOIT venir de SCRAT_DATA_DIR.
 //!
 //! Variables : SCRAT_DATA_DIR (obligatoire), SCRAT_STORAGE (`json` par défaut,
-//! ou `sqlite` : `scrat.db` dans le dossier de données, JSON importés au
-//! premier démarrage), SCRAT_SQLITE_REIMPORT=1 (réimporter des JSON modifiés
-//! depuis l'import), SCRAT_BIND (défaut 127.0.0.1), SCRAT_PORT (défaut : port
-//! de la configuration, 3001), SCRAT_PUBLIC_URL (adresse affichée dans le lien
-//! de première connexion), SCRAT_CACHE_DIR (cache des cours).
+//! ou `sqlite` : `scrat.db` dans le dossier de données, importée des JSON par
+//! `--migrate-storage`, jamais au démarrage), SCRAT_JSON_IGNORE_DB=1 (mode json
+//! malgré une `scrat.db` qui a des écritures absentes des JSON), SCRAT_BIND
+//! (défaut 127.0.0.1), SCRAT_PORT (défaut : port de la configuration, 3001),
+//! SCRAT_PUBLIC_URL (adresse affichée dans le lien de première connexion),
+//! SCRAT_CACHE_DIR (cache des cours).
+//!
+//! SIGTERM / SIGINT : arrêt propre (requêtes en cours terminées, 5 s au plus),
+//! store fermé (en sqlite : WAL replié, `-wal` et `-shm` effacés), sortie 0.
 //!
 //! `scrat-server --healthcheck` : interroge /healthz en local et sort en 0/1
 //! (HEALTHCHECK Docker, sans curl dans l'image).
@@ -25,6 +29,7 @@ use scrat_lib::price_history::PriceCache;
 use scrat_lib::storage::Backend;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::time::Duration;
 
 fn healthcheck() -> i32 {
@@ -101,9 +106,10 @@ fn main() {
             std::process::exit(1);
         }
     };
-    // SCRAT_STORAGE : json (défaut, inchangé) ou sqlite. En sqlite, une base
-    // absente est importée des JSON (qui ne sont jamais modifiés) ; une base
-    // périmée (JSON modifiés depuis l'import) est refusée. Échec = sortie 1.
+    // SCRAT_STORAGE : json (défaut) ou sqlite. Aucun import au démarrage
+    // (scrat-server --migrate-storage) ; refus d'une base sans rapport avec
+    // les JSON, et en json d'une base qui a des écritures absentes des JSON
+    // (sauf SCRAT_JSON_IGNORE_DB=1). Échec = sortie 1.
     let backend = match Backend::from_env(std::env::var("SCRAT_STORAGE").ok().as_deref()) {
         Ok(b) => b,
         Err(e) => {
@@ -111,8 +117,8 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let reimport = std::env::var("SCRAT_SQLITE_REIMPORT").is_ok_and(|v| v.trim() == "1");
-    let store = match scrat_lib::cli::open_server_store(data_dir, backend, reimport) {
+    let ignore_db = std::env::var("SCRAT_JSON_IGNORE_DB").is_ok_and(|v| v.trim() == "1");
+    let store = match scrat_lib::cli::open_server_store(data_dir, backend, ignore_db) {
         Ok((store, note)) => {
             println!("{note}");
             store
@@ -123,15 +129,65 @@ fn main() {
         }
     };
     let prices = PriceCache::from_cache_dir(std::env::var("SCRAT_CACHE_DIR").ok());
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("scrat-server: runtime tokio : {e}");
+            std::process::exit(1);
+        }
+    };
+    // Gestionnaires posés avant de servir : PID 1 d'un conteneur, le
+    // processus ignorerait sinon SIGTERM (docker compose stop attendrait 10 s
+    // puis le tuerait, base ouverte).
+    let shutdown = {
+        let _guard = runtime.enter();
+        match shutdown_signal() {
+            Ok(signal) => signal,
+            Err(e) => {
+                eprintln!("scrat-server: signaux d'arrêt : {e}");
+                std::process::exit(1);
+            }
+        }
+    };
 
-    // start() spawn le serveur + la boucle de rafraîchissement sur un thread de fond
-    // et rend la main immédiatement.
-    scrat_lib::web_server::start(AppCtx::new(store, prices));
+    let store_ref = Arc::downgrade(&store);
+    let served = runtime.block_on(scrat_lib::web_server::serve(AppCtx::new(store, prices), shutdown));
+    // Les tâches de fond (cours) rendent leur référence au store : fermé
+    // juste après, il replie le WAL dans la base et efface -wal et -shm.
+    runtime.shutdown_timeout(Duration::from_secs(2));
+    let code = match served {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("scrat-server: {e}");
+            1
+        }
+    };
+    if store_ref.strong_count() == 0 {
+        println!("Arrêt : stockage fermé.");
+    } else {
+        eprintln!("scrat-server: stockage encore utilisé à l'arrêt : fermeture non garantie (le journal sera rejoué au prochain démarrage).");
+    }
+    std::process::exit(code);
+}
 
-    // Garder le process vivant pour que le thread serveur continue de tourner.
-    std::thread::park();
-    // Filet : si park() retourne (spurious), boucler.
-    loop {
-        std::thread::sleep(std::time::Duration::from_secs(3600));
+/// SIGTERM (docker compose stop) ou SIGINT (Ctrl-C), écoutés dès l'appel.
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term = signal(SignalKind::terminate())?;
+        let mut int = signal(SignalKind::interrupt())?;
+        Ok(async move {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = int.recv() => {}
+            }
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
     }
 }

@@ -109,9 +109,12 @@ export function exportData(): Promise<unknown> {
 }
 
 /** Restores an export (replaces profiles, data, households). The server
- *  validates it, refuses a file from a newer Scrat, and keeps a copy of
- *  the previous state in `_backups/`. */
-export function importData(bundle: unknown): Promise<{ profiles: number; backup: string }> {
+ *  validates it, refuses a file from a newer Scrat or with duplicate ids,
+ *  keeps a copy of the previous state in `_backups/`, and lists the
+ *  orphans it left out (`dropped`). */
+export function importData(
+  bundle: unknown,
+): Promise<{ profiles: number; backup: string; dropped: { profile: string; kind: string; id: string; date: string }[] }> {
   return postJson("/api/import", bundle);
 }
 

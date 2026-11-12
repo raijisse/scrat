@@ -90,10 +90,12 @@ Variante avancée, une petite VM joignable seulement via Tailscale :
 
 ## Sauvegarde et restauration
 
-- **Tout est dans `./data`.** Sauvegarder Scrat = copier ce dossier (Scrat arrêté ou non : chaque
-  fichier est écrit de façon atomique). Avec le stockage SQLite (`SCRAT_STORAGE=sqlite`), la base en
-  marche se copie avec `docker compose exec scrat /app/scrat-server --backup-db /data/copie.db`, jamais
-  avec `cp`.
+- **Tout est dans `./data`.** Avec le stockage par défaut (JSON), sauvegarder Scrat = copier ce
+  dossier (Scrat arrêté ou non : chaque fichier est écrit de façon atomique). Avec le stockage SQLite
+  (`SCRAT_STORAGE=sqlite`), **pas de copie du dossier pour la base** : `scrat.db` ne se copie jamais
+  sans ses `scrat.db-wal` et `scrat.db-shm`. Copier la base en marche avec
+  `docker compose exec scrat /app/scrat-server --backup-db /data/copie.db`, puis le reste du dossier
+  sans `scrat.db*` ; la remettre en service avec `--restore-db` (Scrat arrêté).
 - **Réglages › Données › Exporter** télécharge un fichier JSON avec tous les profils, comptes,
   opérations et foyers. Il ne contient **ni ton code d'accès ni les liens de partage**.
 - **Restaurer** remplace les données du serveur par celles d'un export. Avant d'écrire, Scrat copie
@@ -141,8 +143,8 @@ Les liens créés avant cette limite ouvrent encore tous les profils : ils sont 
 | Variable | Défaut | Rôle |
 |----------|--------|------|
 | `SCRAT_DATA_DIR` | — (obligatoire ; `/data` dans l'image) | dossier des données |
-| `SCRAT_STORAGE` | `json` | stockage : fichiers JSON, ou `sqlite` (une base `scrat.db` dans le dossier ; les JSON existants y sont importés au premier démarrage, sans être modifiés) |
-| `SCRAT_SQLITE_REIMPORT` | — | `1` : réimporter des JSON modifiés depuis l'import (l'ancienne base part dans `_backups/`) |
+| `SCRAT_STORAGE` | `json` | stockage : fichiers JSON, ou `sqlite` (une base `scrat.db` dans le dossier ; des JSON existants s'y importent avec `--migrate-storage`, Scrat arrêté, sans être modifiés ; un dossier neuf démarre sur une base vide) |
+| `SCRAT_JSON_IGNORE_DB` | — | `1` : démarrer en json malgré une `scrat.db` qui a des écritures absentes des JSON (refusé sinon : voir `--dump-json`) |
 | `SCRAT_BIND` | `127.0.0.1` (`0.0.0.0` dans l'image) | interface d'écoute |
 | `SCRAT_PORT` | port de `config.json` (`3001`) | port d'écoute |
 | `SCRAT_PUBLIC_URL` | `http://localhost:<port>` | adresse affichée dans le lien de première connexion |
@@ -154,10 +156,11 @@ l'image Docker l'utilise pour son `HEALTHCHECK`.
 
 Commandes d'exploitation (`docker compose run --rm scrat <commande>`, ou `scrat-server --help`) :
 `--print-login-url` (réaffiche le lien de première connexion), `--verify-storage [--against-db]`
-(compare les JSON à SQLite, 0 écart = code 0), `--migrate-storage` (import des JSON, Scrat arrêté),
-`--dump-json <dossier>` (la base réécrite en JSON, retour arrière), `--backup-db <fichier>` (copie à
-chaud de la base), `--purge-orphans [--apply]`. Passer à SQLite et revenir en arrière :
-[docs/runbook-bascule-sqlite.md](docs/runbook-bascule-sqlite.md).
+(compare les JSON à SQLite, 0 écart = code 0), `--migrate-storage [--reimport] [--force]` (import des
+JSON, Scrat arrêté), `--dump-json <dossier>` (la base réécrite en JSON ; le dossier de données
+lui-même = retour arrière en place), `--backup-db <fichier>` (copie à chaud de la base),
+`--restore-db <copie>` (remet une copie en service, Scrat arrêté), `--purge-orphans [--apply]`. Passer
+à SQLite et revenir en arrière : [docs/runbook-bascule-sqlite.md](docs/runbook-bascule-sqlite.md).
 
 ## Développement
 

@@ -32,21 +32,36 @@ dans une base relationnelle `scrat.db` du même dossier :
 ```
 data/
 ├── scrat.db             # code d'accès, profils, foyers, liens de partage, données — SECRET (droits 600)
-├── scrat.db-wal, -shm   # journal WAL de la base en marche (ne jamais les copier à part)
+├── scrat.db-wal, -shm   # journal WAL de la base en marche : jamais copiés, déplacés ni effacés à part
 ├── config.json, profiles.json, … <profil>/data.json   # JSON d'avant la bascule, FIGÉS (plus écrits)
 ├── cache/  _trash/
 └── _backups/
     ├── daily/scrat-AAAA-MM-JJ.db           # copie avant la 1re écriture du jour, 7 gardées
+    ├── offsite/scrat.db                    # copie de backup.sh, envoyée hors site
     └── <date>-avant-restauration/          # scrat.db + export.json
 ```
 
-- **Bascule** : au premier démarrage en sqlite (ou avec `scrat-server --migrate-storage`, serveur
-  arrêté), les JSON sont lus **en lecture seule** (migrations en mémoire, aucun `.bak`), audités, importés
-  dans `scrat.db.tmp` en une transaction, relus et comparés agrégat par agrégat (le moindre écart =
-  échec), puis la base est renommée en `scrat.db`. Les JSON ne sont jamais modifiés. Leur empreinte
-  sha256 est gardée dans la base : si des JSON sont réécrits ensuite (retour en json avec des
-  saisies), le serveur refuse au démarrage la base devenue périmée — `SCRAT_SQLITE_REIMPORT=1` la met
-  dans `_backups/` et réimporte les JSON.
+**`scrat.db` ne se manipule jamais sans `scrat.db-wal` et `scrat.db-shm`** : le journal contient les
+dernières écritures tant que le serveur tourne. Arrêté proprement (SIGTERM, `docker compose stop`), le
+serveur replie le journal dans la base et efface ces deux fichiers. Copier : `--backup-db` ; remettre
+une copie en service : `--restore-db` ; un `-wal`/`-shm` trouvé sans `scrat.db` est mis de côté dans
+`_backups/<date>-wal-orphelin/` (sinon SQLite rejouerait ses pages dans la base suivante).
+
+- **Bascule** : `scrat-server --migrate-storage`, serveur arrêté (jamais au démarrage). Les JSON sont
+  lus **en lecture seule** (migrations en mémoire, aucun `.bak`), audités, importés dans `scrat.db.tmp`
+  en une transaction, relus et comparés agrégat par agrégat (le moindre écart = échec), puis la base est
+  renommée en `scrat.db`. Les JSON ne sont jamais modifiés.
+- **Démarrage en sqlite sans `scrat.db`** : base vide seulement dans un dossier neuf. Avec des JSON, ou
+  des traces d'une base (copies quotidiennes, copie hors site), le serveur refuse et renvoie vers
+  `--migrate-storage` (première bascule) ou `--restore-db` (base perdue) : jamais de réimport silencieux
+  de JSON figés, donc périmés.
+- **Base et JSON synchronisés** : la base garde l'empreinte sha256 des JSON et son compteur
+  d'écritures au moment de leur dernière synchronisation (import, ou `--dump-json` dans le dossier de
+  données). Si un côté a changé, les contenus sont comparés ; identiques, le point est mis à jour. Sinon :
+  en **json**, le serveur refuse une base qui a des écritures absentes des JSON (`--dump-json`, ou
+  `SCRAT_JSON_IGNORE_DB=1` pour passer outre) ; en **sqlite**, il refuse des JSON modifiés depuis
+  (`--migrate-storage --reimport` s'ils ont tout, ou divergence à trancher : `--verify-storage
+  --against-db`, puis `--dump-json` ou `--reimport --force`).
 - **Orphelins** : une saisie, une ligne ou un relevé qui vise un compte ou un bien absent, un lien de
   partage d'un profil disparu, un identifiant en double font refuser l'import, avec leur liste
   (profil, type, id, date, montant). `scrat-server --purge-orphans` les montre ; `--apply` les retire des
@@ -58,14 +73,22 @@ data/
   mêmes cours ; `integrity_check`. 0 écart = code 0.
 - **Copie à chaud** : `scrat-server --backup-db <fichier>` (VACUUM INTO, contrôlée, droits 600), base
   en marche. Ne jamais copier `scrat.db` avec `cp` ou `rsync` pendant que le serveur tourne.
+- **Remettre une copie en service** : `scrat-server --restore-db <copie>`, serveur arrêté : contrôle de
+  la copie (intégrité, clés étrangères, version), trio `scrat.db`/`-wal`/`-shm` d'avant mis de côté dans
+  `_backups/<date>-avant-restore-db/`, copie, fsync, droits 600.
 - **Retour en JSON sans perte** : `scrat-server --dump-json <dossier>` réécrit toute la base en dossier
-  JSON complet (code d'accès et liens de partage compris), relu et comparé avant de rendre la main.
+  JSON complet (code d'accès et liens de partage compris), relu et comparé avant de rendre la main. Avec
+  le dossier de données lui-même (serveur arrêté), les JSON figés partent dans
+  `_backups/<date>-json-figes/` et le dump prend leur place : le mode json redémarre sans perte.
 - **Code d'accès** : il est dans la base ; `scrat-server --print-login-url` réaffiche le lien de
   première connexion.
 - **Suppression d'un profil** : ses données sont écrites dans `_trash/<date>-<id>/data.json` (avec
   `profile.json`), puis effacées de la base dans la même transaction.
 - **Restauration** : l'état d'avant est copié dans `_backups/<date>-avant-restauration/` (`scrat.db` et
-  `export.json`, restaurable depuis l'interface), puis remplacé en une transaction.
+  `export.json`, restaurable depuis l'interface), puis remplacé en une transaction. Comme en json : un
+  fichier avec des identifiants en double est refusé (avec leur liste) ; les orphelins (saisie, ligne ou
+  relevé d'un compte ou d'un bien absent, lien de partage d'un profil retiré) sont écartés et listés
+  dans le résultat.
 
 Procédure de bascule sur la VM et retour arrière : [runbook-bascule-sqlite.md](runbook-bascule-sqlite.md).
 

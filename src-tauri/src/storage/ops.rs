@@ -352,6 +352,10 @@ pub fn add_position(
 ) -> Result<Position, StorageError> {
     write_with(store, |uow| {
         let data = uow.data_mut(profile)?;
+        // Comme add_entry : jamais de ligne orpheline (refusée au COMMIT en SQLite).
+        if !data.accounts.iter().any(|a| a.id == account_id) {
+            return Err(StorageError::Invalid(format!("Compte inconnu : « {account_id} »")));
+        }
         let today = chrono::Local::now().date_naive();
         let position = Position {
             id: Uuid::new_v4().to_string(),

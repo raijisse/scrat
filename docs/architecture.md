@@ -43,9 +43,11 @@ Disposition du dossier, format versionné, export et restauration : voir
 - Le serveur lit `SCRAT_DATA_DIR`, `SCRAT_STORAGE` et `SCRAT_CACHE_DIR` une fois au démarrage et passe
   un `AppCtx` (store, cours, cache des clôtures) aux routes et au tableau de bord : aucun autre code ne
   lit l'environnement ni n'ouvre un fichier de données.
-- **Bascule JSON → SQLite** (`storage/migrate.rs`) : import vérifié (JSON en lecture seule, audit des
-  orphelins, une transaction, relecture comparée agrégat par agrégat, empreinte sha256 des JSON), refus
-  d'une base périmée au démarrage, retour sans perte (`--dump-json`). Procédure :
+- **Bascule JSON → SQLite** (`storage/migrate.rs`) : import vérifié par `--migrate-storage` seulement
+  (JSON en lecture seule, audit des orphelins, une transaction, relecture comparée agrégat par agrégat),
+  point de synchronisation base ↔ JSON (empreinte sha256 + compteur d'écritures de la base) qui fait
+  refuser au démarrage le mode qui servirait des données périmées, retour sans perte (`--dump-json`),
+  copie remise en service par `--restore-db`. Arrêt sur SIGTERM : store fermé, WAL replié. Procédure :
   [runbook-bascule-sqlite.md](runbook-bascule-sqlite.md).
 
 ## Backend (`src-tauri/src`)
@@ -53,8 +55,8 @@ Disposition du dossier, format versionné, export et restauration : voir
 | Module | Rôle |
 |--------|------|
 | `web_server.rs` | routes HTTP, authentification (code propriétaire / partage en lecture seule), `/healthz`, démarrage (`SCRAT_BIND`, `SCRAT_PORT`) |
-| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, audit des orphelins, import vérifié, ouverture du serveur, `--dump-json`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
-| `cli.rs`, `verify.rs` | choix du stockage au démarrage (`SCRAT_STORAGE=json\|sqlite`, json par défaut) et commandes d'exploitation de `scrat-server` (`--verify-storage`, `--migrate-storage`, `--dump-json`, `--backup-db`, `--print-login-url`, `--purge-orphans`) ; le vérificateur compare les agrégats puis les tableaux de bord (`commands::frozen_inputs` + `assemble_dashboard`) des deux stores |
+| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
+| `cli.rs`, `verify.rs` | choix du stockage au démarrage (`SCRAT_STORAGE=json\|sqlite`, json par défaut) et commandes d'exploitation de `scrat-server` (`--verify-storage`, `--migrate-storage`, `--dump-json`, `--backup-db`, `--restore-db`, `--print-login-url`, `--purge-orphans`) ; le vérificateur compare les agrégats puis les tableaux de bord (`commands::frozen_inputs` + `assemble_dashboard`) des deux stores |
 | `ctx.rs` | `AppCtx` : store + cours en direct + cache des clôtures, construit par `scrat-server` |
 | `backup.rs` | export d'une instance en un fichier, restauration validée |
 | `commands/mod.rs` | `build_dashboard_data` : tout ce que l'écran principal affiche, en un appel (`/api/all/{profil}`) = `gather_inputs` (stockage, cours, caches, écritures du propriétaire) + `assemble_dashboard` (calcul pur sur des entrées figées) |
@@ -86,4 +88,6 @@ Disposition du dossier, format versionné, export et restauration : voir
 4. Supprimer ou restaurer **déplace** l'existant (`_trash/`, `_backups/`), n'efface rien.
 5. Les montants s'affichent via `useMoney()` (mode discret), jamais via un formateur direct.
 6. Le passage à SQLite ne modifie jamais les JSON ; une base qui ne redonne pas exactement les JSON
-   n'est pas installée, et une base périmée (JSON réécrits depuis l'import) est refusée au démarrage.
+   n'est pas installée ; aucun import au démarrage ; chaque mode refuse de démarrer sur des données
+   périmées (json : base avec des écritures absentes des JSON ; sqlite : JSON modifiés depuis la
+   synchronisation).
