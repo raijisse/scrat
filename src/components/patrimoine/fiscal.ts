@@ -4,7 +4,7 @@ import type { RichText } from "../../utils/richText";
 import { frenchDay } from "../../utils/growth";
 import { fmtPct } from "../../utils/format";
 import type { MaturityView } from "../../utils/accountRows";
-import { PFU_RATE, SOCIAL_RATE } from "../../utils/accountRows";
+import { PFU_RATE, SOCIAL_RATE } from "../../utils/exitTax";
 
 /**
  * Ce qu'on dit de la fiscalité d'un compte : le badge de la colonne

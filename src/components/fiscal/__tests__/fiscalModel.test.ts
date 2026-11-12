@@ -25,6 +25,9 @@ const maturity = (account_id: string, envelope_type: MaturityStatus["envelope_ty
   maturity_date: null, months_remaining: null, opening_year: null, needs_opening_date: false, ...o,
 });
 
+/** Espaces fines insécables (fmtPct) → espaces simples. */
+const norm = (s: string) => s.replace(/\s/g, " ");
+
 const MEMBERS = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }];
 const HH: Household = {
   id: "foyer", label: "Foyer Camille & Sam", parts: 2.5, mutualize_ceilings: true,
@@ -42,18 +45,19 @@ function foyer(): FiscalData {
     accounts: [
       acc("camille:livret-a", "Livret A", "livret_a"),
       acc("camille:pea", "PEA Bourse Direct", "pea", { initial_balance: 8200 }),
-      acc("camille:av", "Assurance-vie Linxea", "assurance_vie"),
-      acc("camille:per", "PER Linxea", "per"),
+      acc("camille:av", "Assurance-vie Linxea", "assurance_vie", { total_deposits: 19100 }),
+      acc("camille:per", "PER Linxea", "per", { total_deposits: 5000 }),
       acc("sam:livret-a", "Livret A", "livret_a"),
       acc("sam:lep", "LEP", "lep"),
       acc("sam:cto", "CTO Trade Republic", "cto"),
-      acc("sam:pee", "PEE Amundi", "pee"),
+      acc("sam:pee", "PEE Amundi", "pee", { total_deposits: 11000 }),
       acc("sam:crypto", "Crypto", "other", { asset_class: "crypto" }),
     ],
     entries,
     portfolios: {
       "camille:pea": { lines: [], total_cost: 0, total_value: 23472.38, total_gain: 7488.18, total_gain_pct: 0 },
       "sam:cto": { lines: [], total_cost: 0, total_value: 11806.34, total_gain: 2384.34, total_gain_pct: 0 },
+      "sam:crypto": { lines: [], total_cost: 1872, total_value: 1608.19, total_gain: -263.81, total_gain_pct: 0 },
     },
     projection: proj([
       ["camille:livret-a", 20654.8], ["camille:pea", 23602.38], ["camille:av", 19959.99], ["camille:per", 5225.21],
@@ -119,17 +123,35 @@ describe("exitTax", () => {
     expect(pea.tax).toBeCloseTo(5928.38 * 0.186, 2);
     expect(pea.net).toBeCloseTo(23602.38 - pea.tax, 2);
     const cto = s.lines.find((l) => l.accountId === "sam:cto")!;
-    expect(cto.regime).toBe("pfu");
+    expect(cto).toMatchObject({ regime: "pfu", sub: "compte-titres" });
+    expect(norm(cto.regimeText)).toBe("PFU · 31,4 %");
     expect(cto.tax).toBeCloseTo(2384.34 * 0.314, 2);
-    expect(s.totalTax).toBeCloseTo(pea.tax + cto.tax, 6);
   });
 
-  it("livrets exonérés à part, le reste non estimé (AV, PER, PEE, crypto)", () => {
+  it("assurance-vie, PER, PEE et crypto estimés aussi", () => {
     const s = exitTax(foyer(), MEMBERS);
+    const line = (id: string) => s.lines.find((l) => l.accountId === id)!;
+    expect(line("camille:av")).toMatchObject({ regime: "av", sub: "moins de 8 ans" });
+    expect(norm(line("camille:av").regimeText)).toBe("AV · 30 %");
+    expect(line("camille:av").tax).toBeCloseTo(859.99 * 0.3, 2);
+    expect(norm(line("camille:per").regimeText)).toBe("TMI 30 % + PFU");
+    expect(line("camille:per").tax).toBeCloseTo(5000 * 0.3 + 225.21 * 0.314, 2);
+    expect(norm(line("sam:pee").regimeText)).toBe("PS · 18,6 %");
+    expect(line("sam:pee").tax).toBeCloseTo(636.46 * 0.186, 2);
+    expect(line("sam:crypto")).toMatchObject({ crypto: true, sub: "crypto", tax: 0 });
+    expect(s.totalTax).toBeCloseTo(s.lines.reduce((t, l) => t + l.tax, 0), 6);
+    expect(s.others.count).toBe(0);
+  });
+
+  it("livrets exonérés à part ; PEL et PER sans TMI non estimés", () => {
+    const d = foyer();
+    d.accounts.push(acc("sam:pel", "PEL", "pel"));
+    d.tax_savings = d.tax_savings.map((t) => ({ ...t, complete: false }));
+    const s = exitTax(d, MEMBERS);
     expect(s.exempt.count).toBe(3);
     expect(s.exempt.value).toBeCloseTo(20654.8 + 16728.8 + 10300, 2);
-    expect(s.others.count).toBe(4);
-    expect(s.others.kinds).toEqual(["AV", "PER", "PEE", "crypto"]);
+    expect(s.others.count).toBe(2);
+    expect(s.others.kinds).toEqual(["PER sans TMI", "PEL"]);
   });
 
   it("une moins-value ne crée pas d'impôt négatif ; un PEA de moins de 5 ans paie le PFU", () => {
@@ -141,11 +163,10 @@ describe("exitTax", () => {
     expect(s.lines.find((l) => l.accountId === "camille:pea")!.regime).toBe("pfu");
   });
 
-  it("regroupe l'impôt par enveloppe pour la tuile", () => {
+  it("regroupe l'impôt par enveloppe pour la tuile : les trois plus lourdes", () => {
     const parts = exitTaxByType(exitTax(foyer(), MEMBERS));
-    expect(parts[0]).toBe("PEA ");
-    expect(parts).toContain(" · ");
-    expect(parts).toContain("CTO ");
+    // PER 1 571 · PEA 1 103 · CTO 749 ; AV 258 et PEE 118 restent dans le tableau.
+    expect(parts.filter((p) => typeof p === "string" && p !== " · ")).toEqual(["PER ", "PEA ", "CTO "]);
   });
 });
 

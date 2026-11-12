@@ -5,9 +5,10 @@ import { CLASS_LABELS } from "../../utils";
 import { decompose, propertyAt } from "../../utils/growth";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import {
-  ceilingOf, currentBalanceOf, exitTaxOf, lastReadingDate, maturityOf, perfViewOf, versedNet,
-  type CeilingView, type ExitTax, type MaturityView, type PerfView,
+  ceilingOf, currentBalanceOf, lastReadingDate, maturityOf, perfViewOf, versedNet,
+  type CeilingView, type MaturityView, type PerfView,
 } from "../../utils/accountRows";
+import { exitTaxes, type ExitEstimate } from "../../utils/exitTax";
 
 /**
  * Modèle de la page Patrimoine : comptes et biens rangés en groupes (par
@@ -49,6 +50,7 @@ export type PatrimoineData = Pick<
   DashboardData,
   | "accounts" | "entries" | "projection" | "account_history" | "account_returns" | "envelope_summaries"
   | "maturities" | "portfolios" | "properties" | "property_updates" | "net_worth" | "history" | "positions"
+  | "households" | "tax_savings"
 >;
 
 export interface AccountLine {
@@ -68,7 +70,8 @@ export interface AccountLine {
   ceiling: CeilingView | null;
   maturity: MaturityView | null;
   reading: string | null;
-  exitTax: ExitTax | null;
+  /** Impôt si retrait total (utils/exitTax.ts) ; null : compte non concerné. */
+  exitTax: ExitEstimate | null;
 }
 
 export interface PropertyLine {
@@ -213,6 +216,8 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
   const breakdown = data.history.length > 0 ? decompose(data, o.from, o.to) : null;
   const perAcc = new Map(breakdown?.perAccount.map((p) => [p.accountId, p]) ?? []);
   const maturities = new Map(data.maturities.map((m) => [m.account_id, m]));
+  // Sur tous les comptes : l'abattement AV se répartit entre les contrats du titulaire.
+  const exit = exitTaxes(data, o.ownerOf);
 
   const accountLines: Omit<AccountLine, "weight">[] = shownAccounts.map((a) => {
     const balance = currentBalanceOf(a, perAccount);
@@ -233,7 +238,7 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
       ceiling: ceilingOf(data.envelope_summaries.find((e) => e.account_id === a.id)),
       maturity: maturityOf(a, m),
       reading,
-      exitTax: exitTaxOf(a, { value: balance, versed, lineGain: portfolio?.total_gain ?? 0, matured: !!m?.matured }),
+      exitTax: exit.get(a.id) ?? null,
     };
   });
   const props = propertyLines(data, o);
@@ -307,6 +312,6 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
     propertyCount: props.length,
     groups,
     classes,
-    exitTax: accountLines.reduce((t, l) => t + (l.exitTax?.tax ?? 0), 0),
+    exitTax: accountLines.reduce((t, l) => t + (l.exitTax?.estimated ? l.exitTax.tax : 0), 0),
   };
 }

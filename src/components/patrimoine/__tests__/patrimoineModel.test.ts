@@ -60,9 +60,9 @@ describe("buildPatrimoine — foyer", () => {
     expect(lines.find((l) => l.id === "camille:livret-a")!.perf).toMatchObject({ kind: "none", reason: "regulated" });
   });
 
-  it("impôt latent = celui du serveur (net de sortie 249 289 €)", () => {
+  it("impôt latent = celui du serveur (net de sortie 247 342 €, AV, PER et PEE compris)", () => {
     expect(v.exitTax).toBeCloseTo(foyer.net_worth.latent_exit_tax, 1);
-    expect(Math.round(v.total - v.exitTax)).toBe(249289);
+    expect(Math.round(v.total - v.exitTax)).toBe(247342);
   });
 
   it("vue par classe : même total, réparti espèces / lignes", () => {

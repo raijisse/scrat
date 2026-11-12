@@ -74,7 +74,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
         className="ui-span-3"
         label="Impôt latent"
         value={<Money value={latentTax} currency={currency} />}
-        sub={taxByType.length ? <>estimé · <RichText parts={taxByType} currency={currency} /></> : "aucun gain imposable sur PEA ni CTO"}
+        sub={taxByType.length ? <>estimé · <RichText parts={taxByType} currency={currency} /></> : "aucun gain imposable estimé"}
       />
       <KpiTile className="ui-span-3" label={`Impôt évité en ${year}`} value={saved.value} sub={saved.sub} />
       <KpiTile className="ui-span-3" label="PER déductible restant" value={room.value} sub={room.sub} />

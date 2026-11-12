@@ -204,7 +204,6 @@ pub async fn build_dashboard_data(
     let matured: std::collections::HashSet<String> =
         maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
     let mut net_worth = compute_net_worth(&data, &portfolio_values);
-    net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data.accounts, &gain_by_account, &matured);
 
     let allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
 
@@ -226,6 +225,14 @@ pub async fn build_dashboard_data(
         .into_iter()
         .filter(|c| in_households(&c.household_id))
         .collect();
+
+    // TMI du foyer du profil (PER : versements déduits imposés au barème à la sortie).
+    let tmi = households
+        .first()
+        .and_then(|h| tax_savings.iter().find(|s| s.household_id == h.id))
+        .filter(|s| s.complete)
+        .map(|s| s.marginal_rate);
+    net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data, &gain_by_account, &matured, tmi);
 
     Ok(DashboardData {
         accounts: data.accounts.clone(),

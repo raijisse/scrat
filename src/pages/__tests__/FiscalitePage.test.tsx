@@ -92,6 +92,17 @@ describe("FiscalitePage — vue foyer", () => {
     expect(within(table).getByText(/PFU · 31,4/)).toBeInTheDocument();
   });
 
+  it("assurance-vie estimée ; seul le PEL reste « non estimé »", () => {
+    appData.accounts.push(acc("camille:av", "Assurance-vie Linxea", "assurance_vie", { initial_balance: 19100 }), acc("sam:pel", "PEL", "pel"));
+    appData.projection.per_account.push(projRow("camille:av", 19960), projRow("sam:pel", 5000));
+    renderPage();
+    const table = screen.getByRole("table", { name: /Impôt latent et valeur nette de sortie/ });
+    const row = (name: string) => within(table).getByText(name).closest("tr") as HTMLElement;
+    expect(row("Assurance-vie Linxea")).toHaveTextContent(/AV · 30\s%/);
+    expect(row("Assurance-vie Linxea")).toHaveTextContent(/258/);
+    expect(row("Autres enveloppes")).toHaveTextContent(/PEL.*non estimé/);
+  });
+
   it("plafond PER non suivi : « plafond non renseigné » et un lien pour le saisir", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Le renseigner" }));
