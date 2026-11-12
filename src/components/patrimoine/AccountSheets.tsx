@@ -90,7 +90,7 @@ export function UpdateBalanceSheet({
         <label className="pat-field">
           <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate)}` : "le dernier relevé"}</span>
           <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
-          <span className="pat-field-hint">Un retrait se saisit en négatif. Le reste de l'écart compte comme {securities ? "gain ou perte" : "intérêts"}.</span>
+          <span className="pat-field-hint">Retrait en négatif ; le reste de l'écart compte comme {securities ? "gain ou perte" : "intérêts"}.</span>
         </label>
         {isPer && v > 0 && (
           <label className="pat-check">

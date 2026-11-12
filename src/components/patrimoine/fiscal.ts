@@ -115,8 +115,8 @@ export function fiscalPlan(
     const date = maturity?.date ? frenchDay(maturity.date) : null;
     const callout = missing ?? (maturity && date
       ? maturity.matured
-        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`5 ans atteints le ${date}. Retraits possibles sans clôturer, gains exonérés d'impôt sur le revenu.`] }
-        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`5 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""}. Avant, un retrait clôture le plan et les gains supportent la flat tax de ${PFU}.`] }
+        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`5 ans atteints le ${date} : retraits sans clôture du plan.`] }
+        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`5 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""} : avant, un retrait clôture le plan.`] }
       : undefined);
     return {
       callout,
@@ -140,8 +140,8 @@ export function fiscalPlan(
     const date = maturity?.date ? frenchDay(maturity.date) : null;
     const callout = missing ?? (maturity && date
       ? maturity.matured
-        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`8 ans atteints le ${date}. Abattement annuel de `, { money: 4600 }, " sur les gains retirés (", { money: 9200 }, " pour un couple)."] as RichText }
-        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`8 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""} : l'abattement annuel s'appliquera ensuite aux gains retirés.`] }
+        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`8 ans atteints le ${date} : abattement de `, { money: 4600 }, "/an sur les gains retirés (", { money: 9200 }, " en couple)."] as RichText }
+        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`8 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""}, puis abattement annuel sur les gains.`] }
       : undefined);
     return {
       callout,

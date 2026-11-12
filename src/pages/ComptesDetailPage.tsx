@@ -177,28 +177,35 @@ export function ComptesDetailPage() {
     {
       label: "Versé net",
       value: <Money value={versed} currency={app.currency} size="lg" />,
-      sub: account.total_deposits != null ? "total versé déclaré" : "versements − retraits, depuis l'ouverture",
+      sub: account.total_deposits != null ? "total versé déclaré" : undefined,
+      info: account.total_deposits != null ? undefined : "Versements moins retraits, depuis l'ouverture.",
     },
     {
       label: securities ? "Plus-value latente" : "Intérêts et gains",
       value: <Money value={gain} currency={app.currency} size="lg" signed tone={versedIncomplete ? undefined : "auto"} />,
+      info: "Valeur actuelle moins versé net.",
       sub: versedIncomplete
         ? <span className="pat-badge--warn">versé incomplet : renseigne le total versé (⋯ › Modifier)</span>
-        : <>valeur − versé{versed > 0 && <> · {fmtPct((gain / versed) * 100, { signed: true })} du versé</>}</>,
+        : versed > 0 ? <>{fmtPct((gain / versed) * 100, { signed: true })} du versé</> : undefined,
     },
   ];
   if (exitTax) {
-    const rule = account.envelope_type === "cto"
-      ? `flat tax ${fmtPct(PFU_RATE * 100)} sur la plus-value des lignes`
+    const rule = exitTax.socialOnly ? `prélèvements sociaux ${fmtPct(SOCIAL_RATE * 100)}` : `flat tax ${fmtPct(PFU_RATE * 100)}`;
+    const why = account.envelope_type === "cto"
+      ? "Flat tax sur la plus-value latente des lignes."
       : exitTax.socialOnly
-        ? `prélèvements sociaux ${fmtPct(SOCIAL_RATE * 100)} (plan de plus de 5 ans)`
-        : `flat tax ${fmtPct(PFU_RATE * 100)} (plan de moins de 5 ans)`;
+        ? "Plan de plus de 5 ans : prélèvements sociaux seuls sur les gains."
+        : "Plan de moins de 5 ans : un retrait le clôture, flat tax sur les gains.";
     kpis.push(
-      { label: "Impôt si retrait total", value: <Money value={exitTax.tax} currency={app.currency} size="lg" />, sub: `${rule} · estimé` },
-      { label: "Valeur nette de sortie", value: <Money value={balance - exitTax.tax} currency={app.currency} size="lg" />, sub: `ce que ${owner.name} toucherait en clôturant` },
+      { label: "Impôt si retrait total", value: <Money value={exitTax.tax} currency={app.currency} size="lg" />, sub: `${rule} · estimé`, info: why },
+      {
+        label: "Valeur nette de sortie",
+        value: <Money value={balance - exitTax.tax} currency={app.currency} size="lg" />,
+        info: `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`,
+      },
     );
   } else if (isRegulated(account.envelope_type) && account.envelope_type !== "pel") {
-    kpis.push({ label: "Impôt si retrait total", value: <Money value={0} currency={app.currency} size="lg" />, sub: "intérêts exonérés d'impôt et de prélèvements sociaux" });
+    kpis.push({ label: "Impôt si retrait total", value: <Money value={0} currency={app.currency} size="lg" />, sub: "exonéré" });
   }
 
   // ── Cartes ──
@@ -222,9 +229,7 @@ export function ComptesDetailPage() {
           compact
           icon="trend"
           title="Aucune ligne"
-          body={cash > 0
-            ? <>Ce compte n'a qu'un solde (<Money value={cash} currency={app.currency} decimals={2} />). Ajoute les lignes que tu détiens déjà, puis indique les liquidités réelles.</>
-            : "Ajoute les titres détenus sur ce compte pour suivre leur valeur au cours du jour."}
+          body={cash > 0 ? "Ajoute les lignes détenues, puis les liquidités réelles." : "Ajoute les titres détenus pour suivre leur cours."}
           action={canOperate ? <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Ajouter une ligne</Button> : undefined}
         />
       }
@@ -277,7 +282,6 @@ export function ComptesDetailPage() {
       series={series}
       currency={app.currency}
       apportsLabel="Versé net"
-      showNote={securities && perf.kind === "stat" && !versedIncomplete && Math.abs(perf.stat.gain_eur - gain) >= 1}
     />
   );
   const taxCard = (

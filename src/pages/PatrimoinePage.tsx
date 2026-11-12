@@ -124,7 +124,7 @@ export function PatrimoinePage() {
         <EmptyState
           icon="layers"
           title="Aucun compte pour l'instant"
-          body="Ajoute un livret, un PEA, une assurance-vie… Le patrimoine se calcule dès le premier solde."
+          body="Un livret, un PEA, une assurance-vie…"
           action={addButton}
         />
       ) : (
