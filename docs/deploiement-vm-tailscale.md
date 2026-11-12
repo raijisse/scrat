@@ -98,6 +98,11 @@ Les commandes d'exploitation du binaire (`--verify-storage`, `--migrate-storage`
 
 - **Navigateur** : `https://scrat.<tailnet>.ts.net` + code d'accès.
 - **App macOS** : `npm run tauri build`, puis menu **Scrat → Serveur… (⌘,)** → URL `https://…` + code.
+  L'app embarque son propre front (`frontendDist`) : `deploy.sh` ne la met pas à jour. À chaque
+  déploiement qui touche le front, la reconstruire et la réinstaller depuis la même branche, puis
+  vérifier `Scrat.app/Contents/Resources/dist` de l'app installée. Sinon l'ancien front reste
+  utilisable contre le nouveau serveur (12/11/2026 : l'ancien « Faire le point » enregistrait un
+  relevé sans le dire).
 - **App iPhone** (inactive : l'iPhone utilise la page web) — build hors sandbox :
 
   ```bash
