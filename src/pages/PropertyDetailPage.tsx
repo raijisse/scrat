@@ -97,7 +97,7 @@ export function PropertyDetailPage() {
   // Modifier le bien (nom, prix, propriétaires) : aussi en foyer, depuis la copie affichée.
   const editTarget = isFoyer ? splitScopedId(property.id) : me ? { profileId: me, localId: property.id } : null;
   const editButton = editTarget && !write.blocked ? (
-    <Button variant="secondary" icon="users" onClick={() => setEditing(true)}>Modifier le bien</Button>
+    <Button variant="secondary" icon="gear" onClick={() => setEditing(true)}>Modifier le bien</Button>
   ) : null;
   const afterEdit = async ({ mine, kept }: PropertySaved) => {
     await app.reload();
