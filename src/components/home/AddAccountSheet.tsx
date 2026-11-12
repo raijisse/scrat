@@ -8,7 +8,7 @@ export type AddSection = "investissements" | "livrets" | "crypto";
 const KINDS: { section: AddSection; icon: GlyphName; title: string; sub: string }[] = [
   { section: "livrets", icon: "layers", title: "Livret ou épargne réglementée", sub: "Livret A, LDDS, LEP, PEL…" },
   { section: "investissements", icon: "trend", title: "Placement", sub: "PEA, compte-titres, assurance-vie, PER, PEE" },
-  { section: "crypto", icon: "btc", title: "Crypto", sub: "Un portefeuille ou une plateforme" },
+  { section: "crypto", icon: "btc", title: "Crypto", sub: "" },
 ];
 
 /**
@@ -27,7 +27,7 @@ export function AddAccountSheet({ open, onClose, onPick }: { open: boolean; onCl
       open={open}
       onClose={onClose}
       title="Ajouter un compte"
-      description={foyer ? "Un compte appartient à une personne : à qui est-il ?" : "Quel type de compte ?"}
+      description={foyer ? "À qui est-il ?" : undefined}
     >
       <ul className="aas-list">
         {foyer
@@ -59,7 +59,7 @@ export function AddAccountSheet({ open, onClose, onPick }: { open: boolean; onCl
                   </span>
                   <span className="aas-text">
                     <b>{k.title}</b>
-                    <small>{k.sub}</small>
+                    {k.sub && <small>{k.sub}</small>}
                   </span>
                   <Glyph name="right" size={18} className="aas-chev" />
                 </button>
@@ -79,7 +79,7 @@ export function AddAccountSheet({ open, onClose, onPick }: { open: boolean; onCl
             </span>
             <span className="aas-text">
               <b>Importer un CSV</b>
-              <small>Un historique d'opérations, depuis les Réglages</small>
+              <small>Depuis les Réglages</small>
             </span>
             <Glyph name="right" size={18} className="aas-chev" />
           </button>

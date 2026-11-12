@@ -38,7 +38,7 @@ export function EvolutionCard({
         <div>
           <h2 className="ui-card-title">Évolution</h2>
           {perf.kind === "none" && perf.reason === "regulated" ? (
-            <p className="acct-note">Taux réglementé, sans effet de marché.</p>
+            <p className="acct-note">Taux réglementé.</p>
           ) : (
             <>
               <PerfCell perf={perf} currency={currency} layout="hero" />
@@ -63,7 +63,7 @@ export function EvolutionCard({
           </ul>
         </>
       ) : (
-        <EmptyState compact icon="trend" title="Pas encore de courbe" body="Elle se dessine dès deux relevés." />
+        <EmptyState compact icon="trend" title="La courbe apparaît au deuxième relevé." />
       )}
     </Card>
   );
@@ -93,7 +93,7 @@ export function PositionsCard({
       header: "Ligne",
       width: showDay ? "19%" : "22%",
       render: (r) => r.kind === "cash"
-        ? <span className="pos-line"><b>Liquidités</b><small>espèces du compte</small></span>
+        ? <span className="pos-line"><b>Liquidités</b></span>
         : <span className="pos-line"><b>{r.line.position.ticker}</b><small>{r.line.position.label}</small></span>,
     },
     { key: "parts", header: "Parts", numeric: true, width: showDay ? "8%" : "9%", hideBelow: "sm", render: (r) => (r.kind === "cash" ? "" : fmtNumber(r.line.position.shares, { maxDecimals: 4 })) },
@@ -199,7 +199,7 @@ export function OperationsCard({ ops, currency, onOpen }: { ops: Operation[]; cu
         ) : undefined}
       />
       {visible.length === 0 ? (
-        <EmptyState compact icon="clock" title="Aucune opération" body="Les versements, achats et relevés du compte s'afficheront ici." />
+        <EmptyState compact icon="clock" title="Aucune opération" />
       ) : (
         <ul className="ops" aria-label="Journal des opérations">
           {!phone && (
@@ -302,7 +302,7 @@ export function GoalCard({
     return (
       <Card>
         <CardHeader title="Objectif du compte" action={edit} />
-        <EmptyState compact icon="target" title="Pas d'objectif" body="Fixe un solde à atteindre pour suivre ta progression." action={onEdit ? <Button variant="secondary" size="md" onClick={onEdit}>Fixer un objectif</Button> : undefined} />
+        <EmptyState compact icon="target" title="Pas d'objectif" action={onEdit ? <Button variant="secondary" size="md" onClick={onEdit}>Fixer un objectif</Button> : undefined} />
       </Card>
     );
   }

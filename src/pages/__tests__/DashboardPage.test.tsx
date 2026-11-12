@@ -306,7 +306,7 @@ describe("Accueil — ajouter un compte", () => {
     renderHome();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/à qui est-il/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/À qui est-il/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: /Sam/ }));
     expect(setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
   });

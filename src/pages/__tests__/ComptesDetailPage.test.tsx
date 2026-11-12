@@ -294,10 +294,10 @@ describe("Fiche compte — autres enveloppes", () => {
     expect(screen.getByText(/non réévalué depuis le/)).toBeInTheDocument();
   });
 
-  it("compte titres sans ligne avec un solde : guide la reprise du portefeuille (rend10)", () => {
+  it("compte titres sans ligne avec un solde : « Ajouter une ligne » ouvre l'achat (rend10)", () => {
     app = { ...appFrom(camille), portfolios: {}, allPositions: [] };
     renderAt("pea");
-    expect(screen.getByText(/puis les liquidités réelles/)).toBeInTheDocument();
+    expect(screen.getByText("Aucune ligne")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter une ligne" }));
     const op = screen.getByRole("dialog", { name: "Opération" });
     expect(within(op).getByLabelText(/Ligne déjà détenue/)).toBeChecked();

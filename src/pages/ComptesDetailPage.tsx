@@ -201,8 +201,7 @@ export function ComptesDetailPage() {
     {
       label: "Versé net",
       value: <Money value={versed} currency={app.currency} size="lg" />,
-      sub: account.total_deposits != null ? "total versé déclaré" : undefined,
-      info: account.total_deposits != null ? undefined : "Versements moins retraits, depuis l'ouverture.",
+      info: account.total_deposits != null ? "Total versé déclaré." : "Versements moins retraits, depuis l'ouverture.",
     },
     {
       label: securities ? "Plus-value latente" : "Intérêts et gains",
@@ -265,7 +264,6 @@ export function ComptesDetailPage() {
           compact
           icon="trend"
           title="Aucune ligne"
-          body={cash > 0 ? "Ajoute les lignes détenues, puis les liquidités réelles." : "Ajoute les titres détenus pour suivre leur cours."}
           action={canOperate ? <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Ajouter une ligne</Button> : undefined}
         />
       }
