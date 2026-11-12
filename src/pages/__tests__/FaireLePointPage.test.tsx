@@ -68,7 +68,7 @@ describe("Faire le point", () => {
     await act(async () => {
       fireEvent.submit(input.closest("form")!);
     });
-    expect(invokeMock).toHaveBeenCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 300, balance: 1300 });
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 300, balance: 1300, deductible: false });
     expect(await screen.findByRole("heading", { name: "PER" })).toBeInTheDocument();
   });
 
@@ -78,7 +78,7 @@ describe("Faire le point", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
     });
-    expect(invokeMock).toHaveBeenLastCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 0, balance: 1000 });
+    expect(invokeMock).toHaveBeenLastCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 0, balance: 1000, deductible: false });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
     });
