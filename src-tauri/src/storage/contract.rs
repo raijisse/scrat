@@ -917,7 +917,7 @@ fn live_shares(s: &dyn Store) -> Vec<ShareToken> {
         .unwrap()
         .tokens
         .into_iter()
-        .filter(|t| t.profile_id.as_deref().map_or(true, |p| s.profile_exists(p).unwrap()))
+        .filter(|t| t.profile_id.as_deref().is_none_or(|p| s.profile_exists(p).unwrap()))
         .collect()
 }
 

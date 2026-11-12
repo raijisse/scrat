@@ -47,7 +47,7 @@ Disposition du dossier, format versionné, export et restauration : voir
 | Module | Rôle |
 |--------|------|
 | `web_server.rs` | routes HTTP, authentification (code propriétaire / partage en lecture seule), `/healthz`, démarrage (`SCRAT_BIND`, `SCRAT_PORT`) |
-| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`), `ops.rs` (écritures métier, une fois pour tous les backends), `json.rs` (backend JSON, seul à toucher au disque) |
+| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`), `ops.rs` (écritures métier, une fois pour tous les backends), `json.rs` (backend JSON, seul à toucher au disque), `sqlite.rs` (backend SQLite, feature `sqlite`, pas encore branché au serveur : un `scrat.db`, WAL, une transaction par écriture), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
 | `ctx.rs` | `AppCtx` : store + cours en direct + cache des clôtures, construit par `scrat-server` |
 | `backup.rs` | export d'une instance en un fichier, restauration validée |
 | `commands/mod.rs` | `build_dashboard_data` : tout ce que l'écran principal affiche, en un appel (`/api/all/{profil}`) = `gather_inputs` (stockage, cours, caches, écritures du propriétaire) + `assemble_dashboard` (calcul pur sur des entrées figées) |

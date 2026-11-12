@@ -67,3 +67,8 @@ required-features = ["tauri-app"]
 [[bin]]
 name = "scrat-server"
 path = "src/bin/scrat-server.rs"
+
+# Mesure d'une écriture SQLite d'un profil réel, sur une copie d'un dossier JSON.
+[[example]]
+name = "sqlite_write_bench"
+required-features = ["sqlite"]

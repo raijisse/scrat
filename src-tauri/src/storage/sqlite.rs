@@ -345,10 +345,13 @@ fn col_opt<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<O
 pub struct SqliteStore {
     base: PathBuf,
     db: PathBuf,
+    /// Lecteurs inactifs (lecture seule), réutilisés d'une lecture à l'autre.
+    /// Déclarés avant le rédacteur : fermés avant lui (ordre des champs), si
+    /// bien que la dernière connexion fermée, celle qui peut écrire, reporte
+    /// le WAL dans la base et efface `-wal` et `-shm`.
+    readers: Mutex<Vec<Connection>>,
     /// Seule connexion qui écrit : sérialise les écritures (et `config_or_init`).
     writer: Mutex<Connection>,
-    /// Lecteurs inactifs (lecture seule), réutilisés d'une lecture à l'autre.
-    readers: Mutex<Vec<Connection>>,
 }
 
 impl SqliteStore {
@@ -1346,6 +1349,21 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn closing_the_store_folds_the_wal_back_into_the_base() {
+        let dir = TempDir::new("sqlite-close");
+        {
+            let s = SqliteStore::open(dir.path()).unwrap();
+            ops::replace_data(&s, "eva", rich_data()).unwrap();
+            s.load_data("eva").unwrap();
+            assert!(dir.path().join("scrat.db-wal").exists(), "WAL actif pendant l'usage");
+        }
+        assert!(!dir.path().join("scrat.db-wal").exists(), "WAL reporté puis effacé à la fermeture");
+        assert!(!dir.path().join("scrat.db-shm").exists());
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "données après fermeture");
     }
 
     #[test]
