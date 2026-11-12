@@ -51,10 +51,10 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
     ]);
   });
 
-  it("plafond atteint : le montant, le plafond et où verser ensuite", () => {
+  it("plafond atteint : où verser ensuite, en une ligne", () => {
     expect(t(items[0])).toEqual({
       title: "LEP de Sam : plafond atteint",
-      body: "10 300 € pour un plafond de 10 000 €. Les prochains versements iront sur le Livret A de Sam (6 221 € de marge).",
+      body: "Verse plutôt sur le Livret A de Sam (6 221 € de marge).",
       tone: "warn",
       href: "/patrimoine/sam%3Alep",
     });
@@ -63,15 +63,15 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   it("relevés périmés regroupés, comptes à positions cotées exclus", () => {
     const s = t(items[1]);
     expect(s.title).toBe("3 comptes pas mis à jour depuis plus de 2 mois");
-    expect(s.body).toBe("LDDS de Camille (3 janv. 2026), LEP de Sam (3 janv. 2026), PER Linxea de Camille (3 sept. 2026). Le prochain point les remet à jour.");
+    expect(s.body).toBe("LDDS de Camille, LEP de Sam et PER Linxea de Camille.");
     expect(s.body).not.toMatch(/Crypto/); // BTC coté : valorisé sans relevé
     expect(s.href).toBe("/point");
   });
 
   it("PER sans plafond renseigné : on rappelle l'échéance, sans inventer de montant", () => {
     expect(t(items[2])).toEqual({
-      title: "PER : versements déductibles jusqu'au 31 déc.",
-      body: "Avant la fin de l'année, 1 000 € versés = 300 € d'impôt en moins (TMI 30 %). Renseigne ton plafond pour savoir ce qui reste.",
+      title: "PER : versements déductibles jusqu'au 31 déc. 2026",
+      body: "1 000 € versés = 300 € d'impôt en moins (TMI 30 %).",
       tone: "info",
       href: "/fiscalite",
     });
@@ -80,7 +80,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   it("échéance assurance-vie à moins de 12 mois", () => {
     const s = t(items[3]);
     expect(s.title).toBe("Assurance-vie Linxea de Camille : 8 ans dans 6 mois");
-    expect(s.body).toMatch(/^Le 1er juin 2027\. Ensuite, abattement annuel/);
+    expect(s.body).toBe("Le 1er juin 2027 : abattement de 4 600 €/an sur les gains retirés (9 200 € en couple).");
     expect(s.tone).toBe("info");
   });
 
@@ -90,10 +90,18 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   it("livret presque plein : 89,999 % se lit 90 %, avec la date de remplissage", () => {
     expect(t(items[4])).toEqual({
       title: "Livret A de Camille rempli à 90 %",
-      body: "Encore 2 295 € de marge. Au rythme actuel, plein vers déc. 2027.",
+      body: "Encore 2 295 € de marge · plein vers déc. 2027 au rythme actuel.",
       tone: "info",
       href: "/patrimoine/camille%3Alivret-a",
     });
+  });
+
+  it("titre + une ligne : chaque texte tient en une phrase courte", () => {
+    for (const i of items) {
+      const body = richToText(i.body, eur);
+      expect(body).not.toMatch(/[.!?]\s+[A-ZÀÂÉÈÊ]/); // une seule phrase
+      expect(body.length).toBeLessThanOrEqual(90);
+    }
   });
 
   it("limite le nombre d'éléments en gardant l'ordre", () => {
@@ -106,7 +114,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
     const solo = buildInsights(camille, { today: TODAY });
     const stale = solo.find((i) => i.id === "stale:many")!;
     expect(richToText(stale.title, eur)).toBe("2 comptes pas mis à jour depuis plus de 2 mois");
-    expect(richToText(stale.body, eur)).toMatch(/^LDDS \(3 janv\. 2026\), PER Linxea \(3 sept\. 2026\)/);
+    expect(richToText(stale.body, eur)).toBe("LDDS et PER Linxea.");
   });
 
   // Seuls les montants LÉGAUX (abattement de l'assurance-vie) restent en texte :
@@ -153,7 +161,7 @@ describe("buildInsights — règles isolées", () => {
     const [i] = buildInsights(data, { today: TODAY });
     expect(t(i)).toEqual({
       title: "PER : 8 820 € encore déductibles en 2026",
-      body: "Avant le 31 déc., 1 000 € versés = 300 € d'impôt en moins (TMI 30 %). Plafond estimé.",
+      body: "1 000 € versés = 300 € d'impôt en moins (TMI 30 %) · plafond estimé.",
       tone: "warn",
       href: "/fiscalite",
     });
@@ -168,7 +176,7 @@ describe("buildInsights — règles isolées", () => {
     const data = { ...base, envelope_summaries: [env("pea", "pea", 150000), env("pme", "pea_pme", 60000)] };
     const [i] = buildInsights(data, { today: TODAY });
     expect(t(i).title).toBe("PEA + PEA-PME : 93 % du plafond commun");
-    expect(t(i).body).toBe("210 000 € versés sur 225 000 € de plafond partagé entre les deux plans.");
+    expect(t(i).body).toBe("210 000 € versés sur 225 000 €.");
     // Sans PEA-PME, le plafond commun ne se pose pas.
     expect(buildInsights({ ...base, envelope_summaries: [env("pea", "pea", 150000)] }, { today: TODAY })).toEqual([]);
   });
@@ -193,7 +201,7 @@ describe("buildInsights — règles isolées", () => {
     const [i] = buildInsights(data, { today: TODAY });
     expect(t(i)).toEqual({
       title: "LDDS : pas mis à jour depuis 10 mois",
-      body: "Dernier relevé le 3 janv. 2026. Sa valeur a pu changer depuis.",
+      body: "Dernier relevé le 3 janv. 2026.",
       tone: "warn",
       href: "/point",
     });
