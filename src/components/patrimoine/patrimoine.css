@@ -224,12 +224,14 @@
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
+/* Le sous-titre va à la ligne plutôt que d'être coupé : « Camille · Livret de
+   développem… » ou « estimé le 1… » perdaient justement l'information utile
+   (les autres colonnes de la ligne font déjà deux ou trois lignes). */
 .pat-acct-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--fs-2);
+  line-height: 1.35;
   color: var(--text-tertiary);
+  overflow-wrap: anywhere;
 }
 .pat-chev {
   display: inline-flex;
@@ -423,10 +425,10 @@
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
+/* Le libellé long d'un fonds va à la ligne (« Amundi PEA Marchés Émergents »). */
 .pos-line small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
   font-size: var(--fs-2);
   color: var(--text-tertiary);
 }
@@ -780,5 +782,23 @@ select.pat-input {
   .pat-input {
     height: var(--tap);
     font-size: 16px;
+  }
+  /* Au doigt, 44 px : filtres Tous / Camille / Sam et légende cliquable de la
+     répartition (18 px de haut). La légende gagne une zone élargie plutôt que
+     des rangées de 44 px qui étireraient la carte. */
+  .pat-fchip {
+    height: var(--tap);
+  }
+  .pat-legend {
+    row-gap: 0;
+  }
+  .pat-legend a {
+    position: relative;
+    min-height: 34px;
+  }
+  .pat-legend a::before {
+    content: "";
+    position: absolute;
+    inset: -5px -6px;
   }
 }

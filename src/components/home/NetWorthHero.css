@@ -145,3 +145,11 @@
 .nwh-chart-card .nwh-seg {
   margin-top: 12px;
 }
+
+/* Au doigt : le lien « Net de sortie » (une phrase sur deux lignes) atteint 44 px. */
+@media (pointer: coarse) {
+  .nwh-net {
+    display: inline-block;
+    padding-block: 6px;
+  }
+}

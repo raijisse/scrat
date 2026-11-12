@@ -663,3 +663,22 @@
     display: none;
   }
 }
+
+/* Au doigt, 44 px : les liens d'en-tête (Plus tard, Retour, Passer) et « Le
+   préciser » ont une zone élargie ; les boutons ± du nombre de parts passent à 44. */
+@media (pointer: coarse) {
+  .pt-link {
+    position: relative;
+  }
+  .pt-link::before {
+    content: "";
+    position: absolute;
+    inset: -14px -8px;
+  }
+  .pt-stepper {
+    height: calc(var(--tap) + 2px);
+  }
+  .pt-stepper-btn {
+    width: var(--tap);
+  }
+}

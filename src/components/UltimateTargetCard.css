@@ -163,6 +163,10 @@
 .goal-cp--reached {
   background: var(--violet-soft-bg);
 }
+/* Le tertiaire sur le violet pâle tombe à 4,1:1 en sombre : l'année passe au secondaire. */
+.goal-cp--reached .goal-cp-year {
+  color: var(--text-secondary);
+}
 .goal-cp--reached .goal-cp-val {
   display: inline-flex;
   align-items: center;
@@ -196,5 +200,12 @@
 @media (max-width: 599px) {
   .goal-form {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Au doigt : le curseur de rendement a une piste de 44 px de haut. */
+@media (pointer: coarse) {
+  .goal-slider input[type="range"] {
+    height: var(--tap);
   }
 }
