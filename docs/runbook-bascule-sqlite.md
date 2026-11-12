@@ -155,6 +155,11 @@ En cas de doute à ce stade : retour arrière §7a (aucune écriture n'est perdu
   contrôlée, base en marche) puis `rclone sync` du dossier **sans** `scrat.db`, `scrat.db-wal`,
   `scrat.db-shm`. À lancer une fois à la main, puis vérifier dans le bucket la présence de
   `_backups/offsite/scrat.db`. (Sans `scrat.db`, il se comporte comme avant.)
+- **Hors VM, sur un Mac** : `deploy/pull-backup.sh` rapatrie chaque jour une copie contrôlée
+  (`--backup-db` en sqlite, archive du dossier en json) dans `~/scrat-sauvegardes/quotidien/` (30 gardées ;
+  pas sous `~/Documents`, que macOS interdit aux tâches launchd). Installé comme agent launchd
+  `com.scrat.backup-pull` (21 h, rattrapé au réveil), journal `~/Library/Logs/scrat-backup.log`,
+  notification macOS en cas d'échec.
 - **À la demande** : `docker compose exec -T scrat /app/scrat-server --backup-db /data/_backups/copie-$(date +%F).db`.
 - Snapshot du volume Scaleway : inchangé (SQLite en WAL résiste à un arrêt brutal ; la copie quotidienne
   est de toute façon dans le snapshot).
