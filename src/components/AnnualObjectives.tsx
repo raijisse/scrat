@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { invoke } from "../invoke-adapter";
 import { useIsPhone } from "../platform";
 import { splitScopedId, type WriteProfile } from "../ScopeContext";
-import type { AnnualRow, AnnualSummary } from "../utils/objectives";
+import { progressLabel, type AnnualRow, type AnnualSummary } from "../utils/objectives";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
 import { AmountInput, Avatar, Button, Card, CardHeader, Cell2, DataTable, Gauge, IconButton, Money, type Column } from "./ui";
@@ -18,6 +18,8 @@ interface Props {
   /** Foyer : nom et rang du propriétaire de chaque compte (pastille). */
   owner?: (accountId: string) => { name: string; first: boolean } | null;
 }
+
+const pct = (n: number) => fmtPct(n, { decimals: 0 });
 
 function TargetEditor({ row, onDone, onCancel }: { row: AnnualRow; onDone: () => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(String(row.target || ""));
@@ -105,17 +107,20 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
         start={
           r.pct == null ? (
             "atteint dès janvier"
+          ) : r.reached ? (
+            <>
+              <Money value={r.done} signed currency={currency} /> depuis {r.baseSince ? "le suivi" : "janvier"}
+            </>
           ) : (
             <>
               <Money value={r.done} signed currency={currency} /> sur <Money value={r.planned} currency={currency} />
             </>
           )
         }
-        end={r.pct != null ? fmtPct(r.pct, { decimals: 0 }) : undefined}
+        end={r.pct != null ? progressLabel(r.pct, r.reached, pct) : undefined}
       />
     );
-  const totalPct =
-    summary.total && (summary.total.pct != null ? <span className="num">{fmtPct(summary.total.pct, { decimals: 0 })}</span> : "atteint");
+  const totalPct = summary.total && <span className="num">{progressLabel(summary.total.pct, summary.total.reached, pct)}</span>;
 
   const columns: Column<AnnualRow>[] = [
     { key: "compte", header: "Compte", width: "27%", render: accountCell },

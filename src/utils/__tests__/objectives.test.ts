@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Account } from "../../types";
-import { annualObjectives, goalModel, goalSentence } from "../objectives";
+import { annualObjectives, goalModel, goalSentence, progressLabel } from "../objectives";
 
 const acc = (id: string, target: number, extra: Partial<Account> = {}): Account => ({
   id, label: id, initial_balance: 0, target, color: "", target_history: {}, envelope_type: "pea", ...extra,
@@ -47,6 +47,14 @@ describe("annualObjectives (calc03 / ux-d08)", () => {
     expect(s.rows[0].pct).toBeNull();
     expect(s.rows[1]).toMatchObject({ pct: null, reached: true });
     expect(s.total).toMatchObject({ target: 1000, planned: 0, reached: true });
+  });
+
+  it("libellé : pas de « 14 600 % » quand la base touchait déjà la cible", () => {
+    const f = (n: number) => `${Math.round(n)} %`;
+    expect(progressLabel(60, false, f)).toBe("60 %");
+    expect(progressLabel(112, true, f)).toBe("112 % · atteint");
+    expect(progressLabel(14600, true, f)).toBe("atteint");
+    expect(progressLabel(null, true, f)).toBe("atteint dès janvier");
   });
 
   it("aucun objectif : pas de total", () => {

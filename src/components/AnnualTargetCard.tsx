@@ -1,4 +1,4 @@
-import type { AnnualSummary } from "../utils/objectives";
+import { progressLabel, type AnnualSummary } from "../utils/objectives";
 import { fmtPct } from "../utils/format";
 import { Card, CardFoot, CardHeader, EmptyState, Gauge, Legend, Money, StackedBar } from "./ui";
 import "./AnnualTargetCard.css";
@@ -43,7 +43,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         value={total.pct ?? (total.reached ? 100 : 0)}
         size={10}
         label={`Objectif ${year}`}
-        start={total.pct != null ? fmtPct(total.pct, { decimals: 0 }) : "atteint"}
+        start={progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 }))}
         end={<>base au 1er janvier : <Money value={total.base} currency={currency} /></>}
       />
       {/* D'où vient la progression : l'épargne (violet) et le marché (vert/rouge). */}

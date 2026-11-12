@@ -77,8 +77,8 @@ export function PointIntro({
         <div className="label-micro pt-eyebrow">{eyebrow}</div>
         <h2 className="pt-h1">{plural(steps.length, "solde à mettre à jour", "soldes à mettre à jour")}</h2>
         <p className="pt-lead">
-          {what[0].toUpperCase() + what.slice(1)}, un par écran, valeur pré-remplie : tape le nouveau solde ou valide tel
-          quel. Environ {plural(estimateMinutes(steps.length), "minute", "minutes")}.{last}
+          {steps.length > 1 ? `${what[0].toUpperCase() + what.slice(1)}, un par écran, valeur` : "Valeur"} pré-remplie : tape
+          le nouveau solde ou valide tel quel. Environ {plural(estimateMinutes(steps.length), "minute", "minutes")}.{last}
         </p>
         {offline && (
           <Callout tone="warn" icon="alert">

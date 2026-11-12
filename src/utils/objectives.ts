@@ -99,6 +99,16 @@ export function annualObjectives(data: AnnualData, year: number): AnnualSummary 
   return { rows, total: { target, base, current, done, saved, planned, ...progress(done, planned, target) } };
 }
 
+/**
+ * Le pourcentage affiché d'un objectif de l'année. Atteint : on le dit, sans
+ * « 14 600 % » quand la base touchait déjà presque la cible.
+ */
+export function progressLabel(pct: number | null, reached: boolean, fmt: (n: number) => string): string {
+  if (pct == null) return reached ? "atteint dès janvier" : "—";
+  if (!reached) return fmt(pct);
+  return pct <= 200 ? `${fmt(pct)} · atteint` : "atteint";
+}
+
 // ─── Objectif long terme ─────────────────────────────────────────────────────
 
 const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
