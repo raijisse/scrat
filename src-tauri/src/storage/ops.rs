@@ -135,7 +135,7 @@ pub fn add_entry(
             modified_at: Utc::now(),
             operation_id: None,
         };
-        data.entries.push(entry.clone());
+        super::operations::push_legacy_entry(data, entry.clone())?;
         Ok(entry)
     })
 }
@@ -180,7 +180,7 @@ pub fn add_entries(store: &dyn Store, profile: &str, entries: Vec<NewEntry>) -> 
                     *td += e.contribution;
                 }
             }
-            data.entries.push(Entry {
+            let entry = Entry {
                 id: Uuid::new_v4().to_string(),
                 account_id: e.account_id,
                 date: e.date,
@@ -189,7 +189,8 @@ pub fn add_entries(store: &dyn Store, profile: &str, entries: Vec<NewEntry>) -> 
                 deductible: e.deductible,
                 modified_at: now,
                 operation_id: None,
-            });
+            };
+            super::operations::push_legacy_entry(data, entry)?;
         }
         Ok(report)
     })
@@ -197,11 +198,11 @@ pub fn add_entries(store: &dyn Store, profile: &str, entries: Vec<NewEntry>) -> 
 
 pub fn delete_entry(store: &dyn Store, profile: &str, entry_id: &str) -> Result<bool, StorageError> {
     write_with(store, |uow| {
-        let Some(pos) = uow.data(profile)?.entries.iter().position(|e| e.id == entry_id) else {
+        if !uow.data(profile)?.entries.iter().any(|e| e.id == entry_id) {
             return Ok(false);
-        };
+        }
         let data = uow.data_mut(profile)?;
-        let removed = data.entries.remove(pos);
+        let Some(removed) = super::operations::remove_legacy_entry(data, entry_id)? else { return Ok(false) };
         // Miroir de add_entry : un versement positif avait été ajouté au Total versé
         // saisi ; le retirer, sinon corriger une saisie (supprimer + ressaisir) le
         // gonfle. Borné à 0 si l'utilisateur a entre-temps saisi un total plus bas.

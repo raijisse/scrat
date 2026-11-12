@@ -451,6 +451,31 @@ fn remove_entry(data: &mut AppData, kinds: &Kinds, entry_id: &str) -> Result<(),
     Ok(())
 }
 
+/// Anciennes routes (app Mac pas à jour, saisie d'avant le journal) : une
+/// saisie sans opération est un solde constaté, ajouté au soir de son jour ;
+/// les saisies calculées qui suivent en repartent, comme pour une opération.
+pub(super) fn push_legacy_entry(data: &mut AppData, entry: Entry) -> Result<(), StorageError> {
+    let before = cash_at(data, account(data, &entry.account_id)?, entry.date);
+    let later = entries_after(data, &entry.account_id, entry.date, usize::MAX);
+    if let Some(day) = shift_computed(data, &kinds_of(data), &later, entry.balance - before) {
+        return Err(conflict(format!("Espèces négatives le {} : vérifie les montants", fr(day))));
+    }
+    data.entries.push(entry);
+    Ok(())
+}
+
+/// Retire une saisie par l'ancienne route. Celle d'une opération du journal
+/// part avec l'opération seulement (sinon l'opération resterait et son
+/// annulation défairait une seconde fois le total versé).
+pub(super) fn remove_legacy_entry(data: &mut AppData, entry_id: &str) -> Result<Option<Entry>, StorageError> {
+    let Some(entry) = data.entries.iter().find(|e| e.id == entry_id).cloned() else { return Ok(None) };
+    if entry.operation_id.as_ref().is_some_and(|id| data.operations.iter().any(|o| &o.id == id)) {
+        return Err(conflict("Saisie d'une opération : supprime l'opération depuis le journal du compte."));
+    }
+    remove_entry(data, &kinds_of(data), entry_id)?;
+    Ok(Some(entry))
+}
+
 /// Le début de l'historique des parts du compte borne les dates des achats
 /// et ventes (avant, la quantité de chaque ligne n'est pas connue).
 fn check_coverage(data: &AppData, account_id: &str, date: NaiveDate, today: NaiveDate) -> Result<(), StorageError> {
@@ -1142,7 +1167,7 @@ mod tests {
     //! bit près, lot invalide qui n'écrit rien, 409, bien commun.
     use super::*;
     use crate::storage::contract::{Harness, JsonHarness};
-    use crate::storage::model::{epoch, EnvelopeType, Profile, Property};
+    use crate::storage::model::{epoch, EnvelopeType, NewEntry, Profile, Property};
     use crate::storage::ops;
 
     fn d(s: &str) -> NaiveDate {
@@ -1355,7 +1380,78 @@ mod tests {
         a_line_created_then_bought_again_survives_its_creation_undo,
         a_shared_property_valuation_is_one_operation_in_each_profile,
         editing_replays_in_place_and_replaces_undoes_the_previous_step,
+        deleting_an_old_statement_shifts_the_computed_entries_after_it,
+        old_routes_leave_operation_entries_alone_and_shift_later_balances,
     );
+
+    fn legacy(s: &dyn Store, date: &str, contribution: f64, balance: f64) -> Entry {
+        ops::add_entry(s, "regis", "pea".into(), d(date), contribution, balance, false).unwrap()
+    }
+
+    /// Relecture C–D (H1) : le journal supprime une saisie d'avant les
+    /// opérations par l'ancienne route ; les soldes calculés qui la suivent
+    /// repartent du relevé précédent.
+    fn deleting_an_old_statement_shifts_the_computed_entries_after_it(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        legacy(s, "2026-10-01", 0.0, 1000.0);
+        let old = legacy(s, "2026-10-15", 0.0, 800.0);
+        let dep = one(s, deposit("2026-11-01", 100.0));
+        assert_eq!(cash(&regis(s)), 900.0);
+        assert!(ops::delete_entry(s, "regis", &old.id).unwrap());
+        assert_eq!(balances_of(&regis(s), &dep), [(100.0, 1100.0)], "1000 + 100");
+        assert_eq!(cash(&regis(s)), 1100.0);
+
+        // Le retirer rendrait un solde calculé négatif : 409, rien d'écrit.
+        legacy(s, "2026-11-02", 0.0, 0.0);
+        let high = legacy(s, "2026-11-03", 0.0, 800.0);
+        one(s, withdrawal("2026-11-04", 700.0));
+        let before = h.fingerprint();
+        assert!(matches!(ops::delete_entry(s, "regis", &high.id), Err(StorageError::Conflict(_))));
+        assert_eq!(h.fingerprint(), before);
+    }
+
+    /// Relecture C–D (H2, H3) : un ancien client (app Mac, onglet resté
+    /// ouvert) sur les anciennes routes, croisé avec les opérations.
+    fn old_routes_leave_operation_entries_alone_and_shift_later_balances(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        // H2 : la saisie d'une opération ne se supprime qu'avec l'opération.
+        let op = one(s, deposit("2026-11-01", 100.0));
+        assert!(close(td(&regis(s)), 100.3));
+        let entry_id = op
+            .effects
+            .iter()
+            .find_map(|e| match e {
+                Effect::Entry { entry_id } => Some(entry_id.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let before = h.fingerprint();
+        assert!(matches!(ops::delete_entry(s, "regis", &entry_id), Err(StorageError::Conflict(_))));
+        assert_eq!(h.fingerprint(), before, "refus : rien d'écrit");
+        delete_operation(s, "regis", &op.id).unwrap();
+        assert!(close(td(&regis(s)), 0.3), "total versé décrémenté une seule fois");
+
+        // H3 : un relevé ancien client daté avant un versement décale son solde.
+        legacy(s, "2026-10-01", 0.0, 800.0);
+        let dep = one(s, deposit("2026-11-01", 100.0));
+        legacy(s, "2026-10-20", 0.0, 1000.0);
+        assert_eq!(balances_of(&regis(s), &dep), [(100.0, 1100.0)]);
+        assert_eq!(cash(&regis(s)), 1100.0);
+        // Un relevé plus bas qui rendrait un retrait ultérieur négatif : 409.
+        one(s, withdrawal("2026-11-05", 1000.0));
+        let before = h.fingerprint();
+        assert!(matches!(
+            ops::add_entry(s, "regis", "pea".into(), d("2026-10-25"), 0.0, 500.0, false),
+            Err(StorageError::Conflict(_))
+        ));
+        assert_eq!(h.fingerprint(), before);
+        // Import d'anciennes saisies (ancienne route) : même règle.
+        let rows = vec![NewEntry { account_id: "pea".into(), date: d("2026-10-26"), contribution: 0.0, balance: 1500.0, deductible: false }];
+        ops::add_entries(s, "regis", rows).unwrap();
+        assert_eq!(cash(&regis(s)), 600.0, "1500 + 100 − 1000");
+    }
 
     type Check = fn(&AppData, &Operation);
 
