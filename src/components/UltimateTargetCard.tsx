@@ -243,31 +243,33 @@ export function UltimateTargetCard({
       <PaceExclusionChip items={paceItems} currency={currency} onChange={onTargetSet} />
 
       <div className="goal-rate">
-        <label className="goal-switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={interestOn}
-            disabled={readOnly}
-            onChange={(e) => {
-              const on = e.target.checked;
-              setInterestOn(on);
-              persistInterest(on, rate);
-            }}
+        <span className="goal-switch-line">
+          <label className="goal-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={interestOn}
+              disabled={readOnly}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setInterestOn(on);
+                persistInterest(on, rate);
+              }}
+            />
+            <span className="goal-switch-track" aria-hidden="true" />
+            Intérêts composés
+          </label>
+          <InfoTip
+            label="Intérêts composés"
+            text={
+              interestOn
+                ? livrets?.length
+                  ? "Placements au taux choisi, livrets à leur taux, hors immobilier."
+                  : "Versements capitalisés au taux choisi, hors immobilier."
+                : "Sans : rythme des 12 derniers mois, sans hypothèse de rendement."
+            }
           />
-          <span className="goal-switch-track" aria-hidden="true" />
-          Intérêts composés
-        </label>
-        <InfoTip
-          label="Intérêts composés"
-          text={
-            interestOn
-              ? livrets?.length
-                ? "Placements au taux choisi, livrets à leur taux, hors immobilier."
-                : "Versements capitalisés au taux choisi, hors immobilier."
-              : "Sans : rythme des 12 derniers mois, sans hypothèse de rendement."
-          }
-        />
+        </span>
         {interestOn && (
           <span className="goal-slider">
             <input
