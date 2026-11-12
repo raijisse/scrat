@@ -60,8 +60,11 @@ export function readDraft(step: PointStep, draft: StepDraft, today: string): Ste
   }
   if (step.kind === "property" && draft.kind === "property") {
     const value = num(draft.value);
+    if (!Number.isFinite(value) || value < 0) return null;
+    // Avec un prêt, l'échéancier fait foi : seule la valeur est saisie.
+    if (step.loanCrd != null) return { kind: "property", value, crd: null };
     const crd = num(draft.crd);
-    if (!Number.isFinite(value) || !Number.isFinite(crd) || value < 0 || crd < 0) return null;
+    if (!Number.isFinite(crd) || crd < 0) return null;
     return { kind: "property", value, crd };
   }
   return null;
@@ -73,7 +76,7 @@ export function unchangedValues(step: PointStep, today: string): StepValues {
   if (step.kind === "portfolio") {
     return { kind: "portfolio", cash: step.lastCash, contribution: 0, shares: step.positions.map((p) => p.shares) };
   }
-  return { kind: "property", value: step.lastValue, crd: suggestCrd(step, today) };
+  return { kind: "property", value: step.lastValue, crd: step.loanCrd != null ? null : suggestCrd(step, today) };
 }
 
 // ─── Champs ──────────────────────────────────────────────────────────────────
@@ -380,7 +383,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
 export function PropertyForm({ step, draft, onDraft, today, currency }: FormProps<PropertyStep, Extract<StepDraft, { kind: "property" }>>) {
   const ref = useAutofocus(step.key);
   const value = num(draft.value);
-  const crd = num(draft.crd);
+  const crd = step.loanCrd ?? num(draft.crd);
   const suggested = suggestCrd(step, today);
   const repaid = step.lastCrd - suggested;
   return (
@@ -394,6 +397,17 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         onChange={(raw) => onDraft({ ...draft, value: raw })}
         inputRef={ref}
       />
+      {step.loanCrd != null ? (
+        <div className="pt-field">
+          <div className="pt-label">
+            <span>Capital restant dû</span>
+            <span className="pt-label-aside">selon ton prêt</span>
+          </div>
+          <div className="pt-input pt-input--read">
+            <Money value={step.loanCrd} currency={currency} />
+          </div>
+        </div>
+      ) : (
       <Field
         id={`pt-${step.key}-crd`}
         label="Capital restant dû"
@@ -407,10 +421,11 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
               {/* Montant remboursé, positif : « −953 € de capital remboursé » se contredisait. */}
               <Money value={repaid} currency={currency} />
             </Chip>
-            <span>de capital remboursé, estimé d'après ton prêt</span>
+            <span>de capital remboursé, estimé d'après tes relevés</span>
           </div>
         )}
       </Field>
+      )}
       <Card className="pt-total">
         <span className="u-muted">
           {step.owners.length > 1 ? "Part du foyer" : "Ta part nette"} ({fmtPct(step.share * 100, { decimals: 0 })})

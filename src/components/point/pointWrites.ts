@@ -13,7 +13,8 @@ import { nextAvgCost, type PointStep } from "./pointModel";
 export type StepValues =
   | { kind: "cash"; balance: number; contribution: number }
   | { kind: "portfolio"; cash: number; contribution: number; shares: number[] }
-  | { kind: "property"; value: number; crd: number };
+  /** `crd` null : le bien a un prêt, son échéancier fait foi (rien n'est envoyé). */
+  | { kind: "property"; value: number; crd: number | null };
 
 /** Ce qu'une étape a écrit : refaite (retour arrière), elle le remplace. */
 export interface SavedStep {
@@ -34,7 +35,7 @@ function plan(step: PointStep, values: StepValues, ctx: Ctx): { profileId: strin
     return {
       profileId: mine.profileId,
       op: valuationOp({
-        date: ctx.today, value: values.value, crd: values.crd,
+        date: ctx.today, value: values.value, ...(values.crd != null ? { crd: values.crd } : {}),
         targets: step.refs.map((r) => ({ profile_id: r.profileId, property_id: r.localId })),
       }),
     };
