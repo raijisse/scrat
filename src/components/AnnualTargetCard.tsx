@@ -1,4 +1,8 @@
 import { progressLabel, type AnnualSummary } from "../utils/objectives";
+import { roundParts } from "../utils/growth";
+
+/** « Livret A », « LEP et PEA », « LEP, PEA et AV ». */
+const joinLabels = (l: string[]) => (l.length <= 1 ? l[0] ?? "" : `${l.slice(0, -1).join(", ")} et ${l[l.length - 1]}`);
 import { fmtPct } from "../utils/format";
 import { Card, CardFoot, CardHeader, EmptyState, Gauge, Legend, Money, StackedBar } from "./ui";
 import "./AnnualTargetCard.css";
@@ -29,14 +33,19 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
       </Card>
     );
   }
-  const remaining = total.target - total.current;
+  // prévu = progression comptée (vers les cibles) + reste ; un compte qui
+  // dépasse sa cible le fait « en plus » et ne réduit pas le reste des autres.
+  const beyond = Math.abs(total.beyond) >= 1 ? total.beyond : 0;
+  const market = total.done - total.saved;
+  // Arrondis à l'euro qui somment exactement au prévu affiché.
+  const [counted, remaining] = roundParts([total.counted, total.remaining], total.planned);
   return (
     <Card stretch className="annual-card">
       <CardHeader title={`Objectif ${year}`} sub={<>Solde visé au 31 décembre : <Money value={total.target} currency={currency} /></>} />
       <div className="annual-figures">
-        <Money value={total.done} signed currency={currency} size="lg" />
+        <Money value={counted} signed currency={currency} size="lg" />
         <span className="annual-of">
-          depuis janvier, sur <Money value={total.planned} currency={currency} /> prévus
+          depuis janvier, sur <Money value={Math.round(total.planned)} currency={currency} /> prévus
         </span>
       </div>
       <Gauge
@@ -46,15 +55,39 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         start={progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 }))}
         end={<>base au 1er janvier : <Money value={total.base} currency={currency} /></>}
       />
+      {beyond !== 0 && (
+        <p className="annual-beyond">
+          {beyond > 0 ? (
+            <>
+              En plus : <Money value={beyond} signed currency={currency} /> au-delà de{" "}
+              {total.beyondLabels.length > 1 ? "leur cible" : "la cible"}
+              {total.beyondLabels.length > 0 && <> de {joinLabels(total.beyondLabels)}</>}. Un compte qui dépasse son
+              objectif ne réduit pas le reste des autres.
+            </>
+          ) : (
+            <>
+              <Money value={beyond} signed currency={currency} /> sur des comptes restés au-dessus de leur cible : non
+              compté dans la progression.
+            </>
+          )}
+        </p>
+      )}
       {/* D'où vient la progression : l'épargne (violet) et le marché (vert/rouge). */}
       <div className="annual-split">
-        <span className="label-micro">D'où vient la progression</span>
+        <span className="label-micro">
+          D'où vient la progression
+          {beyond !== 0 && (
+            <>
+              {" "}· <Money value={total.done} signed currency={currency} /> au total
+            </>
+          )}
+        </span>
         <StackedBar
           height={6}
           label="Épargne versée et effet marché depuis janvier"
           segments={[
             { value: total.saved, kind: "savings", label: "Épargne versée" },
-            { value: total.done - total.saved, kind: total.done - total.saved < 0 ? "loss" : "gain", label: "Effet marché" },
+            { value: market, kind: market < 0 ? "loss" : "gain", label: "Effet marché" },
           ]}
         />
         <Legend
@@ -62,11 +95,11 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
           items={[
             { kind: "savings", label: "Épargne versée", amount: total.saved, signed: true },
             {
-              kind: total.done - total.saved < 0 ? "loss" : "gain",
+              kind: market < 0 ? "loss" : "gain",
               label: "Effet marché",
-              amount: total.done - total.saved,
+              amount: market,
               signed: true,
-              tone: total.done - total.saved < 0 ? "neg" : "pos",
+              tone: market < 0 ? "neg" : "pos",
             },
           ]}
         />
@@ -75,8 +108,8 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         <p className="annual-caption">
           {remaining > 0 ? (
             <>
-              Reste <Money value={remaining} currency={currency} /> pour atteindre l'objectif : versements et
-              marchés y comptent tous les deux.
+              Reste <Money value={remaining} currency={currency} /> pour atteindre l'objectif, compte par
+              compte : versements et marchés y comptent tous les deux.
             </>
           ) : (
             "Objectif de l'année atteint."

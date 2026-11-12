@@ -1,5 +1,5 @@
 import type { Account, DashboardData, Projection, Property, PropertyUpdate } from "../types";
-import { valueAt } from "./growth";
+import { accountPeriod } from "./growth";
 import {
   computeMonthlyContributions, computeMonthlyCrdDelta, computeSavingsMonthlyGrowth, computeYearlyCheckpoints,
   monthsToTargetWithInterest, type YearlyCheckpoint,
@@ -36,10 +36,22 @@ export interface AnnualRow {
   reached: boolean;
 }
 
+export interface AnnualTotal extends Omit<AnnualRow, "accountId" | "label" | "baseSince"> {
+  /** Ce qu'il reste pour amener chaque compte à sa cible : Σ max(0, cible − solde). */
+  remaining: number;
+  /** Progression comptée vers les cibles : planned − remaining (pct = counted / planned). */
+  counted: number;
+  /** Progression au-delà des cibles (done − counted) : un compte qui dépasse la
+   *  sienne ne réduit pas le reste des autres. */
+  beyond: number;
+  /** Comptes qui dépassent leur cible pendant l'année (libellés). */
+  beyondLabels: string[];
+}
+
 export interface AnnualSummary {
   rows: AnnualRow[];
   /** Somme sur les comptes qui ont un objectif. */
-  total: Omit<AnnualRow, "accountId" | "label" | "baseSince"> | null;
+  total: AnnualTotal | null;
 }
 
 function progress(done: number, planned: number, target: number): { pct: number | null; reached: boolean } {
@@ -52,51 +64,50 @@ function progress(done: number, planned: number, target: number): { pct: number 
 
 /**
  * Objectifs de l'année, un seul pourcentage et une seule base (calc03/ux-d08) :
- * « +X € depuis janvier sur Y € prévus (Z %) ». La base est la valeur tenue
- * du compte au 31 décembre (account_history, step-hold, titres valorisés) —
- * jamais un instantané partiel où les titres manquants valaient 0. Un compte
- * entré dans le suivi en cours d'année part de son premier relevé (hors
- * versement du même jour) : son arrivée n'est pas une progression.
+ * « +X € depuis janvier sur Y € prévus (Z %) ». Base, versements et effet
+ * marché : la définition de la décomposition de l'année (accountPeriod du
+ * 1er janvier au 31 décembre) — valeur tenue au 1er janvier, titres valorisés,
+ * jamais un instantané partiel. Un compte entré dans le suivi en cours
+ * d'année part de son premier relevé (hors versement du même jour) : son
+ * arrivée n'est pas une progression.
  */
 export function annualObjectives(data: AnnualData, year: number): AnnualSummary {
-  const dec31 = `${year - 1}-12-31`;
+  const from = `${year}-01-01`;
+  const to = `${year}-12-31`;
   const rows: AnnualRow[] = data.accounts.map((a: Account) => {
-    const s = data.account_history[a.id] ?? [];
-    let base: number;
-    let baseSince: string | null = null;
-    if (s.length && s[0].date <= dec31) base = valueAt(s, dec31);
-    else if (s.length) {
-      baseSince = s[0].date;
-      const sameDay = data.entries
-        .filter((e) => e.account_id === a.id && e.date === s[0].date)
-        .reduce((t, e) => t + e.contribution, 0);
-      base = s[0].total - sameDay;
-    } else base = a.initial_balance;
-    const current = s.length
-      ? s[s.length - 1].total
-      : data.projection?.per_account.find((p) => p.account_id === a.id)?.current_balance ?? a.initial_balance;
+    const p = accountPeriod(data.account_history[a.id], data.entries, a.id, from, to);
+    const base = p ? p.start + p.ajoute : a.initial_balance;
+    const current = p ? p.end : data.projection?.per_account.find((x) => x.account_id === a.id)?.current_balance ?? a.initial_balance;
+    const saved = p ? p.versements : 0;
     const target = a.target > 0 ? a.target : 0;
     const done = current - base;
     const planned = target - base;
-    // Versements après la base ; le versement du jour d'entrée dans le suivi,
-    // exclu de la base, en fait partie.
-    const saved = data.entries
-      .filter((e) => e.account_id === a.id && (baseSince ? e.date >= baseSince : e.date > dec31))
-      .reduce((t, e) => t + e.contribution, 0);
-    return { accountId: a.id, label: a.label, target, base, baseSince, current, done, saved, planned, ...progress(done, planned, target) };
+    return { accountId: a.id, label: a.label, target, base, baseSince: p?.addedOn ?? null, current, done, saved, planned, ...progress(done, planned, target) };
   });
   const withGoal = rows.filter((r) => r.target > 0);
   if (withGoal.length === 0) return { rows, total: null };
-  const sum = (k: "target" | "base" | "current") => withGoal.reduce((t, r) => t + r[k], 0);
-  const target = sum("target");
-  const base = sum("base");
-  const current = sum("current");
-  // Total prévu = somme des progressions prévues POSITIVES : un compte déjà
-  // au-dessus de son objectif ne réduit pas l'effort attendu ailleurs.
-  const planned = withGoal.reduce((t, r) => t + Math.max(0, r.planned), 0);
+  const sum = (f: (r: AnnualRow) => number) => withGoal.reduce((t, r) => t + f(r), 0);
+  const target = sum((r) => r.target);
+  const base = sum((r) => r.base);
+  const current = sum((r) => r.current);
+  // Prévu et reste, bornés compte par compte de la même façon : un compte déjà
+  // au-dessus de son objectif ne réduit ni l'effort prévu ni le reste ailleurs.
+  // D'où prévu = progression comptée + reste, et le dépassement à part.
+  const planned = sum((r) => Math.max(0, r.planned));
+  const remaining = sum((r) => Math.max(0, r.target - r.current));
+  const counted = planned - remaining;
   const done = current - base;
-  const saved = withGoal.reduce((t, r) => t + r.saved, 0);
-  return { rows, total: { target, base, current, done, saved, planned, ...progress(done, planned, target) } };
+  const saved = sum((r) => r.saved);
+  const beyondLabels = withGoal.filter((r) => r.current > r.target && r.current > r.base).map((r) => r.label);
+  const reached = remaining <= 0;
+  return {
+    rows,
+    total: {
+      target, base, current, done, saved, planned, remaining, counted, beyond: done - counted, beyondLabels,
+      pct: planned > 0 ? (counted / planned) * 100 : null,
+      reached,
+    },
+  };
 }
 
 /**

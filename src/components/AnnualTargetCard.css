@@ -14,6 +14,12 @@
   font-size: var(--fs-3);
   color: var(--text-secondary);
 }
+.annual-beyond {
+  margin: 0;
+  font-size: var(--fs-2);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
 .annual-split {
   display: flex;
   flex-direction: column;

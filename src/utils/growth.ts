@@ -1,4 +1,4 @@
-import type { Account, DailyPoint, DashboardData, EnvelopeType, PeriodPerf, Property, PropertyUpdate } from "../types";
+import type { Account, DailyPoint, DashboardData, Entry, EnvelopeType, PeriodPerf, Property, PropertyUpdate } from "../types";
 import type { RichText } from "./richText";
 
 /**
@@ -116,6 +116,37 @@ export interface PeriodBreakdown {
   addedPropertyIds: string[];
 }
 
+/**
+ * Variation d'UN compte sur ]from, to] — la seule définition, partagée par la
+ * décomposition du patrimoine (decompose) et l'objectif de l'année
+ * (annualObjectives) : départ = valeur tenue à `from` (flux du jour compris),
+ * versements datés de ]from, to], compte entré dans le suivi pendant la
+ * période = son premier solde hors versement du même jour (`ajoute`), effet
+ * marché = le reste. null sans historique.
+ */
+export function accountPeriod(
+  series: DailyPoint[] | undefined,
+  entries: Pick<Entry, "account_id" | "date" | "contribution">[],
+  accountId: string,
+  from: string,
+  to: string,
+): Omit<AccountBreakdown, "accountId" | "kind"> & { addedOn: string | null } | null {
+  if (!series?.length) return null;
+  const start = valueAt(series, from);
+  const end = valueAt(series, to);
+  const first = series[0].date;
+  let versements = 0;
+  let sameDayAsStart = 0;
+  for (const e of entries) {
+    if (e.account_id !== accountId) continue;
+    if (e.date > from && e.date <= to) versements += e.contribution;
+    if (e.date === first) sameDayAsStart += e.contribution;
+  }
+  const added = from < first && first <= to;
+  const ajoute = added ? series[0].total - sameDayAsStart : 0;
+  return { start, end, versements, ajoute, marche: end - start - versements - ajoute, addedOn: added ? first : null };
+}
+
 type Data = Pick<
   DashboardData,
   "accounts" | "entries" | "history" | "account_history" | "properties" | "property_updates"
@@ -141,29 +172,14 @@ export function decompose(data: Data, from: string, to: string): PeriodBreakdown
   let ajoutes = 0;
 
   for (const acc of data.accounts) {
-    const s = data.account_history[acc.id];
-    if (!s?.length) continue;
-    const a0 = valueAt(s, from);
-    const a1 = valueAt(s, to);
-    let contrib = 0;
-    let sameDayAsStart = 0;
-    const first = s[0].date;
-    for (const e of data.entries) {
-      if (e.account_id !== acc.id) continue;
-      if (e.date > from && e.date <= to) contrib += e.contribution;
-      if (e.date === first) sameDayAsStart += e.contribution;
-    }
-    let ajoute = 0;
-    if (from < first && first <= to) {
-      ajoute = s[0].total - sameDayAsStart;
-      addedAccountIds.push(acc.id);
-    }
+    const p = accountPeriod(data.account_history[acc.id], data.entries, acc.id, from, to);
+    if (!p) continue;
+    if (p.addedOn) addedAccountIds.push(acc.id);
     const kind = valuationKind(acc);
-    const marche = a1 - a0 - contrib - ajoute;
-    versements += contrib;
-    ajoutes += ajoute;
-    bucket[kind] += marche;
-    perAccount.push({ accountId: acc.id, kind, start: a0, end: a1, versements: contrib, ajoute, marche });
+    versements += p.versements;
+    ajoutes += p.ajoute;
+    bucket[kind] += p.marche;
+    perAccount.push({ accountId: acc.id, kind, start: p.start, end: p.end, versements: p.versements, ajoute: p.ajoute, marche: p.marche });
   }
 
   let capitalRembourse = 0;
