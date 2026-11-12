@@ -63,17 +63,21 @@ export function IncomeCard({ rows, currency, className }: { rows: MonthIncome[];
           {interest >= 0.5 && <p className="u-note inc-note">Intérêts courus chaque mois, versés le 31/12.</p>}
         </div>
       </div>
-      <table className="sr-only">
-        <caption>Revenus par mois, 12 derniers mois</caption>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.month}>
-              <th scope="row">{monthLabel(r.month)}</th>
-              <td>{detail(r)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* Masquée par son conteneur : une table ignore height et overflow, en
+          .sr-only elle gardait sa hauteur et allongeait la page sous la carte. */}
+      <div className="sr-only">
+        <table>
+          <caption>Revenus par mois, 12 derniers mois</caption>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.month}>
+                <th scope="row">{monthLabel(r.month)}</th>
+                <td>{detail(r)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }
