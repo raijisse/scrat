@@ -168,7 +168,8 @@ export function exitTax(data: FiscalData, members: Member[]): ExitTaxSummary {
   return { lines, exempt, others, totalTax: lines.reduce((s, l) => s + l.tax, 0) };
 }
 
-/** « PEA 1 103 € · CTO 749 € » : l'impôt latent regroupé par enveloppe. */
+/** « PER 1 571 € · PEA 1 103 € · CTO 749 € » : l'impôt latent par enveloppe,
+ *  les trois plus lourdes (le tableau détaille le reste). */
 export function exitTaxByType(summary: ExitTaxSummary): RichText {
   const byType = new Map<string, number>();
   for (const l of summary.lines) {
@@ -177,7 +178,7 @@ export function exitTaxByType(summary: ExitTaxSummary): RichText {
     byType.set(k, (byType.get(k) ?? 0) + l.tax);
   }
   const out: RichText = [];
-  [...byType.entries()].forEach(([k, v], i) => {
+  [...byType.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([k, v], i) => {
     if (i > 0) out.push(" · ");
     out.push(`${k} `, { money: v });
   });

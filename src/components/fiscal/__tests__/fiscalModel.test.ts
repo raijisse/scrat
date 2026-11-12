@@ -163,9 +163,10 @@ describe("exitTax", () => {
     expect(s.lines.find((l) => l.accountId === "camille:pea")!.regime).toBe("pfu");
   });
 
-  it("regroupe l'impôt par enveloppe pour la tuile", () => {
+  it("regroupe l'impôt par enveloppe pour la tuile : les trois plus lourdes", () => {
     const parts = exitTaxByType(exitTax(foyer(), MEMBERS));
-    expect(parts.filter((p) => typeof p === "string" && p !== " · ")).toEqual(["PEA ", "AV ", "PER ", "CTO ", "PEE "]);
+    // PER 1 571 · PEA 1 103 · CTO 749 ; AV 258 et PEE 118 restent dans le tableau.
+    expect(parts.filter((p) => typeof p === "string" && p !== " · ")).toEqual(["PER ", "PEA ", "CTO "]);
   });
 });
 
