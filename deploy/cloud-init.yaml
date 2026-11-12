@@ -34,6 +34,8 @@ write_files:
           environment:
             SCRAT_DATA_DIR: /data
             SCRAT_CACHE_DIR: /data/cache
+            # json par défaut ; sqlite via /opt/scrat/.env (docs/runbook-bascule-sqlite.md)
+            SCRAT_STORAGE: ${SCRAT_STORAGE:-json}
 
 runcmd:
   # Répertoire de données sur le disque de boot (lui-même Block Storage persistant +

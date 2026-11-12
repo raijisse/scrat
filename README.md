@@ -91,7 +91,9 @@ Variante avancée, une petite VM joignable seulement via Tailscale :
 ## Sauvegarde et restauration
 
 - **Tout est dans `./data`.** Sauvegarder Scrat = copier ce dossier (Scrat arrêté ou non : chaque
-  fichier est écrit de façon atomique).
+  fichier est écrit de façon atomique). Avec le stockage SQLite (`SCRAT_STORAGE=sqlite`), la base en
+  marche se copie avec `docker compose exec scrat /app/scrat-server --backup-db /data/copie.db`, jamais
+  avec `cp`.
 - **Réglages › Données › Exporter** télécharge un fichier JSON avec tous les profils, comptes,
   opérations et foyers. Il ne contient **ni ton code d'accès ni les liens de partage**.
 - **Restaurer** remplace les données du serveur par celles d'un export. Avant d'écrire, Scrat copie
@@ -139,13 +141,23 @@ Les liens créés avant cette limite ouvrent encore tous les profils : ils sont 
 | Variable | Défaut | Rôle |
 |----------|--------|------|
 | `SCRAT_DATA_DIR` | — (obligatoire ; `/data` dans l'image) | dossier des données |
+| `SCRAT_STORAGE` | `json` | stockage : fichiers JSON, ou `sqlite` (une base `scrat.db` dans le dossier ; les JSON existants y sont importés au premier démarrage, sans être modifiés) |
+| `SCRAT_SQLITE_REIMPORT` | — | `1` : réimporter des JSON modifiés depuis l'import (l'ancienne base part dans `_backups/`) |
 | `SCRAT_BIND` | `127.0.0.1` (`0.0.0.0` dans l'image) | interface d'écoute |
 | `SCRAT_PORT` | port de `config.json` (`3001`) | port d'écoute |
 | `SCRAT_PUBLIC_URL` | `http://localhost:<port>` | adresse affichée dans le lien de première connexion |
 | `SCRAT_CACHE_DIR` | cache système (`/data/cache` dans l'image) | historique des cours (recalculable) |
 | `TZ` | `UTC` | fuseau horaire (`Europe/Paris` dans `compose.yaml`) |
 
-`GET /healthz` répond sans code d'accès (supervision) ; l'image Docker l'utilise pour son `HEALTHCHECK`.
+`GET /healthz` répond sans code d'accès (supervision) et indique le stockage (`json` ou `sqlite`) ;
+l'image Docker l'utilise pour son `HEALTHCHECK`.
+
+Commandes d'exploitation (`docker compose run --rm scrat <commande>`, ou `scrat-server --help`) :
+`--print-login-url` (réaffiche le lien de première connexion), `--verify-storage [--against-db]`
+(compare les JSON à SQLite, 0 écart = code 0), `--migrate-storage` (import des JSON, Scrat arrêté),
+`--dump-json <dossier>` (la base réécrite en JSON, retour arrière), `--backup-db <fichier>` (copie à
+chaud de la base), `--purge-orphans [--apply]`. Passer à SQLite et revenir en arrière :
+[docs/runbook-bascule-sqlite.md](docs/runbook-bascule-sqlite.md).
 
 ## Développement
 
