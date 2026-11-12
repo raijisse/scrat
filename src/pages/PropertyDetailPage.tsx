@@ -85,11 +85,11 @@ export function PropertyDetailPage() {
   );
 
   const columns: Column<PropertyUpdate>[] = [
-    { key: "date", header: "Date", width: "22%", render: (u) => fmtDate(u.date) },
-    { key: "valeur", header: "Valeur estimée", numeric: true, width: "22%", render: (u) => <Money value={u.estimated_value} currency={app.currency} /> },
-    { key: "crd", header: "Restant dû", numeric: true, width: "20%", render: (u) => <Money value={u.crd} currency={app.currency} /> },
-    { key: "paye", header: "Payé", numeric: true, width: "14%", hideBelow: "sm", render: (u) => <span className="pat-muted">{fmtPct(u.estimated_value > 0 ? ((u.estimated_value - u.crd) / u.estimated_value) * 100 : 0, { decimals: 0 })}</span> },
-    { key: "part", header: isFoyer && holders.length > 1 ? "Part nette (foyer)" : "Ta part nette", numeric: true, width: "22%", render: (u) => <Money value={share * (u.estimated_value - u.crd)} currency={app.currency} /> },
+    { key: "date", header: "Date", width: "24%", render: (u) => fmtDate(u.date) },
+    { key: "valeur", header: <span title="Valeur estimée du bien">Valeur</span>, numeric: true, width: "24%", render: (u) => <Money value={u.estimated_value} currency={app.currency} /> },
+    { key: "crd", header: <span title="Capital restant dû">Restant dû</span>, numeric: true, width: "22%", render: (u) => <Money value={u.crd} currency={app.currency} /> },
+    { key: "paye", header: "Payé", numeric: true, width: "10%", hideBelow: "sm", render: (u) => <span className="pat-muted">{fmtPct(u.estimated_value > 0 ? ((u.estimated_value - u.crd) / u.estimated_value) * 100 : 0, { decimals: 0 })}</span> },
+    { key: "part", header: <span title={isFoyer && holders.length > 1 ? "Part nette du foyer" : "Ta part nette"}>Part nette</span>, numeric: true, width: "20%", hideBelow: "sm", render: (u) => <Money value={share * (u.estimated_value - u.crd)} currency={app.currency} /> },
   ];
 
   return (
