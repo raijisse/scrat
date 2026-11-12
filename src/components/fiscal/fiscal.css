@@ -186,8 +186,14 @@
   right: 12px;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   pointer-events: none;
+}
+/* Sur le fond violet pâle, le tertiaire tombe sous AA en sombre (4,1:1). */
+.fisc-sim .num .cur,
+.fisc-sim .u-faint,
+.fisc-ceiling-callout .num .cur {
+  color: var(--text-secondary);
 }
 .fisc-sim-out {
   grid-column: 1 / -1;
@@ -372,6 +378,10 @@
 /* ─── Impôt de sortie ─────────────────────────────────────────────────── */
 .fisc-exit-note {
   margin-top: 12px;
+}
+.fisc-regime {
+  white-space: nowrap;
+  font-size: var(--fs-2);
 }
 
 /* ─── Parts du foyer ──────────────────────────────────────────────────── */

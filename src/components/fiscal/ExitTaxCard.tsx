@@ -72,7 +72,7 @@ export function ExitTaxCard({
     {
       key: "account",
       header: "Compte",
-      width: "33%",
+      width: "30%",
       render: (r) => <Cell2 main={r.label} sub={r.sub} strong />,
       total: <span className="u-strong">Total estimé</span>,
     },
@@ -87,9 +87,9 @@ export function ExitTaxCard({
     {
       key: "regime",
       header: "Régime",
-      width: "18%",
+      width: "21%",
       hideBelow: "sm",
-      render: (r) => <span className="u-muted">{r.kind === "line" ? r.regime : r.kind === "exempt" ? "exonérés" : "non estimé"}</span>,
+      render: (r) => <span className="u-muted fisc-regime">{r.kind === "line" ? r.regime : r.kind === "exempt" ? "exonérés" : "non estimé"}</span>,
     },
     {
       key: "tax",
