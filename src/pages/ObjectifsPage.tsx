@@ -22,7 +22,7 @@ import "./ObjectifsPage.css";
 export function ObjectifsPage() {
   const {
     ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, currency, projectionInterestEnabled,
-    projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload, plans = [],
+    projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload, plans = [], allPositions = [],
   } = useAppData();
   const { isFoyer, members } = useScope();
   const write = useWriteProfile();
@@ -39,7 +39,7 @@ export function ObjectifsPage() {
   );
   const rate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
   // Les plans actifs d'un compte remplacent son rythme moyen dans toutes les projections de la page.
-  const planned = useMemo(() => withPlans(projection, plans, todayLocalIso()), [projection, plans]);
+  const planned = useMemo(() => withPlans(projection, plans, todayLocalIso(), allPositions), [projection, plans, allPositions]);
   const livrets = useMemo(
     () => livretStreams(accounts, planned.projection, envelopeSummaries, todayLocalIso()),
     [accounts, planned, envelopeSummaries],

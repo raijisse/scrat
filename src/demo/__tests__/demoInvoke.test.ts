@@ -475,6 +475,7 @@ describe("démo : couverture des commandes", () => {
       delete_plan: { planId: planA.id },
       confirm_plan_occurrence: { planId: planB.id, date: "2026-11-05" },
       skip_plan_occurrence: { planId: planB.id, date: "2026-10-05" },
+      unskip_plan_occurrence: { planId: planB.id, date: "2026-10-05" },
       confirm_plan_occurrences: { items: [{ plan_id: planC.id, date: "2026-10-06" }, { plan_id: planC.id, date: "2026-11-06" }] },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
@@ -799,6 +800,46 @@ describe("démo : versements programmés", () => {
     });
     expect(done.map((c) => c.operation.kind)).toEqual(["buy", "deposit"]);
     expect((await all(invoke)).due_occurrences).toEqual([]);
+  });
+
+  // Revue lot 5, comme plan_ops.rs : déjà comptée, l'échéance se passe ; « Annuler » la remet.
+  it("un relevé après l'échéance la dit comptée : refusée à la confirmation, passée puis remise", async () => {
+    const invoke = withPlans();
+    expect((await all(invoke)).due_occurrences!.every((o) => !o.covered_by && !o.statement_same_day)).toBe(true);
+    const cash = cashOf(await all(invoke), "pea");
+    await invoke("apply_operation", { ops: [{ kind: "releve", account_id: "pea", date: "2026-11-08", balance: cash, contribution: 0, deductible: false }] });
+    const due = (await all(invoke)).due_occurrences!.find((o) => o.plan_id === DCA)!;
+    expect(due.covered_by).toEqual({ kind: "statement", date: "2026-11-08" });
+    await expect(invoke("confirm_plan_occurrence", { planId: DCA, date: "2026-11-05" })).rejects.toThrow(/déjà dans le relevé du 08\/11\/2026/);
+    await invoke("skip_plan_occurrence", { planId: DCA, date: "2026-11-05" });
+    expect((await all(invoke)).due_occurrences!.some((o) => o.plan_id === DCA)).toBe(false);
+    await invoke("unskip_plan_occurrence", { planId: DCA, date: "2026-11-05" });
+    expect((await all(invoke)).due_occurrences!.some((o) => o.plan_id === DCA)).toBe(true);
+    await expect(invoke("unskip_plan_occurrence", { planId: DCA, date: "2026-11-05" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("un relevé le jour même de l'échéance est signalé", async () => {
+    const invoke = withPlans();
+    const cash = cashOf(await all(invoke), "av");
+    await invoke("apply_operation", { ops: [{ kind: "releve", account_id: "av", date: "2026-11-10", balance: cash, contribution: 0, deductible: false }] });
+    const due = (await all(invoke)).due_occurrences!.find((o) => o.plan_id === AV)!;
+    expect(due).toMatchObject({ statement_same_day: true });
+    expect(due.covered_by).toBeUndefined();
+  });
+
+  it("la ligne ouverte par un achat part avec lui : son plan aussi", async () => {
+    const invoke = withPlans();
+    const [opened] = await invoke("apply_operation", {
+      ops: [{ kind: "buy", account_id: "pea", date: TODAY, new_line: { ticker: "WLD.PA", label: "World" }, shares: 1, price: 100, deposit: 100, paid: true }],
+    });
+    const line = (await all(invoke)).positions.find((p) => p.ticker === "WLD.PA")!.id;
+    const plan: RecurringPlan = await invoke("add_plan", {
+      plan: { account_id: "pea", kind: "buy", amount: 100, day_of_month: 12, start_date: TODAY, position_id: line, fees: { fixed: 0, pct: 0, min: 0 } },
+    });
+    await invoke("delete_operation", { operationId: opened.id });
+    const d = await all(invoke);
+    expect(d.positions.some((p) => p.id === line)).toBe(false);
+    expect(d.plans!.some((p) => p.id === plan.id)).toBe(false);
   });
 
   it("créer, mettre en pause, reprendre, supprimer ; la ligne supprimée emporte son plan", async () => {

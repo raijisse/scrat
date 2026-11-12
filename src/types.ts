@@ -550,6 +550,13 @@ export interface PlanProposal {
   remainder: number;
 }
 
+/** Ce qui contient déjà une échéance passée : un relevé du compte, ou le début
+ *  de l'historique des parts (absent : ligne sans historique). */
+export interface DueCoverage {
+  kind: "statement" | "shares_history";
+  date?: string;
+}
+
 export interface DueOccurrence {
   plan_id: string;
   account_id: string;
@@ -557,6 +564,10 @@ export interface DueOccurrence {
   date: string;
   amount: number;
   proposal: PlanProposal;
+  /** Déjà comptée : à passer, pas à confirmer. */
+  covered_by?: DueCoverage;
+  /** Un relevé du compte le même jour : confirmer peut compter deux fois. */
+  statement_same_day?: boolean;
 }
 
 /** Ce que l'utilisateur saisit d'un plan (`POST` et `PUT /api/plans/{profile}`). */

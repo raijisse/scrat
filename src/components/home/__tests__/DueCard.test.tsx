@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Account, DueOccurrence, Position, RecurringPlan } from "../../../types";
 import { ApiError } from "../../../api-error";
+import { ToastProvider } from "../../ui";
 
 // Chaque appel compte : un geste doit envoyer exactement une requête.
 const invoke = vi.fn();
@@ -72,12 +73,16 @@ describe("À confirmer : un geste, une requête", () => {
     expect(row("Assurance-vie Linxea")).toHaveTextContent(/Versement/);
   });
 
-  it("Confirmer : une requête, puis la relecture", async () => {
+  // Revue lot 5 : le serveur recalculerait sur son cache du moment ; on envoie ce qui est affiché.
+  it("Confirmer : une requête avec le cours, les parts et les frais affichés, puis la relecture", async () => {
     const { onDone } = setup([dca, av]);
     fireEvent.click(within(row("PEA Bourse Direct")).getByRole("button", { name: "Confirmer" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "p1", date: "2026-11-05" });
+    expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "p1", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } });
+    fireEvent.click(within(row("Assurance-vie Linxea")).getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    expect(invoke).toHaveBeenLastCalledWith("confirm_plan_occurrence", { planId: "p2", date: "2026-11-10" });
   });
 
   it("« Pas cette fois » : une requête", async () => {
@@ -94,7 +99,7 @@ describe("À confirmer : un geste, une requête", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrences", {
-      items: [{ plan_id: "p1", date: "2026-11-05" }, { plan_id: "p2", date: "2026-11-10" }],
+      items: [{ plan_id: "p1", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } }, { plan_id: "p2", date: "2026-11-10" }],
     });
   });
 
@@ -112,7 +117,7 @@ describe("À confirmer : un geste, une requête", () => {
     expect(within(r).getByLabelText("Parts")).toHaveValue("2");
     fireEvent.click(within(r).getByRole("button", { name: "Confirmer" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
-    expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "p1", date: "2026-11-05", overrides: { price: 370 } });
+    expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "p1", date: "2026-11-05", overrides: { price: 370, shares: 2, fees: 1.9 } });
   });
 
   it("une correction invalide bloque Confirmer et Tout confirmer, sans requête", () => {
@@ -135,7 +140,7 @@ describe("À confirmer : un geste, une requête", () => {
     fireEvent.change(within(r).getByLabelText("Cours"), { target: { value: "700" } });
     fireEvent.click(within(r).getByRole("button", { name: "Confirmer" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
-    expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "p1", date: "2026-11-05", overrides: { price: 700 } });
+    expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "p1", date: "2026-11-05", overrides: { price: 700, shares: 1, fees: 1.9 } });
   });
 
   it("un refus du serveur : une phrase, rien de relu", async () => {
@@ -171,9 +176,86 @@ describe("À confirmer : un geste, une requête", () => {
     expect(invoke).toHaveBeenLastCalledWith("confirm_plan_occurrences", {
       profileId: "camille",
       items: [
-        { profile_id: "camille", plan_id: "p1", date: "2026-11-05" },
+        { profile_id: "camille", plan_id: "p1", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } },
         { profile_id: "sam", plan_id: "p2", date: "2026-11-10" },
       ],
     });
+  });
+});
+
+describe("À confirmer : échéances déjà comptées, cours daté, « Annuler »", () => {
+  const sept: DueOccurrence = { ...dca, date: "2026-09-05", proposal: { ...dca.proposal, price_date: "2026-09-04" }, covered_by: { kind: "statement", date: "2026-11-03" } };
+  const oct: DueOccurrence = { ...dca, date: "2026-10-05", proposal: { ...dca.proposal, price_date: "2026-10-05" } };
+
+  // Revue lot 5 : une échéance avant le dernier relevé était proposée puis refusée, et bloquait « Tout confirmer ».
+  it("déjà dans un relevé : dite, passée seulement, hors pastille et hors « Tout confirmer »", async () => {
+    const { onDone } = setup([sept, oct, dca]);
+    expect(screen.getByRole("heading", { name: /À confirmer/ })).toHaveTextContent("2");
+    const r = screen.getAllByRole("listitem")[0];
+    expect(r).toHaveTextContent("5 sept. 2026 · dans le relevé du 3 nov. 2026");
+    expect(within(r).queryByRole("button", { name: "Confirmer" })).toBeNull();
+    expect(within(r).queryByRole("button", { name: /Corriger/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tout confirmer" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const [, sent] = invoke.mock.calls[0];
+    expect(sent.items.map((i: { date: string }) => i.date)).toEqual(["2026-10-05", "2026-11-05"]);
+    fireEvent.click(within(r).getByRole("button", { name: "Pas cette fois" }));
+    await waitFor(() => expect(invoke).toHaveBeenLastCalledWith("skip_plan_occurrence", { planId: "p1", date: "2026-09-05" }));
+  });
+
+  it("dans les parts : la date du début de leur historique, ou la ligne", () => {
+    setup([
+      { ...sept, covered_by: { kind: "shares_history", date: "2026-10-01" } },
+      { ...oct, covered_by: { kind: "shares_history" } },
+    ]);
+    const [a, b] = screen.getAllByRole("listitem");
+    expect(a).toHaveTextContent("dans les parts du 1er oct. 2026");
+    expect(b).toHaveTextContent("dans les parts de la ligne");
+    expect(screen.queryByRole("button", { name: "Tout confirmer" })).toBeNull();
+  });
+
+  it("un relevé le jour même est signalé ; le cours d'un autre jour est daté", () => {
+    setup([{ ...dca, statement_same_day: true, proposal: { ...dca.proposal, price_date: "2026-11-04" } }]);
+    const r = row("PEA Bourse Direct");
+    expect(r).toHaveTextContent("cours du 4 nov. 2026");
+    expect(r).toHaveTextContent("relevé le même jour");
+    expect(within(r).getByRole("button", { name: "Confirmer" })).toBeEnabled();
+  });
+
+  it("le cours du jour de l'échéance n'est pas daté une seconde fois", () => {
+    setup([dca]);
+    expect(row("PEA Bourse Direct")).not.toHaveTextContent("cours du");
+  });
+
+  it("« Pas cette fois » puis « Annuler » : l'échéance revient, une requête chacun", async () => {
+    invoke.mockResolvedValue(true);
+    const onDone = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ToastProvider>
+        <DueCard due={[av]} accounts={[account("av", "Assurance-vie Linxea", "assurance_vie")]} positions={[]} plans={[plan("p2", "av", "deposit", 150)]} currency="EUR" isFoyer={false} onDone={onDone} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pas cette fois" }));
+    const toast = screen.getByRole("status");
+    await waitFor(() => expect(toast).toHaveTextContent("Échéance du 10 nov. 2026 passée"));
+    invoke.mockClear();
+    fireEvent.click(within(toast).getByRole("button", { name: "Annuler" }));
+    await waitFor(() => expect(toast).toHaveTextContent("Annulé"));
+    expect(invoke.mock.calls).toEqual([["unskip_plan_occurrence", { planId: "p2", date: "2026-11-10" }]]);
+  });
+
+  it("Confirmer puis « Annuler » : l'opération est supprimée", async () => {
+    invoke.mockResolvedValue({ occurrence: {}, operation: { id: "op-1" } });
+    render(
+      <ToastProvider>
+        <DueCard due={[dca]} accounts={[account("pea", "PEA Bourse Direct", "pea")]} positions={[line]} plans={[plan("p1", "pea", "buy", 750)]} currency="EUR" isFoyer={false} onDone={vi.fn()} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
+    const toast = screen.getByRole("status");
+    await waitFor(() => expect(toast).toHaveTextContent("Échéance du 5 nov. 2026 confirmée"));
+    invoke.mockClear();
+    fireEvent.click(within(toast).getByRole("button", { name: "Annuler" }));
+    await waitFor(() => expect(invoke.mock.calls).toEqual([["delete_operation", { operationId: "op-1" }]]));
   });
 });

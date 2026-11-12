@@ -76,7 +76,7 @@ describe("ObjectifsPage", () => {
       id: "p1", account_id: "pea", kind: "buy", amount: 700, day_of_month: 5, start_date: "2026-01-05", paused: false,
       position_id: "cw8", fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "2026-01-01T00:00:00Z",
     };
-    mockData = { ...mockData, plans: [plan] } as typeof mockData;
+    mockData = { ...mockData, plans: [plan], allPositions: [{ id: "cw8" }] } as typeof mockData;
     renderPage();
     expect(card()).toHaveTextContent("Apports : programmés");
     // La pente des 12 derniers mois, avec les 700 € du plan à la place des 200 € moyens du PEA.

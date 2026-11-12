@@ -534,6 +534,11 @@ export function skipPlanOccurrence(profile: string, planId: string, date: string
   return postJson(`/api/plans/${profile}/${encodeURIComponent(planId)}/skip`, { date });
 }
 
+/** « Annuler » après « Pas cette fois » : l'échéance redevient due. */
+export function unskipPlanOccurrence(profile: string, planId: string, date: string): Promise<boolean> {
+  return postJson(`/api/plans/${profile}/${encodeURIComponent(planId)}/unskip`, { date });
+}
+
 /** « Tout confirmer » : les échéances en une écriture, tout ou rien. */
 export function confirmPlanOccurrences(profile: string, items: ConfirmItem[]): Promise<ConfirmedOccurrence[]> {
   return postJson(`/api/plan-confirmations/${profile}`, { items });

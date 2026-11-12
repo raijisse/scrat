@@ -7,9 +7,9 @@ import type {
 } from "../types";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
-import { coverageStart, lastAnchorDate, round2, round6 } from "../utils/operations";
+import { coverageStart, lastAnchorDate, round2, round6, statementDays } from "../utils/operations";
 import { loanView, validateAdjustment, validateInsurance, validateLoan } from "../utils/loans";
-import { dueDates, planDate, presetById, propose } from "../utils/plans";
+import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/plans";
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { ownersError } from "../utils/propertyOwners";
@@ -910,10 +910,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     for (const plan of d.plans ?? []) {
       const account = d.accounts.find((a) => a.id === plan.account_id);
       if (!account || (plan.kind === "buy" && !d.positions.some((p) => p.id === plan.position_id && p.account_id === account.id))) continue;
+      const statements = statementDays(plan.account_id, d.entries, d.operations ?? []);
       for (const date of dueDates(plan, occurrencesOf(pid), today())) {
         try {
           const proposal = propose(plan, account.envelope_type, closeOf(d, plan, date));
-          out.push({ plan_id: plan.id, account_id: plan.account_id, kind: plan.kind, date, amount: plan.amount, proposal });
+          const covered = coveredBy(d, plan.account_id, date, plan.kind === "buy" && proposal.shares !== 0, today());
+          out.push({
+            plan_id: plan.id, account_id: plan.account_id, kind: plan.kind, date, amount: plan.amount, proposal,
+            ...(covered ? { covered_by: covered } : statements.includes(date) ? { statement_same_day: true } : {}),
+          });
         } catch {
           /* proposition impossible : rien à confirmer */
         }
@@ -946,6 +951,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     } catch (e) {
       throw invalid((e as Error).message);
     }
+    const covered = coveredBy(d, plan.account_id, date, plan.kind === "buy" && proposal.shares !== 0, today());
+    if (covered) {
+      const where = covered.kind === "statement" ? "le relevé" : "les parts";
+      throw invalid(`Échéance du ${frDay(date)} déjà dans ${where}${covered.date ? ` du ${frDay(covered.date)}` : " de la ligne"} : passe-la`);
+    }
     const deductible = envelope === "per";
     const deposit: Op = { kind: "deposit", account_id: plan.account_id, date, amount: plan.amount, deductible };
     let op: Op;
@@ -974,6 +984,12 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     if (dropped.size === 0) return;
     d.plans = (d.plans ?? []).filter((p) => !dropped.has(p.id));
     occurrences[pid] = occurrencesOf(pid).filter((o) => !dropped.has(o.plan_id));
+  }
+
+  /** Un achat programmé suit sa ligne, partie avec l'achat qui l'avait ouverte (operations.rs). */
+  function dropPlansOfGoneLines(pid: string): void {
+    const d = profileData(pid);
+    dropPlansWhere(pid, (p) => !!p.position_id && !d.positions.some((l) => l.id === p.position_id));
   }
 
   // --- propriétaires d'un bien (property_ops.rs) : une copie par propriétaire,
@@ -1610,7 +1626,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           undoOp(pid, id);
           releaseOccurrence(pid, id);
         }
-        return ops.map((op) => applyOp(pid, op, newId()));
+        const created = ops.map((op) => applyOp(pid, op, newId()));
+        dropPlansOfGoneLines(pid);
+        return created;
       }));
     },
     update_operation: ({ profileId, operationId, op, expectedCash }) => {
@@ -1629,6 +1647,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           moved.created_at = record.created_at;
           h.operations!.splice(Math.min(at, h.operations!.length), 0, moved);
         }
+        dropPlansOfGoneLines(pid);
         return next;
       }));
     },
@@ -1637,6 +1656,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       atomically(() => {
         undoOp(pid, operationId);
         releaseOccurrence(pid, operationId);
+        dropPlansOfGoneLines(pid);
       });
       return true;
     },
@@ -1673,6 +1693,17 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const occurrence: PlanOccurrence = { plan_id: plan.id, date, status: "skipped" };
       occurrencesOf(pid).push(occurrence);
       return clone(occurrence);
+    },
+    unskip_plan_occurrence: ({ profileId, planId, date }) => {
+      const pid = profileId || current;
+      planOf(pid, planId);
+      const at = occurrencesOf(pid).findIndex((o) => o.plan_id === planId && o.date === date);
+      if (at < 0) throw new ApiError(404, `Pas d'échéance passée le ${frDay(date)}`);
+      if (occurrencesOf(pid)[at].status === "confirmed") {
+        throw conflict(`Échéance du ${frDay(date)} confirmée : supprime son opération du journal du compte`);
+      }
+      occurrencesOf(pid).splice(at, 1);
+      return true;
     },
     confirm_plan_occurrences: ({ profileId, items }) => {
       if (items.length === 0) throw invalid("Aucune échéance à confirmer");

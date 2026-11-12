@@ -43,8 +43,8 @@ export function AppShell() {
     [accounts, entries, properties, propertyUpdates, today],
   );
 
-  // Échéances à confirmer : pastille de l'Accueil (rien pour un lien de partage).
-  const dueCount = reader ? 0 : dueOccurrences.length;
+  // Échéances à confirmer : pastille de l'Accueil (rien pour un lien de partage ; une échéance déjà dans un relevé se passe, ne se confirme pas).
+  const dueCount = reader ? 0 : dueOccurrences.filter((d) => !d.covered_by).length;
 
   // ⌘K / Ctrl+K ouvre/ferme la palette.
   useEffect(() => {

@@ -252,13 +252,23 @@ export function lastAnchorDate(
   operations: Pick<OperationRecord, "id" | "kind">[],
   except?: string,
 ): string | null {
+  const days = statementDays(accountId, entries, operations, except);
+  return days.length ? days[days.length - 1] : null;
+}
+
+/** Jours des soldes constatés du compte, croissants (operations.rs `statement_days`). */
+export function statementDays(
+  accountId: string,
+  entries: Entry[],
+  operations: Pick<OperationRecord, "id" | "kind">[],
+  except?: string,
+): string[] {
   const kinds = new Map(operations.map((o) => [o.id, o.kind]));
-  let last: string | null = null;
+  const days = new Set<string>();
   for (const e of entries) {
     if (e.account_id !== accountId || (except && e.operation_id === except)) continue;
     const kind = e.operation_id ? kinds.get(e.operation_id) : undefined;
-    const anchor = !e.operation_id || kind == null || kind === "correction" || kind === "releve";
-    if (anchor && (last === null || e.date > last)) last = e.date;
+    if (!e.operation_id || kind == null || kind === "correction" || kind === "releve") days.add(e.date);
   }
-  return last;
+  return [...days].sort();
 }

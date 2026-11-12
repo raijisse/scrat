@@ -6,7 +6,7 @@ vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock
 
 import {
   affordableShares, brokerOf, confirmAllDue, confirmDue, deletePlan, dueDates, feeFor, FEE_PRESETS, planDate, presetsFor, propose,
-  savePlan, skipDue, withPlans,
+  plannedMonthly, savePlan, skipDue, withPlans,
 } from "../plans";
 
 beforeEach(() => {
@@ -151,23 +151,49 @@ describe("plans : apports mensuels de la projection", () => {
     total_current: 0, total_target: 0, estimated_target_date: null,
   });
 
+  const lines = [{ id: "cw8" }];
+
   it("sans plan actif : le rythme moyen", () => {
     const p = projection([["pea", 355]]);
-    expect(withPlans(p, [], "2026-11-12")).toEqual({ projection: p, source: "pace", delta: 0 });
-    expect(withPlans(p, [plan(5, "2026-01-01", { paused: true })], "2026-11-12").source).toBe("pace");
-    expect(withPlans(p, [plan(5, "2026-01-01", { end_date: "2026-10-31" })], "2026-11-12").source).toBe("pace");
+    expect(withPlans(p, [], "2026-11-12", lines)).toEqual({ projection: p, source: "pace", delta: 0 });
+    expect(withPlans(p, [plan(5, "2026-01-01", { paused: true })], "2026-11-12", lines).source).toBe("pace");
+    expect(withPlans(p, [plan(5, "2026-01-01", { end_date: "2026-10-31" })], "2026-11-12", lines).source).toBe("pace");
   });
 
   it("les plans d'un compte remplacent son rythme ; les autres gardent le leur", () => {
     const plans = [plan(5, "2026-01-01", { amount: 750 }), plan(10, "2026-01-01", { id: "q", account_id: "av", kind: "deposit", amount: 150 })];
-    const only = withPlans(projection([["pea", 355], ["av", 100], ["ldds", 0]]), plans, "2026-11-12");
+    const only = withPlans(projection([["pea", 355], ["av", 100], ["ldds", 0]]), plans, "2026-11-12", lines);
     expect(only.source).toBe("plans");
     expect(only.delta).toBe(750 - 355 + 150 - 100);
     expect(only.projection!.per_account.map((a) => a.monthly_avg_contribution)).toEqual([750, 150, 0]);
     expect(only.projection!.per_account[0].monthly_avg_gain).toBe(10);
-    const mixed = withPlans(projection([["pea", 355], ["livret-a", 145.83]]), plans, "2026-11-12");
+    const mixed = withPlans(projection([["pea", 355], ["livret-a", 145.83]]), plans, "2026-11-12", lines);
     expect(mixed.source).toBe("mixed");
     expect(mixed.projection!.per_account[1].monthly_avg_contribution).toBe(145.83);
+  });
+
+  // Revue lot 5 : un achat sans sa ligne ne compte plus ; une fin proche réduit l'apport.
+  it("un achat dont la ligne a disparu ne compte pas", () => {
+    const p = projection([["pea", 355]]);
+    expect(withPlans(p, [plan(5, "2026-01-01", { amount: 750 })], "2026-11-12", [])).toEqual({ projection: p, source: "pace", delta: 0 });
+  });
+
+  it("une date de fin : l'apport moyen des 12 prochaines échéances", () => {
+    // Échéances du 5 : déc. 2026 → nov. 2027 ; la fin au 31 mars 2027 en garde 4 sur 12.
+    const ending = plan(5, "2026-01-01", { amount: 600, end_date: "2027-03-31" });
+    expect(plannedMonthly(ending, "2026-11-12")).toBe(200);
+    expect(plannedMonthly(plan(5, "2026-01-01", { amount: 600 }), "2026-11-12")).toBe(600);
+    expect(withPlans(projection([["pea", 355]]), [ending], "2026-11-12", lines).projection!.per_account[0].monthly_avg_contribution).toBe(200);
+  });
+
+  it("la date d'objectif suit le rythme des plans", () => {
+    const p: Projection = {
+      ...projection([["pea", 100]]),
+      per_account: [{ ...projection([["pea", 100]]).per_account[0], current_balance: 1000, target: 4000, estimated_target_date: "2028-11-12" }],
+    };
+    // (4 000 − 1 000) / (290 + 10) = 10 mois.
+    const got = withPlans(p, [plan(5, "2026-01-01", { amount: 290 })], "2026-11-12", lines).projection!.per_account[0];
+    expect(got.estimated_target_date).toBe("2027-09-12");
   });
 });
 

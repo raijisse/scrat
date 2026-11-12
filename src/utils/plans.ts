@@ -1,10 +1,11 @@
 import rules from "../rules/broker_fees.json";
 import { invoke } from "../invoke-adapter";
 import type {
-  Account, ConfirmedOccurrence, ConfirmItem, DueOccurrence, EnvelopeType, FeeModel, PlanFields, PlanKind, PlanOccurrence,
-  PlanOverrides, PlanProposal, Projection, RecurringPlan,
+  Account, AccountProjection, ConfirmedOccurrence, ConfirmItem, DashboardData, DueCoverage, DueOccurrence, EnvelopeType, FeeModel,
+  PlanFields, PlanKind, PlanOccurrence, PlanOverrides, PlanProposal, Position, Projection, RecurringPlan,
 } from "../types";
-import { localId, round2, type WriteTarget } from "./operations";
+import { addMonths } from "./loans";
+import { coverageStart, localId, round2, statementDays, type WriteTarget } from "./operations";
 
 /**
  * Versements programmés, côté front : le même calcul que src-tauri/src/plans.rs
@@ -103,6 +104,27 @@ export function dueDates(plan: RecurringPlan, occurrences: PlanOccurrence[], tod
   return out;
 }
 
+/**
+ * Ce qui contient déjà l'échéance `date` (plans.rs `covered_by`) : un relevé
+ * du compte après elle, ou (achat) un historique des parts qui commence après.
+ */
+export function coveredBy(
+  d: Pick<DashboardData, "entries" | "operations" | "positions">,
+  accountId: string,
+  date: string,
+  buys: boolean,
+  today: string,
+): DueCoverage | undefined {
+  const after = statementDays(accountId, d.entries, d.operations ?? []).find((day) => day > date);
+  if (after) return { kind: "statement", date: after };
+  if (!buys) return undefined;
+  const lines = d.positions.filter((p) => p.account_id === accountId);
+  if (lines.length === 0) return undefined;
+  const start = coverageStart(lines);
+  if (start != null) return date < start ? { kind: "shares_history", date: start } : undefined;
+  return date < today ? { kind: "shares_history" } : undefined;
+}
+
 /** Le plan propose-t-il encore des échéances ? (ni en pause, ni fini) */
 export function isActive(plan: RecurringPlan, today: string): boolean {
   return !plan.paused && !(plan.end_date && plan.end_date < today);
@@ -192,18 +214,51 @@ export const CONTRIBUTION_LABEL: Record<ContributionSource, string> = {
   pace: "Apports : rythme moyen",
 };
 
+/** Apport mensuel d'un plan, en moyenne sur ses 12 prochaines échéances : une fin proche le réduit. */
+export function plannedMonthly(plan: RecurringPlan, today: string): number {
+  if (!plan.end_date) return plan.amount;
+  let [year, month] = [+today.slice(0, 4), +today.slice(5, 7)];
+  let seen = 0;
+  let kept = 0;
+  while (seen < 12) {
+    const date = planDate(plan.day_of_month, year, month);
+    if (date >= today) {
+      seen++;
+      if (date <= plan.end_date) kept++;
+    }
+    [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+  }
+  return (plan.amount * kept) / 12;
+}
+
+/** Date d'objectif d'un compte à ce rythme (projection.rs, 10 ans au plus). */
+function targetDateAt(a: AccountProjection, monthly: number, today: string): string | null {
+  const remaining = a.target - a.current_balance;
+  if (remaining <= 0) return today;
+  const growth = monthly + a.monthly_avg_gain;
+  if (!(growth > 0)) return null;
+  const months = Math.ceil(remaining / growth);
+  return months > 120 ? null : addMonths(today, months);
+}
+
 /**
- * Les plans actifs d'un compte remplacent son rythme moyen de versement ;
- * les comptes sans plan gardent le leur. `delta` : l'écart d'apport mensuel
- * que cela fait (pour la tendance, qui contient déjà le rythme moyen).
+ * Les plans actifs d'un compte remplacent son rythme moyen de versement (et
+ * la date d'objectif qui en découle) ; les comptes sans plan gardent le leur.
+ * Un achat dont la ligne a disparu ne compte pas. `delta` : l'écart d'apport
+ * mensuel que cela fait (pour la tendance, qui contient déjà le rythme moyen).
  */
 export function withPlans(
   projection: Projection | null,
   plans: RecurringPlan[],
   today: string,
+  positions: Pick<Position, "id">[],
 ): { projection: Projection | null; source: ContributionSource; delta: number } {
+  const lines = new Set(positions.map((p) => p.id));
   const planned = new Map<string, number>();
-  for (const p of plans) if (isActive(p, today)) planned.set(p.account_id, (planned.get(p.account_id) ?? 0) + p.amount);
+  for (const p of plans) {
+    if (!isActive(p, today) || (p.kind === "buy" && !(p.position_id && lines.has(p.position_id)))) continue;
+    planned.set(p.account_id, (planned.get(p.account_id) ?? 0) + plannedMonthly(p, today));
+  }
   if (!projection || planned.size === 0) return { projection, source: "pace", delta: 0 };
   let delta = 0;
   let others = false;
@@ -214,7 +269,7 @@ export function withPlans(
       return a;
     }
     delta += monthly - a.monthly_avg_contribution;
-    return { ...a, monthly_avg_contribution: monthly };
+    return { ...a, monthly_avg_contribution: monthly, estimated_target_date: targetDateAt(a, monthly, today) };
   });
   return { projection: { ...projection, per_account }, source: others ? "mixed" : "plans", delta };
 }
@@ -250,6 +305,11 @@ export function confirmDue(due: DueOccurrence, overrides?: PlanOverrides, o: Wri
 
 export function skipDue(due: DueOccurrence, o: WriteTarget = {}): Promise<PlanOccurrence> {
   return invoke<PlanOccurrence>("skip_plan_occurrence", { ...target(o), planId: localId(due.plan_id, o.profileId), date: due.date });
+}
+
+/** « Annuler » après « Pas cette fois » : l'échéance redevient due. */
+export function unskipDue(due: Pick<DueOccurrence, "plan_id" | "date">, o: WriteTarget = {}): Promise<boolean> {
+  return invoke<boolean>("unskip_plan_occurrence", { ...target(o), planId: localId(due.plan_id, o.profileId), date: due.date });
 }
 
 /** « Tout confirmer » : une requête pour toutes, chacune vers son titulaire (vue foyer). */

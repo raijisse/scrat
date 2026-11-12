@@ -149,6 +149,8 @@ export interface CommandMap {
   delete_plan: { profileId?: string; planId: string };
   confirm_plan_occurrence: { profileId?: string; planId: string; date: string; overrides?: PlanOverrides };
   skip_plan_occurrence: { profileId?: string; planId: string; date: string };
+  /** « Annuler » après « Pas cette fois » : l'échéance redevient due. */
+  unskip_plan_occurrence: { profileId?: string; planId: string; date: string };
   /** « Tout confirmer » : une requête, tout ou rien (foyer : `items[].profile_id`). */
   confirm_plan_occurrences: { profileId?: string; items: ConfirmItem[] };
 
@@ -229,6 +231,7 @@ export const WEB_COMMANDS = [
   "delete_plan",
   "confirm_plan_occurrence",
   "skip_plan_occurrence",
+  "unskip_plan_occurrence",
   "confirm_plan_occurrences",
   "set_household",
   "delete_household",

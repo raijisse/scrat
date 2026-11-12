@@ -62,6 +62,14 @@
   white-space: normal;
   color: var(--red);
 }
+.due-warn {
+  color: var(--amber);
+}
+
+/* Échéance déjà comptée : la place de « Confirmer » reste, les montants restent alignés. */
+.due-placeholder {
+  visibility: hidden;
+}
 
 .due-amount {
   grid-area: amount;
@@ -116,7 +124,8 @@
   .due-actions .ui-btn {
     flex: 1;
   }
-  .due-gap {
+  .due-gap,
+  .due-placeholder {
     display: none;
   }
   .due-edit {

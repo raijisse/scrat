@@ -297,7 +297,7 @@ describe("Accueil — à confirmer", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Confirmer" }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(invokeMock).toHaveBeenCalledTimes(1);
-    expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "dca", date: "2026-11-05" });
+    expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "dca", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } });
   });
 });
 

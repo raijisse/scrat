@@ -530,6 +530,7 @@ mod tests {
         due_dates_before_the_shares_history_are_flagged,
         a_stale_close_is_not_proposed_the_price_must_be_typed,
         a_plan_does_not_outlive_its_line,
+        confirm_records_what_was_shown,
         a_skipped_due_date_can_be_put_back,
     );
 
@@ -544,6 +545,7 @@ mod tests {
         let flags: Vec<(NaiveDate, Option<NaiveDate>)> =
             listed.iter().map(|o| (o.date, o.covered_by.as_ref().and_then(|c| c.date))).collect();
         assert_eq!(
+            flags,
             [(d("2026-09-05"), Some(d("2026-10-01"))), (d("2026-10-05"), None), (d("2026-11-05"), None)],
             "septembre est dans le relevé du 1er octobre"
         );
@@ -644,6 +646,7 @@ mod tests {
                 label: "World".into(),
                 asset_class: None,
             }),
+            shares,
             price: 100.0,
             deposit: 100.0 * shares,
             paid: true,
@@ -681,6 +684,29 @@ mod tests {
         let found: Vec<(String, String)> =
             crate::storage::audit::data_orphans("regis", &data).into_iter().map(|o| (o.id, o.missing)).collect();
         assert_eq!(found, [(plan.id.clone(), format!("ligne {}", plan.position_id.clone().unwrap()))]);
+    }
+
+    /// Revue lot 5 : l'accueil montre la proposition sur le cache d'alors ; le
+    /// front renvoie cours, parts et frais affichés, enregistrés tels quels
+    /// même si le cache a changé depuis.
+    fn confirm_records_what_was_shown(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mut f = fields("pea", PlanKind::Buy, Some("cw8"));
+        f.start_date = d("2026-11-01");
+        f.day_of_month = 11;
+        let plan = add_plan(s, "regis", f).unwrap();
+        let mut shown_cache = PriceHistory::default();
+        shown_cache.merge_prices("CW8.PA", [(d("2026-11-10"), 98.0)].into_iter().collect());
+        let shown = crate::plans::due_occurrences(&regis(s), &shown_cache, today()).remove(0).proposal;
+        let mut cache_now = shown_cache.clone();
+        cache_now.merge_prices("CW8.PA", [(d("2026-11-11"), 126.0)].into_iter().collect());
+        let overrides = Overrides { price: shown.price, shares: shown.shares, fees: Some(shown.fees) };
+        let req = ConfirmRequest { date: d("2026-11-11"), overrides };
+        let done = confirm_occurrence(s, "regis", &plan.id, req, &cache_now, today()).unwrap();
+        let r = &done.operation.request;
+        let fees = r["fees"].as_f64().unwrap_or(0.0);
+        assert_eq!((r["price"].as_f64(), r["shares"].as_f64(), fees), (shown.price, shown.shares, shown.fees));
     }
 
     fn a_skipped_due_date_can_be_put_back(h: &dyn Harness) {

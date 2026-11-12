@@ -29,7 +29,7 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
     const d = data[m.id];
     const t = d?.ultimate_target ?? null;
     const rate = d?.projection_interest_enabled && (d.projection_interest_rate ?? 0) > 0 ? d.projection_interest_rate! : null;
-    const projection = d ? withPlans(d.projection, d.plans ?? [], localIsoDate(now)).projection : null;
+    const projection = d ? withPlans(d.projection, d.plans ?? [], localIsoDate(now), d.positions ?? []).projection : null;
     const model = d && t
       ? goalModel({
           target: t, netWorth: d.net_worth, projection, properties: d.properties, propertyUpdates: d.property_updates, loans: d.loans, rate, now,
