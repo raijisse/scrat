@@ -1,4 +1,4 @@
-import type { PropertyOwner, PropertyOwnerCopy } from "../types";
+import type { Household, Profile, PropertyOwner, PropertyOwnerCopy } from "../types";
 import { parseAmount } from "./parseAmount";
 import { joinNames } from "../ScopeContext";
 
@@ -11,6 +11,16 @@ import { joinNames } from "../ScopeContext";
 export function sharePct(x: number): string {
   const v = Math.round(x * 1000) / 10;
   return `${Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1).replace(".", ",")} %`;
+}
+
+/** Le profil puis ses co-déclarants (foyers dont il fait partie, profils connus). */
+export function householdMembers(profileId: string, households: Household[], profiles: Profile[]): string[] {
+  const out = [profileId];
+  for (const h of households) {
+    if (!h.declarants.some((d) => d.profile_id === profileId)) continue;
+    for (const d of h.declarants) if (!out.includes(d.profile_id) && profiles.some((p) => p.id === d.profile_id)) out.push(d.profile_id);
+  }
+  return out;
 }
 
 /** Le premier refus du serveur pour ces champs (property_ops.rs::checked), null s'ils passent. */

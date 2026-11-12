@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { foyerHouseholds, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { Avatar, Button, Card, CardHeader, Chip, DataTable, EmptyState, Glyph, KeyValueList, KpiStrip, Money, PageHeader, type Column } from "../components/ui";
@@ -7,6 +7,7 @@ import { patrimoinePath, propertyPath } from "../components/shell/routes";
 import { PropertyUpdateSheet } from "../components/PropertyForm";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { LoansSection } from "../components/patrimoine/LoansSection";
+import { EditPropertySheet, type PropertySaved } from "../components/patrimoine/PropertySheets";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { fmtDate, fmtPct } from "../utils/format";
 import { todayLocalIso } from "../utils/dates";
@@ -30,6 +31,8 @@ export function PropertyDetailPage() {
   const write = useWriteProfile();
   const owners = useOwners();
   const [updating, setUpdating] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const navigate = useNavigate();
   const today = todayLocalIso();
 
   const property = app.properties.find((p) => p.id === propertyId);
@@ -91,6 +94,17 @@ export function PropertyDetailPage() {
     );
   });
 
+  // Modifier le bien (nom, prix, propriétaires) : aussi en foyer, depuis la copie affichée.
+  const editTarget = isFoyer ? splitScopedId(property.id) : me ? { profileId: me, localId: property.id } : null;
+  const editButton = editTarget && !write.blocked ? (
+    <Button variant="secondary" icon="users" onClick={() => setEditing(true)}>Modifier le bien</Button>
+  ) : null;
+  const afterEdit = async ({ mine, kept }: PropertySaved) => {
+    await app.reload();
+    // En foyer, la copie retirée était celle de l'adresse : on suit une copie qui reste.
+    if (!mine && isFoyer && kept[0]) navigate(propertyPath(`${kept[0].profile_id}:${kept[0].property_id}`), { replace: true });
+  };
+
   const chooseProfile = write.reason === "foyer" ? (
     <Button variant="primary" icon="users" onClick={() => write.chooseProfile(splitScopedId(property.id)?.profileId)}>{write.chooseLabel}</Button>
   ) : undefined;
@@ -132,7 +146,7 @@ export function PropertyDetailPage() {
           <div className="acct-head-right">
             <div className="label-micro">{last || loans.length ? `Part nette au ${fmtDate(loans.length ? today : last!.date)}` : "Part nette"}</div>
             <Money value={net} currency={app.currency} className="acct-value" />
-            <div className="acct-head-actions">{action}</div>
+            <div className="acct-head-actions">{editButton}{action}</div>
           </div>
         }
       />
@@ -215,6 +229,16 @@ export function PropertyDetailPage() {
           currency={app.currency}
           onClose={() => setUpdating(false)}
           onSaved={() => void app.reload()}
+        />
+      )}
+      {editing && editTarget && (
+        <EditPropertySheet
+          profileId={editTarget.profileId}
+          propertyId={editTarget.localId}
+          label={property.label}
+          purchasePrice={property.purchase_price}
+          onClose={() => setEditing(false)}
+          onSaved={afterEdit}
         />
       )}
     </div>

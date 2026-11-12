@@ -5,7 +5,7 @@ import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeCon
 import { Avatar, Button, EmptyState, Glyph, PageHeader, Segmented } from "../components/ui";
 import { patrimoinePath, readPatrimoineFilters, type PatrimoineFilters } from "../components/shell/routes";
 import { AccountForm } from "../components/AccountForm";
-import { NewPropertySheet } from "../components/PropertyForm";
+import { NewPropertySheet } from "../components/patrimoine/PropertySheets";
 import { buildPatrimoine, GROUP_META, type PatrimoineData } from "../components/patrimoine/patrimoineModel";
 import { ClassGroupCard, EnvelopeGroupCard } from "../components/patrimoine/AccountGroupCard";
 import { PatrimoineSummary } from "../components/patrimoine/PatrimoineSummary";
