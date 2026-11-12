@@ -1,6 +1,5 @@
 import { useNavigate, useInRouterContext } from "react-router-dom";
 import { Card, CardHeader, Cell2, DataTable, InfoTip, Money, type Column } from "../ui";
-import { fmtPct } from "../../utils/format";
 import { accountPath, patrimoinePath } from "../shell/routes";
 import type { ExitTaxSummary, Member } from "./fiscalModel";
 
@@ -29,10 +28,9 @@ function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
   );
 }
 
-/** Tableau dense (greffe « Pro ») : ce que coûterait un retrait total, compte par compte. */
 /** Les règles du calcul, derrière l'icône du sous-titre. */
 const EXIT_TAX_INFO =
-  "Taux 2026 (LFSS 2026). PFU : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : gain = valeur − versements ; après 5 ans, PS seuls. CTO : plus-values latentes, moins-values déduites. Assurance-vie, PER, PEE et crypto : non estimés.";
+  "Taux 2026. PFU : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : PS seuls après 5 ans. Assurance-vie : 12,8 % + PS 17,2 % ; après 8 ans, abattement puis 7,5 %. PER : versements déduits à la TMI, gains au PFU. PEE : PS seuls. Crypto : PFU. PEL : non estimé.";
 
 export function ExitTaxCard({
   summary,
@@ -53,9 +51,9 @@ export function ExitTaxCard({
     kind: "line",
     id: l.accountId,
     label: l.label,
-    sub: foyer ? who(l.owner) : l.regime === "ps" ? "plus de 5 ans" : l.type === "cto" ? "compte-titres" : "moins de 5 ans",
+    sub: foyer ? who(l.owner) : l.sub,
     gain: l.gain,
-    regime: `${l.regime === "ps" ? "PS" : "PFU"} · ${fmtPct(l.rate, { ratio: true, decimals: 1 })}`,
+    regime: l.regimeText,
     tax: l.tax,
     net: l.net,
   }));

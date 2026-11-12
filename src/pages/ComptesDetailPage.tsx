@@ -20,9 +20,10 @@ import { OperationSheet, type OpTab } from "../components/patrimoine/OperationSh
 import { invokeAs } from "../components/point/pointWrites";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
 import {
-  ENVELOPE_LONG, ceilingOf, currentBalanceOf, exitTaxOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
-  maturityOf, perfViewOf, versedNet, PFU_RATE, SOCIAL_RATE, type PerfView,
+  ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
+  maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
 } from "../utils/accountRows";
+import { exitTaxes, exitTexts } from "../utils/exitTax";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
 import { computePeriodPerf } from "../utils/householdPerf";
@@ -97,11 +98,15 @@ export function ComptesDetailPage() {
   const ownEntries = app.entries.filter((e) => e.account_id === id);
   // Versé inconnu : premier relevé sans versement sur un compte parti de 0
   // (solde repris d'ailleurs). La plus-value « valeur − versé » serait fausse.
-  const firstEntry = [...ownEntries].sort((a, b) => a.date.localeCompare(b.date))[0];
-  const versedIncomplete = account.total_deposits == null && account.initial_balance === 0 && !!firstEntry && firstEntry.balance - firstEntry.contribution > 0.5;
-  const exitTax = versedIncomplete && account.envelope_type !== "cto"
-    ? null
-    : exitTaxOf(account, { value: balance, versed, lineGain: portfolio?.total_gain ?? 0, matured: !!m?.matured });
+  const unknownVersed = versedIncomplete(account, app.entries);
+  // Sur tous les comptes : l'abattement AV se répartit entre les contrats du titulaire.
+  const exitTax = exitTaxes(
+    {
+      accounts: app.accounts, entries: app.entries, portfolios: app.portfolios, projection: app.projection,
+      maturities: app.maturities, households: app.households, tax_savings: app.taxSavings,
+    },
+    (x) => (isFoyer ? splitScopedId(x)?.profileId ?? "" : ownerId),
+  ).get(id);
   const taxSaving = app.taxSavings.flatMap((s) => s.per_declarant).find((d) => d.profile_id === ownerId) ?? null;
   const year = today.slice(0, 4);
   const plan = fiscalPlan(account, maturity, { taxSaving, year });
@@ -182,28 +187,30 @@ export function ComptesDetailPage() {
     },
     {
       label: securities ? "Plus-value latente" : "Intérêts et gains",
-      value: <Money value={gain} currency={app.currency} size="lg" signed tone={versedIncomplete ? undefined : "auto"} />,
+      value: <Money value={gain} currency={app.currency} size="lg" signed tone={unknownVersed ? undefined : "auto"} />,
       info: "Valeur actuelle moins versé net.",
-      sub: versedIncomplete
+      sub: unknownVersed
         ? <span className="pat-badge--warn">versé incomplet : renseigne le total versé (⋯ › Modifier)</span>
         : versed > 0 ? <>{fmtPct((gain / versed) * 100, { signed: true })} du versé</> : undefined,
     },
   ];
-  if (exitTax) {
-    const rule = exitTax.socialOnly ? `prélèvements sociaux ${fmtPct(SOCIAL_RATE * 100)}` : `flat tax ${fmtPct(PFU_RATE * 100)}`;
-    const why = account.envelope_type === "cto"
-      ? "Flat tax sur la plus-value latente des lignes."
-      : exitTax.socialOnly
-        ? "Plan de plus de 5 ans : prélèvements sociaux seuls sur les gains."
-        : "Plan de moins de 5 ans : un retrait le clôture, flat tax sur les gains.";
+  if (exitTax?.estimated) {
+    const t = exitTexts(exitTax, account.envelope_type);
     kpis.push(
-      { label: "Impôt si retrait total", value: <Money value={exitTax.tax} currency={app.currency} size="lg" />, sub: `${rule} · estimé`, info: why },
+      { label: "Impôt si retrait total", value: <Money value={exitTax.tax} currency={app.currency} size="lg" />, sub: `${t.rule} · estimé`, info: t.why },
       {
         label: "Valeur nette de sortie",
         value: <Money value={balance - exitTax.tax} currency={app.currency} size="lg" />,
         info: `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`,
       },
     );
+  } else if (exitTax?.reason === "tmi") {
+    kpis.push({
+      label: "Impôt si retrait total",
+      value: <span className="u-faint">—</span>,
+      sub: "non estimé · TMI inconnue",
+      info: "Les versements déduits sont imposés à la TMI du foyer : renseigne ses revenus dans Fiscalité & foyer.",
+    });
   } else if (isRegulated(account.envelope_type) && account.envelope_type !== "pel") {
     kpis.push({ label: "Impôt si retrait total", value: <Money value={0} currency={app.currency} size="lg" />, sub: "exonéré" });
   }

@@ -12,8 +12,8 @@ import type {
 /**
  * Faits d'un compte, calculés une seule fois pour toutes les vues (tableau
  * Patrimoine, fiche compte) : solde, versé net, dernier relevé, plafond,
- * badge fiscal, impôt de sortie estimé, et quelle mesure de rendement on a le
- * droit d'afficher. Une seule définition par notion (finding code01).
+ * badge fiscal, et quelle mesure de rendement on a le droit d'afficher. Une
+ * seule définition par notion (finding code01).
  */
 
 // ─── Solde et versé ──────────────────────────────────────────────────────────
@@ -29,6 +29,16 @@ export function currentBalanceOf(account: Pick<Account, "id" | "initial_balance"
 export function versedNet(account: Pick<Account, "id" | "initial_balance" | "total_deposits">, entries: Entry[]): number {
   if (account.total_deposits != null) return account.total_deposits;
   return entries.reduce((t, e) => (e.account_id === account.id ? t + e.contribution : t), account.initial_balance);
+}
+
+/** Versé inconnu : premier relevé sans versement sur un compte parti de 0
+ *  (solde repris d'ailleurs) et sans total versé déclaré. « Valeur − versé »
+ *  serait faux. Même règle que le serveur (exit_tax.rs::versed_unknown). */
+export function versedIncomplete(account: Pick<Account, "id" | "initial_balance" | "total_deposits">, entries: Entry[]): boolean {
+  if (account.total_deposits != null || account.initial_balance !== 0) return false;
+  let first: Entry | null = null;
+  for (const e of entries) if (e.account_id === account.id && (first === null || e.date < first.date)) first = e;
+  return !!first && first.balance - first.contribution > 0.5;
 }
 
 /** Date de la dernière saisie du compte (« relevé »), null s'il n'y en a pas. */
@@ -116,41 +126,7 @@ export function ceilingOf(summary: EnvelopeSummary | undefined): CeilingView | n
 }
 
 // ─── Impôt de sortie ─────────────────────────────────────────────────────────
-
-/** Taux 2026, miroir de src-tauri/src/exit_tax.rs (PS 18,6 %, PFU 31,4 %). */
-export const SOCIAL_RATE = 0.186;
-export const PFU_RATE = 0.314;
-
-export interface ExitTax {
-  /** Gain imposable estimé (borné à 0 pour l'impôt). */
-  gain: number;
-  tax: number;
-  rate: number;
-  /** PEA mûr : prélèvements sociaux seuls. */
-  socialOnly: boolean;
-}
-
-/**
- * Impôt si retrait total, même modèle que le serveur (net_worth.latent_exit_tax) :
- * CTO = plus-value latente des lignes × PFU ; PEA / PEA-PME = (valeur − versé) ×
- * PS si plus de 5 ans, PFU sinon. Les autres enveloppes ne sont pas estimées
- * (null : on n'invente pas de fiscalité).
- */
-export function exitTaxOf(
-  account: Pick<Account, "envelope_type">,
-  o: { value: number; versed: number; lineGain: number; matured: boolean },
-): ExitTax | null {
-  let gain: number;
-  let rate: number;
-  if (account.envelope_type === "cto") {
-    gain = o.lineGain;
-    rate = PFU_RATE;
-  } else if (account.envelope_type === "pea" || account.envelope_type === "pea_pme") {
-    gain = o.value - o.versed;
-    rate = o.matured ? SOCIAL_RATE : PFU_RATE;
-  } else return null;
-  return { gain, tax: Math.max(0, gain) * rate, rate, socialOnly: rate === SOCIAL_RATE };
-}
+// Voir utils/exitTax.ts (une seule implémentation, miroir de exit_tax.rs).
 
 // ─── Rendement affichable ────────────────────────────────────────────────────
 

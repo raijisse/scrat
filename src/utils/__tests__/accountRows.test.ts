@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
-import type { Account, DashboardData, Entry, EnvelopeSummary, PerfStat, Portfolio } from "../../types";
-import camilleJson from "./fixtures/camille.all.json";
-import samJson from "./fixtures/sam.all.json";
+import type { Account, Entry, EnvelopeSummary, PerfStat, Portfolio } from "../../types";
 import {
-  buildAccountRows, ceilingOf, currentBalanceOf, exitTaxOf, lastReadingDate, maturityOf, perfViewOf, versedNet,
+  buildAccountRows, ceilingOf, currentBalanceOf, lastReadingDate, maturityOf, perfViewOf, versedIncomplete, versedNet,
 } from "../accountRows";
 
 const acc = (over: Partial<Account> = {}): Account => ({
@@ -58,36 +56,15 @@ describe("ceilingOf — plafonds réglementaires visibles (marc00, calc10)", () 
   });
 });
 
-describe("exitTaxOf — même modèle que le serveur", () => {
-  it("PEA de plus de 5 ans : prélèvements sociaux sur (valeur − versé)", () => {
-    const t = exitTaxOf(acc(), { value: 23602.38, versed: 17674, lineGain: 0, matured: true })!;
-    expect(t.socialOnly).toBe(true);
-    expect(t.tax).toBeCloseTo(5928.38 * 0.186, 2);
+describe("versedIncomplete — versé inconnu (même règle que exit_tax.rs)", () => {
+  it("compte parti de 0 dont le premier relevé est un solde sans versement", () => {
+    expect(versedIncomplete(acc(), [e("2026-03-01", 0, 1000), e("2026-01-01", 0, 5000)])).toBe(true);
   });
-  it("PEA récent : flat tax", () => {
-    expect(exitTaxOf(acc(), { value: 2000, versed: 1000, lineGain: 0, matured: false })!.tax).toBeCloseTo(314);
-  });
-  it("CTO : plus-value latente des lignes ; moins-value = 0 €", () => {
-    expect(exitTaxOf(acc({ envelope_type: "cto" }), { value: 0, versed: 0, lineGain: 1000, matured: false })!.tax).toBeCloseTo(314);
-    expect(exitTaxOf(acc({ envelope_type: "cto" }), { value: 0, versed: 0, lineGain: -50, matured: false })!.tax).toBe(0);
-  });
-  it("assurance-vie, PER, livret : non estimé", () => {
-    for (const t of ["assurance_vie", "per", "livret_a"] as const) expect(exitTaxOf(acc({ envelope_type: t }), { value: 1, versed: 0, lineGain: 0, matured: false })).toBeNull();
-  });
-  it("la somme par compte égale net_worth.latent_exit_tax des fixtures", () => {
-    for (const d of [camilleJson, samJson] as unknown as DashboardData[]) {
-      const matured = new Set(d.maturities.filter((m) => m.matured).map((m) => m.account_id));
-      const sum = d.accounts.reduce((t, a) => {
-        const x = exitTaxOf(a, {
-          value: currentBalanceOf(a, d.projection.per_account),
-          versed: versedNet(a, d.entries),
-          lineGain: d.portfolios[a.id]?.total_gain ?? 0,
-          matured: matured.has(a.id),
-        });
-        return t + (x?.tax ?? 0);
-      }, 0);
-      expect(sum).toBeCloseTo(d.net_worth.latent_exit_tax, 1);
-    }
+  it("premier relevé = un versement, solde initial ou total déclaré : connu", () => {
+    expect(versedIncomplete(acc(), [e("2026-01-01", 5000, 5000)])).toBe(false);
+    expect(versedIncomplete(acc({ initial_balance: 10 }), [e("2026-01-01", 0, 5000)])).toBe(false);
+    expect(versedIncomplete(acc({ total_deposits: 4000 }), [e("2026-01-01", 0, 5000)])).toBe(false);
+    expect(versedIncomplete(acc(), [])).toBe(false);
   });
 });
 

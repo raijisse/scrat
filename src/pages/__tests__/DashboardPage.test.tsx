@@ -166,7 +166,7 @@ describe("Accueil — héros", () => {
     renderHome();
     expect(screen.queryByRole("button", { name: /Net\*/ })).toBeNull();
     const link = screen.getByRole("link", { name: /Net de sortie/ });
-    expect(norm(link.textContent)).toMatch(/Net de sortie 249 289 € · 1 851 € d'impôt latent estimé/);
+    expect(norm(link.textContent)).toMatch(/Net de sortie 247 342 € · 3 798 € d'impôt latent estimé/);
     fireEvent.click(link);
     expect(screen.getByTestId("where")).toHaveTextContent("/fiscalite");
   });

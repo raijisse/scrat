@@ -66,7 +66,7 @@ describe("Patrimoine — vue foyer", () => {
     expect(screen.getByText("Foyer Camille & Sam · 10 comptes · 1 bien")).toBeInTheDocument();
     const summary = flat(screen.getByText("Patrimoine net").closest("section")?.textContent);
     expect(summary).toMatch(/251 141/);
-    expect(summary).toMatch(/Net de sortie.*249 289/);
+    expect(summary).toMatch(/Net de sortie.*247 342/);
   });
 
   it("groupes par montant décroissant, en tableau dense", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act, cleanup } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import type { DashboardData, Profile } from "../../types";
 import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
@@ -200,10 +200,25 @@ describe("Fiche compte — autres enveloppes", () => {
     expect(tabs).toEqual(["Versement", "Retrait", "Intérêts", "Correction"]);
   });
 
-  it("assurance-vie : pas d'impôt de sortie inventé", () => {
+  it("assurance-vie de moins de 8 ans : 12,8 % + PS 17,2 % sur le gain, estimé", () => {
     renderAt("av");
-    expect(screen.queryByText("Impôt si retrait total")).toBeNull();
+    // Gain 19 959,99 − (15 800 + 3 300) = 859,99 ; × 30 % = 258.
+    expect(kpi("Impôt si retrait total")).toContain("258");
+    expect(kpi("Impôt si retrait total")).toMatch(/12,8 % \+ PS 17,2 % · estimé/);
+    expect(kpi("Valeur nette de sortie")).toContain("19 702");
     expect(screen.getByText(/8 ans le 1er juin 2027/)).toBeInTheDocument();
+  });
+
+  it("PER : versements déduits à la TMI du foyer, gains en flat tax ; sans revenus, non estimé", () => {
+    renderAt("per");
+    // 5 000 versés réputés déduits × 30 % + 225,21 de gain × 31,4 % = 1 571.
+    expect(kpi("Impôt si retrait total")).toContain("1 571");
+    expect(kpi("Impôt si retrait total")).toMatch(/TMI 30 % \+ flat tax · estimé/);
+    cleanup();
+    app = { ...appFrom(camille), taxSavings: camille.tax_savings.map((s) => ({ ...s, complete: false })) };
+    renderAt("per");
+    expect(kpi("Impôt si retrait total")).toMatch(/— ?non estimé · TMI inconnue/);
+    expect(screen.queryByText("Valeur nette de sortie", { selector: "dt" })).toBeNull();
   });
 
   it("placement jamais réévalué : « — · non réévalué depuis le … » (rend06)", () => {

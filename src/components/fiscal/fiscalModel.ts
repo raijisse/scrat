@@ -3,6 +3,7 @@ import type {
 } from "../../types";
 import { ENVELOPE_LABELS } from "../../utils";
 import { lastCash } from "../../utils/cash";
+import { exitTaxes, exitTexts, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
 import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
 
@@ -12,9 +13,8 @@ import { accountPath } from "../shell/routes";
  * commande serveur en plus.
  */
 
-/** Taux 2026 (LFSS 2026), identiques à src-tauri/src/exit_tax.rs. */
-export const PFU_RATE = 0.314;
-export const SOCIAL_RATE = 0.186;
+/** Taux 2026 : une seule source, utils/exitTax.ts (miroir de exit_tax.rs). */
+export { PFU_RATE, SOCIAL_RATE } from "../../utils/exitTax";
 
 /** Plafonds de versement 2026, miroir de src-tauri/src/envelope_rules_2026.json
  *  (un test vérifie qu'ils ne divergent pas). Le front n'importe pas le JSON :
@@ -70,13 +70,6 @@ export function accountValue(data: Pick<FiscalData, "projection" | "entries" | "
   return lastCash(id, data.entries, data.accounts) + (data.portfolios[id]?.total_value ?? 0);
 }
 
-/** Versé net « depuis l'ouverture » : même définition que le serveur
- *  (exit_tax::versed) pour que l'impôt du tableau égale celui du patrimoine. */
-export function versedOf(data: Pick<FiscalData, "entries">, a: Account): number {
-  if (a.total_deposits != null) return a.total_deposits;
-  return a.initial_balance + data.entries.filter((e) => e.account_id === a.id).reduce((t, e) => t + e.contribution, 0);
-}
-
 function addMonths(iso: string, n: number): string {
   const m = +iso.slice(5, 7) - 1 + n;
   const y = +iso.slice(0, 4) + Math.floor(m / 12);
@@ -105,9 +98,12 @@ export interface ExitTaxLine {
   label: string;
   owner: string;
   type: EnvelopeType;
-  /** pfu : 31,4 % ; ps : PEA de plus de 5 ans, prélèvements sociaux seuls. */
-  regime: "pfu" | "ps";
-  rate: number;
+  regime: ExitRegime;
+  crypto: boolean;
+  /** « PFU · 31,4 % », « AV · 30 % », « TMI 30 % + PFU ». */
+  regimeText: string;
+  /** Âge ou nature du compte, hors vue foyer : « plus de 5 ans ». */
+  sub: string;
   gain: number;
   tax: number;
   value: number;
@@ -118,38 +114,54 @@ export interface ExitTaxSummary {
   lines: ExitTaxLine[];
   /** Livrets réglementés : ni impôt ni prélèvements. */
   exempt: { count: number; value: number };
-  /** AV, PER, PEE, PEL, crypto… : régimes trop variables pour une estimation honnête. */
+  /** PEL, autres comptes, et ce qui ne s'estime pas (versé inconnu, PER sans TMI). */
   others: { count: number; value: number; kinds: string[] };
   totalTax: number;
 }
 
+/** Nom court d'un compte dans un total : « AV », « Crypto », « PEA ». */
+function shortKind(a: Pick<Account, "envelope_type" | "asset_class">): string {
+  if (isCryptoAccount(a)) return "Crypto";
+  return a.envelope_type === "assurance_vie" ? "AV" : ENVELOPE_LABELS[a.envelope_type];
+}
+
+function lineSub(regime: ExitRegime, type: EnvelopeType, crypto: boolean): string {
+  switch (regime) {
+    case "ps": return "plus de 5 ans";
+    case "pfu": return crypto ? "crypto" : type === "cto" ? "compte-titres" : "moins de 5 ans";
+    case "av": return "moins de 8 ans";
+    case "av8": return "plus de 8 ans";
+    case "per": return "sortie en capital";
+    case "pee": return "épargne salariale";
+  }
+}
+
 /**
- * Impôt si tout était retiré aujourd'hui, compte par compte. Même règle que
- * src-tauri/src/exit_tax.rs : CTO = plus-values latentes des lignes ; PEA =
- * valeur − versements, au PFU avant 5 ans, aux prélèvements sociaux après ;
- * une moins-value ne crée pas d'impôt négatif.
+ * Impôt si tout était retiré aujourd'hui, compte par compte (utils/exitTax.ts,
+ * miroir de src-tauri/src/exit_tax.rs). Une moins-value ne crée pas d'impôt négatif.
  */
 export function exitTax(data: FiscalData, members: Member[]): ExitTaxSummary {
-  const matured = new Set(data.maturities.filter((m) => m.matured).map((m) => m.account_id));
+  const estimates = exitTaxes(data, (id) => ownerOf(id, members));
   const lines: ExitTaxLine[] = [];
   const exempt = { count: 0, value: 0 };
   const others = { count: 0, value: 0, kinds: [] as string[] };
   for (const a of data.accounts) {
     const value = accountValue(data, a.id);
     const t = a.envelope_type;
-    if (t === "cto" || t === "pea" || t === "pea_pme") {
-      const gain = t === "cto" ? (data.portfolios[a.id]?.total_gain ?? 0) : value - versedOf(data, a);
-      const regime = t !== "cto" && matured.has(a.id) ? "ps" : "pfu";
-      const rate = regime === "ps" ? SOCIAL_RATE : PFU_RATE;
-      const tax = Math.max(0, gain) * rate;
-      lines.push({ accountId: a.id, label: a.label, owner: ownerOf(a.id, members), type: t, regime, rate, gain, tax, value, net: value - tax });
+    const e = estimates.get(a.id);
+    if (e?.estimated) {
+      lines.push({
+        accountId: a.id, label: a.label, owner: ownerOf(a.id, members), type: t, regime: e.regime, crypto: e.crypto,
+        regimeText: exitTexts(e, t).regime, sub: lineSub(e.regime, t, e.crypto),
+        gain: e.gain, tax: e.tax, value, net: value - e.tax,
+      });
     } else if (EXEMPT_TYPES.includes(t) && !isCrypto(a)) {
       exempt.count += 1;
       exempt.value += value;
     } else {
       others.count += 1;
       others.value += value;
-      const kind = isCrypto(a) ? "crypto" : t === "assurance_vie" ? "AV" : ENVELOPE_LABELS[t];
+      const kind = `${shortKind(a)}${!e ? "" : e.reason === "tmi" ? " sans TMI" : " (versé inconnu)"}`;
       if (!others.kinds.includes(kind)) others.kinds.push(kind);
     }
   }
@@ -161,7 +173,7 @@ export function exitTaxByType(summary: ExitTaxSummary): RichText {
   const byType = new Map<string, number>();
   for (const l of summary.lines) {
     if (l.tax <= 0) continue;
-    const k = ENVELOPE_LABELS[l.type];
+    const k = l.crypto ? "Crypto" : l.type === "assurance_vie" ? "AV" : ENVELOPE_LABELS[l.type];
     byType.set(k, (byType.get(k) ?? 0) + l.tax);
   }
   const out: RichText = [];
