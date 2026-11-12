@@ -115,6 +115,17 @@ export function planSell(
   ];
 }
 
+/** Attend la relecture qui suit une écriture avant de fermer une feuille : une
+ *  opération ouverte aussitôt après partirait sinon des espèces d'avant
+ *  l'écriture. Une relecture en échec ne bloque pas la feuille. */
+export async function settle(onDone: () => void | Promise<void>): Promise<void> {
+  try {
+    await onDone();
+  } catch {
+    // Données affichées inchangées ; l'écriture, elle, est faite.
+  }
+}
+
 /** Ce qu'il faut dire si une étape échoue après une autre (pas de transaction). */
 export function failureMessage(done: Step[], failed: Step): string {
   if (done.length === 0) return "L'opération n'a pas été enregistrée.";

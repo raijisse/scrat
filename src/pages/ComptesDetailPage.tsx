@@ -126,7 +126,9 @@ export function ComptesDetailPage() {
   const writeBlock = write.reason === "foyer" ? chooseBtn : <span className="pat-field-hint">Hors ligne : lecture seule.</span>;
   const open = (p: Panel) => setPanel(p);
   const close = () => setPanel(null);
-  const done = () => { void app.reload(); };
+  // Les feuilles attendent la relecture avant de se fermer : une opération
+  // ouverte aussitôt après partirait sinon des espèces d'avant l'écriture.
+  const done = async () => { await app.reload(); };
 
   // ── En-tête ──
   const envelopeChip = account.asset_class === "crypto" ? "Crypto" : ENVELOPE_LONG[account.envelope_type];

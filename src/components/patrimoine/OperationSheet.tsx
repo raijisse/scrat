@@ -8,7 +8,7 @@ import { fmtNumber } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
 import { holdsSecurities } from "../../utils/accountRows";
 import {
-  failureMessage, fundingOf, inputValue, planBuy, planCash, planNewLine, planReinvest, planSell, round2,
+  failureMessage, fundingOf, inputValue, planBuy, planCash, planNewLine, planReinvest, planSell, round2, settle,
   type Step,
 } from "./operations";
 
@@ -50,8 +50,9 @@ interface Props {
   initialPositionId?: string;
   currency: string;
   onClose: () => void;
-  /** Après écriture (même partielle) : recharger. */
-  onDone: () => void;
+  /** Après écriture (même partielle) : recharger. La feuille attend la fin du
+   *  rechargement avant de se fermer (espèces à jour pour l'opération suivante). */
+  onDone: () => void | Promise<void>;
 }
 
 const NEW_LINE = "__new__";
@@ -158,12 +159,12 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
         }
       } catch {
         setError(failureMessage(done, s));
+        if (done.length > 0) await settle(onDone);
         setBusy(false);
-        if (done.length > 0) onDone();
         return;
       }
     }
-    onDone();
+    await settle(onDone);
     setBusy(false);
     if (tab === "achat" && isNew && held) {
       // Reprise d'un portefeuille : la ligne est là, reste à caler les espèces.
