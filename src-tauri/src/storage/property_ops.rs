@@ -1,0 +1,721 @@
+//! Propriétaires d'un bien. Un bien commun n'existe que par ses copies : une
+//! par profil propriétaire, chacune avec sa quote-part, ses relevés et ses
+//! prêts (même id de prêt partout, cf. `loan_ops`), reliées seulement par le
+//! même libellé normalisé (`property_key`, la règle de
+//! src/utils/mergeProfiles.ts). Ces écritures gardent le lien : un renommage
+//! renomme chaque copie ; un propriétaire ajouté reçoit une copie complète ;
+//! un retiré perd la sienne. Chaque geste = une écriture, tous profils compris.
+
+use super::model::{validate_profile_id, AppData, Property, PropertyUpdate, StorageError};
+use super::ops::drop_property;
+use super::store::{write_with, Store, Uow};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Un propriétaire et sa quote-part (fraction : 0,55 = 55 %).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PropertyOwner {
+    pub profile_id: String,
+    pub share: f64,
+}
+
+/// `POST /api/property/{profile}` (avec `owners`) et `PUT /api/property/{profile}/{id}`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PropertyFields {
+    pub label: String,
+    pub purchase_price: f64,
+    pub owners: Vec<PropertyOwner>,
+}
+
+/// La copie d'un propriétaire, et ce que la retirer emporterait.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OwnerCopy {
+    pub profile_id: String,
+    pub property_id: String,
+    pub share: f64,
+    pub statements: usize,
+    pub loans: usize,
+}
+
+/// `GET /api/property/{profile}/{id}` : les copies du bien (le profil
+/// d'abord) et les profils qui peuvent en être propriétaires.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PropertyOwners {
+    pub owners: Vec<OwnerCopy>,
+    pub members: Vec<String>,
+}
+
+/// Clé de rapprochement des copies : sans espaces autour, minuscules, sans
+/// accents — `normalizeLabel` du front (NFD puis marques combinantes retirées).
+pub fn property_key(label: &str) -> String {
+    label.trim().to_lowercase().chars().filter_map(base_letter).collect()
+}
+
+/// La lettre sans son accent ; `None` pour une marque combinante (U+0300–U+036F).
+fn base_letter(c: char) -> Option<char> {
+    if ('\u{300}'..='\u{36f}').contains(&c) {
+        return None;
+    }
+    Some(match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ĥ' => 'h',
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' => 'i',
+        'ĵ' => 'j',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ŵ' => 'w',
+        'ý' | 'ÿ' | 'ŷ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        other => other,
+    })
+}
+
+fn invalid(msg: impl Into<String>) -> StorageError {
+    StorageError::Invalid(msg.into())
+}
+
+fn property_not_found(id: &str) -> StorageError {
+    StorageError::NotFound(format!("Bien introuvable : « {id} »"))
+}
+
+/// « 55 % », « 33,3 % ».
+fn pct(x: f64) -> String {
+    let v = (x * 1000.0).round() / 10.0;
+    if v.fract() == 0.0 {
+        format!("{v:.0}\u{a0}%")
+    } else {
+        format!("{v:.1}\u{a0}%").replace('.', ",")
+    }
+}
+
+/// Le profil et ses co-déclarants (foyers dont il fait partie), profils existants seulement.
+fn household_members(uow: &mut Uow<'_>, profile: &str) -> Result<Vec<String>, StorageError> {
+    let candidates: Vec<String> = uow
+        .households()?
+        .households
+        .iter()
+        .filter(|h| h.declarants.iter().any(|d| d.profile_id == profile))
+        .flat_map(|h| h.declarants.iter().map(|d| d.profile_id.clone()))
+        .collect();
+    let mut out = vec![profile.to_string()];
+    for id in candidates {
+        if !out.contains(&id) && uow.profile_exists(&id)? {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+fn name_of(uow: &mut Uow<'_>, profile: &str) -> Result<String, StorageError> {
+    Ok(uow.profiles()?.iter().find(|p| p.id == profile).map_or_else(|| profile.to_string(), |p| p.name.clone()))
+}
+
+/// La copie du bien chez `profile` : celle de libellé normalisé `key`.
+fn copy_in(data: &AppData, key: &str) -> Option<Property> {
+    data.properties.iter().find(|p| property_key(&p.label) == key).cloned()
+}
+
+/// Les champs validés : libellé nettoyé, propriétaires du foyer, parts dans
+/// (0, 1] et au plus 100 % à eux tous (le reste peut être hors foyer).
+fn checked(uow: &mut Uow<'_>, fields: &PropertyFields, members: &[String]) -> Result<(String, Vec<PropertyOwner>), StorageError> {
+    let label = fields.label.trim();
+    if label.is_empty() {
+        return Err(invalid("Donne un nom au bien."));
+    }
+    if !fields.purchase_price.is_finite() || fields.purchase_price <= 0.0 {
+        return Err(invalid("Indique un prix d'achat positif."));
+    }
+    if fields.owners.is_empty() {
+        return Err(invalid("Indique au moins un propriétaire."));
+    }
+    for (i, o) in fields.owners.iter().enumerate() {
+        validate_profile_id(&o.profile_id)?;
+        let name = name_of(uow, &o.profile_id)?;
+        if fields.owners[..i].iter().any(|x| x.profile_id == o.profile_id) {
+            return Err(invalid(format!("{name} est indiqué deux fois.")));
+        }
+        if !members.contains(&o.profile_id) {
+            return Err(invalid(format!("{name} n'est pas dans ton foyer.")));
+        }
+        if !o.share.is_finite() || o.share <= 0.0 || o.share > 1.0 {
+            return Err(invalid(format!("Part de {name} : entre 0 et 100\u{a0}%.")));
+        }
+    }
+    let total: f64 = fields.owners.iter().map(|o| o.share).sum();
+    if total > 1.0 + 1e-9 {
+        return Err(invalid(format!("Total des parts : {}, au plus 100\u{a0}%.", pct(total))));
+    }
+    Ok((label.to_string(), fields.owners.clone()))
+}
+
+/// 409 si un profil de `profiles` a déjà un autre bien de libellé `key`
+/// (`except` : sa copie de ce bien, qui ne compte pas).
+fn check_free(
+    uow: &mut Uow<'_>,
+    profiles: &[String],
+    key: &str,
+    label: &str,
+    except: impl Fn(&str) -> Option<String>,
+) -> Result<(), StorageError> {
+    for m in profiles {
+        let mine = except(m);
+        let taken = uow.data(m)?.properties.iter().any(|p| property_key(&p.label) == key && Some(&p.id) != mine.as_ref());
+        if taken {
+            let name = name_of(uow, m)?;
+            return Err(StorageError::Conflict(format!("{name} a déjà un bien « {label} ».")));
+        }
+    }
+    Ok(())
+}
+
+/// Les copies du bien `id` du profil : la sienne d'abord, puis celles des
+/// co-déclarants (même libellé normalisé).
+fn copies(uow: &mut Uow<'_>, profile: &str, id: &str, members: &[String]) -> Result<Vec<(String, Property)>, StorageError> {
+    let own = uow.data(profile)?.properties.iter().find(|p| p.id == id).cloned().ok_or_else(|| property_not_found(id))?;
+    let key = property_key(&own.label);
+    let mut out = vec![(profile.to_string(), own)];
+    for m in members.iter().filter(|m| *m != profile) {
+        if let Some(p) = copy_in(uow.data(m)?, &key) {
+            out.push((m.clone(), p));
+        }
+    }
+    Ok(out)
+}
+
+/// `GET /api/property/{profile}/{id}`.
+pub fn property_owners(store: &dyn Store, profile: &str, id: &str) -> Result<PropertyOwners, StorageError> {
+    validate_profile_id(profile)?;
+    // Lecture seule : l'unité de travail n'est jamais appliquée.
+    let mut uow = Uow::new(store);
+    let members = household_members(&mut uow, profile)?;
+    let mut owners = Vec::new();
+    for (p, copy) in copies(&mut uow, profile, id, &members)? {
+        let data = uow.data(&p)?;
+        owners.push(OwnerCopy {
+            statements: data.property_updates.iter().filter(|u| u.property_id == copy.id).count(),
+            loans: data.loans.iter().filter(|l| l.property_id.as_deref() == Some(copy.id.as_str())).count(),
+            profile_id: p,
+            property_id: copy.id,
+            share: copy.share,
+        });
+    }
+    Ok(PropertyOwners { owners, members })
+}
+
+/// Crée le bien chez chaque propriétaire (le profil en fait partie), une copie
+/// chacun. Rend celle du profil.
+pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields) -> Result<Property, StorageError> {
+    validate_profile_id(profile)?;
+    let now = Utc::now();
+    write_with(store, |uow| {
+        let members = household_members(uow, profile)?;
+        let (label, owners) = checked(uow, &fields, &members)?;
+        if !owners.iter().any(|o| o.profile_id == profile) {
+            return Err(invalid("Tu dois faire partie des propriétaires."));
+        }
+        // Un co-déclarant qui a déjà ce libellé serait relié sans le dire.
+        check_free(uow, &members, &property_key(&label), &label, |_| None)?;
+        let mut created = None;
+        for o in &owners {
+            let property = Property {
+                id: Uuid::new_v4().to_string(),
+                label: label.clone(),
+                purchase_price: fields.purchase_price,
+                share: o.share,
+                modified_at: now,
+            };
+            uow.data_mut(&o.profile_id)?.properties.push(property.clone());
+            if o.profile_id == profile {
+                created = Some(property);
+            }
+        }
+        Ok(created.expect("le profil est propriétaire"))
+    })
+}
+
+/// Ce qu'une nouvelle copie reprend du bien du profil : relevés (ids neufs,
+/// hors journal) et prêts (mêmes ids, corrections et assurances comprises).
+struct Template {
+    statements: Vec<PropertyUpdate>,
+    loans: Vec<crate::loans::Loan>,
+    adjustments: Vec<crate::loans::LoanAdjustment>,
+    periods: Vec<crate::loans::LoanInsurancePeriod>,
+}
+
+fn template_of(data: &AppData, property_id: &str) -> Template {
+    let loans: Vec<_> = data.loans.iter().filter(|l| l.property_id.as_deref() == Some(property_id)).cloned().collect();
+    let has = |loan_id: &str| loans.iter().any(|l| l.id == loan_id);
+    Template {
+        statements: data.property_updates.iter().filter(|u| u.property_id == property_id).cloned().collect(),
+        adjustments: data.loan_adjustments.iter().filter(|a| has(&a.loan_id)).cloned().collect(),
+        periods: data.loan_insurance_periods.iter().filter(|p| has(&p.loan_id)).cloned().collect(),
+        loans,
+    }
+}
+
+fn add_copy(data: &mut AppData, property: Property, t: &Template) -> Result<(), StorageError> {
+    if let Some(l) = t.loans.iter().find(|l| data.loans.iter().any(|x| x.id == l.id)) {
+        return Err(StorageError::Conflict(format!("Prêt déjà présent : « {} »", l.label)));
+    }
+    data.property_updates.extend(t.statements.iter().map(|u| PropertyUpdate {
+        id: Uuid::new_v4().to_string(),
+        property_id: property.id.clone(),
+        // Copie hors journal : l'opération d'origine reste celle du profil.
+        operation_id: None,
+        ..u.clone()
+    }));
+    data.loans.extend(t.loans.iter().map(|l| crate::loans::Loan { property_id: Some(property.id.clone()), ..l.clone() }));
+    data.loan_adjustments.extend(t.adjustments.iter().cloned());
+    data.loan_insurance_periods.extend(t.periods.iter().cloned());
+    data.properties.push(property);
+    Ok(())
+}
+
+fn stamp(p: &mut Property, label: &str, price: f64, share: f64, now: DateTime<Utc>) {
+    p.label = label.to_string();
+    p.purchase_price = price;
+    p.share = share;
+    p.modified_at = now;
+}
+
+/// Modifie le bien `id` du profil et ses copies : libellé et prix partout,
+/// quote-part de chacun ; un nouveau propriétaire reçoit une copie complète
+/// (relevés et prêts du bien du profil) ; un co-déclarant retiré perd la
+/// sienne, avec ses relevés et ses prêts. Rend la copie du profil, `None`
+/// s'il ne fait plus partie des propriétaires.
+pub fn update_property(store: &dyn Store, profile: &str, id: &str, fields: PropertyFields) -> Result<Option<Property>, StorageError> {
+    validate_profile_id(profile)?;
+    let now = Utc::now();
+    write_with(store, |uow| {
+        let members = household_members(uow, profile)?;
+        let copies = copies(uow, profile, id, &members)?;
+        let (label, owners) = checked(uow, &fields, &members)?;
+        let key = property_key(&label);
+        if key != property_key(&copies[0].1.label) {
+            let copy_of = |m: &str| copies.iter().find(|(p, _)| p == m).map(|(_, c)| c.id.clone());
+            check_free(uow, &members, &key, &label, copy_of)?;
+        }
+        let template = template_of(uow.data(profile)?, id);
+        let mut mine = None;
+        for o in &owners {
+            let data = uow.data_mut(&o.profile_id)?;
+            match copies.iter().find(|(p, _)| *p == o.profile_id) {
+                Some((_, copy)) => {
+                    let slot = data.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
+                    stamp(slot, &label, fields.purchase_price, o.share, now);
+                    if o.profile_id == profile {
+                        mine = Some(slot.clone());
+                    }
+                }
+                None => {
+                    let mut property = Property { id: Uuid::new_v4().to_string(), ..copies[0].1.clone() };
+                    stamp(&mut property, &label, fields.purchase_price, o.share, now);
+                    add_copy(data, property, &template)?;
+                }
+            }
+        }
+        for (p, copy) in &copies {
+            if !owners.iter().any(|o| &o.profile_id == p) {
+                drop_property(uow.data_mut(p)?, p, &copy.id);
+            }
+        }
+        Ok(mine)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    //! Propriétaires sur chaque backend : quote-parts seules, renommage qui
+    //! garde prêts et foyer reliés, propriétaire ajouté (copie complète, bien
+    //! compté une fois à 100 % dans le foyer) ou retiré, refus en français qui
+    //! n'écrivent rien, création à plusieurs.
+    use super::*;
+    use crate::commands::{assemble_dashboard, frozen_inputs};
+    use crate::loans::{DeferralKind, InsuranceMode, LoanKind};
+    use crate::price_history::PriceHistory;
+    use crate::storage::contract::{Harness, JsonHarness};
+    use crate::storage::loan_ops::{self, InsuranceFields, LoanFields, LoanTarget, NewAdjustment, NewLoan};
+    use crate::storage::model::{epoch, CeilingMode, Declarant, Household, Profile};
+    use crate::storage::ops;
+    use chrono::NaiveDate;
+    use serde_json::Value;
+    use std::collections::HashMap;
+
+    fn d(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    fn today() -> NaiveDate {
+        d("2026-11-12")
+    }
+
+    fn owner(p: &str, share: f64) -> PropertyOwner {
+        PropertyOwner { profile_id: p.into(), share }
+    }
+
+    fn fields(label: &str, owners: &[(&str, f64)]) -> PropertyFields {
+        PropertyFields { label: label.into(), purchase_price: 300_000.0, owners: owners.iter().map(|(p, s)| owner(p, *s)).collect() }
+    }
+
+    fn statement(id: &str, property_id: &str, date: &str, value: f64, crd: Option<f64>) -> PropertyUpdate {
+        PropertyUpdate { id: id.into(), property_id: property_id.into(), date: d(date), estimated_value: value, crd, modified_at: epoch(), operation_id: None }
+    }
+
+    fn property(id: &str, label: &str, share: f64) -> Property {
+        Property { id: id.into(), label: label.into(), purchase_price: 300_000.0, share, modified_at: epoch() }
+    }
+
+    fn declarant(p: &str) -> Declarant {
+        Declarant { profile_id: p.into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }
+    }
+
+    /// Régis et Eva (un foyer) ; Zoé hors foyer. Régis a la maison à 100 %
+    /// (deux relevés) et un garage ; Eva un studio.
+    fn setup(s: &dyn Store) {
+        for (id, name) in [("regis", "Régis"), ("eva", "Eva"), ("zoe", "Zoé")] {
+            ops::add_profile(s, Profile { id: id.into(), name: name.into(), color: "#000".into() }).unwrap();
+        }
+        ops::set_household(
+            s,
+            Household {
+                id: "foyer".into(),
+                label: "Foyer".into(),
+                parts: 2.0,
+                declarants: vec![declarant("regis"), declarant("eva")],
+                mutualize_ceilings: false,
+                modified_at: epoch(),
+            },
+        )
+        .unwrap();
+        let regis = AppData {
+            properties: vec![property("maison", "Maison", 1.0), property("garage", "Garage", 1.0)],
+            property_updates: vec![
+                statement("u1", "maison", "2025-01-01", 300_000.0, Some(190_000.0)),
+                statement("u2", "maison", "2026-06-01", 310_000.0, Some(181_000.0)),
+            ],
+            ..AppData::empty()
+        };
+        let eva = AppData { properties: vec![property("studio", "Studio", 1.0)], ..AppData::empty() };
+        ops::replace_data(s, "regis", regis).unwrap();
+        ops::replace_data(s, "eva", eva).unwrap();
+    }
+
+    fn main_loan() -> LoanFields {
+        LoanFields {
+            label: "Prêt principal".into(),
+            kind: LoanKind::Amortissable,
+            principal: 200_000.0,
+            annual_rate: 0.035,
+            duration_months: 300,
+            start_date: d("2024-01-10"),
+            first_payment_date: d("2024-02-05"),
+            deferral_months: 0,
+            deferral_kind: DeferralKind::Partiel,
+        }
+    }
+
+    fn insurance() -> InsuranceFields {
+        InsuranceFields { start_date: d("2024-01-10"), label: "Banque".into(), mode: InsuranceMode::Fixed, monthly: Some(30.0), annual_rate: None }
+    }
+
+    /// Le prêt de la maison chez Régis, avec une correction.
+    fn with_loan(s: &dyn Store, targets: &[(&str, &str)]) -> crate::loans::Loan {
+        let targets = targets.iter().map(|(p, x)| LoanTarget { profile_id: p.to_string(), property_id: x.to_string() }).collect();
+        let loan = loan_ops::add_loan(s, "regis", NewLoan { loan: main_loan(), targets, insurance: vec![insurance()] }).unwrap();
+        loan_ops::add_loan_adjustment(s, "regis", NewAdjustment { loan_id: loan.id.clone(), date: d("2026-09-30"), outstanding: 170_000.0 }, today())
+            .unwrap();
+        loan
+    }
+
+    fn dashboard(s: &dyn Store, profile: &str) -> Value {
+        let inputs = frozen_inputs(s, profile, &HashMap::new(), &PriceHistory::default(), today()).unwrap();
+        serde_json::to_value(assemble_dashboard(inputs, today())).unwrap()
+    }
+
+    fn summary<'a>(dash: &'a Value, label: &str) -> Option<&'a Value> {
+        dash["net_worth"]["properties"].as_array().unwrap().iter().find(|p| p["label"] == label)
+    }
+
+    fn equity(dash: &Value, label: &str) -> f64 {
+        summary(dash, label).map_or(0.0, |p| p["equity"].as_f64().unwrap())
+    }
+
+    fn cents(x: f64) -> i64 {
+        (x * 100.0).round() as i64
+    }
+
+    /// Le JSON sans les horodatages de modification.
+    fn unstamped(mut v: Value) -> Value {
+        fn walk(v: &mut Value) {
+            match v {
+                Value::Object(m) => {
+                    m.remove("modified_at");
+                    m.values_mut().for_each(walk);
+                }
+                Value::Array(a) => a.iter_mut().for_each(walk),
+                _ => {}
+            }
+        }
+        walk(&mut v);
+        v
+    }
+
+    fn stored(s: &dyn Store, p: &str) -> Value {
+        unstamped(serde_json::to_value(s.load_data(p).unwrap()).unwrap())
+    }
+
+    /// Régis 55 %, Eva 45 % : Eva reçoit sa copie (et le prêt s'il y en a un).
+    fn share_with_eva(s: &dyn Store) -> Property {
+        update_property(s, "regis", "maison", fields("Maison", &[("regis", 0.55), ("eva", 0.45)])).unwrap().unwrap()
+    }
+
+    fn eva_copy(s: &dyn Store) -> Property {
+        s.load_data("eva").unwrap().properties.into_iter().find(|p| p.label == "Maison").expect("copie d'Eva")
+    }
+
+    macro_rules! on_both_backends {
+        ($($name:ident),* $(,)?) => {
+            mod json_backend {
+                $( #[test] fn $name() { super::$name(&super::JsonHarness::new(stringify!($name))); } )*
+            }
+            #[cfg(feature = "sqlite")]
+            mod sqlite_backend {
+                $( #[test] fn $name() { super::$name(&crate::storage::contract::SqliteHarness::new(stringify!($name))); } )*
+            }
+        };
+    }
+
+    on_both_backends!(
+        changing_the_shares_only_touches_the_shares_and_back_restores_everything,
+        a_rename_renames_every_copy_and_keeps_loans_and_the_foyer_linked,
+        a_new_co_owner_gets_the_statements_and_loans_and_the_foyer_counts_the_property_once,
+        a_removed_co_owner_loses_the_copy_its_statements_and_its_loans,
+        invalid_owners_are_refused_in_french_and_write_nothing,
+        a_rename_onto_another_property_of_an_owner_is_a_conflict,
+        a_property_can_be_created_with_its_owners_in_one_write,
+        the_owners_read_lists_each_copy_and_the_household,
+    );
+
+    fn changing_the_shares_only_touches_the_shares_and_back_restores_everything(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        with_loan(s, &[("regis", "maison")]);
+        share_with_eva(s);
+        let (r0, e0) = (stored(s, "regis"), stored(s, "eva"));
+        let (dr0, de0) = (dashboard(s, "regis"), dashboard(s, "eva"));
+
+        let mine = update_property(s, "regis", "maison", fields("Maison", &[("regis", 0.6), ("eva", 0.4)])).unwrap().unwrap();
+        assert_eq!((mine.id.as_str(), mine.share), ("maison", 0.6));
+        let eva = eva_copy(s);
+        assert_eq!(eva.share, 0.4);
+        let r = s.load_data("regis").unwrap();
+        assert_eq!(r.property_updates.len(), 2, "relevés inchangés");
+        assert_eq!(r.loans.len(), 1);
+        assert_eq!(cents(equity(&dashboard(s, "regis"), "Maison")), cents(equity(&dr0, "Maison") / 0.55 * 0.6));
+
+        update_property(s, "eva", &eva.id, fields("Maison", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
+        assert_eq!((stored(s, "regis"), stored(s, "eva")), (r0, e0), "aller-retour : données identiques hors horodatages");
+        assert_eq!(
+            (unstamped(dashboard(s, "regis")), unstamped(dashboard(s, "eva"))),
+            (unstamped(dr0), unstamped(de0))
+        );
+    }
+
+    fn a_rename_renames_every_copy_and_keeps_loans_and_the_foyer_linked(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        share_with_eva(s);
+        let loan = with_loan(s, &[("regis", "maison"), ("eva", &eva_copy(s).id)]);
+        let (dr0, de0) = (dashboard(s, "regis"), dashboard(s, "eva"));
+
+        update_property(s, "regis", "maison", fields("  Maison de Nantes ", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
+        let (r, e) = (s.load_data("regis").unwrap(), s.load_data("eva").unwrap());
+        let eva = e.properties.iter().find(|p| p.label == "Maison de Nantes").expect("copie d'Eva renommée");
+        assert_eq!(r.properties[0].label, "Maison de Nantes", "libellé nettoyé, même id");
+        assert_eq!(r.properties[0].id, "maison");
+        assert_eq!(r.loans[0].property_id.as_deref(), Some("maison"));
+        assert_eq!((e.loans[0].id.as_str(), e.loans[0].property_id.as_deref()), (loan.id.as_str(), Some(eva.id.as_str())));
+        assert_eq!(property_key(&r.properties[0].label), property_key(&eva.label), "le foyer les relie encore");
+        let (dr, de) = (dashboard(s, "regis"), dashboard(s, "eva"));
+        assert_eq!(equity(&dr, "Maison de Nantes"), equity(&dr0, "Maison"));
+        assert_eq!(equity(&de, "Maison de Nantes"), equity(&de0, "Maison"));
+        assert_eq!(dr["loans"], dr0["loans"]);
+
+        // Retour à l'ancien libellé (même normalisé) : comme avant.
+        update_property(s, "eva", &eva.id, fields("Maison", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
+        assert_eq!(
+            (unstamped(dashboard(s, "regis")), unstamped(dashboard(s, "eva"))),
+            (unstamped(dr0), unstamped(de0))
+        );
+    }
+
+    fn a_new_co_owner_gets_the_statements_and_loans_and_the_foyer_counts_the_property_once(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let loan = with_loan(s, &[("regis", "maison")]);
+        let alone = dashboard(s, "regis");
+        let full = equity(&alone, "Maison");
+
+        share_with_eva(s);
+        let (r, e) = (s.load_data("regis").unwrap(), s.load_data("eva").unwrap());
+        let copy = eva_copy(s);
+        assert_ne!(copy.id, "maison");
+        assert_eq!((copy.purchase_price, copy.share), (300_000.0, 0.45));
+        let dated = |data: &AppData, id: &str| -> Vec<(NaiveDate, f64, Option<f64>, Option<String>)> {
+            data.property_updates.iter().filter(|u| u.property_id == id).map(|u| (u.date, u.estimated_value, u.crd, u.operation_id.clone())).collect()
+        };
+        assert_eq!(dated(&e, &copy.id), dated(&r, "maison"), "mêmes relevés");
+        assert!(e.property_updates.iter().all(|u| !r.property_updates.iter().any(|x| x.id == u.id)), "ids neufs");
+        assert_eq!((e.loans.len(), e.loans[0].id.as_str(), e.loans[0].property_id.as_deref()), (1, loan.id.as_str(), Some(copy.id.as_str())));
+        assert_eq!(e.loan_adjustments.iter().map(|a| &a.id).collect::<Vec<_>>(), r.loan_adjustments.iter().map(|a| &a.id).collect::<Vec<_>>());
+        assert_eq!(e.loan_insurance_periods.iter().map(|p| &p.id).collect::<Vec<_>>(), r.loan_insurance_periods.iter().map(|p| &p.id).collect::<Vec<_>>());
+        assert_eq!(e.properties.len(), 2, "le studio d'Eva reste");
+
+        // Le foyer compte le bien une fois, à 100 % : 55 % + 45 % de la même part nette.
+        let (dr, de) = (dashboard(s, "regis"), dashboard(s, "eva"));
+        assert_eq!(cents(equity(&dr, "Maison") + equity(&de, "Maison")), cents(full));
+        assert_eq!(summary(&dr, "Maison").unwrap()["crd"], summary(&de, "Maison").unwrap()["crd"], "même prêt, même restant dû");
+        // Un geste sur le prêt suit désormais les deux copies.
+        loan_ops::delete_loan(s, "eva", &loan.id).unwrap();
+        assert!(s.load_data("regis").unwrap().loans.is_empty());
+    }
+
+    fn a_removed_co_owner_loses_the_copy_its_statements_and_its_loans(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let loan = with_loan(s, &[("regis", "maison")]);
+        let before = stored(s, "eva");
+        share_with_eva(s);
+        let copy = eva_copy(s);
+
+        // Retirée depuis sa propre copie : Régis reprend 100 %.
+        let none = update_property(s, "eva", &copy.id, fields("Maison", &[("regis", 1.0)])).unwrap();
+        assert!(none.is_none(), "Eva n'est plus propriétaire");
+        assert_eq!(stored(s, "eva"), before, "Eva comme avant : ni bien, ni relevés, ni prêt");
+        let r = s.load_data("regis").unwrap();
+        assert_eq!((r.properties[0].share, r.loans[0].id.as_str(), r.property_updates.len()), (1.0, loan.id.as_str(), 2));
+        assert_eq!(r.loan_adjustments.len(), 1, "les corrections de Régis restent");
+    }
+
+    fn invalid_owners_are_refused_in_french_and_write_nothing(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        share_with_eva(s);
+        let before = h.fingerprint();
+        let cases: Vec<(PropertyFields, &str)> = vec![
+            (fields("Maison", &[("regis", 0.6), ("eva", 0.45)]), "105"),
+            (fields("Maison", &[("regis", 0.0)]), "Part de Régis"),
+            (fields("Maison", &[("regis", 1.2)]), "Part de Régis"),
+            (fields("Maison", &[("regis", f64::NAN)]), "Part de Régis"),
+            (fields("Maison", &[]), "au moins un propriétaire"),
+            (fields("  ", &[("regis", 1.0)]), "nom"),
+            (PropertyFields { purchase_price: 0.0, ..fields("Maison", &[("regis", 1.0)]) }, "prix"),
+            (fields("Maison", &[("regis", 0.5), ("zoe", 0.5)]), "Zoé n'est pas dans ton foyer"),
+            (fields("Maison", &[("regis", 0.5), ("regis", 0.5)]), "deux fois"),
+        ];
+        for (f, word) in cases {
+            let err = update_property(s, "regis", "maison", f.clone()).unwrap_err();
+            assert!(matches!(&err, StorageError::Invalid(m) if m.contains(word)), "{word} : {err}");
+            let label = if f.label.trim().is_empty() { f.label.clone() } else { format!("{} bis", f.label) };
+            let err = create_property(s, "regis", PropertyFields { label, ..f }).unwrap_err();
+            assert!(matches!(&err, StorageError::Invalid(_)), "{word} (création) : {err}");
+        }
+        let err = update_property(s, "regis", "zzz", fields("Maison", &[("regis", 1.0)])).unwrap_err();
+        assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+        // Zoé, hors foyer, ne peut rien partager avec Régis.
+        let err = update_property(s, "zoe", "maison", fields("Maison", &[("zoe", 1.0)])).unwrap_err();
+        assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+        assert_eq!(h.fingerprint(), before, "refus : rien d'écrit");
+        // Le reste de la quote-part peut être hors foyer.
+        update_property(s, "regis", "maison", fields("Maison", &[("regis", 0.3), ("eva", 0.2)])).unwrap();
+    }
+
+    fn a_rename_onto_another_property_of_an_owner_is_a_conflict(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        share_with_eva(s);
+        let before = h.fingerprint();
+        for (label, who) in [("garage ", "Régis"), ("Stúdio", "Eva")] {
+            let err = update_property(s, "regis", "maison", fields(label, &[("regis", 0.55), ("eva", 0.45)])).unwrap_err();
+            assert!(matches!(&err, StorageError::Conflict(m) if m.starts_with(who)), "{label} : {err}");
+        }
+        // Un co-déclarant non propriétaire qui a ce libellé : relié sans le dire, donc refusé aussi.
+        let err = update_property(s, "regis", "garage", fields("Studio", &[("regis", 1.0)])).unwrap_err();
+        assert!(matches!(&err, StorageError::Conflict(m) if m.contains("Eva")), "{err}");
+        assert_eq!(h.fingerprint(), before);
+        // Même libellé à la casse et aux accents près : pas un autre bien.
+        update_property(s, "regis", "maison", fields("MAISON", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
+        assert_eq!(eva_copy_label(s), "MAISON");
+    }
+
+    fn eva_copy_label(s: &dyn Store) -> String {
+        s.load_data("eva").unwrap().properties.into_iter().find(|p| p.id != "studio").unwrap().label
+    }
+
+    fn a_property_can_be_created_with_its_owners_in_one_write(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let chalet = create_property(s, "regis", fields(" Chalet ", &[("regis", 0.5), ("eva", 0.5)])).unwrap();
+        assert_eq!((chalet.label.as_str(), chalet.share), ("Chalet", 0.5));
+        let eva = s.load_data("eva").unwrap().properties.into_iter().find(|p| p.label == "Chalet").unwrap();
+        assert_ne!(eva.id, chalet.id);
+        assert_eq!(eva.share, 0.5);
+        let before = h.fingerprint();
+        for (f, conflict) in [
+            (fields("chalet", &[("regis", 1.0)]), true),
+            (fields("Studio", &[("regis", 1.0)]), true),
+            (fields("Cave", &[("eva", 1.0)]), false),
+        ] {
+            let err = create_property(s, "regis", f).unwrap_err();
+            assert_eq!(matches!(err, StorageError::Conflict(_)), conflict, "{err}");
+        }
+        assert_eq!(h.fingerprint(), before);
+        // Sans foyer : seul.
+        let alone = create_property(s, "zoe", fields("Cave", &[("zoe", 1.0)])).unwrap();
+        assert_eq!(alone.share, 1.0);
+        // L'ancienne écriture (une quote-part) reste.
+        let old = ops::add_property(s, "zoe", "Box".into(), 15_000.0, 0.5).unwrap();
+        assert_eq!((old.label.as_str(), old.share), ("Box", 0.5));
+    }
+
+    fn the_owners_read_lists_each_copy_and_the_household(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        with_loan(s, &[("regis", "maison")]);
+        let alone = property_owners(s, "regis", "maison").unwrap();
+        assert_eq!(alone.members, ["regis", "eva"]);
+        assert_eq!(alone.owners, [OwnerCopy { profile_id: "regis".into(), property_id: "maison".into(), share: 1.0, statements: 2, loans: 1 }]);
+        share_with_eva(s);
+        let copy = eva_copy(s);
+        let both = property_owners(s, "eva", &copy.id).unwrap();
+        assert_eq!(both.members, ["eva", "regis"]);
+        let got: Vec<(&str, f64, usize, usize)> = both.owners.iter().map(|o| (o.profile_id.as_str(), o.share, o.statements, o.loans)).collect();
+        assert_eq!(got, [("eva", 0.45, 2, 1), ("regis", 0.55, 2, 1)]);
+        assert_eq!(property_owners(s, "zoe", "x").unwrap_err().to_string(), "Bien introuvable : « x »");
+    }
+
+    #[test]
+    fn the_key_is_the_front_normalize_label() {
+        // Attendus de normalizeLabel (src/utils/mergeProfiles.ts).
+        for (label, key) in [
+            ("  Résidence Principale ", "residence principale"),
+            ("ÉTÉ à Ölüdeniz", "ete a oludeniz"),
+            ("Cha\u{302}teau", "chateau"),
+            ("Maison", "maison"),
+            ("Ça Œuvre", "ca œuvre"),
+        ] {
+            assert_eq!(property_key(label), key, "{label}");
+        }
+    }
+}
