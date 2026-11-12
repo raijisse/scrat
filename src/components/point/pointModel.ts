@@ -91,6 +91,9 @@ export interface CashStep extends StepBase {
   habitualMonthly: number;
   /** % du plafond réglementaire, s'il y en a un. */
   ceilingPct: number | null;
+  /** Plafond réglementaire : sur le solde (livrets) ou sur les versements
+   *  (PEA) ; `amount` = la base actuelle (solde ou cumul versé). */
+  ceiling?: { plafond: number; basis: "balance" | "deposits"; amount: number } | null;
 }
 
 export interface PortfolioStep extends StepBase {
@@ -215,6 +218,9 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       regularMonthly: regularMonthly(input.entries, a.id, now),
       habitualMonthly: input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
       ceilingPct: ceiling ? ceiling.pct : null,
+      ceiling: ceiling?.plafond != null
+        ? { plafond: ceiling.plafond, basis: ceiling.basis === "deposits" ? "deposits" : "balance", amount: ceiling.basis_amount }
+        : null,
     };
   });
 
@@ -324,6 +330,19 @@ export function suggestCashContribution(step: CashStep, balance: number, today: 
 export function habitualSuggestion(step: CashStep, today: string): number {
   if (!step.ambiguous || step.regularMonthly > 0 || step.habitualMonthly <= 0) return 0;
   return Math.round(step.habitualMonthly * monthsSince(step, today));
+}
+
+/**
+ * Ce qu'un versement ferait dépasser du plafond réglementaire (0 sinon) :
+ * livret = dernier solde + versement (les intérêts, eux, peuvent dépasser),
+ * PEA = cumul versé + versement. Avertissement seulement : la saisie reste
+ * libre (relevé tardif, plafond relevé par la loi…).
+ */
+export function ceilingOverflow(step: Pick<CashStep, "lastCash" | "ceiling">, contribution: number): number {
+  const c = step.ceiling;
+  if (!c || !(contribution > 0)) return 0;
+  const base = c.basis === "deposits" ? c.amount : step.lastCash;
+  return Math.max(0, round2(base + contribution - c.plafond));
 }
 
 const priceOf = (p: PointPosition) => p.price ?? p.avgCost;

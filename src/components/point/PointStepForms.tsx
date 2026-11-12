@@ -1,9 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { AmountInput, Card, Chip, Money } from "../ui";
+import { AmountInput, Callout, Card, Chip, Money } from "../ui";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import {
-  habitualSuggestion, portfolioValue, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  ceilingOverflow, habitualSuggestion, portfolioValue, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type PointStep, type PortfolioStep, type PropertyStep,
 } from "./pointModel";
 import type { StepValues } from "./pointWrites";
@@ -178,6 +178,8 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
   // habituel se propose et ne compte que si on l'accepte.
   const habitual = habitualSuggestion(step, today);
   const offer = !draft.touched && habitual > 0 && sugg.ecart !== 0;
+  // Versement au-delà du plafond réglementaire : averti, jamais bloqué.
+  const over = Number.isFinite(contribution) ? ceilingOverflow(step, contribution) : 0;
   return (
     <>
       <Field
@@ -219,6 +221,23 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
           </div>
         )}
       </Field>
+      {over > 0 && step.ceiling && (
+        <Callout tone="warn" icon="alert">
+          {step.ceiling.basis === "deposits" ? (
+            <>
+              Ce versement porterait le cumul versé au-delà du plafond de{" "}
+              <Money value={step.ceiling.plafond} currency={currency} /> (de <Money value={over} currency={currency} />). Vérifie
+              le montant.
+            </>
+          ) : (
+            <>
+              Ce versement porterait le solde au-delà du plafond de{" "}
+              <Money value={step.ceiling.plafond} currency={currency} /> (de <Money value={over} currency={currency} />). Vérifie
+              le montant : seuls les intérêts peuvent dépasser le plafond.
+            </>
+          )}
+        </Callout>
+      )}
     </>
   );
 }

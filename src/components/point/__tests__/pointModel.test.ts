@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { Account, Entry, Position, Property, PropertyUpdate } from "../../../types";
 import { countPointItems } from "../../shell/pointItems";
 import {
-  buildPointSteps, estimateMinutes, formatElapsed, habitualSuggestion, interpretation, nextAvgCost, pointTitle,
+  buildPointSteps, ceilingOverflow, estimateMinutes, formatElapsed, habitualSuggestion, interpretation, nextAvgCost, pointTitle,
   portfolioValue, quasiStable, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
@@ -140,6 +140,30 @@ describe("regularMonthly", () => {
     expect(regularMonthly([e("2026-07-03", 100), e("2026-09-03", 100)], "pee", NOW)).toBe(0);
     expect(regularMonthly([e("2026-07-03", -100), e("2026-08-03", -100), e("2026-09-03", -100)], "pee", NOW)).toBe(0);
     expect(regularMonthly([e("2026-07-03", 100), e("2026-08-03", 100), e("2026-09-03", 100)], "autre", NOW)).toBe(0);
+  });
+});
+
+describe("ceilingOverflow", () => {
+  const livret = buildPointSteps(foyerInput(), FOYER, NOW).find((s) => s.key === "camille:livret-a") as CashStep;
+  it("livret (plafond sur le solde) : ce que le versement ferait dépasser, sinon 0", () => {
+    expect(livret.ceiling).toEqual({ plafond: 22950, basis: "balance", amount: 20654.8 });
+    expect(ceilingOverflow(livret, 2000)).toBe(0);
+    expect(ceilingOverflow(livret, 3000)).toBeCloseTo(704.8, 2);
+    // Pas de versement (les intérêts peuvent dépasser le plafond) : rien à dire.
+    expect(ceilingOverflow(livret, 0)).toBe(0);
+    expect(ceilingOverflow(livret, -500)).toBe(0);
+  });
+  it("LEP déjà au plafond : tout versement le dépasse", () => {
+    const lep = { ...livret, lastCash: 10000, ceiling: { plafond: 10000, basis: "balance" as const, amount: 10000 } };
+    expect(ceilingOverflow(lep, 100)).toBe(100);
+  });
+  it("plafond sur les versements (PEA) : cumul versé + versement", () => {
+    const pea = { ...livret, ceiling: { plafond: 150000, basis: "deposits" as const, amount: 149500 } };
+    expect(ceilingOverflow(pea, 400)).toBe(0);
+    expect(ceilingOverflow(pea, 800)).toBe(300);
+  });
+  it("sans plafond : jamais", () => {
+    expect(ceilingOverflow({ ...livret, ceiling: null }, 1e6)).toBe(0);
   });
 });
 
