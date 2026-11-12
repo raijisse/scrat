@@ -1,5 +1,5 @@
 import { Button, Callout, Card, Glyph, Money } from "../ui";
-import { estimateMinutes, type PointStep } from "./pointModel";
+import type { PointStep } from "./pointModel";
 import { PointActions, PointTop, StepMark } from "./PointChrome";
 import { fmtDate } from "../../utils/format";
 
@@ -39,9 +39,6 @@ export function PointIntro({
           </div>
           <div className="label-micro pt-eyebrow">{eyebrow}</div>
           <h2 className="pt-h1">Tout est à jour</h2>
-          <p className="pt-lead">
-            Chaque compte a son relevé ce mois-ci.
-          </p>
         </div>
         <PointActions>
           <Button variant="secondary" size="lg" onClick={onRedoAll} disabled={offline}>
@@ -69,9 +66,6 @@ export function PointIntro({
       <div className="pt-body">
         <div className="label-micro pt-eyebrow">{eyebrow}</div>
         <h2 className="pt-h1">{plural(steps.length, "solde à mettre à jour", "soldes à mettre à jour")}</h2>
-        <p className="pt-lead">
-          Valeur pré-remplie : tape le nouveau solde ou valide. Environ {plural(estimateMinutes(steps.length), "minute", "minutes")}.
-        </p>
         {offline && (
           <Callout tone="warn" icon="alert">
             {reader ? "Lien de partage : lecture seule." : "Hors ligne : la saisie reprendra quand le serveur sera joignable."}
@@ -86,7 +80,7 @@ export function PointIntro({
                   <span className="pt-item-label">{s.label}</span>
                   <span className="pt-item-sub">
                     {s.kind === "property" ? (
-                      <>valeur et capital restant dû{s.lastDate ? ` · au ${fmtDate(s.lastDate)}` : ""}</>
+                      <>{s.lastDate ? `au ${fmtDate(s.lastDate)}` : "jamais mis à jour"}</>
                     ) : (
                       <>
                         {s.lastDate ? `au ${fmtDate(s.lastDate)}` : "jamais mis à jour"}
