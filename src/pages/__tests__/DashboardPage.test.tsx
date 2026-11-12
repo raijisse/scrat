@@ -201,7 +201,7 @@ describe("Accueil — cartes", () => {
   it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
     renderHome();
     expect(screen.getByRole("heading", { name: "Point de novembre" })).toBeInTheDocument();
-    expect(screen.getByText("11 soldes à mettre à jour · environ 3 min")).toBeInTheDocument();
+    expect(screen.getByText("11 soldes à mettre à jour")).toBeInTheDocument();
     expect(screen.getByText("10 comptes · 1 bien")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/point");

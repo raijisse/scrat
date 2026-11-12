@@ -90,7 +90,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   it("livret presque plein : 89,999 % se lit 90 %, avec la date de remplissage", () => {
     expect(t(items[4])).toEqual({
       title: "Livret A de Camille rempli à 90 %",
-      body: "Encore 2 295 € de marge · plein vers déc. 2027 au rythme actuel.",
+      body: "Reste 2 295 € · plein vers déc. 2027.",
       tone: "info",
       href: "/patrimoine/camille%3Alivret-a",
     });

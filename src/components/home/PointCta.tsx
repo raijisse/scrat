@@ -14,12 +14,11 @@ interface Props {
   /** Titulaires (avatars sur l'aplat violet). */
   names: string[];
   today: string;
-  phone?: boolean;
 }
 
 const NEXT_MONTH = ["février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre", "janvier"];
 
-export function PointCta({ summary: s, names, today, phone }: Props) {
+export function PointCta({ summary: s, names, today }: Props) {
   const navigate = useNavigate();
   const reader = useIsReader();
   const title = `Point de ${s.month}`;
@@ -27,7 +26,8 @@ export function PointCta({ summary: s, names, today, phone }: Props) {
   if (reader) return null;
 
   if (s.total === 0) {
-    const next = NEXT_MONTH[+today.slice(5, 7) - 1];
+    const month = +today.slice(5, 7);
+    const next = `${NEXT_MONTH[month - 1]} ${+today.slice(0, 4) + (month === 12 ? 1 : 0)}`;
     return (
       <Card className="pcta pcta--done">
         <div className="label-micro">Rituel mensuel</div>
@@ -38,7 +38,7 @@ export function PointCta({ summary: s, names, today, phone }: Props) {
   }
 
   const soldes = `${s.total} solde${s.total > 1 ? "s" : ""}`;
-  const text = phone ? `${soldes} · environ ${s.minutes} min` : `${soldes} à mettre à jour · environ ${s.minutes} min`;
+  const text = `${soldes} à mettre à jour`;
 
   return (
     <Card variant="cta" className="pcta">

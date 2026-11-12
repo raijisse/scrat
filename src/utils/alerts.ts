@@ -282,8 +282,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     // rythme que la date de la fiche (estimated_target_date du serveur).
     const proj = data.projection.per_account.find((p) => p.account_id === e.account_id);
     const pace = proj ? proj.monthly_avg_contribution + Math.max(0, proj.monthly_avg_gain ?? 0) : 0;
-    const body: RichText = ["Encore ", { money: e.remaining }, " de marge"];
-    body.push(pace > 0 ? ` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))} au rythme actuel.` : ".");
+    const body: RichText = ["Reste ", { money: e.remaining }];
+    body.push(pace > 0 ? ` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}.` : ".");
     out.push({
       id: `ceiling-near:${e.account_id}`,
       tone: "info",

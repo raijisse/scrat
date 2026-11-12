@@ -69,7 +69,6 @@ export function GoalsCard({ rows, currency, isFoyer, phone, className }: Props) 
           compact
           icon="target"
           title="Pas encore d'objectif long terme"
-          body="Fixe un cap (un montant, une date) pour suivre ta progression."
           action={<SeeAllLink to="/objectifs">Définir un objectif</SeeAllLink>}
         />
       </Card>

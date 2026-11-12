@@ -106,7 +106,7 @@ describe("PointCta", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("heading", { name: "Point de novembre fait" })).toBeInTheDocument();
-    expect(screen.getByText(/Prochain point début décembre/)).toBeInTheDocument();
+    expect(screen.getByText(/Prochain point début décembre 2026/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Commencer/ })).toBeNull();
   });
 });

@@ -47,7 +47,7 @@ export function GrowthBreakdown({ b, period, ctx, currency, embedded, className 
 
   const body =
     rows.length === 0 ? (
-      <EmptyState compact icon="trend" title="Rien n'a bougé sur la période" body="Ni versement, ni ajout de compte, ni variation de valeur." />
+      <EmptyState compact icon="trend" title="Rien n'a bougé sur la période" />
     ) : (
       <>
         <div className="gb" role="table" aria-label="Décomposition de la variation">

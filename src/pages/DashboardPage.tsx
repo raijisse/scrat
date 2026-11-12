@@ -194,7 +194,6 @@ export function DashboardPage() {
           <EmptyState
             icon="spark"
             title="Commence par ajouter un compte"
-            body="Un livret, un PEA, une assurance-vie… ou un historique depuis un fichier CSV."
             action={
               <div className="home-empty-actions">
                 <Button variant="primary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked}>
@@ -282,7 +281,7 @@ export function DashboardPage() {
         {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
         {hero}
         {dueCard}
-        <PointCta summary={point} names={memberNames} today={today} phone />
+        <PointCta summary={point} names={memberNames} today={today} />
         <h2 className="ui-section-title">
           À surveiller <SeeAllLink to="/fiscalite">Tout voir</SeeAllLink>
         </h2>
