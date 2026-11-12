@@ -202,7 +202,7 @@ export function PositionSheet({
         </div>
       ) : (
         <form id="position-form" className="pat-form" onSubmit={save} noValidate>
-          <Callout>Corriger une ligne modifie ses parts et son prix de revient sans mouvement d'espèces. Pour un achat ou une vente, utilise plutôt « Opération ».</Callout>
+          <Callout>Sans mouvement d'espèces. Pour un achat ou une vente : « Opération ».</Callout>
           <div className="pat-row2">
             <label className="pat-field"><span>Parts</span><AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} data-autofocus /></label>
             <label className="pat-field"><span>Prix de revient (PRU)</span><AmountInput className="pat-input" value={pru} onChange={(raw) => setPru(raw)} /></label>

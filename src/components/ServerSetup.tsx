@@ -43,7 +43,7 @@ export function ServerSetup({ onSaved, asModal, onClose }: Props) {
       <Field
         label="Adresse du serveur"
         htmlFor={`${uid}-url`}
-        hint="Celle que tu ouvres dans le navigateur pour accéder à Scrat, avec https://."
+        hint="Avec https://."
       >
         <input
           id={`${uid}-url`}
@@ -109,7 +109,6 @@ export function ServerSetup({ onSaved, asModal, onClose }: Props) {
   return (
     <AuthFrame label="Connexion au serveur" onSubmit={submit}>
       <h1 className="login-title">Connexion au serveur</h1>
-      <p className="login-lead">Scrat affiche les données de ton serveur Scrat. Renseigne son adresse et ton code d'accès.</p>
       {fields}
       <Button type="submit" variant="primary" size="lg" block className="login-submit" disabled={!ready}>
         Connecter
