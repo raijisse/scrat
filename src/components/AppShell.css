@@ -75,7 +75,10 @@ body:has(.shell) { overflow: visible; }
 .shell-phone .appshell-content {
   --content-pad-x: 16px;
   --content-pad-y: 4px;
-  padding: var(--content-pad-y) var(--content-pad-x) calc(96px + env(safe-area-inset-bottom));
+  /* La barre d'onglets mesure 53 px + max(12px, safe-area) : le même max()
+     garde 31 px au-dessus d'elle (bouton Point) avec ou sans barre d'accueil,
+     là où 96 px + safe-area comptaient ses 12 px deux fois. */
+  padding: var(--content-pad-y) var(--content-pad-x) calc(84px + max(12px, env(safe-area-inset-bottom)));
 }
 
 /* ─── App Mac (Tauri) ───────────────────────────────────────────────────────

@@ -138,7 +138,7 @@ export function PointRecap(p: Props) {
               />
             )}
             <Card className="pt-net">
-              <span className="pt-net-label">Patrimoine net</span>
+              <span className="pt-net-label">Patrimoine</span>
               <span className="pt-net-values">
                 <Money value={b.start} currency={currency} className="u-faint" />
                 <Glyph name="arrow" size={14} className="u-faint" />

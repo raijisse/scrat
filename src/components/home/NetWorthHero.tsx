@@ -44,7 +44,7 @@ export function NetWorthHero(p: Props) {
   const segmented = (
     <Segmented options={options} value={p.period} onChange={p.onPeriodChange} label="Période" block={p.phone} className="nwh-seg" />
   );
-  const eyebrow = p.isFoyer ? "Patrimoine net du foyer" : "Patrimoine net";
+  const eyebrow = p.isFoyer ? "Patrimoine du foyer" : "Patrimoine";
   const hasSplit = p.parts !== null && (p.parts.delta !== 0 || p.parts.epargne !== 0 || p.parts.ajoutes !== 0 || p.parts.valorisation !== 0);
 
   const netLink = p.netExit && (

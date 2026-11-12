@@ -123,10 +123,11 @@ afterEach(() => {
 });
 
 describe("Accueil — héros", () => {
-  it("salue le foyer et affiche le patrimoine net du foyer", () => {
+  it("salue le foyer et affiche le patrimoine du foyer", () => {
     renderHome();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bonjour Camille & Sam");
-    expect(screen.getByText("Patrimoine net du foyer")).toBeInTheDocument();
+    expect(screen.getByText("Patrimoine du foyer")).toBeInTheDocument();
+    expect(screen.queryByText(/patrimoine net/i)).toBeNull();
     const hero = document.querySelector('[data-tour="dashboard-perf"]')!;
     expect(norm(hero.textContent)).toContain("251 141");
   });
@@ -253,7 +254,7 @@ describe("Accueil — périmètre profil", () => {
     renderHome("camille");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bonjour Camille");
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
-    expect(within(hero).getAllByText("Patrimoine net")[0]).toHaveClass("label-micro");
+    expect(within(hero).getAllByText("Patrimoine")[0]).toHaveClass("label-micro");
     const card = document.querySelector(".goals") as HTMLElement;
     expect(within(card).getByText("Ton objectif")).toBeInTheDocument();
     expect(card.querySelector(".ui-callout")).toBeNull();
@@ -307,7 +308,7 @@ describe("Accueil — états vides et téléphone", () => {
     });
     renderHome("camille");
     expect(screen.getByText("Commence par ajouter un compte")).toBeInTheDocument();
-    expect(screen.queryByText("Patrimoine net")).toBeNull();
+    expect(screen.queryByText("Patrimoine", { selector: ".label-micro" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Tout" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Importer un CSV" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/reglages");

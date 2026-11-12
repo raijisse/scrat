@@ -193,7 +193,7 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
       </div>
       {legend && (
         <ul className="apc-legend">
-          <li><i className="apc-sw apc-sw--line" aria-hidden="true" />Patrimoine net</li>
+          <li><i className="apc-sw apc-sw--line" aria-hidden="true" />Patrimoine</li>
           <li>
             <i className="apc-sw apc-sw--apports" aria-hidden="true" /><WithInfo info={APPORTS_DEF}>Apports</WithInfo>
           </li>
