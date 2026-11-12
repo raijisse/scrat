@@ -374,6 +374,26 @@ pub fn propose(
     })
 }
 
+/// Ce qui contient déjà le versement d'une échéance passée : un solde
+/// constaté (relevé) ou les parts (début de leur historique). Le moteur des
+/// opérations refuse d'y ajouter quoi que ce soit ; seul « Pas cette fois »
+/// la règle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoveredKind {
+    Statement,
+    SharesHistory,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Covered {
+    pub kind: CoveredKind,
+    /// Jour du relevé, ou début de l'historique des parts ; None : une ligne
+    /// sans historique (ses parts sont un total, datées du jour seulement).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<NaiveDate>,
+}
+
 /// Une échéance due et sa proposition.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DueOccurrence {
@@ -383,11 +403,58 @@ pub struct DueOccurrence {
     pub date: NaiveDate,
     pub amount: f64,
     pub proposal: Proposal,
+    /// Déjà comptée : à passer, pas à confirmer (ni dans « Tout confirmer »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covered_by: Option<Covered>,
+    /// Un relevé du compte le même jour : ses soldes sont absolus, confirmer
+    /// peut compter le versement deux fois.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub statement_same_day: bool,
 }
 
 /// Dernière clôture connue de `ticker` au jour `date` (ou avant).
 pub fn close_at(prices: &PriceHistory, ticker: &str, date: NaiveDate) -> Option<(NaiveDate, f64)> {
     prices.prices.get(ticker)?.range(..=date).next_back().map(|(d, p)| (*d, *p))
+}
+
+/// Au-delà, la dernière clôture n'est plus le cours de l'échéance (historique
+/// qui a cessé de se remplir) : le cours est à saisir.
+pub const STALE_AFTER_BUSINESS_DAYS: u32 = 5;
+
+/// Jours ouvrés (lundi–vendredi) après `from`, jusqu'à `to` compris.
+fn business_days_after(from: NaiveDate, to: NaiveDate) -> u32 {
+    if (to - from).num_days() > 14 {
+        return u32::MAX;
+    }
+    from.iter_days().skip(1).take_while(|d| *d <= to).filter(|d| d.weekday().number_from_monday() <= 5).count() as u32
+}
+
+/// La clôture retenue pour une échéance : la dernière au jour `date` (ou
+/// avant), si elle n'a pas plus de `STALE_AFTER_BUSINESS_DAYS` jours ouvrés.
+pub fn close_for(prices: &PriceHistory, ticker: &str, date: NaiveDate) -> Option<(NaiveDate, f64)> {
+    close_at(prices, ticker, date).filter(|(day, _)| business_days_after(*day, date) <= STALE_AFTER_BUSINESS_DAYS)
+}
+
+/// Ce qui contient déjà l'échéance `date` du plan, avec les règles du moteur
+/// des opérations : un relevé après elle, ou (achat) un historique des parts
+/// qui commence après elle.
+pub fn covered_by(data: &AppData, plan: &RecurringPlan, date: NaiveDate, buys: bool, today: NaiveDate) -> Option<Covered> {
+    let days = crate::storage::operations::statement_days(data, &plan.account_id);
+    if let Some(&day) = days.iter().find(|d| **d > date) {
+        return Some(Covered { kind: CoveredKind::Statement, date: Some(day) });
+    }
+    if !buys {
+        return None;
+    }
+    let lines: Vec<_> = data.positions.iter().filter(|p| p.account_id == plan.account_id).cloned().collect();
+    if lines.is_empty() {
+        return None;
+    }
+    match crate::history::coverage_start(&lines) {
+        Some(start) if date < start => Some(Covered { kind: CoveredKind::SharesHistory, date: Some(start) }),
+        None if date < today => Some(Covered { kind: CoveredKind::SharesHistory, date: None }),
+        _ => None,
+    }
 }
 
 /// Toutes les échéances dues du profil au jour `today`, par date puis dans
@@ -405,9 +472,12 @@ pub fn due_occurrences(data: &AppData, prices: &PriceHistory, today: NaiveDate) 
             (PlanKind::Buy, None) => continue,
             (PlanKind::Deposit, _) => None,
         };
+        let statements = crate::storage::operations::statement_days(data, &plan.account_id);
         for date in due_dates(plan, &data.plan_occurrences, today) {
-            let close = ticker.and_then(|t| close_at(prices, t, date));
+            let close = ticker.and_then(|t| close_for(prices, t, date));
             let Ok(proposal) = propose(plan, account.envelope_type, close, &Overrides::default()) else { continue };
+            let buys = plan.kind == PlanKind::Buy && proposal.shares != Some(0.0);
+            let covered = covered_by(data, plan, date, buys, today);
             out.push(DueOccurrence {
                 plan_id: plan.id.clone(),
                 account_id: plan.account_id.clone(),
@@ -415,6 +485,8 @@ pub fn due_occurrences(data: &AppData, prices: &PriceHistory, today: NaiveDate) 
                 date,
                 amount: plan.amount,
                 proposal,
+                statement_same_day: covered.is_none() && statements.contains(&date),
+                covered_by: covered,
             });
         }
     }

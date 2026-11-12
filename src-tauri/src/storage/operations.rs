@@ -349,6 +349,17 @@ fn last_anchor(data: &AppData, kinds: &Kinds, account_id: &str) -> Option<NaiveD
     data.entries.iter().filter(|e| e.account_id == account_id && is_anchor(e, kinds)).map(|e| e.date).max()
 }
 
+/// Jours des soldes constatés du compte, croissants : les échéances d'un
+/// versement programmé s'y comparent avec la règle même du moteur.
+pub(crate) fn statement_days(data: &AppData, account_id: &str) -> Vec<NaiveDate> {
+    let kinds = kinds_of(data);
+    let mut days: Vec<NaiveDate> =
+        data.entries.iter().filter(|e| e.account_id == account_id && is_anchor(e, &kinds)).map(|e| e.date).collect();
+    days.sort_unstable();
+    days.dedup();
+    days
+}
+
 /// Espèces au soir du jour `date` : la dernière saisie du jour l'emporte
 /// (ordre d'insertion), comme `latest_balance`.
 fn cash_at(data: &AppData, account: &Account, date: NaiveDate) -> f64 {

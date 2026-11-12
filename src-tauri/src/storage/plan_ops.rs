@@ -7,8 +7,8 @@ use super::model::{validate_profile_id, AppData, EnvelopeType, Operation, Storag
 use super::operations::{apply_in_write, Op};
 use super::store::{write_with, Store, Uow};
 use crate::plans::{
-    close_at, due_dates, month_recorded, preset, propose, FeeModel, OccurrenceStatus, Overrides, PlanKind,
-    PlanOccurrence, RecurringPlan,
+    close_for, covered_by, due_dates, month_recorded, preset, propose, CoveredKind, FeeModel, OccurrenceStatus,
+    Overrides, PlanKind, PlanOccurrence, RecurringPlan,
 };
 use crate::price_history::PriceHistory;
 use chrono::{NaiveDate, Utc};
@@ -293,8 +293,16 @@ fn confirm_in(
         ),
         _ => None,
     };
-    let close = ticker.as_deref().and_then(|t| close_at(prices, t, date));
+    let close = ticker.as_deref().and_then(|t| close_for(prices, t, date));
     let proposal = propose(&plan, envelope, close, &request.overrides).map_err(invalid)?;
+    let buys = plan.kind == PlanKind::Buy && proposal.shares != Some(0.0);
+    if let Some(c) = covered_by(data, &plan, date, buys, today) {
+        return Err(invalid(match (c.kind, c.date) {
+            (CoveredKind::Statement, Some(day)) => format!("Échéance du {} déjà dans le relevé du {} : passe-la", fr(date), fr(day)),
+            (_, Some(day)) => format!("Échéance du {} déjà dans les parts du {} : passe-la", fr(date), fr(day)),
+            (_, None) => format!("Échéance du {} déjà dans les parts de la ligne : passe-la", fr(date)),
+        }));
+    }
     // Versement PER : déduit, comme une saisie de versement par défaut.
     let deductible = envelope == EnvelopeType::Per;
     let deposit = Op::Deposit { account_id: plan.account_id.clone(), date, amount: plan.amount, deductible };
@@ -492,7 +500,109 @@ mod tests {
         invalid_plans_are_refused_and_write_nothing,
         deleting_a_plan_its_account_or_its_line_drops_its_occurrences_only,
         confirming_all_is_one_write_across_profiles_and_all_or_nothing,
+        due_dates_inside_a_statement_are_flagged_and_only_skipped,
+        a_statement_on_the_due_day_is_flagged_and_confirming_stays_possible,
+        due_dates_before_the_shares_history_are_flagged,
+        a_stale_close_is_not_proposed_the_price_must_be_typed,
     );
+
+    /// Revue lot 5 : un relevé contient les versements d'avant lui ; chaque
+    /// échéance proposée se confirme, ou se dit déjà comptée.
+    fn due_dates_inside_a_statement_are_flagged_and_only_skipped(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let plan = dca(s);
+        ops::add_entry(s, "regis", "pea".into(), d("2026-10-01"), 0.0, 1000.0, false).unwrap();
+        let listed = crate::plans::due_occurrences(&regis(s), &prices(), today());
+        let flags: Vec<(NaiveDate, Option<NaiveDate>)> =
+            listed.iter().map(|o| (o.date, o.covered_by.as_ref().and_then(|c| c.date))).collect();
+        assert_eq!(
+            [(d("2026-09-05"), Some(d("2026-10-01"))), (d("2026-10-05"), None), (d("2026-11-05"), None)],
+            "septembre est dans le relevé du 1er octobre"
+        );
+        assert_eq!(listed[0].covered_by.as_ref().map(|c| c.kind), Some(crate::plans::CoveredKind::Statement));
+        // Ce qui n'est pas couvert se confirme, d'un geste (« Tout confirmer »).
+        let items = listed
+            .iter()
+            .filter(|o| o.covered_by.is_none())
+            .map(|o| ConfirmItem { profile_id: None, plan_id: o.plan_id.clone(), date: o.date, overrides: Overrides::default() })
+            .collect();
+        confirm_occurrences(s, "regis", ConfirmBatch { items }, &prices(), today()).unwrap();
+        // L'échéance couverte : refusée sans écriture, passée d'un geste.
+        let before = state(s);
+        let err = confirm(s, &plan.id, "2026-09-05", Overrides::default()).unwrap_err();
+        assert!(matches!(&err, StorageError::Invalid(m) if m.contains("déjà dans le relevé du 01/10/2026")), "{err}");
+        assert_eq!(state(s), before);
+        skip_occurrence(s, "regis", &plan.id, d("2026-09-05"), today()).unwrap();
+        assert!(due(s).is_empty());
+
+        // Un relevé fait le 10/11, avant de confirmer : tout le passé y est.
+        let other = add_plan(s, "regis", fields("per", PlanKind::Deposit, None)).unwrap();
+        ops::add_entry(s, "regis", "per".into(), d("2026-11-10"), 0.0, 900.0, false).unwrap();
+        let listed = crate::plans::due_occurrences(&regis(s), &prices(), today());
+        let mine: Vec<&crate::plans::DueOccurrence> = listed.iter().filter(|o| o.plan_id == other.id).collect();
+        assert_eq!(mine.len(), 3);
+        assert!(mine.iter().all(|o| o.covered_by.as_ref().and_then(|c| c.date) == Some(d("2026-11-10"))));
+        for o in mine {
+            let req = ConfirmRequest { date: o.date, overrides: Overrides::default() };
+            assert!(matches!(confirm_occurrence(s, "regis", &other.id, req, &prices(), today()), Err(StorageError::Invalid(_))));
+        }
+    }
+
+    fn a_statement_on_the_due_day_is_flagged_and_confirming_stays_possible(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let plan = add_plan(s, "regis", fields("per", PlanKind::Deposit, None)).unwrap();
+        ops::add_entry(s, "regis", "per".into(), d("2026-11-05"), 0.0, 900.0, false).unwrap();
+        let due = crate::plans::due_occurrences(&regis(s), &prices(), today());
+        let nov = due.iter().find(|o| o.date == d("2026-11-05")).unwrap();
+        assert!(nov.statement_same_day && nov.covered_by.is_none());
+        assert!(due.iter().filter(|o| o.date < d("2026-11-05")).all(|o| o.covered_by.is_some() && !o.statement_same_day));
+        let json = serde_json::to_value(&due).unwrap();
+        assert_eq!(json[2]["statement_same_day"], true);
+        assert!(json[0].get("statement_same_day").is_none(), "absent quand faux");
+        confirm(s, &plan.id, "2026-11-05", Overrides::default()).unwrap();
+    }
+
+    fn due_dates_before_the_shares_history_are_flagged(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mut data = regis(s);
+        for p in data.positions.iter_mut().filter(|p| p.account_id == "pea") {
+            p.shares_history = vec![SharesAt { date: d("2026-10-01"), shares: p.shares }];
+        }
+        ops::replace_data(s, "regis", data).unwrap();
+        let plan = dca(s);
+        let deposit = add_plan(s, "regis", fields("pea", PlanKind::Deposit, None)).unwrap();
+        let due = crate::plans::due_occurrences(&regis(s), &prices(), today());
+        let of = |id: &str| -> Vec<Option<crate::plans::Covered>> {
+            due.iter().filter(|o| o.plan_id == id).map(|o| o.covered_by.clone()).collect()
+        };
+        let shares = crate::plans::Covered { kind: crate::plans::CoveredKind::SharesHistory, date: Some(d("2026-10-01")) };
+        assert_eq!(of(&plan.id), [Some(shares), None, None], "l'achat de septembre précède l'historique des parts");
+        assert_eq!(of(&deposit.id), [None, None, None], "un versement n'a pas de parts");
+        let err = confirm(s, &plan.id, "2026-09-05", Overrides::default()).unwrap_err();
+        assert!(matches!(&err, StorageError::Invalid(m) if m.contains("déjà dans les parts du 01/10/2026")), "{err}");
+        confirm(s, &deposit.id, "2026-09-05", Overrides::default()).unwrap();
+    }
+
+    fn a_stale_close_is_not_proposed_the_price_must_be_typed(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mut f = fields("av", PlanKind::Buy, Some("fonds"));
+        f.start_date = d("2026-11-01");
+        let plan = add_plan(s, "regis", f).unwrap();
+        // FONDS.PA : dernière clôture le 1er septembre, l'échéance est le 5 novembre.
+        let due = crate::plans::due_occurrences(&regis(s), &prices(), today());
+        assert_eq!((due[0].proposal.price, due[0].proposal.shares), (None, None), "cours à saisir");
+        let err = confirm(s, &plan.id, "2026-11-05", Overrides::default()).unwrap_err();
+        assert!(matches!(&err, StorageError::Invalid(m) if m.contains("Cours inconnu au 05/11/2026")), "{err}");
+        let typed = Overrides { price: Some(12.5), ..Overrides::default() };
+        assert_eq!(confirm(s, &plan.id, "2026-11-05", typed).unwrap().operation.request["price"].as_f64(), Some(12.5));
+        // Une clôture de la semaine reste proposée, datée.
+        assert_eq!(crate::plans::close_for(&prices(), "CW8.PA", d("2026-10-09")), Some((d("2026-10-05"), 101.0)), "4 jours ouvrés");
+        assert_eq!(crate::plans::close_for(&prices(), "CW8.PA", d("2026-10-13")), None, "6 jours ouvrés");
+    }
 
     fn a_new_plan_proposes_its_past_months_and_records_nothing(h: &dyn Harness) {
         let s = h.store();

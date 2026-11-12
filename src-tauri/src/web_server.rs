@@ -2152,7 +2152,8 @@ mod tests {
         })
         .unwrap();
         let mut prices = crate::price_history::PriceHistory::default();
-        prices.merge_prices("CW8.PA", [(start - chrono::Duration::days(1), 50.0)].into_iter().collect());
+        // Clôture du jour de l'échéance : une clôture plus vieille de 5 jours ouvrés est à saisir.
+        prices.merge_prices("CW8.PA", [(due_date, 50.0)].into_iter().collect());
         t.ctx.prices.save(&prices);
         let livret = ops::add_account(t.store(), "eva", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None)
             .unwrap();
