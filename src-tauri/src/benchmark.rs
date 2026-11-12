@@ -183,7 +183,10 @@ pub async fn ensure_index_history(prices: &mut PriceHistory, earliest: NaiveDate
     let mut changed = false;
     for ticker in BENCHMARK_TICKERS {
         let Some(from) = index_fetch_from(prices, ticker, earliest, until) else { continue };
-        if from > until || crate::price_history::already_attempted(ticker, until) {
+        // Clé propre aux indices : une ligne détenue du même ticker (CW8 en
+        // portefeuille) ne doit pas empêcher de compléter la tête de l'indice.
+        let key = format!("index:{ticker}");
+        if from > until || crate::price_history::already_attempted(&key, until) {
             continue;
         }
         if let Some((points, dividends)) = crate::quotes::fetch_daily_history(ticker, from, until).await {
@@ -195,7 +198,7 @@ pub async fn ensure_index_history(prices: &mut PriceHistory, earliest: NaiveDate
                 prices.merge_dividends(ticker, dividends);
                 changed = true;
             }
-            crate::price_history::mark_attempted(ticker, until);
+            crate::price_history::mark_attempted(&key, until);
         }
     }
     changed
