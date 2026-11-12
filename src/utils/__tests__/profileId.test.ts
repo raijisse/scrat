@@ -41,9 +41,9 @@ describe("uniqueProfileId", () => {
   });
 
   it("reserved list mirrors storage::RESERVED_PROFILE_IDS (Rust)", () => {
-    const rs = fs.readFileSync(path.resolve(process.cwd(), "src-tauri/src/storage.rs"), "utf-8");
+    const rs = fs.readFileSync(path.resolve(process.cwd(), "src-tauri/src/storage/model.rs"), "utf-8");
     const m = rs.match(/RESERVED_PROFILE_IDS: &\[&str\] = &\[([^\]]*)\]/);
-    expect(m, "constant not found in storage.rs").not.toBeNull();
+    expect(m, "constant not found in storage/model.rs").not.toBeNull();
     const rust = [...m![1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
     expect([...RESERVED_PROFILE_IDS].sort()).toEqual(rust.sort());
   });
