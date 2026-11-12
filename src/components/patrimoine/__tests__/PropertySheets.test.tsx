@@ -79,7 +79,7 @@ describe("propriétaires d'un bien", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("update_property", {
         profileId: "regis", propertyId: "p-regis", label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "regis", share: 1 }],
-        seen: seenOf([copy("regis", 0.55), copy("eva", 0.45)]),
+        seen: seenOf([copy("regis", 0.55), copy("eva", 0.45)]), detach: false,
       }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ mine: { id: "p-regis", share: 1 }, kept: [copy("regis", 0.55)], touched: ["regis", "eva"] }));
@@ -157,7 +157,7 @@ describe("propriétaires d'un bien", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenLastCalledWith("update_property", {
         profileId: "regis", propertyId: "p-regis", label: "Maison de Nantes", purchasePrice: 300000,
-        owners: [{ profile_id: "regis", share: 0.55 }, { profile_id: "eva", share: 0.45 }], seen: seenOf(now, T2),
+        owners: [{ profile_id: "regis", share: 0.55 }, { profile_id: "eva", share: 0.45 }], seen: seenOf(now, T2), detach: false,
       }),
     );
   });
@@ -203,6 +203,35 @@ describe("propriétaires d'un bien", () => {
     render(<EditPropertySheet profileId="eva" propertyId="p-eva" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />);
     await screen.findByLabelText("Part de Eva (%)");
     expect(screen.getAllByLabelText(/^Part de/).map((x) => x.getAttribute("aria-label"))).toEqual(["Part de Régis (%)", "Part de Eva (%)"]);
+  });
+
+  it("deux homonymes à 100 % chacun : « Séparer les biens » renomme la seule copie du profil", async () => {
+    const both = [copy("regis", 1), copy("eva", 1)];
+    invokeMock.mockResolvedValueOnce(read(both, T1, "Parking")).mockResolvedValueOnce({ id: "p-regis", share: 1 });
+    const onSaved = vi.fn();
+    render(<EditPropertySheet profileId="regis" propertyId="p-regis" label="Parking" purchasePrice={300000} onClose={vi.fn()} onSaved={onSaved} />);
+    await screen.findByLabelText("Part de Eva (%)");
+    expect(screen.getByRole("alert").textContent).toMatch(/^Total des parts : 200\s%, au plus 100\s%\.$/);
+    fireEvent.click(screen.getByRole("button", { name: "Séparer les biens" }));
+    expect(screen.queryByLabelText("Part de Eva (%)")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("Change le nom pour séparer les biens.");
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Nom du bien"), { target: { value: "Parking Nantes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenLastCalledWith("update_property", {
+        profileId: "regis", propertyId: "p-regis", label: "Parking Nantes", purchasePrice: 300000,
+        owners: [{ profile_id: "regis", share: 1 }], seen: seenOf(both), detach: true,
+      }),
+    );
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ mine: { id: "p-regis", share: 1 }, kept: both, touched: ["regis", "eva"] }));
+  });
+
+  it("un bien commun à 100 % : pas de « Séparer les biens »", async () => {
+    invokeMock.mockResolvedValueOnce(read([copy("regis", 0.55), copy("eva", 0.45)]));
+    render(<EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByLabelText("Part de Eva (%)");
+    expect(screen.queryByRole("button", { name: "Séparer les biens" })).toBeNull();
   });
 });
 

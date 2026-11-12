@@ -5,6 +5,7 @@ import { useScope } from "../../ScopeContext";
 import type { Property, PropertyOwnerCopy, PropertyOwners, PropertySeen } from "../../types";
 import { ApiError } from "../../api-error";
 import { parseAmount } from "../../utils/parseAmount";
+import { normalizeLabel } from "../../utils/mergeProfiles";
 import { operationError } from "../../utils/operations";
 import {
   householdMembers, ownerRows, ownersError, readOwners, removalLine, removedCopies, type OwnerRow,
@@ -153,15 +154,23 @@ export function EditPropertySheet({
   const [draft, setDraft] = useState<Draft>({ label, price: priceText(purchasePrice), rows: null });
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // « Séparer les biens » : homonymes saisis chacun à 100 % (ancien formulaire), groupe au-delà de 100 %.
+  const [separating, setSeparating] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const { price, owners, total, error, shown, nameOf } = useChecked(draft, members);
+  const checks = useChecked(draft, members);
+  const { price, owners, total, nameOf } = checks;
   const { profiles } = useAppData();
   const { scope } = useScope();
-  const removed = copies ? removedCopies(copies, owners) : [];
+  const overfull = !!copies && copies.reduce((t, c) => t + c.share, 0) > 1 + 1e-9;
+  const sameName = separating && !!read && normalizeLabel(draft.label) === normalizeLabel(read.label);
+  const error = sameName ? "Change le nom pour séparer les biens." : checks.error;
+  const shown = sameName ? error : checks.shown;
+  const removed = copies && !separating ? removedCopies(copies, owners) : [];
   const warning = removalLine(removed, nameOf, scope.kind === "profile" ? scope.id : null);
 
   const apply = (res: PropertyOwners) => {
     setRead(res);
+    setSeparating(false);
     // Libellé et prix du serveur, pas ceux de la page : une page périmée déferait un renommage.
     const rows = ownerRows(res.members, res.owners, undefined, profiles.map((p) => p.id));
     setDraft({ label: res.label, price: priceText(res.purchase_price), rows });
@@ -218,7 +227,7 @@ export function EditPropertySheet({
     setFailed(null);
     try {
       const mine = await invoke<Property | null>("update_property", {
-        profileId, propertyId, label: draft.label.trim(), purchasePrice: price, owners, seen: seenOf(read),
+        profileId, propertyId, label: draft.label.trim(), purchasePrice: price, owners, seen: seenOf(read), detach: separating,
       });
       const touched = [...new Set([...copies.map((c) => c.profile_id), ...owners.map((o) => o.profile_id)])];
       await onSaved({ mine, kept: copies.filter((c) => !removed.includes(c)), touched });
@@ -264,6 +273,12 @@ export function EditPropertySheet({
       }
     >
       <Fields id="property-edit" draft={draft} onDraft={change} total={total} message={failed ?? shown} onSubmit={submit}>
+        {overfull && !separating && (
+          <Button variant="secondary" onClick={() => {
+            setSeparating(true);
+            change({ ...draft, rows: (draft.rows ?? []).filter((r) => r.profileId === profileId) });
+          }}>Séparer les biens</Button>
+        )}
         {confirming && warning && <p className="prop-confirm" role="alert">{warning}</p>}
       </Fields>
     </Sheet>

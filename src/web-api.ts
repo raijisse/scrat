@@ -423,8 +423,9 @@ export function updateProperty(
   purchasePrice: number,
   owners: PropertyOwner[],
   seen: PropertySeen,
+  detach = false,
 ): Promise<Property | null> {
-  return sendJson("PUT", `/api/property/${profile}/${encodeURIComponent(propertyId)}`, { label, purchase_price: purchasePrice, owners, seen });
+  return sendJson("PUT", `/api/property/${profile}/${encodeURIComponent(propertyId)}`, { label, purchase_price: purchasePrice, owners, seen, detach });
 }
 
 /** Un lot d'opérations en une écriture (tout ou rien) ; rend les opérations créées. */

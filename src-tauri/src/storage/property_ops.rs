@@ -45,12 +45,15 @@ pub struct Seen {
     pub modified_at: DateTime<Utc>,
 }
 
-/// `PUT /api/property/{profile}/{id}`.
+/// `PUT /api/property/{profile}/{id}`. `detach` : « ce n'est pas le même
+/// bien » — seule la copie du profil est renommée, aucune autre n'est retirée.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PropertyEdit {
     #[serde(flatten)]
     pub fields: PropertyFields,
     pub seen: Seen,
+    #[serde(default)]
+    pub detach: bool,
 }
 
 /// La copie d'un propriétaire, et ce que la retirer emporterait.
@@ -466,7 +469,7 @@ fn stamp(p: &mut Property, change: &Change<'_>, share: f64, now: DateTime<Utc>) 
 /// celles que la fiche a lues (`edit.seen`).
 pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: PropertyEdit) -> Result<Option<Property>, StorageError> {
     validate_profile_id(profile)?;
-    let PropertyEdit { fields, seen } = edit;
+    let PropertyEdit { fields, seen, detach } = edit;
     write_with(store, |uow| {
         let members = household_members(uow, profile)?;
         let copies = copies(uow, profile, id, &members)?;
@@ -475,6 +478,9 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
         // sinon une fiche lue avant cet enregistrement passerait le contrôle.
         let now = Utc::now().max(latest(&copies) + chrono::Duration::microseconds(1));
         let (label, owners) = checked(uow, &fields, &members)?;
+        if detach {
+            return separate(uow, profile, &members, &copies, &label, &owners, fields.purchase_price, now).map(Some);
+        }
         let key = property_key(&label);
         if key != property_key(&copies[0].1.label) {
             let copy_of = |m: &str| copies.iter().find(|(p, _)| p == m).map(|(_, c)| c.id.clone());
@@ -515,6 +521,52 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
         }
         Ok(mine)
     })
+}
+
+/// « Séparer les biens » : seule la copie du profil change (nouveau libellé,
+/// prix, part), les autres restent telles quelles, et un relevé commun ne
+/// vise plus, dans chaque journal, que la copie de ce journal. Un prêt commun
+/// (même id chez un autre) lierait encore les deux biens : 409.
+#[allow(clippy::too_many_arguments)]
+fn separate(
+    uow: &mut Uow<'_>,
+    profile: &str,
+    members: &[String],
+    copies: &[(String, Property)],
+    label: &str,
+    owners: &[PropertyOwner],
+    price: f64,
+    now: DateTime<Utc>,
+) -> Result<Property, StorageError> {
+    let [only] = owners else { return Err(invalid("Pour séparer, indique seulement ta part.")) };
+    if only.profile_id != profile {
+        return Err(invalid("Pour séparer, indique seulement ta part."));
+    }
+    let own = &copies[0].1;
+    let key = property_key(label);
+    if key == property_key(&own.label) {
+        return Err(invalid("Change le nom pour séparer les biens."));
+    }
+    check_free(uow, members, &key, |m| (m == profile).then(|| own.id.clone()))?;
+    let updates_of = |data: &AppData, property_id: &str| -> Vec<String> {
+        data.property_updates.iter().filter(|u| u.property_id == property_id).map(|u| u.id.clone()).collect()
+    };
+    let loans: Vec<crate::loans::Loan> = uow.data(profile)?.loans.iter().filter(|l| l.property_id.as_deref() == Some(own.id.as_str())).cloned().collect();
+    for (q, _) in &copies[1..] {
+        let theirs: Vec<String> = uow.data(q)?.loans.iter().map(|l| l.id.clone()).collect();
+        if let Some(l) = loans.iter().find(|l| theirs.contains(&l.id)) {
+            return Err(StorageError::Conflict(format!("Prêt commun « {} » : supprime-le avant de séparer les biens.", l.label)));
+        }
+    }
+    let mine = updates_of(uow.data(profile)?, &own.id);
+    for (q, theirs) in &copies[1..] {
+        let gone = updates_of(uow.data(q)?, &theirs.id);
+        leave_operations(uow.data_mut(profile)?, q, &theirs.id, &gone);
+        leave_operations(uow.data_mut(q)?, profile, &own.id, &mine);
+    }
+    let slot = uow.data_mut(profile)?.properties.iter_mut().find(|p| p.id == own.id).expect("copie du profil");
+    stamp(slot, &Change { label: Some(label), price: (price != own.purchase_price).then_some(price) }, only.share, now);
+    Ok(slot.clone())
 }
 
 #[cfg(test)]
@@ -667,7 +719,12 @@ mod tests {
 
     /// « Modifier le bien » depuis une fiche à jour.
     fn put(s: &dyn Store, profile: &str, id: &str, fields: PropertyFields) -> Result<Option<Property>, StorageError> {
-        update_property(s, profile, id, PropertyEdit { fields, seen: seen_by(s, profile, id) })
+        update_property(s, profile, id, PropertyEdit { fields, seen: seen_by(s, profile, id), detach: false })
+    }
+
+    /// « Séparer les biens » depuis une fiche à jour.
+    fn detach(s: &dyn Store, profile: &str, id: &str, fields: PropertyFields) -> Result<Option<Property>, StorageError> {
+        update_property(s, profile, id, PropertyEdit { fields, seen: seen_by(s, profile, id), detach: true })
     }
 
     fn share_with_eva(s: &dyn Store) -> Property {
@@ -705,6 +762,7 @@ mod tests {
         statements_copied_to_a_new_owner_follow_their_valuation,
         a_removed_owner_leaves_no_target_in_the_other_journals,
         the_old_body_neither_duplicates_a_copy_nor_goes_over_100,
+        homonyms_over_100_can_be_separated,
     );
 
     fn changing_the_shares_only_touches_the_shares_and_back_restores_everything(h: &dyn Harness) {
@@ -948,7 +1006,7 @@ mod tests {
         apply_batch(s, "eva", Batch { ops: vec![valuation], replaces: vec![], expected_cash: None }, today()).unwrap();
         let before = h.fingerprint();
         let stale = PropertyFields { purchase_price: 305_000.0, ..fields("Maison", &[("regis", 1.0)]) };
-        let err = update_property(s, "regis", "maison", PropertyEdit { fields: stale, seen: device1 }).unwrap_err();
+        let err = update_property(s, "regis", "maison", PropertyEdit { fields: stale, seen: device1, detach: false }).unwrap_err();
         assert!(matches!(&err, StorageError::Conflict(m) if m == "Le bien a changé, rouvre la fiche."), "{err}");
         assert_eq!(h.fingerprint(), before, "la copie d'Eva, son relevé et son opération restent");
 
@@ -956,7 +1014,7 @@ mod tests {
         let opened = seen_by(s, "regis", "maison");
         put(s, "eva", &eva.id, fields("Maison de Nantes", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
         let before = h.fingerprint();
-        let err = update_property(s, "regis", "maison", PropertyEdit { fields: fields("Maison", &[("regis", 0.6), ("eva", 0.4)]), seen: opened })
+        let err = update_property(s, "regis", "maison", PropertyEdit { fields: fields("Maison", &[("regis", 0.6), ("eva", 0.4)]), seen: opened, detach: false })
             .unwrap_err();
         assert!(matches!(err, StorageError::Conflict(_)), "{err}");
         assert_eq!(h.fingerprint(), before);
@@ -1087,6 +1145,55 @@ mod tests {
         let err = create_property(s, "regis", fields("chalet", &[("regis", 0.5), ("eva", 0.5)])).unwrap_err();
         assert!(matches!(err, StorageError::Conflict(_)), "{err}");
         assert_eq!(h.fingerprint(), before);
+    }
+
+    /// Deux « Parking » saisis chacun à 100 % (ancien formulaire) : le foyer
+    /// les relie à 200 %. « Séparer » renomme la seule copie du profil, sans
+    /// rien retirer chez Eva ; chaque relevé commun ne vise plus que la sienne.
+    fn homonyms_over_100_can_be_separated(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mine = ops::add_property(s, "regis", "Parking".into(), 20_000.0, 1.0).unwrap();
+        let theirs = ops::add_property(s, "eva", "Parking".into(), 25_000.0, 1.0).unwrap();
+        let both = vec![
+            ValuationTarget { profile_id: "regis".into(), property_id: mine.id.clone() },
+            ValuationTarget { profile_id: "eva".into(), property_id: theirs.id.clone() },
+        ];
+        let valuation = Op::PropertyValuation { date: d("2026-10-01"), estimated_value: 22_000.0, crd: None, targets: both };
+        let op = apply_batch(s, "regis", Batch { ops: vec![valuation], replaces: vec![], expected_cash: None }, today()).unwrap().remove(0);
+        let parking = |name: &str, owners: &[(&str, f64)]| PropertyFields { purchase_price: 20_000.0, ..fields(name, owners) };
+
+        let err = put(s, "regis", &mine.id, parking("Parking Nantes", &[("regis", 1.0), ("eva", 1.0)])).unwrap_err();
+        assert!(err.to_string().contains("200"), "{err}");
+        let before = h.fingerprint();
+        for (f, word) in [
+            (parking("parking", &[("regis", 1.0)]), "Change le nom"),
+            (parking("Parking Nantes", &[("regis", 0.5), ("eva", 0.5)]), "seulement ta part"),
+            (parking("Studio", &[("regis", 1.0)]), "Eva a déjà un bien « Studio »"),
+        ] {
+            let err = detach(s, "regis", &mine.id, f).unwrap_err();
+            assert!(err.to_string().contains(word), "{word} : {err}");
+        }
+        assert_eq!(h.fingerprint(), before);
+        let loan = with_loan(s, &[("regis", &mine.id), ("eva", &theirs.id)]);
+        let err = detach(s, "regis", &mine.id, parking("Parking Nantes", &[("regis", 1.0)])).unwrap_err();
+        assert!(matches!(&err, StorageError::Conflict(m) if m.starts_with("Prêt commun « Prêt principal »")), "{err}");
+        loan_ops::delete_loan(s, "regis", &loan.id).unwrap();
+
+        let kept = detach(s, "regis", &mine.id, parking("Parking Nantes", &[("regis", 1.0)])).unwrap().unwrap();
+        assert_eq!((kept.id.as_str(), kept.label.as_str(), kept.share), (mine.id.as_str(), "Parking Nantes", 1.0));
+        let eva = eva_copy_by_id(s, &theirs.id);
+        assert_eq!((eva.label.as_str(), eva.share, eva.purchase_price), ("Parking", 1.0, 25_000.0), "rien ne change chez Eva");
+        assert_eq!(property_owners(s, "regis", &mine.id).unwrap().owners.len(), 1);
+        assert_eq!(property_owners(s, "eva", &theirs.id).unwrap().owners.len(), 1);
+        for (p, own, other) in [("regis", &mine.id, &theirs.id), ("eva", &theirs.id, &mine.id)] {
+            let rec = s.load_data(p).unwrap().operations.into_iter().find(|o| o.id == op.id).expect("le relevé reste au journal");
+            let json = serde_json::to_string(&rec).unwrap();
+            assert!(json.contains(own.as_str()) && !json.contains(other.as_str()), "{p} : {json}");
+        }
+        // Le relevé supprimé chez Régis reste chez Eva : deux biens, désormais.
+        delete_operation(s, "regis", &op.id).unwrap();
+        assert_eq!(valuations(&s.load_data("eva").unwrap(), &theirs.id), [(d("2026-10-01"), 22_000.0)]);
     }
 
     #[test]

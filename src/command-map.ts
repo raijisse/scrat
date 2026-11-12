@@ -85,8 +85,11 @@ export interface CommandMap {
   /** Copies du bien (quote-parts) et profils qui peuvent en être propriétaires. */
   get_property_owners: { profileId?: string; propertyId: string };
   /** Libellé et prix dans chaque copie s'ils changent ; un propriétaire ajouté reçoit une copie
-   *  complète, un retiré perd la sienne. Rend la copie du profil, ou null. `seen` périmé → 409. */
-  update_property: { profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[]; seen: PropertySeen };
+   *  complète, un retiré perd la sienne. Rend la copie du profil, ou null. `seen` périmé → 409.
+   *  `detach` : « ce n'est pas le même bien », seule la copie du profil est renommée. */
+  update_property: {
+    profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[]; seen: PropertySeen; detach?: boolean;
+  };
   add_property_update: {
     propertyId: string;
     date: string;

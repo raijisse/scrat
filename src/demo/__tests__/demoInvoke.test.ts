@@ -523,6 +523,24 @@ describe("démo : propriétaires de l'appartement", () => {
     expect((await all(invoke, "sam")).operations).toEqual([]);
   });
 
+  it("« séparer » renomme la seule copie du profil, sur un nouveau nom", async () => {
+    const invoke = demo(true);
+    const seen = seenOf(await invoke("get_property_owners", { propertyId: DEMO_APARTMENT }));
+    const separate = (label: string, list = owners(0.5)) =>
+      invoke("update_property", { propertyId: DEMO_APARTMENT, label, purchasePrice: 298_000, owners: list, seen, detach: true });
+    await expect(separate(APT.toUpperCase())).rejects.toThrow("Change le nom pour séparer les biens.");
+    await expect(separate("Lyon 7e", owners(0.5, 0.5))).rejects.toThrow("Pour séparer, indique seulement ta part.");
+    // Le prêt de l'appartement est le même chez Sam : il les lie encore.
+    await expect(separate("Lyon 7e")).rejects.toMatchObject({ status: 409, message: "Prêt commun « Prêt immobilier » : supprime-le avant de séparer les biens." });
+    await invoke("delete_loan", { loanId: DEMO_LOANS[0].id });
+    const fresh = seenOf(await invoke("get_property_owners", { propertyId: DEMO_APARTMENT }));
+    const done = await invoke("update_property", { propertyId: DEMO_APARTMENT, label: "Lyon 7e", purchasePrice: 298_000, owners: owners(0.5), seen: fresh, detach: true });
+    expect([done.label, done.share]).toEqual(["Lyon 7e", 0.5]);
+    const sam = await all(invoke, "sam");
+    expect(sam.properties.map((p) => [p.label, p.share])).toEqual([[APT, 0.5]]);
+    expect((await invoke("get_property_owners", { propertyId: DEMO_APARTMENT })).owners).toHaveLength(1);
+  });
+
   it("créer à deux, refus du serveur, rien d'écrit sur un refus", async () => {
     const invoke = demo();
     const created = await invoke("add_property", { label: " Chalet ", purchasePrice: 200_000, owners: owners(0.5, 0.5) });
