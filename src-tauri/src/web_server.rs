@@ -289,7 +289,7 @@ fn storage_err(e: storage::StorageError) -> (StatusCode, String) {
         E::InvalidProfile(_) | E::Invalid(_) => StatusCode::BAD_REQUEST,
         E::NotFound(_) => StatusCode::NOT_FOUND,
         E::Conflict(_) | E::TooNew { .. } => StatusCode::CONFLICT,
-        E::Io(_) | E::Json(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        E::Io(_) | E::Json(_) | E::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, e.to_string())
 }

@@ -1,0 +1,1073 @@
+//! Suite de contrat du stockage : les mêmes scénarios sur chaque backend
+//! (JSON toujours, SQLite avec la feature `sqlite`), chacun dans un dossier
+//! temporaire propre au test. Ce que tout `Store` doit garantir :
+//! - une lecture n'écrit jamais (empreinte de l'état persistant inchangée) ;
+//! - les données reviennent à l'identique (ordre, f64, dates, options) ;
+//! - profils : ordre, identité, profil « dossier seul », dernier profil ;
+//! - corbeille : un profil supprimé y laisse sa fiche et ses données ;
+//! - écriture tout ou rien, et sans perte sous 50 écritures concurrentes ;
+//! - export puis import = même état ; données d'un Scrat plus récent refusées.
+//!
+//! Avec la feature `sqlite`, un dernier test rejoue le même parcours d'écritures
+//! métier sur les deux backends et compare les états, identifiants et
+//! horodatages masqués.
+
+use super::model::*;
+use super::ops;
+use super::store::{write_with, Store};
+use super::JsonStore;
+use crate::backup;
+use crate::testutil::TempDir;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+// ---------------------------------------------------------------------------
+// Backends sous test
+// ---------------------------------------------------------------------------
+
+/// Un backend dans un dossier temporaire propre au test.
+pub(crate) trait Harness {
+    fn store(&self) -> &dyn Store;
+    fn shared(&self) -> Arc<dyn Store>;
+    /// Empreinte de tout l'état persistant : change à la moindre écriture
+    /// (même un fichier réécrit à l'identique, une ligne réinsérée).
+    fn fingerprint(&self) -> String;
+    /// Marque les données de `profile` comme écrites par un Scrat plus récent.
+    fn make_too_new(&self, profile: &str);
+    /// Rouvre le même dossier (redémarrage du serveur).
+    fn reopen(&self) -> Box<dyn Store>;
+    /// Un autre backend du même type, vide.
+    fn sibling(&self, tag: &str) -> Box<dyn Harness>;
+}
+
+/// Fichiers d'un dossier (chemin relatif + contenu), triés ; `skip` exclut
+/// des noms de fichiers à la racine.
+fn files_fingerprint(root: &Path, skip: &[&str]) -> String {
+    fn walk(root: &Path, dir: &Path, skip: &[&str], out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let path = e.path();
+            let rel = path.strip_prefix(root).unwrap().to_string_lossy().to_string();
+            if dir == root && skip.contains(&rel.as_str()) {
+                continue;
+            }
+            if path.is_dir() {
+                out.push(format!("{rel}/"));
+                walk(root, &path, skip, out);
+            } else {
+                let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                out.push(format!("{rel} {modified:?} {}", String::from_utf8_lossy(&std::fs::read(&path).unwrap())));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, skip, &mut out);
+    out.join("\n")
+}
+
+struct JsonHarness {
+    dir: TempDir,
+    store: Arc<JsonStore>,
+}
+
+impl JsonHarness {
+    fn new(tag: &str) -> Self {
+        let dir = TempDir::new(&format!("contract-json-{tag}"));
+        let store = Arc::new(JsonStore::new(dir.path()));
+        JsonHarness { dir, store }
+    }
+}
+
+impl Harness for JsonHarness {
+    fn store(&self) -> &dyn Store {
+        &*self.store
+    }
+    fn shared(&self) -> Arc<dyn Store> {
+        self.store.clone()
+    }
+    fn fingerprint(&self) -> String {
+        files_fingerprint(self.dir.path(), &[])
+    }
+    fn make_too_new(&self, profile: &str) {
+        let path = self.dir.path().join(profile).join("data.json");
+        let mut value: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        value["schema_version"] = (SCHEMA_VERSION + 1).into();
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    }
+    fn reopen(&self) -> Box<dyn Store> {
+        Box::new(JsonStore::new(self.dir.path()))
+    }
+    fn sibling(&self, tag: &str) -> Box<dyn Harness> {
+        Box::new(JsonHarness::new(tag))
+    }
+}
+
+#[cfg(feature = "sqlite")]
+pub(crate) struct SqliteHarness {
+    dir: TempDir,
+    store: Arc<super::SqliteStore>,
+}
+
+#[cfg(feature = "sqlite")]
+impl SqliteHarness {
+    pub(crate) fn new(tag: &str) -> Self {
+        let dir = TempDir::new(&format!("contract-sqlite-{tag}"));
+        let store = Arc::new(super::SqliteStore::open(dir.path()).unwrap());
+        SqliteHarness { dir, store }
+    }
+
+    /// Connexion directe à la base, hors du store (inspection, altération).
+    pub(crate) fn raw(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.store.db_path()).unwrap()
+    }
+
+    pub(crate) fn sqlite(&self) -> &super::SqliteStore {
+        &self.store
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+}
+
+/// Toutes les lignes de toutes les tables, avec leur rowid (une ligne
+/// effacée puis réinsérée à l'identique change d'empreinte).
+#[cfg(feature = "sqlite")]
+pub(crate) fn db_dump(conn: &rusqlite::Connection) -> String {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let mut out = Vec::new();
+    for t in tables {
+        let mut stmt = conn.prepare(&format!("SELECT rowid, * FROM {t} ORDER BY rowid")).unwrap();
+        let n = stmt.column_count();
+        let rows: Vec<String> = stmt
+            .query_map([], |r| {
+                let cells: Vec<rusqlite::types::Value> = (0..n).map(|i| r.get(i)).collect::<Result<_, _>>()?;
+                Ok(format!("{t}: {cells:?}"))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        out.extend(rows);
+    }
+    out.join("\n")
+}
+
+#[cfg(feature = "sqlite")]
+impl Harness for SqliteHarness {
+    fn store(&self) -> &dyn Store {
+        &*self.store
+    }
+    fn shared(&self) -> Arc<dyn Store> {
+        self.store.clone()
+    }
+    fn fingerprint(&self) -> String {
+        let files = files_fingerprint(self.dir.path(), &["scrat.db", "scrat.db-wal", "scrat.db-shm"]);
+        format!("{files}\n--\n{}", db_dump(&self.raw()))
+    }
+    fn make_too_new(&self, profile: &str) {
+        let n = self
+            .raw()
+            .execute(
+                "UPDATE profile_settings SET schema_version = ?1 WHERE profile_id = ?2",
+                rusqlite::params![SCHEMA_VERSION + 1, profile],
+            )
+            .unwrap();
+        assert_eq!(n, 1, "profil {profile} sans données");
+    }
+    fn reopen(&self) -> Box<dyn Store> {
+        Box::new(super::SqliteStore::open(self.dir.path()).unwrap())
+    }
+    fn sibling(&self, tag: &str) -> Box<dyn Harness> {
+        Box::new(SqliteHarness::new(tag))
+    }
+}
+
+/// Les mêmes tests sur chaque backend.
+macro_rules! contract {
+    ($($name:ident),* $(,)?) => {
+        mod json_backend {
+            $( #[test] fn $name() { super::$name(&super::JsonHarness::new(stringify!($name))); } )*
+        }
+        #[cfg(feature = "sqlite")]
+        mod sqlite_backend {
+            $( #[test] fn $name() { super::$name(&super::SqliteHarness::new(stringify!($name))); } )*
+        }
+    };
+}
+
+contract!(
+    fresh_store_reads_write_nothing,
+    reads_and_no_op_writes_write_nothing,
+    rich_data_roundtrips_exactly,
+    legacy_category_is_migrated_on_read,
+    profiles_keep_order_and_identity,
+    a_profile_dropped_from_the_list_keeps_its_data,
+    deleted_profile_goes_to_trash_with_its_data,
+    failed_write_changes_nothing,
+    concurrent_writes_lose_nothing,
+    export_then_import_is_identical,
+    restore_trashes_absent_profiles_and_keeps_shares,
+    too_new_data_is_refused,
+    config_is_created_once,
+    households_and_shares_persist,
+);
+
+// ---------------------------------------------------------------------------
+// Jeux de données
+// ---------------------------------------------------------------------------
+
+pub(crate) fn ts(s: &str) -> DateTime<Utc> {
+    s.parse().unwrap()
+}
+
+pub(crate) fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+/// Des données qui exercent chaque champ : tableaux dans un ordre non trié,
+/// saisies du même jour, historique de parts désordonné avec doublons,
+/// zéro négatif, décimales inexactes, options vides et pleines, Unicode,
+/// références sans clé étrangère (rythme, instantanés).
+pub(crate) fn rich_data() -> AppData {
+    let account = |id: &str, label: &str| Account {
+        id: id.into(),
+        label: label.into(),
+        initial_balance: 0.0,
+        target: 0.0,
+        color: "#7c6fd8".into(),
+        target_history: HashMap::new(),
+        total_deposits: None,
+        envelope_type: EnvelopeType::Other,
+        opening_date: None,
+        needs_typing: false,
+        legacy_category: None,
+        asset_class: None,
+        modified_at: epoch(),
+    };
+    let entry = |id: &str, account_id: &str, date: NaiveDate, contribution: f64, balance: f64| Entry {
+        id: id.into(),
+        account_id: account_id.into(),
+        date,
+        contribution,
+        balance,
+        deductible: false,
+        modified_at: ts("2026-03-04T05:06:07.123456789Z"),
+    };
+    let mut pea = account("pea", "PEA « Bourso » — été");
+    pea.initial_balance = 1234.56;
+    pea.target = -0.0;
+    pea.target_history = [(2025, 1000.0), (2026, 0.1 + 0.2)].into_iter().collect();
+    pea.total_deposits = Some(5000.0);
+    pea.envelope_type = EnvelopeType::Pea;
+    pea.opening_date = Some(day(2019, 3, 31));
+    pea.asset_class = Some(AssetClass::Stocks);
+    pea.modified_at = ts("2026-10-30T21:36:35.920643179Z");
+    let mut livret = account("livret-a", "Livret A");
+    livret.needs_typing = true;
+    livret.target = 22_950.0;
+    livret.color = String::new();
+    let mut per = account("0-per", "PER");
+    per.envelope_type = EnvelopeType::Per;
+    per.total_deposits = Some(-0.0);
+    per.asset_class = Some(AssetClass::FundsEuro);
+    per.modified_at = ts("2026-01-01T00:00:00Z");
+
+    let mut deductible = entry("e-per", "0-per", day(2026, 2, 1), 500.0, 4250.0);
+    deductible.deductible = true;
+    AppData {
+        schema_version: SCHEMA_VERSION,
+        accounts: vec![pea, livret, per],
+        entries: vec![
+            entry("e3", "pea", day(2026, 5, 31), 100.0, 13_000.0),
+            entry("e1", "pea", day(2026, 5, 31), 0.0, 12_900.0),
+            entry("e2", "livret-a", day(2026, 1, 1), -200.5, 1e-9),
+            entry("e0", "pea", day(2025, 12, 31), 0.1 + 0.2, 1e15),
+            deductible,
+        ],
+        properties: vec![
+            Property { id: "maison".into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch() },
+            Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z") },
+        ],
+        property_updates: vec![
+            PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: 180_000.12, modified_at: epoch() },
+            PropertyUpdate { id: "u1".into(), property_id: "maison".into(), date: day(2025, 6, 1), estimated_value: 305_000.0, crd: -0.0, modified_at: epoch() },
+            PropertyUpdate { id: "u3".into(), property_id: "appart".into(), date: day(2026, 6, 1), estimated_value: 151_000.0, crd: 0.0, modified_at: epoch() },
+        ],
+        objective_deadline: day(2026, 12, 31),
+        badges: [
+            ("first_entry".to_string(), BadgeUnlock { unlocked_at: day(2026, 1, 2) }),
+            ("streak_3".to_string(), BadgeUnlock { unlocked_at: day(2026, 4, 1) }),
+        ]
+        .into_iter()
+        .collect(),
+        ultimate_target: Some(UltimateTarget { amount: 1_000_000.0, target_date: None }),
+        currency: "EUR".into(),
+        positions: vec![
+            Position {
+                id: "cw8".into(),
+                account_id: "pea".into(),
+                ticker: "CW8.PA".into(),
+                label: "Amundi MSCI World".into(),
+                shares: 12.5,
+                avg_cost: 401.23,
+                shares_history: vec![
+                    SharesAt { date: day(2026, 3, 1), shares: 10.0 },
+                    SharesAt { date: day(2026, 1, 1), shares: 5.0 },
+                    SharesAt { date: day(2026, 3, 1), shares: 12.5 },
+                ],
+                asset_class: Some(AssetClass::Bonds),
+                modified_at: ts("2026-03-01T08:00:00.000000001Z"),
+            },
+            Position {
+                id: "sold".into(),
+                account_id: "pea".into(),
+                ticker: "AI.PA".into(),
+                label: "Air Liquide".into(),
+                shares: 0.0,
+                avg_cost: 0.0,
+                shares_history: vec![],
+                asset_class: None,
+                modified_at: epoch(),
+            },
+        ],
+        portfolio_snapshots: [("2026-07_pea".to_string(), 12_345.67), ("2026-08_gone".to_string(), -0.0)]
+            .into_iter()
+            .collect(),
+        tombstones: vec![
+            Tombstone { id: "pea".into(), deleted_at: ts("2026-06-22T21:06:09.479402Z") },
+            Tombstone { id: "pea".into(), deleted_at: ts("2026-06-22T21:06:09.488921Z") },
+        ],
+        pace_overrides: vec![
+            PaceOverride { account_id: "pea".into(), month: "2026-05".into(), included: true },
+            PaceOverride { account_id: "gone".into(), month: "2026-04".into(), included: false },
+        ],
+        projection_interest_enabled: true,
+        projection_interest_rate: 0.045,
+        modified_at: ts("2026-10-30T21:23:03.033569929Z"),
+    }
+}
+
+/// Une variante plus courte (objectif daté, aucun bien ni ligne).
+pub(crate) fn small_data() -> AppData {
+    let mut d = rich_data();
+    d.accounts.truncate(1);
+    d.entries.retain(|e| e.account_id == "pea");
+    d.properties.clear();
+    d.property_updates.clear();
+    d.positions.truncate(1);
+    d.ultimate_target = Some(UltimateTarget { amount: 50_000.0, target_date: Some(day(2030, 1, 1)) });
+    d.currency = "USD".into();
+    d.projection_interest_enabled = false;
+    d.tombstones.clear();
+    d.pace_overrides.clear();
+    d
+}
+
+pub(crate) fn households_fixture() -> Households {
+    Households {
+        households: vec![
+            Household {
+                id: "foyer".into(),
+                label: "Foyer".into(),
+                parts: 2.5,
+                declarants: vec![
+                    Declarant { profile_id: "regis".into(), taxable_income: 52_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_399.0) },
+                    Declarant { profile_id: "eva".into(), taxable_income: 0.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    Declarant { profile_id: "ghost".into(), taxable_income: -0.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: Some(0.1 + 0.2) },
+                ],
+                mutualize_ceilings: true,
+                modified_at: ts("2026-06-22T21:44:00.123Z"),
+            },
+            Household { id: "a-vide".into(), label: "Vide".into(), parts: 1.0, declarants: vec![], mutualize_ceilings: false, modified_at: epoch() },
+        ],
+        tombstones: vec![Tombstone { id: "ancien".into(), deleted_at: ts("2026-05-01T00:00:00Z") }],
+    }
+}
+
+fn profile(id: &str, name: &str) -> Profile {
+    Profile { id: id.into(), name: name.into(), color: format!("#{:06x}", id.len() * 1_234_567 % 0xffffff) }
+}
+
+/// Égalité par la sérialisation (celle du JSON et de l'export).
+#[track_caller]
+pub(crate) fn assert_same<T: Serialize>(left: &T, right: &T, what: &str) {
+    let (l, r) = (serde_json::to_value(left).unwrap(), serde_json::to_value(right).unwrap());
+    assert!(
+        l == r,
+        "{what} diffère :\n{}\n---\n{}",
+        serde_json::to_string_pretty(&l).unwrap(),
+        serde_json::to_string_pretty(&r).unwrap()
+    );
+}
+
+/// Les données telles qu'un `load_data` les rend (format à jour).
+fn as_loaded(mut d: AppData) -> AppData {
+    migrate_schema(&mut d).unwrap();
+    migrate_envelope_types(&mut d);
+    d
+}
+
+fn bundle_without_date(store: &dyn Store) -> serde_json::Value {
+    let mut b = serde_json::to_value(backup::export_bundle(store).unwrap()).unwrap();
+    b["exported_at"] = serde_json::Value::Null;
+    b
+}
+
+// ---------------------------------------------------------------------------
+// Scénarios
+// ---------------------------------------------------------------------------
+
+fn fresh_store_reads_write_nothing(h: &dyn Harness) {
+    let s = h.store();
+    let before = h.fingerprint();
+    assert!(s.profiles().unwrap().is_empty(), "aucun profil implicite");
+    assert!(!s.profile_exists("regis").unwrap());
+    let data = s.load_data("regis").unwrap();
+    assert!(data.accounts.is_empty() && data.entries.is_empty());
+    assert_eq!(data.schema_version, SCHEMA_VERSION);
+    assert!(s.households().unwrap().households.is_empty());
+    assert!(s.shares().unwrap().tokens.is_empty());
+    assert!(s.find_share("nope", Utc::now()).unwrap().is_none());
+    assert!(matches!(s.load_data("../x"), Err(StorageError::InvalidProfile(_))));
+    assert!(matches!(s.profile_exists("../x"), Err(StorageError::InvalidProfile(_))));
+    assert!(matches!(s.load_data("cache"), Err(StorageError::InvalidProfile(_))));
+    assert_eq!(h.fingerprint(), before, "une lecture n'écrit rien");
+}
+
+fn reads_and_no_op_writes_write_nothing(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::replace_data(s, "eva", rich_data()).unwrap();
+    ops::set_household(s, households_fixture().households[0].clone()).unwrap();
+    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    let before = h.fingerprint();
+
+    s.load_data("eva").unwrap();
+    s.load_data("zzz").unwrap();
+    s.profiles().unwrap();
+    assert!(s.profile_exists("eva").unwrap());
+    s.households().unwrap();
+    s.shares().unwrap();
+    assert_eq!(s.find_share(&share.token, Utc::now()).unwrap().map(|x| x.id), Some(share.id));
+    backup::export_bundle(s).unwrap();
+    assert_eq!(h.fingerprint(), before, "les lectures n'écrivent rien");
+
+    // Écritures sans effet : id inconnu, rien de neuf, badge déjà obtenu.
+    let d = day(2026, 5, 31);
+    assert!(!ops::set_account_target(s, "eva", "zzz", 1.0).unwrap());
+    assert!(!ops::delete_entry(s, "eva", "zzz").unwrap());
+    assert!(!ops::delete_position(s, "eva", "zzz").unwrap());
+    assert!(!ops::update_position(s, "eva", "zzz", 1.0, 1.0).unwrap());
+    assert!(!ops::delete_account(s, "eva", "zzz").unwrap());
+    assert!(!ops::delete_property(s, "eva", "zzz").unwrap());
+    assert!(!ops::set_account_envelope(s, "eva", "zzz", EnvelopeType::Pea, None).unwrap());
+    assert!(!ops::set_position_asset_class(s, "eva", "zzz", None).unwrap());
+    assert!(!ops::set_account_asset_class(s, "eva", "zzz", None).unwrap());
+    assert!(!ops::unlock_badge(s, "eva", "first_entry".into(), d).unwrap());
+    let dup = NewEntry { account_id: "pea".into(), date: d, contribution: 0.0, balance: 13_000.0, deductible: false };
+    assert_eq!(ops::add_entries(s, "eva", vec![dup]).unwrap().added, 0);
+    assert!(!ops::remove_share(s, "zzz").unwrap());
+    assert_eq!(h.fingerprint(), before, "les écritures sans effet n'écrivent rien");
+}
+
+fn rich_data_roundtrips_exactly(h: &dyn Harness) {
+    let s = h.store();
+    ops::replace_data(s, "eva", rich_data()).unwrap();
+    ops::replace_data(s, "bianca", small_data()).unwrap();
+    assert_same(&s.load_data("eva").unwrap(), &as_loaded(rich_data()), "eva relue");
+    assert_same(&s.load_data("bianca").unwrap(), &as_loaded(small_data()), "bianca relue");
+
+    let reopened = h.reopen();
+    assert_same(&reopened.load_data("eva").unwrap(), &as_loaded(rich_data()), "eva après réouverture");
+
+    // L'ordre des tableaux est celui de l'écriture (ni tri par id ni par date).
+    let eva = s.load_data("eva").unwrap();
+    let ids: Vec<_> = eva.entries.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(ids, ["e3", "e1", "e2", "e0", "e-per"]);
+    let history: Vec<_> = eva.positions[0].shares_history.iter().map(|x| (x.date, x.shares)).collect();
+    assert_eq!(history, [(day(2026, 3, 1), 10.0), (day(2026, 1, 1), 5.0), (day(2026, 3, 1), 12.5)]);
+    assert_eq!(eva.entries[3].contribution, 0.1 + 0.2, "f64 exact");
+    assert_eq!(eva.modified_at, ts("2026-10-30T21:23:03.033569929Z"), "nanosecondes conservées");
+
+    // Une réécriture partielle garde le reste à l'identique.
+    ops::set_currency(s, "eva", "CHF".into()).unwrap();
+    let mut expected = as_loaded(rich_data());
+    let after = s.load_data("eva").unwrap();
+    expected.currency = "CHF".into();
+    expected.modified_at = after.modified_at;
+    assert_same(&after, &expected, "eva après set_currency");
+
+    // Un schéma ancien (0) est relu au format courant.
+    let mut legacy = small_data();
+    legacy.schema_version = 0;
+    ops::replace_data(s, "old", legacy).unwrap();
+    assert_eq!(s.load_data("old").unwrap().schema_version, SCHEMA_VERSION);
+}
+
+fn legacy_category_is_migrated_on_read(h: &dyn Harness) {
+    let s = h.store();
+    let mut d = small_data();
+    d.accounts[0].envelope_type = EnvelopeType::Other;
+    d.accounts[0].label = "Livret A".into();
+    d.accounts[0].legacy_category = Some("safe".into());
+    ops::replace_data(s, "eva", d).unwrap();
+    for _ in 0..2 {
+        let loaded = s.load_data("eva").unwrap();
+        assert_eq!(loaded.accounts[0].envelope_type, EnvelopeType::LivretA);
+        assert!(loaded.accounts[0].legacy_category.is_none());
+    }
+}
+
+fn profiles_keep_order_and_identity(h: &dyn Harness) {
+    let s = h.store();
+    for (id, name) in [("regis", "Régis"), ("eva", "Eva"), ("bianca", "Bianca")] {
+        ops::add_profile(s, profile(id, name)).unwrap();
+    }
+    let ids = |s: &dyn Store| s.profiles().unwrap().into_iter().map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(ids(s), ["regis", "eva", "bianca"], "ordre d'ajout (le 1er = défaut)");
+    assert!(ops::add_profile(s, profile("eva", "Eva bis")).is_err(), "id en double refusé");
+    assert!(matches!(ops::add_profile(s, profile("../x", "X")), Err(StorageError::InvalidProfile(_))));
+
+    // Listé sans données : existe, données vides.
+    assert!(s.profile_exists("eva").unwrap());
+    assert!(s.load_data("eva").unwrap().accounts.is_empty());
+
+    let renamed = ops::rename_profile(s, "eva", "  Éva  ").unwrap();
+    assert_eq!(renamed.name, "Éva");
+    assert_eq!(ids(s), ["regis", "eva", "bianca"], "renommer ne déplace pas");
+    assert_eq!(s.profiles().unwrap()[1].name, "Éva");
+    assert!(matches!(ops::rename_profile(s, "zzz", "Z"), Err(StorageError::NotFound(_))));
+
+    // Profil « dossier seul » : des données, absent de la liste.
+    ops::replace_data(s, "legacy", small_data()).unwrap();
+    assert!(s.profile_exists("legacy").unwrap());
+    assert_eq!(ids(s), ["regis", "eva", "bianca"]);
+    // Puis listé : ses données restent.
+    ops::add_profile(s, profile("legacy", "Ancien")).unwrap();
+    assert_eq!(ids(s), ["regis", "eva", "bianca", "legacy"]);
+    assert_same(&s.load_data("legacy").unwrap(), &as_loaded(small_data()), "données du profil listé");
+
+    // Écrire les données d'un profil listé ne change ni la liste ni son ordre.
+    ops::set_currency(s, "eva", "USD".into()).unwrap();
+    assert_eq!(ids(s), ["regis", "eva", "bianca", "legacy"]);
+    assert_same(&h.reopen().profiles().unwrap(), &s.profiles().unwrap(), "liste après réouverture");
+}
+
+fn a_profile_dropped_from_the_list_keeps_its_data(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::add_profile(s, profile("bianca", "Bianca")).unwrap();
+    ops::replace_data(s, "eva", rich_data()).unwrap();
+    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    write_with(s, |uow| {
+        uow.put_profiles(vec![profile("regis", "Régis")]);
+        Ok(())
+    })
+    .unwrap();
+    let ids = |s: &dyn Store| s.profiles().unwrap().into_iter().map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(ids(s), ["regis"]);
+    assert!(s.profile_exists("eva").unwrap(), "dossier seul : existe toujours");
+    assert!(!s.profile_exists("bianca").unwrap(), "ni listé ni données");
+    assert_same(&s.load_data("eva").unwrap(), &as_loaded(rich_data()), "données gardées");
+    assert!(s.find_share(&share.token, Utc::now()).unwrap().is_some(), "son lien de partage aussi");
+    // De nouveau listé, en fin de liste, avec ses données.
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    assert_eq!(ids(s), ["regis", "eva"]);
+    assert_same(&s.load_data("eva").unwrap(), &as_loaded(rich_data()), "données après retour");
+}
+
+fn deleted_profile_goes_to_trash_with_its_data(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::add_profile(s, profile("bianca", "Bianca")).unwrap();
+    ops::replace_data(s, "eva", rich_data()).unwrap();
+    let stored = s.load_data("eva").unwrap();
+
+    let rel = ops::delete_profile(s, "eva").unwrap();
+    assert!(rel.starts_with("_trash/") && rel.ends_with("-eva"), "{rel}");
+    let slot = s.data_dir().join(&rel);
+    let card: Profile = serde_json::from_str(&std::fs::read_to_string(slot.join("profile.json")).unwrap()).unwrap();
+    assert_same(&card, &profile("eva", "Eva"), "fiche en corbeille");
+    let trashed: AppData = serde_json::from_str(&std::fs::read_to_string(slot.join("data.json")).unwrap()).unwrap();
+    assert_same(&as_loaded(trashed), &stored, "données en corbeille");
+
+    assert!(!s.profile_exists("eva").unwrap());
+    assert!(s.load_data("eva").unwrap().accounts.is_empty(), "plus de données");
+    let ids: Vec<_> = s.profiles().unwrap().into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, ["regis", "bianca"]);
+
+    // Profil listé sans données : la corbeille garde sa fiche.
+    let rel = ops::delete_profile(s, "bianca").unwrap();
+    let slot = s.data_dir().join(&rel);
+    assert!(slot.join("profile.json").exists());
+    assert!(!slot.join("data.json").exists());
+
+    // Le dernier profil reste, et rien n'est écrit.
+    let before = h.fingerprint();
+    assert!(matches!(ops::delete_profile(s, "regis"), Err(StorageError::Conflict(_))));
+    assert!(matches!(ops::delete_profile(s, "eva"), Err(StorageError::NotFound(_))));
+    assert_eq!(h.fingerprint(), before);
+
+    // Un nouveau profil du même id repart de zéro.
+    ops::add_profile(s, profile("eva", "Eva 2")).unwrap();
+    assert!(s.load_data("eva").unwrap().accounts.is_empty());
+}
+
+fn failed_write_changes_nothing(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::replace_data(s, "eva", rich_data()).unwrap();
+    let before = h.fingerprint();
+    let err = write_with(s, |uow| {
+        uow.data_mut("eva")?.currency = "USD".into();
+        uow.put_data("bianca", small_data());
+        uow.households_mut()?.households.push(households_fixture().households[1].clone());
+        uow.shares_mut()?.tokens.clear();
+        uow.trash_profile("eva", Some(profile("eva", "Eva")));
+        uow.profiles_mut()?.retain(|p| p.id != "eva");
+        Err::<(), _>(StorageError::Invalid("abandon".into()))
+    });
+    assert!(matches!(err, Err(StorageError::Invalid(_))));
+    assert_eq!(h.fingerprint(), before, "rien n'est appliqué");
+    assert!(!s.data_dir().join("_trash").exists(), "pas de corbeille");
+}
+
+fn concurrent_writes_lose_nothing(h: &dyn Harness) {
+    let store = h.shared();
+    let account = ops::add_account(&*store, "regis", "Livret A".into(), EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
+    let writers: Vec<_> = (0..50)
+        .map(|i| {
+            let (store, account_id) = (store.clone(), account.id.clone());
+            std::thread::spawn(move || {
+                ops::add_entry(&*store, "regis", account_id, day(2026, 1, 1), 1.0, 1000.0 + i as f64, false).unwrap();
+            })
+        })
+        .collect();
+    // Des lectures pendant les écritures : toujours un état validé et cohérent.
+    let readers: Vec<_> = (0..4)
+        .map(|_| {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                let mut last = 0;
+                for _ in 0..25 {
+                    let data = store.load_data("regis").unwrap();
+                    assert_eq!(data.accounts.len(), 1);
+                    let n = data.entries.len();
+                    assert!(n >= last && n <= 50, "{last} puis {n} saisies");
+                    let td = data.accounts[0].total_deposits;
+                    assert_eq!(td, None, "total versé non saisi : jamais inventé");
+                    last = n;
+                }
+            })
+        })
+        .collect();
+    for t in writers.into_iter().chain(readers) {
+        t.join().unwrap();
+    }
+    let data = store.load_data("regis").unwrap();
+    assert_eq!(data.entries.len(), 50);
+    let mut balances: Vec<i64> = data.entries.iter().map(|e| e.balance as i64).collect();
+    balances.sort();
+    assert_eq!(balances, (1000..1050).collect::<Vec<_>>());
+}
+
+/// Un état complet : trois profils (un sans données), des foyers.
+fn populate(s: &dyn Store) {
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+    ops::add_profile(s, profile("bianca", "Bianca")).unwrap();
+    ops::replace_data(s, "eva", rich_data()).unwrap();
+    ops::replace_data(s, "regis", small_data()).unwrap();
+    write_with(s, |uow| {
+        uow.put_households(households_fixture());
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn export_then_import_is_identical(h: &dyn Harness) {
+    populate(h.store());
+    let exported = backup::export_bundle(h.store()).unwrap();
+    let first = bundle_without_date(h.store());
+
+    let other = h.sibling("import-target");
+    backup::import_bundle(other.store(), exported.clone()).unwrap();
+    assert_eq!(bundle_without_date(other.store()), first, "export → import → export identique");
+    for p in ["eva", "regis", "bianca"] {
+        assert_same(&other.store().load_data(p).unwrap(), &h.store().load_data(p).unwrap(), p);
+    }
+    assert_same(&other.store().households().unwrap(), &households_fixture(), "foyers");
+
+    // Le fichier d'export lui-même (sérialisé puis relu) donne le même état.
+    let bytes = serde_json::to_vec_pretty(&exported).unwrap();
+    let third = h.sibling("import-bytes");
+    backup::import_bundle(third.store(), backup::parse_bundle(&bytes).unwrap()).unwrap();
+    assert_eq!(bundle_without_date(third.store()), first);
+}
+
+fn restore_trashes_absent_profiles_and_keeps_shares(h: &dyn Harness) {
+    let s = h.store();
+    populate(s);
+    let kept = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    let foyer = ops::add_share(s, "Foyer".into(), None, ShareTarget::Household("foyer".into())).unwrap();
+
+    // La sauvegarde ne connaît que eva (données modifiées) et un nouveau profil.
+    let mut bundle = backup::export_bundle(s).unwrap();
+    bundle.profiles = vec![profile("eva", "Eva"), profile("zoe", "Zoé")];
+    bundle.data.retain(|k, _| k == "eva");
+    bundle.data.get_mut("eva").unwrap().currency = "GBP".into();
+    bundle.data.insert("zoe".into(), small_data());
+    bundle.households = Households::default();
+    let report = backup::import_bundle(s, bundle).unwrap();
+
+    assert_eq!(report.profiles, 2);
+    let backup_dir = s.data_dir().join(&report.backup);
+    assert!(report.backup.starts_with("_backups/"), "{}", report.backup);
+    assert!(std::fs::read_dir(&backup_dir).unwrap().next().is_some(), "copie de l'état précédent");
+    let ids: Vec<_> = s.profiles().unwrap().into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, ["eva", "zoe"]);
+    assert_eq!(s.load_data("eva").unwrap().currency, "GBP");
+    assert_same(&s.load_data("zoe").unwrap(), &as_loaded(small_data()), "zoe");
+    assert!(!s.profile_exists("regis").unwrap(), "absent de la sauvegarde → corbeille");
+    assert!(s.households().unwrap().households.is_empty());
+    let trashed: Vec<_> = std::fs::read_dir(s.data_dir().join("_trash"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    assert!(trashed.iter().any(|n| n.ends_with("-regis")), "{trashed:?}");
+    let regis = trashed.iter().find(|n| n.ends_with("-regis")).unwrap();
+    let data: AppData =
+        serde_json::from_str(&std::fs::read_to_string(s.data_dir().join("_trash").join(regis).join("data.json")).unwrap())
+            .unwrap();
+    assert_same(&as_loaded(data), &as_loaded(small_data()), "regis en corbeille");
+
+    // Les liens de partage ne font pas partie de la sauvegarde : ceux des
+    // profils restaurés (et des foyers) restent.
+    let now = Utc::now();
+    assert_eq!(s.find_share(&kept.token, now).unwrap().map(|x| x.id), Some(kept.id));
+    assert_eq!(s.find_share(&foyer.token, now).unwrap().map(|x| x.id), Some(foyer.id));
+}
+
+fn too_new_data_is_refused(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::replace_data(s, "eva", small_data()).unwrap();
+    h.make_too_new("eva");
+    let refused = |r: Result<_, StorageError>| matches!(r, Err(StorageError::TooNew { .. }));
+    assert!(refused(s.load_data("eva").map(|_| ())));
+    let before = h.fingerprint();
+    assert!(refused(ops::set_currency(s, "eva", "USD".into())), "écriture refusée");
+    assert!(refused(backup::export_bundle(s).map(|_| ())));
+    assert_eq!(h.fingerprint(), before, "rien n'est réécrit");
+
+    let mut newer = small_data();
+    newer.schema_version = SCHEMA_VERSION + 1;
+    assert!(refused(ops::replace_data(s, "bianca", newer)));
+    assert!(!s.profile_exists("bianca").unwrap(), "rien n'est créé");
+    assert_eq!(h.fingerprint(), before);
+}
+
+fn config_is_created_once(h: &dyn Harness) {
+    let (first, created) = h.store().config_or_init().unwrap();
+    assert!(created, "1er démarrage : code d'accès généré");
+    assert_eq!(first.web_token.len(), 32);
+    assert_eq!(first.port, 3001);
+    let (again, created_again) = h.store().config_or_init().unwrap();
+    assert!(!created_again);
+    assert_eq!(again.web_token, first.web_token);
+    let (reopened, created_reopened) = h.reopen().config_or_init().unwrap();
+    assert!(!created_reopened);
+    assert_eq!(reopened.web_token, first.web_token);
+}
+
+fn households_and_shares_persist(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+    let fixture = households_fixture();
+    for hh in &fixture.households {
+        ops::set_household(s, hh.clone()).unwrap();
+    }
+    let loaded = s.households().unwrap();
+    assert_eq!(loaded.households.len(), 2);
+    assert_same(&loaded.households[0].declarants, &fixture.households[0].declarants, "déclarants");
+    // Mise à jour en place (ordre gardé), puis suppression.
+    let mut changed = fixture.households[0].clone();
+    changed.parts = 3.0;
+    changed.declarants.pop();
+    ops::set_household(s, changed).unwrap();
+    let loaded = s.households().unwrap();
+    assert_eq!((loaded.households[0].id.as_str(), loaded.households[0].parts), ("foyer", 3.0));
+    assert_eq!(loaded.households[0].declarants.len(), 2);
+    ops::delete_household(s, "a-vide").unwrap();
+    assert_eq!(s.households().unwrap().households.len(), 1);
+
+    let now = Utc::now();
+    let eva = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    let foyer = ops::add_share(s, "Foyer".into(), Some(now + chrono::Duration::days(1)), ShareTarget::Household("foyer".into()))
+        .unwrap();
+    let expired = ops::add_share(s, "Vieux".into(), Some(now - chrono::Duration::seconds(1)), ShareTarget::Profile("regis".into()))
+        .unwrap();
+    // Lien d'avant le périmètre (ni profil ni foyer), et lien vers un foyer disparu.
+    let legacy = ShareToken {
+        id: "legacy".into(),
+        token: "legacy-token".into(),
+        label: "Ancien".into(),
+        created_at: ts("2026-01-01T00:00:00Z"),
+        expires_at: None,
+        profile_id: None,
+        household_id: None,
+    };
+    let orphan_household = ShareToken { id: "gone".into(), token: "gone-token".into(), household_id: Some("gone".into()), ..legacy.clone() };
+    write_with(s, |uow| {
+        let tokens = &mut uow.shares_mut()?.tokens;
+        tokens.push(legacy.clone());
+        tokens.push(orphan_household.clone());
+        Ok(())
+    })
+    .unwrap();
+
+    // Écrire les données ou la liste des profils ne touche pas aux partages.
+    ops::set_currency(s, "eva", "USD".into()).unwrap();
+    ops::rename_profile(s, "eva", "Éva").unwrap();
+    ops::add_profile(s, profile("bianca", "Bianca")).unwrap();
+
+    let all = s.shares().unwrap();
+    let ids: Vec<_> = all.tokens.iter().map(|x| x.id.as_str()).collect();
+    assert_eq!(ids, [eva.id.as_str(), foyer.id.as_str(), expired.id.as_str(), "legacy", "gone"]);
+    assert_same(&all.tokens[0], &eva, "partage profil");
+    assert_same(&all.tokens[1], &foyer, "partage foyer");
+    assert_same(&all.tokens[3], &legacy, "partage ancien");
+    assert_eq!(s.find_share(&eva.token, now).unwrap().map(|x| x.id), Some(eva.id.clone()));
+    assert_eq!(s.find_share(&foyer.token, now).unwrap().map(|x| x.id), Some(foyer.id.clone()));
+    assert!(s.find_share(&expired.token, now).unwrap().is_none(), "expiré");
+    assert!(s.find_share(&foyer.token, now + chrono::Duration::days(2)).unwrap().is_none(), "expiré plus tard");
+    assert!(s.find_share("legacy-token", now).unwrap().is_some());
+
+    assert!(ops::remove_share(s, &foyer.id).unwrap());
+    let ids: Vec<_> = s.shares().unwrap().tokens.into_iter().map(|x| x.id).collect();
+    assert_eq!(ids, [eva.id, expired.id, "legacy".to_string(), "gone".to_string()]);
+}
+
+// ---------------------------------------------------------------------------
+// Parité JSON ↔ SQLite sur un même parcours d'écritures métier
+// ---------------------------------------------------------------------------
+
+/// Remplace identifiants générés (UUID, même inclus dans une clé comme
+/// `2026-04_<compte>`) et horodatages par des marqueurs : deux backends qui
+/// ont reçu les mêmes écritures doivent alors coïncider.
+#[cfg(feature = "sqlite")]
+fn masked(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    fn is_uuid(s: &[u8]) -> bool {
+        s.len() == 36
+            && s.iter().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { *c == b'-' } else { c.is_ascii_hexdigit() })
+    }
+    fn mask_str(s: String) -> String {
+        if s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return "<id>".into();
+        }
+        if s.len() > 19 && s.parse::<DateTime<Utc>>().is_ok() {
+            return "<horodatage>".into();
+        }
+        let bytes = s.as_bytes();
+        let (mut out, mut i) = (String::new(), 0);
+        while i < bytes.len() {
+            if i + 36 <= bytes.len() && is_uuid(&bytes[i..i + 36]) {
+                out.push_str("<id>");
+                i += 36;
+            } else {
+                let c = s[i..].chars().next().unwrap();
+                out.push(c);
+                i += c.len_utf8();
+            }
+        }
+        out
+    }
+    match value {
+        Value::String(s) => Value::String(mask_str(s)),
+        Value::Array(items) => Value::Array(items.into_iter().map(masked).collect()),
+        Value::Object(map) => Value::Object(map.into_iter().map(|(k, v)| (mask_str(k), masked(v))).collect()),
+        other => other,
+    }
+}
+
+/// Les liens de partage qui ouvrent encore un profil existant (ou tous les
+/// profils, ou un foyer). Seul écart voulu entre les backends (plan §2,
+/// `shares.profile_id` en cascade) : SQLite efface les liens d'un profil
+/// supprimé, le JSON les garde dans `shares.json`, inutilisables.
+#[cfg(feature = "sqlite")]
+fn live_shares(s: &dyn Store) -> Vec<ShareToken> {
+    s.shares()
+        .unwrap()
+        .tokens
+        .into_iter()
+        .filter(|t| t.profile_id.as_deref().map_or(true, |p| s.profile_exists(p).unwrap()))
+        .collect()
+}
+
+/// L'état complet d'un store, masqué : profils, données de chacun (profils
+/// « dossier seul » compris), foyers, partages.
+#[cfg(feature = "sqlite")]
+fn masked_state(s: &dyn Store, ids: &[&str]) -> serde_json::Value {
+    let data: serde_json::Map<String, serde_json::Value> = ids
+        .iter()
+        .map(|id| (id.to_string(), serde_json::to_value(s.load_data(id).unwrap()).unwrap()))
+        .collect();
+    masked(serde_json::json!({
+        "profiles": s.profiles().unwrap(),
+        "exists": ids.iter().map(|id| s.profile_exists(id).unwrap()).collect::<Vec<_>>(),
+        "data": data,
+        "households": s.households().unwrap(),
+        "shares": live_shares(s),
+    }))
+}
+
+/// Le parcours : chaque écriture métier au moins une fois. Rend ce que
+/// chaque appel a renvoyé (masqué ensuite).
+#[cfg(feature = "sqlite")]
+fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let d = day(2026, 5, 31);
+    let mut out = Vec::new();
+    let mut step = |name: &str, v: serde_json::Value, check: &mut dyn FnMut(&str)| {
+        out.push(json!({ name: v }));
+        check(name);
+    };
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    step("profils", json!(null), &mut check);
+    let pea = ops::add_account(s, "regis", "PEA".into(), EnvelopeType::Pea, 1000.0, 5000.0, Some(day(2019, 3, 31)), Some(900.0)).unwrap();
+    let livret = ops::add_account(s, "regis", "Livret A".into(), EnvelopeType::LivretA, 0.0, 22_950.0, None, None).unwrap();
+    let per = ops::add_account(s, "eva", "PER".into(), EnvelopeType::Per, 100.0, 0.0, None, Some(100.0)).unwrap();
+    step("comptes", json!([pea, livret, per]), &mut check);
+    let e1 = ops::add_entry(s, "regis", pea.id.clone(), d, 100.0, 1200.0, false).unwrap();
+    let e2 = ops::add_entry(s, "regis", pea.id.clone(), d, -50.0, 1150.0, true).unwrap();
+    let orphan = ops::add_entry(s, "regis", "inconnu".into(), d, 1.0, 1.0, false).map_err(|e| e.to_string());
+    step("saisies", json!([e1, e2, orphan]), &mut check);
+    let batch = vec![
+        NewEntry { account_id: livret.id.clone(), date: day(2026, 1, 31), contribution: 100.0, balance: 100.0, deductible: false },
+        NewEntry { account_id: livret.id.clone(), date: day(2026, 2, 28), contribution: 100.0, balance: 200.0, deductible: false },
+        NewEntry { account_id: livret.id.clone(), date: day(2026, 1, 31), contribution: 100.0, balance: 100.0, deductible: false },
+    ];
+    step("import", json!(ops::add_entries(s, "regis", batch).unwrap()), &mut check);
+    step("suppression saisie", json!(ops::delete_entry(s, "regis", &e1.id).unwrap()), &mut check);
+    step("cible", json!(ops::set_account_target(s, "regis", &pea.id, 6000.0).unwrap()), &mut check);
+    ops::set_yearly_targets(s, "regis", 2026, &[(pea.id.clone(), 7000.0)]).unwrap();
+    step("cibles annuelles", json!(null), &mut check);
+    step("enveloppe", json!(ops::set_account_envelope(s, "regis", &livret.id, EnvelopeType::Ldds, Some(d)).unwrap()), &mut check);
+    step(
+        "compte modifié",
+        json!(ops::update_account(s, "regis", &pea.id, "PEA Bourso".into(), EnvelopeType::Pea, None, 1000.0, Some(1000.0)).unwrap()),
+        &mut check,
+    );
+    let cw8 = ops::add_position(s, "regis", pea.id.clone(), "CW8.PA".into(), "World".into(), 10.0, 400.0).unwrap();
+    let ai = ops::add_position(s, "regis", pea.id.clone(), "AI.PA".into(), "Air Liquide".into(), 3.0, 150.0).unwrap();
+    step("lignes", json!([cw8, ai]), &mut check);
+    step("ligne modifiée", json!(ops::update_position(s, "regis", &cw8.id, 12.0, 410.0).unwrap()), &mut check);
+    step("classe ligne", json!(ops::set_position_asset_class(s, "regis", &cw8.id, Some(AssetClass::Bonds)).unwrap()), &mut check);
+    step("classe compte", json!(ops::set_account_asset_class(s, "regis", &livret.id, Some(AssetClass::Cash)).unwrap()), &mut check);
+    step("historique semé", json!(ops::seed_shares_history(s, "regis").unwrap()), &mut check);
+    let snaps: HashMap<String, f64> = [(format!("2026-04_{}", pea.id), 1234.5), ("2026-04_gone".to_string(), 1.0)].into_iter().collect();
+    ops::insert_portfolio_snapshots(s, "regis", snaps).unwrap();
+    step("instantanés", json!(null), &mut check);
+    let maison = ops::add_property(s, "regis", "Maison".into(), 300_000.0, 0.5).unwrap();
+    let garage = ops::add_property(s, "regis", "Garage".into(), 20_000.0, 1.0).unwrap();
+    let u = ops::add_property_update(s, "regis", maison.id.clone(), d, 310_000.0, 180_000.0).unwrap();
+    let ug = ops::add_property_update(s, "regis", garage.id.clone(), d, 21_000.0, 0.0).unwrap();
+    step("biens", json!([maison, garage, u, ug]), &mut check);
+    step("bien supprimé", json!(ops::delete_property(s, "regis", &garage.id).unwrap()), &mut check);
+    step("badge", json!([ops::unlock_badge(s, "regis", "first".into(), d).unwrap(), ops::unlock_badge(s, "regis", "first".into(), d).unwrap()]), &mut check);
+    ops::set_currency(s, "eva", "USD".into()).unwrap();
+    ops::set_ultimate_target(s, "regis", 1_000_000.0, Some(day(2040, 1, 1))).unwrap();
+    ops::set_ultimate_target(s, "eva", 50_000.0, None).unwrap();
+    ops::clear_ultimate_target(s, "eva").unwrap();
+    ops::set_pace_override(s, "regis", &pea.id, "2026-05", true).unwrap();
+    ops::set_pace_override(s, "regis", &pea.id, "2026-05", false).unwrap();
+    ops::set_pace_override(s, "regis", "gone", "2026-04", true).unwrap();
+    ops::set_projection_interest(s, "regis", true, 0.045).unwrap();
+    step("réglages", json!(null), &mut check);
+    step("ligne supprimée", json!(ops::delete_position(s, "regis", &ai.id).unwrap()), &mut check);
+    step("compte supprimé", json!(ops::delete_account(s, "regis", &livret.id).unwrap()), &mut check);
+    for hh in households_fixture().households {
+        ops::set_household(s, hh).unwrap();
+    }
+    ops::delete_household(s, "a-vide").unwrap();
+    step("foyers", json!(null), &mut check);
+    let share = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+    let share_foyer = ops::add_share(s, "Foyer".into(), None, ShareTarget::Household("foyer".into())).unwrap();
+    step("partages", json!([share, share_foyer.clone()]), &mut check);
+    step("partage retiré", json!(ops::remove_share(s, &share_foyer.id).unwrap()), &mut check);
+    // Profil « dossier seul » puis listé, renommé, supprimé.
+    ops::add_account(s, "legacy", "Vieux".into(), EnvelopeType::Other, 1.0, 0.0, None, None).unwrap();
+    step("dossier seul", json!(null), &mut check);
+    ops::add_profile(s, profile("legacy", "Ancien")).unwrap();
+    step("renommé", json!(ops::rename_profile(s, "legacy", "Héritage").unwrap()), &mut check);
+    let trashed = ops::delete_profile(s, "eva").unwrap();
+    step("supprimé", json!(trashed.starts_with("_trash/") && trashed.ends_with("-eva")), &mut check);
+    out
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
+fn the_same_journey_gives_the_same_state_on_both_backends() {
+    let json = JsonHarness::new("parity-journey");
+    let sqlite = SqliteHarness::new("parity-journey");
+    let ids = ["regis", "eva", "legacy", "zzz"];
+    let mut json_states = Vec::new();
+    let json_results = journey(json.store(), |step| json_states.push((step.to_string(), masked_state(json.store(), &ids))));
+    let mut sqlite_states = Vec::new();
+    let sqlite_results =
+        journey(sqlite.store(), |step| sqlite_states.push((step.to_string(), masked_state(sqlite.store(), &ids))));
+    assert_eq!(json_states.len(), sqlite_states.len());
+    for ((step, j), (_, q)) in json_states.iter().zip(&sqlite_states) {
+        assert!(
+            j == q,
+            "après « {step} » :\nJSON\n{}\nSQLite\n{}",
+            serde_json::to_string_pretty(j).unwrap(),
+            serde_json::to_string_pretty(q).unwrap()
+        );
+    }
+    assert_eq!(masked(serde_json::json!(json_results)), masked(serde_json::json!(sqlite_results)));
+    // L'export (fichier de sauvegarde) aussi.
+    assert_eq!(masked(bundle_without_date(json.store())), masked(bundle_without_date(sqlite.store())));
+    // L'écart voulu : le lien de partage du profil supprimé (eva).
+    let labels = |s: &dyn Store| s.shares().unwrap().tokens.into_iter().map(|t| t.label).collect::<Vec<_>>();
+    assert_eq!(labels(json.store()), ["Marie"], "JSON : lien gardé, inutilisable");
+    assert!(labels(sqlite.store()).is_empty(), "SQLite : lien effacé avec le profil");
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
+fn a_json_export_restored_in_sqlite_reads_back_identical() {
+    let json = JsonHarness::new("parity-export");
+    populate(json.store());
+    ops::replace_data(json.store(), "legacy", small_data()).unwrap(); // dossier seul, hors export
+    let sqlite = SqliteHarness::new("parity-export");
+    backup::import_bundle(sqlite.store(), backup::export_bundle(json.store()).unwrap()).unwrap();
+    assert_eq!(bundle_without_date(sqlite.store()), bundle_without_date(json.store()));
+    for p in ["eva", "regis", "bianca"] {
+        assert_same(&sqlite.store().load_data(p).unwrap(), &json.store().load_data(p).unwrap(), p);
+    }
+    assert_same(&sqlite.store().households().unwrap(), &json.store().households().unwrap(), "foyers");
+    // Et dans l'autre sens.
+    let back = JsonHarness::new("parity-export-back");
+    backup::import_bundle(back.store(), backup::export_bundle(sqlite.store()).unwrap()).unwrap();
+    assert_eq!(bundle_without_date(back.store()), bundle_without_date(json.store()));
+}
+

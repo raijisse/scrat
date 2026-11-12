@@ -11,7 +11,7 @@ use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, AppData, Households, Profile, ProfilesConfig,
     ShareToken, ShareTokens, StorageError, WebConfig, SCHEMA_VERSION,
 };
-use super::store::{Backend, Changes, Store, Uow};
+use super::store::{new_slot_in, Backend, Changes, Store, Uow};
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -386,15 +386,7 @@ impl Store for JsonStore {
     }
 
     fn new_slot(&self, dir: &str, name: &str) -> PathBuf {
-        let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
-        let parent = self.base.join(dir);
-        let mut slot = parent.join(format!("{stamp}-{name}"));
-        let mut n = 2;
-        while slot.exists() {
-            slot = parent.join(format!("{stamp}-{name}-{n}"));
-            n += 1;
-        }
-        slot
+        new_slot_in(&self.base, dir, name)
     }
 }
 

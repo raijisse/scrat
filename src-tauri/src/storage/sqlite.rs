@@ -1,0 +1,1399 @@
+//! Backend SQLite (feature `sqlite`, binaire serveur seulement) : un seul
+//! `scrat.db` dans le dossier de données, schéma relationnel à parité exacte
+//! avec le JSON (DDL v1, plan 2026-11-12 §2).
+//!
+//! - Connexions : un rédacteur (`Mutex`) qui sérialise les écritures, et une
+//!   réserve de lecteurs ouverts en lecture seule. En WAL, une lecture ne
+//!   bloque jamais une écriture et ne voit que des états validés ; chaque
+//!   lecture tient dans une transaction (instantané cohérent entre tables).
+//! - Écriture (phase 1, réécriture d'agrégat) : `BEGIN IMMEDIATE`, la fonction
+//!   décrit ses changements dans une `Uow` (ses lectures passent par les
+//!   lecteurs : état validé, comme le JSON relu sous verrou), puis chaque
+//!   agrégat touché est réécrit (DELETE + INSERT préparés) et un seul COMMIT
+//!   valide le tout. Clés étrangères différées : vérifiées au COMMIT.
+//! - Une lecture n'écrit jamais : `schema_version` et la migration des
+//!   enveloppes sont appliqués en mémoire, à chaque lecture.
+//! - Parité : l'ordre des tableaux est dans `ord` ; dates, horodatages et
+//!   enums sont la chaîne serde exacte ; montants en REAL (un `-0.0` relu
+//!   `0.0`, égal numériquement).
+
+use super::model::{
+    migrate_envelope_types, migrate_schema, validate_profile_id, Account, AppData, BadgeUnlock, Declarant, Entry,
+    Household, Households, PaceOverride, Position, Profile, Property, PropertyUpdate, ShareToken, ShareTokens,
+    SharesAt, StorageError, Tombstone, UltimateTarget, WebConfig, SCHEMA_VERSION,
+};
+use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
+use chrono::{DateTime, Utc};
+use rusqlite::types::Type;
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+use uuid::Uuid;
+
+/// Nom de la base dans le dossier de données.
+pub const DB_FILE: &str = "scrat.db";
+
+/// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
+/// v2 = opérations, v3 = prêts (étapes C et D).
+pub const DDL_VERSION: u32 = 1;
+
+/// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
+const MAX_IDLE_READERS: usize = 4;
+
+const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+
+/// DDL v1 : une table par agrégat du JSON, `ord` partout où le JSON est un
+/// tableau, clé `(profile_id, id)`. Clés étrangères différées en cascade :
+/// profil → ses lignes ; compte → saisies, lignes (→ historique des parts),
+/// cibles ; bien → relevés. Sans clé étrangère : `pace_overrides.account_id`,
+/// `portfolio_snapshots.key`, `household_declarants.profile_id` et
+/// `shares.household_id` (le JSON les laisse viser un absent).
+const DDL_V1: &str = r#"
+CREATE TABLE schema_migrations (
+    version     INTEGER PRIMARY KEY,
+    description TEXT NOT NULL,
+    applied_at  TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE config (
+    id        INTEGER PRIMARY KEY CHECK (id = 1),
+    web_token TEXT NOT NULL,
+    port      INTEGER NOT NULL CHECK (port BETWEEN 0 AND 65535)
+) STRICT;
+
+-- listed = 0 : profil « dossier seul » (des données, absent de la liste).
+CREATE TABLE profiles (
+    id     TEXT PRIMARY KEY,
+    name   TEXT NOT NULL,
+    color  TEXT NOT NULL,
+    ord    INTEGER NOT NULL,
+    listed INTEGER NOT NULL CHECK (listed IN (0, 1))
+) STRICT;
+
+-- Pas de ligne ⇔ profil jamais écrit (lecture = AppData::empty()).
+CREATE TABLE profile_settings (
+    profile_id                  TEXT PRIMARY KEY
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    schema_version              INTEGER NOT NULL,
+    objective_deadline          TEXT NOT NULL,
+    currency                    TEXT NOT NULL,
+    ultimate_target_amount      REAL,
+    ultimate_target_date        TEXT,
+    projection_interest_enabled INTEGER NOT NULL CHECK (projection_interest_enabled IN (0, 1)),
+    projection_interest_rate    REAL NOT NULL,
+    modified_at                 TEXT NOT NULL,
+    CHECK (ultimate_target_amount IS NOT NULL OR ultimate_target_date IS NULL)
+) STRICT;
+
+CREATE TABLE accounts (
+    profile_id      TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    id              TEXT NOT NULL,
+    ord             INTEGER NOT NULL,
+    label           TEXT NOT NULL,
+    initial_balance REAL NOT NULL,
+    target          REAL NOT NULL,
+    color           TEXT NOT NULL,
+    total_deposits  REAL,
+    envelope_type   TEXT NOT NULL,
+    opening_date    TEXT,
+    needs_typing    INTEGER NOT NULL CHECK (needs_typing IN (0, 1)),
+    legacy_category TEXT,
+    asset_class     TEXT,
+    modified_at     TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) STRICT;
+
+CREATE TABLE account_targets (
+    profile_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    year       INTEGER NOT NULL CHECK (year BETWEEN 0 AND 65535),
+    target     REAL NOT NULL,
+    PRIMARY KEY (profile_id, account_id, year),
+    FOREIGN KEY (profile_id, account_id)
+        REFERENCES accounts (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+
+CREATE TABLE entries (
+    profile_id   TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    ord          INTEGER NOT NULL,
+    account_id   TEXT NOT NULL,
+    date         TEXT NOT NULL,
+    contribution REAL NOT NULL,
+    balance      REAL NOT NULL,
+    deductible   INTEGER NOT NULL CHECK (deductible IN (0, 1)),
+    modified_at  TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id),
+    FOREIGN KEY (profile_id, account_id)
+        REFERENCES accounts (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX entries_by_account_date ON entries (profile_id, account_id, date);
+
+CREATE TABLE positions (
+    profile_id  TEXT NOT NULL,
+    id          TEXT NOT NULL,
+    ord         INTEGER NOT NULL,
+    account_id  TEXT NOT NULL,
+    ticker      TEXT NOT NULL,
+    label       TEXT NOT NULL,
+    shares      REAL NOT NULL,
+    avg_cost    REAL NOT NULL,
+    asset_class TEXT,
+    modified_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id),
+    FOREIGN KEY (profile_id, account_id)
+        REFERENCES accounts (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX positions_by_account ON positions (profile_id, account_id);
+
+-- shares_history : désordre et doublons conservés (ord).
+CREATE TABLE position_shares (
+    profile_id  TEXT NOT NULL,
+    position_id TEXT NOT NULL,
+    ord         INTEGER NOT NULL,
+    date        TEXT NOT NULL,
+    shares      REAL NOT NULL,
+    PRIMARY KEY (profile_id, position_id, ord),
+    FOREIGN KEY (profile_id, position_id)
+        REFERENCES positions (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+
+CREATE TABLE properties (
+    profile_id     TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    id             TEXT NOT NULL,
+    ord            INTEGER NOT NULL,
+    label          TEXT NOT NULL,
+    purchase_price REAL NOT NULL,
+    share          REAL NOT NULL,
+    modified_at    TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) STRICT;
+
+CREATE TABLE property_updates (
+    profile_id      TEXT NOT NULL,
+    id              TEXT NOT NULL,
+    ord             INTEGER NOT NULL,
+    property_id     TEXT NOT NULL,
+    date            TEXT NOT NULL,
+    estimated_value REAL NOT NULL,
+    crd             REAL NOT NULL,
+    modified_at     TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id),
+    FOREIGN KEY (profile_id, property_id)
+        REFERENCES properties (profile_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX property_updates_by_property ON property_updates (profile_id, property_id);
+
+CREATE TABLE badges (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    badge_id    TEXT NOT NULL,
+    unlocked_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, badge_id)
+) STRICT;
+
+-- Clé 'AAAA-MM_<compte>' : sans clé étrangère vers le compte.
+CREATE TABLE portfolio_snapshots (
+    profile_id TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    key        TEXT NOT NULL,
+    value      REAL NOT NULL,
+    PRIMARY KEY (profile_id, key)
+) STRICT;
+
+CREATE TABLE pace_overrides (
+    profile_id TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord        INTEGER NOT NULL,
+    account_id TEXT NOT NULL,
+    month      TEXT NOT NULL,
+    included   INTEGER NOT NULL CHECK (included IN (0, 1)),
+    PRIMARY KEY (profile_id, ord)
+) STRICT;
+
+-- scope 'data' : AppData.tombstones d'un profil ; 'households' : ceux de
+-- households.json (profile_id NULL).
+CREATE TABLE tombstones (
+    scope      TEXT NOT NULL CHECK (scope IN ('data', 'households')),
+    profile_id TEXT
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord        INTEGER NOT NULL,
+    id         TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    CHECK ((scope = 'data') = (profile_id IS NOT NULL))
+) STRICT;
+CREATE INDEX tombstones_by_owner ON tombstones (scope, profile_id, ord);
+
+CREATE TABLE households (
+    id                 TEXT PRIMARY KEY,
+    ord                INTEGER NOT NULL,
+    label              TEXT NOT NULL,
+    parts              REAL NOT NULL,
+    mutualize_ceilings INTEGER NOT NULL CHECK (mutualize_ceilings IN (0, 1)),
+    modified_at        TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE household_declarants (
+    household_id   TEXT NOT NULL
+        REFERENCES households (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord            INTEGER NOT NULL,
+    profile_id     TEXT NOT NULL,
+    taxable_income REAL NOT NULL,
+    ceiling_mode   TEXT NOT NULL,
+    ceiling_amount REAL,
+    PRIMARY KEY (household_id, ord)
+) STRICT;
+
+-- profile_id NULL et household_id NULL : lien d'avant le périmètre.
+CREATE TABLE shares (
+    id           TEXT PRIMARY KEY,
+    ord          INTEGER NOT NULL,
+    token        TEXT NOT NULL UNIQUE,
+    label        TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT,
+    profile_id   TEXT
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    household_id TEXT
+) STRICT;
+"#;
+
+/// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
+/// des feuilles vers la racine.
+const PROFILE_TABLES: [&str; 10] = [
+    "position_shares",
+    "positions",
+    "entries",
+    "account_targets",
+    "accounts",
+    "property_updates",
+    "properties",
+    "badges",
+    "portfolio_snapshots",
+    "pace_overrides",
+];
+
+impl From<rusqlite::Error> for StorageError {
+    fn from(e: rusqlite::Error) -> Self {
+        use rusqlite::ffi;
+        if let rusqlite::Error::SqliteFailure(err, _) = &e {
+            match err.extended_code {
+                ffi::SQLITE_CONSTRAINT_FOREIGNKEY => {
+                    return StorageError::Invalid(format!(
+                        "Écriture refusée : une donnée vise un profil, un compte, une ligne ou un bien absent ({e})"
+                    ))
+                }
+                ffi::SQLITE_CONSTRAINT_PRIMARYKEY | ffi::SQLITE_CONSTRAINT_UNIQUE => {
+                    return StorageError::Conflict(format!("Écriture refusée : identifiant en double ({e})"))
+                }
+                _ => {}
+            }
+        }
+        StorageError::Database(e.to_string())
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+// ---------------------------------------------------------------------------
+// Conversions : chaîne serde exacte pour dates, horodatages et enums.
+// ---------------------------------------------------------------------------
+
+fn text<T: Serialize>(value: &T) -> Result<String, StorageError> {
+    match serde_json::to_value(value)? {
+        serde_json::Value::String(s) => Ok(s),
+        other => Err(StorageError::Database(format!("valeur non textuelle : {other}"))),
+    }
+}
+
+fn opt_text<T: Serialize>(value: &Option<T>) -> Result<Option<String>, StorageError> {
+    value.as_ref().map(text).transpose()
+}
+
+fn parse_text<T: DeserializeOwned>(idx: usize, s: String) -> rusqlite::Result<T> {
+    serde_json::from_value(serde_json::Value::String(s))
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, Type::Text, Box::new(e)))
+}
+
+/// Colonne texte relue par serde (date, horodatage, enum).
+fn col<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<T> {
+    parse_text(idx, row.get::<_, String>(idx)?)
+}
+
+fn col_opt<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<T>> {
+    row.get::<_, Option<String>>(idx)?.map(|s| parse_text(idx, s)).transpose()
+}
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
+
+pub struct SqliteStore {
+    base: PathBuf,
+    db: PathBuf,
+    /// Seule connexion qui écrit : sérialise les écritures (et `config_or_init`).
+    writer: Mutex<Connection>,
+    /// Lecteurs inactifs (lecture seule), réutilisés d'une lecture à l'autre.
+    readers: Mutex<Vec<Connection>>,
+}
+
+impl SqliteStore {
+    /// Ouvre (ou crée) `<data_dir>/scrat.db` : WAL, `synchronous=FULL`, clés
+    /// étrangères, `busy_timeout` ; schéma créé au premier lancement. Refuse
+    /// une base écrite par une version plus récente de Scrat (`TooNew`).
+    pub fn open(data_dir: impl Into<PathBuf>) -> Result<Self, StorageError> {
+        let base = data_dir.into();
+        let db = base.join(DB_FILE);
+        Self::open_file(base, db)
+    }
+
+    /// Comme `open`, avec un fichier de base explicite (import vers une base
+    /// temporaire, vérification d'une copie).
+    pub fn open_file(data_dir: impl Into<PathBuf>, db: impl Into<PathBuf>) -> Result<Self, StorageError> {
+        let base = data_dir.into();
+        let db = db.into();
+        if let Some(parent) = db.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let writer = Connection::open(&db)?;
+        configure(&writer)?;
+        let mode: String = writer.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(StorageError::Database(format!("journal_mode = {mode} au lieu de wal ({})", db.display())));
+        }
+        let fk: i64 = writer.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
+        if fk != 1 {
+            return Err(StorageError::Database("clés étrangères inactives".into()));
+        }
+        ensure_schema(&writer)?;
+        Ok(SqliteStore { base, db, writer: Mutex::new(writer), readers: Mutex::new(Vec::new()) })
+    }
+
+    /// Le fichier de la base.
+    pub fn db_path(&self) -> &Path {
+        &self.db
+    }
+
+    /// `PRAGMA integrity_check` + `foreign_key_check` : `Ok(())` si la base est saine.
+    pub fn integrity_check(&self) -> Result<(), StorageError> {
+        self.read(|c| {
+            let result: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+            if result != "ok" {
+                return Err(StorageError::Database(format!("integrity_check : {result}")));
+            }
+            let orphans: i64 = c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+            if orphans != 0 {
+                return Err(StorageError::Database(format!("{orphans} ligne(s) orpheline(s) (foreign_key_check)")));
+            }
+            Ok(())
+        })
+    }
+
+    fn take_reader(&self) -> Result<Connection, StorageError> {
+        if let Some(conn) = lock(&self.readers).pop() {
+            return Ok(conn);
+        }
+        let conn = Connection::open_with_flags(
+            &self.db,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        configure(&conn)?;
+        Ok(conn)
+    }
+
+    fn give_back(&self, conn: Connection) {
+        let mut idle = lock(&self.readers);
+        if idle.len() < MAX_IDLE_READERS {
+            idle.push(conn);
+        }
+    }
+
+    /// Lecture dans une transaction (instantané cohérent de toutes les tables).
+    fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T, StorageError>) -> Result<T, StorageError> {
+        let conn = self.take_reader()?;
+        let result = (|| {
+            let tx = conn.unchecked_transaction()?;
+            let out = f(&tx)?;
+            tx.commit()?;
+            Ok(out)
+        })();
+        self.give_back(conn);
+        result
+    }
+
+    /// Applique les changements d'une écriture dans la transaction : corbeille,
+    /// données des profils, foyers, partages, liste des profils. Rend les
+    /// dossiers de corbeille créés (à retirer si le COMMIT échoue).
+    fn apply(&self, tx: &Connection, ch: Changes, created: &mut Vec<PathBuf>) -> Result<(), StorageError> {
+        for t in &ch.trash {
+            trash(tx, t, created)?;
+        }
+        for (profile, data) in &ch.data {
+            write_data(tx, profile, data)?;
+        }
+        if let Some(households) = &ch.households {
+            write_households(tx, households)?;
+        }
+        if let Some(shares) = &ch.shares {
+            write_shares(tx, shares)?;
+        }
+        if let Some(profiles) = &ch.profiles {
+            write_profiles(tx, profiles)?;
+        }
+        Ok(())
+    }
+}
+
+/// Réglages de chaque connexion (rédacteur et lecteurs).
+fn configure(conn: &Connection) -> Result<(), StorageError> {
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
+    conn.set_prepared_statement_cache_capacity(64);
+    Ok(())
+}
+
+const SCHEMA_EXISTS: &str =
+    "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')";
+
+/// Crée le schéma au premier lancement ; refuse une base plus récente.
+fn ensure_schema(conn: &Connection) -> Result<(), StorageError> {
+    let exists: bool = conn.query_row(SCHEMA_EXISTS, [], |r| r.get(0))?;
+    if !exists {
+        let tx = begin_immediate(conn)?;
+        // Relu sous verrou d'écriture : un autre processus a pu la créer entre-temps.
+        if !tx.query_row(SCHEMA_EXISTS, [], |r| r.get::<_, bool>(0))? {
+            tx.execute_batch(DDL_V1)?;
+            tx.execute(
+                "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?1, ?2, ?3)",
+                params![DDL_VERSION, "v1 : parité JSON", text(&Utc::now())?],
+            )?;
+            tx.execute(
+                "INSERT INTO meta (key, value) VALUES ('data_schema_version', ?1)",
+                params![SCHEMA_VERSION.to_string()],
+            )?;
+        }
+        tx.commit()?;
+    }
+    let version: u32 = conn.query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| r.get(0))?;
+    if version > DDL_VERSION {
+        return Err(StorageError::TooNew { found: version, supported: DDL_VERSION });
+    }
+    let data_version: Option<String> =
+        conn.query_row("SELECT value FROM meta WHERE key = 'data_schema_version'", [], |r| r.get(0)).optional()?;
+    if let Some(v) = data_version {
+        let found: u32 = v
+            .parse()
+            .map_err(|_| StorageError::Database(format!("meta.data_schema_version illisible : {v}")))?;
+        if found > SCHEMA_VERSION {
+            return Err(StorageError::TooNew { found, supported: SCHEMA_VERSION });
+        }
+    }
+    Ok(())
+}
+
+/// `BEGIN IMMEDIATE` sur une connexion partagée : le verrou d'écriture de la
+/// base est pris d'emblée (aucune autre écriture entre la lecture et le
+/// COMMIT). Abandonnée (ROLLBACK) si elle n'est pas validée.
+fn begin_immediate(conn: &Connection) -> rusqlite::Result<Transaction<'_>> {
+    Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+}
+
+// ---------------------------------------------------------------------------
+// Lectures
+// ---------------------------------------------------------------------------
+
+/// Données d'un profil telles qu'enregistrées (sans migration), None s'il
+/// n'a jamais été écrit.
+fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageError> {
+    let settings = c
+        .prepare_cached(
+            "SELECT schema_version, objective_deadline, currency, ultimate_target_amount, ultimate_target_date,
+                    projection_interest_enabled, projection_interest_rate, modified_at
+             FROM profile_settings WHERE profile_id = ?1",
+        )?
+        .query_row([profile], |r| {
+            let amount: Option<f64> = r.get(3)?;
+            let target_date = col_opt(r, 4)?;
+            Ok(AppData {
+                schema_version: r.get(0)?,
+                objective_deadline: col(r, 1)?,
+                currency: r.get(2)?,
+                ultimate_target: amount.map(|amount| UltimateTarget { amount, target_date }),
+                projection_interest_enabled: r.get(5)?,
+                projection_interest_rate: r.get(6)?,
+                modified_at: col(r, 7)?,
+                ..AppData::empty()
+            })
+        })
+        .optional()?;
+    let Some(mut data) = settings else { return Ok(None) };
+
+    let mut targets: HashMap<String, HashMap<u16, f64>> = HashMap::new();
+    {
+        let mut stmt =
+            c.prepare_cached("SELECT account_id, year, target FROM account_targets WHERE profile_id = ?1")?;
+        let rows = stmt.query_map([profile], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u16>(1)?, r.get::<_, f64>(2)?)))?;
+        for row in rows {
+            let (account, year, target) = row?;
+            targets.entry(account).or_default().insert(year, target);
+        }
+    }
+    data.accounts = c
+        .prepare_cached(
+            "SELECT id, label, initial_balance, target, color, total_deposits, envelope_type, opening_date,
+                    needs_typing, legacy_category, asset_class, modified_at
+             FROM accounts WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(Account {
+                id: r.get(0)?,
+                label: r.get(1)?,
+                initial_balance: r.get(2)?,
+                target: r.get(3)?,
+                color: r.get(4)?,
+                target_history: HashMap::new(),
+                total_deposits: r.get(5)?,
+                envelope_type: col(r, 6)?,
+                opening_date: col_opt(r, 7)?,
+                needs_typing: r.get(8)?,
+                legacy_category: r.get(9)?,
+                asset_class: col_opt(r, 10)?,
+                modified_at: col(r, 11)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for account in &mut data.accounts {
+        if let Some(history) = targets.remove(&account.id) {
+            account.target_history = history;
+        }
+    }
+
+    data.entries = c
+        .prepare_cached(
+            "SELECT id, account_id, date, contribution, balance, deductible, modified_at
+             FROM entries WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(Entry {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                date: col(r, 2)?,
+                contribution: r.get(3)?,
+                balance: r.get(4)?,
+                deductible: r.get(5)?,
+                modified_at: col(r, 6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut history: HashMap<String, Vec<SharesAt>> = HashMap::new();
+    {
+        let mut stmt = c.prepare_cached(
+            "SELECT position_id, date, shares FROM position_shares WHERE profile_id = ?1 ORDER BY position_id, ord",
+        )?;
+        let rows = stmt.query_map([profile], |r| Ok((r.get::<_, String>(0)?, SharesAt { date: col(r, 1)?, shares: r.get(2)? })))?;
+        for row in rows {
+            let (position, at) = row?;
+            history.entry(position).or_default().push(at);
+        }
+    }
+    data.positions = c
+        .prepare_cached(
+            "SELECT id, account_id, ticker, label, shares, avg_cost, asset_class, modified_at
+             FROM positions WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(Position {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                ticker: r.get(2)?,
+                label: r.get(3)?,
+                shares: r.get(4)?,
+                avg_cost: r.get(5)?,
+                shares_history: Vec::new(),
+                asset_class: col_opt(r, 6)?,
+                modified_at: col(r, 7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for position in &mut data.positions {
+        if let Some(h) = history.remove(&position.id) {
+            position.shares_history = h;
+        }
+    }
+
+    data.properties = c
+        .prepare_cached(
+            "SELECT id, label, purchase_price, share, modified_at FROM properties WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(Property {
+                id: r.get(0)?,
+                label: r.get(1)?,
+                purchase_price: r.get(2)?,
+                share: r.get(3)?,
+                modified_at: col(r, 4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.property_updates = c
+        .prepare_cached(
+            "SELECT id, property_id, date, estimated_value, crd, modified_at
+             FROM property_updates WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(PropertyUpdate {
+                id: r.get(0)?,
+                property_id: r.get(1)?,
+                date: col(r, 2)?,
+                estimated_value: r.get(3)?,
+                crd: r.get(4)?,
+                modified_at: col(r, 5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.badges = c
+        .prepare_cached("SELECT badge_id, unlocked_at FROM badges WHERE profile_id = ?1")?
+        .query_map([profile], |r| Ok((r.get::<_, String>(0)?, BadgeUnlock { unlocked_at: col(r, 1)? })))?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+
+    data.portfolio_snapshots = c
+        .prepare_cached("SELECT key, value FROM portfolio_snapshots WHERE profile_id = ?1")?
+        .query_map([profile], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+
+    data.pace_overrides = c
+        .prepare_cached("SELECT account_id, month, included FROM pace_overrides WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)? }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.tombstones = c
+        .prepare_cached(
+            "SELECT id, deleted_at FROM tombstones WHERE scope = 'data' AND profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| Ok(Tombstone { id: r.get(0)?, deleted_at: col(r, 1)? }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    Ok(Some(data))
+}
+
+fn read_households(c: &Connection) -> Result<Households, StorageError> {
+    let mut declarants: HashMap<String, Vec<Declarant>> = HashMap::new();
+    {
+        let mut stmt = c.prepare_cached(
+            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount
+             FROM household_declarants ORDER BY household_id, ord",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                Declarant {
+                    profile_id: r.get(1)?,
+                    taxable_income: r.get(2)?,
+                    ceiling_mode: col(r, 3)?,
+                    ceiling_amount: r.get(4)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (household, d) = row?;
+            declarants.entry(household).or_default().push(d);
+        }
+    }
+    let households = c
+        .prepare_cached("SELECT id, label, parts, mutualize_ceilings, modified_at FROM households ORDER BY ord")?
+        .query_map([], |r| {
+            Ok(Household {
+                id: r.get(0)?,
+                label: r.get(1)?,
+                parts: r.get(2)?,
+                declarants: Vec::new(),
+                mutualize_ceilings: r.get(3)?,
+                modified_at: col(r, 4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .map(|mut h| {
+            h.declarants = declarants.remove(&h.id).unwrap_or_default();
+            h
+        })
+        .collect();
+    let tombstones = c
+        .prepare_cached("SELECT id, deleted_at FROM tombstones WHERE scope = 'households' ORDER BY ord")?
+        .query_map([], |r| Ok(Tombstone { id: r.get(0)?, deleted_at: col(r, 1)? }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Households { households, tombstones })
+}
+
+const SHARE_COLUMNS: &str = "id, token, label, created_at, expires_at, profile_id, household_id";
+
+fn share_row(r: &Row<'_>) -> rusqlite::Result<ShareToken> {
+    Ok(ShareToken {
+        id: r.get(0)?,
+        token: r.get(1)?,
+        label: r.get(2)?,
+        created_at: col(r, 3)?,
+        expires_at: col_opt(r, 4)?,
+        profile_id: r.get(5)?,
+        household_id: r.get(6)?,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Écritures (dans la transaction du rédacteur)
+// ---------------------------------------------------------------------------
+
+/// Efface les données d'un profil (sa ligne `profiles` reste).
+fn delete_data(tx: &Connection, profile: &str) -> Result<(), StorageError> {
+    for table in PROFILE_TABLES {
+        tx.prepare_cached(&format!("DELETE FROM {table} WHERE profile_id = ?1"))?.execute([profile])?;
+    }
+    tx.prepare_cached("DELETE FROM tombstones WHERE scope = 'data' AND profile_id = ?1")?.execute([profile])?;
+    tx.prepare_cached("DELETE FROM profile_settings WHERE profile_id = ?1")?.execute([profile])?;
+    Ok(())
+}
+
+/// Réécrit toutes les données d'un profil. Un profil absent de la liste
+/// devient un profil « dossier seul » (`listed = 0`), comme un `data.json`
+/// écrit pour un profil non listé.
+fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), StorageError> {
+    validate_profile_id(profile)?;
+    if d.schema_version > SCHEMA_VERSION {
+        return Err(StorageError::TooNew { found: d.schema_version, supported: SCHEMA_VERSION });
+    }
+    tx.prepare_cached(
+        "INSERT INTO profiles (id, name, color, ord, listed) VALUES (?1, ?1, '', 0, 0) ON CONFLICT (id) DO NOTHING",
+    )?
+    .execute([profile])?;
+    delete_data(tx, profile)?;
+
+    tx.prepare_cached(
+        "INSERT INTO profile_settings (profile_id, schema_version, objective_deadline, currency,
+             ultimate_target_amount, ultimate_target_date, projection_interest_enabled,
+             projection_interest_rate, modified_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )?
+    .execute(params![
+        profile,
+        d.schema_version,
+        text(&d.objective_deadline)?,
+        d.currency,
+        d.ultimate_target.as_ref().map(|u| u.amount),
+        opt_text(&d.ultimate_target.as_ref().and_then(|u| u.target_date))?,
+        d.projection_interest_enabled,
+        d.projection_interest_rate,
+        text(&d.modified_at)?,
+    ])?;
+
+    {
+        let mut account = tx.prepare_cached(
+            "INSERT INTO accounts (profile_id, id, ord, label, initial_balance, target, color, total_deposits,
+                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        )?;
+        let mut target = tx.prepare_cached(
+            "INSERT INTO account_targets (profile_id, account_id, year, target) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (ord, a) in d.accounts.iter().enumerate() {
+            account.execute(params![
+                profile,
+                a.id,
+                ord as i64,
+                a.label,
+                a.initial_balance,
+                a.target,
+                a.color,
+                a.total_deposits,
+                text(&a.envelope_type)?,
+                opt_text(&a.opening_date)?,
+                a.needs_typing,
+                a.legacy_category,
+                opt_text(&a.asset_class)?,
+                text(&a.modified_at)?,
+            ])?;
+            for (year, value) in &a.target_history {
+                target.execute(params![profile, a.id, year, value])?;
+            }
+        }
+    }
+
+    {
+        let mut entry = tx.prepare_cached(
+            "INSERT INTO entries (profile_id, id, ord, account_id, date, contribution, balance, deductible, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        )?;
+        for (ord, e) in d.entries.iter().enumerate() {
+            entry.execute(params![
+                profile,
+                e.id,
+                ord as i64,
+                e.account_id,
+                text(&e.date)?,
+                e.contribution,
+                e.balance,
+                e.deductible,
+                text(&e.modified_at)?,
+            ])?;
+        }
+    }
+
+    {
+        let mut position = tx.prepare_cached(
+            "INSERT INTO positions (profile_id, id, ord, account_id, ticker, label, shares, avg_cost, asset_class, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        )?;
+        let mut shares = tx.prepare_cached(
+            "INSERT INTO position_shares (profile_id, position_id, ord, date, shares) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        for (ord, p) in d.positions.iter().enumerate() {
+            position.execute(params![
+                profile,
+                p.id,
+                ord as i64,
+                p.account_id,
+                p.ticker,
+                p.label,
+                p.shares,
+                p.avg_cost,
+                opt_text(&p.asset_class)?,
+                text(&p.modified_at)?,
+            ])?;
+            for (i, s) in p.shares_history.iter().enumerate() {
+                shares.execute(params![profile, p.id, i as i64, text(&s.date)?, s.shares])?;
+            }
+        }
+    }
+
+    {
+        let mut property = tx.prepare_cached(
+            "INSERT INTO properties (profile_id, id, ord, label, purchase_price, share, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for (ord, p) in d.properties.iter().enumerate() {
+            property.execute(params![profile, p.id, ord as i64, p.label, p.purchase_price, p.share, text(&p.modified_at)?])?;
+        }
+        let mut update = tx.prepare_cached(
+            "INSERT INTO property_updates (profile_id, id, ord, property_id, date, estimated_value, crd, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )?;
+        for (ord, u) in d.property_updates.iter().enumerate() {
+            update.execute(params![
+                profile,
+                u.id,
+                ord as i64,
+                u.property_id,
+                text(&u.date)?,
+                u.estimated_value,
+                u.crd,
+                text(&u.modified_at)?,
+            ])?;
+        }
+    }
+
+    {
+        let mut badge =
+            tx.prepare_cached("INSERT INTO badges (profile_id, badge_id, unlocked_at) VALUES (?1, ?2, ?3)")?;
+        for (id, b) in &d.badges {
+            badge.execute(params![profile, id, text(&b.unlocked_at)?])?;
+        }
+        let mut snapshot =
+            tx.prepare_cached("INSERT INTO portfolio_snapshots (profile_id, key, value) VALUES (?1, ?2, ?3)")?;
+        for (key, value) in &d.portfolio_snapshots {
+            snapshot.execute(params![profile, key, value])?;
+        }
+        let mut pace = tx.prepare_cached(
+            "INSERT INTO pace_overrides (profile_id, ord, account_id, month, included) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        for (ord, o) in d.pace_overrides.iter().enumerate() {
+            pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included])?;
+        }
+        let mut tombstone = tx.prepare_cached(
+            "INSERT INTO tombstones (scope, profile_id, ord, id, deleted_at) VALUES ('data', ?1, ?2, ?3, ?4)",
+        )?;
+        for (ord, t) in d.tombstones.iter().enumerate() {
+            tombstone.execute(params![profile, ord as i64, t.id, text(&t.deleted_at)?])?;
+        }
+    }
+    Ok(())
+}
+
+fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError> {
+    tx.prepare_cached("DELETE FROM household_declarants")?.execute([])?;
+    tx.prepare_cached("DELETE FROM households")?.execute([])?;
+    tx.prepare_cached("DELETE FROM tombstones WHERE scope = 'households'")?.execute([])?;
+    let mut household = tx.prepare_cached(
+        "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    let mut declarant = tx.prepare_cached(
+        "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for (ord, h) in hh.households.iter().enumerate() {
+        household.execute(params![h.id, ord as i64, h.label, h.parts, h.mutualize_ceilings, text(&h.modified_at)?])?;
+        for (i, d) in h.declarants.iter().enumerate() {
+            declarant.execute(params![
+                h.id,
+                i as i64,
+                d.profile_id,
+                d.taxable_income,
+                text(&d.ceiling_mode)?,
+                d.ceiling_amount,
+            ])?;
+        }
+    }
+    let mut tombstone = tx.prepare_cached(
+        "INSERT INTO tombstones (scope, profile_id, ord, id, deleted_at) VALUES ('households', NULL, ?1, ?2, ?3)",
+    )?;
+    for (ord, t) in hh.tombstones.iter().enumerate() {
+        tombstone.execute(params![ord as i64, t.id, text(&t.deleted_at)?])?;
+    }
+    Ok(())
+}
+
+fn write_shares(tx: &Connection, shares: &ShareTokens) -> Result<(), StorageError> {
+    tx.prepare_cached("DELETE FROM shares")?.execute([])?;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO shares (id, ord, token, label, created_at, expires_at, profile_id, household_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    )?;
+    for (ord, s) in shares.tokens.iter().enumerate() {
+        insert.execute(params![
+            s.id,
+            ord as i64,
+            s.token,
+            s.label,
+            text(&s.created_at)?,
+            opt_text(&s.expires_at)?,
+            s.profile_id,
+            s.household_id,
+        ])?;
+    }
+    Ok(())
+}
+
+/// La liste des profils, dans son ordre. Un profil qui en sort garde ses
+/// données (`listed = 0`) ; sans données, sa ligne disparaît (et ses liens
+/// de partage avec elle).
+fn write_profiles(tx: &Connection, profiles: &[Profile]) -> Result<(), StorageError> {
+    let mut seen = HashSet::new();
+    for p in profiles {
+        validate_profile_id(&p.id)?;
+        if !seen.insert(p.id.as_str()) {
+            return Err(StorageError::Invalid(format!("Profil en double : « {} »", p.id)));
+        }
+    }
+    tx.prepare_cached("UPDATE profiles SET listed = 0 WHERE listed = 1")?.execute([])?;
+    let mut upsert = tx.prepare_cached(
+        "INSERT INTO profiles (id, name, color, ord, listed) VALUES (?1, ?2, ?3, ?4, 1)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, ord = excluded.ord, listed = 1",
+    )?;
+    for (ord, p) in profiles.iter().enumerate() {
+        upsert.execute(params![p.id, p.name, p.color, ord as i64])?;
+    }
+    tx.prepare_cached(
+        "DELETE FROM profiles WHERE listed = 0
+         AND NOT EXISTS (SELECT 1 FROM profile_settings s WHERE s.profile_id = profiles.id)",
+    )?
+    .execute([])?;
+    Ok(())
+}
+
+/// Sort un profil de la base vers la corbeille : ses données sont copiées
+/// dans `<slot>/data.json` (et la fiche dans `<slot>/profile.json`), puis
+/// effacées dans la transaction. Le dossier créé est noté dans `created`.
+fn trash(tx: &Connection, t: &TrashMove, created: &mut Vec<PathBuf>) -> Result<(), StorageError> {
+    validate_profile_id(&t.id)?;
+    let data = read_data(tx, &t.id)?;
+    if t.card.is_some() || data.is_some() {
+        fs::create_dir_all(&t.slot)?;
+        created.push(t.slot.clone());
+        if let Some(data) = &data {
+            fs::write(t.slot.join("data.json"), serde_json::to_string_pretty(data)?)?;
+        }
+        if let Some(card) = &t.card {
+            fs::write(t.slot.join("profile.json"), serde_json::to_string_pretty(card)?)?;
+        }
+    }
+    delete_data(tx, &t.id)
+}
+
+impl Store for SqliteStore {
+    fn backend(&self) -> Backend {
+        Backend::Sqlite
+    }
+
+    fn data_dir(&self) -> &Path {
+        &self.base
+    }
+
+    fn config_or_init(&self) -> Result<(WebConfig, bool), StorageError> {
+        let conn = lock(&self.writer);
+        let tx = begin_immediate(&conn)?;
+        let found = tx
+            .query_row("SELECT web_token, port FROM config WHERE id = 1", [], |r| {
+                Ok(WebConfig { web_token: r.get(0)?, port: r.get(1)? })
+            })
+            .optional()?;
+        if let Some(config) = found {
+            return Ok((config, false));
+        }
+        let config = WebConfig { web_token: Uuid::new_v4().to_string().replace('-', ""), port: 3001 };
+        tx.execute("INSERT INTO config (id, web_token, port) VALUES (1, ?1, ?2)", params![config.web_token, config.port])?;
+        tx.commit()?;
+        Ok((config, true))
+    }
+
+    fn profiles(&self) -> Result<Vec<Profile>, StorageError> {
+        self.read(|c| {
+            Ok(c.prepare_cached("SELECT id, name, color FROM profiles WHERE listed = 1 ORDER BY ord")?
+                .query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)? }))?
+                .collect::<rusqlite::Result<Vec<_>>>()?)
+        })
+    }
+
+    fn profile_exists(&self, id: &str) -> Result<bool, StorageError> {
+        validate_profile_id(id)?;
+        self.read(|c| {
+            Ok(c.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM profiles p WHERE p.id = ?1 AND (p.listed = 1
+                     OR EXISTS (SELECT 1 FROM profile_settings s WHERE s.profile_id = p.id)))",
+            )?
+            .query_row([id], |r| r.get(0))?)
+        })
+    }
+
+    fn load_data(&self, profile: &str) -> Result<AppData, StorageError> {
+        validate_profile_id(profile)?;
+        match self.read(|c| read_data(c, profile))? {
+            Some(mut data) => {
+                migrate_schema(&mut data)?;
+                migrate_envelope_types(&mut data);
+                Ok(data)
+            }
+            None => Ok(AppData::empty()),
+        }
+    }
+
+    fn households(&self) -> Result<Households, StorageError> {
+        self.read(read_households)
+    }
+
+    fn shares(&self) -> Result<ShareTokens, StorageError> {
+        self.read(|c| {
+            let tokens = c
+                .prepare_cached(&format!("SELECT {SHARE_COLUMNS} FROM shares ORDER BY ord"))?
+                .query_map([], share_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(ShareTokens { tokens })
+        })
+    }
+
+    fn find_share(&self, token: &str, now: DateTime<Utc>) -> Result<Option<ShareToken>, StorageError> {
+        let found = self.read(|c| {
+            Ok(c.prepare_cached(&format!("SELECT {SHARE_COLUMNS} FROM shares WHERE token = ?1"))?
+                .query_row([token], share_row)
+                .optional()?)
+        })?;
+        Ok(found.filter(|s| s.is_valid(now)))
+    }
+
+    fn write(&self, f: &mut dyn FnMut(&mut Uow<'_>) -> Result<(), StorageError>) -> Result<(), StorageError> {
+        let conn = lock(&self.writer);
+        let tx = begin_immediate(&conn)?;
+        let mut uow = Uow::new(self);
+        f(&mut uow)?;
+        let mut created = Vec::new();
+        let result = self.apply(&tx, uow.into_changes(), &mut created).and_then(|()| Ok(tx.commit()?));
+        if result.is_err() {
+            for slot in &created {
+                let _ = fs::remove_dir_all(slot);
+            }
+        }
+        result
+    }
+
+    /// Copie cohérente de la base en marche : `<dest>/scrat.db` (VACUUM INTO).
+    fn snapshot(&self, dest: &Path) -> Result<(), StorageError> {
+        fs::create_dir_all(dest)?;
+        let target = dest.join(DB_FILE);
+        let conn = self.take_reader()?;
+        let result = conn.execute("VACUUM INTO ?1", [target.to_string_lossy()]).map(|_| ());
+        self.give_back(conn);
+        Ok(result?)
+    }
+
+    fn new_slot(&self, dir: &str, name: &str) -> PathBuf {
+        new_slot_in(&self.base, dir, name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Ce qui est propre à SQLite ; le comportement commun aux backends est
+    //! dans la suite de contrat (`storage::contract`).
+    use super::*;
+    use crate::storage::contract::{
+        assert_same, db_dump, households_fixture, rich_data, small_data, Harness as _, SqliteHarness,
+    };
+    use crate::storage::{ops, write_with};
+    use crate::testutil::TempDir;
+    use std::time::Instant;
+
+    fn pragma<T: rusqlite::types::FromSql>(conn: &Connection, name: &str) -> T {
+        conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn every_connection_is_wal_full_sync_with_foreign_keys_and_busy_timeout() {
+        let h = SqliteHarness::new("sqlite-pragmas");
+        let s = h.sqlite();
+        let writer = lock(&s.writer);
+        let reader = s.take_reader().unwrap();
+        for conn in [&*writer, &reader] {
+            assert_eq!(pragma::<String>(conn, "journal_mode"), "wal");
+            assert_eq!(pragma::<i64>(conn, "synchronous"), 2, "FULL");
+            assert_eq!(pragma::<i64>(conn, "foreign_keys"), 1);
+            assert_eq!(pragma::<i64>(conn, "busy_timeout"), 5000);
+        }
+        // Un lecteur ne peut physiquement rien écrire.
+        let err = reader.execute("UPDATE meta SET value = 'x'", []).unwrap_err();
+        assert_eq!(err.sqlite_error_code(), Some(rusqlite::ErrorCode::ReadOnly), "{err}");
+        s.give_back(reader);
+    }
+
+    /// DDL v1 exact (plan §2) : toute évolution passe par une version v2.
+    #[test]
+    fn schema_v1_is_strict_and_exactly_the_planned_tables() {
+        let h = SqliteHarness::new("sqlite-ddl");
+        let conn = h.raw();
+        let expected: &[(&str, &str)] = &[
+            ("account_targets", "profile_id account_id year target"),
+            (
+                "accounts",
+                "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
+                 needs_typing legacy_category asset_class modified_at",
+            ),
+            ("badges", "profile_id badge_id unlocked_at"),
+            ("config", "id web_token port"),
+            ("entries", "profile_id id ord account_id date contribution balance deductible modified_at"),
+            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount"),
+            ("households", "id ord label parts mutualize_ceilings modified_at"),
+            ("meta", "key value"),
+            ("pace_overrides", "profile_id ord account_id month included"),
+            ("portfolio_snapshots", "profile_id key value"),
+            ("position_shares", "profile_id position_id ord date shares"),
+            ("positions", "profile_id id ord account_id ticker label shares avg_cost asset_class modified_at"),
+            (
+                "profile_settings",
+                "profile_id schema_version objective_deadline currency ultimate_target_amount ultimate_target_date \
+                 projection_interest_enabled projection_interest_rate modified_at",
+            ),
+            ("profiles", "id name color ord listed"),
+            ("properties", "profile_id id ord label purchase_price share modified_at"),
+            ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at"),
+            ("schema_migrations", "version description applied_at"),
+            ("shares", "id ord token label created_at expires_at profile_id household_id"),
+            ("tombstones", "scope profile_id ord id deleted_at"),
+        ];
+        let tables: Vec<(String, bool)> = conn
+            .prepare("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let names: Vec<&str> = tables.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, expected.iter().map(|(n, _)| *n).collect::<Vec<_>>());
+        for ((name, strict), (_, columns)) in tables.iter().zip(expected) {
+            assert!(strict, "{name} doit être STRICT");
+            let found: Vec<String> = conn
+                .prepare(&format!("SELECT name FROM pragma_table_info('{name}') ORDER BY cid"))
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            let want: Vec<&str> = columns.split_whitespace().collect();
+            assert_eq!(found, want, "colonnes de {name}");
+        }
+        let version: u32 = conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, DDL_VERSION);
+        let data_version: String =
+            conn.query_row("SELECT value FROM meta WHERE key = 'data_schema_version'", [], |r| r.get(0)).unwrap();
+        assert_eq!(data_version, SCHEMA_VERSION.to_string());
+        drop(conn);
+        // Rouvrir ne recrée rien.
+        let before = db_dump(&h.raw());
+        SqliteStore::open(h.dir()).unwrap();
+        assert_eq!(db_dump(&h.raw()), before);
+    }
+
+    #[test]
+    fn a_database_from_a_newer_scrat_is_refused() {
+        let dir = TempDir::new("sqlite-too-new-ddl");
+        drop(SqliteStore::open(dir.path()).unwrap());
+        let conn = Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute("INSERT INTO schema_migrations VALUES (?1, 'future', '2030-01-01T00:00:00Z')", [DDL_VERSION + 1])
+            .unwrap();
+        let err = SqliteStore::open(dir.path()).err().expect("base refusée");
+        assert!(matches!(err, StorageError::TooNew { found, supported } if found == DDL_VERSION + 1 && supported == DDL_VERSION), "{err}");
+
+        conn.execute("DELETE FROM schema_migrations WHERE version > ?1", [DDL_VERSION]).unwrap();
+        conn.execute("UPDATE meta SET value = ?1 WHERE key = 'data_schema_version'", [(SCHEMA_VERSION + 1).to_string()])
+            .unwrap();
+        let err = SqliteStore::open(dir.path()).err().expect("données refusées");
+        assert!(matches!(err, StorageError::TooNew { .. }), "{err}");
+    }
+
+    #[test]
+    fn orphans_and_duplicates_are_refused_and_nothing_is_written() {
+        let h = SqliteHarness::new("sqlite-orphans");
+        let s = h.store();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::replace_data(s, "eva", rich_data()).unwrap();
+        let before = h.fingerprint();
+
+        // Clé étrangère différée : la saisie orpheline passe l'INSERT, pas le COMMIT.
+        let mut orphan = small_data();
+        orphan.entries[0].account_id = "absent".into();
+        let err = ops::replace_data(s, "regis", orphan).unwrap_err();
+        assert!(matches!(err, StorageError::Invalid(_)), "{err}");
+        // add_position ne vérifie pas le compte (le JSON l'écrit orpheline) : ici refusée.
+        let err = ops::add_position(s, "eva", "absent".into(), "X".into(), "X".into(), 1.0, 1.0).unwrap_err();
+        assert!(matches!(err, StorageError::Invalid(_)), "{err}");
+        let mut update = small_data();
+        update.property_updates.push(rich_data().property_updates[0].clone());
+        assert!(matches!(ops::replace_data(s, "regis", update), Err(StorageError::Invalid(_))));
+        // Identifiant en double.
+        let mut dup = small_data();
+        dup.entries.push(dup.entries[0].clone());
+        assert!(matches!(ops::replace_data(s, "regis", dup), Err(StorageError::Conflict(_))));
+        let mut dup = rich_data();
+        dup.accounts.push(dup.accounts[0].clone());
+        assert!(matches!(ops::replace_data(s, "regis", dup), Err(StorageError::Conflict(_))));
+        let err = write_with(s, |uow| {
+            let p = uow.profiles()?[0].clone();
+            uow.profiles_mut()?.push(p);
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(matches!(err, StorageError::Invalid(_)), "{err}");
+        assert_eq!(h.fingerprint(), before, "rien n'est écrit");
+
+        // Échec au COMMIT après une mise en corbeille : la copie est retirée.
+        let mut orphan = small_data();
+        orphan.positions[0].account_id = "absent".into();
+        let err = write_with(s, |uow| {
+            uow.trash_profile("eva", Some(Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }));
+            uow.profiles_mut()?.retain(|p| p.id != "eva");
+            uow.put_data("regis", orphan.clone());
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(matches!(err, StorageError::Invalid(_)), "{err}");
+        let trash = s.data_dir().join(crate::storage::TRASH_DIR);
+        let left: Vec<_> = std::fs::read_dir(&trash).map(|d| d.flatten().collect()).unwrap_or_default();
+        assert!(left.is_empty(), "copie en corbeille retirée : {left:?}");
+        assert!(s.profile_exists("eva").unwrap());
+        assert_eq!(h.fingerprint().split("\n--\n").nth(1), before.split("\n--\n").nth(1), "base intacte");
+    }
+
+    #[test]
+    fn profile_rows_follow_the_list_and_the_data() {
+        let h = SqliteHarness::new("sqlite-profile-rows");
+        let s = h.store();
+        let rows = || -> Vec<(String, i64, i64)> {
+            h.raw()
+                .prepare("SELECT id, ord, listed FROM profiles ORDER BY id")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        ops::replace_data(s, "legacy", small_data()).unwrap();
+        assert_eq!(rows(), [("legacy".to_string(), 0, 0)], "écrire pour un profil non listé : listed = 0");
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "legacy".into(), name: "Ancien".into(), color: "#111".into() }).unwrap();
+        assert_eq!(rows(), [("legacy".to_string(), 1, 1), ("regis".to_string(), 0, 1)]);
+        ops::delete_profile(s, "legacy").unwrap();
+        assert_eq!(rows(), [("regis".to_string(), 0, 1)], "profil supprimé : ligne et données effacées");
+        let left: i64 = h
+            .raw()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM accounts) + (SELECT COUNT(*) FROM entries)
+                      + (SELECT COUNT(*) FROM position_shares) + (SELECT COUNT(*) FROM profile_settings)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn reads_never_wait_for_a_write_in_progress() {
+        let h = SqliteHarness::new("sqlite-wal-reads");
+        let shared = h.shared();
+        ops::replace_data(&*shared, "eva", rich_data()).unwrap();
+        write_with(&*shared, |uow| {
+            uow.data_mut("eva")?.currency = "USD".into();
+            // Écriture en cours (verrou d'écriture pris) : une lecture d'un
+            // autre fil passe sans attendre, et voit l'état validé.
+            let reader = shared.clone();
+            let seen = std::thread::spawn(move || {
+                let start = Instant::now();
+                let currency = reader.load_data("eva").unwrap().currency;
+                (currency, start.elapsed())
+            })
+            .join()
+            .unwrap();
+            assert_eq!(seen.0, "EUR");
+            assert!(seen.1 < Duration::from_secs(1), "lecture bloquée {:?}", seen.1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(shared.load_data("eva").unwrap().currency, "USD");
+    }
+
+    #[test]
+    fn snapshot_is_a_consistent_copy_of_the_running_base() {
+        let h = SqliteHarness::new("sqlite-snapshot");
+        let s = h.store();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::replace_data(s, "eva", rich_data()).unwrap();
+        write_with(s, |uow| {
+            uow.put_households(households_fixture());
+            Ok(())
+        })
+        .unwrap();
+        let dest = s.new_slot("_backups", "copie");
+        s.snapshot(&dest).unwrap();
+        // Ouverte ailleurs (l'ouvrir sur place y créerait -wal et -shm).
+        let copy = TempDir::new("sqlite-snapshot-copy");
+        std::fs::copy(dest.join(DB_FILE), copy.path().join(DB_FILE)).unwrap();
+        let reopened = SqliteStore::open(copy.path()).unwrap();
+        reopened.integrity_check().unwrap();
+        h.sqlite().integrity_check().unwrap();
+        assert_same(&reopened.profiles().unwrap(), &s.profiles().unwrap(), "profils");
+        assert_same(&reopened.load_data("eva").unwrap(), &s.load_data("eva").unwrap(), "données");
+        assert_same(&reopened.households().unwrap(), &s.households().unwrap(), "foyers");
+    }
+}

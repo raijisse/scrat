@@ -26,6 +26,8 @@ pub enum StorageError {
     /// A data file written by a newer Scrat (higher `schema_version`): refused
     /// rather than silently dropping the fields this binary doesn't know. → 409.
     TooNew { found: u32, supported: u32 },
+    /// Erreur du moteur SQLite (backend `sqlite`), hors règles métier. → 500.
+    Database(String),
 }
 
 impl fmt::Display for StorageError {
@@ -42,6 +44,7 @@ impl fmt::Display for StorageError {
                 "Données au format {found}, écrites par une version plus récente de Scrat \
                  (ce serveur lit jusqu'au format {supported}) : mets Scrat à jour."
             ),
+            StorageError::Database(msg) => write!(f, "Erreur de base de données : {msg}"),
         }
     }
 }

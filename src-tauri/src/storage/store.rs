@@ -241,6 +241,20 @@ impl<'a> Uow<'a> {
     }
 }
 
+/// `<base>/<dir>/<AAAA-MM-JJ_HHMMSS>-<name>[-n]`, premier emplacement libre
+/// (`Store::new_slot`, commun aux backends). Rien n'est créé.
+pub fn new_slot_in(base: &Path, dir: &str, name: &str) -> PathBuf {
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
+    let parent = base.join(dir);
+    let mut slot = parent.join(format!("{stamp}-{name}"));
+    let mut n = 2;
+    while slot.exists() {
+        slot = parent.join(format!("{stamp}-{name}-{n}"));
+        n += 1;
+    }
+    slot
+}
+
 /// `path` relatif au dossier de données, avec des `/` (affiché tel quel à l'UI).
 pub fn relative_to(base: &Path, path: &Path) -> String {
     path.strip_prefix(base).unwrap_or(path).to_string_lossy().replace('\\', "/")
