@@ -259,7 +259,7 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 10px 16px;
+  padding: 8px 16px;
   border-radius: 16px;
   background: var(--bg-card);
   box-shadow: 0 0 0 1px var(--border);
@@ -271,7 +271,8 @@
 .pt-input input.amount-input {
   flex: 1;
   min-width: 0;
-  min-height: 40px;
+  /* 44 px : la cible tactile (le cadre garde ses 60 px, padding réduit d'autant). */
+  min-height: var(--tap);
   padding: 0;
   border: 0;
   outline: none;

@@ -150,6 +150,7 @@
 @media (pointer: coarse) {
   .nwh-net {
     display: inline-block;
+    min-height: var(--tap);
     padding-block: 6px;
   }
 }

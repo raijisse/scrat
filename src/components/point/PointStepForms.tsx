@@ -373,7 +373,8 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         {repaid > 0 && num(draft.crd) === suggested && (
           <div className="pt-hint">
             <Chip variant="violet" num size="md">
-              <Money value={-repaid} signed currency={currency} />
+              {/* Montant remboursé, positif : « −953 € de capital remboursé » se contredisait. */}
+              <Money value={repaid} currency={currency} />
             </Chip>
             <span>de capital remboursé, estimé d'après ton prêt</span>
           </div>

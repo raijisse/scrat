@@ -137,6 +137,9 @@
 .scope-item-text small { display: block; color: var(--text-tertiary); font-size: var(--fs-2); }
 .scope-item .scope-item-net { margin-left: auto; font-size: var(--fs-2); color: var(--text-secondary); }
 .scope-item-check { color: var(--violet); margin-left: 6px; flex: none; }
+/* Sur l'option active (violet pâle), le tertiaire tombe à 3,8:1 en sombre. */
+.scope-item-on .scope-item-text small,
+.scope-item-on .num .cur { color: var(--text-secondary); }
 
 .scope-sep { height: 1px; background: var(--border); margin: 6px 4px; }
 
@@ -217,7 +220,8 @@
   letter-spacing: -0.01em;
 }
 .scope-sheet .scope-item { padding: 12px; min-height: 60px; }
-.scope-sheet .scope-item-text b { font-size: var(--fs-4); }
+/* Feuille du téléphone : « Foyer Camille & Sam » va à la ligne plutôt que d'être coupé. */
+.scope-sheet .scope-item-text b { font-size: var(--fs-4); white-space: normal; }
 .scope-sheet .scope-item-text small { font-size: var(--fs-3); }
 .scope-sheet .scope-item .scope-item-net { font-size: var(--fs-3); }
 .scope-sheet .scope-act { height: 52px; font-size: var(--fs-4); }
