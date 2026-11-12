@@ -40,6 +40,9 @@ time = "0.3"
 # yahoo_finance_api already selects, so the feature graph stays unified.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 urlencoding = "2"
+# Décomposition NFD : la clé des copies d'un bien (property_ops::property_key)
+# doit être celle de normalizeLabel côté front, pour tout libellé.
+unicode-normalization = "0.1"
 # SQLite compilé depuis ses sources C (`bundled`) : aucune bibliothèque système,
 # ce qui garde le binaire serveur cross-compilable par cargo zigbuild et par le
 # Dockerfile racine. Uniquement avec la feature `sqlite` (serveur). Sans les

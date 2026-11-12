@@ -11,6 +11,7 @@ use super::ops::drop_property;
 use super::store::{write_with, Store, Uow};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 /// Un propriétaire et sa quote-part (fraction : 0,55 = 55 %).
@@ -84,39 +85,12 @@ impl PropertyOwners {
 
 const STALE: &str = "Le bien a changé, rouvre la fiche.";
 
-/// Clé de rapprochement des copies : sans espaces autour, minuscules, sans
-/// accents — `normalizeLabel` du front (NFD puis marques combinantes retirées).
+/// Clé de rapprochement des copies : `normalizeLabel` du front, pas à pas —
+/// espaces autour retirés (ceux de `String.prototype.trim`), NFD, marques
+/// combinantes U+0300–U+036F retirées, puis minuscules.
 pub fn property_key(label: &str) -> String {
-    label.trim().to_lowercase().chars().filter_map(base_letter).collect()
-}
-
-/// La lettre sans son accent ; `None` pour une marque combinante (U+0300–U+036F).
-fn base_letter(c: char) -> Option<char> {
-    if ('\u{300}'..='\u{36f}').contains(&c) {
-        return None;
-    }
-    Some(match c {
-        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
-        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
-        'ď' => 'd',
-        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
-        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
-        'ĥ' => 'h',
-        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' => 'i',
-        'ĵ' => 'j',
-        'ķ' => 'k',
-        'ĺ' | 'ļ' | 'ľ' => 'l',
-        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
-        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ŏ' | 'ő' => 'o',
-        'ŕ' | 'ŗ' | 'ř' => 'r',
-        'ś' | 'ŝ' | 'ş' | 'š' => 's',
-        'ţ' | 'ť' => 't',
-        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
-        'ŵ' => 'w',
-        'ý' | 'ÿ' | 'ŷ' => 'y',
-        'ź' | 'ż' | 'ž' => 'z',
-        other => other,
-    })
+    let trimmed = label.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    trimmed.nfd().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).collect::<String>().to_lowercase()
 }
 
 fn invalid(msg: impl Into<String>) -> StorageError {
@@ -1124,6 +1098,21 @@ mod tests {
             ("Cha\u{302}teau", "chateau"),
             ("Maison", "maison"),
             ("Ça Œuvre", "ca œuvre"),
+            // Hors français (calculés avec normalizeLabel) : même clé des deux côtés.
+            ("Appart Brașov", "appart brasov"),
+            ("Appart Brasov", "appart brasov"),
+            ("Maison Hội An", "maison hoi an"),
+            ("Dacha Ёлка", "dacha елка"),
+            ("Σπίτι Ἀθῆναι", "σπιτι αθηναι"),
+            ("İstanbul", "istanbul"),
+            ("ÅNGSTRÖM", "angstrom"),
+            ("Ǹgoma", "ngoma"),
+            ("Château d'Œx", "chateau d'œx"),
+            ("FIlature", "filature"),
+            ("Ｍａｉｓｏｎ", "ｍａｉｓｏｎ"),
+            ("한옥", "\u{1112}\u{1161}\u{11ab}\u{110b}\u{1169}\u{11a8}"),
+            // String.prototype.trim : retire U+FEFF, garde U+0085.
+            ("\u{feff}Maison\u{85}", "maison\u{85}"),
         ] {
             assert_eq!(property_key(label), key, "{label}");
         }

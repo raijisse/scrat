@@ -77,8 +77,9 @@ Prêts (propriétaire seulement, une écriture par geste ; taux en décimal, 0,0
 | `POST /api/loan-insurance/{profil}` | `{loan_id, start_date, label, mode: fixed\|rate_on_crd, monthly?, annual_rate?}` | la période |
 | `PUT` / `DELETE /api/loan-insurance/{profil}/{id}` | période sans `loan_id` / — | la période / `true` |
 
-Biens (un bien commun = une copie par profil propriétaire, reliées par le libellé normalisé, la règle de
-`normalizeLabel` ; parts en fraction, 0,55 = 55 %) :
+Biens (un bien commun = une copie par profil propriétaire, reliées par le libellé normalisé :
+`normalizeLabel` côté front, `property_ops::property_key` côté serveur, même règle — trim, NFD, marques
+U+0300–U+036F retirées, minuscules ; parts en fraction, 0,55 = 55 %) :
 
 | Route | Corps | Rend |
 |-------|-------|------|
