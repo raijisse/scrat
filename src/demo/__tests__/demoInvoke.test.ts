@@ -492,6 +492,24 @@ describe("démo : propriétaires de l'appartement", () => {
     expect(read.owners.map((o: { profile_id: string; share: number }) => [o.profile_id, o.share])).toEqual([["sam", 0.4], ["camille", 0.6]]);
   });
 
+  it("un relevé au journal copié chez un nouveau propriétaire suit son opération : la supprimer l'enlève de chaque copie", async () => {
+    const invoke = demo(true);
+    await edit(invoke, APT, owners(1));
+    const [op]: OperationRecord[] = await invoke("apply_operation", {
+      ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 400_000, targets: [{ profile_id: "camille", property_id: DEMO_APARTMENT }] }],
+    });
+    await edit(invoke, APT, owners(0.5, 0.5));
+    const sam = await all(invoke, "sam");
+    expect(sam.operations?.map((o) => o.id)).toEqual([op.id]);
+    const values = (d: DashboardData) => d.property_updates.map((u) => [u.date, u.estimated_value]).sort();
+    expect(values(sam)).toEqual(values(await all(invoke)));
+    await invoke("delete_operation", { operationId: op.id });
+    const [c, s2] = [await all(invoke), await all(invoke, "sam")];
+    expect(values(s2)).toEqual(values(c));
+    expect(values(c).some(([, v]) => v === 400_000)).toBe(false);
+    expect([c.operations, s2.operations]).toEqual([[], []]);
+  });
+
   it("créer à deux, refus du serveur, rien d'écrit sur un refus", async () => {
     const invoke = demo();
     const created = await invoke("add_property", { label: " Chalet ", purchasePrice: 200_000, owners: owners(0.5, 0.5) });

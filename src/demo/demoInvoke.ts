@@ -838,10 +838,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     if (clash) throw conflict(`Prêt déjà présent : « ${clash.loan.label} »`);
     d.properties.push(property);
     for (const u of src.property_updates.filter((x) => x.property_id === model.propertyId)) {
-      const { operation_id: _journal, ...rest } = clone(u);
-      const copy: PropertyUpdate = { ...rest, id: newId(), property_id: property.id };
+      const copy: PropertyUpdate = { ...clone(u), id: newId(), property_id: property.id };
       typedCrd.set(crdKey(pid, copy.id), typedCrd.get(crdKey(model.pid, u.id)) ?? null);
       d.property_updates.push(copy);
+      if (copy.operation_id) joinOperation(copy.operation_id, { profile_id: pid, property_id: property.id }, copy);
     }
     for (const l of loans) (d.loans ??= []).push({ ...clone(l), loan: { ...clone(l.loan), property_id: property.id } });
     d.net_worth.properties.push({
@@ -849,6 +849,26 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       estimated_value: 0, crd: 0, crd_source: "releve", share: property.share, equity: 0,
     });
     syncProperty(pid, property.id, { properties: [], property_updates: [], loans: [] });
+  }
+
+  /** La copie entre dans l'opération de son relevé, dans chaque journal (property_ops.rs::join_operation). */
+  function joinOperation(opId: string, target: { profile_id: string; property_id: string }, update: PropertyUpdate): void {
+    let joined: OperationRecord | null = null;
+    for (const h of Object.values(data)) {
+      const op = h.operations?.find((o) => o.id === opId);
+      if (!op) continue;
+      op.effects.push({ type: "property_update", profile_id: target.profile_id, update_id: update.id });
+      if (op.request.kind === "property_valuation") op.request.targets.push({ ...target });
+      joined ??= op;
+    }
+    if (!joined) {
+      delete update.operation_id;
+      return;
+    }
+    const journal = (profileData(target.profile_id).operations ??= []);
+    if (journal.some((o) => o.id === opId)) return;
+    const at = journal.findIndex((o) => o.created_at > joined.created_at);
+    journal.splice(at < 0 ? journal.length : at, 0, clone(joined));
   }
 
   /** Retire une copie avec ses relevés, ses relevés au journal et ses prêts (ops::drop_property). */

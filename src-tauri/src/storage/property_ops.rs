@@ -6,7 +6,7 @@
 //! renomme chaque copie ; un propriétaire ajouté reçoit une copie complète ;
 //! un retiré perd la sienne. Chaque geste = une écriture, tous profils compris.
 
-use super::model::{validate_profile_id, AppData, Property, PropertyUpdate, StorageError};
+use super::model::{validate_profile_id, AppData, Effect, Operation, Property, PropertyUpdate, StorageError};
 use super::ops::drop_property;
 use super::store::{write_with, Store, Uow};
 use chrono::{DateTime, Utc};
@@ -299,23 +299,22 @@ pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields)
             now = now.max(latest(&existing) + chrono::Duration::microseconds(1));
         }
         let template = match existing.first() {
-            Some((m, p)) => template_of(uow.data(m)?, &p.id),
+            Some((m, p)) => template_of(m, uow.data(m)?, &p.id),
             None => Template::default(),
         };
         let fresh = Change { label: Some(&label), price: Some(fields.purchase_price) };
         let keep = Change { label: None, price: None };
         let mut created = None;
         for o in &owners {
-            let data = uow.data_mut(&o.profile_id)?;
             match existing.iter().find(|(m, _)| *m == o.profile_id) {
                 Some((_, copy)) => {
-                    let slot = data.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
+                    let slot = uow.data_mut(&o.profile_id)?.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
                     stamp(slot, &keep, o.share, now);
                 }
                 None => {
                     let mut property = Property { id: Uuid::new_v4().to_string(), label: String::new(), purchase_price: 0.0, share: 0.0, modified_at: now };
                     stamp(&mut property, &fresh, o.share, now);
-                    add_copy(data, property.clone(), &template)?;
+                    add_copy(uow, &o.profile_id, property.clone(), &template)?;
                     if o.profile_id == profile {
                         created = Some(property);
                     }
@@ -326,20 +325,23 @@ pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields)
     })
 }
 
-/// Ce qu'une nouvelle copie reprend du bien du profil : relevés (ids neufs,
-/// hors journal) et prêts (mêmes ids, corrections et assurances comprises).
+/// Ce qu'une nouvelle copie reprend d'une copie modèle (celle du profil
+/// `source`) : relevés (ids neufs ; ceux du journal entrent dans leur
+/// opération) et prêts (mêmes ids, corrections et assurances comprises).
 #[derive(Default)]
 struct Template {
+    source: String,
     statements: Vec<PropertyUpdate>,
     loans: Vec<crate::loans::Loan>,
     adjustments: Vec<crate::loans::LoanAdjustment>,
     periods: Vec<crate::loans::LoanInsurancePeriod>,
 }
 
-fn template_of(data: &AppData, property_id: &str) -> Template {
+fn template_of(source: &str, data: &AppData, property_id: &str) -> Template {
     let loans: Vec<_> = data.loans.iter().filter(|l| l.property_id.as_deref() == Some(property_id)).cloned().collect();
     let has = |loan_id: &str| loans.iter().any(|l| l.id == loan_id);
     Template {
+        source: source.to_string(),
         statements: data.property_updates.iter().filter(|u| u.property_id == property_id).cloned().collect(),
         adjustments: data.loan_adjustments.iter().filter(|a| has(&a.loan_id)).cloned().collect(),
         periods: data.loan_insurance_periods.iter().filter(|p| has(&p.loan_id)).cloned().collect(),
@@ -347,22 +349,77 @@ fn template_of(data: &AppData, property_id: &str) -> Template {
     }
 }
 
-fn add_copy(data: &mut AppData, property: Property, t: &Template) -> Result<(), StorageError> {
+/// La copie `property` chez `owner`, complète. Un relevé copié qui vient du
+/// journal entre dans son opération : annuler ou refaire celle-ci touche
+/// alors toutes les copies.
+fn add_copy(uow: &mut Uow<'_>, owner: &str, property: Property, t: &Template) -> Result<(), StorageError> {
+    let data = uow.data_mut(owner)?;
     if let Some(l) = t.loans.iter().find(|l| data.loans.iter().any(|x| x.id == l.id)) {
         return Err(StorageError::Conflict(format!("Prêt déjà présent : « {} »", l.label)));
     }
-    data.property_updates.extend(t.statements.iter().map(|u| PropertyUpdate {
-        id: Uuid::new_v4().to_string(),
-        property_id: property.id.clone(),
-        // Copie hors journal : l'opération d'origine reste celle du profil.
-        operation_id: None,
-        ..u.clone()
-    }));
+    let mut journaled = Vec::new();
+    for u in &t.statements {
+        let id = Uuid::new_v4().to_string();
+        if let Some(op) = &u.operation_id {
+            journaled.push((op.clone(), id.clone()));
+        }
+        data.property_updates.push(PropertyUpdate { id, property_id: property.id.clone(), ..u.clone() });
+    }
     data.loans.extend(t.loans.iter().map(|l| crate::loans::Loan { property_id: Some(property.id.clone()), ..l.clone() }));
     data.loan_adjustments.extend(t.adjustments.iter().cloned());
     data.loan_insurance_periods.extend(t.periods.iter().cloned());
+    let target = CopyRef { profile_id: owner.to_string(), property_id: property.id.clone() };
     data.properties.push(property);
+    for (op_id, update_id) in journaled {
+        join_operation(uow, &t.source, &op_id, &target, &update_id)?;
+    }
     Ok(())
+}
+
+/// Ajoute la copie `target` (son relevé `update_id`) à l'opération `op_id` :
+/// une cible et un effet de plus dans chaque journal qui l'enregistre, et
+/// l'opération dans le journal du nouveau propriétaire.
+fn join_operation(uow: &mut Uow<'_>, source: &str, op_id: &str, target: &CopyRef, update_id: &str) -> Result<(), StorageError> {
+    let owner = target.profile_id.as_str();
+    let Some(record) = uow.data(source)?.operations.iter().find(|o| o.id == op_id).cloned() else {
+        // Opération introuvable chez la copie modèle : le relevé reste hors journal.
+        if let Some(u) = uow.data_mut(owner)?.property_updates.iter_mut().find(|u| u.id == update_id) {
+            u.operation_id = None;
+        }
+        return Ok(());
+    };
+    let mut holders = vec![source.to_string()];
+    for e in &record.effects {
+        if let Effect::PropertyUpdate { profile_id, .. } = e {
+            if !holders.contains(profile_id) && profile_id != owner && uow.profile_exists(profile_id)? {
+                holders.push(profile_id.clone());
+            }
+        }
+    }
+    let mut joined = None;
+    for h in holders.iter().filter(|h| *h != owner) {
+        if let Some(op) = uow.data_mut(h)?.operations.iter_mut().find(|o| o.id == op_id) {
+            add_target(op, target, update_id);
+            joined.get_or_insert_with(|| op.clone());
+        }
+    }
+    let joined = joined.expect("l'opération est au journal de la copie modèle");
+    let journal = &mut uow.data_mut(owner)?.operations;
+    match journal.iter_mut().find(|o| o.id == op_id) {
+        Some(op) => add_target(op, target, update_id),
+        None => {
+            let at = journal.iter().position(|o| o.created_at > joined.created_at).unwrap_or(journal.len());
+            journal.insert(at, joined);
+        }
+    }
+    Ok(())
+}
+
+fn add_target(op: &mut Operation, target: &CopyRef, update_id: &str) {
+    op.effects.push(Effect::PropertyUpdate { profile_id: target.profile_id.clone(), update_id: update_id.to_string() });
+    if let Some(targets) = op.request.get_mut("targets").and_then(|t| t.as_array_mut()) {
+        targets.push(serde_json::json!({ "profile_id": target.profile_id, "property_id": target.property_id }));
+    }
 }
 
 /// Ce qu'une modification change dans une copie déjà là : le libellé et le
@@ -406,7 +463,7 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
             let copy_of = |m: &str| copies.iter().find(|(p, _)| p == m).map(|(_, c)| c.id.clone());
             check_free(uow, &members, &key, copy_of)?;
         }
-        let template = template_of(uow.data(profile)?, id);
+        let template = template_of(profile, uow.data(profile)?, id);
         let own = &copies[0].1;
         let change = Change {
             label: (label != own.label.trim()).then_some(label.as_str()),
@@ -415,10 +472,9 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
         let fresh = Change { label: Some(&label), price: Some(fields.purchase_price) };
         let mut mine = None;
         for o in &owners {
-            let data = uow.data_mut(&o.profile_id)?;
             match copies.iter().find(|(p, _)| *p == o.profile_id) {
                 Some((_, copy)) => {
-                    let slot = data.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
+                    let slot = uow.data_mut(&o.profile_id)?.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
                     stamp(slot, &change, o.share, now);
                     if o.profile_id == profile {
                         mine = Some(slot.clone());
@@ -427,7 +483,7 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
                 None => {
                     let mut property = Property { id: Uuid::new_v4().to_string(), ..own.clone() };
                     stamp(&mut property, &fresh, o.share, now);
-                    add_copy(data, property, &template)?;
+                    add_copy(uow, &o.profile_id, property, &template)?;
                 }
             }
         }
@@ -453,7 +509,7 @@ mod tests {
     use crate::storage::contract::{Harness, JsonHarness};
     use crate::storage::loan_ops::{self, InsuranceFields, LoanFields, LoanTarget, NewAdjustment, NewLoan};
     use crate::storage::model::{epoch, CeilingMode, Declarant, Household, Profile};
-    use crate::storage::operations::{apply_batch, Batch, Op, ValuationTarget};
+    use crate::storage::operations::{apply_batch, delete_operation, update_operation, Batch, Op, Replay, ValuationTarget};
     use crate::storage::ops;
     use chrono::NaiveDate;
     use serde_json::Value;
@@ -625,6 +681,7 @@ mod tests {
         the_owners_read_lists_each_copy_and_the_household,
         a_stale_sheet_is_refused_and_writes_nothing,
         creating_what_a_member_already_has_joins_it_when_that_member_is_listed,
+        statements_copied_to_a_new_owner_follow_their_valuation,
     );
 
     fn changing_the_shares_only_touches_the_shares_and_back_restores_everything(h: &dyn Harness) {
@@ -909,6 +966,45 @@ mod tests {
         // Le foyer le compte une fois : 40 % + 60 % de la même part nette.
         let (dr, de) = (dashboard(s, "regis"), dashboard(s, "eva"));
         assert_eq!(cents(equity(&dr, "STUDIO") + equity(&de, "Studio")), cents(150_000.0));
+    }
+
+    fn valuations(data: &AppData, id: &str) -> Vec<(NaiveDate, f64)> {
+        let mut v: Vec<_> = data.property_updates.iter().filter(|u| u.property_id == id).map(|u| (u.date, u.estimated_value)).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    }
+
+    /// Un relevé au journal chez Régis, puis Eva propriétaire : sa copie entre
+    /// dans l'opération. La refaire (depuis Eva) ou la supprimer (depuis
+    /// Régis) touche les deux copies.
+    fn statements_copied_to_a_new_owner_follow_their_valuation(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let valuation = |value: f64, targets: Vec<ValuationTarget>| Op::PropertyValuation { date: d("2026-10-01"), estimated_value: value, crd: Some(175_000.0), targets };
+        let regis = ValuationTarget { profile_id: "regis".into(), property_id: "maison".into() };
+        let op = apply_batch(s, "regis", Batch { ops: vec![valuation(400_000.0, vec![regis])], replaces: vec![], expected_cash: None }, today()).unwrap().remove(0);
+        share_with_eva(s);
+        let eva = eva_copy(s);
+        let (r, e) = (s.load_data("regis").unwrap(), s.load_data("eva").unwrap());
+        assert_eq!(valuations(&e, &eva.id), valuations(&r, "maison"));
+        let in_eva = e.operations.iter().find(|o| o.id == op.id).expect("l'opération entre dans le journal d'Eva");
+        let in_regis = r.operations.iter().find(|o| o.id == op.id).unwrap();
+        assert_eq!(serde_json::to_value(in_eva).unwrap(), serde_json::to_value(in_regis).unwrap(), "même opération dans chaque journal");
+        let replay: Op = serde_json::from_value(in_eva.request.clone()).unwrap();
+        let Op::PropertyValuation { targets, .. } = &replay else { unreachable!() };
+        assert_eq!(targets.iter().map(|t| (t.profile_id.as_str(), t.property_id.as_str())).collect::<Vec<_>>(), [("regis", "maison"), ("eva", eva.id.as_str())]);
+
+        let Op::PropertyValuation { targets, .. } = replay else { unreachable!() };
+        update_operation(s, "eva", &op.id, Replay { op: valuation(410_000.0, targets), expected_cash: None }, today()).unwrap();
+        let (r, e) = (s.load_data("regis").unwrap(), s.load_data("eva").unwrap());
+        assert_eq!(valuations(&r, "maison").last(), Some(&(d("2026-10-01"), 410_000.0)));
+        assert_eq!(valuations(&e, &eva.id), valuations(&r, "maison"));
+
+        delete_operation(s, "regis", &op.id).unwrap();
+        let (r, e) = (s.load_data("regis").unwrap(), s.load_data("eva").unwrap());
+        assert_eq!(valuations(&r, "maison").len(), 2);
+        assert_eq!(valuations(&e, &eva.id), valuations(&r, "maison"), "plus de relevé à 410 000 € chez Eva");
+        assert!(r.operations.is_empty() && e.operations.is_empty());
     }
 
     #[test]
