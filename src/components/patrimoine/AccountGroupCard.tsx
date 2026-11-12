@@ -148,7 +148,7 @@ export function EnvelopeGroupCard({
     {
       key: "compte",
       header: "Compte",
-      width: "22%",
+      width: "21%",
       render: (l) => (
         <span className="pat-acct">
           {c.foyer && (l.kind === "account" ? <OwnerAvatar profileId={l.ownerId} /> : <OwnersAvatar profileIds={l.holders.map((h) => h.profileId)} />)}
@@ -170,7 +170,7 @@ export function EnvelopeGroupCard({
       key: "var",
       header: <span title="Variation du solde sur la période, versements compris">Var. {period}</span>,
       numeric: true,
-      width: "13%",
+      width: "12%",
       hideBelow: "md",
       render: (l) => {
         if (!l.variation) return <span className="pat-dash">—</span>;
@@ -188,14 +188,14 @@ export function EnvelopeGroupCard({
       key: "perf",
       header: <span title="Rendement cumulé depuis le début du suivi (taux de rendement interne), %/an au-delà d'un an">Rendement</span>,
       align: "right",
-      width: "16%",
+      width: "15%",
       render: perfCell,
     },
     {
       key: "poids",
       header: <span title="Part du patrimoine affiché">Poids</span>,
       numeric: true,
-      width: "7%",
+      width: "8%",
       hideBelow: "md",
       render: (l) => <span className="pat-muted">{fmtPct(l.weight)}</span>,
     },
@@ -209,7 +209,7 @@ export function EnvelopeGroupCard({
       key: "releve",
       header: <span title="Dernière mise à jour du solde ; en ambre au-delà de deux mois">Relevé</span>,
       align: "right",
-      width: "7%",
+      width: "9%",
       hideBelow: "md",
       render: (l) => <ReadingDate date={l.reading} />,
     },

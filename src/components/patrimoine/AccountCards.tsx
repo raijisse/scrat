@@ -94,12 +94,12 @@ export function PositionsCard({
     {
       key: "ligne",
       header: "Ligne",
-      width: showDay ? "22%" : "26%",
+      width: showDay ? "19%" : "22%",
       render: (r) => r.kind === "cash"
         ? <span className="pos-line"><b>Liquidités</b><small>espèces du compte</small></span>
         : <span className="pos-line"><b>{r.line.position.ticker}</b><small>{r.line.position.label}</small></span>,
     },
-    { key: "parts", header: "Parts", numeric: true, width: showDay ? "9%" : "10%", hideBelow: "sm", render: (r) => (r.kind === "cash" ? "" : fmtNumber(r.line.position.shares, { maxDecimals: 4 })) },
+    { key: "parts", header: "Parts", numeric: true, width: showDay ? "8%" : "9%", hideBelow: "sm", render: (r) => (r.kind === "cash" ? "" : fmtNumber(r.line.position.shares, { maxDecimals: 4 })) },
     {
       key: "cours",
       header: "Cours",
@@ -113,11 +113,11 @@ export function PositionsCard({
         />
       ),
     },
-    { key: "valeur", header: "Valeur", numeric: true, width: showDay ? "16%" : "17%", render: (r) => <Money value={r.kind === "cash" ? r.value : valueOf(r.line)} currency={currency} decimals={2} /> },
+    { key: "valeur", header: "Valeur", numeric: true, width: showDay ? "18%" : "20%", render: (r) => <Money value={r.kind === "cash" ? r.value : valueOf(r.line)} currency={currency} decimals={2} /> },
     {
       key: "poids",
       header: "Poids",
-      width: showDay ? "12%" : "13%",
+      width: showDay ? "11%" : "13%",
       hideBelow: "sm",
       render: (r) => {
         const w = weight(r.kind === "cash" ? r.value : valueOf(r.line));
@@ -128,7 +128,7 @@ export function PositionsCard({
       key: "pv",
       header: "Plus-value",
       numeric: true,
-      width: showDay ? "15%" : "16%",
+      width: showDay ? "17%" : "18%",
       render: (r) => r.kind === "cash" || r.line.unrealized_gain == null ? <span className="pat-dash">—</span> : (
         <Cell2
           main={<Money value={r.line.unrealized_gain} currency={currency} signed tone="auto" />}
@@ -142,7 +142,7 @@ export function PositionsCard({
       key: "jour",
       header: "Jour",
       numeric: true,
-      width: "10%",
+      width: "11%",
       hideBelow: "md",
       render: (r) => r.kind === "cash" || r.line.change_pct == null ? "" : (
         <span className={r.line.change_pct > 0 ? "money-pos" : r.line.change_pct < 0 ? "money-neg" : ""}>{fmtPct(r.line.change_pct, { signed: true, decimals: 2 })}</span>
