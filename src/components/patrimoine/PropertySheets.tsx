@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
+import { useScope } from "../../ScopeContext";
 import type { Property, PropertyOwnerCopy, PropertyOwners, PropertySeen } from "../../types";
 import { ApiError } from "../../api-error";
 import { parseAmount } from "../../utils/parseAmount";
@@ -76,7 +77,7 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
   const app = useAppData();
   const me = app.currentProfile;
   const [members] = useState(() => householdMembers(me, app.households ?? [], app.profiles ?? []));
-  const [draft, setDraft] = useState<Draft>(() => ({ label: "", price: "", rows: ownerRows(members, [], me) }));
+  const [draft, setDraft] = useState<Draft>(() => ({ label: "", price: "", rows: ownerRows(members, [], me, app.profiles.map((p) => p.id)) }));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const { price, owners, total, error, shown } = useChecked(draft, members);
@@ -154,13 +155,16 @@ export function EditPropertySheet({
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const { price, owners, total, error, shown, nameOf } = useChecked(draft, members);
+  const { profiles } = useAppData();
+  const { scope } = useScope();
   const removed = copies ? removedCopies(copies, owners) : [];
-  const warning = removalLine(removed, nameOf);
+  const warning = removalLine(removed, nameOf, scope.kind === "profile" ? scope.id : null);
 
   const apply = (res: PropertyOwners) => {
     setRead(res);
     // Libellé et prix du serveur, pas ceux de la page : une page périmée déferait un renommage.
-    setDraft({ label: res.label, price: priceText(res.purchase_price), rows: ownerRows(res.members, res.owners) });
+    const rows = ownerRows(res.members, res.owners, undefined, profiles.map((p) => p.id));
+    setDraft({ label: res.label, price: priceText(res.purchase_price), rows });
   };
 
   useEffect(() => {

@@ -60,10 +60,17 @@ export function pctText(share: number): string {
   return String(Math.round(share * 1e6) / 1e4).replace(".", ",");
 }
 
-/** Lignes du formulaire : les membres dans l'ordre, la part de chaque copie ;
- *  sans copie, `fallback` (le profil seul, nouveau bien : 100 %). */
-export function ownerRows(members: string[], copies: Pick<PropertyOwnerCopy, "profile_id" | "share">[], fallback?: string): OwnerRow[] {
-  return members.map((profileId) => {
+/** Lignes du formulaire : les membres dans l'ordre `order` (celui des profils,
+ *  des pastilles et des chips du foyer), la part de chaque copie ; sans copie,
+ *  `fallback` (le profil seul, nouveau bien : 100 %). */
+export function ownerRows(
+  members: string[],
+  copies: Pick<PropertyOwnerCopy, "profile_id" | "share">[],
+  fallback?: string,
+  order: string[] = [],
+): OwnerRow[] {
+  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...members].sort((a, b) => rank(a) - rank(b)).map((profileId) => {
     const copy = copies.find((c) => c.profile_id === profileId);
     if (copy) {
       const text = pctText(copy.share);
@@ -95,12 +102,12 @@ export function removedCopies(copies: PropertyOwnerCopy[], owners: PropertyOwner
   return copies.filter((c) => !owners.some((o) => o.profile_id === c.profile_id));
 }
 
-/** « Supprime le bien et ses relevés chez Eva. » : ce qui part, chez qui. */
-export function removalLine(removed: PropertyOwnerCopy[], nameOf: (profileId: string) => string): string | null {
+/** « Supprime le bien et ses relevés chez Eva. » : ce qui part, chez qui (« toi » : `self`). */
+export function removalLine(removed: PropertyOwnerCopy[], nameOf: (profileId: string) => string, self?: string | null): string | null {
   if (removed.length === 0) return null;
   const parts = ["le bien"];
   if (removed.some((c) => c.statements > 0)) parts.push("ses relevés");
   if (removed.some((c) => c.loans > 0)) parts.push("ses prêts");
   const what = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}`;
-  return `Supprime ${what} chez ${joinNames(removed.map((c) => nameOf(c.profile_id)))}.`;
+  return `Supprime ${what} chez ${joinNames(removed.map((c) => (c.profile_id === self ? "toi" : nameOf(c.profile_id))))}.`;
 }

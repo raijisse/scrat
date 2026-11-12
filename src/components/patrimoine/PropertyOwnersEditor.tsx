@@ -1,5 +1,6 @@
-import { AmountInput, Avatar } from "../ui";
+import { Avatar } from "../ui";
 import { useOwners } from "./AccountCells";
+import { parseAmount } from "../../utils/parseAmount";
 import { sharePct, type OwnerRow } from "../../utils/propertyOwners";
 import "./PropertySheets.css";
 
@@ -17,12 +18,18 @@ export function PropertyOwnersEditor({ rows, total, onChange }: { rows: OwnerRow
             <Avatar name={o.name} size={28} variant={o.variant} />
             <span className="prop-owner-name">{o.name}</span>
             <span className="prop-owner-pct">
-              <AmountInput
-                className="pat-input"
+              {/* Pas un AmountInput : une part n'est pas un montant, le mode confidentialité ne la masque pas. */}
+              <input
+                className="pat-input amount-input"
+                type="text"
+                inputMode="decimal"
+                enterKeyHint="done"
+                autoComplete="off"
                 value={r.pct}
                 placeholder="0"
                 aria-label={`Part de ${o.name} (%)`}
-                onChange={(raw) => onChange(rows.map((x, k) => (k === i ? { ...x, pct: raw } : x)))}
+                aria-invalid={(r.pct.trim() !== "" && !Number.isFinite(parseAmount(r.pct))) || undefined}
+                onChange={(e) => onChange(rows.map((x, k) => (k === i ? { ...x, pct: e.target.value } : x)))}
               />
               <span aria-hidden="true">%</span>
             </span>

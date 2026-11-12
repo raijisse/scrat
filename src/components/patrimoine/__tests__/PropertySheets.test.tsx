@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { EditPropertySheet, NewPropertySheet } from "../PropertySheets";
 import { ApiError } from "../../../api-error";
+import { PrivacyProvider, PRIVACY_KEY } from "../../../PrivacyContext";
+import { ScopeContext, type ScopeValue } from "../../../ScopeContext";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -158,6 +160,49 @@ describe("propriétaires d'un bien", () => {
         owners: [{ profile_id: "regis", share: 0.55 }, { profile_id: "eva", share: 0.45 }], seen: seenOf(now, T2),
       }),
     );
+  });
+
+  it("mode confidentialité : les parts restent lisibles (une part n'est pas un montant), le prix est masqué", async () => {
+    localStorage.setItem(PRIVACY_KEY, "hidden");
+    try {
+      invokeMock.mockResolvedValueOnce(read([copy("regis", 0.55), copy("eva", 0.45)]));
+      render(
+        <PrivacyProvider>
+          <EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />
+        </PrivacyProvider>,
+      );
+      const eva = await screen.findByLabelText("Part de Eva (%)");
+      expect(eva).not.toHaveClass("amount-input--masked");
+      expect(screen.getByLabelText("Part de Régis (%)")).not.toHaveClass("amount-input--masked");
+      expect(screen.getByLabelText("Prix d'achat")).toHaveClass("amount-input--masked");
+    } finally {
+      localStorage.removeItem(PRIVACY_KEY);
+    }
+  });
+
+  it("se retirer soi-même : « chez toi », bouton « Supprimer »", async () => {
+    invokeMock.mockResolvedValueOnce(read([copy("regis", 0.55), copy("eva", 0.45)]));
+    const scope: ScopeValue = {
+      scope: { kind: "profile", id: "regis" }, isFoyer: false, household: null, members: [], foyers: [], setScope: vi.fn(), summaries: {},
+      loadSummaries: vi.fn(), forgetSummaries: vi.fn(), chooserOpen: false, openChooser: vi.fn(), closeChooser: vi.fn(),
+    };
+    render(
+      <ScopeContext.Provider value={scope}>
+        <EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />
+      </ScopeContext.Provider>,
+    );
+    fireEvent.change(await screen.findByLabelText("Part de Régis (%)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Part de Eva (%)"), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(screen.getByRole("alert").textContent).toBe("Supprime le bien, ses relevés et ses prêts chez toi.");
+    expect(screen.getByRole("button", { name: "Supprimer" })).toBeTruthy();
+  });
+
+  it("lignes dans l'ordre des profils, même lues depuis la copie d'Eva", async () => {
+    invokeMock.mockResolvedValueOnce({ ...read([copy("eva", 0.45), copy("regis", 0.55)]), members: ["eva", "regis"] });
+    render(<EditPropertySheet profileId="eva" propertyId="p-eva" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByLabelText("Part de Eva (%)");
+    expect(screen.getAllByLabelText(/^Part de/).map((x) => x.getAttribute("aria-label"))).toEqual(["Part de Régis (%)", "Part de Eva (%)"]);
   });
 });
 

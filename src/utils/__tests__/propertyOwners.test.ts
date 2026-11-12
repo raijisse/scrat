@@ -50,4 +50,14 @@ describe("propriétaires d'un bien", () => {
     expect(removalLine([copy("eva", 0.45, 0, 0)], nameOf)).toBe("Supprime le bien chez Eva.");
     expect(removalLine([], nameOf)).toBeNull();
   });
+
+  it("« chez toi » pour le profil qui modifie", () => {
+    expect(removalLine([copy("regis", 0.55, 0, 0)], nameOf, "regis")).toBe("Supprime le bien chez toi.");
+    expect(removalLine([copy("regis", 0.55, 0, 0), copy("eva", 0.45, 0, 0)], nameOf, "eva")).toBe("Supprime le bien chez Régis & toi.");
+  });
+
+  it("lignes dans l'ordre des profils, quel que soit le demandeur", () => {
+    expect(ownerRows(["eva", "regis"], [copy("eva", 0.45), copy("regis", 0.55)], undefined, ["regis", "eva"]).map((r) => r.profileId)).toEqual(["regis", "eva"]);
+    expect(ownerRows(["eva", "zoe", "regis"], [], "eva", ["regis", "eva"]).map((r) => [r.profileId, r.pct])).toEqual([["regis", ""], ["eva", "100"], ["zoe", ""]]);
+  });
 });
