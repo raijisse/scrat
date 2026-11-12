@@ -427,7 +427,7 @@ fn join_operation(uow: &mut Uow<'_>, source: &str, op_id: &str, target: &CopyRef
 /// opérations du journal `data` : sans quoi les rejouer viserait un bien disparu.
 fn leave_operations(data: &mut AppData, profile: &str, property_id: &str, gone: &[String]) {
     for op in &mut data.operations {
-        op.effects.retain(|e| !matches!(e, Effect::PropertyUpdate { profile_id, update_id } if profile_id == profile && gone.contains(update_id)));
+        op.effects.retain(|e| !matches!(e, Effect::PropertyUpdate { profile_id, update_id, .. } if profile_id == profile && gone.contains(update_id)));
         if let Some(targets) = op.request.get_mut("targets").and_then(|t| t.as_array_mut()) {
             targets.retain(|t| !(t["profile_id"] == profile && t["property_id"] == property_id));
         }
@@ -436,7 +436,7 @@ fn leave_operations(data: &mut AppData, profile: &str, property_id: &str, gone: 
 }
 
 fn add_target(op: &mut Operation, target: &CopyRef, update_id: &str) {
-    op.effects.push(Effect::PropertyUpdate { profile_id: target.profile_id.clone(), update_id: update_id.to_string() });
+    op.effects.push(Effect::PropertyUpdate { profile_id: target.profile_id.clone(), update_id: update_id.to_string(), replaced: Vec::new() });
     if let Some(targets) = op.request.get_mut("targets").and_then(|t| t.as_array_mut()) {
         targets.push(serde_json::json!({ "profile_id": target.profile_id, "property_id": target.property_id }));
     }
