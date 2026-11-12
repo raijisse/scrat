@@ -8,6 +8,7 @@ et à sa répétition (deploy/sqlite-rehearsal.sh). Python 3 seul, sans dépenda
     python3 -I deploy/api-snapshot.py snapshot avant.json [--url http://127.0.0.1:3001]
     python3 -I deploy/api-snapshot.py compare avant.json apres.json
     python3 -I deploy/api-snapshot.py write-then-delete [--url …]   # répétition seulement
+    python3 -I deploy/api-snapshot.py write [--url …]               # répétition seulement
 
 snapshot : /healthz, /api/profiles, puis /api/all/<profil> de chaque profil.
 compare  : réponses comparées clé par clé (l'ordre des clés d'un HashMap Rust
@@ -19,6 +20,7 @@ compare  : réponses comparées clé par clé (l'ordre des clés d'un HashMap Ru
 write-then-delete : une saisie à 0 € de versement puis sa suppression, une
            ligne puis sa suppression, sur le premier compte du premier profil —
            l'état doit revenir à l'identique.
+write    : une saisie gardée (versement 0, même solde) sur ce même compte.
 
 Cours en direct : deux instantanés pris à des minutes d'écart sur des titres
 cotés diffèrent si le marché bouge. Bascule à faire marché fermé (soir,
@@ -119,6 +121,23 @@ def compare(left, right):
     return 0 if not out else 1
 
 
+def write_keep(url):
+    """Une saisie gardée (versement 0, même solde) : la base a alors une
+    écriture que les JSON figés n'ont pas (répétition du retour arrière §7b)."""
+    token = token_from_env()
+    p = get_json(url, token, "/api/profiles")[0]["id"]
+    data = get_json(url, token, f"/api/all/{p}")
+    account = data["accounts"][0]
+    entries = sorted((e for e in data["entries"] if e["account_id"] == account["id"]), key=lambda e: e["date"])
+    balance = entries[-1]["balance"] if entries else account["initial_balance"]
+    body = {"account_id": account["id"], "date": time.strftime("%Y-%m-%d"), "contribution": 0.0,
+            "balance": balance, "deductible": False}
+    status, raw = http(url, token, "POST", f"/api/entry/{p}", body)
+    if status != 200:
+        raise SystemExit(f"saisie : {status} {raw[:200]!r}")
+    print(f"write sur {p}/{account['id']} : saisie {json.loads(raw)['id']} gardée")
+
+
 def write_then_delete(url):
     token = token_from_env()
     profiles = get_json(url, token, "/api/profiles")
@@ -153,7 +172,7 @@ def write_then_delete(url):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("action", choices=["snapshot", "compare", "write-then-delete"])
+    ap.add_argument("action", choices=["snapshot", "compare", "write-then-delete", "write"])
     ap.add_argument("files", nargs="*")
     ap.add_argument("--url", default="http://127.0.0.1:3001")
     o = ap.parse_args()
@@ -165,6 +184,8 @@ def main():
         if len(o.files) != 2:
             ap.error("compare <a.json> <b.json>")
         sys.exit(compare(*o.files))
+    elif o.action == "write":
+        write_keep(o.url)
     else:
         write_then_delete(o.url)
 

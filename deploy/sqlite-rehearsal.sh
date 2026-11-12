@@ -8,9 +8,12 @@
 #     sur 127.0.0.1, aucun accès réseau sortant (proxy fermé : mêmes cours des
 #     deux côtés), image de répétition ;
 #   - étapes du runbook à l'identique : json → --verify-storage → arrêt →
-#     --migrate-storage → --verify-storage --against-db → sqlite → contrôles →
-#     écriture puis suppression → sauvegardes (backup.sh avec un faux rclone) →
-#     --dump-json → retour en json → contrôles.
+#     refus du démarrage sqlite sans --migrate-storage → --migrate-storage →
+#     --verify-storage --against-db → sqlite → contrôles → arrêt SIGTERM < 10 s
+#     sans -wal/-shm → écriture puis suppression → retour json sans écriture
+#     (§7a) et de nouveau sqlite → sauvegardes (backup.sh avec un faux rclone)
+#     → --restore-db d'une copie quotidienne → une saisie gardée → refus du
+#     json → --dump-json /data (§7b) → json → contrôles.
 #
 #   deploy/sqlite-rehearsal.sh --tarball scrat-prod.tgz --price-cache price_history.json \
 #       --binary <scrat-server linux amd64> --workdir <dossier> [--port 3901]
@@ -33,7 +36,7 @@ while [ $# -gt 0 ]; do
     *) echo "argument inconnu : $1" >&2; exit 2 ;;
   esac
 done
-[ -n "$TARBALL" ] && [ -n "$PRICE" ] && [ -n "$BINARY" ] && [ -n "$W" ] || { sed -n '2,22p' "$0"; exit 2; }
+[ -n "$TARBALL" ] && [ -n "$PRICE" ] && [ -n "$BINARY" ] && [ -n "$W" ] || { sed -n '2,23p' "$0"; exit 2; }
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 IMAGE="scrat-rehearsal:$STAMP"
@@ -60,6 +63,30 @@ snap() { SCRAT_TOKEN="$(token)" python3 -I "$ROOT/deploy/api-snapshot.py" snapsh
 same() { python3 -I "$ROOT/deploy/api-snapshot.py" compare "$SNAP/$1.json" "$SNAP/$2.json" || fail "$1 ≠ $2"; }
 storage_is() { healthz | grep -q "\"storage\":\"$1\"" || fail "/healthz : stockage $(healthz) au lieu de $1"; ok "/healthz : $(healthz)"; }
 set_storage() { printf 'COMPOSE_PROJECT_NAME=%s\n' "$PROJECT" > "$OPT/.env"; [ -n "$1" ] && printf 'SCRAT_STORAGE=%s\n' "$1" >> "$OPT/.env"; return 0; }
+now_ms() { python3 -I -c 'import time; print(int(time.time() * 1000))'; }
+# docker compose stop (SIGTERM au PID 1) : moins de 10 s, et en sqlite la base
+# fermée proprement (ni -wal ni -shm laissés).
+stop_quickly() {
+  local t0 t1
+  t0="$(now_ms)"
+  compose stop scrat >/dev/null 2>&1
+  t1="$(now_ms)"
+  [ $((t1 - t0)) -lt 10000 ] || fail "arrêt en $((t1 - t0)) ms (≥ 10 s : SIGTERM ignoré ?)"
+  for f in scrat.db-wal scrat.db-shm; do [ ! -e "$DATA/$f" ] || fail "$f laissé après l'arrêt"; done
+  compose logs --tail 5 scrat | grep -q "Arrêt : stockage fermé" || fail "pas de fermeture propre dans le journal"
+  ok "arrêt en $((t1 - t0)) ms, stockage fermé, ni -wal ni -shm"
+}
+# Le serveur (sans commande) doit refuser de démarrer : code 1, message attendu.
+# Garde-fou de 60 s (perl alarm) si jamais il démarrait.
+expect_refusal() {
+  local what="$1" needle="$2" log="$W/refus-$(date +%s).log"
+  if (cd "$OPT" && perl -e 'alarm 60; exec @ARGV' docker compose run --rm -T --no-deps scrat) >"$log" 2>&1; then
+    cat "$log"; fail "$what : le serveur a démarré"
+  fi
+  grep -q -- "$needle" "$log" || { cat "$log"; fail "$what : message sans « $needle »"; }
+  ok "$what : démarrage refusé"
+  sed 's/^/  | /' "$log" | head -8
+}
 
 step "0. Image linux/amd64 (deploy/Dockerfile) et « VM » locale"
 mkdir -p "$W/image/src-tauri/target/x86_64-unknown-linux-gnu/release" "$W/image/dist"
@@ -107,8 +134,12 @@ snap json-avant
 step "3. --verify-storage (à blanc, serveur en marche)"
 cli --verify-storage --offline || fail "verify à blanc"
 
-step "4. Bascule : arrêt, --migrate-storage, --verify-storage --against-db, SCRAT_STORAGE=sqlite"
+step "4. Bascule : arrêt, refus sans --migrate-storage, --migrate-storage, --verify-storage --against-db, SCRAT_STORAGE=sqlite"
 compose stop scrat
+set_storage sqlite
+expect_refusal "sqlite sans scrat.db" "--migrate-storage"
+[ ! -e "$DATA/scrat.db" ] || fail "base créée par le démarrage refusé"
+set_storage ""
 cli --migrate-storage || fail "migration"
 cli --verify-storage --against-db --offline || fail "verify contre la base"
 set_storage sqlite
@@ -121,11 +152,32 @@ case "$MODE" in 600*) ok "droits $MODE" ;; *) fail "droits $MODE" ;; esac
 snap sqlite-apres-bascule
 same json-avant sqlite-apres-bascule
 
+step "4b. docker compose stop (SIGTERM, PID 1) : moins de 10 s, base fermée sans -wal ni -shm"
+stop_quickly
+compose up -d
+wait_up
+storage_is sqlite
+
 step "5. Une écriture puis sa suppression (sqlite)"
 SCRAT_TOKEN="$(token)" python3 -I "$ROOT/deploy/api-snapshot.py" write-then-delete --url "$URL"
 snap sqlite-apres-ecriture
 same sqlite-apres-bascule sqlite-apres-ecriture
 ls "$DATA/_backups/daily/" | sed 's/^/  copie quotidienne : /'
+
+step "5b. Retour arrière sans écriture (§7a) : json démarre (contenus comparés), puis de nouveau sqlite"
+stop_quickly
+set_storage json
+compose up -d
+wait_up
+storage_is json
+compose logs scrat | grep -A1 -m1 "Stockage" | sed 's/^/  /'
+snap json-7a
+same sqlite-apres-ecriture json-7a
+stop_quickly
+set_storage sqlite
+compose up -d
+wait_up
+storage_is sqlite
 
 step "6. Sauvegardes : --backup-db (serveur en marche) et backup.sh (faux rclone)"
 compose exec -T scrat /app/scrat-server --backup-db /data/_backups/repetition-check.db
@@ -142,35 +194,51 @@ grep -q -- "--exclude /scrat.db --exclude /scrat.db-wal --exclude /scrat.db-shm"
 [ -f "$DATA/_backups/offsite/scrat.db" ] || fail "pas de copie offsite"
 ok "copie offsite $(du -h "$DATA/_backups/offsite/scrat.db" | cut -f1), base en marche exclue de rclone"
 
-step "7. Retour arrière avec écritures : --dump-json, JSON figés de côté, dump à leur place, json"
-compose stop scrat
-R="$(date +%Y-%m-%d-%H%M)"
-cli --dump-json "/data/_backups/$R-dump-json" || fail "dump"
-(
-  cd "$DATA"
-  F="_backups/$R-json-figes"
-  mkdir -p "$F"
-  for f in config.json profiles.json households.json shares.json; do [ -f "$f" ] && mv "$f" "$F/"; done
-  for p in */data.json; do mkdir -p "$F/$(dirname "$p")" && mv "$p" "$F/$p"; done
-  cp -a "_backups/$R-dump-json/." .
-)
-cli --verify-storage --against-db --offline || fail "verify dump ↔ base"
+step "6b. --restore-db d'une copie quotidienne (§5)"
+stop_quickly
+DAILY="$(cd "$DATA/_backups/daily" && ls scrat-*.db | sort | tail -1)"
+cli --restore-db "/data/_backups/daily/$DAILY" || fail "--restore-db"
+ls -d "$DATA"/_backups/*-avant-restore-db >/dev/null 2>&1 || fail "trio d'avant non mis de côté"
+ls "$DATA"/_backups/*-avant-restore-db/ | sed 's/^/  mis de côté : /'
+for f in scrat.db-wal scrat.db-shm; do [ ! -e "$DATA/$f" ] || fail "$f à la racine après --restore-db"; done
+compose up -d
+wait_up
+storage_is sqlite
+snap sqlite-apres-restore
+same sqlite-apres-bascule sqlite-apres-restore
+
+step "7. Retour arrière avec écritures (§7b) : une saisie gardée, refus du json, --dump-json /data, json"
+SCRAT_TOKEN="$(token)" python3 -I "$ROOT/deploy/api-snapshot.py" write --url "$URL"
+snap sqlite-avec-ecriture
+stop_quickly
 set_storage json
+expect_refusal "json sur des JSON sans la saisie" "--dump-json"
+R="$(date +%Y-%m-%d-%H%M)"
+cli --backup-db "/data/_backups/$R-scrat.db" || fail "backup avant dump"
+cli --dump-json /data || fail "dump en place"
+FIGES="$(ls -d "$DATA"/_backups/*-json-figes | tail -1)"
+ok "JSON figés mis de côté : ${FIGES#$DATA/}"
+cli --verify-storage --against-db --offline > "$W/verify-apres-dump.log" || { cat "$W/verify-apres-dump.log"; fail "verify dump ↔ base"; }
+grep -q "JSON inchangés depuis" "$W/verify-apres-dump.log" || fail "point de synchronisation non mis à jour"
+grep "Base :\|Résultat" "$W/verify-apres-dump.log" | sed 's/^/  /'
 compose up -d
 wait_up
 storage_is json
 compose logs scrat | grep -A1 -m1 "Stockage" | sed 's/^/  /'
 snap json-apres-retour
-same sqlite-apres-ecriture json-apres-retour
+same sqlite-avec-ecriture json-apres-retour
 
-step "8. Les JSON d'origine n'ont jamais été modifiés (migration, mode sqlite)"
-(cd "$DATA/_backups/$R-json-figes" && find . -type f | sort | xargs shasum -a 256) > "$W/json-figes.sha256"
+step "8. Les JSON d'origine n'ont jamais été modifiés (migration, mode sqlite, retour json)"
+(cd "$FIGES" && find . -type f | sort | xargs shasum -a 256) > "$W/json-figes.sha256"
 MISSING=0
 while read -r sum path; do
   grep -q "^$sum  $path\$" "$W/json-origine.sha256" || { echo "  modifié : $path"; MISSING=1; }
 done < "$W/json-figes.sha256"
 [ "$MISSING" = 0 ] || fail "JSON d'origine modifiés"
 ok "$(wc -l < "$W/json-figes.sha256" | tr -d ' ') fichiers JSON identiques octet pour octet à la copie de la prod"
+
+step "9. Arrêt en mode json : moins de 10 s"
+stop_quickly
 
 compose down >/dev/null 2>&1
 docker image rm "$IMAGE" >/dev/null
