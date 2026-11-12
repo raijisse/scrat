@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { AmountInput, Callout, Card, Chip, Money } from "../ui";
+import { propertyPath } from "../shell/routes";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import {
@@ -19,7 +21,7 @@ const amount = (n: number) => fmtNumber(n, { decimals: 2 });
 const qty = (n: number) => fmtNumber(n, { maxDecimals: 8 });
 
 /** Saisie pré-remplie : le dernier solde, les parts détenues, la valeur et le CRD estimés. */
-export function initialDraft(step: PointStep, today: string): StepDraft {
+export function initialDraft(step: PointStep): StepDraft {
   if (step.kind === "cash") return { kind: "cash", balance: amount(step.lastCash), contribution: amount(0), touched: false };
   if (step.kind === "portfolio") {
     return {
@@ -31,12 +33,12 @@ export function initialDraft(step: PointStep, today: string): StepDraft {
       shares: step.positions.map((p) => qty(p.shares)),
     };
   }
-  return { kind: "property", value: amount(step.lastValue), crd: amount(suggestCrd(step, today)) };
+  return { kind: "property", value: amount(step.lastValue), crd: amount(suggestCrd(step)) };
 }
 
 /** Le brouillon a-t-il été modifié (quitter demande alors confirmation) ? */
-export function isDirty(step: PointStep, draft: StepDraft, today: string): boolean {
-  return JSON.stringify(draft) !== JSON.stringify(initialDraft(step, today));
+export function isDirty(step: PointStep, draft: StepDraft): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(initialDraft(step));
 }
 
 const num = (s: string) => parseAmount(s);
@@ -68,15 +70,6 @@ export function readDraft(step: PointStep, draft: StepDraft, today: string): Ste
     return { kind: "property", value, crd };
   }
   return null;
-}
-
-/** « Inchangé » : les valeurs du dernier relevé (le CRD suit son remboursement). */
-export function unchangedValues(step: PointStep, today: string): StepValues {
-  if (step.kind === "cash") return { kind: "cash", balance: step.lastCash, contribution: 0 };
-  if (step.kind === "portfolio") {
-    return { kind: "portfolio", cash: step.lastCash, contribution: 0, shares: step.positions.map((p) => p.shares) };
-  }
-  return { kind: "property", value: step.lastValue, crd: step.loanCrd != null ? null : suggestCrd(step, today) };
 }
 
 // ─── Champs ──────────────────────────────────────────────────────────────────
@@ -384,8 +377,8 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
   const ref = useAutofocus(step.key);
   const value = num(draft.value);
   const crd = step.loanCrd ?? num(draft.crd);
-  const suggested = suggestCrd(step, today);
-  const repaid = step.lastCrd - suggested;
+  // Remboursé d'après la saisie seulement : sans prêt, rien n'est estimé.
+  const repaid = step.loanCrd == null && Number.isFinite(crd) ? Math.round((step.lastCrd - crd) * 100) / 100 : 0;
   return (
     <>
       <Field
@@ -415,17 +408,26 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         value={draft.crd}
         onChange={(raw) => onDraft({ ...draft, crd: raw })}
       >
-        {repaid > 0 && num(draft.crd) === suggested && (
+        {repaid > 0 && (
           <div className="pt-hint">
             <Chip variant="violet" num size="md">
               {/* Montant remboursé, positif : « −953 € de capital remboursé » se contredisait. */}
               <Money value={repaid} currency={currency} />
             </Chip>
-            <span>de capital remboursé, estimé d'après tes relevés</span>
+            <span>de capital remboursé</span>
           </div>
         )}
+        <div className="pt-hint">
+          <span>
+            <Link className="pt-link" to={`${propertyPath(step.refs[0].id)}?pret=ajouter`}>
+              Ajoute le prêt
+            </Link>{" "}
+            : le restant dû se calculera seul.
+          </span>
+        </div>
       </Field>
       )}
+      {step.lastDate === today && <p className="pt-hint">Remplace le relevé du {fmtDate(today)}.</p>}
       <Card className="pt-total">
         <span className="u-muted">
           {step.owners.length > 1 ? "Part du foyer" : "Ta part nette"} ({fmtPct(step.share * 100, { decimals: 0 })})

@@ -1,5 +1,5 @@
 import type { Op } from "../../types";
-import { applyOps, releveOp, valuationOp } from "../../utils/operations";
+import { applyOps, deleteCreated, releveOp, valuationOp } from "../../utils/operations";
 import { nextAvgCost, type PointStep } from "./pointModel";
 
 /**
@@ -16,9 +16,12 @@ export type StepValues =
   /** `crd` null : le bien a un prêt, son échéancier fait foi (rien n'est envoyé). */
   | { kind: "property"; value: number; crd: number | null };
 
-/** Ce qu'une étape a écrit : refaite (retour arrière), elle le remplace. */
+/** Ce qu'une étape a écrit : refaite (retour arrière), elle le remplace ;
+ *  annulée (toast), on la défait chez `profileId` ; le récap liste `values`. */
 export interface SavedStep {
   operationIds: string[];
+  profileId: string;
+  values: StepValues;
 }
 
 interface Ctx {
@@ -71,5 +74,10 @@ function plan(step: PointStep, values: StepValues, ctx: Ctx): { profileId: strin
 export async function saveStep(step: PointStep, values: StepValues, ctx: Ctx): Promise<SavedStep> {
   const { profileId, op } = plan(step, values, ctx);
   const created = await applyOps([op], { profileId, replaces: ctx.replaces });
-  return { operationIds: created.map((o) => o.id) };
+  return { operationIds: created.map((o) => o.id), profileId, values };
+}
+
+/** Défait ce qu'une étape a écrit, en une requête (son opération). */
+export function undoStep(saved: SavedStep): Promise<void> {
+  return deleteCreated(saved.operationIds.map((id) => ({ id })), { profileId: saved.profileId });
 }

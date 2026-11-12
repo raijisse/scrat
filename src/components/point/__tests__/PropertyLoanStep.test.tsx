@@ -4,7 +4,7 @@ import { act, render, screen } from "@testing-library/react";
 import type { DashboardLoan, Loan, Property, PropertyUpdate } from "../../../types";
 import { loanView } from "../../../utils/loans";
 import { buildPointSteps, suggestCrd, type PointInput, type PropertyStep } from "../pointModel";
-import { initialDraft, PropertyForm, readDraft, unchangedValues, type StepDraft } from "../PointStepForms";
+import { initialDraft, PropertyForm, readDraft, type StepDraft } from "../PointStepForms";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -36,7 +36,7 @@ const ctx = { isFoyer: true, profileId: "camille", memberOrder: ["camille", "sam
 const step = buildPointSteps(input, ctx, NOW)[0] as PropertyStep;
 
 function Harness({ onRead }: { onRead: (d: StepDraft) => void }) {
-  const [draft, setDraft] = useState(initialDraft(step, TODAY) as Extract<StepDraft, { kind: "property" }>);
+  const [draft, setDraft] = useState(initialDraft(step) as Extract<StepDraft, { kind: "property" }>);
   onRead(draft);
   return <PropertyForm step={step} draft={draft} onDraft={setDraft} today={TODAY} currency="EUR" />;
 }
@@ -50,7 +50,7 @@ describe("Faire le point — bien avec un prêt", () => {
   it("le CRD de l'étape est celui de l'échéancier, au jour du point", () => {
     expect(step.kind).toBe("property");
     expect(step.loanCrd).toBe(loanOf("camille").view.crd_today);
-    expect(suggestCrd(step, TODAY)).toBe(step.loanCrd);
+    expect(suggestCrd(step)).toBe(step.loanCrd);
   });
 
   it("seule la valeur est un champ ; le restant dû est affiché, pas demandé", () => {
@@ -60,7 +60,8 @@ describe("Faire le point — bien avec un prêt", () => {
     expect(screen.queryByLabelText("Capital restant dû")).toBeNull();
     expect(screen.getByText("selon ton prêt")).toBeInTheDocument();
     expect(readDraft(step, draft, TODAY)).toEqual({ kind: "property", value: 322500, crd: null });
-    expect(unchangedValues(step, TODAY)).toEqual({ kind: "property", value: 322500, crd: null });
+    // Ce qui part est ce qui est affiché : la valeur pré-remplie, sans CRD.
+    expect(readDraft(step, initialDraft(step), TODAY)).toEqual({ kind: "property", value: 322500, crd: null });
   });
 
   it("le relevé part sans CRD : le serveur garde celui de l'échéancier", async () => {

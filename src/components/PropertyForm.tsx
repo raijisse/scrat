@@ -3,9 +3,10 @@ import { invoke } from "../invoke-adapter";
 import type { PropertyUpdate } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { todayLocalIso } from "../utils/dates";
-import { applyOps, operationError, valuationOp } from "../utils/operations";
+import { applyOps, deleteCreated, operationError, valuationOp, writtenToast } from "../utils/operations";
 import { statementCrd } from "../utils/propertyEquity";
-import { AmountInput, Button, Money, Sheet } from "./ui";
+import { fmtDate } from "../utils/format";
+import { AmountInput, Button, Money, Sheet, useToast } from "./ui";
 import "./patrimoine/patrimoine.css";
 
 /**
@@ -79,19 +80,22 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
  *  datés, en une opération (relevé de bien). Avec un prêt, l'échéancier
  *  donne le restant dû : seule la valeur est demandée. */
 export function PropertyUpdateSheet({
-  profileId, propertyId, label, last, loanCrd = null, currency, onClose, onSaved,
+  profileId, propertyId, label, last, statementDates = [], loanCrd = null, currency, onClose, onSaved,
 }: {
   /** Profil qui détient le bien (id local `propertyId`). */
   profileId: string;
   propertyId: string;
   label: string;
   last: PropertyUpdate | null;
+  /** Dates qui ont déjà une estimation : le serveur la remplace (un relevé par jour). */
+  statementDates?: string[];
   /** Restant dû du jour selon les prêts du bien ; null sans prêt. */
   loanCrd?: number | null;
   currency: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const toast = useToast();
   const [date, setDate] = useState(todayLocalIso());
   const [value, setValue] = useState(last ? String(Math.round(last.estimated_value)) : "");
   const [crd, setCrd] = useState(last ? String(Math.round(statementCrd(last))) : "");
@@ -108,7 +112,8 @@ export function PropertyUpdateSheet({
     setError(null);
     try {
       const owed = loanCrd == null ? { crd: c } : {};
-      await applyOps([valuationOp({ date, value: v, ...owed, targets: [{ profile_id: profileId, property_id: propertyId }] })], { profileId });
+      const created = await applyOps([valuationOp({ date, value: v, ...owed, targets: [{ profile_id: profileId, property_id: propertyId }] })], { profileId });
+      toast.show(writtenToast(`Estimation du ${fmtDate(date)} enregistrée`, () => deleteCreated(created, { profileId }), onSaved));
       onSaved();
       onClose();
     } catch (err) {
@@ -157,6 +162,7 @@ export function PropertyUpdateSheet({
             Dernière estimation : <Money value={last.estimated_value} currency={currency} /> · reste dû <Money value={statementCrd(last)} currency={currency} />.
           </p>
         )}
+        {statementDates.includes(date) && <p className="pat-field-hint">Remplace l'estimation du {fmtDate(date)}.</p>}
         {error && <p className="pat-field-error" role="alert">{error}</p>}
       </form>
     </Sheet>

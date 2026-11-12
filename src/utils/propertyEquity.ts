@@ -226,6 +226,8 @@ export const MAX_PROJECTION_MONTHS = 1200;
  * sur les relevés des 12 mois qui précèdent le dernier. Deux relevés le même
  * mois, ou une réestimation à CRD constant, ne l'annulent pas. 0 sans pente
  * connue (moins de deux dates) ou si le CRD a monté (renégociation).
+ * Projection seulement (mois À VENIR) : jamais le CRD d'un relevé passé ou du
+ * jour, qui ne baisse qu'aux échéances (incident du 12/11/2026).
  */
 export function crdMonthlyDrop(updates: PropertyUpdate[]): number {
   const ups = [...updates].sort((a, b) => a.date.localeCompare(b.date));
@@ -239,11 +241,6 @@ export function crdMonthlyDrop(updates: PropertyUpdate[]): number {
   const drop = first.crd - last.crd;
   if (days <= 0 || drop <= 0) return 0;
   return (drop / days) * DAYS_PER_MONTH;
-}
-
-/** Baisse mensuelle du CRD de ces biens d'après leurs relevés (biens sans prêt). */
-export function statementsMonthlyDrop(data: EquityData, propertyIds: string[]): number {
-  return crdMonthlyDrop(data.property_updates.filter((u) => propertyIds.includes(u.property_id)));
 }
 
 /**

@@ -78,7 +78,7 @@ describe("buildPointSteps", () => {
     expect(apt.refs.map((r) => [r.profileId, r.localId])).toEqual([["camille", "apt"], ["sam", "apt"]]);
     expect(apt.share).toBe(1);
     expect(apt.owners).toEqual(["camille", "sam"]);
-    expect(apt.crdMonthly).toBeGreaterThan(0);
+    expect([apt.lastCrd, apt.loanCrd]).toEqual([199510, null]);
   });
 
   it("une AV est ambiguë (écart = versements + marché) ; un livret ne l'est qu'en passant le 1er janvier", () => {
@@ -223,11 +223,21 @@ describe("pré-remplissages", () => {
     expect(shareStep(0.024)).toBeCloseTo(0.001);
   });
 
-  it("CRD : dernier relevé moins le remboursement mensuel depuis", () => {
-    // 2 070 € remboursés en 92 jours → ≈ 937 € en 42 jours
-    const crd = suggestCrd(apt, "2026-11-12");
-    expect(crd).toBeLessThan(199510);
-    expect(crd).toBeGreaterThan(199510 - 1100);
+  it("CRD sans prêt : le dernier relevé tel quel, jamais une part de mensualité au prorata des jours", () => {
+    // Incident du 12/11/2026 : relevés mensuels le 28, CRD −985 € à chaque
+    // échéance ; le point proposait 15 jours de « remboursement » (≈ −500 €)
+    // alors qu'un CRD ne baisse qu'à l'échéance.
+    expect(suggestCrd(apt)).toBe(199510);
+    const monthly = foyerInput();
+    monthly.propertyUpdates = [
+      { id: "m1", property_id: "camille:apt", date: "2026-08-28", estimated_value: 350000, crd: 264004.47 },
+      { id: "m2", property_id: "camille:apt", date: "2026-09-28", estimated_value: 350000, crd: 263019.48 },
+      { id: "m3", property_id: "camille:apt", date: "2026-10-28", estimated_value: 350000, crd: 262034.49 },
+      { id: "m4", property_id: "sam:apt", date: "2026-10-28", estimated_value: 350000, crd: 262034.49 },
+    ];
+    const step = buildPointSteps(monthly, FOYER, NOW).find((s) => s.kind === "property") as PropertyStep;
+    expect(step.loanCrd).toBeNull();
+    expect(suggestCrd(step)).toBe(262034.49);
   });
 });
 

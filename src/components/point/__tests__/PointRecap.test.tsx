@@ -18,6 +18,7 @@ describe("PointRecap — le récit du point", () => {
         breakdown={b}
         steps={[]}
         savedKeys={new Set()}
+        recorded={{}}
         equity={{ properties: [], property_updates: [] }}
         elapsedMs={90_000}
         today="2026-11-12"

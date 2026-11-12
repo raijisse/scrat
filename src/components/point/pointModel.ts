@@ -6,7 +6,7 @@ import { normalizeLabel } from "../../utils/mergeProfiles";
 import { localIsoDate } from "../../utils/dates";
 import { lastCash } from "../../utils/cash";
 import { roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
-import { crdAt, crdMonthlyDrop, hasLoans, propertyCurve, repaidBetween, statementCrd, type EquityData } from "../../utils/propertyEquity";
+import { crdAt, hasLoans, propertyCurve, repaidBetween, statementCrd, type EquityData } from "../../utils/propertyEquity";
 
 /**
  * « Faire le point » pas à pas : quelles étapes, dans quel ordre, avec quelles
@@ -113,8 +113,6 @@ export interface PropertyStep extends StepBase {
   share: number;
   lastValue: number;
   lastCrd: number;
-  /** Baisse mensuelle du CRD (bien entier) d'après les relevés, 0 sans pente connue. */
-  crdMonthly: number;
   /** Avec un prêt : le CRD du jour selon son échéancier, affiché sans être demandé. */
   loanCrd: number | null;
 }
@@ -263,7 +261,6 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       share,
       lastValue,
       lastCrd,
-      crdMonthly: crdMonthlyDrop(ups),
       loanCrd: withLoan ? crdAt(equity, withLoan.id, today) : null,
     });
   }
@@ -380,13 +377,11 @@ export function shareStep(shares: number): number {
   return 10 ** -decimals;
 }
 
-/** CRD proposé : celui du prêt s'il y en a un ; sinon le dernier relevé, moins
- *  le remboursement mensuel connu depuis. */
-export function suggestCrd(step: PropertyStep, today: string): number {
-  if (step.loanCrd != null) return step.loanCrd;
-  if (!step.lastDate || step.crdMonthly <= 0) return step.lastCrd;
-  const months = daysBetween(step.lastDate, today) / 30.44;
-  return Math.max(0, Math.round(step.lastCrd - step.crdMonthly * months));
+/** CRD proposé : celui du prêt s'il y en a un ; sinon le dernier relevé tel
+ *  quel. Un CRD ne baisse qu'aux échéances, dont on ne connaît pas la date
+ *  sans prêt : une baisse au prorata des jours serait une valeur inventée. */
+export function suggestCrd(step: PropertyStep): number {
+  return step.loanCrd ?? step.lastCrd;
 }
 
 // ─── Récapitulatif ───────────────────────────────────────────────────────────

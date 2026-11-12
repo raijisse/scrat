@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { foyerHouseholds, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { Avatar, Button, Card, CardHeader, Chip, DataTable, EmptyState, Glyph, KeyValueList, KpiStrip, Money, PageHeader, type Column } from "../components/ui";
@@ -31,6 +31,13 @@ export function PropertyDetailPage() {
   const owners = useOwners();
   const [updating, setUpdating] = useState(false);
   const today = todayLocalIso();
+  // « Ajoute le prêt » (Faire le point) : la feuille du prêt s'ouvre d'emblée,
+  // une fois ; le paramètre part de l'adresse pour ne pas la rouvrir.
+  const [params, setParams] = useSearchParams();
+  const [askLoan] = useState(() => params.get("pret") === "ajouter");
+  useEffect(() => {
+    if (params.has("pret")) setParams((p) => { p.delete("pret"); return p; }, { replace: true });
+  }, [params, setParams]);
 
   const property = app.properties.find((p) => p.id === propertyId);
   if (!property) {
@@ -117,6 +124,7 @@ export function PropertyDetailPage() {
       propertyLabel={property.label}
       coOwnerIds={coOwnerIds}
       today={today}
+      openAdd={askLoan}
       onSaved={async () => { await app.reload(); }}
     />
   );
@@ -211,6 +219,7 @@ export function PropertyDetailPage() {
           propertyId={writeId}
           label={property.label}
           last={last}
+          statementDates={updates.map((u) => u.date)}
           loanCrd={loans.length ? crd : null}
           currency={app.currency}
           onClose={() => setUpdating(false)}

@@ -6,18 +6,18 @@ import { lastPointDate } from "../../utils/accountRecency";
 import { localIsoDate } from "../../utils/dates";
 import { decompose } from "../../utils/growth";
 import { annualObjectives } from "../../utils/objectives";
-import { Button, Callout, Sheet } from "../ui";
+import { Button, Callout, Sheet, useToast } from "../ui";
 import {
-  buildPointSteps, monthName, pointTitle, type OwnerCtx, type PointStep,
+  buildPointSteps, monthName, pointTitle, stepLabels, type OwnerCtx, type PointStep,
 } from "./pointModel";
-import { saveStep, type SavedStep } from "./pointWrites";
+import { saveStep, undoStep, type SavedStep } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
-import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, unchangedValues, type StepDraft } from "./PointStepForms";
+import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, type StepDraft } from "./PointStepForms";
 import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
-import { fmtPct } from "../../utils/format";
-import { operationError } from "../../utils/operations";
+import { fmtDate, fmtPct } from "../../utils/format";
+import { operationError, writtenToast } from "../../utils/operations";
 import "./Point.css";
 
 type Phase = "intro" | "step" | "saving" | "recap";
@@ -42,6 +42,7 @@ export function PointFlow() {
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
   const offline = reason === "offline" || reason === "lecture";
   const navigate = useNavigate();
+  const toast = useToast();
 
   const now = useMemo(() => new Date(), []);
   const today = localIsoDate(now);
@@ -80,7 +81,7 @@ export function PointFlow() {
 
   const list = steps ?? [];
   const step: PointStep | undefined = list[index];
-  const draft = step ? drafts[step.key] ?? initialDraft(step, today) : undefined;
+  const draft = step ? drafts[step.key] ?? initialDraft(step) : undefined;
 
   const annualPct = useCallback(
     () => annualObjectives({ accounts, entries, account_history: data.accountHistory, projection }, now.getFullYear()).total?.pct ?? null,
@@ -126,8 +127,26 @@ export function PointFlow() {
     [index, list.length, finish],
   );
 
-  const validate = async (values = step && draft ? readDraft(step, draft, today) : null) => {
+  /** Annuler (toast) : défait l'écriture de l'étape et y revient. */
+  const undo = useCallback(
+    async (key: string, res: SavedStep) => {
+      await undoStep(res);
+      // Ne remplace plus rien : l'opération n'existe plus.
+      if (saved.current[key] === res) {
+        const { [key]: _gone, ...rest } = saved.current;
+        saved.current = rest;
+      }
+      setStates(({ [key]: _was, ...rest }) => rest);
+      setIndex(Math.max(0, list.findIndex((s) => s.key === key)));
+      setError(null);
+      setPhase("step");
+    },
+    [list],
+  );
+
+  const validate = async () => {
     if (!step) return;
+    const values = draft ? readDraft(step, draft, today) : null;
     if (!values) {
       setError("Un montant est illisible : corrige-le pour continuer.");
       return;
@@ -136,6 +155,8 @@ export function PointFlow() {
     try {
       const res = await saveStep(step, values, { current: currentProfile, today, replaces: saved.current[step.key]?.operationIds });
       saved.current = { ...saved.current, [step.key]: res };
+      const label = stepLabels(list, isFoyer, names)[index];
+      toast.show(writtenToast(`${label} : relevé du ${fmtDate(today)} enregistré`, () => undo(step.key, res), reload));
       advance(step.key, "done");
     } catch (e) {
       console.error("[scrat] point : écriture refusée", e);
@@ -145,7 +166,7 @@ export function PointFlow() {
     }
   };
 
-  const dirty = phase === "step" && step && draft ? isDirty(step, draft, today) && !states[step.key] : false;
+  const dirty = phase === "step" && step && draft ? isDirty(step, draft) && !states[step.key] : false;
   const quit = useCallback(() => (dirty ? setConfirmQuit(true) : leave()), [dirty, leave]);
 
   // Échap = quitter (confirmation si la saisie en cours n'est pas enregistrée).
@@ -253,6 +274,7 @@ export function PointFlow() {
           breakdown={breakdown}
           steps={list}
           savedKeys={savedKeys}
+          recorded={Object.fromEntries(Object.entries(saved.current).map(([k, s]) => [k, s.values]))}
           equity={{ properties, property_updates: propertyUpdates, loans }}
           elapsedMs={elapsed}
           today={today}
@@ -287,7 +309,6 @@ export function PointFlow() {
         ]
           .filter(Boolean)
           .join(" · ");
-  const last = index === list.length - 1;
 
   return (
     <PointFrame label={pointTitle(now)}>
@@ -317,9 +338,6 @@ export function PointFlow() {
             <button type="button" className="pt-link pt-link--muted" onClick={() => (index > 0 ? setIndex(index - 1) : setPhase("intro"))}>
               Retour
             </button>
-            <button type="button" className="pt-link pt-link--muted" onClick={() => advance(step.key, states[step.key] === "done" ? "done" : "skipped")}>
-              Passer
-            </button>
           </span>
         </div>
         <div className="pt-acct">
@@ -346,12 +364,14 @@ export function PointFlow() {
         {/* Soumis par Entrée depuis n'importe quel champ. */}
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>
+      {/* Deux gestes, deux effets : Passer n'écrit rien ; Enregistrer écrit
+          exactement les champs affichés (pré-remplis du dernier relevé). */}
       <PointActions>
-        <Button variant="secondary" size="lg" disabled={busy} onClick={() => void validate(unchangedValues(step, today))}>
-          {step.kind === "property" ? "Valeur inchangée" : "Inchangé"}
+        <Button variant="secondary" size="lg" disabled={busy} onClick={() => advance(step.key, states[step.key] === "done" ? "done" : "skipped")}>
+          Passer
         </Button>
         <Button variant="primary" size="lg" iconEnd="arrow" disabled={busy} onClick={() => void validate()} className="pt-next-btn">
-          {busy ? "Enregistrement…" : last ? "Terminer" : "Suivant"}
+          {busy ? "Enregistrement…" : "Enregistrer"}
         </Button>
       </PointActions>
       <Sheet

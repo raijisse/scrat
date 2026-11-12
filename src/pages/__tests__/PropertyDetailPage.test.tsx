@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route } from "react-router-dom";
 import type { DashboardData, Profile } from "../../types";
 import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
 import { ScopeContext, type ScopeValue } from "../../ScopeContext";
+import { ToastProvider } from "../../components/ui";
 
 // Foyer FICTIF de démo : l'appartement de Camille (quote-part 50 %).
 const camille = camilleJson as unknown as DashboardData;
@@ -77,5 +78,51 @@ describe("Fiche bien", () => {
       }],
     ]);
     expect(reload).toHaveBeenCalled();
+  });
+});
+
+describe("Fiche bien — ce qui est enregistré se voit et se défait", () => {
+  const renderWithToasts = (path = `/patrimoine/biens/${id}`) =>
+    render(
+      <ScopeContext.Provider value={scope}>
+        <MemoryRouter initialEntries={[path]}>
+          <ToastProvider>
+            <Routes>
+              <Route path="/patrimoine/biens/:propertyId" element={<PropertyDetailPage />} />
+            </Routes>
+          </ToastProvider>
+        </MemoryRouter>
+      </ScopeContext.Provider>,
+    );
+
+  it("enregistrer : « Estimation du … enregistrée » et Annuler, qui la défait en une requête puis relit", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "apply_operation" ? [{ id: "op-new" }] : true));
+    renderWithToasts();
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
+    fireEvent.change(within(sheet).getByLabelText("Date de l'estimation"), { target: { value: "2026-11-12" } });
+    await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+    const toast = screen.getByRole("status");
+    expect(toast).toHaveTextContent("Estimation du 12 nov. 2026 enregistrée");
+    invokeMock.mockClear();
+    reload.mockClear();
+    await act(async () => { fireEvent.click(within(toast).getByRole("button", { name: "Annuler" })); });
+    expect(invokeMock.mock.calls).toEqual([["delete_operation", { profileId: "camille", operationId: "op-new" }]]);
+    expect(reload).toHaveBeenCalled();
+    expect(toast).toHaveTextContent("Annulé");
+  });
+
+  it("une date qui a déjà son estimation : la feuille dit qu'elle la remplace", () => {
+    renderWithToasts();
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
+    expect(within(sheet).queryByText(/Remplace/)).toBeNull();
+    fireEvent.change(within(sheet).getByLabelText("Date de l'estimation"), { target: { value: "2026-10-01" } });
+    expect(within(sheet).getByText("Remplace l'estimation du 1er oct. 2026.")).toBeInTheDocument();
+  });
+
+  it("« Ajoute le prêt » (lien du point) ouvre directement l'ajout du prêt", () => {
+    renderWithToasts(`/patrimoine/biens/${id}?pret=ajouter`);
+    expect(screen.getByRole("dialog", { name: "Ajouter un prêt" })).toBeInTheDocument();
   });
 });

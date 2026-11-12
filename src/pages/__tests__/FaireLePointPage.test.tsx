@@ -83,17 +83,17 @@ describe("Faire le point", () => {
     expect(invokeMock.mock.calls[1][1]).toMatchObject({ profileId: "eva", replaces: ["op-new"] });
   });
 
-  it("« Inchangé » en un geste : même solde, rien de versé ; la fin recharge et montre le récap", async () => {
+  it("Enregistrer sans rien toucher écrit ce qui est affiché : même solde, rien de versé ; la fin recharge et montre le récap", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     expect(invokeMock).toHaveBeenLastCalledWith("apply_operation", {
       profileId: "eva", ops: [{ kind: "releve", account_id: "livret", date: "2026-11-12", balance: 1000, contribution: 0, deductible: false }],
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(await screen.findByText(/Fait en/)).toBeInTheDocument();
@@ -115,7 +115,7 @@ describe("Faire le point", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Suivant" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     expect(screen.getByText(/Échec de l'enregistrement/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Livret A" })).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe("Faire le point", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Suivant" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });
     expect(screen.getByText("Date dans le futur : 13/11/2026")).toBeInTheDocument();
   });
