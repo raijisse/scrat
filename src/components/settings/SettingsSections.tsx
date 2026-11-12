@@ -4,6 +4,7 @@ import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import { joinNames, useScope, useWriteProfile } from "../../ScopeContext";
 import { isTauri } from "../../platform";
+import { IS_DEMO } from "../../demo/mode";
 import { getPeer } from "../../utils/peer";
 import { useOffline } from "../../utils/offline";
 import { useTheme, type Theme } from "../../utils/theme";
@@ -193,6 +194,18 @@ export function ServerSettings() {
       window.location.href = "/";
     });
   };
+  if (IS_DEMO) {
+    return (
+      <Card>
+        <CardHeader title="Démo" />
+        <SettingRow label="Données fictives" desc="Rien n'est enregistré : recharger la page remet tout à zéro.">
+          <Button variant="secondary" onClick={() => location.reload()}>
+            Remettre à zéro
+          </Button>
+        </SettingRow>
+      </Card>
+    );
+  }
   return (
     <Card>
       <CardHeader title="Serveur" />

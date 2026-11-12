@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes, Navigate, useLocation, useParams } from "react-router-dom";
+import { BrowserRouter, HashRouter, Route, Routes, Navigate, useLocation, useParams } from "react-router-dom";
 import { MotionConfig } from "framer-motion";
 import { AppShell } from "./components/AppShell";
 import { ServerSetup } from "./components/ServerSetup";
@@ -25,6 +25,11 @@ import { PerfUnitProvider } from "./PerfUnitContext";
 import { OnboardingGate } from "./components/OnboardingGate";
 import { TourProvider } from "./components/tour/TourProvider";
 import { TourPanel } from "./components/tour/TourPanel";
+import { IS_DEMO } from "./demo/mode";
+
+// La démo est servie par un simple serveur statique (GitHub Pages…), sans
+// renvoi des adresses profondes vers index.html : routes dans le fragment.
+const Router = IS_DEMO ? HashRouter : BrowserRouter;
 
 // Apply theme + appearance before first paint.
 // Lecture seule, pas getStoredTheme() : celui-ci ENREGISTRE « halo » par défaut,
@@ -117,7 +122,7 @@ function App() {
     // garde @media global de styles.css — sans lui, le CSS serait protégé et pas
     // les transitions de route ni l'élément partagé.
     <MotionConfig reducedMotion="user">
-      <BrowserRouter>
+      <Router>
         <AppDataProvider
           onMilestone={(msg) => setMilestoneMsg(msg)}
           onCoinCelebrate={() => setCoinTrigger((n) => n + 1)}
@@ -140,7 +145,7 @@ function App() {
             </PerfUnitProvider>
           </PrivacyProvider>
         </AppDataProvider>
-      </BrowserRouter>
+      </Router>
     </MotionConfig>
   );
 }

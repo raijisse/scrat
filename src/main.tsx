@@ -10,9 +10,19 @@ import { ServerSetup } from "./components/ServerSetup";
 import { LoginScreen, loginTheme } from "./components/LoginScreen";
 import { applyTheme, STORAGE_KEY as THEME_KEY } from "./utils/theme";
 import App from "./App";
+import { IS_DEMO } from "./demo/mode";
 import "./styles.css";
 
-if (isTauri) {
+if (IS_DEMO) {
+  // Démo publique (npm run build:demo) : données fictives en mémoire, ni
+  // serveur ni code d'accès. Absent des autres builds.
+  void import("./demo/boot")
+    .then((m) => m.loadDemoInvoke())
+    .then((invoke) => {
+      setInvokeImpl(invoke);
+      mount();
+    });
+} else if (isTauri) {
   // Marque l'app desktop/iOS : décalage de la barre de titre macOS + safe-area iOS.
   document.documentElement.classList.add("tauri");
   if (isIOS) {

@@ -1,6 +1,8 @@
 import { OfflineBanner } from "./OfflineBanner";
 import { CumulBanner } from "./CumulBanner";
 import { useIsReader } from "../utils/access";
+import { DemoBanner } from "../demo/DemoBanner";
+import { IS_DEMO } from "../demo/mode";
 import "./StatusBanners.css";
 
 /** Ouvert par un lien de partage : tout est en lecture seule. */
@@ -22,6 +24,7 @@ export function StatusBanners() {
   return (
     <div className="status-banners">
       <ReaderBanner />
+      {IS_DEMO && <DemoBanner />}
       <OfflineBanner />
       <CumulBanner />
     </div>

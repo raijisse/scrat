@@ -34,23 +34,34 @@ Interface en français, sur ordinateur comme sur téléphone (page web à ajoute
 Il te faut une machine avec [Docker](https://docs.docker.com/get-docker/) : un ordinateur, un NAS,
 un Raspberry Pi 4/5 ou un petit serveur.
 
+L'image `ghcr.io/<owner>/scrat` (amd64 et arm64) est publiée à chaque version :
+
 ```bash
-git clone <url-du-dépôt> scrat && cd scrat
-docker compose up -d --build
-docker compose logs scrat | grep "Première connexion"
+mkdir scrat && cd scrat
+curl -fsSLO https://raw.githubusercontent.com/<owner>/scrat/main/compose.yaml
+docker compose up -d && docker compose logs scrat | grep "Première connexion"
 # → Première connexion : http://localhost:3001/?token=8f3c…
 ```
+
+`<owner>` : le compte GitHub qui publie Scrat (à renseigner, voir [Publier une version](#publier-une-version)).
 
 Ouvre ce lien **une fois** : le navigateur mémorise ton code d'accès, puis Scrat te demande ton prénom
 (et celui de ton/ta conjoint·e si vous suivez votre patrimoine à deux) et t'aide à créer tes comptes.
 Le lien ne s'affiche qu'au tout premier démarrage ; le code reste lisible dans `data/config.json`.
 
-La première construction de l'image compile Scrat (quelques minutes, une seule fois par version).
+**Depuis les sources** (sans image publiée, ou version modifiée) : la construction compile Scrat
+(quelques minutes, une fois par version).
+
+```bash
+git clone <url-du-dépôt> scrat && cd scrat
+docker compose up -d --build
+```
 
 ### Mettre à jour
 
 ```bash
-git pull && docker compose up -d --build
+docker compose pull && docker compose up -d     # image publiée
+git pull && docker compose up -d --build        # depuis les sources
 ```
 
 Fais un export (Réglages › Données) avant une mise à jour. Si tu reviens ensuite à une version
@@ -165,6 +176,32 @@ Le dossier `src-tauri` contient aussi une app macOS (Tauri) qui n'est qu'un clie
 serveur ; le navigateur suffit.
 
 Architecture : [docs/architecture.md](docs/architecture.md).
+
+### Démo
+
+`npm run build:demo` produit dans `dist-demo/` un site statique de l'app complète sur un foyer
+fictif (Camille & Sam) : saisies simulées en mémoire, rien n'est enregistré, aucun appel réseau
+sortant (cours figés dans les données, `src/demo/fixtures/`). N'importe quel serveur statique suffit :
+
+```bash
+npm run build:demo
+python3 -m http.server -d dist-demo 8080   # → http://localhost:8080
+```
+
+GitHub Pages : `.github/workflows/demo-pages.yml` est prêt mais désactivé. Pour l'activer :
+Settings › Pages › Source « GitHub Actions », variable de dépôt `DEMO_PAGES` = `on`, puis lancer
+le workflow (ou lui ajouter un déclencheur `push`).
+
+### Publier une version
+
+Pousser un tag `vX.Y.Z` lance `.github/workflows/docker.yml` : image amd64 + arm64 publiée sur
+`ghcr.io/<owner>/scrat` (`X.Y.Z`, `X.Y`, `latest`). Rien n'est publié sans tag.
+
+Avant la première version :
+- remplacer `<owner>` dans ce README et `remplace_par_ton_compte` dans `compose.yaml` par le compte
+  GitHub, en minuscules ;
+- après la première publication, rendre le paquet public (GitHub › Packages › scrat › Package
+  settings), sinon `docker compose pull` demande une connexion.
 
 ## Licence
 

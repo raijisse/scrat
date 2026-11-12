@@ -1,0 +1,61 @@
+name: Image Docker
+
+# Construit l'image du Dockerfile racine en amd64 + arm64 et la publie sur
+# ghcr.io/<owner>/scrat, UNIQUEMENT quand un tag de version v* est poussé
+# (ex. v0.3.0 → tags 0.3.0, 0.3 et latest). Rien ne se déclenche avant.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Construire et publier l'image
+    runs-on: ubuntu-latest
+    # arm64 est émulé (QEMU) pour l'étape Rust : compter 20 à 40 min sans cache.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nom de l'image (GHCR exige des minuscules)
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/scrat" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.name.outputs.image }}
+          # latest suit la dernière version stable (pas une pré-version v1.2.0-rc.1).
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=Scrat
+            org.opencontainers.image.description=Suivi de patrimoine auto-hébergé
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

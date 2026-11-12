@@ -4,11 +4,15 @@
 #
 #   docker compose up -d --build        (voir compose.yaml et README)
 #
-# Le chemin de déploiement historique (deploy/deploy.sh + deploy/Dockerfile,
-# binaire cross-compilé hors de Docker) est indépendant de ce fichier.
+# La CI publie la même image en amd64 + arm64 sur GHCR à chaque tag v*
+# (.github/workflows/docker.yml). Le chemin de déploiement historique
+# (deploy/deploy.sh + deploy/Dockerfile, binaire cross-compilé hors de Docker)
+# est indépendant de ce fichier.
 
 # --- 1. Front (React + Vite) ---------------------------------------------------
-FROM node:22-bookworm-slim AS front
+# Construit sur l'architecture de la machine de build : le résultat (HTML, JS,
+# CSS) est le même pour toutes les cibles, inutile de l'émuler en arm64.
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS front
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund

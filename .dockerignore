@@ -6,6 +6,7 @@
 node_modules
 dist
 dist-web
+dist-demo
 data
 *.log
 src-tauri/target

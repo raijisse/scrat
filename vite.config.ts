@@ -4,9 +4,17 @@ import react from "@vitejs/plugin-react";
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
+// Démo publique (`npm run build:demo`) : site statique dans dist-demo/, chemins
+// relatifs pour être servi depuis n'importe quel dossier (GitHub Pages…).
+const demoTitle = {
+  name: "scrat-demo-title",
+  transformIndexHtml: (html: string) => html.replace("<title>Scrat</title>", "<title>Scrat · démo</title>"),
+};
+
 // https://vite.dev/config/
-export default defineConfig(async () => ({
-  plugins: [react()],
+export default defineConfig(async ({ mode }) => ({
+  plugins: [react(), ...(mode === "demo" ? [demoTitle] : [])],
+  base: mode === "demo" ? "./" : "/",
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
@@ -30,6 +38,7 @@ export default defineConfig(async () => ({
     },
   },
   build: {
+    outDir: mode === "demo" ? "dist-demo" : "dist",
     rollupOptions: {
       output: {
         manualChunks: {
