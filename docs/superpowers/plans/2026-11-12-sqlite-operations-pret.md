@@ -114,12 +114,15 @@ Front : `apply_operation / update_operation / delete_operation` câblés (comman
 ```rust
 pub struct Loan { id, property_id: Option<String>, label, kind /* amortissable | in_fine */,
   principal, annual_rate /* 0 = PTZ */, duration_months, start_date, first_payment_date,
-  insurance_monthly, deferral_months, deferral_kind /* partiel | total */, modified_at }
+  deferral_months, deferral_kind /* partiel | total */, modified_at }
 pub struct LoanAdjustment { id, loan_id, date, outstanding, modified_at }
+// Assurance par périodes : un changement d'assurance (loi Lemoine) ouvre une période.
+pub struct LoanInsurancePeriod { id, loan_id, start_date, label /* assureur */,
+  mode /* fixed | rate_on_crd */, monthly /* si fixed */, annual_rate /* si rate_on_crd */, modified_at }
 // PropertyUpdate.crd : f64 → Option<f64> (None = déduit du prêt)
 ```
 
-Plusieurs prêts par bien (principal + PTZ + Action Logement). `loans.rs` pur : taux mensuel = annuel/12 ; mensualité M = P·r/(1−(1+r)^−n) arrondie au centime (n = durée − différé ; r = 0 → P/n) ; intérêts arrondis à chaque échéance, la dernière solde exactement ; échéance k = première échéance + (k−1) mois (fin de mois si besoin) ; différé partiel (intérêts + assurance), total (intérêts capitalisés), in fine ; assurance fixe hors CRD mais dans le coût total ; CRD(t) : 0 avant déblocage, P jusqu'à la 1re échéance, puis CRD après la dernière échéance ≤ t ; correction : CRD effectif = échéancier(t) × constaté / échéancier(date de correction). `LoanView` : mensualités, fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût total, échéancier.
+Plusieurs prêts par bien (principal + PTZ + Action Logement). `loans.rs` pur : taux mensuel = annuel/12 ; mensualité M = P·r/(1−(1+r)^−n) arrondie au centime (n = durée − différé ; r = 0 → P/n) ; intérêts arrondis à chaque échéance, la dernière solde exactement ; échéance k = première échéance + (k−1) mois (fin de mois si besoin) ; différé partiel (intérêts + assurance), total (intérêts capitalisés), in fine ; assurance par périodes (la période en vigueur à chaque échéance s'applique ; montant fixe, ou taux annuel sur le CRD de l'échéance), hors CRD mais dans la mensualité affichée et le coût total ; CRD(t) : 0 avant déblocage, P jusqu'à la 1re échéance, puis CRD après la dernière échéance ≤ t ; correction : CRD effectif = échéancier(t) × constaté / échéancier(date de correction). `LoanView` : mensualités, fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût total, échéancier.
 
 Serveur : `net_worth.rs` (CRD = somme des CRD effectifs si prêt, sinon dernier relevé ; `crd_source`), `history.rs::equity_series` (points = relevés de valeur + échéances), `DashboardData.loans`, `property_updates.crd` = CRD effectif à leur date ; routes `POST/PUT/DELETE /api/loan/{profile}` (bien commun : même id dans chaque copie, une transaction), `POST/DELETE /api/loan-adjustment/...` ; validations (principal > 0, 0 ≤ taux < 20 %, 1–480 mois, différé < durée).
 
@@ -155,7 +158,7 @@ App Mac : retirer les commandes Tauri de stockage (garder `offline_cache_*`), re
 | D3 | Crédits hors immobilier comptés comme dettes (si retenu) | M |
 | E | SQLite par défaut, JSON en lecture seule (après 1 mois sans incident) | S |
 
-Ordre : A0 → A1 → A2 → A3 → B1 → B2 → B3 → B4 → (B5) → C1 → C2 → D1 → D2 → (D3) → E.
+Ordre : A0 → A1 → A2 → A3 → B1 → B2 → B3 → B4 → (B5) → C1 → C2 → D1 → D2 → E. (D3 reporté.)
 
 ## 9. Risques
 
@@ -173,7 +176,7 @@ Ordre : A0 → A1 → A2 → A3 → B1 → B2 → B3 → B4 → (B5) → C1 → 
 8. Saisies anciennes sans `operation_id` : reconstituées côté front.
 9. Prêt d'un bien commun : copié dans chaque profil sous le même id.
 10. Correction du CRD par ratio (v1) ; remboursement anticipé « durée réduite » en v2.
-11. Assurance emprunteur : montant mensuel fixe (v1).
+11. Assurance emprunteur par périodes (Régis, 12/11 : changement d'assurance en cours). Chaque période a son assureur, sa date d'effet et soit un montant mensuel fixe, soit un taux annuel sur le CRD. Changer d'assurance = « Changer d'assurance » sur la fiche du prêt (nouvelle période datée) ; l'échéancier passé garde l'ancienne prime. L'assurance ne touche jamais le CRD ni le patrimoine net, seulement la mensualité et le coût total.
 12. `synchronous=FULL`, 7 copies quotidiennes, montants en REAL.
-13. **À trancher par Régis** : CRD saisis à la main avant la création du prêt — remplacés par l'échéancier (la courbe passée bouge un peu) ou gardés comme ancres (courbe passée inchangée).
-14. **À trancher par Régis** : crédits hors immobilier (auto, conso) comptés comme dettes (D3) maintenant ou plus tard.
+13. Tranché (Régis, 12/11) : les CRD saisis à la main avant la création du prêt sont remplacés par l'échéancier (la courbe passée bouge un peu). Les relevés gardent leur CRD d'origine dans l'export pour pouvoir revenir en arrière.
+14. Tranché (Régis, 12/11) : crédits auto et conso plus tard ; D3 sort de ce chantier.
