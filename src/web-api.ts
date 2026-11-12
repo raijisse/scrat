@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, PropertyOwner, PropertyOwners } from "./types";
 import { ApiError } from "./api-error";
 
 let _apiBase = "";
@@ -406,17 +406,24 @@ export function searchTicker(query: string): Promise<SearchResult[]> {
   return get(`/api/search-ticker?q=${encodeURIComponent(query)}`);
 }
 
-export function addProperty(
+/** Une copie du bien chez chaque propriétaire (le profil en fait partie) ; rend la sienne. */
+export function addProperty(profile: string, label: string, purchasePrice: number, owners: PropertyOwner[]): Promise<Property> {
+  return postJson(`/api/property/${profile}`, { label, purchase_price: purchasePrice, owners });
+}
+
+export function getPropertyOwners(profile: string, propertyId: string): Promise<PropertyOwners> {
+  return get(`/api/property/${profile}/${encodeURIComponent(propertyId)}`);
+}
+
+/** Rend la copie du profil, null s'il n'est plus propriétaire. */
+export function updateProperty(
   profile: string,
+  propertyId: string,
   label: string,
   purchasePrice: number,
-  share: number,
-): Promise<Property> {
-  return postJson(`/api/property/${profile}`, {
-    label,
-    purchase_price: purchasePrice,
-    share,
-  });
+  owners: PropertyOwner[],
+): Promise<Property | null> {
+  return sendJson("PUT", `/api/property/${profile}/${encodeURIComponent(propertyId)}`, { label, purchase_price: purchasePrice, owners });
 }
 
 /** Un lot d'opérations en une écriture (tout ou rien) ; rend les opérations créées. */

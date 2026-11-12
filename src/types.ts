@@ -110,6 +110,25 @@ export interface Property {
   share: number;
 }
 
+/** Un propriétaire et sa quote-part (fraction : 0,55 = 55 %). */
+export interface PropertyOwner {
+  profile_id: string;
+  share: number;
+}
+
+/** La copie d'un propriétaire, et ce que la retirer emporterait. */
+export interface PropertyOwnerCopy extends PropertyOwner {
+  property_id: string;
+  statements: number;
+  loans: number;
+}
+
+/** Copies d'un bien (le profil d'abord) et profils qui peuvent en être propriétaires. */
+export interface PropertyOwners {
+  owners: PropertyOwnerCopy[];
+  members: string[];
+}
+
 /** D'où vient un CRD : l'échéancier des prêts du bien, ou les relevés. */
 export type CrdSource = "pret" | "releve";
 

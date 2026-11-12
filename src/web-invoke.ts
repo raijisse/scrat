@@ -77,7 +77,10 @@ export function createWebApiInvoke(
     simulate_per_contribution: (args) => api.simulatePerContribution(_currentProfile, args.householdId, args.extra),
     add_property_update: (args) =>
       api.addPropertyUpdate(_currentProfile, args.propertyId, args.date, args.estimatedValue, args.crd),
-    add_property: (args) => api.addProperty(_currentProfile, args.label, args.purchasePrice, args.share),
+    add_property: (args) => api.addProperty(_currentProfile, args.label, args.purchasePrice, args.owners),
+    get_property_owners: (args) => api.getPropertyOwners(args.profileId || _currentProfile, args.propertyId),
+    update_property: (args) =>
+      api.updateProperty(args.profileId || _currentProfile, args.propertyId, args.label, args.purchasePrice, args.owners),
     get_badges: () => api.getBadges(_currentProfile),
     unlock_badge: () => Promise.resolve(false),
     set_ultimate_target: (args) => api.setUltimateTarget(_currentProfile, args.amount, args.targetDate ?? null),

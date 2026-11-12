@@ -341,7 +341,12 @@ describe("démo : couverture des commandes", () => {
       set_currency: { currency: "EUR" },
       set_account_envelope: { accountId: "ldds", envelopeType: "ldds" },
       set_account_asset_class: { accountId: "ldds", assetClass: "cash" },
-      add_property: { label: "Studio", purchasePrice: 100000, share: 1 },
+      add_property: { label: "Studio", purchasePrice: 100000, owners: [{ profile_id: "camille", share: 1 }] },
+      get_property_owners: { propertyId: DEMO_APARTMENT },
+      update_property: {
+        propertyId: DEMO_APARTMENT, label: "Appartement Lyon 7e", purchasePrice: 298_000,
+        owners: [{ profile_id: "camille", share: 0.5 }, { profile_id: "sam", share: 0.5 }],
+      },
       add_property_update: { propertyId: d.properties[0].id, date: TODAY, estimatedValue: 1, crd: 0 },
       unlock_badge: { badgeId: "b", date: TODAY },
       set_ultimate_target: { amount: 1 },
@@ -384,6 +389,83 @@ describe("démo : couverture des commandes", () => {
     expect(bundle.profiles.map((p: Profile) => p.id)).toEqual(["camille", "sam"]);
     expect(bundle.data.camille.accounts.length).toBeGreaterThan(0);
     expect(bundle.data.camille.objective_deadline).toMatch(/^\d{4}-12-31$/);
+  });
+});
+
+describe("démo : propriétaires de l'appartement", () => {
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1e-6);
+  const APT = "Appartement Lyon 7e";
+  const owners = (camilleShare: number, samShare?: number) => [
+    { profile_id: "camille", share: camilleShare },
+    ...(samShare != null ? [{ profile_id: "sam", share: samShare }] : []),
+  ];
+  const edit = (invoke: ReturnType<typeof demo>, label: string, list: { profile_id: string; share: number }[], profileId = "camille", propertyId = DEMO_APARTMENT) =>
+    invoke("update_property", { profileId, propertyId, label, purchasePrice: 298_000, owners: list });
+  const foyerEquity = async (invoke: ReturnType<typeof demo>) => {
+    let t = 0;
+    for (const p of ["camille", "sam"]) t += (await all(invoke, p)).net_worth.properties.reduce((s, x) => s + x.equity, 0);
+    return t;
+  };
+
+  it("lit les copies et le foyer", async () => {
+    const res = await demo(true)("get_property_owners", { propertyId: DEMO_APARTMENT });
+    expect(res.members).toEqual(["camille", "sam"]);
+    expect(res.owners.map((o: { profile_id: string; share: number; loans: number }) => [o.profile_id, o.share, o.loans])).toEqual([["camille", 0.5, 1], ["sam", 0.5, 1]]);
+  });
+
+  it("changer les parts puis revenir : patrimoine et courbe d'avant", async () => {
+    const invoke = demo(true);
+    const before = { camille: await all(invoke), sam: await all(invoke, "sam") };
+    await edit(invoke, APT, owners(0.6, 0.4));
+    const c = await all(invoke);
+    expect(c.properties[0].share).toBe(0.6);
+    near(c.net_worth.properties[0].equity, before.camille.net_worth.properties[0].equity / 0.5 * 0.6);
+    await edit(invoke, APT, owners(0.5, 0.5), "sam");
+    for (const p of ["camille", "sam"] as const) {
+      const d = await all(invoke, p);
+      near(d.net_worth.total, before[p].net_worth.total);
+      d.history.forEach((pt, i) => near(pt.total, before[p].history[i].total));
+    }
+  });
+
+  it("renommer renomme chaque copie : prêt et foyer restent liés", async () => {
+    const invoke = demo(true);
+    await edit(invoke, "Appart' Lyon", owners(0.5, 0.5));
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect([d.properties[0].label, d.net_worth.properties[0].label]).toEqual(["Appart' Lyon", "Appart' Lyon"]);
+      expect(d.loans?.[0].loan.property_id).toBe(DEMO_APARTMENT);
+    }
+  });
+
+  it("retirer Sam supprime sa copie, ses relevés et son prêt ; le remettre lui rend tout, compté une fois", async () => {
+    const invoke = demo(true);
+    const full = await foyerEquity(invoke);
+    const res = await edit(invoke, APT, owners(1));
+    expect(res.share).toBe(1);
+    const sam = await all(invoke, "sam");
+    expect([sam.properties, sam.property_updates, sam.loans, sam.net_worth.properties]).toEqual([[], [], [], []]);
+    near(await foyerEquity(invoke), full);
+
+    await edit(invoke, APT, owners(0.55, 0.45));
+    const back = await all(invoke, "sam");
+    const camille = await all(invoke);
+    expect(back.properties.map((p) => [p.label, p.share])).toEqual([[APT, 0.45]]);
+    expect(back.property_updates.map((u) => [u.date, u.estimated_value, u.crd])).toEqual(camille.property_updates.map((u) => [u.date, u.estimated_value, u.crd]));
+    expect(back.loans?.map((l) => [l.loan.id, l.loan.property_id])).toEqual([[DEMO_LOANS[0].id, back.properties[0].id]]);
+    near(await foyerEquity(invoke), full);
+  });
+
+  it("créer à deux, refus du serveur, rien d'écrit sur un refus", async () => {
+    const invoke = demo();
+    const created = await invoke("add_property", { label: " Chalet ", purchasePrice: 200_000, owners: owners(0.5, 0.5) });
+    expect([created.label, created.share]).toEqual(["Chalet", 0.5]);
+    expect((await all(invoke, "sam")).properties.map((p) => p.label)).toContain("Chalet");
+    const before = await all(invoke);
+    await expect(invoke("add_property", { label: "chalet", purchasePrice: 1, owners: owners(1) })).rejects.toThrow("Camille a déjà un bien « Chalet ».");
+    await expect(edit(invoke, APT, owners(0.6, 0.5))).rejects.toThrow("Total des parts : 110 %, au plus 100 %.");
+    await expect(edit(invoke, "Chalet", owners(0.5, 0.5))).rejects.toMatchObject({ status: 409 });
+    expect(await all(invoke)).toEqual(before);
   });
 });
 
