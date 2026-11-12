@@ -1,6 +1,7 @@
 import { invoke } from "../invoke-adapter";
 import { ApiError } from "../api-error";
 import type { AssetClass, Entry, Op, OperationRecord, Position, ValuationTarget } from "../types";
+import type { ToastOptions } from "../components/ui/Toast";
 
 /**
  * Les gestes sur un compte ou un bien, tels que le serveur les applique (plan
@@ -189,6 +190,31 @@ export function operationError(e: unknown, fallback = "L'opération n'a pas ét�
     return e.message;
   }
   return fallback;
+}
+
+/**
+ * La confirmation d'une écriture (toast) : `message`, et « Annuler » qui la
+ * défait (`undo`, une requête) puis relit les données. Ce qu'un bouton
+ * enregistre se voit ainsi après le clic, et se rattrape d'un geste. Une fois
+ * annulé, le toast dit ce qui a été défait : `undone`, ou la phrase que rend `undo`.
+ */
+export function writtenToast(message: string, undo: () => Promise<unknown>, reload?: () => unknown, undone?: string): ToastOptions {
+  return {
+    message,
+    undo: async () => {
+      const said = await undo();
+      await settle(async () => {
+        await reload?.();
+      });
+      return typeof said === "string" ? said : undone;
+    },
+    undoFailed: (e) => operationError(e, "Annulation impossible. Réessaie."),
+  };
+}
+
+/** Défait ce qu'un geste a créé : une opération, donc une requête. */
+export async function deleteCreated(created: Pick<OperationRecord, "id">[], o: WriteTarget = {}): Promise<void> {
+  for (const r of [...created].reverse()) await deleteOp(r.id, o);
 }
 
 /** Attend la relecture qui suit une écriture avant de fermer une feuille : une

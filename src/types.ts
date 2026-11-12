@@ -520,7 +520,13 @@ export type OpEffect =
   | { type: "avg_cost"; position_id: string; before: number; after: number; basis: number; shares?: number }
   | { type: "asset_class"; position_id: string; before: AssetClass | null }
   | { type: "total_deposits"; account_id: string; delta: number }
-  | { type: "property_update"; profile_id: string; update_id: string };
+  | { type: "property_update"; profile_id: string; update_id: string; replaced?: ReplacedStatement[] };
+
+/** Relevé du même jour remplacé par un relevé de bien, et son rang : rendu à l'annulation. */
+export interface ReplacedStatement {
+  index: number;
+  update: PropertyUpdate;
+}
 
 /** Une opération enregistrée : se modifie (PUT) ou se supprime (DELETE) d'un appel. */
 export interface OperationRecord {

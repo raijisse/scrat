@@ -25,6 +25,7 @@ import { PerfUnitProvider } from "./PerfUnitContext";
 import { OnboardingGate } from "./components/OnboardingGate";
 import { TourProvider } from "./components/tour/TourProvider";
 import { TourPanel } from "./components/tour/TourPanel";
+import { ToastProvider } from "./components/ui";
 import { IS_DEMO } from "./demo/mode";
 
 // La démo est servie par un simple serveur statique (GitHub Pages…), sans
@@ -129,19 +130,21 @@ function App() {
         >
           <PrivacyProvider>
             <PerfUnitProvider>
-              <CoinCelebration trigger={coinTrigger} />
-              {milestoneMsg && (
-                <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
-              )}
-              <AppOverlays />
-              <TourProvider>
-                <OnboardingGate />
-                <AppRoutes />
-                <TourPanel />
-              </TourProvider>
-              {serverModalOpen && (
-                <ServerSetup asModal onClose={() => setServerModalOpen(false)} />
-              )}
+              <ToastProvider>
+                <CoinCelebration trigger={coinTrigger} />
+                {milestoneMsg && (
+                  <MilestoneToast message={milestoneMsg} onDone={() => setMilestoneMsg(null)} />
+                )}
+                <AppOverlays />
+                <TourProvider>
+                  <OnboardingGate />
+                  <AppRoutes />
+                  <TourPanel />
+                </TourProvider>
+                {serverModalOpen && (
+                  <ServerSetup asModal onClose={() => setServerModalOpen(false)} />
+                )}
+              </ToastProvider>
             </PerfUnitProvider>
           </PrivacyProvider>
         </AppDataProvider>

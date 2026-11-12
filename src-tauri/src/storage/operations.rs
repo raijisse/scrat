@@ -15,6 +15,9 @@
 //! (créé au besoin) et à tous les suivants ; un total négatif est refusé, et
 //! D ne peut précéder le début de l'historique des parts du compte.
 //!
+//! Biens : un relevé par bien et par jour dans chaque copie ; un nouveau
+//! relevé remplace ceux du même jour, gardés dans son effet pour l'annulation.
+//!
 //! Annuler défait les effets en ordre inverse ; le PRU de chaque ligne
 //! touchée est rejoué dans l'ordre du journal à partir de l'opération retirée
 //! (un achat mélange, une vente garde le PRU, un relevé le fixe), sur les
@@ -24,8 +27,8 @@
 //! au bit près (annulation en ordre inverse).
 
 use super::model::{
-    latest_balance, validate_profile_id, Account, AppData, AssetClass, Effect, Entry, Exact, OpKind, Operation,
-    Position, PropertyUpdate, SharesAt, StorageError,
+    latest_balance, restore_statements, take_same_day_statements, validate_profile_id, Account, AppData, AssetClass,
+    Effect, Entry, Exact, OpKind, Operation, Position, PropertyUpdate, ReplacedStatement, SharesAt, StorageError,
 };
 use super::store::{write_with, Store, Uow};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -1048,7 +1051,71 @@ fn undo_effect(
             }
         }
         Effect::TotalDeposits { account_id, delta, exact } => undo_deposits(data, account_id, *delta, exact),
-        Effect::PropertyUpdate { update_id, .. } => data.property_updates.retain(|u| &u.id != update_id),
+        Effect::PropertyUpdate { update_id, replaced, .. } => undo_statement(data, update_id, replaced),
+    }
+    Ok(())
+}
+
+/// Retire le relevé `update_id` et rend ceux qu'il avait remplacés. Absent
+/// (remplacé depuis par un relevé du même jour) : rien n'est rendu, sinon le
+/// jour aurait deux relevés (cf. `hand_over_statement`).
+fn undo_statement(data: &mut AppData, update_id: &str, replaced: &[ReplacedStatement]) {
+    let Some(at) = data.property_updates.iter().position(|u| u.id == update_id) else { return };
+    data.property_updates.remove(at);
+    restore_statements(data, replaced);
+}
+
+/// `heir` avait remplacé le relevé `gone`, qu'on annule : il rendra à sa
+/// place, le jour où on l'annulera, ce que `gone` avait remplacé — et plus
+/// `gone`, qui reviendrait sinon orphelin de son opération. Rangs : ceux de
+/// `heir` comptent sans `gone`, puis les relevés de `gone` reprennent les
+/// leurs (comme une annulation de `gone` puis de `heir`).
+fn hand_over(heir: &[ReplacedStatement], gone: &str, gone_replaced: &[ReplacedStatement]) -> Vec<ReplacedStatement> {
+    let Some(k) = heir.iter().position(|r| r.update.id == gone) else { return heir.to_vec() };
+    let at = heir[k].index;
+    let mut out: Vec<ReplacedStatement> = heir
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != k)
+        .map(|(_, r)| {
+            let mut index = if r.index > at { r.index - 1 } else { r.index };
+            for g in gone_replaced {
+                if g.index <= index {
+                    index += 1;
+                }
+            }
+            ReplacedStatement { index, update: r.update.clone() }
+        })
+        .collect();
+    out.extend(gone_replaced.iter().cloned());
+    out.sort_by_key(|r| r.index);
+    out
+}
+
+/// Le relevé `update_id` (copie `copy`) n'est plus là : une opération du
+/// même jour l'a remplacé. Elle hérite de ce qu'il remplaçait, dans chaque
+/// journal qui l'enregistre (deux appareils : Régis annule son relevé après
+/// qu'Eva l'a remplacé, puis Eva annule le sien).
+fn hand_over_statement(uow: &mut Uow<'_>, copy: &str, update_id: &str, replaced: &[ReplacedStatement]) -> Result<(), StorageError> {
+    let lists = |o: &Operation| {
+        o.effects.iter().any(|e| {
+            matches!(e, Effect::PropertyUpdate { profile_id, replaced, .. }
+                if profile_id == copy && replaced.iter().any(|r| r.update.id == update_id))
+        })
+    };
+    let Some(heir) = uow.data(copy)?.operations.iter().find(|o| lists(o)).cloned() else { return Ok(()) };
+    for p in holders(&heir, copy) {
+        if p != copy && !uow.profile_exists(&p)? {
+            continue;
+        }
+        let Some(rec) = uow.data_mut(&p)?.operations.iter_mut().find(|o| o.id == heir.id) else { continue };
+        for e in &mut rec.effects {
+            if let Effect::PropertyUpdate { profile_id, replaced: theirs, .. } = e {
+                if profile_id == copy {
+                    *theirs = hand_over(theirs, update_id, replaced);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1102,8 +1169,10 @@ fn apply_valuation(
         if !data.properties.iter().any(|p| p.id == t.property_id) {
             return Err(invalid(format!("Bien inconnu : « {} »", t.property_id)));
         }
-        // Bien à crédit : pas de CRD saisi, l'échéancier fait foi.
+        // Bien à crédit : pas de CRD saisi, l'échéancier fait foi. Lu avant le
+        // remplacement : sans CRD saisi, celui du relevé remplacé reste.
         let crd = crate::property_equity::crd_to_store(data, &t.property_id, *date, crd);
+        let replaced = take_same_day_statements(data, &t.property_id, *date);
         let update_id = Uuid::new_v4().to_string();
         data.property_updates.push(PropertyUpdate {
             id: update_id.clone(),
@@ -1114,7 +1183,7 @@ fn apply_valuation(
             modified_at: now,
             operation_id: Some(id.clone()),
         });
-        effects.push(Effect::PropertyUpdate { profile_id: t.profile_id.clone(), update_id });
+        effects.push(Effect::PropertyUpdate { profile_id: t.profile_id.clone(), update_id, replaced });
     }
     let record = Operation {
         id,
@@ -1188,13 +1257,15 @@ fn undo(uow: &mut Uow<'_>, profile: &str, id: &str, rechain_avg: bool) -> Result
     let mut handovers = Vec::new();
     for effect in record.effects.iter().rev() {
         match effect {
-            Effect::PropertyUpdate { profile_id, update_id } => {
+            Effect::PropertyUpdate { profile_id, update_id, replaced } => {
                 // Profil supprimé depuis : rien à défaire (et rien à recréer).
                 if profile_id != profile && !uow.profile_exists(profile_id)? {
                     continue;
                 }
                 if uow.data(profile_id)?.property_updates.iter().any(|u| &u.id == update_id) {
-                    uow.data_mut(profile_id)?.property_updates.retain(|u| &u.id != update_id);
+                    undo_statement(uow.data_mut(profile_id)?, update_id, replaced);
+                } else {
+                    hand_over_statement(uow, profile_id, update_id, replaced)?;
                 }
             }
             other => undo_effect(uow.data_mut(profile)?, &kinds, &record, other, &mut handovers)?,
@@ -1531,15 +1602,28 @@ mod tests {
     }
 
     fn valuation(targets: &[(&str, &str)]) -> Op {
+        valuation_on(TODAY, 320_000.0, None, targets)
+    }
+
+    fn valuation_on(date: &str, value: f64, crd: Option<f64>, targets: &[(&str, &str)]) -> Op {
         Op::PropertyValuation {
-            date: today(),
-            estimated_value: 320_000.0,
-            crd: None,
+            date: d(date),
+            estimated_value: value,
+            crd,
             targets: targets
                 .iter()
                 .map(|(p, x)| ValuationTarget { profile_id: p.to_string(), property_id: x.to_string() })
                 .collect(),
         }
+    }
+
+    /// Relevés du bien `property` datés `date` : (id, valeur, CRD, opération).
+    fn statements_on(data: &AppData, property: &str, date: &str) -> Vec<(String, f64, Option<f64>, Option<String>)> {
+        data.property_updates
+            .iter()
+            .filter(|u| u.property_id == property && u.date == d(date))
+            .map(|u| (u.id.clone(), u.estimated_value, u.crd, u.operation_id.clone()))
+            .collect()
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -1573,6 +1657,11 @@ mod tests {
         two_operations_on_a_line_deleted_in_either_order_restore_the_initial_state,
         three_trades_deleted_in_every_order_restore_the_initial_state,
         an_identical_edit_leaves_the_lines_unchanged_and_an_edit_blends_at_its_place,
+        a_second_valuation_the_same_day_replaces_the_first_and_undo_restores_it,
+        same_day_statements_are_replaced_at_their_rank_and_restored_exactly,
+        the_old_property_update_route_replaces_the_same_day_statement,
+        undoing_a_replaced_statement_hands_its_replaced_ones_to_the_replacer,
+        undoing_the_replacer_first_then_the_replaced_restores_the_initial_state,
     );
 
     /// Achat d'une ligne déjà détenue : parts et PRU seulement.
@@ -2088,6 +2177,169 @@ mod tests {
         assert_eq!(h.fingerprint(), before);
     }
 
+    /// Incident du 12/11/2026 : un relevé enregistré sans le voir (15 h 54), puis
+    /// le bon CRD saisi à la main (19 h 45) — deux relevés le même jour. Le
+    /// second remplace le premier dans chaque copie du bien commun ; l'annuler
+    /// rend le premier tel quel.
+    fn a_second_valuation_the_same_day_replaces_the_first_and_undo_restores_it(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let initial = snapshot(s);
+        let both = [("regis", "maison"), ("eva", "maison-eva")];
+        let first = one(s, valuation_on(TODAY, 350_000.0, Some(261_526.0), &both));
+        let after_first = snapshot(s);
+        let second = one(s, valuation_on(TODAY, 350_000.0, Some(262_034.0), &both));
+        for (profile, property) in both {
+            let data = s.load_data(profile).unwrap();
+            let today_ = statements_on(&data, property, TODAY);
+            assert_eq!(today_.len(), 1, "un seul relevé du jour chez {profile}");
+            assert_eq!((today_[0].1, today_[0].2, today_[0].3.as_deref()), (350_000.0, Some(262_034.0), Some(second.id.as_str())));
+            assert_eq!(data.property_updates.len(), 2, "le relevé de juin reste chez {profile}");
+            let rec = data.operations.iter().find(|o| o.id == second.id).unwrap();
+            assert_eq!(rec.effects, second.effects, "même opération dans chaque profil");
+        }
+        // Annuler le second rend le premier, au bit près, dans chaque copie.
+        delete_operation(s, "regis", &second.id).unwrap();
+        assert_eq!(snapshot(s), after_first);
+
+        // Valeur seule sur une copie : le CRD du relevé remplacé est gardé.
+        let value_only = one(s, valuation_on(TODAY, 355_000.0, None, &[("regis", "maison")]));
+        let today_ = statements_on(&regis(s), "maison", TODAY);
+        assert_eq!((today_.len(), today_[0].1, today_[0].2), (1, 355_000.0, Some(261_526.0)));
+        let eva = s.load_data("eva").unwrap();
+        assert_eq!(statements_on(&eva, "maison-eva", TODAY)[0].3.as_deref(), Some(first.id.as_str()), "l'autre copie n'est pas visée");
+        delete_operation(s, "regis", &value_only.id).unwrap();
+        assert_eq!(snapshot(s), after_first);
+
+        delete_operation(s, "eva", &first.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    /// Données d'avant le correctif : deux relevés du bien le même jour, au
+    /// milieu d'autres. Le nouveau les remplace tous les deux ; l'annuler les
+    /// rend à leur rang (même jour : l'ordre de saisie départage).
+    fn same_day_statements_are_replaced_at_their_rank_and_restored_exactly(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let at = |id: &str, property: &str, date: &str, crd: f64| PropertyUpdate {
+            id: id.into(),
+            property_id: property.into(),
+            date: d(date),
+            estimated_value: 350_000.0,
+            crd: Some(crd),
+            modified_at: epoch(),
+            operation_id: None,
+        };
+        let mut data = regis(s);
+        data.properties.push(Property { id: "studio".into(), label: "Studio".into(), purchase_price: 90_000.0, share: 1.0, modified_at: epoch() });
+        data.property_updates = vec![
+            at("oct", "maison", "2026-10-28", 262_034.49),
+            at("faux", "maison", TODAY, 261_526.0),
+            at("studio", "studio", TODAY, 50_000.0),
+            at("bon", "maison", TODAY, 262_034.0),
+            at("juin", "maison", "2026-06-01", 265_000.0),
+        ];
+        ops::replace_data(s, "regis", data).unwrap();
+        let initial = snapshot(s);
+
+        let op = one(s, valuation_on(TODAY, 351_000.0, Some(262_034.0), &[("regis", "maison")]));
+        let data = regis(s);
+        let ids: Vec<&str> = data.property_updates.iter().map(|u| u.id.as_str()).collect();
+        assert_eq!(ids[..3], ["oct", "studio", "juin"], "seuls les relevés du jour de ce bien partent");
+        assert_eq!(statements_on(&data, "maison", TODAY).len(), 1);
+        assert_eq!(statements_on(&data, "studio", TODAY).len(), 1, "l'autre bien garde le sien");
+
+        delete_operation(s, "regis", &op.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    /// L'ancienne route (app Mac d'avant les opérations) suit la même règle.
+    fn the_old_property_update_route_replaces_the_same_day_statement(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let first = one(s, valuation_on(TODAY, 350_000.0, Some(261_526.0), &[("regis", "maison")]));
+        let u = ops::add_property_update(s, "regis", "maison".into(), today(), 350_000.0, Some(262_034.0)).unwrap();
+        let same_day = |s: &dyn Store| statements_on(&regis(s), "maison", TODAY);
+        assert_eq!(same_day(s), [(u.id.clone(), 350_000.0, Some(262_034.0), None)]);
+        // L'opération dont le relevé a été remplacé s'annule sans toucher au nouveau.
+        delete_operation(s, "regis", &first.id).unwrap();
+        assert_eq!(same_day(s), [(u.id.clone(), 350_000.0, Some(262_034.0), None)]);
+        assert!(!regis(s).operations.iter().any(|o| o.id == first.id));
+        // Deux fois par l'ancienne route : la dernière saisie, seule.
+        let v = ops::add_property_update(s, "regis", "maison".into(), today(), 352_000.0, None).unwrap();
+        assert_eq!(same_day(s), [(v.id.clone(), 352_000.0, Some(262_034.0), None)], "sans CRD : celui du relevé remplacé");
+        assert_eq!(regis(s).property_updates.len(), 2, "le relevé de juin reste");
+        // Un autre jour s'ajoute.
+        ops::add_property_update(s, "regis", "maison".into(), d("2026-11-01"), 349_000.0, Some(262_034.49)).unwrap();
+        assert_eq!(regis(s).property_updates.len(), 3);
+    }
+
+    /// Deux appareils : A (Régis, point du foyer) puis B (Eva, même bien, même
+    /// jour) qui remplace A. Régis annule A (son toast), puis Eva annule B :
+    /// les deux écritures sont défaites, le jour revient tel qu'avant A. A ne
+    /// revient pas, orphelin, avec le CRD faux de l'incident.
+    fn undoing_a_replaced_statement_hands_its_replaced_ones_to_the_replacer(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let both = [("regis", "maison"), ("eva", "maison-eva")];
+        // Un relevé du jour d'avant les opérations (ancienne route), que A remplace.
+        ops::add_property_update(s, "regis", "maison".into(), today(), 349_000.0, Some(262_100.0)).unwrap();
+        let initial = snapshot(s);
+        let a = one(s, valuation_on(TODAY, 350_000.0, Some(261_526.0), &both));
+        let b = apply_batch(s, "eva", Batch { ops: vec![valuation_on(TODAY, 350_000.0, Some(262_034.0), &both)], replaces: vec![], expected_cash: None }, today())
+            .unwrap()
+            .remove(0);
+        delete_operation(s, "regis", &a.id).unwrap();
+        // B rendra ce que A avait remplacé, dans chaque journal qui l'enregistre.
+        for (profile, property) in both {
+            let data = s.load_data(profile).unwrap();
+            assert!(!data.operations.iter().any(|o| o.id == a.id), "A sort du journal de {profile}");
+            let today_ = statements_on(&data, property, TODAY);
+            assert_eq!((today_.len(), today_[0].2), (1, Some(262_034.0)), "B reste chez {profile}");
+        }
+        let effects = |p: &str| s.load_data(p).unwrap().operations.into_iter().find(|o| o.id == b.id).unwrap().effects;
+        assert_eq!(effects("regis"), effects("eva"), "même opération dans chaque profil");
+        delete_operation(s, "eva", &b.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    /// Même chose, B annulé d'abord (ordre inverse) : A revient, puis s'annule.
+    fn undoing_the_replacer_first_then_the_replaced_restores_the_initial_state(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let both = [("regis", "maison"), ("eva", "maison-eva")];
+        let initial = snapshot(s);
+        let a = one(s, valuation_on(TODAY, 350_000.0, Some(261_526.0), &both));
+        let after_a = snapshot(s);
+        let b = apply_batch(s, "eva", Batch { ops: vec![valuation_on(TODAY, 350_000.0, Some(262_034.0), &both)], replaces: vec![], expected_cash: None }, today())
+            .unwrap()
+            .remove(0);
+        delete_operation(s, "eva", &b.id).unwrap();
+        assert_eq!(snapshot(s), after_a);
+        delete_operation(s, "regis", &a.id).unwrap();
+        assert_eq!(snapshot(s), initial);
+    }
+
+    /// Rangs d'un héritage : annuler `gone` (sans effet, remplacé) puis son
+    /// héritier redonne la liste d'avant `gone`, chaque relevé à son rang.
+    #[test]
+    fn a_hand_over_keeps_every_statement_at_its_rank() {
+        let s = |id: &str| PropertyUpdate { id: id.into(), ..update(id, "maison") };
+        let ids = |data: &AppData| data.property_updates.iter().map(|u| u.id.clone()).collect::<Vec<_>>().join(" ");
+        let at = |index: usize, id: &str| ReplacedStatement { index, update: s(id) };
+        let mut data = AppData { property_updates: ["a", "x", "p", "b", "q", "c", "y"].map(s).to_vec(), ..AppData::empty() };
+        let initial = ids(&data);
+        // `gone` remplace p et q, puis l'héritier x, y et `gone`.
+        let gone_replaced = vec![at(2, "p"), at(4, "q")];
+        data.property_updates.retain(|u| u.id != "p" && u.id != "q");
+        let heir = vec![at(1, "x"), at(4, "y"), at(5, "gone")];
+        data.property_updates.retain(|u| u.id != "x" && u.id != "y");
+        data.property_updates.push(s("heir"));
+        let handed = hand_over(&heir, "gone", &gone_replaced);
+        undo_statement(&mut data, "heir", &handed);
+        assert_eq!(ids(&data), initial);
+    }
+
     fn editing_replays_in_place_and_replaces_undoes_the_previous_step(h: &dyn Harness) {
         let s = h.store();
         setup(s);
@@ -2166,5 +2418,10 @@ mod tests {
             r#"{"type":"shares","position_id":"p","date":"2026-11-12","delta":1.5,"row_created":true}"#
         );
         assert!(serde_json::from_str::<Batch>(r#"{"ops":[{"kind":"teleport"}]}"#).is_err());
+        // Relevé de bien qui ne remplace rien : écrit comme avant le remplacement.
+        let effect = Effect::PropertyUpdate { profile_id: "regis".into(), update_id: "u".into(), replaced: vec![] };
+        let wire = r#"{"type":"property_update","profile_id":"regis","update_id":"u"}"#;
+        assert_eq!(serde_json::to_string(&effect).unwrap(), wire);
+        assert_eq!(serde_json::from_str::<Effect>(wire).unwrap(), effect);
     }
 }

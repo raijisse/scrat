@@ -7,8 +7,8 @@
 //! n'écrivent rien.
 
 use super::model::{
-    clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, validate_profile_id,
-    Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
+    clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, take_same_day_statements,
+    validate_profile_id, Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
     Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget,
 };
 use super::store::{write_with, Store};
@@ -322,7 +322,7 @@ pub fn delete_property(store: &dyn Store, profile: &str, property_id: &str) -> R
                 .effects
                 .iter()
                 .filter_map(|e| match e {
-                    Effect::PropertyUpdate { profile_id, update_id } if profile_id == profile => Some(update_id),
+                    Effect::PropertyUpdate { profile_id, update_id, .. } if profile_id == profile => Some(update_id),
                     _ => None,
                 })
                 .collect();
@@ -359,6 +359,8 @@ pub fn add_property_update(
             return Err(StorageError::Invalid(format!("Bien inconnu : « {property_id} »")));
         }
         let crd = crate::property_equity::crd_to_store(data, &property_id, date, crd);
+        // Même règle que le relevé du journal ; sans opération, rien à annuler.
+        take_same_day_statements(data, &property_id, date);
         let update = PropertyUpdate {
             id: Uuid::new_v4().to_string(),
             property_id,

@@ -809,10 +809,10 @@ mod tests {
         assert_eq!(points.len(), manual["history"].as_array().unwrap().len(), "même période");
         assert_eq!(points.last().unwrap().0, "2026-11-12");
         assert_eq!(points.last().unwrap().1, dash["net_worth"]["total"].as_f64().unwrap(), "aujourd'hui = patrimoine net");
-        // Pas de marche : le CRD est interpolé entre deux échéances, d'un jour à
-        // l'autre la courbe bouge de moins d'une demi-mensualité (quote-part 0,5).
+        // Le CRD ne baisse qu'aux échéances (tenu entre deux) : d'un jour à
+        // l'autre, la courbe bouge au plus d'une mensualité (quote-part 0,5).
         let worst = points.windows(2).map(|w| (w[1].1 - w[0].1).abs()).fold(0.0, f64::max);
-        assert!(worst < 1001.25 * 0.5 / 4.0, "plus grand écart d'un jour : {worst}");
+        assert!(worst < 1001.25 * 0.5, "plus grand écart d'un jour : {worst}");
         let last = &points[points.len() - 2..];
         assert!((last[1].1 - last[0].1).abs() < 50.0, "aucun saut le jour de la création : {last:?}");
     }

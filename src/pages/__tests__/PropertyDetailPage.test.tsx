@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route } from "react-router-dom";
 import type { DashboardData, Profile } from "../../types";
 import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
 import { ScopeContext, type ScopeValue } from "../../ScopeContext";
+import { ToastProvider } from "../../components/ui";
 
 // Foyer FICTIF de démo : l'appartement de Camille (quote-part 50 %).
 const camille = camilleJson as unknown as DashboardData;
@@ -18,6 +19,7 @@ const app = {
 vi.mock("../../AppDataContext", () => ({ useAppData: () => app }));
 
 import { PropertyDetailPage } from "../PropertyDetailPage";
+import { PropertyUpdateSheet } from "../../components/PropertyForm";
 
 const scope: ScopeValue = {
   scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: profiles, foyers: [],
@@ -77,5 +79,108 @@ describe("Fiche bien", () => {
       }],
     ]);
     expect(reload).toHaveBeenCalled();
+  });
+});
+
+describe("Fiche bien — ce qui est enregistré se voit et se défait", () => {
+  const renderWithToasts = (path = `/patrimoine/biens/${id}`) =>
+    render(
+      <ScopeContext.Provider value={scope}>
+        <MemoryRouter initialEntries={[path]}>
+          <ToastProvider>
+            <Routes>
+              <Route path="/patrimoine/biens/:propertyId" element={<PropertyDetailPage />} />
+            </Routes>
+          </ToastProvider>
+        </MemoryRouter>
+      </ScopeContext.Provider>,
+    );
+
+  it("enregistrer : « Estimation du … enregistrée » et Annuler, qui la défait en une requête puis relit", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "apply_operation" ? [{ id: "op-new" }] : true));
+    renderWithToasts();
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
+    fireEvent.change(within(sheet).getByLabelText("Date de l'estimation"), { target: { value: "2026-11-12" } });
+    await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+    const toast = screen.getByRole("status");
+    expect(toast).toHaveTextContent("Estimation du 12 nov. 2026 enregistrée");
+    invokeMock.mockClear();
+    reload.mockClear();
+    await act(async () => { fireEvent.click(within(toast).getByRole("button", { name: "Annuler" })); });
+    expect(invokeMock.mock.calls).toEqual([["delete_operation", { profileId: "camille", operationId: "op-new" }]]);
+    expect(reload).toHaveBeenCalled();
+    expect(toast).toHaveTextContent("Estimation du 12 nov. 2026 retirée");
+  });
+
+  it("Entrée passe au champ suivant (date, valeur, restant dû) sans enregistrer ; seul le dernier enregistre", async () => {
+    invokeMock.mockImplementation(async () => [{ id: "op-new" }]);
+    const last = { id: "u", property_id: "studio", date: "2026-10-28", estimated_value: 187000, crd: 118762.22 };
+    render(<PropertyUpdateSheet profileId="camille" propertyId="studio" label="Studio" last={last} currency="EUR" onClose={() => {}} onSaved={() => {}} />);
+    const enter = async (el: HTMLElement) => {
+      await act(async () => {
+        if (fireEvent.keyDown(el, { key: "Enter", code: "Enter" })) fireEvent.submit(document.getElementById("property-update")!);
+      });
+    };
+    const date = screen.getByLabelText("Date de l'estimation");
+    const value = screen.getByLabelText("Valeur estimée du bien");
+    const crd = screen.getByLabelText("Capital restant dû");
+    expect([date, value, crd].map((el) => el.getAttribute("enterkeyhint"))).toEqual(["next", "next", "done"]);
+    await enter(date);
+    expect(document.activeElement).toBe(value);
+    fireEvent.change(value, { target: { value: "192 000" } });
+    await enter(value);
+    expect(document.activeElement).toBe(crd);
+    expect(invokeMock).not.toHaveBeenCalled();
+    await enter(crd);
+    expect(invokeMock.mock.calls[0][1].ops[0]).toMatchObject({ estimated_value: 192000, crd: 118762.22 });
+  });
+
+  it("bien commun : l'estimation vise chaque copie, en une opération que le toast annule d'un coup", async () => {
+    const sam = { id: "sam", name: "Sam", color: "" };
+    const household = { id: "h", label: "Foyer", parts: 2, declarants: [{ profile_id: "camille", taxable_income: 0 }, { profile_id: "sam", taxable_income: 0 }] };
+    Object.assign(app, { profiles: [...profiles, sam], households: [household] });
+    invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string }) => {
+      if (cmd === "get_all_data" && args?.profileId === "sam") return { properties: [{ ...camille.properties[0], id: "sam-apt" }] };
+      return cmd === "apply_operation" ? [{ id: "op-new" }] : true;
+    });
+    try {
+      renderWithToasts();
+      fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+      const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
+      await act(async () => {});
+      await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+      const writes = invokeMock.mock.calls.filter(([c]) => c === "apply_operation");
+      expect(writes).toHaveLength(1);
+      expect(writes[0][1].ops[0].targets).toEqual([{ profile_id: "camille", property_id: id }, { profile_id: "sam", property_id: "sam-apt" }]);
+      invokeMock.mockClear();
+      await act(async () => { fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Annuler" })); });
+      expect(invokeMock.mock.calls.filter(([c]) => c !== "get_all_data")).toEqual([["delete_operation", { profileId: "camille", operationId: "op-new" }]]);
+    } finally {
+      Object.assign(app, { profiles, households: undefined });
+    }
+  });
+
+  it("une date qui a déjà son estimation : la feuille dit qu'elle la remplace", () => {
+    renderWithToasts();
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const sheet = screen.getByRole("dialog", { name: "Mettre à jour le bien" });
+    expect(within(sheet).queryByText(/Remplace/)).toBeNull();
+    fireEvent.change(within(sheet).getByLabelText("Date de l'estimation"), { target: { value: "2026-10-01" } });
+    expect(within(sheet).getByText("Remplace l'estimation du 1er oct. 2026.")).toBeInTheDocument();
+  });
+
+  it("pré-rempli au centime : enregistrer sans rien toucher réécrit le dernier relevé tel quel", async () => {
+    invokeMock.mockImplementation(async () => [{ id: "op-new" }]);
+    const last = { id: "u", property_id: "studio", date: "2026-10-28", estimated_value: 187000.5, crd: 118762.22 };
+    render(<PropertyUpdateSheet profileId="camille" propertyId="studio" label="Studio" last={last} currency="EUR" onClose={() => {}} onSaved={() => {}} />);
+    expect((screen.getByLabelText("Capital restant dû") as HTMLInputElement).value).toBe("118762,22");
+    await act(async () => { fireEvent.submit(document.getElementById("property-update")!); });
+    expect(invokeMock.mock.calls[0][1].ops[0]).toMatchObject({ estimated_value: 187000.5, crd: 118762.22 });
+  });
+
+  it("« Ajoute le prêt » (lien du point) ouvre directement l'ajout du prêt", () => {
+    renderWithToasts(`/patrimoine/biens/${id}?pret=ajouter`);
+    expect(screen.getByRole("dialog", { name: "Ajouter un prêt" })).toBeInTheDocument();
   });
 });

@@ -1859,6 +1859,24 @@ mod tests {
         assert_eq!(data.accounts[0].total_deposits, Some(0.0));
     }
 
+    /// L'ancienne app Mac relève un bien par POST /api/property-update : deux
+    /// relevés le même jour n'en laissent qu'un, le dernier.
+    #[tokio::test]
+    async fn the_old_property_update_route_keeps_one_statement_a_day() {
+        let t = TestServer::new("property-update-same-day");
+        known_profile(&t, "regis");
+        let maison = ops::add_property(t.store(), "regis", "Maison".into(), 300_000.0, 1.0).unwrap();
+        let router = t.router("owner-token");
+        for (value, crd) in [(350_000.0, 261_526.0), (350_000.0, 262_034.0)] {
+            let body = format!(r#"{{"property_id":"{}","date":"2026-11-12","estimated_value":{value},"crd":{crd}}}"#, maison.id);
+            let resp = router.clone().oneshot(owner_req("POST", "/api/property-update/regis", &body)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+        let data = t.store().load_data("regis").unwrap();
+        let same_day: Vec<_> = data.property_updates.iter().map(|u| (u.date.to_string(), u.crd)).collect();
+        assert_eq!(same_day, [("2026-11-12".to_string(), Some(262_034.0))]);
+    }
+
     #[tokio::test]
     async fn loan_routes_are_owner_only_and_mapped_to_http_statuses() {
         let t = TestServer::new("loans-http");

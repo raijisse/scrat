@@ -86,7 +86,7 @@ export function PointIntro({
                   <span className="pt-item-label">{s.label}</span>
                   <span className="pt-item-sub">
                     {s.kind === "property" ? (
-                      <>valeur et capital restant dû{s.lastDate ? ` · au ${fmtDate(s.lastDate)}` : ""}</>
+                      <>{s.loanCrd != null ? "valeur" : "valeur et capital restant dû"}{s.lastDate ? ` · au ${fmtDate(s.lastDate)}` : ""}</>
                     ) : (
                       <>
                         {s.lastDate ? `au ${fmtDate(s.lastDate)}` : "jamais mis à jour"}

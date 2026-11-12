@@ -1,23 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { useScope, useWriteProfile } from "../../ScopeContext";
+import type { ValuationTarget } from "../../types";
+import { ApiError } from "../../api-error";
 import { lastPointDate } from "../../utils/accountRecency";
 import { localIsoDate } from "../../utils/dates";
 import { decompose } from "../../utils/growth";
 import { annualObjectives } from "../../utils/objectives";
-import { Button, Callout, Sheet } from "../ui";
+import { Button, Callout, enterToNextField, Sheet, useToast } from "../ui";
+import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
+import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
-  buildPointSteps, monthName, pointTitle, type OwnerCtx, type PointStep,
+  buildPointSteps, monthName, pointTitle, stepLabels, type OwnerCtx, type PointStep,
 } from "./pointModel";
-import { saveStep, type SavedStep } from "./pointWrites";
+import { saveStep, undoStep, type SavedStep, type StepValues } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
-import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, unchangedValues, type StepDraft } from "./PointStepForms";
+import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, type StepDraft } from "./PointStepForms";
 import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
-import { fmtPct } from "../../utils/format";
-import { operationError } from "../../utils/operations";
+import { STEP_GUARD_MS, stepClock } from "./stepGuard";
+import { fmtDate, fmtPct } from "../../utils/format";
+import { operationError, writtenToast } from "../../utils/operations";
 import "./Point.css";
 
 type Phase = "intro" | "step" | "saving" | "recap";
@@ -26,6 +31,13 @@ interface Before {
   net: number;
   members: Record<string, number>;
   annualPct: number | null;
+}
+
+/** Une écriture d'une étape, et la saisie qui l'a produite. Refaite (Retour),
+ *  l'étape empile une version ; l'annuler rétablit la précédente. */
+interface Version {
+  saved: SavedStep;
+  draft: StepDraft;
 }
 
 /**
@@ -42,6 +54,7 @@ export function PointFlow() {
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
   const offline = reason === "offline" || reason === "lecture";
   const navigate = useNavigate();
+  const toast = useToast();
 
   const now = useMemo(() => new Date(), []);
   const today = localIsoDate(now);
@@ -68,19 +81,51 @@ export function PointFlow() {
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, StepDraft>>({});
   const [states, setStates] = useState<Record<string, "done" | "skipped">>({});
-  // Ce que chaque étape a écrit (ref : relu juste après l'écriture, avant le rendu).
-  const saved = useRef<Record<string, SavedStep>>({});
+  // Ce que chaque étape a écrit, version par version (ref : relu juste après
+  // l'écriture, avant le rendu). La dernière fait foi.
+  const versions = useRef<Record<string, Version[]>>({});
   const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
+  const [undoing, setUndoing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmQuit, setConfirmQuit] = useState(false);
+  // Où mène « Quitter » une fois confirmé ; null : pas de confirmation ouverte.
+  const [quitTo, setQuitTo] = useState<string | null>(null);
   const startedAt = useRef(0);
   const [elapsed, setElapsed] = useState(0);
   const before = useRef<Before | null>(null);
   const [version, setVersion] = useState(0);
 
   const list = steps ?? [];
+  const labels = useMemo(() => stepLabels(list, isFoyer, names), [list, isFoyer, names]);
   const step: PointStep | undefined = list[index];
-  const draft = step ? drafts[step.key] ?? initialDraft(step, today) : undefined;
+  const draft = step ? drafts[step.key] ?? initialDraft(step) : undefined;
+  const latest = (key: string): Version | undefined => {
+    const stack = versions.current[key] ?? [];
+    return stack[stack.length - 1];
+  };
+
+  // Garde-fou : l'instant où l'étape (ou la phase) est apparue (stepGuard.ts).
+  const shownAt = useRef(0);
+  useLayoutEffect(() => {
+    shownAt.current = stepClock.now();
+  }, [phase, index]);
+  const tooSoon = () => stepClock.now() - shownAt.current < STEP_GUARD_MS;
+
+  // Vue profil : la copie d'un bien commun chez l'autre déclarant est relevée
+  // par la même opération (en foyer, l'étape a déjà les deux copies).
+  const coIds = useMemo(
+    () => (isFoyer ? [] : coDeclarantIds(data.households ?? [], profiles, ctx.profileId)),
+    [isFoyer, data.households, profiles, ctx.profileId],
+  );
+  const coKey = coIds.join("|");
+  const coData = useRef<Promise<CoOwnerData>>(Promise.resolve({}));
+  useEffect(() => {
+    coData.current = coKey ? fetchCoOwnerData(coKey.split("|")) : Promise.resolve({});
+  }, [coKey]);
+  const coOwnersOf = async (s: PointStep): Promise<ValuationTarget[] | undefined> =>
+    s.kind === "property" && coKey ? coOwnerTargets(s.label, await coData.current) : undefined;
+  const write = async (s: PointStep, values: StepValues, replaces?: string[]) =>
+    saveStep(s, values, { current: currentProfile, today, replaces, coOwners: await coOwnersOf(s) });
 
   const annualPct = useCallback(
     () => annualObjectives({ accounts, entries, account_history: data.accountHistory, projection }, now.getFullYear()).total?.pct ?? null,
@@ -99,14 +144,17 @@ export function PointFlow() {
     setPhase("step");
   };
 
-  const leave = useCallback(() => {
-    if (Object.keys(saved.current).length > 0) void reload();
-    navigate("/");
-  }, [reload, navigate]);
+  const leave = useCallback(
+    (to = "/") => {
+      if (Object.values(versions.current).some((v) => v.length > 0)) void reload();
+      navigate(to);
+    },
+    [reload, navigate],
+  );
 
   const finish = useCallback(async () => {
     setElapsed(Date.now() - startedAt.current);
-    if (Object.keys(saved.current).length === 0) {
+    if (!Object.values(versions.current).some((v) => v.length > 0)) {
       navigate("/");
       return;
     }
@@ -126,31 +174,91 @@ export function PointFlow() {
     [index, list.length, finish],
   );
 
-  const validate = async (values = step && draft ? readDraft(step, draft, today) : null) => {
-    if (!step) return;
+  /**
+   * Défait la dernière écriture de l'étape `key` (`res`). Refaite après un
+   * Retour : la version d'avant est réécrite à sa place, en une requête (la
+   * défaire entièrement retirait aussi le relevé d'origine). Sinon, l'opération
+   * est supprimée. Rend ce qui a été défait, pour le dire.
+   */
+  const undoVersion = async (key: string, res: SavedStep): Promise<string> => {
+    const stack = versions.current[key] ?? [];
+    if (latest(key)?.saved !== res) throw new ApiError(409, "Ce relevé a été modifié depuis.");
+    const label = labels[list.findIndex((s) => s.key === key)] ?? key;
+    const prev: Version | undefined = stack[stack.length - 2];
+    const s = list.find((x) => x.key === key);
+    if (prev && s) {
+      const back = await write(s, prev.saved.values, res.operationIds);
+      versions.current = { ...versions.current, [key]: [...stack.slice(0, -2), { saved: back, draft: prev.draft }] };
+      setDrafts((d) => ({ ...d, [key]: prev.draft }));
+      return `${label} : relevé précédent rétabli`;
+    }
+    await undoStep(res);
+    const { [key]: _gone, ...rest } = versions.current;
+    versions.current = rest;
+    setStates(({ [key]: _was, ...others }) => others);
+    return `Relevé de ${label} retiré`;
+  };
+
+  /** Annuler (toast) : défait l'écriture ; plus rien d'enregistré, on revient à l'étape. */
+  const undoFromToast = async (key: string, res: SavedStep): Promise<string> => {
+    const said = await undoVersion(key, res);
+    if (!latest(key)) {
+      setIndex(Math.max(0, list.findIndex((s) => s.key === key)));
+      setError(null);
+      setPhase("step");
+    }
+    return said;
+  };
+
+  /** Annuler (une ligne du récap) : défait, relit, et le récap se met à jour. */
+  const undoFromRecap = async (key: string) => {
+    const res = latest(key)?.saved;
+    if (!res || undoing) return;
+    setUndoing(key);
+    try {
+      const said = await undoVersion(key, res);
+      await reload();
+      setVersion((v) => v + 1);
+      toast.show({ message: said });
+    } catch (e) {
+      toast.show({ message: operationError(e, "Annulation impossible. Réessaie.") });
+    } finally {
+      setUndoing(null);
+    }
+  };
+
+  const validate = async () => {
+    // Un geste qui suit de trop près l'apparition de l'étape visait l'écran
+    // d'avant : il n'enregistre pas une étape jamais vue.
+    if (!step || !draft || writing.current || tooSoon()) return;
+    const values = readDraft(step, draft, today);
     if (!values) {
       setError("Un montant est illisible : corrige-le pour continuer.");
       return;
     }
+    writing.current = true;
     setBusy(true);
     try {
-      const res = await saveStep(step, values, { current: currentProfile, today, replaces: saved.current[step.key]?.operationIds });
-      saved.current = { ...saved.current, [step.key]: res };
-      advance(step.key, "done");
+      const res = await write(step, values, latest(step.key)?.saved.operationIds);
+      versions.current = { ...versions.current, [step.key]: [...(versions.current[step.key] ?? []), { saved: res, draft }] };
+      const key = step.key;
+      toast.show(writtenToast(`${labels[index]} : relevé du ${fmtDate(today)} enregistré`, () => undoFromToast(key, res), reload));
+      advance(key, "done");
     } catch (e) {
       console.error("[scrat] point : écriture refusée", e);
       setError(operationError(e, "Échec de l'enregistrement — réessaie."));
     } finally {
+      writing.current = false;
       setBusy(false);
     }
   };
 
-  const dirty = phase === "step" && step && draft ? isDirty(step, draft, today) && !states[step.key] : false;
-  const quit = useCallback(() => (dirty ? setConfirmQuit(true) : leave()), [dirty, leave]);
+  const dirty = phase === "step" && step && draft ? isDirty(step, draft) && !states[step.key] : false;
+  const quit = useCallback((to = "/") => (dirty ? setQuitTo(to) : leave(to)), [dirty, leave]);
 
   // Échap = quitter (confirmation si la saisie en cours n'est pas enregistrée).
   useEffect(() => {
-    if (phase !== "step" || confirmQuit) return;
+    if (phase !== "step" || quitTo != null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -159,7 +267,7 @@ export function PointFlow() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, quit, confirmQuit]);
+  }, [phase, quit, quitTo]);
 
   // Récap : objectifs par personne (foyer : chaque membre relu pour son objectif long terme).
   const memberData = useMemberData(phase === "recap" && isFoyer ? memberOrder : [], version);
@@ -191,7 +299,7 @@ export function PointFlow() {
           offline={offline}
           reader={reason === "lecture"}
           onStart={start}
-          onLeave={leave}
+          onLeave={() => leave()}
           onRedoAll={() => {
             setAll(true);
             setSteps(null);
@@ -253,6 +361,9 @@ export function PointFlow() {
           breakdown={breakdown}
           steps={list}
           savedKeys={savedKeys}
+          recorded={Object.fromEntries(Object.entries(versions.current).flatMap(([k, v]) => (v.length ? [[k, v[v.length - 1].saved.values]] : [])))}
+          onUndo={(key) => void undoFromRecap(key)}
+          undoing={undoing}
           equity={{ properties, property_updates: propertyUpdates, loans }}
           elapsedMs={elapsed}
           today={today}
@@ -287,26 +398,27 @@ export function PointFlow() {
         ]
           .filter(Boolean)
           .join(" · ");
-  const last = index === list.length - 1;
 
   return (
     <PointFrame label={pointTitle(now)}>
       <PointTop
         title={pointTitle(now)}
-        onClose={quit}
+        onClose={() => quit()}
         action={
-          <button type="button" className="pt-link" onClick={quit}>
+          <button type="button" className="pt-link" onClick={() => quit()}>
             Plus tard
           </button>
         }
       />
       <PointProgress states={stepStates} />
+      {/* Entrée : champ suivant ; seul le dernier champ enregistre (enterToNextField). */}
       <form
         className="pt-body"
         onSubmit={(e) => {
           e.preventDefault();
           if (!busy) void validate();
         }}
+        onKeyDown={enterToNextField}
         noValidate
       >
         <div className="pt-stepnav">
@@ -316,9 +428,6 @@ export function PointFlow() {
           <span className="pt-stepnav-links">
             <button type="button" className="pt-link pt-link--muted" onClick={() => (index > 0 ? setIndex(index - 1) : setPhase("intro"))}>
               Retour
-            </button>
-            <button type="button" className="pt-link pt-link--muted" onClick={() => advance(step.key, states[step.key] === "done" ? "done" : "skipped")}>
-              Passer
             </button>
           </span>
         </div>
@@ -336,35 +445,37 @@ export function PointFlow() {
           <PortfolioForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} />
         )}
         {step.kind === "property" && draft.kind === "property" && (
-          <PropertyForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} />
+          <PropertyForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} onLeaveTo={quit} />
         )}
         {error && (
           <Callout tone="warn" icon="alert">
             {error}
           </Callout>
         )}
-        {/* Soumis par Entrée depuis n'importe quel champ. */}
+        {/* Soumis par Entrée depuis le dernier champ. */}
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>
+      {/* Deux gestes, deux effets : Passer n'écrit rien ; Enregistrer écrit
+          exactement les champs affichés (pré-remplis du dernier relevé). */}
       <PointActions>
-        <Button variant="secondary" size="lg" disabled={busy} onClick={() => void validate(unchangedValues(step, today))}>
-          {step.kind === "property" ? "Valeur inchangée" : "Inchangé"}
+        <Button variant="secondary" size="lg" disabled={busy} onClick={() => advance(step.key, states[step.key] === "done" ? "done" : "skipped")}>
+          Passer
         </Button>
         <Button variant="primary" size="lg" iconEnd="arrow" disabled={busy} onClick={() => void validate()} className="pt-next-btn">
-          {busy ? "Enregistrement…" : last ? "Terminer" : "Suivant"}
+          {busy ? "Enregistrement…" : "Enregistrer"}
         </Button>
       </PointActions>
       <Sheet
-        open={confirmQuit}
-        onClose={() => setConfirmQuit(false)}
+        open={quitTo != null}
+        onClose={() => setQuitTo(null)}
         title="Quitter le point ?"
         description="Les comptes validés sont enregistrés ; tu reprendras où tu en étais."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setConfirmQuit(false)}>
+            <Button variant="secondary" onClick={() => setQuitTo(null)}>
               Continuer
             </Button>
-            <Button variant="danger" onClick={leave}>
+            <Button variant="danger" onClick={() => leave(quitTo ?? "/")}>
               Quitter
             </Button>
           </>

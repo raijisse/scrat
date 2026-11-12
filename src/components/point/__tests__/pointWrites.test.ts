@@ -80,7 +80,7 @@ describe("saveStep : une étape = une requête", () => {
         { id: "sam:apt2", localId: "apt2", profileId: "sam", share: 0.5 },
         { id: "camille:apt", localId: "apt", profileId: "camille", share: 0.5 },
       ],
-      share: 1, lastValue: 322500, lastCrd: 199510, crdMonthly: 690, loanCrd: null,
+      share: 1, lastValue: 322500, lastCrd: 199510, loanCrd: null,
     };
     await saveStep(apt, { kind: "property", value: 325000, crd: 198600 }, ctx);
     expect(calls).toEqual([
@@ -92,5 +92,19 @@ describe("saveStep : une étape = une requête", () => {
         }],
       }],
     ]);
+  });
+
+  it("bien commun en vue profil : les copies des co-propriétaires sont visées aussi (incident du 12/11/2026)", async () => {
+    const rp: PropertyStep = {
+      kind: "property", key: "bien:rp", label: "Résidence principale", owners: ["regis"], lastDate: "2026-10-28", value: 0,
+      refs: [{ id: "rp", localId: "rp", profileId: "regis", share: 0.55 }],
+      share: 0.55, lastValue: 350000, lastCrd: 262034.49, loanCrd: null,
+    };
+    const coOwners = [{ profile_id: "eva", property_id: "rp-eva" }, { profile_id: "regis", property_id: "rp" }];
+    await saveStep(rp, { kind: "property", value: 350000, crd: 262034 }, { current: "regis", today: "2026-11-12", coOwners });
+    expect(calls[0][1]).toMatchObject({
+      profileId: "regis",
+      ops: [{ targets: [{ profile_id: "regis", property_id: "rp" }, { profile_id: "eva", property_id: "rp-eva" }] }],
+    });
   });
 });
