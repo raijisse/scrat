@@ -1,6 +1,6 @@
 use crate::{aggregation, net_worth, projection, quotes, storage};
 use axum::{
-    extract::{rejection::RawPathParamsRejection, Extension, Path, Query, RawPathParams, Request, State as AxumState},
+    extract::{rejection::RawPathParamsRejection, Extension, MatchedPath, Path, Query, RawPathParams, Request, State as AxumState},
     http::StatusCode,
     middleware::{self, Next},
     response::Response,
@@ -169,6 +169,30 @@ pub enum Scope {
     ReadOnly,
 }
 
+/// Ce qu'un appel peut voir. Propriétaire et liens d'avant le périmètre :
+/// tout (`profiles == None`). Lien limité : ces profils seulement — un
+/// profil, ou les déclarants d'un foyer (`household`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Perimeter {
+    pub profiles: Option<Vec<String>>,
+    pub household: Option<String>,
+}
+
+impl Perimeter {
+    pub fn allows(&self, profile: &str) -> bool {
+        self.profiles.as_ref().map_or(true, |ids| ids.iter().any(|p| p == profile))
+    }
+    pub fn is_limited(&self) -> bool {
+        self.profiles.is_some()
+    }
+}
+
+/// Routes sans {profile} qu'un lien limité peut lire : elles ne disent rien
+/// des autres profils (la liste des profils est filtrée par get_profiles).
+/// Tout le reste sans {profile} lui est refusé (cours de tous les profils,
+/// partages, export…).
+const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker"];
+
 #[derive(Deserialize)]
 struct TokenQuery {
     token: Option<String>,
@@ -177,6 +201,8 @@ struct TokenQuery {
 async fn auth_middleware(
     AxumState(expected_token): AxumState<Arc<String>>,
     Query(query): Query<TokenQuery>,
+    matched: Option<MatchedPath>,
+    params: Result<RawPathParams, RawPathParamsRejection>,
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
@@ -190,14 +216,23 @@ async fn auth_middleware(
     });
     let provided = provided.ok_or(StatusCode::UNAUTHORIZED)?;
 
-    let scope = if provided == *expected_token {
-        Scope::Owner
+    let (scope, perimeter) = if provided == *expected_token {
+        (Scope::Owner, Perimeter::default())
     } else {
         let shares = storage::load_shares().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        match shares.find_valid(&provided, chrono::Utc::now()) {
-            Some(_) => Scope::ReadOnly,
-            None => return Err(StatusCode::UNAUTHORIZED),
-        }
+        let Some(share) = shares.find_valid(&provided, chrono::Utc::now()) else {
+            return Err(StatusCode::UNAUTHORIZED);
+        };
+        let households = if share.household_id.is_some() {
+            storage::load_households().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.households
+        } else {
+            Vec::new()
+        };
+        let perimeter = Perimeter {
+            profiles: share.visible_profiles(&households),
+            household: share.household_id.clone(),
+        };
+        (Scope::ReadOnly, perimeter)
     };
 
     if scope == Scope::ReadOnly
@@ -212,7 +247,29 @@ async fn auth_middleware(
         return Err(StatusCode::FORBIDDEN);
     }
 
+    // Lien limité : chaque {profile} du chemin doit être dans son périmètre
+    // (403 avant même de savoir si le profil existe : rien à énumérer), et
+    // une route sans {profile} doit être explicitement lisible.
+    if perimeter.is_limited() {
+        let mut has_profile = false;
+        if let Ok(params) = &params {
+            for (key, value) in params {
+                if key == "profile" {
+                    has_profile = true;
+                    if !perimeter.allows(value) {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                }
+            }
+        }
+        let path = matched.as_ref().map(|m| m.as_str()).unwrap_or_default();
+        if !has_profile && !LIMITED_GLOBAL_ROUTES.contains(&path) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+
     req.extensions_mut().insert(scope);
+    req.extensions_mut().insert(perimeter);
     Ok(next.run(req).await)
 }
 
@@ -256,9 +313,25 @@ async fn profile_guard(
 // GET handlers
 // ---------------------------------------------------------------------------
 
-async fn get_profiles() -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+async fn get_profiles(
+    Extension(perimeter): Extension<Perimeter>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let config = storage::load_profiles().map_err(storage_err)?;
-    Ok(Json(config.profiles))
+    let visible: Vec<_> = config.profiles.into_iter().filter(|p| perimeter.allows(&p.id)).collect();
+    Ok(Json(visible))
+}
+
+/// Qui appelle : le propriétaire, ou un lien de partage (lecture seule) avec
+/// son périmètre. Le front s'y règle (boutons d'écriture, Réglages).
+async fn get_whoami(
+    Extension(scope): Extension<Scope>,
+    Extension(perimeter): Extension<Perimeter>,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "owner": scope == Scope::Owner,
+        "profile_ids": perimeter.profiles,
+        "household_id": perimeter.household,
+    }))
 }
 
 async fn get_accounts(
@@ -331,13 +404,28 @@ async fn post_currency(
 
 async fn get_all_data(
     Extension(scope): Extension<Scope>,
+    Extension(perimeter): Extension<Perimeter>,
     Path(profile): Path<String>,
     AxumState(cache): AxumState<quotes::QuoteCache>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    let result = crate::commands::build_dashboard_data(&profile, &cache, scope)
+    let mut result = crate::commands::build_dashboard_data(&profile, &cache, scope)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    restrict_households(&mut result, &perimeter);
     Ok(Json(result))
+}
+
+/// Un foyer porte les revenus et les versements PER de chaque déclarant :
+/// un lien limité à un profil ne voit aucun foyer (le conjoint resterait
+/// visible), un lien foyer ne voit que le sien.
+fn restrict_households(data: &mut crate::commands::DashboardData, perimeter: &Perimeter) {
+    if !perimeter.is_limited() {
+        return;
+    }
+    let keep = |id: &str| perimeter.household.as_deref() == Some(id);
+    data.households.retain(|h| keep(&h.id));
+    data.tax_savings.retain(|s| keep(&s.household_id));
+    data.ceiling_status.retain(|c| keep(&c.household_id));
 }
 
 // ---------------------------------------------------------------------------
@@ -406,11 +494,17 @@ async fn post_entries(
 }
 
 async fn get_simulate_per(
+    Extension(perimeter): Extension<Perimeter>,
     Path(_profile): Path<String>,
     Query(q): Query<SimulatePerQuery>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     // Read-only PER simulation ("si je verse en plus"). Households are global,
     // so the profile path segment is accepted for URL consistency but unused.
+    // Un lien limité ne simule que pour le foyer qu'il partage (le résultat
+    // dépend des revenus de chaque déclarant).
+    if perimeter.is_limited() && perimeter.household.as_deref() != Some(q.household_id.as_str()) {
+        return Err((StatusCode::FORBIDDEN, "hors du périmètre de ce lien".into()));
+    }
     let sim = crate::commands::tax::simulate_per(&q.household_id, q.extra)
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(sim))
@@ -647,6 +741,20 @@ struct CreateShareReq {
     label: String,
     #[serde(default)]
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Exactement une cible : un profil, ou un foyer.
+    #[serde(default)]
+    profile_id: Option<String>,
+    #[serde(default)]
+    household_id: Option<String>,
+}
+
+/// Cible d'un nouveau lien : un profil ou un foyer, jamais « tout ».
+pub fn share_target(profile_id: Option<String>, household_id: Option<String>) -> Result<storage::ShareTarget, String> {
+    match (profile_id.filter(|p| !p.is_empty()), household_id.filter(|h| !h.is_empty())) {
+        (Some(p), None) => Ok(storage::ShareTarget::Profile(p)),
+        (None, Some(h)) => Ok(storage::ShareTarget::Household(h)),
+        _ => Err("Un lien de partage vise un profil ou un foyer.".into()),
+    }
 }
 
 async fn post_shares(
@@ -654,7 +762,8 @@ async fn post_shares(
     Json(body): Json<CreateShareReq>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
-    let share = storage::add_share(body.label, body.expires_at).map_err(storage_err)?;
+    let target = share_target(body.profile_id, body.household_id).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let share = storage::add_share(body.label, body.expires_at, target).map_err(storage_err)?;
     Ok(Json(share))
 }
 
@@ -797,6 +906,7 @@ pub fn build_router(token: String, quote_cache: quotes::QuoteCache, dist_dir: Op
     let api = Router::new()
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles", post(post_profile))
+        .route("/api/whoami", get(get_whoami))
         .route("/api/profiles/{id}", axum::routing::put(put_profile).delete(delete_profile_handler))
         .route("/api/accounts/{profile}", get(get_accounts))
         .route("/api/projection/{profile}", get(get_projection_handler))
@@ -989,6 +1099,191 @@ mod tests {
         storage::add_profile(storage::Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
     }
 
+    /// Un lien d'avant le périmètre (ni profil ni foyer), tel qu'il existe
+    /// encore dans shares.json : on ne peut plus en créer par l'API.
+    fn legacy_share(label: String, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> storage::ShareToken {
+        let token = storage::ShareToken {
+            id: format!("legacy-{label}"),
+            token: format!("legacy-token-{label}"),
+            label,
+            created_at: chrono::Utc::now(),
+            expires_at,
+            profile_id: None,
+            household_id: None,
+        };
+        let mut shares = storage::load_shares().unwrap();
+        shares.tokens.push(token.clone());
+        storage::save_shares(&shares).unwrap();
+        token
+    }
+
+    fn get_as(uri: &str, token: &str) -> Request<Body> {
+        Request::builder()
+            .method("GET").uri(uri)
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty()).unwrap()
+    }
+
+    async fn body_text(resp: axum::response::Response) -> String {
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn decl(p: &str) -> storage::Declarant {
+        storage::Declarant { profile_id: p.into(), taxable_income: 42_000.0, ceiling_mode: Default::default(), ceiling_amount: None }
+    }
+
+    /// Trois profils ; eva et regis forment le foyer « f ».
+    fn three_profiles_and_a_household() {
+        for p in ["eva", "regis", "bianca"] {
+            known_profile(p);
+        }
+        storage::set_household(storage::Household {
+            id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
+            mutualize_ceilings: false, modified_at: chrono::Utc::now(),
+        }).unwrap();
+    }
+
+    // --- Liens de partage limités (comm04) ---
+
+    #[tokio::test]
+    async fn profile_share_reads_its_profile_only() {
+        let (_dir, _guard) = set_temp_data_dir("share-profile-perimeter");
+        three_profiles_and_a_household();
+        let share = storage::add_share("Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        for uri in ["/api/all/eva", "/api/accounts/eva", "/api/portfolio/eva/acc", "/api/search-ticker?q=cw8"] {
+            let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
+            assert_ne!(resp.status(), StatusCode::FORBIDDEN, "{uri} doit rester lisible");
+        }
+        // Hors périmètre : 403, profil connu ou non (rien à énumérer).
+        for uri in [
+            "/api/all/regis", "/api/accounts/bianca", "/api/portfolio/regis/acc", "/api/net-worth/regis",
+            "/api/all/zzz", "/api/accounts/..%2F..%2Fescaped", "/api/quotes", "/api/shares", "/api/export",
+            "/api/simulate-per/eva?household_id=f&extra=100",
+        ] {
+            let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn profile_share_lists_only_its_profile_and_sees_no_household() {
+        let (_dir, _guard) = set_temp_data_dir("share-profile-lists");
+        three_profiles_and_a_household();
+        let share = storage::add_share("Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let resp = router.clone().oneshot(get_as("/api/profiles", &share.token)).await.unwrap();
+        let profiles: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        let ids: Vec<_> = profiles.as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(ids, ["eva"]);
+
+        // Le foyer porte les revenus du conjoint : jamais vu par un lien « profil ».
+        let resp = router.clone().oneshot(get_as("/api/all/eva", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let all: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(all["households"], serde_json::json!([]));
+        assert_eq!(all["tax_savings"], serde_json::json!([]));
+        assert_eq!(all["ceiling_status"], serde_json::json!([]));
+
+        // Le propriétaire, lui, voit le foyer.
+        let resp = router.oneshot(get_as("/api/all/eva", "owner-token")).await.unwrap();
+        let all: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(all["households"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn household_share_reads_its_declarants_and_their_household() {
+        let (_dir, _guard) = set_temp_data_dir("share-household-perimeter");
+        three_profiles_and_a_household();
+        let share = storage::add_share("Conseiller".into(), None, storage::ShareTarget::Household("f".into())).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        for uri in ["/api/all/eva", "/api/all/regis"] {
+            let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+            let all: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+            assert_eq!(all["households"][0]["id"], "f", "{uri} : le foyer partagé reste visible");
+        }
+        let resp = router.clone().oneshot(get_as("/api/all/bianca", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let resp = router.clone().oneshot(get_as("/api/simulate-per/eva?household_id=other&extra=1", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "simulation d'un autre foyer");
+
+        let resp = router.oneshot(get_as("/api/profiles", &share.token)).await.unwrap();
+        let profiles: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(profiles.as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn legacy_share_still_reads_every_profile() {
+        let (_dir, _guard) = set_temp_data_dir("share-legacy");
+        three_profiles_and_a_household();
+        let share = legacy_share("Marie".to_string(), None);
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        for uri in ["/api/all/eva", "/api/all/bianca", "/api/quotes"] {
+            let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+        }
+        let resp = router.oneshot(get_as("/api/profiles", &share.token)).await.unwrap();
+        let profiles: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(profiles.as_array().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn whoami_tells_owner_from_a_limited_share() {
+        let (_dir, _guard) = set_temp_data_dir("share-whoami");
+        three_profiles_and_a_household();
+        let share = storage::add_share("Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+
+        let resp = router.clone().oneshot(get_as("/api/whoami", "owner-token")).await.unwrap();
+        let me: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(me, serde_json::json!({ "owner": true, "profile_ids": null, "household_id": null }));
+
+        let resp = router.clone().oneshot(get_as("/api/whoami", &share.token)).await.unwrap();
+        let me: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(me, serde_json::json!({ "owner": false, "profile_ids": ["eva"], "household_id": null }));
+
+        let resp = router.oneshot(get_as("/api/whoami", "nope")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn owner_creates_a_profile_or_household_share_never_an_open_one() {
+        let (_dir, _guard) = set_temp_data_dir("share-create-target");
+        three_profiles_and_a_household();
+        let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
+        let post = |body: &'static str| {
+            Request::builder()
+                .method("POST").uri("/api/shares")
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer owner-token")
+                .body(Body::from(body)).unwrap()
+        };
+        let resp = router.clone().oneshot(post(r#"{"label":"Parents","profile_id":"eva","expires_at":"2099-01-01T00:00:00Z"}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let created: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(created["profile_id"], "eva");
+        assert_eq!(created["expires_at"], "2099-01-01T00:00:00Z");
+
+        let resp = router.clone().oneshot(post(r#"{"label":"Conseiller","household_id":"f"}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        for (body, status) in [
+            (r#"{"label":"Tout"}"#, StatusCode::BAD_REQUEST),
+            (r#"{"label":"Les deux","profile_id":"eva","household_id":"f"}"#, StatusCode::BAD_REQUEST),
+            (r#"{"label":"Inconnu","profile_id":"zzz"}"#, StatusCode::NOT_FOUND),
+            (r#"{"label":"Inconnu","household_id":"zzz"}"#, StatusCode::NOT_FOUND),
+        ] {
+            let resp = router.clone().oneshot(post(body)).await.unwrap();
+            assert_eq!(resp.status(), status, "{body}");
+        }
+        assert_eq!(storage::load_shares().unwrap().tokens.len(), 2);
+    }
+
     #[tokio::test]
     async fn write_rejects_missing_auth() {
         let (_dir, _guard) = set_temp_data_dir("write-auth-missing");
@@ -1046,7 +1341,7 @@ mod tests {
     #[tokio::test]
     async fn readonly_token_can_read_but_not_write() {
         let (_dir, _guard) = set_temp_data_dir("ro-read-write");
-        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let share = legacy_share("Marie".to_string(), None);
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
 
         let get = Request::builder()
@@ -1069,7 +1364,7 @@ mod tests {
     async fn expired_share_token_is_unauthorized() {
         let (_dir, _guard) = set_temp_data_dir("ro-expired");
         let expired = Some(chrono::Utc::now() - chrono::Duration::hours(1));
-        let share = storage::add_share("Old".to_string(), expired).unwrap();
+        let share = legacy_share("Old".to_string(), expired);
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
 
         let get = Request::builder()
@@ -1084,7 +1379,7 @@ mod tests {
     async fn readonly_token_can_read_all_data() {
         let (_dir, _guard) = set_temp_data_dir("ro-all-data");
         known_profile("regis");
-        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let share = legacy_share("Marie".to_string(), None);
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
         let get = Request::builder()
             .method("GET").uri("/api/all/regis")
@@ -1097,13 +1392,14 @@ mod tests {
     #[tokio::test]
     async fn owner_can_create_and_list_shares() {
         let (_dir, _guard) = set_temp_data_dir("shares-owner-crud");
+        known_profile("regis");
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
 
         let create = Request::builder()
             .method("POST").uri("/api/shares")
             .header("content-type", "application/json")
             .header("authorization", "Bearer owner-token")
-            .body(Body::from(r#"{"label":"Marie"}"#)).unwrap();
+            .body(Body::from(r#"{"label":"Marie","profile_id":"regis"}"#)).unwrap();
         assert_eq!(router.clone().oneshot(create).await.unwrap().status(), StatusCode::OK);
 
         let list = Request::builder()
@@ -1119,7 +1415,7 @@ mod tests {
     #[tokio::test]
     async fn readonly_token_cannot_list_shares() {
         let (_dir, _guard) = set_temp_data_dir("shares-ro-denied");
-        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let share = legacy_share("Marie".to_string(), None);
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
 
         let list = Request::builder()
@@ -1132,7 +1428,7 @@ mod tests {
     #[tokio::test]
     async fn delete_share_204_then_404() {
         let (_dir, _guard) = set_temp_data_dir("shares-delete");
-        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let share = legacy_share("Marie".to_string(), None);
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
 
         let del = Request::builder()
@@ -1382,7 +1678,7 @@ mod tests {
     #[tokio::test]
     async fn readonly_token_cannot_export_or_import() {
         let (_dir, _guard) = set_temp_data_dir("export-ro");
-        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let share = legacy_share("Marie".to_string(), None);
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
         for method in ["GET", "POST"] {
             let uri = if method == "GET" { "/api/export" } else { "/api/import" };
@@ -1399,7 +1695,7 @@ mod tests {
         let (_dir, _guard) = set_temp_data_dir("profiles-ro");
         storage::add_profile(storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
         storage::add_profile(storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
-        let share = storage::add_share("Marie".to_string(), None).unwrap();
+        let share = legacy_share("Marie".to_string(), None);
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
         for (method, body) in [("PUT", r#"{"name":"X"}"#), ("DELETE", "")] {
             let req = Request::builder()

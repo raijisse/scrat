@@ -563,6 +563,21 @@ pub struct ShareToken {
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(default)]
     pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Profil visible par ce lien. Les liens d'avant le périmètre n'en ont
+    /// pas (ni foyer) : ils ouvrent encore tous les profils, à recréer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+    /// Lien « foyer » : les profils déclarants de ce foyer, résolus à chaque
+    /// requête (un déclarant retiré du foyer n'est plus visible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub household_id: Option<String>,
+}
+
+/// Ce qu'un nouveau lien de partage laisse voir : un profil, ou un foyer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShareTarget {
+    Profile(String),
+    Household(String),
 }
 
 impl ShareToken {
@@ -570,6 +585,22 @@ impl ShareToken {
     /// à `now == expires_at` → invalide (borne exclusive).
     pub fn is_valid(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
         self.expires_at.map_or(true, |e| e > now)
+    }
+
+    /// Profils visibles : `None` = tous (lien d'avant le périmètre). Un lien
+    /// foyer dont le foyer a disparu ne voit plus rien.
+    pub fn visible_profiles(&self, households: &[Household]) -> Option<Vec<String>> {
+        if let Some(p) = &self.profile_id {
+            return Some(vec![p.clone()]);
+        }
+        let h = self.household_id.as_ref()?;
+        Some(
+            households
+                .iter()
+                .find(|x| &x.id == h)
+                .map(|x| x.declarants.iter().map(|d| d.profile_id.clone()).collect())
+                .unwrap_or_default(),
+        )
     }
 }
 
@@ -761,8 +792,27 @@ pub fn save_shares(shares: &ShareTokens) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// Génère un token capability et le persiste. id + token = UUID v4 (hex).
-pub fn add_share(label: String, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> Result<ShareToken, StorageError> {
+/// Génère un token capability limité à un profil ou à un foyer, et le
+/// persiste. id + token = UUID v4 (hex). La cible doit exister.
+pub fn add_share(
+    label: String,
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    target: ShareTarget,
+) -> Result<ShareToken, StorageError> {
+    let (profile_id, household_id) = match target {
+        ShareTarget::Profile(id) => {
+            if !profile_exists(&id)? {
+                return Err(StorageError::NotFound(format!("Profil introuvable : « {id} »")));
+            }
+            (Some(id), None)
+        }
+        ShareTarget::Household(id) => {
+            if !load_households()?.households.iter().any(|h| h.id == id) {
+                return Err(StorageError::NotFound(format!("Foyer introuvable : « {id} »")));
+            }
+            (None, Some(id))
+        }
+    };
     let _guard = write_lock();
     let mut shares = load_shares()?;
     let token = ShareToken {
@@ -771,6 +821,8 @@ pub fn add_share(label: String, expires_at: Option<chrono::DateTime<chrono::Utc>
         label,
         created_at: chrono::Utc::now(),
         expires_at,
+        profile_id,
+        household_id,
     };
     shares.tokens.push(token.clone());
     save_shares(&shares)?;
@@ -2145,7 +2197,7 @@ mod tests {
         let now = Utc::now();
         let no_expiry = ShareToken {
             id: "a".into(), token: "t".into(), label: "Marie".into(),
-            created_at: now, expires_at: None,
+            created_at: now, expires_at: None, profile_id: None, household_id: None,
         };
         let future = ShareToken { expires_at: Some(now + Duration::hours(1)), ..no_expiry.clone() };
         let past   = ShareToken { expires_at: Some(now - Duration::hours(1)), ..no_expiry.clone() };
@@ -2162,7 +2214,7 @@ mod tests {
         let now = Utc::now();
         let mk = |id: &str, tok: &str, exp: Option<i64>| ShareToken {
             id: id.into(), token: tok.into(), label: "x".into(), created_at: now,
-            expires_at: exp.map(|h| now + Duration::hours(h)),
+            expires_at: exp.map(|h| now + Duration::hours(h)), profile_id: None, household_id: None,
         };
         let shares = ShareTokens { tokens: vec![mk("1", "good", None), mk("2", "stale", Some(-1))] };
         assert_eq!(shares.find_valid("good", now).map(|s| s.id.clone()), Some("1".into()));
@@ -2270,12 +2322,59 @@ mod tests {
     }
 
     #[test]
+    fn share_target_must_exist() {
+        with_temp_data_dir(|| {
+            let err = add_share("x".into(), None, ShareTarget::Profile("zzz".into())).unwrap_err();
+            assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+            let err = add_share("x".into(), None, ShareTarget::Household("nope".into())).unwrap_err();
+            assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+            assert!(add_share("x".into(), None, ShareTarget::Profile("../x".into())).is_err());
+            assert!(load_shares().unwrap().tokens.is_empty(), "rien de créé");
+        });
+    }
+
+    #[test]
+    fn legacy_share_without_target_still_loads_and_sees_everything() {
+        // shares.json d'avant le périmètre : ni profile_id ni household_id.
+        let legacy: ShareTokens = serde_json::from_str(
+            r#"{"tokens":[{"id":"a","token":"t","label":"Marie","created_at":"2026-06-01T00:00:00Z","expires_at":null}]}"#,
+        ).unwrap();
+        let t = &legacy.tokens[0];
+        assert!(t.profile_id.is_none() && t.household_id.is_none());
+        assert_eq!(t.visible_profiles(&[]), None, "tous les profils");
+        // Relu puis réécrit : toujours sans cible (pas de null inventé).
+        let json = serde_json::to_string(&legacy).unwrap();
+        assert!(!json.contains("profile_id") && !json.contains("household_id"));
+    }
+
+    #[test]
+    fn visible_profiles_of_a_profile_or_household_share() {
+        let now = chrono::Utc::now();
+        let base = ShareToken {
+            id: "a".into(), token: "t".into(), label: "x".into(), created_at: now, expires_at: None,
+            profile_id: None, household_id: None,
+        };
+        let decl = |p: &str| Declarant { profile_id: p.into(), taxable_income: 0.0, ceiling_mode: Default::default(), ceiling_amount: None };
+        let foyer = Household {
+            id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
+            mutualize_ceilings: false, modified_at: now,
+        };
+        let one = ShareToken { profile_id: Some("eva".into()), ..base.clone() };
+        assert_eq!(one.visible_profiles(&[foyer.clone()]), Some(vec!["eva".to_string()]));
+        let both = ShareToken { household_id: Some("f".into()), ..base.clone() };
+        assert_eq!(both.visible_profiles(&[foyer]), Some(vec!["eva".to_string(), "regis".to_string()]));
+        assert_eq!(both.visible_profiles(&[]), Some(vec![]), "foyer disparu : plus rien");
+    }
+
+    #[test]
     fn shares_persist_add_and_remove() {
         with_temp_data_dir(|| {
             assert!(load_shares().unwrap().tokens.is_empty());
+            add_profile(Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
 
-            let created = add_share("Marie".into(), None).unwrap();
+            let created = add_share("Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
             assert_eq!(created.label, "Marie");
+            assert_eq!(created.profile_id.as_deref(), Some("eva"));
             assert!(!created.token.is_empty() && !created.id.is_empty());
 
             let loaded = load_shares().unwrap();

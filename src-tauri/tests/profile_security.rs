@@ -86,7 +86,7 @@ async fn share_token_path_traversal_is_refused_and_writes_nothing() {
     let base = dir.join("nest").join("data");
     std::fs::create_dir_all(&base).unwrap();
     std::env::set_var("SCRAT_DATA_DIR", &base);
-    let share = storage::add_share("Marie".into(), None).unwrap();
+    let share = common::legacy_share("Marie");
     let escaped = dir.join("escaped");
     let before = files_under(&dir);
 
@@ -97,6 +97,36 @@ async fn share_token_path_traversal_is_refused_and_writes_nothing() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(!escaped.exists(), "le GET ne doit rien écrire hors du dossier de données");
     assert_eq!(files_under(&dir), before, "ni dans le dossier de données");
+}
+
+#[tokio::test]
+async fn limited_share_is_refused_on_every_route_outside_its_profile() {
+    // comm04 : un lien « pour eva » lisait /api/accounts/<n'importe qui>.
+    let (dir, _guard) = common::set_temp_data_dir("sec-limited-share");
+    for id in ["eva", "regis"] {
+        storage::add_profile(storage::Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+    }
+    let share = storage::add_share("Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+    let before = files_under(&dir);
+    for other in ["regis", "zzz", "..%2F..%2Fescaped"] {
+        for (method, path) in PROFILE_ROUTES {
+            let uri = path.replace("{p}", other);
+            let (status, body) = send(request(method, &uri, &share.token)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri} → {status} {body}");
+        }
+    }
+    // Son propre profil : lisible, jamais modifiable.
+    for (method, path) in PROFILE_ROUTES {
+        let uri = path.replace("{p}", "eva");
+        let (status, body) = send(request(method, &uri, &share.token)).await;
+        if *method == "GET" && !uri.contains("simulate-per") {
+            assert_ne!(status, StatusCode::FORBIDDEN, "{method} {uri} → {status} {body}");
+        } else {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri} → {status} {body}");
+        }
+    }
+    assert!(!dir.join("escaped").exists() && !dir.join("zzz").exists());
+    assert_eq!(files_under(&dir), before, "aucune écriture");
 }
 
 #[tokio::test]
@@ -132,7 +162,7 @@ async fn unknown_profile_is_404_on_every_route_and_creates_nothing() {
 async fn readonly_get_of_unknown_profile_creates_nothing() {
     // Constat de l'audit : GET /api/accounts/zzz?token=<partage> → 200 et zzz/data.json créé.
     let (dir, _guard) = common::set_temp_data_dir("sec-ro-unknown");
-    let share = storage::add_share("Marie".into(), None).unwrap();
+    let share = common::legacy_share("Marie");
     let before = files_under(&dir);
     for uri in ["/api/accounts/zzz", "/api/all/zzz"] {
         let (status, body) = send(request("GET", uri, &share.token)).await;
@@ -149,7 +179,7 @@ async fn readonly_get_of_known_profile_without_data_writes_nothing() {
     // renvoie des données vides sans les écrire.
     let (dir, _guard) = common::set_temp_data_dir("sec-ro-known");
     storage::add_profile(storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-    let share = storage::add_share("Marie".into(), None).unwrap();
+    let share = common::legacy_share("Marie");
     let before = files_under(&dir);
     let (status, body) = send(request("GET", "/api/all/regis", &share.token)).await;
     assert_eq!(status, StatusCode::OK, "{body}");

@@ -29,7 +29,7 @@ fn seed_instance() {
         mutualize_ceilings: false, modified_at: chrono::Utc::now(),
     }).unwrap();
     storage::load_config().unwrap();
-    storage::add_share("Parent".into(), None).unwrap();
+    storage::add_share("Parent".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();
 }
 
 #[test]
