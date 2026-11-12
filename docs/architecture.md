@@ -61,6 +61,9 @@ Disposition du dossier, format versionné, export et restauration : voir
   `web-invoke.ts` + fonction `web-api.ts` + route `web_server.rs` (+ `WRITES` dans `ios-invoke.ts` si
   elle modifie des données). `src/__tests__/command-wiring.test.ts` vérifie la cohérence avec Rust.
 - Les réglages de profils et de données sont des composants autonomes (`components/settings/`).
+- Taux des livrets réglementés : `src/rules/regulated_rates.json` (périodes datées, sources), lu par
+  `utils/livrets.ts` (taux en vigueur, intérêts par quinzaine, revenus mensuels, livrets de la
+  projection). Une révision de taux (1er février, 1er août) = une période de plus dans le JSON.
 
 ## Invariants
 

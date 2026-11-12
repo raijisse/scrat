@@ -6,6 +6,7 @@ import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
 import { goalModel, goalSentence, type GoalModel } from "../utils/objectives";
+import type { LivretStream } from "../utils/livrets";
 import "./UltimateTargetCard.css";
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   projection: Projection | null;
   properties: Property[];
   propertyUpdates: PropertyUpdate[];
+  /** Livrets réglementés : avec un taux supposé, ils gardent le leur. */
+  livrets?: LivretStream[];
   onTargetSet: () => void;
   currency: string;
   interestEnabled: boolean;
@@ -117,7 +120,7 @@ function TargetForm({
  * l'hypothèse de rendement — celle que suit aussi la courbe de projection.
  */
 export function UltimateTargetCard({
-  ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency, interestEnabled, interestRate, readOnly, title,
+  ultimateTarget, netWorth, projection, properties, propertyUpdates, livrets, onTargetSet, currency, interestEnabled, interestRate, readOnly, title,
 }: Props) {
   const [interestOn, setInterestOn] = useState(interestEnabled);
   const [rate, setRate] = useState(interestRate);
@@ -170,7 +173,7 @@ export function UltimateTargetCard({
   }
 
   const effectiveRate = interestOn && rate > 0 ? rate : null;
-  const model = goalModel({ target: ultimateTarget, netWorth, projection, properties, propertyUpdates, rate: effectiveRate, now });
+  const model = goalModel({ target: ultimateTarget, netWorth, projection, properties, propertyUpdates, rate: effectiveRate, livrets, now });
   const paceItems: PaceExclusionItem[] = (projection?.per_account ?? []).flatMap((a) =>
     (a.pace_months ?? []).map((pm) => ({ accountId: a.account_id, pm })),
   );
@@ -259,7 +262,7 @@ export function UltimateTargetCard({
           <span className="goal-slider">
             <input
               type="range"
-              aria-label="Rendement annuel supposé"
+              aria-label="Rendement annuel supposé des placements"
               min={0}
               max={8}
               step={0.5}
@@ -275,7 +278,9 @@ export function UltimateTargetCard({
       </div>
       <p className="u-note goal-note">
         {interestOn
-          ? "Versements capitalisés au taux choisi, hors immobilier."
+          ? livrets?.length
+            ? "Placements au taux choisi, livrets à leur taux, hors immobilier."
+            : "Versements capitalisés au taux choisi, hors immobilier."
           : "Rythme des 12 derniers mois, sans hypothèse de rendement."}
       </p>
       <GoalCheckpoints model={model} currency={currency} />

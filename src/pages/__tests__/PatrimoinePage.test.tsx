@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import type { DashboardData, Profile } from "../../types";
@@ -72,7 +72,7 @@ describe("Patrimoine — vue foyer", () => {
   it("groupes par montant décroissant, en tableau dense", () => {
     renderAt("/patrimoine");
     const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(titles).toEqual(["Immobilier", "Épargne réglementée", "Bourse", "Assurance-vie", "Retraite & épargne salariale", "Crypto"]);
+    expect(titles).toEqual(["Immobilier", "Épargne réglementée", "Bourse", "Assurance-vie", "Retraite & épargne salariale", "Crypto", "Revenus"]);
     const bourse = screen.getByRole("table", { name: "Bourse" });
     expect(within(bourse).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(
       ["Compte", "Solde", "Var. 2026", "Rendement", "Poids", "Plafond · échéance", "Relevé", "Ouvrir"],
@@ -97,9 +97,41 @@ describe("Patrimoine — vue foyer", () => {
 
   it("filtre de groupe (?groupe=) avec puce de retrait", () => {
     renderAt("/patrimoine?groupe=bourse");
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Bourse"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Bourse", "Revenus"]);
     fireEvent.click(screen.getByRole("button", { name: "Retirer le filtre Bourse" }));
     expect(loc()).toBe("/patrimoine");
+  });
+
+  describe("revenus des comptes affichés", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 10, 12, 12));
+    });
+    afterEach(() => vi.useRealTimers());
+    const revenus = () => screen.getByRole("heading", { level: 2, name: "Revenus" }).closest("section")!;
+
+    it("Bourse : les dividendes seuls, bruts et estimés", () => {
+      renderAt("/patrimoine?groupe=bourse");
+      const card = revenus();
+      expect(within(card).getByText("12 derniers mois · brut, estimé")).toBeInTheDocument();
+      expect(flat(card.textContent)).toMatch(/Dividendes \d/);
+      expect(within(card).queryByText(/Intérêts des livrets/)).toBeNull();
+    });
+
+    it("Épargne réglementée : les intérêts courus, versés le 31/12", () => {
+      renderAt("/patrimoine?groupe=livrets");
+      const card = revenus();
+      expect(within(card).getByText(/Intérêts des livrets/)).toBeInTheDocument();
+      expect(within(card).getByText("Intérêts courus chaque mois, versés le 31/12.")).toBeInTheDocument();
+      expect(within(card).queryByText(/^Dividendes/)).toBeNull();
+    });
+
+    it("la colonne rendement d'un livret dit son taux en vigueur", () => {
+      renderAt("/patrimoine?groupe=livrets");
+      const row = screen.getAllByRole("row").find((r) => /Livret A/.test(r.textContent ?? "") && /Camille/.test(r.textContent ?? ""))!;
+      expect(flat(row.textContent)).toMatch(/1,7 %\/an ?taux en vigueur/);
+      expect(flat(row.textContent)).not.toMatch(/taux réglementé/);
+    });
   });
 
   it("par classe d'actifs : mêmes montants, regroupés autrement", () => {

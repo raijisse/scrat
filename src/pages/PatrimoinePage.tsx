@@ -9,6 +9,8 @@ import { NewPropertySheet } from "../components/PropertyForm";
 import { buildPatrimoine, GROUP_META, type PatrimoineData } from "../components/patrimoine/patrimoineModel";
 import { ClassGroupCard, EnvelopeGroupCard } from "../components/patrimoine/AccountGroupCard";
 import { PatrimoineSummary } from "../components/patrimoine/PatrimoineSummary";
+import { IncomeCard } from "../components/patrimoine/IncomeCard";
+import { incomeByMonth, lastMonths } from "../utils/livrets";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { periodStart, type GrowthPeriod } from "../utils/growth";
 import { todayLocalIso } from "../utils/dates";
@@ -79,6 +81,12 @@ export function PatrimoinePage() {
   const byClass = filters.par === "classe";
   const groups = byClass ? view.classes : view.groups;
   const shownGroups = !byClass && filters.groupe ? view.groups.filter((g) => g.key === filters.groupe) : groups;
+  // Revenus des comptes affichés (titulaire et groupe filtrés).
+  const income = useMemo(() => {
+    const gs = !byClass && filters.groupe ? view.groups.filter((g) => g.key === filters.groupe) : view.groups;
+    const accounts = gs.flatMap((g) => g.lines).flatMap((l) => (l.kind === "account" ? [l.account] : []));
+    return incomeByMonth({ accounts, entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today));
+  }, [view, byClass, filters.groupe, app.entries, app.dividendsReceived, today]);
   const taxSavingOf = (profileId: string) => {
     for (const s of app.taxSavings) {
       const d = s.per_declarant.find((x) => x.profile_id === profileId);
@@ -215,6 +223,7 @@ export function PatrimoinePage() {
           {showAddProperty && !view.groups.some((g) => g.key === "immo") && (
             <div>{addPropertyButton}</div>
           )}
+          <IncomeCard rows={income} currency={app.currency} />
         </>
       )}
 

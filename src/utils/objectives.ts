@@ -4,6 +4,7 @@ import {
   computeMonthlyContributions, computeMonthlyCrdDelta, computeSavingsMonthlyGrowth, computeYearlyCheckpoints,
   monthsToTargetWithInterest, type YearlyCheckpoint,
 } from "./projections";
+import type { LivretStream } from "./livrets";
 
 /**
  * Objectifs : l'objectif de l'année par compte (un SOLDE à atteindre au
@@ -194,8 +195,10 @@ export interface GoalInput {
   projection: Projection | null;
   properties: Property[];
   propertyUpdates: PropertyUpdate[];
-  /** Taux appliqué au financier (0 ou null = rythme actuel). */
+  /** Taux appliqué aux placements (0 ou null = rythme actuel). */
   rate: number | null;
+  /** Livrets réglementés (livretStreams) : avec un taux, ils suivent le leur. */
+  livrets?: LivretStream[];
   now: Date;
 }
 
@@ -209,21 +212,27 @@ export interface GoalModel {
 }
 
 /**
- * Où en est l'objectif long terme, et quand il sera atteint. Deux flux (cf.
- * ProjectionStreams) : le financier capitalise au taux et reçoit les
- * versements ; l'immobilier croît du seul capital remboursé. Avec un taux,
- * versements seuls : les gains passés feraient double emploi avec lui.
+ * Où en est l'objectif long terme, et quand il sera atteint. Trois flux (cf.
+ * ProjectionStreams) : les placements capitalisent au taux et reçoivent leurs
+ * versements ; les livrets suivent leur taux réglementé et leur plafond ;
+ * l'immobilier croît du seul capital remboursé. Avec un taux, versements
+ * seuls : les gains passés feraient double emploi avec lui. Sans taux, le
+ * rythme des 12 derniers mois, livrets compris.
  */
-export function goalModel({ target, netWorth, projection, properties, propertyUpdates, rate, now }: GoalInput): GoalModel {
+export function goalModel({ target, netWorth, projection, properties, propertyUpdates, rate, livrets = [], now }: GoalInput): GoalModel {
   const current = netWorth?.total ?? 0;
   const r = rate && rate > 0 ? rate : 0;
+  const ls = r > 0 ? livrets : [];
   const streams = {
-    financialStart: netWorth?.total_savings ?? 0,
-    savingsMonthly: r > 0 ? computeMonthlyContributions(projection) : computeSavingsMonthlyGrowth(projection),
+    financialStart: (netWorth?.total_savings ?? 0) - ls.reduce((t, l) => t + l.balance, 0),
+    savingsMonthly: r > 0
+      ? computeMonthlyContributions(projection) - ls.reduce((t, l) => t + l.monthly, 0)
+      : computeSavingsMonthlyGrowth(projection),
     realEstateStart: netWorth?.total_equity ?? 0,
     realEstateMonthly: computeMonthlyCrdDelta(properties, propertyUpdates),
     target: target.amount,
     annualRate: r,
+    livrets: ls,
   };
   return {
     current,

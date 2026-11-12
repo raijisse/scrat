@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act, cleanup } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import type { DashboardData, Profile } from "../../types";
@@ -198,6 +198,42 @@ describe("Fiche compte — autres enveloppes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Opération" }));
     const tabs = within(screen.getByRole("dialog", { name: "Opération" })).getAllByRole("tab").map((t) => t.textContent);
     expect(tabs).toEqual(["Versement", "Retrait", "Intérêts", "Correction"]);
+  });
+
+  describe("livret : taux en vigueur, intérêts de l'année et revenus (12 novembre 2026)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 10, 12, 12));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("« Intérêts estimés 2026 · versés le 31/12 », par quinzaine sur les soldes saisis", () => {
+      renderAt("livret-a");
+      // 12 quinzaines à 1,7 % (janvier, août-décembre) et 12 à 1,5 %, sur 19 155 € → 20 655 € : 321,37 €.
+      expect(kpi("Intérêts estimés 2026")).toMatch(/^Intérêts estimés 2026 ?321 ?€ ?versés le 31\/12$/);
+    });
+
+    it("l'évolution dit le taux en vigueur, daté, quelle que soit la période", () => {
+      renderAt("livret-a");
+      expect(screen.getByText("taux en vigueur depuis le 1er août 2026")).toBeInTheDocument();
+      expect(flat(screen.getByText("taux en vigueur depuis le 1er août 2026").closest(".ui-perf")?.textContent)).toMatch(/^1,7 %\/an/);
+      fireEvent.click(screen.getByRole("tab", { name: "1A" }));
+      expect(screen.getByText("taux en vigueur depuis le 1er août 2026")).toBeInTheDocument();
+    });
+
+    it("revenus : intérêts courus sur 12 mois, versés le 31/12", () => {
+      renderAt("livret-a");
+      const card = screen.getByRole("heading", { level: 2, name: "Revenus" }).closest("section")!;
+      expect(within(card).getByText(/Intérêts des livrets/)).toBeInTheDocument();
+      expect(within(card).getByText("Intérêts courus chaque mois, versés le 31/12.")).toBeInTheDocument();
+    });
+
+    it("PEA : la carte revenus remplace la liste des dividendes", () => {
+      renderAt("pea");
+      const card = screen.getByRole("heading", { level: 2, name: "Revenus" }).closest("section")!;
+      expect(flat(card.textContent)).toMatch(/Dividendes 37/);
+      expect(screen.queryByText("Dividendes reçus")).toBeNull();
+    });
   });
 
   it("assurance-vie de moins de 8 ans : 12,8 % + PS 17,2 % sur le gain, estimé", () => {

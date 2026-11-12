@@ -1,0 +1,33 @@
+{
+  "checked_on": "2026-11-12",
+  "next_revision": "2027-02-01",
+  "note": "Taux annuels des livrets réglementés, exonérés d'impôt et de prélèvements sociaux (brut = net). Révisés au 1er février et au 1er août par arrêté : ajouter une période à chaque révision. Le LDDS a le taux du Livret A. Le PEL n'y est pas : son taux est fixé à l'ouverture, propre à chaque plan. `from` = premier jour d'application ; une période court jusqu'à la suivante. sources[].date = date de consultation.",
+  "sources": [
+    { "what": "Livret A et LDDS 1,7 %, LEP 2,5 % au 1er août 2026 (1,5 % et 2,5 % du 01/02 au 31/07/2026)", "url": "https://www.service-public.gouv.fr/particuliers/actualites/A15818", "date": "2026-11-12" },
+    { "what": "Livret A et LDDS 1,5 %, LEP 2,5 % au 1er février 2026 (contre 1,7 % et 2,7 %)", "url": "https://www.legifiscal.fr/actualites-fiscales/4389-epargne-reglementee-remuneration-livret-partir-1er-fevrier-2026.html", "date": "2026-11-12" },
+    { "what": "Livret A et LDDS 1,7 %, LEP 2,7 % au 1er août 2025 (2,4 % et 3,5 % du 01/02 au 31/07/2025)", "url": "https://www.legifiscal.fr/actualites-fiscales/4187-taux-livret-livret-epargne-populaire-1er-aout-2025.html", "date": "2026-11-12" },
+    { "what": "Livret A 3 % du 01/02/2023 au 31/01/2025, LEP 4 % du 01/08/2024 au 31/01/2025", "url": "https://www.lafinancepourtous.com/2025/01/16/epargne-reglementee-le-livret-a-baisse-a-24-et-le-lep-passe-a-35/", "date": "2026-11-12" }
+  ],
+  "rates": {
+    "livret_a": [
+      { "from": "2023-02-01", "rate": 0.03 },
+      { "from": "2025-02-01", "rate": 0.024 },
+      { "from": "2025-08-01", "rate": 0.017 },
+      { "from": "2026-02-01", "rate": 0.015 },
+      { "from": "2026-08-01", "rate": 0.017 }
+    ],
+    "ldds": [
+      { "from": "2023-02-01", "rate": 0.03 },
+      { "from": "2025-02-01", "rate": 0.024 },
+      { "from": "2025-08-01", "rate": 0.017 },
+      { "from": "2026-02-01", "rate": 0.015 },
+      { "from": "2026-08-01", "rate": 0.017 }
+    ],
+    "lep": [
+      { "from": "2024-08-01", "rate": 0.04 },
+      { "from": "2025-02-01", "rate": 0.035 },
+      { "from": "2025-08-01", "rate": 0.027 },
+      { "from": "2026-02-01", "rate": 0.025 }
+    ]
+  }
+}

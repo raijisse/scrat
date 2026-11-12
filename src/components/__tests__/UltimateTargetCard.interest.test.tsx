@@ -110,4 +110,23 @@ describe("UltimateTargetCard — intérêts composés", () => {
     );
     await waitFor(() => expect(onTargetSet).toHaveBeenCalled());
   });
+
+  it("avec des livrets, le taux choisi ne vaut que pour les placements", () => {
+    render(
+      <UltimateTargetCard
+        ultimateTarget={{ amount: 1_000_000, target_date: null }}
+        netWorth={netWorth}
+        projection={projection}
+        properties={[]}
+        propertyUpdates={[]}
+        livrets={[{ balance: 5000, monthly: 0, rate: 0.017, ceiling: 22950 }]}
+        onTargetSet={() => {}}
+        currency="EUR"
+        interestEnabled
+        interestRate={0.05}
+      />,
+    );
+    expect(screen.getByRole("slider", { name: /placements/i })).toBeInTheDocument();
+    expect(screen.getByText("Placements au taux choisi, livrets à leur taux, hors immobilier.")).toBeInTheDocument();
+  });
 });

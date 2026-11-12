@@ -1,0 +1,81 @@
+/* Revenus par mois : barres fines empilées, posées sur la ligne de base,
+   extrémité haute arrondie, un jour de 2 px entre les deux séries. Couleurs
+   catégorielles de l'app (identité, ni perf ni épargne). Étroite (fiche) :
+   barres puis légende ; large (Patrimoine) : légende à gauche, barres à droite. */
+.inc-card {
+  container-type: inline-size;
+}
+.inc-body {
+  display: grid;
+  gap: 4px;
+}
+.inc-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  height: 112px;
+  margin-top: 4px;
+}
+.inc-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.inc-stack {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column-reverse;
+  width: 100%;
+  max-width: 22px;
+  border-bottom: 1px solid var(--grid-line);
+}
+.inc-seg {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+}
+.inc-seg:last-child {
+  border-radius: 4px 4px 0 0;
+}
+.inc-seg + .inc-seg {
+  box-shadow: 0 2px 0 var(--bg-card);
+  position: relative;
+}
+.inc-seg--div { background: var(--data-1); }
+.inc-seg--int { background: var(--data-2); }
+.inc-month {
+  font-size: var(--fs-1);
+  color: var(--text-tertiary);
+  line-height: 1;
+}
+.inc-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.inc-legend .num {
+  color: var(--text-bright);
+}
+.inc-note {
+  margin-top: 6px;
+}
+
+@container (min-width: 720px) {
+  .inc-body {
+    grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+    grid-template-areas: "side bars";
+    align-items: end;
+    gap: 40px;
+  }
+  .inc-bars { grid-area: bars; gap: 10px; }
+  .inc-side { grid-area: side; }
+  .inc-stack { max-width: 28px; }
+  .inc-legend {
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 0;
+  }
+}

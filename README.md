@@ -20,6 +20,7 @@ Scrat suit ton épargne **en saisie manuelle** : un solde de temps en temps, et 
 - **Titres** : positions avec cours Yahoo Finance, plus-values latentes, fiscalité de sortie estimée.
 - **Objectifs** : cibles annuelles par compte, objectif long terme, projection avec ou sans intérêts composés.
 - **Fiscalité française** : économie d'impôt des versements PER, plafonds, ancienneté des enveloppes.
+- **Livrets et revenus** : taux réglementé en vigueur, intérêts de l'année estimés (règle des quinzaines), dividendes et intérêts mois par mois.
 - **Foyer** : un profil par personne (le couple, un enfant), foyer fiscal commun, vue cumulée.
 - **Mode discret** : un clic masque tous les montants, pour montrer l'app sans dévoiler tes chiffres.
 - **Portabilité** : export complet en un fichier, restauration, import d'opérations en CSV.

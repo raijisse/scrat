@@ -6,6 +6,7 @@ import {
   computeMonthlyContributions, computeMonthlyCrdDelta, impliedReturn, projectCompound, projectLinear, trendHistory,
 } from "../../utils/projections";
 import type { RichText as RichParts } from "../../utils/richText";
+import type { LivretStream } from "../../utils/livrets";
 import { NetWorthAreaChart } from "../NetWorthAreaChart";
 import { Card, CardHeader, EmptyState, InfoTip, RichText, Segmented } from "../ui";
 import "./ProjectionCard.css";
@@ -37,6 +38,8 @@ interface Props {
   projection: Projection | null;
   /** Hypothèse de l'objectif long terme (null = rythme des 12 derniers mois). */
   rate: number | null;
+  /** Livrets réglementés : avec un taux supposé, ils gardent le leur. */
+  livrets?: LivretStream[];
   currency: string;
 }
 
@@ -50,9 +53,10 @@ const monthYear = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(
  * Projection du patrimoine (déplacée de l'accueil) : la tendance des 12
  * derniers mois — sans les marches des comptes ajoutés (calc01) — ou, si
  * l'objectif long terme suppose un rendement, les versements capitalisés à ce
- * taux, la bande verte étant la part des intérêts composés.
+ * taux (les livrets au leur, plafond compris), la bande verte étant la part
+ * des intérêts composés.
  */
-export function ProjectionCard({ data, netWorth, projection, rate, currency }: Props) {
+export function ProjectionCard({ data, netWorth, projection, rate, livrets, currency }: Props) {
   const [horizon, setHorizonState] = useState<Horizon>(readHorizon);
   const setHorizon = (h: Horizon) => {
     setHorizonState(h);
@@ -76,9 +80,10 @@ export function ProjectionCard({ data, netWorth, projection, rate, currency }: P
       realEstateMonthly: computeMonthlyCrdDelta(data.properties, data.property_updates),
       monthlyContribution: computeMonthlyContributions(projection),
       annualRate: rate,
+      livrets,
     });
     return p && { points: p.points, monthly: p.monthlyContribution };
-  }, [rate, trend, months, data, netWorth, projection]);
+  }, [rate, trend, months, data, netWorth, projection, livrets]);
 
   const implied = useMemo(() => impliedReturn(data), [data]);
 
@@ -109,7 +114,13 @@ export function ProjectionCard({ data, netWorth, projection, rate, currency }: P
     <Card className="proj-card">
       <CardHeader
         title="Projection du patrimoine"
-        sub={rate === null ? "Tendance des 12 derniers mois, prolongée." : `Versements capitalisés à ${fmtPct(rate, { ratio: true })}/an (hypothèse de l'objectif long terme).`}
+        sub={
+          rate === null
+            ? "Tendance des 12 derniers mois, prolongée."
+            : livrets?.length
+              ? `Placements à ${fmtPct(rate, { ratio: true })}/an (hypothèse de l'objectif long terme), livrets à leur taux.`
+              : `Versements capitalisés à ${fmtPct(rate, { ratio: true })}/an (hypothèse de l'objectif long terme).`
+        }
         action={
           <Segmented
             label="Horizon de projection"

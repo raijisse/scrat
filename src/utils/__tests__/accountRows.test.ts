@@ -73,8 +73,12 @@ describe("perfViewOf — quelle mesure de rendement afficher", () => {
   it("le XIRR du serveur d'abord", () => {
     expect(perfViewOf(acc(), stat, null, "2026-10-03")).toEqual({ kind: "stat", stat });
   });
-  it("livret : taux réglementé", () => {
-    expect(perfViewOf(acc({ envelope_type: "livret_a" }), undefined, null, null)).toMatchObject({ kind: "none", reason: "regulated" });
+  it("livret : le taux en vigueur, daté", () => {
+    expect(perfViewOf(acc({ envelope_type: "livret_a" }), undefined, null, null, "2026-11-12")).toEqual({ kind: "rate", rate: 0.017, from: "2026-08-01" });
+    expect(perfViewOf(acc({ envelope_type: "lep" }), undefined, null, null, "2026-11-12")).toEqual({ kind: "rate", rate: 0.025, from: "2026-02-01" });
+  });
+  it("PEL : taux propre au plan, « taux réglementé »", () => {
+    expect(perfViewOf(acc({ envelope_type: "pel" }), undefined, null, null, "2026-11-12")).toMatchObject({ kind: "none", reason: "regulated" });
   });
   it("placement jamais réévalué : « non réévalué depuis le … » (rend06)", () => {
     expect(perfViewOf(acc({ envelope_type: "per" }), undefined, null, "2026-05-31")).toEqual({ kind: "none", reason: "stale", since: "2026-05-31" });

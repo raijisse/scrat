@@ -57,7 +57,8 @@ describe("buildPatrimoine — foyer", () => {
     expect(pea.perf.kind).toBe("stat");
     expect(pea.ceiling).toMatchObject({ basis: "deposits", used: 17751 });
     expect(pea.reading).toBe("2026-10-03");
-    expect(lines.find((l) => l.id === "camille:livret-a")!.perf).toMatchObject({ kind: "none", reason: "regulated" });
+    // Le taux en vigueur au jour affiché (o.to), pas « taux réglementé ».
+    expect(lines.find((l) => l.id === "camille:livret-a")!.perf).toMatchObject({ kind: "rate", rate: 0.017 });
   });
 
   it("impôt latent = celui du serveur (net de sortie 247 342 €, AV, PER et PEE compris)", () => {

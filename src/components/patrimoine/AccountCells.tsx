@@ -4,6 +4,7 @@ import { useScope } from "../../ScopeContext";
 import type { CeilingView, PerfView } from "../../utils/accountRows";
 import { fmtPct } from "../../utils/format";
 import { fmtSince } from "../../utils/perfDisplay";
+import { frenchDay } from "../../utils/growth";
 import type { FiscalBadge } from "./fiscal";
 
 /**
@@ -57,12 +58,25 @@ export function PerfCell({ perf, currency, layout = "cell" }: { perf: PerfView; 
       </div>
     );
   }
+  if (perf.kind === "rate") {
+    // Un taux n'est pas une perf : neutre, jamais vert.
+    const since = `depuis le ${frenchDay(perf.from)}`;
+    return (
+      <div className={`ui-perf ui-perf--${layout} ${layout === "cell" ? "ui-perf--end" : "ui-perf--start"}`} title={`Taux en vigueur ${since}`}>
+        <span className="ui-perf-main">
+          <span className="num ui-perf-pct">{fmtPct(perf.rate, { ratio: true })}/an</span>
+        </span>
+        <span className="ui-perf-sub">{layout === "hero" ? `taux en vigueur ${since}` : "taux en vigueur"}</span>
+      </div>
+    );
+  }
   return <PerfStat stat={null} layout={layout} emptyLabel={perfEmptyLabel(perf)} />;
 }
 
 /** Texte court du rendement pour la liste mobile (« +39,0 % » « cumulé ») :
  *  la mention dit de quelle mesure il s'agit (§0.3), le détail est sur la fiche. */
 export function perfShort(perf: PerfView): { text: string; hint: string; tone: "pos" | "neg" | "" } {
+  if (perf.kind === "rate") return { text: `${fmtPct(perf.rate, { ratio: true })}/an`, hint: "", tone: "" };
   const pct = perf.kind === "stat" ? perf.stat.return_cumulative ?? null : perf.kind === "pru" ? perf.pct : null;
   if (pct == null) return { text: "", hint: "", tone: "" };
   const r = Math.round(pct * 10);
