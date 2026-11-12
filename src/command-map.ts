@@ -111,6 +111,14 @@ export interface CommandMap {
   set_household: { household: Household };
   delete_household: { householdId: string };
   simulate_per_contribution: { householdId: string; extra: number };
+
+  // accès et liens de partage (Réglages › Partage)
+  /** Propriétaire, ou lien de partage avec son périmètre. */
+  whoami: undefined;
+  /** Exactement une cible : un profil OU un foyer. expiresAt en RFC 3339. */
+  create_share: { label: string; profileId?: string | null; householdId?: string | null; expiresAt?: string | null };
+  list_shares: undefined;
+  revoke_share: { id: string };
 }
 
 export type WebCommand = keyof CommandMap;
@@ -161,6 +169,10 @@ export const WEB_COMMANDS = [
   "set_household",
   "delete_household",
   "simulate_per_contribution",
+  "whoami",
+  "create_share",
+  "list_shares",
+  "revoke_share",
 ] as const satisfies readonly WebCommand[];
 
 // Compile-time-only check: every key of CommandMap must appear in

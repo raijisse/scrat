@@ -3,3 +3,11 @@
   top: 0;
   z-index: 9; /* sous les barres mobiles (z-index 10) */
 }
+
+/* Lien de partage : même bandeau sobre que le hors-ligne, en violet (signal). */
+.offline-banner--reader {
+  color: var(--violet);
+}
+.offline-banner--reader .offline-banner-dot {
+  background: var(--violet);
+}

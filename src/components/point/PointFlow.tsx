@@ -38,7 +38,8 @@ export function PointFlow() {
   const { accounts, entries, allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection, currency, everLoaded, profiles, currentProfile, reload } = data;
   const { isFoyer, members, scope, summaries } = useScope();
   const { reason } = useWriteProfile();
-  const offline = reason === "offline";
+  // Hors ligne ou lien de partage : rien ne peut s'écrire.
+  const offline = reason === "offline" || reason === "lecture";
   const navigate = useNavigate();
 
   const now = useMemo(() => new Date(), []);
@@ -187,6 +188,7 @@ export function PointFlow() {
           memberOrder={memberOrder}
           names={names}
           offline={offline}
+          reader={reason === "lecture"}
           onStart={start}
           onLeave={leave}
           onRedoAll={() => {

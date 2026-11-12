@@ -10,6 +10,7 @@ import type {
 import { deaccent } from "./profileId";
 import { sumStepHold } from "./stepHold";
 import { computePeriodPerf } from "./householdPerf";
+import { mergeLevels } from "./benchmark";
 
 export type ProfilePart = { profileId: string; data: DashboardData };
 
@@ -168,8 +169,10 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
   const accounts = cat((d) => d.accounts);
   const entries = cat((d) => d.entries);
   const accountHistory = merge((d) => d.account_history);
-  // Même calcul que le serveur, sur l'union des comptes (cf. householdPerf.ts).
-  const foyerPerf = computePeriodPerf({ accounts, entries, account_history: accountHistory });
+  const benchmarkLevels = mergeLevels(ds.map((d) => d.benchmark_levels));
+  // Même calcul que le serveur, sur l'union des comptes (cf. householdPerf.ts),
+  // comparaison aux indices comprise.
+  const foyerPerf = computePeriodPerf({ accounts, entries, account_history: accountHistory }, benchmarkLevels);
 
   return {
     ok: true,
@@ -197,6 +200,7 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       portfolio_snapshots: merge((d) => d.portfolio_snapshots),
       account_history: accountHistory,
       account_returns: merge((d) => d.account_returns),
+      benchmark_levels: benchmarkLevels,
 
       projection: {
         per_account: cat((d) => d.projection.per_account),

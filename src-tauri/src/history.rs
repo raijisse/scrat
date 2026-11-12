@@ -252,7 +252,7 @@ pub struct DailyPoint {
     pub total: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct PerfStat {
     pub gain_eur: f64,
     /// Percentage points (e.g. 5.2 = +5,2 %). None when the basis is ≤ 0.
@@ -266,6 +266,14 @@ pub struct PerfStat {
     /// Days between the window's effective start (`w_start` / `grounded`) and `today`, when a return was computed. `None` when no window applies (the lifetime-only fallback of « Tout » when nothing is datable).
     #[serde(default)]
     pub return_span_days: Option<i64>,
+    /// Les mêmes flux rejoués sur chaque indice de référence (clé = ticker),
+    /// cf. benchmark.rs. Vide quand rien n'a pu être rejoué.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub benchmarks: HashMap<String, crate::benchmark::BenchmarkStat>,
+    /// Flux XIRR de la mesure (apports négatifs, valeur finale en dernier) :
+    /// ce que benchmark.rs rejoue. Interne, jamais sérialisé.
+    #[serde(skip)]
+    pub(crate) flows: Vec<(NaiveDate, f64)>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -596,7 +604,15 @@ pub fn compute_history(
         let return_cumulative = raw.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0);
         let return_annualized = raw.map(|r| r * 100.0);
 
-        Some(PerfStat { gain_eur, gain_pct, return_annualized, return_cumulative, return_span_days: Some(span_days) })
+        Some(PerfStat {
+            gain_eur,
+            gain_pct,
+            return_annualized,
+            return_cumulative,
+            return_span_days: Some(span_days),
+            flows: cfs,
+            ..Default::default()
+        })
     };
 
     let has_investments = data.accounts.iter().any(|a| a.envelope_type.is_investment());
@@ -641,6 +657,7 @@ fn lifetime_only_perf(data: &AppData, portfolio_values: &HashMap<String, f64>) -
         return_annualized: None,
         return_cumulative: None,
         return_span_days: None,
+        ..Default::default()
     });
     PeriodPerf { m1: None, m3: None, y1: None, ytd: None, all }
 }
@@ -695,6 +712,8 @@ pub fn account_returns(
                 return_annualized: raw.map(|r| r * 100.0),
                 return_cumulative: raw.map(|r| ((1.0 + r).powf(span_years) - 1.0) * 100.0),
                 return_span_days: Some(span_days),
+                flows: cfs,
+                ..Default::default()
             },
         );
     }
@@ -704,7 +723,7 @@ pub fn account_returns(
 /// XIRR : taux annualisé `r` tel que Σ cf_i / (1+r)^(jours_i/365) = 0, résolu
 /// par bisection. `None` si < 2 flux, pas de flux non nul, ou aucun changement
 /// de signe de la VAN sur [−0.999, 10] (flux dégénérés).
-fn xirr(cashflows: &[(NaiveDate, f64)]) -> Option<f64> {
+pub(crate) fn xirr(cashflows: &[(NaiveDate, f64)]) -> Option<f64> {
     if cashflows.len() < 2 { return None; }
     let t0 = cashflows.iter().map(|(dte, _)| *dte).min()?;
     // Zero time-span (every flow on one date — e.g. an account opened today, or
@@ -1803,6 +1822,67 @@ mod tests {
         if let Some(pea) = returns.get("pea") {
             assert!(pea.return_annualized.is_none(), "mono-jour ne doit pas produire de taux");
             assert!(pea.return_cumulative.is_none());
+        }
+    }
+
+    // --- Benchmark : mêmes flux rejoués sur un indice ---
+
+    /// PEA : 1 000 € au 2025-06-11, +500 € versés le 2025-12-11, 1 650 € au
+    /// 2026-06-11. Indice fictif : 100 → 125 → 150.
+    fn bench_case() -> (AppData, NaiveDate, HashMap<String, std::collections::BTreeMap<NaiveDate, f64>>) {
+        let mut data = invest_data();
+        data.entries.push(entry("e0", "pea", "2025-06-11", 0.0, 1000.0));
+        data.entries.push(entry("e1", "pea", "2025-12-11", 500.0, 1550.0));
+        data.entries.push(entry("e2", "pea", "2026-06-11", 0.0, 1650.0));
+        let mut prices = PriceHistory::default();
+        prices.merge_prices("CW8.PA", [(d("2025-06-11"), 100.0), (d("2025-12-11"), 125.0), (d("2026-06-10"), 150.0)].into_iter().collect());
+        let today = d("2026-06-11");
+        let (_, _, account_history) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let mut dates = crate::benchmark::replay_dates(&data, &account_history, today);
+        dates.extend(crate::benchmark::flow_dates(account_returns(&data, &account_history, today).values()));
+        let levels = crate::benchmark::levels_at(&prices, &dates, today, &HashMap::new());
+        (data, today, levels)
+    }
+
+    #[test]
+    fn account_benchmark_replays_the_same_flows_on_the_index() {
+        let (data, today, levels) = bench_case();
+        let (_, _, account_history) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let mut returns = account_returns(&data, &account_history, today);
+        let pea = returns.get_mut("pea").unwrap();
+        crate::benchmark::attach(pea, &levels);
+        let b = &pea.benchmarks["CW8.PA"];
+        // 1 000 € à 100 = 10 parts ; 500 € à 125 = 4 parts ; 14 parts à 150 = 2 100 €.
+        assert!((b.value_end - 2100.0).abs() < 1e-6, "{}", b.value_end);
+        assert!((b.gain_eur - 600.0).abs() < 1e-6);
+        // Le compte a fait moins bien que l'indice sur les mêmes flux.
+        assert!(b.return_cumulative.unwrap() > pea.return_cumulative.unwrap());
+        // Pas d'historique pour les autres indices : rien d'inventé.
+        assert!(!pea.benchmarks.contains_key("PSP5.PA"));
+    }
+
+    #[test]
+    fn window_perf_carries_its_flows_for_the_benchmark() {
+        let (data, today, levels) = bench_case();
+        let (_, mut perf, _) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let all = perf.all.as_mut().unwrap();
+        assert_eq!(all.flows.first().map(|f| f.0), Some(d("2025-06-11")));
+        assert_eq!(all.flows.last().map(|f| f.0), Some(today));
+        crate::benchmark::attach(all, &levels);
+        assert!((all.benchmarks["CW8.PA"].value_end - 2100.0).abs() < 1e-6);
+        // Les flux restent internes : jamais dans le payload.
+        let json = serde_json::to_value(&*all).unwrap();
+        assert!(json.get("flows").is_none());
+        assert!(json["benchmarks"]["CW8.PA"]["return_cumulative"].is_number());
+    }
+
+    #[test]
+    fn replay_dates_cover_window_starts_first_points_and_entries() {
+        let (data, today, _) = bench_case();
+        let (_, _, account_history) = compute_history(&data, &PriceHistory::default(), &HashMap::new(), today);
+        let dates = crate::benchmark::replay_dates(&data, &account_history, today);
+        for s in ["2026-05-11", "2026-03-11", "2025-06-11", "2026-01-01", "2025-12-11", "2026-06-11"] {
+            assert!(dates.contains(&d(s)), "{s} manquant");
         }
     }
 }

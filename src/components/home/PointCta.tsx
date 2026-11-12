@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { AvatarStack, Button, Card } from "../ui";
 import { itemsLabel, type PointSummary } from "./homeModel";
+import { useIsReader } from "../../utils/access";
 import "./PointCta.css";
 
 /**
@@ -20,7 +21,10 @@ const NEXT_MONTH = ["février", "mars", "avril", "mai", "juin", "juillet", "aoû
 
 export function PointCta({ summary: s, names, today, phone }: Props) {
   const navigate = useNavigate();
+  const reader = useIsReader();
   const title = `Point de ${s.month}`;
+  // Lien de partage : rien à saisir, pas de rituel à proposer.
+  if (reader) return null;
 
   if (s.total === 0) {
     const next = NEXT_MONTH[+today.slice(5, 7) - 1];

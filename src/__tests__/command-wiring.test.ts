@@ -34,10 +34,6 @@ const TAURI_ONLY = new Set([
   "get_quotes",
   // Desktop-only property deletion — no web UI wired to it (yet).
   "delete_property",
-  // Share-link management — desktop-only feature, no web/iOS UI.
-  "create_share",
-  "list_shares",
-  "revoke_share",
   // Durable offline-cache backend (iOS thin-client). Called directly via
   // `@tauri-apps/api/core`'s invoke from src/utils/offlineCache.ts, bypassing
   // web-invoke.ts's handler map entirely — verified by grep, see

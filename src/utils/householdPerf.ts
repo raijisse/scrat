@@ -1,4 +1,5 @@
-import type { DailyPoint, DashboardData, EnvelopeType, PerfStat, PeriodPerf } from "../types";
+import type { BenchmarkLevels, DailyPoint, DashboardData, EnvelopeType, PerfStat, PeriodPerf } from "../types";
+import { benchmarksFor } from "./benchmark";
 
 /**
  * Rendement du foyer, calculé comme celui d'un profil : port fidèle de
@@ -106,8 +107,13 @@ function valueAt(t: Track, day: number): number {
  * le calcul honnête est impossible : aucun compte d'investissement, ou un
  * compte d'investissement sans série (le serveur l'aurait suivi « à plat » ;
  * on ne sait pas le reproduire, mieux vaut ne rien afficher que l'inventer).
+ * Avec `levels` (niveaux publiés par le serveur), chaque fenêtre porte aussi
+ * ses flux rejoués sur les indices (cf. utils/benchmark.ts).
  */
-export function computePeriodPerf(data: Pick<DashboardData, "accounts" | "entries" | "account_history">): PeriodPerf | null {
+export function computePeriodPerf(
+  data: Pick<DashboardData, "accounts" | "entries" | "account_history">,
+  levels?: BenchmarkLevels,
+): PeriodPerf | null {
   const invest = data.accounts.filter((a) => isInvestmentEnvelope(a.envelope_type));
   if (invest.length === 0) return null;
   const tracks: Track[] = [];
@@ -151,13 +157,16 @@ export function computePeriodPerf(data: Pick<DashboardData, "accounts" | "entrie
     const gain = vEnd - vStart - versements;
     const raw = xirr(cfs);
     const span = today - wStart;
-    return {
+    const stat: PerfStat = {
       gain_eur: gain,
       gain_pct: vStart > 0 ? (gain / vStart) * 100 : null,
       return_annualized: raw == null ? null : raw * 100,
       return_cumulative: raw == null ? null : (Math.pow(1 + raw, span / 365) - 1) * 100,
       return_span_days: span,
     };
+    const benchmarks = levels ? benchmarksFor(cfs, levels) : {};
+    if (Object.keys(benchmarks).length > 0) stat.benchmarks = benchmarks;
+    return stat;
   };
 
   const todayIso = fromDay(today);

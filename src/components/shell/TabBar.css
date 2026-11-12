@@ -1,3 +1,8 @@
+/* Lien de partage : quatre onglets, sans « Point ». */
+.tabbar.tabbar--reader {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 /* Barre d'onglets du téléphone — maquette Premium 1b / 3b : fond carte à 88 %
    flouté, cinq colonnes, libellés 11 px sur une même ligne de base, « Point »
    en bouton central de 52 px décalé de −28 px. */

@@ -2,7 +2,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { PerfStat as PerfStatData } from "../../types";
 import type { GrowthPeriod, SplitParts } from "../../utils/growth";
-import { Card, DeltaChip, Glyph, GrowthSplit, Money, PerfStat, Segmented, type SegmentedOption } from "../ui";
+import { BenchmarkLine, Card, DeltaChip, Glyph, GrowthSplit, Money, PerfStat, Segmented, type SegmentedOption } from "../ui";
 import { HOME_PERIODS } from "./homeModel";
 import "./NetWorthHero.css";
 
@@ -107,6 +107,7 @@ export function NetWorthHero(p: Props) {
             <div className="nwh-chart-head">
               <span className="label-micro">Rendement placements</span>
               <PerfStat stat={p.perf} layout="inline" asOf={p.asOf} periodLabel={p.perfPeriodLabel} currency={p.currency} />
+              <BenchmarkLine stat={p.perf} className="nwh-bench" />
             </div>
           )}
           {p.chart}
@@ -123,15 +124,18 @@ export function NetWorthHero(p: Props) {
         <div className="nwh-side">
           {segmented}
           {p.showPerf && (
-            <PerfStat
-              stat={p.perf}
-              layout="hero"
-              align="end"
-              label="Rendement des placements"
-              asOf={p.asOf}
-              periodLabel={p.perfPeriodLabel}
-              currency={p.currency}
-            />
+            <div className="nwh-perf">
+              <PerfStat
+                stat={p.perf}
+                layout="hero"
+                align="end"
+                label="Rendement des placements"
+                asOf={p.asOf}
+                periodLabel={p.perfPeriodLabel}
+                currency={p.currency}
+              />
+              <BenchmarkLine stat={p.perf} />
+            </div>
           )}
           {netLink}
         </div>

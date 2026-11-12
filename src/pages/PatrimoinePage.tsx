@@ -104,12 +104,12 @@ export function PatrimoinePage() {
   const showAddProperty = !byClass && (!filters.groupe || filters.groupe === "immo");
 
   const addButton = (
-    <Button variant="primary" icon="plus" onClick={() => setAdding("account")} disabled={write.reason === "offline"}>
+    <Button variant="primary" icon="plus" onClick={() => setAdding("account")} disabled={write.blocked}>
       Ajouter un compte
     </Button>
   );
   const addPropertyButton = (
-    <Button variant="ghost" icon="plus" onClick={() => (write.canWrite ? setAdding("property") : write.chooseProfile())} disabled={write.reason === "offline"}>
+    <Button variant="ghost" icon="plus" onClick={() => (write.canWrite ? setAdding("property") : write.chooseProfile())} disabled={write.blocked}>
       {write.reason === "foyer" ? `Ajouter un bien · ${write.chooseLabel.toLowerCase()}` : "Ajouter un bien"}
     </Button>
   );

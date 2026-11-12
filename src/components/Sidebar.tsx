@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { useTheme } from "../utils/theme";
+import { useIsReader } from "../utils/access";
 import { ScopeSwitcher } from "./shell/ScopeSwitcher";
 import { ScratMark, ShellIcon, type ShellIconName } from "./shell/ShellIcon";
 import "./Sidebar.css";
@@ -56,6 +57,8 @@ function ThemeSegment() {
  * hauteur, au-dessus du contenu pour que le popover du périmètre le recouvre.
  */
 export function Sidebar({ onSearchClick, pointCount }: Props) {
+  // Lien de partage : rien à saisir, pas de « Faire le point ».
+  const reader = useIsReader();
   return (
     <aside id="sidebar" className="sb" aria-label="Barre latérale">
       <div className="sb-brand">
@@ -71,16 +74,18 @@ export function Sidebar({ onSearchClick, pointCount }: Props) {
         <kbd className="sb-label">⌘K</kbd>
       </button>
 
-      <NavLink
-        to="/point"
-        className={({ isActive }) => `sb-point${isActive ? " sb-point-on" : ""}`}
-        title="Faire le point"
-        aria-label={pointCount > 0 ? `Faire le point, ${pointCount} à mettre à jour` : "Faire le point"}
-      >
-        <ShellIcon name="point" />
-        <span className="sb-label">Faire le point</span>
-        {pointCount > 0 && <span className="sb-badge" aria-hidden="true">{pointCount}</span>}
-      </NavLink>
+      {!reader && (
+        <NavLink
+          to="/point"
+          className={({ isActive }) => `sb-point${isActive ? " sb-point-on" : ""}`}
+          title="Faire le point"
+          aria-label={pointCount > 0 ? `Faire le point, ${pointCount} à mettre à jour` : "Faire le point"}
+        >
+          <ShellIcon name="point" />
+          <span className="sb-label">Faire le point</span>
+          {pointCount > 0 && <span className="sb-badge" aria-hidden="true">{pointCount}</span>}
+        </NavLink>
+      )}
 
       <nav className="sb-nav" data-tour="nav-sections" aria-label="Navigation principale">
         {NAV_ITEMS.map((item) => (

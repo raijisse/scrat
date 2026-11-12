@@ -118,8 +118,10 @@ Ni tes montants, ni tes comptes, ni ton nom ne partent avec ces requêtes. L'adr
 ## Accès et partage
 
 Une instance Scrat = **un foyer de confiance**. Le code d'accès (dans `data/config.json`) donne
-l'écriture sur tous les profils de l'instance. Des liens de partage en **lecture seule** existent côté
-serveur (`/api/shares`) ; attention, ils donnent pour l'instant accès à **tous** les profils.
+l'écriture sur tous les profils de l'instance. **Réglages › Partage** crée des liens en **lecture
+seule**, chacun limité à un profil ou à un foyer, avec une expiration au choix ; on les copie et on
+les révoque au même endroit. Un lien « profil » ne voit pas le foyer fiscal (revenus du conjoint).
+Les liens créés avant cette limite ouvrent encore tous les profils : ils sont signalés, à recréer.
 
 ## Configuration
 

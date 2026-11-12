@@ -119,7 +119,10 @@ export function ComptesDetailPage() {
   let perf: PerfView = perfViewOf(account, stat, portfolio, reading, today);
   if (period !== "Tout" && (perf.kind === "stat" || perf.kind === "pru")) {
     const windowed = stat && isInvestment(account.envelope_type)
-      ? computePeriodPerf({ accounts: [account], entries: ownEntries, account_history: { [id]: app.accountHistory[id] ?? [] } })?.[PERIOD_PERF[period]]
+      ? computePeriodPerf(
+          { accounts: [account], entries: ownEntries, account_history: { [id]: app.accountHistory[id] ?? [] } },
+          app.benchmarkLevels,
+        )?.[PERIOD_PERF[period]]
       : null;
     perf = windowed && windowed.return_cumulative != null ? { kind: "stat", stat: windowed } : { kind: "none", reason: "untracked", since: null };
   }
@@ -131,7 +134,9 @@ export function ComptesDetailPage() {
       {write.chooseLabel}
     </Button>
   );
-  const writeBlock = write.reason === "foyer" ? chooseBtn : <span className="pat-field-hint">Hors ligne : lecture seule.</span>;
+  const writeBlock = write.reason === "foyer"
+    ? chooseBtn
+    : <span className="pat-field-hint">{write.reason === "lecture" ? "Lecture seule." : "Hors ligne : lecture seule."}</span>;
   // En foyer, le titulaire est connu (id préfixé) : relevés et opérations
   // s'écrivent chez lui sans quitter la vue, comme dans le point (writeAs).
   const ownerRun = write.reason === "foyer" && ownerId ? invokeAs(ownerId, app.currentProfile) : undefined;

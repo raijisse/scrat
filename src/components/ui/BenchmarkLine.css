@@ -1,0 +1,12 @@
+/* Comparaison à un indice : une ligne discrète sous le rendement. Le chiffre
+   en mono mais neutre : ce n'est pas ta perf, c'est un repère. */
+.ui-bench {
+  margin: 4px 0 0;
+  font-size: var(--fs-2);
+  line-height: 1.35;
+  color: var(--text-tertiary);
+}
+.ui-bench .num {
+  font-size: inherit;
+  color: var(--text-secondary);
+}

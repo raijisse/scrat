@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink } from "./types";
 
 let _apiBase = "";
 
@@ -421,4 +421,36 @@ export function setHousehold(household: Household): Promise<boolean> {
 
 export function deleteHousehold(householdId: string): Promise<boolean> {
   return fetch(`${_apiBase}/api/household/${householdId}`, { method: "DELETE", headers: authHeaders() }).then(r => handleResponse(r));
+}
+
+/** Qui appelle : `{ owner, profile_ids, household_id }` (GET /api/whoami). */
+export function whoami(): Promise<unknown> {
+  return get("/api/whoami");
+}
+
+/** Nouveau lien de partage en lecture seule : un profil OU un foyer.
+ *  `expiresAt` en RFC 3339 ; null = sans expiration. Propriétaire seulement. */
+export function createShare(
+  label: string,
+  profileId: string | null,
+  householdId: string | null,
+  expiresAt: string | null,
+): Promise<ShareLink> {
+  return postJson("/api/shares", {
+    label,
+    profile_id: profileId,
+    household_id: householdId,
+    expires_at: expiresAt,
+  });
+}
+
+export function listShares(): Promise<ShareLink[]> {
+  return get("/api/shares");
+}
+
+/** Révoque un lien (204 sans corps). */
+export async function revokeShare(id: string): Promise<boolean> {
+  const res = await fetch(`${_apiBase}/api/shares/${encodeURIComponent(id)}`, { method: "DELETE", headers: authHeaders() });
+  if (res.status === 204) return true;
+  return handleResponse(res);
 }
