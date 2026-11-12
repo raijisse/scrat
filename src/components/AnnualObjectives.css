@@ -1,43 +1,75 @@
-.annual-objectives {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.ao-head {
+  padding: var(--card-pad) var(--card-pad) 0;
 }
-
-.annual-objective-row {
-  display: flex;
+.ao-card .ui-table-wrap {
+  padding: 0 calc(var(--card-pad) - 12px) 12px;
+}
+.ao-account {
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-
-.annual-objective-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.annual-objective-label {
-  flex: 1;
   min-width: 0;
 }
-
-.annual-objective-value {
+.ao-target {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-weight: 600;
+  justify-content: flex-end;
+  gap: 2px;
 }
-
-.annual-objective-edit {
+.ao-target .ui-icon-btn {
+  width: 32px;
+  height: 32px;
+}
+.ao-choose {
+  margin-left: 8px;
+  font-family: var(--font-family);
+  font-size: var(--fs-2);
+}
+.ao-edit {
   display: inline-flex;
-  gap: 6px;
   align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
-
-.annual-objective-edit .form-input {
+.ao-edit-input {
   width: 110px;
+  text-align: right;
+}
+/* Téléphone : une carte par compte. */
+.ao-list {
+  margin: 12px 0 0;
+  padding: 0 20px 8px;
+  list-style: none;
+}
+.ao-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.ao-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ao-item--total {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+  border-top: 1px solid var(--border-strong);
+}
+.ao-total-label {
+  margin-right: auto;
+}
+@media (max-width: 599px) {
+  .ao-head {
+    padding: 20px 20px 0;
+  }
+  .ao-card .ui-table-wrap {
+    padding: 0 8px 8px;
+  }
 }

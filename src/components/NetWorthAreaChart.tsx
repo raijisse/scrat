@@ -23,6 +23,16 @@ interface Props {
   height?: number;
   /** Background mode: no axis, fills its container (hero usage). */
   background?: boolean;
+  /** Étiquettes de valeur à droite, en mono (« 200 k ») — page Objectifs. */
+  axisY?: boolean;
+}
+
+/** « 1,2 M », « 250 k », « 900 » : l'étiquette d'axe, courte. */
+export function compactTick(n: number): string {
+  const a = Math.abs(n);
+  if (a >= 1e6) return `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })}\u202fM`;
+  if (a >= 1e3) return `${Math.round(n / 1e3).toLocaleString("fr-FR")}\u202fk`;
+  return `${Math.round(n)}`;
 }
 
 function NWTooltip({
@@ -154,12 +164,14 @@ function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWo
   }, [ref, mounted]);
 }
 
-export function NetWorthAreaChart({ data, currency, height = 160, background = false }: Props) {
+export function NetWorthAreaChart({ data, currency, height = 160, background = false, axisY = false }: Props) {
   const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
   useHorizonTransition(rootRef, data);
+  // Au-delà de 18 mois affichés, le jour n'aide plus : « nov. 2027 ».
+  const spanDays = data.length > 1 ? (data[data.length - 1].t - data[0].t) / 86_400_000 : 0;
   const fmtTick = (t: number) =>
-    new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    new Date(t).toLocaleDateString("fr-FR", spanDays > 540 ? { month: "short", year: "numeric" } : { day: "numeric", month: "short" });
   if (data.length === 0) {
     return background ? null : <div className="nwchart-empty">Pas encore d'historique</div>;
   }
@@ -178,7 +190,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
       <ResponsiveContainer width="100%" height={background ? "100%" : height}>
         {/* Marge droite de 10 : le halo du point final fait 7px de rayon et se
             faisait rogner par le bord du cadre. */}
-        <ComposedChart data={data} margin={{ top: 6, right: 10, left: 4, bottom: 4 }}>
+        <ComposedChart data={data} margin={{ top: 8, right: axisY ? 0 : 10, left: 4, bottom: 4 }}>
           <defs>
             {/* Trois arrêts et non deux : le remplissage doit s'éteindre AVANT
                 le bas du cadre pour que la courbe se fonde dans le fond au lieu
@@ -192,19 +204,20 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
           {/* Fitted Y domain (hidden axis): a net worth varying ±3 % must use
               the full vertical space, not look flat against [0, max]. */}
           <YAxis
-            hide
+            hide={!axisY}
+            orientation="right"
             domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
+            tickFormatter={compactTick}
+            tick={{ fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
+            tickLine={false}
+            axisLine={false}
+            width={52}
+            tickCount={4}
           />
           {/* Repères horizontaux très pâles : sans eux, la courbe est un lavis
               décoratif sur lequel on ne peut lire aucune valeur. Pas de repères
               verticaux — ils hachent la lecture d'une série temporelle. */}
-          <CartesianGrid
-            horizontal
-            vertical={false}
-            stroke="var(--text-primary)"
-            strokeOpacity={0.055}
-            strokeWidth={1}
-          />
+          <CartesianGrid horizontal vertical={false} stroke="var(--grid-line)" strokeWidth={1} />
           {/* Axe temporel numérique, masqué en mode fond : l'échelle reste
               temporelle (les mois projetés ne sont pas équidistants des jours
               passés) sans rien afficher. */}
@@ -215,8 +228,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             domain={["dataMin", "dataMax"]}
             hide={background}
             tickFormatter={fmtTick}
-            stroke="var(--text-tertiary)"
-            fontSize={10}
+            tick={{ fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
             tickLine={false}
             axisLine={false}
             minTickGap={48}
@@ -244,7 +256,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             type="monotone"
             dataKey="value"
             stroke="var(--violet)"
-            strokeWidth={1.75}
+            strokeWidth={2.25}
             fill={`url(#${gradientId})`}
             /* Le dernier point est marqué, et lui seul : c'est là qu'on regarde.
                `dot` est une fonction pour ne rendre QUE ce point — une série de
@@ -255,7 +267,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
               return (
                 <g key="last-point" className="nwchart-lastdot">
                   <circle cx={cx} cy={cy} r={7} fill="var(--violet)" opacity={0.18} />
-                  <circle cx={cx} cy={cy} r={3} fill="var(--text-bright)" />
+                  <circle cx={cx} cy={cy} r={4} fill="var(--violet)" stroke="var(--bg-card)" strokeWidth={2} />
                 </g>
               );
             }}
@@ -273,8 +285,8 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
               dataKey={(p: NetWorthPoint) =>
                 p.contributed !== undefined && p.projected !== undefined ? [p.contributed, p.projected] : null}
               stroke="none"
-              fill="var(--green)"
-              fillOpacity={0.16}
+              fill="var(--band-gain)"
+              fillOpacity={1}
               activeDot={false}
             />
           )}
@@ -299,7 +311,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
               type="monotone"
               dataKey="projected"
               stroke="var(--violet)"
-              strokeWidth={1.75}
+              strokeWidth={2}
               strokeDasharray="4 4"
               dot={false}
               activeDot={{ r: 3.5, fill: "var(--text-bright)", stroke: "var(--violet)", strokeWidth: 1.5 }}

@@ -1,58 +1,31 @@
-.new-year-banner {
-  border: 1px solid var(--violet);
-  border-radius: 4px;
-  background: var(--bg-card);
-  padding: 16px;
+.ny-form {
   display: flex;
   flex-direction: column;
+}
+.ny-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px;
+  align-items: center;
   gap: 12px;
+  padding: 12px 0;
 }
-
-.new-year-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--violet);
-  letter-spacing: 1px;
+.ny-row + .ny-row {
+  border-top: 1px solid var(--border);
 }
-
-.new-year-subtitle {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.new-year-form {
+.ny-text {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
+  min-width: 0;
 }
-
-.new-year-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.new-year-label {
-  font-size: 12px;
-  font-weight: 600;
+.ny-label {
+  font-weight: var(--fw-medium);
   color: var(--text-bright);
-  min-width: 80px;
 }
-
-.new-year-previous {
-  font-size: 10px;
-  color: var(--text-secondary);
-  min-width: 100px;
+.ny-prev {
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
 }
-
-.new-year-error {
-  font-size: 11px;
-  color: var(--red);
-}
-
-.new-year-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+.ny-input {
+  text-align: right;
 }

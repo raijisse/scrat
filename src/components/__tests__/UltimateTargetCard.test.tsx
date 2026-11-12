@@ -36,3 +36,43 @@ describe("UltimateTargetCard", () => {
     await waitFor(() => expect(onTargetSet).toHaveBeenCalled());
   });
 });
+
+describe("UltimateTargetCard — une phrase, des jalons honnêtes (calc09)", () => {
+  const projection = {
+    per_account: [{ account_id: "a", current_balance: 0, target: 0, monthly_avg_contribution: 2000, monthly_avg_gain: 0, estimated_target_date: null, on_track: true }],
+    total_current: 0, total_target: 0, estimated_target_date: null,
+  };
+  const card = (target: UltimateTarget) => render(
+    <UltimateTargetCard
+      ultimateTarget={target}
+      netWorth={netWorth}
+      projection={projection}
+      properties={[]}
+      propertyUpdates={[]}
+      onTargetSet={vi.fn()}
+      currency="EUR"
+      interestEnabled={false}
+      interestRate={0.03}
+      title="Objectif long terme"
+    />,
+  );
+
+  it("dit quand l'objectif sera atteint et marque le dernier jalon « objectif atteint »", () => {
+    card({ amount: 130000, target_date: null });
+    expect(screen.getByText(/^Atteint vers .+ au rythme actuel\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/objectif atteint/)).toBeInTheDocument();
+  });
+
+  it("objectif déjà atteint : le dit", () => {
+    card({ amount: 50000, target_date: null });
+    expect(screen.getByText("Objectif atteint.")).toBeInTheDocument();
+  });
+
+  it("sans objectif : « Définir », accentué (ux-d18)", () => {
+    render(
+      <UltimateTargetCard ultimateTarget={null} netWorth={netWorth} projection={null} properties={[]} propertyUpdates={[]}
+        onTargetSet={vi.fn()} currency="EUR" interestEnabled={false} interestRate={0.03} />,
+    );
+    expect(screen.getByRole("button", { name: /Définir un objectif long terme/ })).toBeInTheDocument();
+  });
+});

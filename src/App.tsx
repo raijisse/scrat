@@ -13,7 +13,7 @@ import { FiscalitePage } from "./pages/FiscalitePage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { FaireLePointPage } from "./pages/FaireLePointPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { AccountRoute, DataRoute, ProfileRequired } from "./components/shell/ScopeGates";
+import { AccountRoute, DataRoute } from "./components/shell/ScopeGates";
 import { LEGACY_SECTION_GROUP, accountPath, patrimoinePath } from "./components/shell/routes";
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
@@ -78,7 +78,7 @@ export function AppRoutes() {
         <Route path="/patrimoine/:accountId" element={<AccountRoute><ComptesDetailPage /></AccountRoute>} />
         <Route path="/point" element={<FaireLePointPage />} />
         <Route path="/fiscalite" element={<FiscalitePage />} />
-        <Route path="/objectifs" element={<ProfileRequired title="Objectifs"><ObjectifsPage /></ProfileRequired>} />
+        <Route path="/objectifs" element={<ObjectifsPage />} />
         <Route path="/reglages" element={<SettingsPage />} />
         {/* Anciennes adresses */}
         {Object.entries(LEGACY_SECTION_GROUP).map(([section, groupe]) => (

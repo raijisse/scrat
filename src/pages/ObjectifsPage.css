@@ -1,22 +1,15 @@
-.objectifs-page {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+/* Rythme vertical de la page : 28 px sous l'en-tête, 24 px entre les rangées. */
+.obj-page > * + * {
+  margin-top: var(--grid-gap);
 }
-
-.objectifs-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.obj-page > .ui-ph + * {
+  margin-top: 28px;
 }
-
-/* ── Section divider header (mirrors DashboardPage.css) ─── */
-.dashboard-divider {
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
-  color: var(--text-secondary);
-  font-weight: 600;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 6px;
+@media (max-width: 599px) {
+  .obj-page > * + * {
+    margin-top: 12px;
+  }
+  .obj-page > .ui-ph + * {
+    margin-top: 20px;
+  }
 }

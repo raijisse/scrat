@@ -1,0 +1,215 @@
+import type { Account, DashboardData, Projection, Property, PropertyUpdate } from "../types";
+import { valueAt } from "./growth";
+import {
+  computeMonthlyContributions, computeMonthlyCrdDelta, computeSavingsMonthlyGrowth, computeYearlyCheckpoints,
+  monthsToTargetWithInterest, type YearlyCheckpoint,
+} from "./projections";
+
+/**
+ * Objectifs : l'objectif de l'année par compte (un SOLDE à atteindre au
+ * 31 décembre, cf. projection.rs) et la phrase de l'objectif long terme.
+ * Fonctions pures, dates « AAAA-MM-JJ ».
+ */
+
+type AnnualData = Pick<DashboardData, "accounts" | "entries" | "account_history"> & {
+  projection?: Projection | null;
+};
+
+export interface AnnualRow {
+  accountId: string;
+  label: string;
+  /** Solde visé au 31 décembre ; 0 = pas d'objectif. */
+  target: number;
+  /** Solde de départ : au 1er janvier, ou à l'entrée dans le suivi. */
+  base: number;
+  /** null = 1er janvier ; sinon date d'entrée dans le suivi cette année. */
+  baseSince: string | null;
+  current: number;
+  /** Progression depuis la base : current − base (épargne + marché). */
+  done: number;
+  /** Dont versements nets depuis la base (le reste de `done` est l'effet marché). */
+  saved: number;
+  /** Progression prévue : target − base. */
+  planned: number;
+  /** done / planned en % (non borné) ; null sans objectif. */
+  pct: number | null;
+  reached: boolean;
+}
+
+export interface AnnualSummary {
+  rows: AnnualRow[];
+  /** Somme sur les comptes qui ont un objectif. */
+  total: Omit<AnnualRow, "accountId" | "label" | "baseSince"> | null;
+}
+
+function progress(done: number, planned: number, target: number): { pct: number | null; reached: boolean } {
+  if (target <= 0) return { pct: null, reached: false };
+  // Base déjà au-dessus de la cible au 1er janvier : atteint, et le % n'a pas de sens.
+  if (planned <= 0) return { pct: null, reached: true };
+  const pct = (done / planned) * 100;
+  return { pct, reached: pct >= 100 };
+}
+
+/**
+ * Objectifs de l'année, un seul pourcentage et une seule base (calc03/ux-d08) :
+ * « +X € depuis janvier sur Y € prévus (Z %) ». La base est la valeur tenue
+ * du compte au 31 décembre (account_history, step-hold, titres valorisés) —
+ * jamais un instantané partiel où les titres manquants valaient 0. Un compte
+ * entré dans le suivi en cours d'année part de son premier relevé (hors
+ * versement du même jour) : son arrivée n'est pas une progression.
+ */
+export function annualObjectives(data: AnnualData, year: number): AnnualSummary {
+  const dec31 = `${year - 1}-12-31`;
+  const rows: AnnualRow[] = data.accounts.map((a: Account) => {
+    const s = data.account_history[a.id] ?? [];
+    let base: number;
+    let baseSince: string | null = null;
+    if (s.length && s[0].date <= dec31) base = valueAt(s, dec31);
+    else if (s.length) {
+      baseSince = s[0].date;
+      const sameDay = data.entries
+        .filter((e) => e.account_id === a.id && e.date === s[0].date)
+        .reduce((t, e) => t + e.contribution, 0);
+      base = s[0].total - sameDay;
+    } else base = a.initial_balance;
+    const current = s.length
+      ? s[s.length - 1].total
+      : data.projection?.per_account.find((p) => p.account_id === a.id)?.current_balance ?? a.initial_balance;
+    const target = a.target > 0 ? a.target : 0;
+    const done = current - base;
+    const planned = target - base;
+    // Versements après la base ; le versement du jour d'entrée dans le suivi,
+    // exclu de la base, en fait partie.
+    const saved = data.entries
+      .filter((e) => e.account_id === a.id && (baseSince ? e.date >= baseSince : e.date > dec31))
+      .reduce((t, e) => t + e.contribution, 0);
+    return { accountId: a.id, label: a.label, target, base, baseSince, current, done, saved, planned, ...progress(done, planned, target) };
+  });
+  const withGoal = rows.filter((r) => r.target > 0);
+  if (withGoal.length === 0) return { rows, total: null };
+  const sum = (k: "target" | "base" | "current") => withGoal.reduce((t, r) => t + r[k], 0);
+  const target = sum("target");
+  const base = sum("base");
+  const current = sum("current");
+  // Total prévu = somme des progressions prévues POSITIVES : un compte déjà
+  // au-dessus de son objectif ne réduit pas l'effort attendu ailleurs.
+  const planned = withGoal.reduce((t, r) => t + Math.max(0, r.planned), 0);
+  const done = current - base;
+  const saved = withGoal.reduce((t, r) => t + r.saved, 0);
+  return { rows, total: { target, base, current, done, saved, planned, ...progress(done, planned, target) } };
+}
+
+// ─── Objectif long terme ─────────────────────────────────────────────────────
+
+const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+/** « juil. 2028 » pour le mois `months` après `now`. */
+export function monthLabel(now: Date, months: number): string {
+  const d = new Date(now.getFullYear(), now.getMonth() + months, 1);
+  return `${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** « 2 ans 3 mois », « 14 mois », « 3 ans ». */
+export function formatDuration(months: number): string {
+  if (months < 24) return `${months} mois`;
+  const years = Math.floor(months / 12);
+  const rem = months % 12;
+  return rem > 0 ? `${years} ans ${rem} mois` : `${years} ans`;
+}
+
+export interface GoalSentenceInput {
+  /** Mois avant d'atteindre la cible au rythme retenu ; 0 = atteinte ; null = hors d'atteinte. */
+  paceMonths: number | null;
+  /** Mois jusqu'à l'échéance (null sans date cible). */
+  deadlineMonths: number | null;
+  /** Taux appliqué (null = rythme actuel, sans hypothèse de rendement). */
+  rate: number | null;
+  /** « 4 %/an » déjà formaté (fmtPct). */
+  rateLabel?: string;
+  now: Date;
+}
+
+/**
+ * Une seule phrase, cohérente (calc09) : la date d'atteinte, le mode de calcul,
+ * et sa position par rapport à l'échéance — au lieu de « 3 ans 9 mois restants »
+ * juxtaposé à « Au rythme actuel : 20 mois ✓ », qui se lisaient comme une
+ * contradiction.
+ */
+export function goalSentence({ paceMonths, deadlineMonths, rate, rateLabel, now }: GoalSentenceInput): {
+  text: string;
+  tone: "reached" | "ahead" | "late" | "none";
+} {
+  if (paceMonths === 0) return { text: "Objectif atteint.", tone: "reached" };
+  const how = rate != null && rate > 0 ? `avec ${rateLabel ?? `${rate * 100} %/an`}` : "au rythme actuel";
+  const deadline = deadlineMonths != null ? monthLabel(now, deadlineMonths) : null;
+  if (paceMonths == null) {
+    return {
+      text: `Hors d'atteinte ${how}${deadline ? ` d'ici ${deadline}` : ""} : il faudrait verser davantage.`,
+      tone: "none",
+    };
+  }
+  const when = monthLabel(now, paceMonths);
+  if (deadlineMonths == null) return { text: `Atteint vers ${when} ${how}.`, tone: "ahead" };
+  if (deadlineMonths <= 0) return { text: `Atteint vers ${when} ${how}, après l'échéance passée (${deadline}).`, tone: "late" };
+  const gap = deadlineMonths - paceMonths;
+  if (gap === 0) return { text: `Atteint vers ${when} ${how}, pile à l'échéance.`, tone: "ahead" };
+  return gap > 0
+    ? { text: `Atteint vers ${when} ${how}, ${formatDuration(gap)} avant l'échéance (${deadline}).`, tone: "ahead" }
+    : { text: `Atteint vers ${when} ${how}, ${formatDuration(-gap)} après l'échéance (${deadline}).`, tone: "late" };
+}
+
+/** Mois entiers entre `now` et une date « AAAA-MM-JJ » (calendrier). */
+export function monthsUntil(iso: string, now: Date): number {
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7)) - 1;
+  return (y - now.getFullYear()) * 12 + (m - now.getMonth());
+}
+
+// ─── Modèle d'un objectif long terme ─────────────────────────────────────────
+
+export interface GoalInput {
+  target: { amount: number; target_date: string | null };
+  netWorth: { total: number; total_savings: number; total_equity: number } | null;
+  projection: Projection | null;
+  properties: Property[];
+  propertyUpdates: PropertyUpdate[];
+  /** Taux appliqué au financier (0 ou null = rythme actuel). */
+  rate: number | null;
+  now: Date;
+}
+
+export interface GoalModel {
+  current: number;
+  target: number;
+  pct: number;
+  paceMonths: number | null;
+  deadlineMonths: number | null;
+  checkpoints: YearlyCheckpoint[];
+}
+
+/**
+ * Où en est l'objectif long terme, et quand il sera atteint. Deux flux (cf.
+ * ProjectionStreams) : le financier capitalise au taux et reçoit les
+ * versements ; l'immobilier croît du seul capital remboursé. Avec un taux,
+ * versements seuls : les gains passés feraient double emploi avec lui.
+ */
+export function goalModel({ target, netWorth, projection, properties, propertyUpdates, rate, now }: GoalInput): GoalModel {
+  const current = netWorth?.total ?? 0;
+  const r = rate && rate > 0 ? rate : 0;
+  const streams = {
+    financialStart: netWorth?.total_savings ?? 0,
+    savingsMonthly: r > 0 ? computeMonthlyContributions(projection) : computeSavingsMonthlyGrowth(projection),
+    realEstateStart: netWorth?.total_equity ?? 0,
+    realEstateMonthly: computeMonthlyCrdDelta(properties, propertyUpdates),
+    target: target.amount,
+    annualRate: r,
+  };
+  return {
+    current,
+    target: target.amount,
+    pct: target.amount > 0 ? (current / target.amount) * 100 : 0,
+    paceMonths: monthsToTargetWithInterest(streams),
+    deadlineMonths: target.target_date ? monthsUntil(target.target_date, now) : null,
+    checkpoints: computeYearlyCheckpoints(streams, now),
+  };
+}

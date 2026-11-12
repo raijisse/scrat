@@ -1,0 +1,47 @@
+.proj-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.proj-card > .ui-card-head {
+  margin-bottom: var(--sp-2);
+}
+.proj-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.proj-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.proj-sw {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 2.25px solid var(--violet);
+}
+.proj-sw--proj {
+  border-top-style: dashed;
+}
+.proj-sw--band {
+  height: 10px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--band-gain);
+}
+.proj-headline {
+  margin: 0;
+  font-size: var(--fs-4);
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.proj-implied {
+  margin: 0;
+}

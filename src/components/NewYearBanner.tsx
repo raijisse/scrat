@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account } from "../types";
-import { useMoney } from "../utils/money";
+import { parseAmount } from "../utils/parseAmount";
+import { fmtNumber } from "../utils/format";
+import { AmountInput, Button, Callout, Money, Sheet } from "./ui";
 import "./NewYearBanner.css";
 
 interface Props {
@@ -11,27 +13,28 @@ interface Props {
   currency: string;
 }
 
+/**
+ * Nouvelle année : les objectifs de l'an passé sont archivés, on fixe ceux de
+ * l'année (pré-remplis avec les précédents). Feuille modale, montée où que
+ * l'on soit dans l'app ; « Plus tard » la ferme sans rien écrire.
+ */
 export function NewYearBanner({ accounts, previousYear, onComplete, currency }: Props) {
-  const money = useMoney();
+  const year = previousYear + 1;
   const [targets, setTargets] = useState<Record<string, string>>(
-    Object.fromEntries(accounts.map((a) => [a.id, String(a.target)]))
+    Object.fromEntries(accounts.map((a) => [a.id, a.target > 0 ? fmtNumber(a.target, { maxDecimals: 2 }) : ""])),
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setSubmitting(true);
     setError(null);
-    const payload = accounts.map((a) => ({
-      account_id: a.id,
-      target: parseFloat(targets[a.id]) || a.target,
-    }));
+    const payload = accounts.map((a) => {
+      const v = parseAmount(targets[a.id] ?? "");
+      return { account_id: a.id, target: Number.isFinite(v) && v >= 0 ? v : a.target };
+    });
     try {
-      await invoke("set_yearly_targets", {
-        archiveYear: previousYear,
-        targets: payload,
-      });
+      await invoke("set_yearly_targets", { archiveYear: previousYear, targets: payload });
       onComplete();
     } catch (err) {
       console.error("[scrat] set_yearly_targets failed", err);
@@ -42,35 +45,55 @@ export function NewYearBanner({ accounts, previousYear, onComplete, currency }: 
   };
 
   return (
-    <div className="new-year-banner">
-      <div className="new-year-title">Objectifs {previousYear + 1}</div>
-      <div className="new-year-subtitle">
-        Targets {previousYear} archivees. Definir les objectifs pour cette annee :
-      </div>
-      <form className="new-year-form" onSubmit={handleSubmit}>
+    <Sheet
+      open
+      onClose={onComplete}
+      dismissible={false}
+      title={`Objectifs ${year}`}
+      description={`Les objectifs ${previousYear} sont archivés. Définis ceux de ${year} : le solde que tu vises au 31 décembre, compte par compte.`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onComplete}>
+            Plus tard
+          </Button>
+          <Button variant="primary" onClick={() => void submit()} disabled={submitting}>
+            {submitting ? "Enregistrement…" : "Valider"}
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="ny-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
         {accounts.map((a) => (
-          <label key={a.id} className="new-year-field">
-            <span className="new-year-label">{a.label}</span>
-            <span className="new-year-previous">
-              {previousYear}: {money(a.target, currency)}
+          <label key={a.id} className="ny-row">
+            <span className="ny-text">
+              <span className="ny-label">{a.label}</span>
+              <span className="ny-prev">
+                {previousYear} : {a.target > 0 ? <Money value={a.target} currency={currency} /> : "pas d'objectif"}
+              </span>
             </span>
-            <input
-              type="number"
-              value={targets[a.id]}
-              onChange={(e) => setTargets({ ...targets, [a.id]: e.target.value })}
-              className="form-input"
-              required
+            <AmountInput
+              className="form-input ny-input"
+              aria-label={`Objectif ${year} : ${a.label}`}
+              value={targets[a.id] ?? ""}
+              placeholder="—"
+              enterKeyHint="next"
+              onChange={(raw) => setTargets((t) => ({ ...t, [a.id]: raw }))}
             />
           </label>
         ))}
-        {error && <div className="new-year-error">{error}</div>}
-        <div className="new-year-actions">
-          <button type="button" className="form-cancel" onClick={onComplete}>Plus tard</button>
-          <button type="submit" className="form-submit" disabled={submitting}>
-            {submitting ? "…" : "Valider"}
-          </button>
-        </div>
+        {error && (
+          <Callout tone="warn" icon="alert">
+            {error}
+          </Callout>
+        )}
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>
-    </div>
+    </Sheet>
   );
 }

@@ -133,15 +133,11 @@ describe("gardes de périmètre (transitoires)", () => {
     expect(s.setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
   });
 
-  it("en foyer, objectifs : choisir le profil", () => {
-    renderAt("/objectifs", foyer());
-    expect(screen.queryByText("objectifs")).toBeNull();
-    expect(screen.getByRole("button", { name: "Ouvrir le profil de Camille" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ouvrir le profil de Sam" })).toBeInTheDocument();
-  });
-
-  it("en foyer, Patrimoine, Fiscalité et Réglages restent accessibles", () => {
-    for (const [path, text] of [["/patrimoine", "patrimoine"], ["/fiscalite", "fiscalité"], ["/reglages", "réglages"]]) {
+  it("en foyer, Patrimoine, Point, Objectifs, Fiscalité et Réglages restent accessibles", () => {
+    for (const [path, text] of [
+      ["/patrimoine", "patrimoine"], ["/point", "point"], ["/objectifs", "objectifs"],
+      ["/fiscalite", "fiscalité"], ["/reglages", "réglages"],
+    ]) {
       const { unmount } = renderAt(path, foyer());
       expect(screen.getByText(text)).toBeInTheDocument();
       unmount();
