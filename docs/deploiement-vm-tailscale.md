@@ -71,9 +71,10 @@ Le code d'accès est dans `/var/lib/scrat/config.json` (`web_token`).
 SCRAT_VM=root@scrat ./deploy/deploy.sh
 ```
 
-`deploy.sh` : build du front, cross-compilation de `scrat-server` (zigbuild), image
-(`DOCKER_BUILDKIT=1` obligatoire pour honorer `deploy/Dockerfile.dockerignore`, sinon plusieurs Go de
-contexte), expédition sans registry (`docker save | ssh 'docker load'`), `docker compose up -d`, puis
+`deploy.sh` : build du front, cross-compilation de `scrat-server` (zigbuild, `--features sqlite` :
+SQLite embarqué, stockage toujours en JSON), image (`DOCKER_BUILDKIT=1` obligatoire pour honorer
+`deploy/Dockerfile.dockerignore`, sinon plusieurs Go de contexte), auto-test SQLite de l'image en local
+(`--sqlite-selftest`, linux/amd64), expédition sans registry (`docker save | ssh 'docker load'`), `docker compose up -d`, puis
 `tailscale serve --https=443 → 127.0.0.1:3001`. Le conteneur tourne en `network_mode: host` sans port
 publié : `SCRAT_BIND` n'y est pas défini, le serveur écoute donc sur `127.0.0.1`.
 
