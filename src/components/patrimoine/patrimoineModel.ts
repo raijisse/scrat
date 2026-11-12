@@ -229,7 +229,7 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
       balance,
       versed,
       variation: b ? { delta: b.end - b.start, versements: b.versements, added: b.ajoute !== 0 || (b.start === 0 && b.end !== 0) } : null,
-      perf: perfViewOf(a, data.account_returns[a.id], portfolio, reading),
+      perf: perfViewOf(a, data.account_returns[a.id], portfolio, reading, o.to),
       ceiling: ceilingOf(data.envelope_summaries.find((e) => e.account_id === a.id)),
       maturity: maturityOf(a, m),
       reading,

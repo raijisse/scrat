@@ -8,6 +8,8 @@ import type {
   PerfStat,
   Portfolio,
 } from "../types";
+import { todayLocalIso } from "./dates";
+import { regulatedRate } from "./livrets";
 
 /**
  * Faits d'un compte, calculés une seule fois pour toutes les vues (tableau
@@ -159,22 +161,29 @@ export type PerfView =
   | { kind: "stat"; stat: PerfStat }
   /** Plus-value latente des lignes vs prix de revient (crypto : pas de XIRR). */
   | { kind: "pru"; pct: number; gain: number }
+  /** Livret réglementé : le taux annuel en vigueur (pas une perf), depuis `from`. */
+  | { kind: "rate"; rate: number; from: string }
   /** Rien de mesurable : la raison s'affiche à la place du chiffre. */
   | { kind: "none"; reason: "regulated" | "stale" | "untracked"; since: string | null };
 
 /**
  * Quelle mesure de rendement afficher. Le XIRR du serveur (account_returns)
  * est la seule mesure « rendement » ; il est absent d'un compte jamais
- * réévalué (rend06), auquel cas on dit depuis quand.
+ * réévalué (rend06), auquel cas on dit depuis quand. Un livret dit son taux
+ * en vigueur `today` (le PEL, dont le taux est propre au plan, n'en a pas).
  */
 export function perfViewOf(
   account: Pick<Account, "envelope_type" | "asset_class">,
   stat: PerfStat | undefined,
   portfolio: Portfolio | null | undefined,
   lastReading: string | null,
+  today: string = todayLocalIso(),
 ): PerfView {
   if (stat && stat.return_cumulative != null && stat.return_span_days != null) return { kind: "stat", stat };
-  if (isRegulated(account.envelope_type)) return { kind: "none", reason: "regulated", since: null };
+  if (isRegulated(account.envelope_type)) {
+    const r = regulatedRate(account.envelope_type, today);
+    return r ? { kind: "rate", rate: r.rate, from: r.from } : { kind: "none", reason: "regulated", since: null };
+  }
   if (isCrypto(account) && portfolio && portfolio.lines.length > 0 && portfolio.total_cost > 0) {
     return { kind: "pru", pct: portfolio.total_gain_pct, gain: portfolio.total_gain };
   }

@@ -13,6 +13,9 @@ describe("perfShort", () => {
   it("crypto : plus-value latente vs prix de revient, dite « latent »", () => {
     expect(perfShort({ kind: "pru", pct: -14.1, gain: -264 })).toEqual({ text: `-14,1${NNBSP}%`, hint: "latent", tone: "neg" });
   });
+  it("livret : le taux en vigueur, neutre (ce n'est pas une perf)", () => {
+    expect(perfShort({ kind: "rate", rate: 0.017, from: "2026-08-01" })).toEqual({ text: `1,7${NNBSP}%/an`, hint: "", tone: "" });
+  });
   it("rien de mesurable : ni chiffre ni mention", () => {
     expect(perfShort({ kind: "none", reason: "regulated", since: null })).toEqual({ text: "", hint: "", tone: "" });
   });

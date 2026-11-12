@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
-import type { Account, AccountProjection, DividendReceived, PortfolioLine } from "../../types";
+import type { Account, AccountProjection, PortfolioLine } from "../../types";
 import {
-  Button, Callout, Card, CardFoot, CardHeader, Cell2, DataTable, EmptyState, Gauge, Glyph, IconButton, KeyValueList,
+  Button, Callout, Card, CardHeader, Cell2, DataTable, EmptyState, Gauge, Glyph, IconButton, KeyValueList,
   Money, Segmented, type Column, type GlyphName,
 } from "../ui";
 import { AccountChart } from "./AccountChart";
@@ -30,7 +30,8 @@ export function EvolutionCard({
   apportsLabel: string;
 }) {
   const phone = useIsPhone();
-  const gainLabel = perf.kind === "none" && perf.reason === "regulated" ? "Intérêts" : "Plus-value";
+  const livret = perf.kind === "rate" || (perf.kind === "none" && perf.reason === "regulated");
+  const gainLabel = livret ? "Intérêts" : "Plus-value";
   return (
     <Card>
       <div className="acct-evo-head">
@@ -315,18 +316,6 @@ export function GoalCard({
         <small>sur <Money value={account.target} currency={currency} /></small>
       </div>
       <Gauge value={pct} size={8} label="Progression vers l'objectif" start={fmtPct(pct, { decimals: 0 })} end={pace} />
-    </Card>
-  );
-}
-
-export function DividendsCard({ dividends, currency }: { dividends: DividendReceived[]; currency: string }) {
-  if (dividends.length === 0) return null;
-  const sorted = [...dividends].sort((a, b) => b.date.localeCompare(a.date));
-  return (
-    <Card>
-      <CardHeader title="Dividendes reçus" />
-      <KeyValueList rows={sorted.map((d) => ({ label: `${fmtDate(d.date)} · ${d.ticker}`, value: <Money value={d.amount} currency={currency} decimals={2} signed /> }))} />
-      <CardFoot><p className="acct-note">Montants bruts estimés.</p></CardFoot>
     </Card>
   );
 }

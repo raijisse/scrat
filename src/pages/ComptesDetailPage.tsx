@@ -15,7 +15,8 @@ import { GeoZoneEditor } from "../components/GeoZoneEditor";
 import { GROUP_META, groupOf } from "../components/patrimoine/patrimoineModel";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
-import { DividendsCard, EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
+import { EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
+import { IncomeCard } from "../components/patrimoine/IncomeCard";
 import { OperationSheet, type OpTab } from "../components/patrimoine/OperationSheet";
 import { invokeAs } from "../components/point/pointWrites";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
@@ -24,6 +25,7 @@ import {
   maturityOf, perfViewOf, versedNet, PFU_RATE, SOCIAL_RATE, type PerfView,
 } from "../utils/accountRows";
 import { buildOperations, type Operation } from "../utils/accountHistory";
+import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
 import { computePeriodPerf } from "../utils/householdPerf";
 import { lastCash } from "../utils/cash";
@@ -109,8 +111,8 @@ export function ComptesDetailPage() {
   // Rendement de la période : le XIRR du serveur pour « Tout », le même calcul
   // fenêtré (householdPerf) sinon — jamais pour un compte que le serveur ne
   // sait pas mesurer (jamais réévalué : rend06).
-  let perf: PerfView = perfViewOf(account, stat, portfolio, reading);
-  if (period !== "Tout" && perf.kind !== "none") {
+  let perf: PerfView = perfViewOf(account, stat, portfolio, reading, today);
+  if (period !== "Tout" && (perf.kind === "stat" || perf.kind === "pru")) {
     const windowed = stat && isInvestment(account.envelope_type)
       ? computePeriodPerf({ accounts: [account], entries: ownEntries, account_history: { [id]: app.accountHistory[id] ?? [] } })?.[PERIOD_PERF[period]]
       : null;
@@ -207,6 +209,16 @@ export function ComptesDetailPage() {
   } else if (isRegulated(account.envelope_type) && account.envelope_type !== "pel") {
     kpis.push({ label: "Impôt si retrait total", value: <Money value={0} currency={app.currency} size="lg" />, sub: "exonéré" });
   }
+  // Livret A, LDDS, LEP : les intérêts de l'année, au taux en vigueur, sur les soldes saisis.
+  const interestYear = yearInterest(account, app.entries, +year);
+  if (interestYear != null) {
+    kpis.splice(2, 0, {
+      label: `Intérêts estimés ${year}`,
+      value: <Money value={interestYear} currency={app.currency} size="lg" />,
+      sub: "versés le 31/12",
+      info: "Règle des quinzaines, sur les soldes saisis et le taux en vigueur.",
+    });
+  }
 
   // ── Cartes ──
   const positionsActions = canOperate ? (
@@ -296,7 +308,9 @@ export function ComptesDetailPage() {
       onEdit={write.canWrite ? () => open({ kind: "goal" }) : undefined}
     />
   );
-  const dividendsCard = <DividendsCard dividends={app.dividendsReceived.filter((d) => d.account_id === id)} currency={app.currency} />;
+  const incomeCard = (
+    <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} />
+  );
   const opsCard = <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} />;
 
   return (
@@ -322,7 +336,7 @@ export function ComptesDetailPage() {
               { value: "operations", label: "Opérations", count: ops.filter((o) => o.kind !== "releve").length },
             ]}
           />
-          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{dividendsCard}</>}
+          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{incomeCard}</>}
           {phoneTab === "positions" && <>{positionsCard}{geoCard}</>}
           {phoneTab === "operations" && opsCard}
         </>
@@ -337,7 +351,7 @@ export function ComptesDetailPage() {
             <div className="ui-span-4 ui-stack">
               {taxCard}
               {goalCard}
-              {dividendsCard}
+              {incomeCard}
             </div>
           </div>
           {opsCard}
