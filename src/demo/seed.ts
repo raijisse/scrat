@@ -1,5 +1,5 @@
 import type { DashboardData, Profile } from "../types";
-import type { DemoLoan, DemoSeed } from "./demoInvoke";
+import type { DemoLoan, DemoProperty, DemoSeed } from "./demoInvoke";
 
 /** Foyer fictif de la démo publique. Les données (fixtures/*.json) sont des
  *  réponses get_all_data du vrai serveur, calculées sur un foyer généré : les
@@ -41,6 +41,27 @@ export const DEMO_LOANS: DemoLoan[] = [
   },
 ];
 
+/** Un bien SANS prêt relevé chaque mois le 28, au lendemain de l'échéance : le
+ *  CRD ne baisse qu'à l'échéance (incident du 12/11/2026). Faire le point le
+ *  propose avec son dernier CRD tel quel, et le lien pour ajouter le prêt. */
+export const DEMO_PROPERTIES: DemoProperty[] = [
+  {
+    id: "demo-studio-annecy",
+    label: "Studio Annecy",
+    purchase_price: 168_000,
+    share: 1,
+    owners: ["camille"],
+    statements: [
+      { date: "2026-05-28", estimated_value: 186_000, crd: 121_846.12 },
+      { date: "2026-06-28", estimated_value: 186_000, crd: 121_230.58 },
+      { date: "2026-07-28", estimated_value: 186_000, crd: 120_614.42 },
+      { date: "2026-08-28", estimated_value: 186_000, crd: 119_997.64 },
+      { date: "2026-09-28", estimated_value: 186_000, crd: 119_380.24 },
+      { date: "2026-10-28", estimated_value: 187_000, crd: 118_762.22 },
+    ],
+  },
+];
+
 /** Charge les données à part du bundle principal (un chunk par profil). */
 export async function loadDemoSeed(): Promise<DemoSeed> {
   const [camille, sam] = await Promise.all([
@@ -54,5 +75,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
       sam: sam.default as unknown as DashboardData,
     },
     loans: DEMO_LOANS,
+    properties: DEMO_PROPERTIES,
   };
 }

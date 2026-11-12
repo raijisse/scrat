@@ -1,7 +1,7 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
   Account, DailyPoint, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod,
-  LoanTarget, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile, Property, PropertyUpdate, SearchResult,
+  LoanTarget, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile, Property, PropertyUpdate, ReplacedStatement, SearchResult,
   ShareLink, SimResult,
 } from "../types";
 import { ApiError } from "../api-error";
@@ -33,6 +33,17 @@ export interface DemoSeed {
   data: Record<string, DashboardData>;
   /** Prêts fictifs posés au démarrage, comme saisis (bien commun : une copie par profil). */
   loans?: DemoLoan[];
+  /** Biens fictifs ajoutés au démarrage, avec leurs relevés (une copie par propriétaire). */
+  properties?: DemoProperty[];
+}
+
+export interface DemoProperty {
+  id: string;
+  label: string;
+  purchase_price: number;
+  share: number;
+  owners: string[];
+  statements: { date: string; estimated_value: number; crd: number }[];
 }
 
 export interface DemoLoan {
@@ -415,8 +426,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       for (const t of op.targets) {
         const td = profileData(t.profile_id);
         if (!td.properties.some((x) => x.id === t.property_id)) throw invalid(`Bien inconnu : « ${t.property_id} »`);
-        const u = valuate(t.profile_id, t.property_id, op.date, op.estimated_value, op.crd ?? null, id);
-        effects.push({ type: "property_update", profile_id: t.profile_id, update_id: u.id });
+        const { update: u, replaced } = valuate(t.profile_id, t.property_id, op.date, op.estimated_value, op.crd ?? null, id);
+        effects.push({ type: "property_update", profile_id: t.profile_id, update_id: u.id, ...(replaced.length ? { replaced } : {}) });
       }
       const r = record(op.date, null);
       for (const t of op.targets) (profileData(t.profile_id).operations ??= []).push(t.profile_id === pid ? r : clone(r));
@@ -574,7 +585,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           break;
         }
         case "property_update":
-          if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id);
+          if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id, e.replaced);
           break;
         default:
           break;
@@ -669,27 +680,53 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     for (const p of d.history) p.total += after(p.date) - was(p.date);
   }
 
-  /** Relevé de bien : sous un prêt, aucun CRD n'est gardé (l'échéancier fait foi). */
-  function valuate(pid: string, propertyId: string, date: string, estimatedValue: number, crd: number | null, operationId?: string): PropertyUpdate {
+  /** Relevé de bien : sous un prêt, aucun CRD n'est gardé (l'échéancier fait
+   *  foi). Un relevé par bien et par jour : ceux du jour sont remplacés, et
+   *  rendus (à leur rang) par l'annulation, comme take_same_day_statements. */
+  function valuate(
+    pid: string, propertyId: string, date: string, estimatedValue: number, crd: number | null, operationId?: string,
+  ): { update: PropertyUpdate; replaced: ReplacedStatement[] } {
     const d = profileData(pid);
     const before = snapshotProperty(d, propertyId);
+    // Lu avant le remplacement : sans CRD saisi, celui du relevé remplacé reste.
+    const typed = hasLoans(d, propertyId) ? null : crd ?? knownCrd(pid, d, propertyId, date);
+    const sameDay = (u: PropertyUpdate) => u.property_id === propertyId && u.date === date;
+    const replaced = d.property_updates.flatMap((u, index) => (sameDay(u) ? [{ index, update: clone(u) }] : []));
+    d.property_updates = d.property_updates.filter((u) => !sameDay(u));
     const update: PropertyUpdate = {
       id: newId(), property_id: propertyId, date, estimated_value: estimatedValue, crd: 0, ...(operationId ? { operation_id: operationId } : {}),
     };
-    typedCrd.set(crdKey(pid, update.id), hasLoans(d, propertyId) ? null : crd ?? knownCrd(pid, d, propertyId, date));
+    typedCrd.set(crdKey(pid, update.id), typed);
     d.property_updates.push(update);
     syncProperty(pid, propertyId, before);
-    return update;
+    return { update, replaced };
   }
 
-  function unvaluate(pid: string, updateId: string): void {
+  /** Défait un relevé et rend ceux qu'il remplaçait ; déjà remplacé lui-même : rien. */
+  function unvaluate(pid: string, updateId: string, replaced: ReplacedStatement[] = []): void {
     const d = profileData(pid);
     const u = d.property_updates.find((x) => x.id === updateId);
     if (!u) return;
     const before = snapshotProperty(d, u.property_id);
     d.property_updates = d.property_updates.filter((x) => x.id !== updateId);
     typedCrd.delete(crdKey(pid, updateId));
+    for (const r of replaced) d.property_updates.splice(Math.min(r.index, d.property_updates.length), 0, clone(r.update));
     syncProperty(pid, u.property_id, before);
+  }
+
+  /** Un bien des données de démo, ajouté avec ses relevés chez chaque propriétaire. */
+  function seedProperty(pid: string, p: DemoProperty): void {
+    const d = profileData(pid);
+    const equity = p.purchase_price * p.share;
+    d.properties.push({ id: p.id, label: p.label, purchase_price: p.purchase_price, share: p.share });
+    d.net_worth.properties.push({
+      property_id: p.id, label: p.label, purchase_price: p.purchase_price, estimated_value: p.purchase_price, crd: 0, crd_source: "releve", share: p.share, equity,
+    });
+    d.net_worth.total_equity += equity;
+    d.net_worth.total += equity;
+    // Sans relevé, la courbe compte le prix d'achat partout ; chaque relevé la recale (syncProperty).
+    for (const pt of d.history) pt.total += equity;
+    for (const s of p.statements) valuate(pid, p.id, s.date, s.estimated_value, s.crd);
   }
 
   const loanNotFound = (id: string) => new ApiError(404, `Prêt introuvable : « ${id} »`);
@@ -759,6 +796,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   }
 
   for (const [pid, d] of Object.entries(data)) for (const u of d.property_updates) typedCrd.set(crdKey(pid, u.id), u.crd);
+  for (const p of seed.properties ?? []) for (const pid of p.owners) seedProperty(pid, p);
   for (const l of seed.loans ?? []) {
     addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
@@ -998,7 +1036,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
       if (!cur().properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
-      return clone(valuate(current, propertyId, date, estimatedValue, crd));
+      return clone(valuate(current, propertyId, date, estimatedValue, crd).update);
     },
 
     // --- prêts (bien commun : chaque copie suit, comme loan_ops.rs)

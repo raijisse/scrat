@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PROFILES } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PROFILES, DEMO_PROPERTIES } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type { DashboardData, Entry, LoanAdjustment, OperationRecord, Position, Profile } from "../../types";
 import { loanView } from "../../utils/loans";
@@ -305,6 +305,65 @@ describe("démo : opérations, sans réseau", () => {
       expect(d.property_updates.some((u) => u.operation_id === op.id)).toBe(false);
       expect(d.operations).toEqual([]);
     }
+  });
+});
+
+describe("démo : un relevé par bien et par jour (comme le serveur)", () => {
+  const today = (d: DashboardData, propertyId: string) =>
+    d.property_updates.filter((u) => u.property_id === propertyId && u.date === TODAY).map((u) => [u.crd, u.operation_id]);
+
+  it("un second relevé le même jour remplace le premier dans chaque copie ; l'annuler le rend", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    const targets = [{ profile_id: "camille", property_id: apt }, { profile_id: "sam", property_id: apt }];
+    const valuation = (crd: number) => ({ ops: [{ kind: "property_valuation", date: TODAY, estimated_value: 323000, crd, targets }] });
+    const [first]: OperationRecord[] = await invoke("apply_operation", valuation(199000));
+    const counts = (await all(invoke)).property_updates.length;
+    const [second]: OperationRecord[] = await invoke("apply_operation", valuation(199500));
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(today(d, apt)).toEqual([[199500, second.id]]);
+      expect(d.net_worth.properties[0].crd).toBe(199500);
+    }
+    expect((await all(invoke)).property_updates).toHaveLength(counts);
+    await invoke("delete_operation", { operationId: second.id });
+    for (const p of ["camille", "sam"]) {
+      const d = await all(invoke, p);
+      expect(today(d, apt)).toEqual([[199000, first.id]]);
+      expect(d.net_worth.properties[0].crd).toBe(199000);
+    }
+  });
+
+  it("l'ancienne route aussi : la dernière saisie du jour, seule", async () => {
+    const invoke = demo();
+    const apt = (await all(invoke)).properties[0].id;
+    await invoke("add_property_update", { propertyId: apt, date: TODAY, estimatedValue: 323000, crd: 199000 });
+    await invoke("add_property_update", { propertyId: apt, date: TODAY, estimatedValue: 324000, crd: 198900 });
+    const d = await all(invoke);
+    expect(d.property_updates.filter((u) => u.date === TODAY).map((u) => [u.estimated_value, u.crd])).toEqual([[324000, 198900]]);
+  });
+});
+
+describe("démo : bien sans prêt relevé chaque mois (incident du 12/11/2026)", () => {
+  const studio = DEMO_PROPERTIES[0];
+
+  it("le studio de Camille : relevés mensuels le 28, CRD en baisse à chaque échéance, sans prêt", async () => {
+    const invoke = createDemoInvoke({ ...seed(true), properties: DEMO_PROPERTIES }, { today: () => TODAY });
+    const d = await all(invoke);
+    expect(d.properties.map((p) => p.label)).toContain(studio.label);
+    expect((d.loans ?? []).some((l) => l.loan.property_id === studio.id)).toBe(false);
+    const ups = d.property_updates.filter((u) => u.property_id === studio.id);
+    expect(ups.map((u) => u.date.slice(8))).toEqual(ups.map(() => "28"));
+    expect(ups.every((u, i) => i === 0 || u.crd < ups[i - 1].crd)).toBe(true);
+    expect(ups.every((u) => u.crd_source === "releve")).toBe(true);
+    const s = d.net_worth.properties.find((p) => p.property_id === studio.id)!;
+    expect(s.crd).toBe(last(ups).crd);
+    expect(s.equity).toBeCloseTo((s.estimated_value - s.crd) * s.share, 6);
+    // Le patrimoine et la courbe le comptent.
+    const without = await all(demo(true));
+    expect(d.net_worth.total).toBeCloseTo(without.net_worth.total + s.equity, 6);
+    expect(last(d.history).total).toBeCloseTo(last(without.history).total + s.equity, 6);
+    expect((await all(invoke, "sam")).properties.map((p) => p.id)).not.toContain(studio.id);
   });
 });
 
