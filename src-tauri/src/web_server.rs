@@ -1952,7 +1952,6 @@ mod tests {
         };
         let read = |profile: &str, id: &str| {
             let req = get_as(&format!("/api/property/{profile}/{id}"), "owner-token");
-            let call = call.clone();
             async move { json(&call(req).await.1) }
         };
         let edit = |label: &str, owners: &str, seen: &str| format!(r#"{{"label":"{label}","purchase_price":300000,"owners":{owners},"seen":{seen}}}"#);
