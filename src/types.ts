@@ -274,12 +274,27 @@ export interface DailyPoint {
   total: number;
 }
 
+/** Les mêmes flux qu'un rendement rejoués sur un indice (benchmark.rs). */
+export interface BenchmarkStat {
+  /** Ce que vaudraient aujourd'hui les mêmes apports placés sur l'indice. */
+  value_end: number;
+  gain_eur: number;
+  /** Cumulé sur la même durée que le rendement comparé. */
+  return_cumulative: number | null;
+  return_annualized: number | null;
+}
+
+/** Niveaux d'indice (dividendes réinvestis) : ticker → date → niveau. */
+export type BenchmarkLevels = Record<string, Record<string, number>>;
+
 export interface PerfStat {
   gain_eur: number;
   gain_pct: number | null;
   return_annualized?: number | null;
   return_cumulative?: number | null;
   return_span_days?: number | null;
+  /** Comparaison par indice (clé = ticker) ; absente quand rien n'est rejouable. */
+  benchmarks?: Record<string, BenchmarkStat>;
 }
 
 export interface PeriodPerf {
@@ -325,4 +340,7 @@ export interface DashboardData {
   account_returns: Record<string, PerfStat>;
   period_perf: PeriodPerf;
   dividends_received: DividendReceived[];
+  /** Niveaux des indices aux dates où le front rejoue des flux (foyer,
+   *  fenêtres d'un compte). Absent des caches et serveurs antérieurs. */
+  benchmark_levels?: BenchmarkLevels;
 }

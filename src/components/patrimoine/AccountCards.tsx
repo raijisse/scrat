@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { Account, AccountProjection, DividendReceived, PortfolioLine } from "../../types";
 import {
-  Button, Callout, Card, CardFoot, CardHeader, Cell2, DataTable, EmptyState, Gauge, Glyph, IconButton, KeyValueList,
+  BenchmarkLine, Button, Callout, Card, CardFoot, CardHeader, Cell2, DataTable, EmptyState, Gauge, Glyph, IconButton, KeyValueList,
   Money, Segmented, type Column, type GlyphName,
 } from "../ui";
 import { AccountChart } from "./AccountChart";
@@ -39,7 +39,10 @@ export function EvolutionCard({
           {perf.kind === "none" && perf.reason === "regulated" ? (
             <p className="acct-note">Taux réglementé, sans effet de marché.</p>
           ) : (
-            <PerfCell perf={perf} currency={currency} layout="hero" />
+            <>
+              <PerfCell perf={perf} currency={currency} layout="hero" />
+              {perf.kind === "stat" && <BenchmarkLine stat={perf.stat} />}
+            </>
           )}
         </div>
         <Segmented<EvoPeriod>

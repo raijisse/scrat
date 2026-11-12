@@ -112,7 +112,10 @@ export function ComptesDetailPage() {
   let perf: PerfView = perfViewOf(account, stat, portfolio, reading);
   if (period !== "Tout" && perf.kind !== "none") {
     const windowed = stat && isInvestment(account.envelope_type)
-      ? computePeriodPerf({ accounts: [account], entries: ownEntries, account_history: { [id]: app.accountHistory[id] ?? [] } })?.[PERIOD_PERF[period]]
+      ? computePeriodPerf(
+          { accounts: [account], entries: ownEntries, account_history: { [id]: app.accountHistory[id] ?? [] } },
+          app.benchmarkLevels,
+        )?.[PERIOD_PERF[period]]
       : null;
     perf = windowed && windowed.return_cumulative != null ? { kind: "stat", stat: windowed } : { kind: "none", reason: "untracked", since: null };
   }

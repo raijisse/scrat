@@ -3,6 +3,7 @@
 export { Money, splitCurrency, type MoneySize, type MoneyTone } from "../Money";
 export { AmountInput } from "./AmountInput";
 export { Avatar, AvatarStack } from "./Avatar";
+export { BenchmarkLine } from "./BenchmarkLine";
 export { Button, IconButton, type ButtonVariant } from "./Button";
 export { Callout } from "./Callout";
 export { Card, CardFoot, CardHeader, type CardVariant } from "./Card";

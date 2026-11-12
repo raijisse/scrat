@@ -15,7 +15,7 @@ import {
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
-  DailyPoint, PeriodPerf, DividendReceived, PerfStat,
+  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels,
 } from "./types";
 
 interface AppData {
@@ -54,6 +54,8 @@ interface AppData {
   accountHistory: Record<string, DailyPoint[]>;
   accountReturns: Record<string, PerfStat>;
   periodPerf: PeriodPerf | null;
+  /** Niveaux des indices de comparaison (fenêtres d'un compte recalculées au front). */
+  benchmarkLevels: BenchmarkLevels;
   dividendsReceived: DividendReceived[];
   currency: string;
   loading: boolean;
@@ -202,6 +204,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [accountHistory, setAccountHistory] = useState<Record<string, DailyPoint[]>>({});
   const [accountReturns, setAccountReturns] = useState<Record<string, PerfStat>>({});
   const [periodPerf, setPeriodPerf] = useState<PeriodPerf | null>(null);
+  const [benchmarkLevels, setBenchmarkLevels] = useState<BenchmarkLevels>({});
   const [dividendsReceived, setDividendsReceived] = useState<DividendReceived[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
@@ -298,6 +301,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setAccountHistory(data.account_history ?? {});
       setAccountReturns(data.account_returns ?? {});
       setPeriodPerf(data.period_perf ?? null);
+      setBenchmarkLevels(data.benchmark_levels ?? {});
       setDividendsReceived(data.dividends_received ?? []);
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
@@ -517,7 +521,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,

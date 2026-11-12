@@ -9,6 +9,7 @@ import { useOffline } from "../../utils/offline";
 import { useTheme, type Theme } from "../../utils/theme";
 import { applyScale, getStoredScale, setStoredScale, SCALE_LABELS, type UiScale } from "../../utils/appearance";
 import { fmtNumber } from "../../utils/format";
+import { BENCHMARKS, useBenchmark } from "../../utils/benchmark";
 import { version } from "../../../package.json";
 import { HouseholdModal } from "../HouseholdModal";
 import { ServerSetup } from "../ServerSetup";
@@ -53,6 +54,26 @@ export function AppearanceSettings() {
           value={scale}
           onChange={onScale}
           options={SCALE_ORDER.map((s) => ({ value: s, label: SCALE_LABELS[s] }))}
+        />
+      </SettingRow>
+    </Card>
+  );
+}
+
+/** L'indice auquel comparer les rendements : propre à cet appareil. */
+export function BenchmarkSettings() {
+  const [ticker, setTicker] = useBenchmark();
+  return (
+    <Card>
+      <CardHeader title="Comparaison" sub="Propre à cet appareil." />
+      <SettingRow label="Indice" desc="Tes versements rejoués sur cet indice, aux mêmes dates.">
+        <Segmented<string>
+          variant="ui"
+          block
+          label="Indice de comparaison"
+          value={ticker}
+          onChange={setTicker}
+          options={BENCHMARKS.map((b) => ({ value: b.ticker, label: b.label }))}
         />
       </SettingRow>
     </Card>

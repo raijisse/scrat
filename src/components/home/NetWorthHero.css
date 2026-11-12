@@ -133,6 +133,10 @@
 .nwh-chart-head .ui-perf--inline .ui-perf-pct {
   font-size: 15px;
 }
+.nwh-chart-head .nwh-bench {
+  flex-basis: 100%;
+  margin: 0;
+}
 .nwh-chart-card .nwh-seg {
   margin-top: 12px;
 }

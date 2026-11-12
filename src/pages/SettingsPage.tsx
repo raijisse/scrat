@@ -4,7 +4,7 @@ import { PageHeader } from "../components/ui";
 import { ProfilesSettings } from "../components/settings/ProfilesSettings";
 import { DataSettings } from "../components/settings/DataSettings";
 import {
-  AboutSettings, AppearanceSettings, CurrencySettings, FoyerSettings, ServerSettings,
+  AboutSettings, AppearanceSettings, BenchmarkSettings, CurrencySettings, FoyerSettings, ServerSettings,
 } from "../components/settings/SettingsSections";
 import "./SettingsPage.css";
 
@@ -26,6 +26,7 @@ export function SettingsPage() {
         </div>
         <div className="ui-span-5 ui-stack">
           <AppearanceSettings />
+          <BenchmarkSettings />
           <CurrencySettings />
           <ServerSettings />
           <AboutSettings />
