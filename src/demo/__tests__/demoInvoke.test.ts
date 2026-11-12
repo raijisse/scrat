@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PROFILES } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
-import type { DashboardData, Entry, LoanAdjustment, OperationRecord, Position, Profile } from "../../types";
+import type {
+  ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, RecurringPlan,
+} from "../../types";
 import { loanView } from "../../utils/loans";
 import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
@@ -334,6 +336,10 @@ describe("démo : couverture des commandes", () => {
     const adj: LoanAdjustment = await invoke("add_loan_adjustment", { loanId: "demo-pret-appartement", date: "2025-01-10", outstanding: 212_000 });
     const period = { start_date: "2025-01-10", label: "Assureur", mode: "fixed" as const, monthly: 10 };
     const ins = await invoke("add_loan_insurance", { loanId: "demo-pret-appartement", period });
+    const planFields: PlanFields = { account_id: "livret-a", kind: "deposit", amount: 50, day_of_month: 5, start_date: "2026-10-04", fees: { fixed: 0, pct: 0, min: 0 } };
+    const [planA, planB, planC]: RecurringPlan[] = await Promise.all(
+      [planFields, planFields, { ...planFields, day_of_month: 6 }].map((plan) => invoke("add_plan", { plan })),
+    );
     const ARGS: Record<string, Record<string, unknown> | undefined> = {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
@@ -374,6 +380,12 @@ describe("démo : couverture des commandes", () => {
       add_loan_insurance: { loanId: "demo-pret-appartement", period },
       update_loan_insurance: { periodId: "demo-assurance-banque", period: { ...period, monthly: 60 } },
       delete_loan_insurance: { periodId: ins.id },
+      add_plan: { plan: planFields },
+      update_plan: { planId: planA.id, plan: { ...planFields, paused: true } },
+      delete_plan: { planId: planA.id },
+      confirm_plan_occurrence: { planId: planB.id, date: "2026-11-05" },
+      skip_plan_occurrence: { planId: planB.id, date: "2026-10-05" },
+      confirm_plan_occurrences: { items: [{ plan_id: planC.id, date: "2026-10-06" }, { plan_id: planC.id, date: "2026-11-06" }] },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
       simulate_per_contribution: { householdId: hh.id, extra: 100 },
@@ -461,7 +473,7 @@ describe("démo : prêt de l'appartement", () => {
     const u = d.property_updates.find((x) => x.operation_id === op.id)!;
     expect(u.crd).toBe(d.loans![0].view.crd_today);
     const bundle = await invoke("export_data");
-    expect(bundle.schema_version).toBe(3);
+    expect(bundle.schema_version).toBe(4);
     expect(bundle.data.camille.property_updates.find((x: { id: string }) => x.id === u.id).crd).toBeNull();
     expect(bundle.data.camille.loans.map((l: { id: string }) => l.id)).toEqual([LOAN.id]);
   });
@@ -473,5 +485,98 @@ describe("démo : prêt de l'appartement", () => {
     await expect(invoke("add_loan", { loan: LOAN.loan, targets: [{ profile_id: "sam", property_id: DEMO_APARTMENT }] })).rejects.toThrow(/bien du profil/);
     await expect(invoke("delete_loan", { loanId: "inconnu" })).rejects.toThrow(/introuvable/);
     expect(await all(invoke)).toEqual(before);
+  });
+});
+
+describe("démo : versements programmés", () => {
+  const DCA = "demo-dca-cw8";
+  const AV = "demo-versement-av";
+  const CW8 = "a0078465-cd06-5fd3-bcba-9e9c5e6c3fcd";
+  const withPlans = (today = TODAY) => createDemoInvoke({ ...seed(), plans: DEMO_PLANS }, { today: () => today });
+  const sharesOf = (d: DashboardData) => d.positions.find((p) => p.id === CW8)!.shares;
+  const cashOf = (d: DashboardData, id: string) =>
+    d.entries.filter((e) => e.account_id === id).sort((a, b) => a.date.localeCompare(b.date)).pop()?.balance ?? 0;
+
+  it("à l'ouverture : un achat de CW8 et un versement sur l'assurance-vie, une échéance due chacun", async () => {
+    const d = await all(withPlans());
+    expect(d.plans!.map((p) => [p.id, p.account_id, p.kind, p.start_date])).toEqual([
+      [DCA, "pea", "buy", "2026-11-05"],
+      [AV, "av", "deposit", "2026-11-10"],
+    ]);
+    expect(d.due_occurrences!.map((o) => [o.plan_id, o.date])).toEqual([[DCA, "2026-11-05"], [AV, "2026-11-10"]]);
+    // 750 € − 1,90 € de frais au cours figé de 711,81 € : une part, 36,29 € restent en espèces.
+    expect(d.due_occurrences![0].proposal).toMatchObject({ position_id: CW8, shares: 1, fees: 1.9, cost: 713.71, remainder: 36.29 });
+    expect(d.due_occurrences![1].proposal).toMatchObject({ price: null, shares: null, fees: 0, remainder: 150 });
+    // Ouverte avant le jour du plan : l'échéance due est celle du mois d'avant.
+    const early = await all(withPlans("2026-11-03"));
+    expect(early.due_occurrences!.map((o) => o.date)).toEqual(["2026-10-05", "2026-10-10"]);
+  });
+
+  it("confirmer : un achat avec son versement et ses frais ; supprimer l'opération remet l'échéance", async () => {
+    const invoke = withPlans();
+    const before = await all(invoke);
+    const done: ConfirmedOccurrence = await invoke("confirm_plan_occurrence", { planId: DCA, date: "2026-11-05" });
+    expect(done.occurrence).toEqual({ plan_id: DCA, date: "2026-11-05", status: "confirmed", operation_id: done.operation.id });
+    expect(done.operation.request).toMatchObject({ kind: "buy", position_id: CW8, shares: 1, fees: 1.9, deposit: 750, paid: true });
+    const d = await all(invoke);
+    expect(d.due_occurrences!.map((o) => o.plan_id)).toEqual([AV]);
+    expect(sharesOf(d)).toBe(sharesOf(before) + 1);
+    expect(cashOf(d, "pea")).toBeCloseTo(cashOf(before, "pea") + 36.29, 6);
+    await expect(invoke("confirm_plan_occurrence", { planId: DCA, date: "2026-11-05" })).rejects.toMatchObject({ status: 409 });
+
+    await invoke("delete_operation", { operationId: done.operation.id });
+    const back = await all(invoke);
+    expect(back.due_occurrences!.map((o) => o.plan_id)).toEqual([DCA, AV]);
+    expect(sharesOf(back)).toBe(sharesOf(before));
+  });
+
+  it("une correction de cours recalcule les parts ; « Pas cette fois » n'écrit aucune opération", async () => {
+    const invoke = withPlans();
+    const done: ConfirmedOccurrence = await invoke("confirm_plan_occurrence", { planId: DCA, date: "2026-11-05", overrides: { price: 370 } });
+    expect(done.operation.request).toMatchObject({ shares: 2, price: 370, fees: 1.9 });
+    const ops = (await all(invoke)).operations!.length;
+    const skipped = await invoke("skip_plan_occurrence", { planId: AV, date: "2026-11-10" });
+    expect(skipped).toEqual({ plan_id: AV, date: "2026-11-10", status: "skipped" });
+    const d = await all(invoke);
+    expect(d.due_occurrences).toEqual([]);
+    expect(d.operations!.length).toBe(ops);
+  });
+
+  it("tout confirmer : une requête, tout ou rien", async () => {
+    const invoke = withPlans();
+    const before = await all(invoke);
+    const bad = [{ plan_id: DCA, date: "2026-11-05" }, { plan_id: AV, date: "2026-12-10" }];
+    await expect(invoke("confirm_plan_occurrences", { items: bad })).rejects.toMatchObject({ status: 400 });
+    expect(await all(invoke)).toEqual(before);
+    const done: ConfirmedOccurrence[] = await invoke("confirm_plan_occurrences", {
+      items: [{ plan_id: DCA, date: "2026-11-05" }, { profile_id: "camille", plan_id: AV, date: "2026-11-10" }],
+    });
+    expect(done.map((c) => c.operation.kind)).toEqual(["buy", "deposit"]);
+    expect((await all(invoke)).due_occurrences).toEqual([]);
+  });
+
+  it("créer, mettre en pause, reprendre, supprimer ; la ligne supprimée emporte son plan", async () => {
+    const invoke = withPlans();
+    const fields: PlanFields = {
+      account_id: "pea", kind: "buy", amount: 800, day_of_month: 0, start_date: "2026-10-01", position_id: CW8, fees: { fixed: 0, pct: 0, min: 0 },
+    };
+    await expect(invoke("add_plan", { plan: { ...fields, position_id: undefined } })).rejects.toThrow(/choisis une ligne/);
+    await expect(invoke("add_plan", { plan: { ...fields, fees: { preset: "linxea-spirit-2", fixed: 0, pct: 0, min: 0 } } })).rejects.toThrow(/pas pour ce compte/);
+    const plan: RecurringPlan = await invoke("add_plan", { plan: fields });
+    expect((await all(invoke)).due_occurrences!.filter((o) => o.plan_id === plan.id).map((o) => o.date)).toEqual(["2026-10-31"]);
+    await invoke("update_plan", { planId: plan.id, plan: { ...fields, paused: true } });
+    expect((await all(invoke)).due_occurrences!.some((o) => o.plan_id === plan.id)).toBe(false);
+    const resumed: RecurringPlan = await invoke("update_plan", { planId: plan.id, plan: fields });
+    expect(resumed.start_date).toBe(TODAY);
+    await invoke("delete_plan", { planId: plan.id });
+    await expect(invoke("delete_plan", { planId: plan.id })).rejects.toMatchObject({ status: 404 });
+    await invoke("skip_plan_occurrence", { planId: DCA, date: "2026-11-05" });
+    await invoke("delete_position", { positionId: CW8 });
+    const d = await all(invoke);
+    expect(d.plans!.map((p) => p.id)).toEqual([AV]);
+    const bundle = await invoke("export_data");
+    expect(bundle.schema_version).toBe(4);
+    expect(bundle.data.camille.plans.map((p: RecurringPlan) => p.id)).toEqual([AV]);
+    expect(bundle.data.camille.plan_occurrences).toEqual([]);
   });
 });

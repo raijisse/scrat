@@ -1,0 +1,195 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { DueOccurrence, PlanOccurrence, Projection, RecurringPlan } from "../../types";
+
+const invokeMock = vi.fn();
+vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+
+import {
+  affordableShares, brokerOf, confirmAllDue, confirmDue, deletePlan, dueDates, feeFor, FEE_PRESETS, planDate, presetsFor, propose,
+  savePlan, skipDue, withPlans,
+} from "../plans";
+
+beforeEach(() => {
+  invokeMock.mockReset();
+  invokeMock.mockResolvedValue(null);
+});
+
+function plan(day: number, start: string, extra: Partial<RecurringPlan> = {}): RecurringPlan {
+  return {
+    id: "p", account_id: "pea", kind: "buy", amount: 200, day_of_month: day, start_date: start, paused: false,
+    position_id: "cw8", fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "1970-01-01T00:00:00Z", ...extra,
+  };
+}
+const occ = (date: string, status: PlanOccurrence["status"] = "confirmed", plan_id = "p"): PlanOccurrence => ({ plan_id, date, status });
+
+// Les mêmes cas que src-tauri/src/plans.rs : le front et la démo calculent comme le serveur.
+describe("plans : échéances, comme plans.rs", () => {
+  it("dernier jour du mois, février et années bissextiles", () => {
+    expect(dueDates(plan(0, "2025-12-01"), [], "2026-04-30")).toEqual(["2025-12-31", "2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]);
+    expect(dueDates(plan(0, "2028-02-01"), [], "2028-03-01")).toEqual(["2028-02-29"]);
+    expect(planDate(28, 2026, 2)).toBe("2026-02-28");
+    expect(planDate(31, 2026, 4)).toBe("2026-04-30");
+  });
+
+  it("du début à aujourd'hui, plusieurs mois rattrapés", () => {
+    expect(dueDates(plan(5, "2026-07-10"), [], "2026-11-05")).toEqual(["2026-08-05", "2026-09-05", "2026-10-05", "2026-11-05"]);
+    expect(dueDates(plan(5, "2026-07-10"), [], "2026-08-04")).toEqual([]);
+    expect(dueDates(plan(10, "2026-07-10"), [], "2026-07-10")).toEqual(["2026-07-10"]);
+  });
+
+  it("mois réglés, pause et fin", () => {
+    const p = plan(5, "2026-08-01");
+    const recorded = [occ("2026-08-05"), occ("2026-10-05", "skipped")];
+    expect(dueDates(p, recorded, "2026-11-12")).toEqual(["2026-09-05", "2026-11-05"]);
+    expect(dueDates({ ...p, day_of_month: 20 }, recorded, "2026-11-12")).toEqual(["2026-09-20"]);
+    expect(dueDates(p, [occ("2026-09-05", "confirmed", "autre")], "2026-09-30")).toEqual(["2026-08-05", "2026-09-05"]);
+    expect(dueDates({ ...p, paused: true }, [], "2026-11-12")).toEqual([]);
+    expect(dueDates({ ...p, end_date: "2026-09-30" }, [], "2026-11-12")).toEqual(["2026-08-05", "2026-09-05"]);
+    expect(dueDates({ ...p, end_date: "2026-09-05" }, [], "2026-11-12")).toEqual(["2026-08-05", "2026-09-05"]);
+  });
+});
+
+describe("plans : frais et proposition, comme plans.rs", () => {
+  it("saisie libre : le minimum, ou fixe + pourcentage", () => {
+    const fees = { fixed: 0.5, pct: 0.004, min: 1.99 };
+    expect(feeFor(fees, 100)).toBe(1.99);
+    expect(feeFor(fees, 1000)).toBe(4.5);
+    expect(feeFor({ fixed: 0, pct: 0, min: 0 }, 500)).toBe(0);
+  });
+
+  it("barèmes BoursoBank par tranches, plafond PEA", () => {
+    const fee = (id: string, amount: number) => feeFor({ preset: id, fixed: 0, pct: 0, min: 0 }, amount);
+    expect(fee("boursobank-decouverte-cto", 100)).toBe(1.99);
+    expect(fee("boursobank-decouverte-cto", 500)).toBe(1.99);
+    expect(fee("boursobank-decouverte-cto", 1000)).toBe(6);
+    expect(fee("boursobank-decouverte-pea", 100)).toBe(0.5);
+    expect(fee("boursobank-decouverte-pea", 450)).toBe(1.99);
+    expect(fee("boursobank-decouverte-pea", 1000)).toBe(5);
+    expect(fee("boursobank-classic-cto", 800)).toBe(5.5);
+    expect(fee("boursobank-classic-cto", 1500)).toBe(8.95);
+    expect(fee("boursobank-classic-cto", 3000)).toBe(14.4);
+    expect(fee("boursobank-etf-boursomarkets", 300)).toBe(0);
+    expect(fee("linxea-spirit-2-etf", 1000)).toBe(0.6);
+    expect(fee("lucya-cardif", 1000)).toBe(0);
+  });
+
+  it("parts entières sur PEA et CTO, fractionnaires ailleurs ; le reste en espèces", () => {
+    const p = plan(5, "2026-01-01", { amount: 250, fees: { fixed: 0, pct: 0, min: 1.99 } });
+    const close = { date: "2026-11-04", price: 48 };
+    expect(propose(p, "pea", close)).toMatchObject({ shares: 5, fees: 1.99, cost: 241.99, remainder: 8.01, price: 48, price_date: "2026-11-04" });
+    expect(propose(p, "assurance_vie", close)).toMatchObject({ shares: 5.166875, cost: 250, remainder: 0 });
+    expect(propose(p, "per", { date: "2026-11-04", price: 3 }).shares).toBe(82.67);
+    expect(propose(p, "cto", { date: "2026-11-04", price: 600 })).toMatchObject({ shares: 0, fees: 0, cost: 0, remainder: 250 });
+    expect(propose(p, "pea", null)).toMatchObject({ price: null, shares: null });
+  });
+
+  it("le minimum avant la division ; une correction recalcule les parts", () => {
+    const p = plan(5, "2026-01-01", { amount: 100, fees: { preset: "boursobank-decouverte-cto", fixed: 0, pct: 0, min: 0 } });
+    const close = { date: "2026-11-05", price: 24.5 };
+    expect(propose(p, "cto", close)).toMatchObject({ shares: 4, fees: 1.99, cost: 99.99 });
+    expect(propose(p, "cto", close, { price: 25 })).toMatchObject({ price: 25, price_date: null, shares: 3 });
+    expect(propose(p, "cto", close, { price: 20, shares: 4, fees: 1 })).toMatchObject({ shares: 4, fees: 1, cost: 81, remainder: 19 });
+    expect(() => propose(p, "cto", close, { shares: 1.5 })).toThrow();
+    expect(() => propose(p, "cto", close, { price: 0 })).toThrow();
+    expect(() => propose(p, "cto", close, { fees: Number.NaN })).toThrow();
+    const deposit = { ...p, kind: "deposit" as const, position_id: undefined };
+    expect(propose(deposit, "assurance_vie", null)).toMatchObject({ shares: null, fees: 0, remainder: 100 });
+    expect(() => propose(deposit, "assurance_vie", null, { price: 20 })).toThrow();
+  });
+
+  it("jamais plus que le budget", () => {
+    expect(affordableShares(0.3, 0.1, true)).toBe(3);
+    expect(affordableShares(0.3, 0.1, false)).toBe(3);
+    expect(affordableShares(0, 10, true)).toBe(0);
+  });
+});
+
+describe("plans : préréglages selon le courtier du compte", () => {
+  it("le courtier se lit dans le nom du compte ; inconnu : saisie libre", () => {
+    expect(brokerOf("PEA BoursoBank")).toBe("boursobank");
+    expect(brokerOf("Assurance-vie Linxea")).toBe("linxea");
+    expect(brokerOf("PER Lucya Cardif")).toBe("lucya");
+    expect(brokerOf("PEA Bourse Direct")).toBeNull();
+    expect(presetsFor({ label: "PEA Bourse Direct", envelope_type: "pea" }, "buy")).toEqual([]);
+  });
+
+  it("seulement ceux de l'enveloppe et du geste", () => {
+    const ids = (label: string, env: Parameters<typeof presetsFor>[0]["envelope_type"], kind: "buy" | "deposit") =>
+      presetsFor({ label, envelope_type: env }, kind).map((p) => p.id);
+    expect(ids("PEA Boursorama", "pea", "buy")).toEqual([
+      "boursobank-decouverte-pea", "boursobank-trader-pea", "boursobank-ultimate-trader-pea", "boursobank-etf-boursomarkets",
+      "boursobank-plan-epargne",
+    ]);
+    expect(ids("PEA Boursorama", "pea", "deposit")).toEqual([]);
+    expect(ids("AV Linxea", "assurance_vie", "deposit")).toEqual(["linxea-spirit-2", "linxea-avenir-2"]);
+    expect(ids("PER Linxea", "per", "buy")).toEqual(["linxea-spirit-per", "linxea-spirit-per-etf"]);
+    expect(FEE_PRESETS.every((p) => p.brackets.length > 0)).toBe(true);
+  });
+});
+
+describe("plans : apports mensuels de la projection", () => {
+  const projection = (rows: [string, number][]): Projection => ({
+    per_account: rows.map(([account_id, c]) => ({
+      account_id, current_balance: 0, target: 0, monthly_avg_contribution: c, monthly_avg_gain: 10, estimated_target_date: null, on_track: false,
+    })),
+    total_current: 0, total_target: 0, estimated_target_date: null,
+  });
+
+  it("sans plan actif : le rythme moyen", () => {
+    const p = projection([["pea", 355]]);
+    expect(withPlans(p, [], "2026-11-12")).toEqual({ projection: p, source: "pace", delta: 0 });
+    expect(withPlans(p, [plan(5, "2026-01-01", { paused: true })], "2026-11-12").source).toBe("pace");
+    expect(withPlans(p, [plan(5, "2026-01-01", { end_date: "2026-10-31" })], "2026-11-12").source).toBe("pace");
+  });
+
+  it("les plans d'un compte remplacent son rythme ; les autres gardent le leur", () => {
+    const plans = [plan(5, "2026-01-01", { amount: 750 }), plan(10, "2026-01-01", { id: "q", account_id: "av", kind: "deposit", amount: 150 })];
+    const only = withPlans(projection([["pea", 355], ["av", 100], ["ldds", 0]]), plans, "2026-11-12");
+    expect(only.source).toBe("plans");
+    expect(only.delta).toBe(750 - 355 + 150 - 100);
+    expect(only.projection!.per_account.map((a) => a.monthly_avg_contribution)).toEqual([750, 150, 0]);
+    expect(only.projection!.per_account[0].monthly_avg_gain).toBe(10);
+    const mixed = withPlans(projection([["pea", 355], ["livret-a", 145.83]]), plans, "2026-11-12");
+    expect(mixed.source).toBe("mixed");
+    expect(mixed.projection!.per_account[1].monthly_avg_contribution).toBe(145.83);
+  });
+});
+
+describe("plans : un geste = une requête, ids du titulaire", () => {
+  const due: DueOccurrence = {
+    plan_id: "camille:p1", account_id: "camille:pea", kind: "buy", date: "2026-11-05", amount: 750,
+    proposal: { position_id: "camille:cw8", price: 711.81, price_date: "2026-11-05", shares: 1, fees: 1.9, cost: 713.71, remainder: 36.29 },
+  };
+
+  it("créer, modifier, supprimer un plan", async () => {
+    const fields = { account_id: "camille:pea", kind: "buy" as const, amount: 750, day_of_month: 5, start_date: "2026-11-05", position_id: "camille:cw8", fees: { fixed: 1.9, pct: 0, min: 0 } };
+    await savePlan(fields, { profileId: "camille" });
+    expect(invokeMock).toHaveBeenLastCalledWith("add_plan", { profileId: "camille", plan: { ...fields, account_id: "pea", position_id: "cw8" } });
+    await savePlan({ ...fields, account_id: "pea", position_id: "cw8" }, { planId: "p1" });
+    expect(invokeMock).toHaveBeenLastCalledWith("update_plan", { planId: "p1", plan: { ...fields, account_id: "pea", position_id: "cw8" } });
+    await deletePlan("camille:p1", { profileId: "camille" });
+    expect(invokeMock).toHaveBeenLastCalledWith("delete_plan", { profileId: "camille", planId: "p1" });
+    expect(invokeMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("confirmer (avec ou sans correction), passer, tout confirmer", async () => {
+    await confirmDue(due, {}, { profileId: "camille" });
+    expect(invokeMock).toHaveBeenLastCalledWith("confirm_plan_occurrence", { profileId: "camille", planId: "p1", date: "2026-11-05" });
+    await confirmDue(due, { price: 700, shares: 1 }, { profileId: "camille" });
+    expect(invokeMock).toHaveBeenLastCalledWith("confirm_plan_occurrence", {
+      profileId: "camille", planId: "p1", date: "2026-11-05", overrides: { price: 700, shares: 1 },
+    });
+    await skipDue(due, { profileId: "camille" });
+    expect(invokeMock).toHaveBeenLastCalledWith("skip_plan_occurrence", { profileId: "camille", planId: "p1", date: "2026-11-05" });
+    const sams: DueOccurrence = { ...due, plan_id: "sam:p9", account_id: "sam:av" };
+    await confirmAllDue([{ due, profileId: "camille" }, { due: sams, profileId: "sam", overrides: { fees: 0 } }]);
+    expect(invokeMock).toHaveBeenLastCalledWith("confirm_plan_occurrences", {
+      profileId: "camille",
+      items: [
+        { profile_id: "camille", plan_id: "p1", date: "2026-11-05" },
+        { profile_id: "sam", plan_id: "p9", date: "2026-11-05", overrides: { fees: 0 } },
+      ],
+    });
+    expect(invokeMock).toHaveBeenCalledTimes(4);
+  });
+});

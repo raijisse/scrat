@@ -1,0 +1,249 @@
+import rules from "../rules/broker_fees.json";
+import { invoke } from "../invoke-adapter";
+import type {
+  Account, ConfirmedOccurrence, ConfirmItem, DueOccurrence, EnvelopeType, FeeModel, PlanFields, PlanKind, PlanOccurrence,
+  PlanOverrides, PlanProposal, Projection, RecurringPlan,
+} from "../types";
+import { localId, round2, type WriteTarget } from "./operations";
+
+/**
+ * Versements programmés, côté front : le même calcul que src-tauri/src/plans.rs
+ * (échéances, frais, proposition) pour l'aperçu d'une correction avant de
+ * confirmer et pour la démo, et les gestes envoyés au serveur — une requête
+ * chacun. Rien n'est enregistré sans confirmation.
+ */
+
+// ─── Préréglages de frais (src/rules/broker_fees.json) ───────────────────────
+
+export interface Bracket {
+  up_to?: number;
+  fixed?: number;
+  pct?: number;
+  min?: number;
+}
+
+export interface FeePreset {
+  id: string;
+  label: string;
+  envelopes: EnvelopeType[];
+  kinds: PlanKind[];
+  brackets: Bracket[];
+  cap_pct?: number;
+}
+
+export const FEE_PRESETS: FeePreset[] = rules.presets as FeePreset[];
+
+export const presetById = (id: string): FeePreset | undefined => FEE_PRESETS.find((p) => p.id === id);
+
+function presetFee(p: FeePreset, amount: number): number {
+  const b = p.brackets.find((x) => x.up_to == null || amount <= x.up_to) ?? p.brackets[p.brackets.length - 1];
+  const fee = b ? Math.max(b.min ?? 0, (b.fixed ?? 0) + (b.pct ?? 0) * amount) : 0;
+  return p.cap_pct != null ? Math.min(fee, p.cap_pct * amount) : fee;
+}
+
+const cents = (x: number) => {
+  const v = round2(x);
+  return v === 0 ? 0 : v;
+};
+
+/** Frais d'une échéance de `amount`, au centime : le barème du préréglage, sinon max(min, fixe + % × montant). */
+export function feeFor(fees: FeeModel, amount: number): number {
+  const p = fees.preset ? presetById(fees.preset) : undefined;
+  const raw = p ? presetFee(p, amount) : Math.max(fees.min, fees.fixed + fees.pct * amount);
+  return cents(Math.max(0, raw));
+}
+
+export type Broker = "boursobank" | "linxea" | "lucya";
+
+const BROKERS: { id: Broker; pattern: RegExp }[] = [
+  { id: "boursobank", pattern: /bourso/i },
+  { id: "linxea", pattern: /linxea/i },
+  { id: "lucya", pattern: /lucya|cardif/i },
+];
+
+/** Le courtier lu dans le nom du compte (« PEA BoursoBank », « AV Linxea ») ; null : inconnu. */
+export function brokerOf(label: string): Broker | null {
+  return BROKERS.find((b) => b.pattern.test(label))?.id ?? null;
+}
+
+/** Préréglages proposés pour ce compte : ceux de son courtier qui vont à son enveloppe et au geste. */
+export function presetsFor(account: Pick<Account, "label" | "envelope_type">, kind: PlanKind): FeePreset[] {
+  const broker = brokerOf(account.label);
+  if (!broker) return [];
+  return FEE_PRESETS.filter((p) => p.id.startsWith(`${broker}-`) && p.envelopes.includes(account.envelope_type) && p.kinds.includes(kind));
+}
+
+// ─── Échéances ───────────────────────────────────────────────────────────────
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function lastDay(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** La date du plan dans le mois (jour 0 : le dernier ; au-delà du mois : son dernier jour). */
+export function planDate(day: number, year: number, month: number): string {
+  const last = lastDay(year, month);
+  return `${year}-${pad2(month)}-${pad2(day === 0 ? last : Math.min(day, last))}`;
+}
+
+/** Une par mois, du début à aujourd'hui (et la fin), sauf un mois déjà réglé ; rien en pause. */
+export function dueDates(plan: RecurringPlan, occurrences: PlanOccurrence[], today: string): string[] {
+  if (plan.paused) return [];
+  const end = plan.end_date && plan.end_date < today ? plan.end_date : today;
+  const covered = new Set(occurrences.filter((o) => o.plan_id === plan.id).map((o) => o.date.slice(0, 7)));
+  const out: string[] = [];
+  let [year, month] = [+plan.start_date.slice(0, 4), +plan.start_date.slice(5, 7)];
+  for (;;) {
+    const date = planDate(plan.day_of_month, year, month);
+    if (date > end) break;
+    if (date >= plan.start_date && !covered.has(date.slice(0, 7))) out.push(date);
+    [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+  }
+  return out;
+}
+
+/** Le plan propose-t-il encore des échéances ? (ni en pause, ni fini) */
+export function isActive(plan: RecurringPlan, today: string): boolean {
+  return !plan.paused && !(plan.end_date && plan.end_date < today);
+}
+
+// ─── Proposition ─────────────────────────────────────────────────────────────
+
+/** Parts entières (PEA, PEA-PME, CTO) ou fractionnaires (assurance-vie, PER…). */
+export const wholeShares = (e: EnvelopeType) => e === "pea" || e === "pea_pme" || e === "cto";
+
+/** Parts achetables avec `budget`, arrondies vers le bas : jamais plus que le budget. */
+export function affordableShares(budget: number, price: number, whole: boolean): number {
+  if (!(budget > 0 && price > 0)) return 0;
+  const raw = budget / price;
+  return whole ? Math.floor(raw + 1e-9) : Math.floor(raw * 1e6 + 1e-6) / 1e6;
+}
+
+function checked(x: number | undefined, what: string, positive: boolean): number | undefined {
+  if (x == null) return undefined;
+  if (!Number.isFinite(x) || x < 0 || (positive && x === 0)) throw new Error(`${what} invalide`);
+  return x;
+}
+
+/**
+ * L'opération que confirmer enregistrerait (plans.rs `propose`) : frais du
+ * barème, parts = (montant − frais) / cours vers le bas, le reste en espèces ;
+ * aucune part : versement seul, sans frais. Lève une erreur sur une correction invalide.
+ */
+export function propose(
+  plan: Pick<RecurringPlan, "kind" | "amount" | "fees" | "position_id">,
+  envelope: EnvelopeType,
+  close: { date: string; price: number } | null,
+  overrides: PlanOverrides = {},
+): PlanProposal {
+  const amount = plan.amount;
+  if (plan.kind === "deposit") {
+    if (overrides.price != null || overrides.shares != null || overrides.fees != null) {
+      throw new Error("Un versement programmé n'a ni cours, ni parts, ni frais");
+    }
+    return { price: null, price_date: null, shares: null, fees: 0, cost: 0, remainder: amount };
+  }
+  const typedPrice = checked(overrides.price, "Cours", true);
+  const typedShares = checked(overrides.shares, "Parts", false);
+  const typedFees = checked(overrides.fees, "Frais", false);
+  const whole = wholeShares(envelope);
+  if (typedShares != null && whole && !Number.isInteger(typedShares)) throw new Error("Parts entières sur ce compte");
+  const [price, priceDate] = typedPrice != null
+    ? [typedPrice, null]
+    : close && close.price > 0 ? [close.price, close.date] : [null, null];
+  const orderFees = typedFees != null ? cents(typedFees) : feeFor(plan.fees, amount);
+  const shares = typedShares != null
+    ? whole ? typedShares : Math.round(typedShares * 1e6) / 1e6
+    : price != null ? affordableShares(amount - orderFees, price, whole) : null;
+  const bought = shares != null && price != null && shares > 0;
+  const fees = bought ? orderFees : 0;
+  const cost = bought ? cents(shares * price + orderFees) : 0;
+  return {
+    ...(plan.position_id ? { position_id: plan.position_id } : {}),
+    price, price_date: priceDate, shares, fees, cost, remainder: cents(amount - cost),
+  };
+}
+
+// ─── Objectifs : apports mensuels ────────────────────────────────────────────
+
+/** D'où viennent les apports de la projection. */
+export type ContributionSource = "plans" | "mixed" | "pace";
+
+export const CONTRIBUTION_LABEL: Record<ContributionSource, string> = {
+  plans: "Versements programmés",
+  mixed: "Programmés + rythme moyen",
+  pace: "Rythme moyen",
+};
+
+/**
+ * Les plans actifs d'un compte remplacent son rythme moyen de versement ;
+ * les comptes sans plan gardent le leur. `delta` : l'écart d'apport mensuel
+ * que cela fait (pour la tendance, qui contient déjà le rythme moyen).
+ */
+export function withPlans(
+  projection: Projection | null,
+  plans: RecurringPlan[],
+  today: string,
+): { projection: Projection | null; source: ContributionSource; delta: number } {
+  const planned = new Map<string, number>();
+  for (const p of plans) if (isActive(p, today)) planned.set(p.account_id, (planned.get(p.account_id) ?? 0) + p.amount);
+  if (!projection || planned.size === 0) return { projection, source: "pace", delta: 0 };
+  let delta = 0;
+  let others = false;
+  const per_account = projection.per_account.map((a) => {
+    const monthly = planned.get(a.account_id);
+    if (monthly == null) {
+      if (Math.abs(a.monthly_avg_contribution) >= 0.5) others = true;
+      return a;
+    }
+    delta += monthly - a.monthly_avg_contribution;
+    return { ...a, monthly_avg_contribution: monthly };
+  });
+  return { projection: { ...projection, per_account }, source: others ? "mixed" : "plans", delta };
+}
+
+// ─── Gestes : une requête chacun ─────────────────────────────────────────────
+
+const target = (o: WriteTarget) => (o.profileId ? { profileId: o.profileId } : {});
+
+/** Le plan avec les ids du titulaire (vue foyer : ids préfixés). */
+function localizePlan(f: PlanFields, owner?: string): PlanFields {
+  return { ...f, account_id: localId(f.account_id, owner), ...(f.position_id ? { position_id: localId(f.position_id, owner) } : {}) };
+}
+
+/** Crée le plan, ou le modifie (`planId`). */
+export function savePlan(fields: PlanFields, o: WriteTarget & { planId?: string } = {}): Promise<RecurringPlan> {
+  const plan = localizePlan(fields, o.profileId);
+  return o.planId
+    ? invoke<RecurringPlan>("update_plan", { ...target(o), planId: localId(o.planId, o.profileId), plan })
+    : invoke<RecurringPlan>("add_plan", { ...target(o), plan });
+}
+
+export function deletePlan(planId: string, o: WriteTarget = {}): Promise<boolean> {
+  return invoke<boolean>("delete_plan", { ...target(o), planId: localId(planId, o.profileId) });
+}
+
+const hasOverrides = (o?: PlanOverrides): o is PlanOverrides => !!o && (o.price != null || o.shares != null || o.fees != null);
+
+export function confirmDue(due: DueOccurrence, overrides?: PlanOverrides, o: WriteTarget = {}): Promise<ConfirmedOccurrence> {
+  return invoke<ConfirmedOccurrence>("confirm_plan_occurrence", {
+    ...target(o), planId: localId(due.plan_id, o.profileId), date: due.date, ...(hasOverrides(overrides) ? { overrides } : {}),
+  });
+}
+
+export function skipDue(due: DueOccurrence, o: WriteTarget = {}): Promise<PlanOccurrence> {
+  return invoke<PlanOccurrence>("skip_plan_occurrence", { ...target(o), planId: localId(due.plan_id, o.profileId), date: due.date });
+}
+
+/** « Tout confirmer » : une requête pour toutes, chacune vers son titulaire (vue foyer). */
+export function confirmAllDue(items: { due: DueOccurrence; overrides?: PlanOverrides; profileId?: string }[]): Promise<ConfirmedOccurrence[]> {
+  const route = items.find((i) => i.profileId)?.profileId;
+  const payload: ConfirmItem[] = items.map(({ due, overrides, profileId }) => ({
+    ...(profileId ? { profile_id: profileId } : {}),
+    plan_id: localId(due.plan_id, profileId),
+    date: due.date,
+    ...(hasOverrides(overrides) ? { overrides } : {}),
+  }));
+  return invoke<ConfirmedOccurrence[]>("confirm_plan_occurrences", { ...(route ? { profileId: route } : {}), items: payload });
+}

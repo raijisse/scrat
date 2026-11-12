@@ -1,4 +1,6 @@
-import type { AssetClass, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op } from "./types";
+import type {
+  AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields, PlanOverrides,
+} from "./types";
 
 /**
  * Typed manifest of every command the front can `invoke` (see web-invoke.ts).
@@ -130,6 +132,16 @@ export interface CommandMap {
   update_loan_insurance: { profileId?: string; periodId: string; period: InsuranceFields };
   delete_loan_insurance: { profileId?: string; periodId: string };
 
+  // versements programmés : une écriture par geste. Une échéance n'est
+  // enregistrée que confirmée (l'opération et l'échéance ensemble) ou passée.
+  add_plan: { profileId?: string; plan: PlanFields };
+  update_plan: { profileId?: string; planId: string; plan: PlanFields };
+  delete_plan: { profileId?: string; planId: string };
+  confirm_plan_occurrence: { profileId?: string; planId: string; date: string; overrides?: PlanOverrides };
+  skip_plan_occurrence: { profileId?: string; planId: string; date: string };
+  /** « Tout confirmer » : une requête, tout ou rien (foyer : `items[].profile_id`). */
+  confirm_plan_occurrences: { profileId?: string; items: ConfirmItem[] };
+
   // tax / households
   set_household: { household: Household };
   delete_household: { householdId: string };
@@ -200,6 +212,12 @@ export const WEB_COMMANDS = [
   "add_loan_insurance",
   "update_loan_insurance",
   "delete_loan_insurance",
+  "add_plan",
+  "update_plan",
+  "delete_plan",
+  "confirm_plan_occurrence",
+  "skip_plan_occurrence",
+  "confirm_plan_occurrences",
   "set_household",
   "delete_household",
   "simulate_per_contribution",

@@ -16,7 +16,7 @@ import {
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
-  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord, DashboardLoan,
+  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord, DashboardLoan, RecurringPlan, DueOccurrence,
 } from "./types";
 
 interface AppData {
@@ -62,6 +62,10 @@ interface AppData {
   operations: OperationRecord[];
   /** Prêts des biens et leur échéancier (ids préfixés en foyer) ; vide avant le format 3. */
   loans: DashboardLoan[];
+  /** Versements programmés (ids préfixés en foyer) ; vide avant le format 4. */
+  plans: RecurringPlan[];
+  /** Échéances à confirmer, par date, avec leur proposition. */
+  dueOccurrences: DueOccurrence[];
   currency: string;
   loading: boolean;
   /** iOS : Mac injoignable ET aucun instantané en cache → écran de secours. */
@@ -213,6 +217,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [dividendsReceived, setDividendsReceived] = useState<DividendReceived[]>([]);
   const [operations, setOperations] = useState<OperationRecord[]>([]);
   const [loans, setLoans] = useState<DashboardLoan[]>([]);
+  const [plans, setPlans] = useState<RecurringPlan[]>([]);
+  const [dueOccurrences, setDueOccurrences] = useState<DueOccurrence[]>([]);
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   // Passe à true à la 1re lecture réussie de get_all_data : tant que c'est faux
@@ -311,6 +317,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setDividendsReceived(data.dividends_received ?? []);
       setOperations(data.operations ?? []);
       setLoans(data.loans ?? []);
+      setPlans(data.plans ?? []);
+      setDueOccurrences(data.due_occurrences ?? []);
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
@@ -531,7 +539,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, plans, dueOccurrences, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,

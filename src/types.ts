@@ -528,6 +528,40 @@ export interface DueOccurrence {
   proposal: PlanProposal;
 }
 
+/** Ce que l'utilisateur saisit d'un plan (`POST` et `PUT /api/plans/{profile}`). */
+export interface PlanFields {
+  account_id: string;
+  kind: PlanKind;
+  amount: number;
+  day_of_month: number;
+  start_date: string;
+  end_date?: string | null;
+  paused?: boolean;
+  position_id?: string | null;
+  fees: FeeModel;
+  label?: string;
+}
+
+/** Ce que l'utilisateur corrige avant de confirmer un achat. */
+export interface PlanOverrides {
+  price?: number;
+  shares?: number;
+  fees?: number;
+}
+
+/** Une échéance de « Tout confirmer » ; `profile_id` absent : le profil de la requête. */
+export interface ConfirmItem {
+  profile_id?: string;
+  plan_id: string;
+  date: string;
+  overrides?: PlanOverrides;
+}
+
+export interface ConfirmedOccurrence {
+  occurrence: PlanOccurrence;
+  operation: OperationRecord;
+}
+
 // ─── Opérations atomiques (src-tauri/src/storage/operations.rs) ──────────────
 
 export type OpKind =

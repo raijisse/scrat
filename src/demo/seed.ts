@@ -1,5 +1,5 @@
 import type { DashboardData, Profile } from "../types";
-import type { DemoLoan, DemoSeed } from "./demoInvoke";
+import type { DemoLoan, DemoPlan, DemoSeed } from "./demoInvoke";
 
 /** Foyer fictif de la démo publique. Les données (fixtures/*.json) sont des
  *  réponses get_all_data du vrai serveur, calculées sur un foyer généré : les
@@ -41,6 +41,25 @@ export const DEMO_LOANS: DemoLoan[] = [
   },
 ];
 
+/** Versements programmés de Camille, une échéance due chacun à l'ouverture :
+ *  un achat mensuel de CW8 sur le PEA (courtier sans préréglage : frais saisis)
+ *  et un versement mensuel sur l'assurance-vie Linxea. */
+export const DEMO_PLANS: DemoPlan[] = [
+  {
+    profile_id: "camille",
+    id: "demo-dca-cw8",
+    fields: {
+      account_id: "pea", kind: "buy", amount: 750, day_of_month: 5, position_id: "a0078465-cd06-5fd3-bcba-9e9c5e6c3fcd",
+      fees: { fixed: 1.9, pct: 0, min: 0 }, label: "DCA World",
+    },
+  },
+  {
+    profile_id: "camille",
+    id: "demo-versement-av",
+    fields: { account_id: "av", kind: "deposit", amount: 150, day_of_month: 10, fees: { preset: "linxea-spirit-2", fixed: 0, pct: 0, min: 0 } },
+  },
+];
+
 /** Charge les données à part du bundle principal (un chunk par profil). */
 export async function loadDemoSeed(): Promise<DemoSeed> {
   const [camille, sam] = await Promise.all([
@@ -54,5 +73,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
       sam: sam.default as unknown as DashboardData,
     },
     loans: DEMO_LOANS,
+    plans: DEMO_PLANS,
   };
 }

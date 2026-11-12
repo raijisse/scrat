@@ -1,4 +1,4 @@
-import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget } from "./types";
+import type { Account, Projection, MonthlySnapshot, Property, PropertyUpdate, NetWorth, Profile, UltimateTarget, BadgeUnlock, Entry, DashboardData, Position, Portfolio, SearchResult, Household, SimResult, ShareLink, Op, OperationRecord, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, RecurringPlan, PlanFields, PlanOverrides, PlanOccurrence, ConfirmItem, ConfirmedOccurrence } from "./types";
 import { ApiError } from "./api-error";
 
 let _apiBase = "";
@@ -496,6 +496,38 @@ export function updateLoanInsurance(profile: string, periodId: string, period: I
 
 export function deleteLoanInsurance(profile: string, periodId: string): Promise<boolean> {
   return sendJson("DELETE", `/api/loan-insurance/${profile}/${encodeURIComponent(periodId)}`);
+}
+
+// ─── Versements programmés : une écriture par geste ──────────────────────────
+
+export function addPlan(profile: string, plan: PlanFields): Promise<RecurringPlan> {
+  return postJson(`/api/plans/${profile}`, plan);
+}
+
+export function updatePlan(profile: string, planId: string, plan: PlanFields): Promise<RecurringPlan> {
+  return sendJson("PUT", `/api/plans/${profile}/${encodeURIComponent(planId)}`, plan);
+}
+
+/** Supprime le plan et ses échéances enregistrées ; ses opérations restent. */
+export function deletePlan(profile: string, planId: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/plans/${profile}/${encodeURIComponent(planId)}`);
+}
+
+/** L'opération proposée (corrigée par `overrides`) et l'échéance, en une écriture. */
+export function confirmPlanOccurrence(
+  profile: string, planId: string, date: string, overrides: PlanOverrides | null,
+): Promise<ConfirmedOccurrence> {
+  return postJson(`/api/plans/${profile}/${encodeURIComponent(planId)}/confirm`, { date, ...(overrides ? { overrides } : {}) });
+}
+
+/** « Pas cette fois » : l'échéance est enregistrée comme passée. */
+export function skipPlanOccurrence(profile: string, planId: string, date: string): Promise<PlanOccurrence> {
+  return postJson(`/api/plans/${profile}/${encodeURIComponent(planId)}/skip`, { date });
+}
+
+/** « Tout confirmer » : les échéances en une écriture, tout ou rien. */
+export function confirmPlanOccurrences(profile: string, items: ConfirmItem[]): Promise<ConfirmedOccurrence[]> {
+  return postJson(`/api/plan-confirmations/${profile}`, { items });
 }
 
 export function setHousehold(household: Household): Promise<boolean> {
