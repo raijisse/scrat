@@ -15,6 +15,7 @@ import { useThemeColorMeta } from "./shell/useThemeColorMeta";
 import { useAppData } from "../AppDataContext";
 import { useIsPhone } from "../platform";
 import { useReviewReminder } from "../utils/reviewReminder";
+import { useIsReader } from "../utils/access";
 import "./AppShell.css";
 
 /**
@@ -25,8 +26,9 @@ import "./AppShell.css";
  * retour en haut par la barre d'état et la restauration du défilement.
  */
 export function AppShell() {
-  const { accounts, entries, properties, propertyUpdates, reload, offlineNoData } = useAppData();
+  const { accounts, entries, properties, propertyUpdates, reload, offlineNoData, dueOccurrences = [] } = useAppData();
   const isPhone = useIsPhone();
+  const reader = useIsReader();
   const { pathname } = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [adding, setAdding] = useState<AddAccountSection | null>(null);
@@ -40,6 +42,9 @@ export function AppShell() {
     () => countPointItems({ accounts, entries, properties, propertyUpdates }, new Date(today)).total,
     [accounts, entries, properties, propertyUpdates, today],
   );
+
+  // Échéances à confirmer : pastille de l'Accueil (rien pour un lien de partage).
+  const dueCount = reader ? 0 : dueOccurrences.length;
 
   // ⌘K / Ctrl+K ouvre/ferme la palette.
   useEffect(() => {
@@ -88,7 +93,7 @@ export function AppShell() {
             .catch(() => {}); // hors Tauri (web) : import/invoke échouent, la bande est de toute façon display:none
         }}
       />
-      {!isPhone && <Sidebar onSearchClick={openSearch} pointCount={pointCount} />}
+      {!isPhone && <Sidebar onSearchClick={openSearch} pointCount={pointCount} dueCount={dueCount} />}
       <div className="shell-main">
         {isPhone && <Topbar onSearchClick={openSearch} />}
         {pull > 0 && (
@@ -109,7 +114,7 @@ export function AppShell() {
           )}
         </main>
       </div>
-      {isPhone && <TabBar pointCount={pointCount} />}
+      {isPhone && <TabBar pointCount={pointCount} dueCount={dueCount} />}
       <SearchPalette open={searchOpen} onClose={closeSearch} onAddAccount={setAdding} />
       {adding && <AccountForm section={adding} onClose={() => { setAdding(null); reload(); }} />}
     </div>

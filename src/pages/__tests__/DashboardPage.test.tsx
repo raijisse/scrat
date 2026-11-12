@@ -278,6 +278,29 @@ describe("Accueil — périmètre profil", () => {
   });
 });
 
+describe("Accueil — à confirmer", () => {
+  const due = [{
+    plan_id: "dca", account_id: "pea", kind: "buy" as const, date: "2026-11-05", amount: 750,
+    proposal: { position_id: camille.positions[0].id, price: 711.81, price_date: "2026-11-05", shares: 1, fees: 1.9, cost: 713.71, remainder: 36.29 },
+  }];
+
+  it("sans échéance due : pas de carte", () => {
+    mockAppData = appData(camille);
+    renderHome("camille");
+    expect(screen.queryByRole("heading", { name: /À confirmer/ })).toBeNull();
+  });
+
+  it("une échéance due : la carte, et Confirmer envoie une requête puis relit", async () => {
+    mockAppData = appData(camille, { dueOccurrences: due, plans: [] });
+    renderHome("camille");
+    const card = screen.getByRole("heading", { name: /À confirmer/ }).closest("section")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "dca", date: "2026-11-05" });
+  });
+});
+
 describe("Accueil — ajouter un compte", () => {
   it("en foyer, demande d'abord le profil titulaire", () => {
     renderHome();

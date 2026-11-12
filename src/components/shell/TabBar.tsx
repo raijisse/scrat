@@ -22,7 +22,7 @@ export const PHONE_TABS: Tab[] = [
 
 /** Barre d'onglets fixe (< 600 px). « Point » est le bouton central en
  *  accent, avec le nombre d'éléments à mettre à jour. */
-export function TabBar({ pointCount }: { pointCount: number }) {
+export function TabBar({ pointCount, dueCount = 0 }: { pointCount: number; dueCount?: number }) {
   // Lien de partage : rien à saisir, pas d'onglet « Point ».
   const reader = useIsReader();
   const tabs = reader ? PHONE_TABS.filter((t) => t.to !== "/point") : PHONE_TABS;
@@ -43,8 +43,17 @@ export function TabBar({ pointCount }: { pointCount: number }) {
             <span className="tab-label" aria-hidden="true">{t.label}</span>
           </NavLink>
         ) : (
-          <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => `tab${isActive ? " tab-on" : ""}`}>
-            <ShellIcon name={t.icon} size={24} />
+          <NavLink
+            key={t.to}
+            to={t.to}
+            end={t.end}
+            aria-label={t.to === "/" && dueCount > 0 ? `${t.label}, ${dueCount} à confirmer` : undefined}
+            className={({ isActive }) => `tab${isActive ? " tab-on" : ""}`}
+          >
+            <span className="tab-ic">
+              <ShellIcon name={t.icon} size={24} />
+              {t.to === "/" && dueCount > 0 && <b className="tab-count" aria-hidden="true">{dueCount}</b>}
+            </span>
             <span className="tab-label">{t.label}</span>
           </NavLink>
         ),
