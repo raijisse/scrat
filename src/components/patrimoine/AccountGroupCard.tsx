@@ -148,7 +148,7 @@ export function EnvelopeGroupCard({
     {
       key: "compte",
       header: "Compte",
-      width: "21%",
+      width: "20%",
       render: (l) => (
         <span className="pat-acct">
           {c.foyer && (l.kind === "account" ? <OwnerAvatar profileId={l.ownerId} /> : <OwnersAvatar profileIds={l.holders.map((h) => h.profileId)} />)}
@@ -170,7 +170,7 @@ export function EnvelopeGroupCard({
       key: "var",
       header: <span title="Variation du solde sur la période, versements compris">Var. {period}</span>,
       numeric: true,
-      width: "12%",
+      width: "13%",
       hideBelow: "md",
       render: (l) => {
         if (!l.variation) return <span className="pat-dash">—</span>;
