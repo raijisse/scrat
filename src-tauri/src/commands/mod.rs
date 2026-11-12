@@ -63,6 +63,11 @@ pub struct DashboardData {
     pub operations: Vec<crate::storage::Operation>,
     /// Prêts du profil, dans leur ordre, avec leur échéancier calculé.
     pub loans: Vec<DashboardLoan>,
+    /// Versements programmés du profil, dans leur ordre.
+    pub plans: Vec<crate::plans::RecurringPlan>,
+    /// Échéances à confirmer (ni confirmées ni passées), par date, avec leur
+    /// proposition (cours, parts, frais).
+    pub due_occurrences: Vec<crate::plans::DueOccurrence>,
 }
 
 /// Un prêt tel que saisi (corrections du restant dû et périodes d'assurance
@@ -139,6 +144,8 @@ pub struct DashboardInputs {
     pub households: Vec<Household>,
     /// Données des déclarants des foyers du profil.
     pub declarants: HashMap<String, AppData>,
+    /// Échéances dues, proposées sur le cache des clôtures.
+    pub due: Vec<crate::plans::DueOccurrence>,
 }
 
 /// Dates où le front peut avoir à rejouer des flux sur un indice, plus celles
@@ -301,6 +308,7 @@ pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: Nai
         }
     }
     let history = HistoryParts::compute(&data, &price_hist, &portfolio_values, today);
+    let due = crate::plans::due_occurrences(&data, &price_hist, today);
 
     // Les mêmes flux rejoués sur chaque indice (benchmark.rs), et les niveaux
     // aux dates où le front rejoue lui-même (foyer fusionné, fenêtres d'un compte).
@@ -342,7 +350,7 @@ pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: Nai
     };
     let declarants = tax::load_declarant_data(store, &taxed);
 
-    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants })
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due })
 }
 
 /// Les entrées du tableau de bord sans réseau ni écriture : données lues du
@@ -373,13 +381,14 @@ pub fn frozen_inputs(
         households.iter().filter(|h| ids.contains(&h.id.as_str())).cloned().collect()
     };
     let declarants = tax::load_declarant_data(store, &taxed);
-    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants })
+    let due = crate::plans::due_occurrences(&data, prices, today);
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due })
 }
 
 /// Pure: the dashboard of `inputs.profile` on `today`. Same inputs, same
 /// output — whatever the storage backend they were read from.
 pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> DashboardData {
-    let DashboardInputs { profile, data, portfolios, history, benchmark, households: all_households, declarants } = inputs;
+    let DashboardInputs { profile, data, portfolios, history, benchmark, households: all_households, declarants, due } = inputs;
     let HistoryParts { history, mut period_perf, account_history, dividends_received, mut account_returns } = history;
     let portfolio_values = portfolio_values(&portfolios);
 
@@ -457,6 +466,8 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         history, period_perf, dividends_received, account_history, account_returns, benchmark_levels,
         operations: data.operations.clone(),
         loans: dashboard_loans(&data, today),
+        plans: data.plans.clone(),
+        due_occurrences: due,
     }
 }
 
@@ -520,5 +531,26 @@ mod tests {
         assert_eq!(first["ceiling_status"][0]["household_id"], "couple");
         // Sans cours ni historique : la ligne est valorisée à son coût.
         assert_eq!(first["portfolios"][pea.id.as_str()]["total_value"], 1000.0);
+        assert_eq!((first["plans"].as_array().unwrap().len(), first["due_occurrences"].as_array().unwrap().len()), (0, 0));
+    }
+
+    #[test]
+    fn the_dashboard_lists_plans_and_their_due_dates_with_the_proposal() {
+        let dir = TempDir::new("dashboard-plans");
+        let s = JsonStore::new(dir.path());
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+        ops::replace_data(&s, "eva", crate::storage::contract::rich_data()).unwrap();
+        let mut prices = PriceHistory::default();
+        prices.merge_prices("CW8.PA", [(d("2026-01-30"), 50.0), (d("2026-04-29"), 60.0)].into_iter().collect());
+        let today = d("2026-05-15");
+        let dash = assemble_dashboard(super::frozen_inputs(&s, "eva", &HashMap::new(), &prices, today).unwrap(), today);
+        assert_eq!(dash.plans.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["dca", "a-versement"]);
+        // Fins de mois depuis janvier, février et mars enregistrés ; le plan en pause ne propose rien.
+        let due: Vec<(&str, NaiveDate)> = dash.due_occurrences.iter().map(|o| (o.plan_id.as_str(), o.date)).collect();
+        assert_eq!(due, [("dca", d("2026-01-31")), ("dca", d("2026-04-30"))]);
+        // 250 € sur PEA, Découverte plafonné à 0,5 % : 1,25 € ; (250 − 1,25) / 50 = 4 parts.
+        let p = &dash.due_occurrences[0].proposal;
+        assert_eq!((p.price, p.shares, p.fees, p.cost, p.remainder), (Some(50.0), Some(4.0), 1.25, 201.25, 48.75));
+        assert_eq!(dash.due_occurrences[1].proposal.price_date, Some(d("2026-04-29")));
     }
 }

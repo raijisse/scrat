@@ -480,10 +480,11 @@ mod tests {
         let cw8 = data.positions.iter().find(|p| p.id == "cw8").unwrap();
         assert_eq!(cw8.shares, 15.0);
         assert_eq!(cw8.avg_cost, ((900.0 + 492.5 + 1.99) / 15.0 * 1e6_f64).round() / 1e6, "PRU frais compris");
-        assert_eq!(data.plan_occurrences, [done.occurrence.clone()]);
+        assert_eq!(data.plan_occurrences, std::slice::from_ref(&done.occurrence));
         assert_eq!(due(s).len(), 2, "septembre n'est plus proposé");
         let reopened = h.reopen();
-        assert_eq!(reopened.load_data("regis").unwrap().plan_occurrences, [done.occurrence.clone()], "relu après redémarrage");
+        let again = reopened.load_data("regis").unwrap().plan_occurrences;
+        assert_eq!(again, std::slice::from_ref(&done.occurrence), "relu après redémarrage");
 
         // Supprimer l'opération retire l'échéance dans la même écriture.
         delete_operation(s, "regis", &done.operation.id).unwrap();
@@ -502,7 +503,7 @@ mod tests {
             *fees = 1.5;
         }
         update_operation(s, "regis", &done.operation.id, Replay { op: edited, expected_cash: None }, today()).unwrap();
-        assert_eq!(regis(s).plan_occurrences, [done.occurrence.clone()]);
+        assert_eq!(regis(s).plan_occurrences, std::slice::from_ref(&done.occurrence));
         // La remplacer (étape refaite) la retire : l'échéance revient.
         let batch = Batch { ops: vec![], replaces: vec![done.operation.id.clone()], expected_cash: None };
         apply_batch(s, "regis", batch, today()).unwrap();

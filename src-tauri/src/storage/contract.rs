@@ -1213,6 +1213,40 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
         delete_operation(s, "regis", &created[1].id).unwrap();
         step("opération supprimée", json!(null), &mut check);
     }
+    {
+        use super::operations::delete_operation;
+        use super::plan_ops::{add_plan, confirm_occurrence, delete_plan, skip_occurrence, update_plan, ConfirmRequest, PlanFields};
+        let today = chrono::Local::now().date_naive();
+        let start = today - chrono::Duration::days(70);
+        let fields = |account: &str, kind: PlanKind, position: Option<&str>| PlanFields {
+            account_id: account.into(),
+            kind,
+            amount: 100.0,
+            day_of_month: 0,
+            start_date: start,
+            end_date: None,
+            paused: false,
+            position_id: position.map(String::from),
+            fees: FeeModel::default(),
+            label: "DCA".into(),
+        };
+        let versement = add_plan(s, "regis", fields(&pea.id, PlanKind::Deposit, None)).unwrap();
+        let dca = add_plan(s, "regis", fields(&pea.id, PlanKind::Buy, Some(&cw8.id))).unwrap();
+        // Retiré avec son compte plus loin (« compte supprimé »).
+        let on_livret = add_plan(s, "regis", fields(&livret.id, PlanKind::Deposit, None)).unwrap();
+        let due = crate::plans::due_dates(&versement, &[], today);
+        let request = ConfirmRequest { date: due[0], overrides: Default::default() };
+        let prices = crate::price_history::PriceHistory::default();
+        let confirmed = confirm_occurrence(s, "regis", &versement.id, request, &prices, today).unwrap();
+        let skipped = skip_occurrence(s, "regis", &dca.id, due[0], today).unwrap();
+        skip_occurrence(s, "regis", &on_livret.id, due[0], today).unwrap();
+        step("versements programmés", json!([versement, dca, on_livret, confirmed, skipped]), &mut check);
+        let paused = PlanFields { paused: true, ..fields(&pea.id, PlanKind::Buy, Some(&cw8.id)) };
+        let edited = update_plan(s, "regis", &dca.id, paused, today).unwrap();
+        delete_operation(s, "regis", &confirmed.operation.id).unwrap();
+        delete_plan(s, "regis", &versement.id).unwrap();
+        step("plan modifié, échéance confirmée et plan supprimés", json!(edited), &mut check);
+    }
     step("ligne supprimée", json!(ops::delete_position(s, "regis", &ai.id).unwrap()), &mut check);
     step("compte supprimé", json!(ops::delete_account(s, "regis", &livret.id).unwrap()), &mut check);
     for hh in households_fixture().households {

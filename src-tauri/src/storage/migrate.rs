@@ -1717,6 +1717,7 @@ mod tests {
         let eva = &state.data["eva"];
         assert_eq!((eva.loans.len(), eva.loan_adjustments.len(), eva.loan_insurance_periods.len()), (3, 2, 2), "les prêts aussi");
         assert!(eva.property_updates.iter().any(|u| u.crd.is_none()), "et un relevé sans CRD");
+        assert_eq!((eva.plans.len(), eva.plan_occurrences.len()), (2, 3), "et les versements programmés");
 
         let dest = TempDir::new("migrate-dump-dest");
         let target = dest.path().join("json");
