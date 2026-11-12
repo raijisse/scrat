@@ -84,7 +84,10 @@ export interface CashStep extends StepBase {
   /** L'écart peut contenir des intérêts ou de l'effet marché (AV, PER, PEE,
    *  livret qui a passé le 1er janvier) : « dont versé » n'en est pas déduit. */
   ambiguous: boolean;
-  /** Versement mensuel habituel (projection), pour le pré-remplissage ambigu. */
+  /** Versement mensuel régulier lu sur les saisies (regularMonthly) : seul
+   *  lui pré-remplit « dont versé » d'un compte ambigu ; 0 sinon. */
+  regularMonthly: number;
+  /** Versement mensuel moyen (projection) : proposé d'un geste, jamais pré-rempli. */
   habitualMonthly: number;
   /** % du plafond réglementaire, s'il y en a un. */
   ceilingPct: number | null;
@@ -209,6 +212,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       ambiguous:
         valuation === "placements" || valuation === "crypto" ||
         (valuation === "livrets" && last !== null && last < yearStart && today >= yearStart),
+      regularMonthly: regularMonthly(input.entries, a.id, now),
       habitualMonthly: input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
       ceilingPct: ceiling ? ceiling.pct : null,
     };
@@ -279,18 +283,57 @@ export interface CashSuggestion {
   contribution: number;
 }
 
+/** Mois pleins à regarder pour juger un versement régulier, et combien doivent en avoir un. */
+const REGULAR_WINDOW = 4;
+const REGULAR_MIN = 3;
+
+/**
+ * Versement mensuel RÉGULIER d'un compte : s'il y a eu un versement dans au
+ * moins 3 des 4 derniers mois pleins (avant le mois de `now`), la médiane de
+ * ces mois ; 0 sinon. Une prime annuelle (PEE) ou des versements épars ne
+ * sont pas réguliers : les pré-remplir ferait enregistrer un faux versement
+ * à qui ne tape que le nouveau solde.
+ */
+export function regularMonthly(entries: Pick<Entry, "account_id" | "date" | "contribution">[], accountId: string, now: Date): number {
+  const months: string[] = [];
+  for (let k = REGULAR_WINDOW; k >= 1; k--) months.push(localIsoDate(new Date(now.getFullYear(), now.getMonth() - k, 1)).slice(0, 7));
+  const sums = new Map<string, number>();
+  for (const e of entries) {
+    const m = e.date.slice(0, 7);
+    if (e.account_id === accountId && months.includes(m)) sums.set(m, (sums.get(m) ?? 0) + e.contribution);
+  }
+  const paid = [...sums.values()].filter((v) => v > 0).sort((a, b) => a - b);
+  if (paid.length < REGULAR_MIN) return 0;
+  const mid = paid.length >> 1;
+  return paid.length % 2 ? paid[mid] : (paid[mid - 1] + paid[mid]) / 2;
+}
+
+/** Mois écoulés depuis le dernier relevé (au moins un). */
+function monthsSince(step: CashStep, today: string): number {
+  return step.lastDate ? Math.max(1, Math.round(daysBetween(step.lastDate, today) / 30.44)) : 1;
+}
+
 /**
  * « Dont versé » proposé pour un compte sans positions. Livret, compte
  * courant : tout l'écart est un versement (ou un retrait). Écart ambigu (AV,
- * PER, PEE, intérêts du 1er janvier) : le versement habituel sur la période,
- * le reste étant de l'effet marché — modifiable.
+ * PER, PEE, intérêts du 1er janvier) : le versement régulier sur la période
+ * s'il y en a un, sinon 0 — le reste étant de l'effet marché, modifiable.
  */
 export function suggestCashContribution(step: CashStep, balance: number, today: string): CashSuggestion {
   const ecart = round2(balance - step.lastCash);
   if (Math.abs(ecart) < 0.005) return { ecart: 0, contribution: 0 };
   if (!step.ambiguous) return { ecart, contribution: ecart };
-  const months = step.lastDate ? Math.max(1, Math.round(daysBetween(step.lastDate, today) / 30.44)) : 1;
-  return { ecart, contribution: Math.round(step.habitualMonthly * months) };
+  return { ecart, contribution: Math.round(step.regularMonthly * monthsSince(step, today)) };
+}
+
+/**
+ * Compte ambigu sans versement régulier : le versement habituel (projection)
+ * sur la période, à accepter d'un geste (« Versement habituel ? 889 € »).
+ * 0 quand il n'y a rien à proposer ou que le pré-rempli le contient déjà.
+ */
+export function habitualSuggestion(step: CashStep, today: string): number {
+  if (!step.ambiguous || step.regularMonthly > 0 || step.habitualMonthly <= 0) return 0;
+  return Math.round(step.habitualMonthly * monthsSince(step, today));
 }
 
 const priceOf = (p: PointPosition) => p.price ?? p.avgCost;

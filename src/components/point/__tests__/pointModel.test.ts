@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import type { Account, Entry, Position, Property, PropertyUpdate } from "../../../types";
 import { countPointItems } from "../../shell/pointItems";
 import {
-  buildPointSteps, estimateMinutes, formatElapsed, interpretation, lastPointDate, nextAvgCost, pointTitle,
-  portfolioValue, recapTiles, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  buildPointSteps, estimateMinutes, formatElapsed, habitualSuggestion, interpretation, lastPointDate, nextAvgCost, pointTitle,
+  portfolioValue, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
 
@@ -125,6 +125,24 @@ describe("buildPointSteps", () => {
   });
 });
 
+describe("regularMonthly", () => {
+  const e = (date: string, contribution: number) => entry("pee", date, 0, contribution);
+  it("versement dans au moins 3 des 4 derniers mois pleins : la médiane des mois versés", () => {
+    expect(regularMonthly([e("2026-07-03", 100), e("2026-08-03", 150), e("2026-10-03", 900)], "pee", NOW)).toBe(150);
+    expect(regularMonthly([e("2026-07-03", 100), e("2026-08-03", 100), e("2026-09-03", 100), e("2026-10-03", 100)], "pee", NOW)).toBe(100);
+  });
+  it("deux saisies le même mois s'additionnent ; le mois en cours ne compte pas", () => {
+    expect(regularMonthly([e("2026-08-03", 50), e("2026-08-20", 50), e("2026-09-03", 100), e("2026-10-03", 100)], "pee", NOW)).toBe(100);
+    expect(regularMonthly([e("2026-09-03", 100), e("2026-10-03", 100), e("2026-11-02", 100)], "pee", NOW)).toBe(0);
+  });
+  it("une prime annuelle, des versements épars ou des retraits : pas réguliers", () => {
+    expect(regularMonthly([e("2026-03-15", 10668)], "pee", NOW)).toBe(0);
+    expect(regularMonthly([e("2026-07-03", 100), e("2026-09-03", 100)], "pee", NOW)).toBe(0);
+    expect(regularMonthly([e("2026-07-03", -100), e("2026-08-03", -100), e("2026-09-03", -100)], "pee", NOW)).toBe(0);
+    expect(regularMonthly([e("2026-07-03", 100), e("2026-08-03", 100), e("2026-09-03", 100)], "autre", NOW)).toBe(0);
+  });
+});
+
 describe("pré-remplissages", () => {
   const steps = buildPointSteps(foyerInput(), FOYER, NOW);
   const livret = steps.find((s) => s.key === "camille:livret-a") as CashStep;
@@ -138,10 +156,28 @@ describe("pré-remplissages", () => {
     expect(suggestCashContribution(livret, 20654.8, "2026-11-12")).toEqual({ ecart: 0, contribution: 0 });
   });
 
-  it("écart ambigu : le versement habituel sur la période, pas l'écart", () => {
-    // 3 sept. → 12 nov. ≈ 2 mois × 150 €
-    expect(suggestCashContribution(av, 20400, "2026-11-12")).toEqual({ ecart: 440.01, contribution: 300 });
-    expect(suggestCashContribution(av, 19959.99, "2026-11-12").contribution).toBe(0);
+  it("écart ambigu sans versements réguliers : 0 pré-rempli, le versement habituel en suggestion", () => {
+    // Régression : un PEE à UNE prime annuelle se voyait proposer « 889 € versés »
+    // à chaque point ; taper le nouveau solde enregistrait un faux versement.
+    expect(av.regularMonthly).toBe(0);
+    expect(suggestCashContribution(av, 20400, "2026-11-12")).toEqual({ ecart: 440.01, contribution: 0 });
+    // 3 sept. → 12 nov. ≈ 2 mois × 150 € : proposé, à accepter d'un geste.
+    expect(habitualSuggestion(av, "2026-11-12")).toBe(300);
+    expect(habitualSuggestion(livret, "2026-11-12")).toBe(0);
+  });
+
+  it("écart ambigu avec versements réguliers : leur médiane × mois écoulés, pré-remplie", () => {
+    const input = foyerInput();
+    input.entries = [
+      ...input.entries.filter((e) => e.account_id !== "camille:av"),
+      entry("camille:av", "2026-07-03", 19500, 150), entry("camille:av", "2026-08-03", 19700, 150),
+      entry("camille:av", "2026-09-03", 19959.99, 170),
+    ];
+    const s = buildPointSteps(input, FOYER, NOW).find((x) => x.key === "camille:av") as CashStep;
+    expect(s.regularMonthly).toBe(150);
+    expect(suggestCashContribution(s, 20400, "2026-11-12")).toEqual({ ecart: 440.01, contribution: 300 });
+    // Déjà pré-rempli : pas de suggestion en plus.
+    expect(habitualSuggestion(s, "2026-11-12")).toBe(0);
   });
 
   it("portefeuille : versé = hausse des liquidités + achats au cours du jour", () => {

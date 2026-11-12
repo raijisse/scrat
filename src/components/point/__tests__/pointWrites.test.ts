@@ -21,7 +21,7 @@ beforeEach(() => {
 const cash: CashStep = {
   kind: "cash", key: "sam:livret-a", label: "Livret A", owners: ["sam"], lastDate: "2026-10-03", value: 100,
   accountId: "sam:livret-a", localId: "livret-a", profileId: "sam", envelope: "livret_a", valuation: "livrets",
-  lastCash: 100, ambiguous: false, habitualMonthly: 0, ceilingPct: null,
+  lastCash: 100, ambiguous: false, regularMonthly: 0, habitualMonthly: 0, ceilingPct: null,
 };
 const ctx = { current: "camille", today: "2026-11-12" };
 

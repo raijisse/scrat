@@ -312,6 +312,35 @@
   color: var(--text-secondary);
 }
 
+/* Suggestion à accepter d'un geste (« Versement habituel ? 889 € ») : une
+   pilule cliquable, distincte des Chips de lecture. */
+.pt-suggest {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px dashed var(--violet);
+  border-radius: var(--r-pill);
+  background: none;
+  font: inherit;
+  font-weight: var(--fw-medium);
+  color: var(--violet);
+  cursor: pointer;
+}
+.pt-suggest:hover {
+  background: var(--violet-soft-bg);
+}
+.pt-suggest:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .pt-suggest {
+    min-height: var(--tap);
+  }
+}
+
 /* Positions */
 .pt-positions.ui-card,
 .pt-total.ui-card {

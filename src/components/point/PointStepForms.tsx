@@ -3,7 +3,7 @@ import { AmountInput, Card, Chip, Money } from "../ui";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import {
-  portfolioValue, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  habitualSuggestion, portfolioValue, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type PointStep, type PortfolioStep, type PropertyStep,
 } from "./pointModel";
 import type { StepValues } from "./pointWrites";
@@ -156,6 +156,9 @@ function cashHint(step: CashStep, ecart: number, contribution: number): ReactNod
   if (rest === 0) {
     return <span>d'écart : compté comme {contribution >= 0 ? "versement" : "retrait"}</span>;
   }
+  if (contribution === 0) {
+    return <span>d'écart : rien de versé, tout en {step.valuation === "livrets" ? "intérêts" : "effet marché"}</span>;
+  }
   return (
     <span>
       d'écart : <Money value={Math.abs(contribution)} decimals={2} /> {contribution >= 0 ? "versés" : "retirés"},{" "}
@@ -171,6 +174,10 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
   const sugg = Number.isFinite(balance) ? suggestCashContribution(step, balance, today) : { ecart: 0, contribution: 0 };
   const contribution = draft.touched ? num(draft.contribution) : sugg.contribution;
   const shown = draft.touched ? draft.contribution : amount(sugg.contribution);
+  // Compte ambigu sans versement régulier : rien n'est pré-rempli, le versement
+  // habituel se propose et ne compte que si on l'accepte.
+  const habitual = habitualSuggestion(step, today);
+  const offer = !draft.touched && habitual > 0 && sugg.ecart !== 0;
   return (
     <>
       <Field
@@ -199,7 +206,19 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
         aside="modifiable"
         value={shown}
         onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
-      />
+      >
+        {offer && (
+          <div className="pt-hint">
+            <button
+              type="button"
+              className="pt-suggest"
+              onClick={() => onDraft({ ...draft, contribution: amount(habitual), touched: true })}
+            >
+              Versement habituel ? <Money value={habitual} currency={currency} />
+            </button>
+          </div>
+        )}
+      </Field>
     </>
   );
 }
