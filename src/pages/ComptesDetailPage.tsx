@@ -18,6 +18,7 @@ import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
 import { EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
 import { PlansCard } from "../components/patrimoine/PlansCard";
+import { PlanSheet } from "../components/patrimoine/PlanSheet";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
 import { lastAnchorDate } from "../utils/operations";
@@ -49,6 +50,7 @@ type Panel =
   | { kind: "edit-op"; op: Operation }
   | { kind: "goal" }
   | { kind: "menu" }
+  | { kind: "plan" }
   | { kind: "edit" }
   | { kind: "delete" };
 
@@ -447,16 +449,21 @@ export function ComptesDetailPage() {
         <Sheet open onClose={close} title="Gérer le compte" description={account.label}>
           {write.canWrite ? (
             <div className="pat-form">
+              <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>
               <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
               <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
             </div>
           ) : (
             <div className="pat-form">
+              {writeTo && <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>}
               <p className="pat-field-hint">Modifier ou supprimer le compte se fait depuis le profil de {owner.name}.</p>
               {chooseBtn}
             </div>
           )}
         </Sheet>
+      )}
+      {panel?.kind === "plan" && (
+        <PlanSheet account={account} lines={lines} currency={app.currency} profileId={writeTo} onClose={close} onSaved={done} />
       )}
       {panel?.kind === "edit" && (
         <AccountEditModal account={account} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />

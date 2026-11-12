@@ -11,7 +11,8 @@ import "./plans.css";
 /**
  * Fiche compte › « Programmés » : les versements et achats mensuels du
  * compte. Ajouter, modifier, mettre en pause, supprimer : une requête chacun.
- * Les échéances se confirment sur l'accueil.
+ * Les échéances se confirment sur l'accueil. Sans plan, pas de carte : le
+ * premier se programme depuis « Gérer le compte ».
  */
 
 type Open = { kind: "add" } | { kind: "edit"; plan: RecurringPlan } | { kind: "delete"; plan: RecurringPlan };
@@ -36,7 +37,7 @@ export function PlansCard({ account, plans, lines, currency, canWrite, profileId
     setOpen(null);
     setError(null);
   };
-  if (!canWrite && plans.length === 0) return null;
+  if (plans.length === 0) return null;
 
   const ticker = (p: RecurringPlan) => lines.find((l) => l.position.id === p.position_id)?.position.ticker ?? "Achat";
   const togglePause = async (plan: RecurringPlan) => {
@@ -60,32 +61,28 @@ export function PlansCard({ account, plans, lines, currency, canWrite, profileId
         title="Programmés"
         action={canWrite ? <Button variant="secondary" icon="plus" onClick={() => setOpen({ kind: "add" })}>Ajouter</Button> : undefined}
       />
-      {plans.length === 0 ? (
-        <p className="u-note">Aucun versement programmé.</p>
-      ) : (
-        <ul className="plans-list">
-          {plans.map((p) => {
-            const fee = p.kind === "buy" ? feeFor(p.fees, p.amount) : 0;
-            const state = p.paused ? "En pause" : !isActive(p, today) ? "Terminé" : null;
-            return (
-              <li key={p.id}>
-                <button type="button" className="plans-row" disabled={!canWrite} onClick={() => setOpen({ kind: "edit", plan: p })}>
-                  <span className="plans-main">
-                    <span className="plans-title">{p.kind === "buy" ? ticker(p) : "Versement"}</span>
-                    <span className="plans-sub">
-                      {dayLabel(p.day_of_month)}
-                      {fee > 0 && <> · frais <Money value={fee} currency={currency} decimals={2} /></>}
-                    </span>
+      <ul className="plans-list">
+        {plans.map((p) => {
+          const fee = p.kind === "buy" ? feeFor(p.fees, p.amount) : 0;
+          const state = p.paused ? "En pause" : !isActive(p, today) ? "Terminé" : null;
+          return (
+            <li key={p.id}>
+              <button type="button" className="plans-row" disabled={!canWrite} onClick={() => setOpen({ kind: "edit", plan: p })}>
+                <span className="plans-main">
+                  <span className="plans-title">{p.kind === "buy" ? ticker(p) : "Versement"}</span>
+                  <span className="plans-sub">
+                    {dayLabel(p.day_of_month)}
+                    {fee > 0 && <> · frais <Money value={fee} currency={currency} decimals={2} /></>}
                   </span>
-                  {state && <Chip size="sm">{state}</Chip>}
-                  <Money value={p.amount} currency={currency} decimals={2} className="plans-amount" />
-                  {canWrite && <Glyph name="right" size={16} />}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                </span>
+                {state && <Chip size="sm">{state}</Chip>}
+                <Money value={p.amount} currency={currency} decimals={2} className="plans-amount" />
+                {canWrite && <Glyph name="right" size={16} />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
 
       {open && open.kind !== "delete" && (
         <PlanSheet

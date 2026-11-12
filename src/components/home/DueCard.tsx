@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import type { Account, DueOccurrence, PlanOverrides, Position, RecurringPlan } from "../../types";
 import { AmountInput, Badge, Button, Card, CardHeader, IconButton, Money } from "../ui";
 import { OwnerAvatar } from "../patrimoine/AccountCells";
@@ -81,18 +81,17 @@ function rowOf(due: DueOccurrence, edit: Edit | undefined, o: Pick<Props, "accou
   return { due, account, line, overrides, view, error, needsPrice, owner: o.isFoyer ? splitScopedId(due.plan_id)?.profileId : undefined };
 }
 
-function Detail({ r, currency }: { r: Row; currency: string }) {
+/** Les morceaux du détail, chacun insécable : la ligne se coupe entre eux. */
+function details(r: Row, currency: string): ReactNode[] {
   const v = r.view;
-  if (r.due.kind === "deposit") return <>Versement</>;
-  if (!v) return <span className="due-error">{r.error}</span>;
-  if (r.needsPrice) return <>{r.line?.ticker ?? "Achat"} · cours à saisir</>;
-  if (!v.shares) return <>Versement seul · {r.line?.ticker}</>;
-  return (
-    <>
-      {fmtNumber(v.shares, { maxDecimals: 6 })} {r.line?.ticker ?? "part"} × {fmtPrice(v.price ?? 0)}
-      {v.fees > 0 && <> · frais <Money value={v.fees} currency={currency} decimals={2} /></>}
-    </>
-  );
+  if (r.due.kind === "deposit") return ["Versement"];
+  if (!v) return [<span key="e" className="due-error">{r.error}</span>];
+  if (r.needsPrice) return [r.line?.ticker ?? "Achat", "cours à saisir"];
+  if (!v.shares) return ["Versement seul", r.line?.ticker ?? ""];
+  return [
+    `${fmtNumber(v.shares, { maxDecimals: 6 })} ${r.line?.ticker ?? "part"} × ${fmtPrice(v.price ?? 0)}`,
+    ...(v.fees > 0 ? [<>frais <Money value={v.fees} currency={currency} decimals={2} /></>] : []),
+  ];
 }
 
 export function DueCard({ due, accounts, positions, plans, currency, isFoyer, disabled, onDone, phone, className }: Props) {
@@ -152,14 +151,22 @@ export function DueCard({ due, accounts, positions, plans, currency, isFoyer, di
                   {r.owner && <OwnerAvatar profileId={r.owner} size={22} />}
                   <span>{r.account?.label ?? "Compte"}</span>
                 </div>
-                <div className="due-detail num">
-                  {fmtDate(r.due.date)} · <Detail r={r} currency={currency} />
+                <div className="due-detail">
+                  {[fmtDate(r.due.date), ...details(r, currency)].map((part, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && " · "}
+                      <span>{part}</span>
+                    </Fragment>
+                  ))}
                 </div>
               </div>
               <Money value={r.due.amount} currency={currency} decimals={2} className="due-amount" />
               <div className="due-actions">
-                {r.due.kind === "buy" && (
+                {r.due.kind === "buy" ? (
                   <IconButton icon="pencil" variant="ghost" label="Corriger cours, parts et frais" pressed={open} onClick={() => toggle(k)} disabled={r.needsPrice} />
+                ) : (
+                  // Même place que le crayon d'un achat : les montants restent alignés.
+                  <span className="due-gap" aria-hidden="true" />
                 )}
                 <Button variant="ghost" disabled={disabled || busy} onClick={() => void run(() => skipDue(r.due, target(r)))}>
                   Pas cette fois

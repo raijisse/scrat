@@ -49,10 +49,17 @@
 }
 .due-detail {
   margin-top: 2px;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--ls-num);
   font-size: var(--fs-2);
   color: var(--text-secondary);
 }
+.due-detail > span {
+  white-space: nowrap;
+}
 .due-error {
+  white-space: normal;
   color: var(--red);
 }
 
@@ -68,6 +75,11 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.due-gap {
+  flex: none;
+  width: var(--control-h);
 }
 
 .due-edit {
@@ -86,12 +98,26 @@
 @media (max-width: 599px) {
   .due-row {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "main amount" "actions actions" "edit edit";
+    grid-template-areas: "title amount" "detail detail" "actions actions" "edit edit";
     row-gap: var(--sp-3);
     column-gap: var(--sp-3);
   }
+  /* Le détail prend toute la largeur sous le compte et le montant. */
+  .due-main {
+    display: contents;
+  }
+  .due-title {
+    grid-area: title;
+  }
+  .due-detail {
+    grid-area: detail;
+    margin-top: -8px;
+  }
   .due-actions .ui-btn {
     flex: 1;
+  }
+  .due-gap {
+    display: none;
   }
   .due-edit {
     grid-template-columns: repeat(3, minmax(0, 1fr));

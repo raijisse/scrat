@@ -54,12 +54,12 @@ describe("Programmés : la liste", () => {
     expect(rows[1]).toHaveTextContent(/En pause/);
   });
 
-  it("lecture seule : la liste sans action, rien quand il n'y a pas de plan", () => {
+  it("lecture seule : la liste sans action ; sans plan, pas de carte", () => {
     setup({ canWrite: false });
     expect(screen.queryByRole("button", { name: "Ajouter" })).toBeNull();
     expect(screen.getByRole("button", { name: /CW8\.PA/ })).toBeDisabled();
     const { container } = render(
-      <PlansCard account={account("PEA", "pea")} plans={[]} lines={[]} currency="EUR" canWrite={false} onSaved={vi.fn()} />,
+      <PlansCard account={account("PEA", "pea")} plans={[]} lines={[]} currency="EUR" canWrite onSaved={vi.fn()} />,
     );
     expect(container).toBeEmptyDOMElement();
   });
@@ -67,7 +67,7 @@ describe("Programmés : la liste", () => {
 
 describe("Programmés : un geste, une requête", () => {
   it("ajouter un achat, courtier inconnu : frais en saisie libre", async () => {
-    const { onSaved } = setup({ plans: [] });
+    const { onSaved } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByLabelText("Frais")).toHaveValue("");
@@ -86,7 +86,7 @@ describe("Programmés : un geste, une requête", () => {
   });
 
   it("courtier connu : ses préréglages, avec les frais estimés", () => {
-    setup({ account: account("PEA BoursoBank", "pea"), plans: [] });
+    setup({ account: account("PEA BoursoBank", "pea") });
     fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
     const dialog = screen.getByRole("dialog");
     const select = within(dialog).getByLabelText("Frais") as HTMLSelectElement;
@@ -100,7 +100,8 @@ describe("Programmés : un geste, une requête", () => {
   });
 
   it("un livret : versement seul, sans frais", async () => {
-    const { onSaved } = setup({ account: account("Livret A", "livret_a", "livret-a"), plans: [], lines: [] });
+    const livret = { ...dca, id: "p9", account_id: "livret-a", kind: "deposit" as const, position_id: undefined, fees: { fixed: 0, pct: 0, min: 0 } };
+    const { onSaved } = setup({ account: account("Livret A", "livret_a", "livret-a"), plans: [livret], lines: [] });
     fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByRole("tablist")).toBeNull();

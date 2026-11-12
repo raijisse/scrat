@@ -196,6 +196,30 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
   });
 });
 
+describe("Fiche compte — programmés", () => {
+  const dca = {
+    id: "p1", account_id: "pea", kind: "buy" as const, amount: 750, day_of_month: 5, start_date: "2026-11-05", paused: false,
+    position_id: camille.positions[0].id, fees: { fixed: 1.9, pct: 0, min: 0 }, label: "", modified_at: "2026-11-01T00:00:00Z",
+  };
+
+  it("sans plan : pas de carte, « Programmer un versement » dans Gérer le compte", () => {
+    renderAt("pea");
+    expect(screen.queryByRole("heading", { name: "Programmés" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
+    fireEvent.click(screen.getByRole("button", { name: "Programmer un versement" }));
+    expect(screen.getByRole("dialog", { name: "Programmer" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("avec un plan : la carte de ses plans, et seulement ceux du compte", () => {
+    app = { ...appFrom(camille), plans: [dca, { ...dca, id: "p2", account_id: "av", kind: "deposit", position_id: undefined }] } as typeof app;
+    renderAt("pea");
+    const card = screen.getByRole("heading", { name: "Programmés" }).closest("section")!;
+    expect(within(card).getAllByRole("listitem")).toHaveLength(1);
+    expect(card).toHaveTextContent(/CW8\.PA/);
+  });
+});
+
 describe("Fiche compte — autres enveloppes", () => {
   it("livret : onglets Intérêts (pas d'achat), impôt nul, plafond de dépôt", () => {
     renderAt("livret-a");
@@ -309,6 +333,21 @@ describe("Fiche compte — vue foyer", () => {
     expect(invokeMock.mock.calls[0][1]).toMatchObject({ profileId: "sam", ops: [{ kind: "releve", account_id: "livret-a", balance: 17029 }] });
     expect(s.setScope).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalled();
+  });
+
+  it("programmer depuis le foyer : le plan part chez le titulaire, ids locaux", async () => {
+    renderAt("sam:livret-a", foyer());
+    expect(screen.queryByRole("heading", { name: "Programmés" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
+    fireEvent.click(screen.getByRole("button", { name: "Programmer un versement" }));
+    const sheet = screen.getByRole("dialog", { name: "Programmer" });
+    fireEvent.change(within(sheet).getByLabelText("Montant par mois"), { target: { value: "50" } });
+    await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock.mock.calls[0]).toEqual([
+      "add_plan",
+      { profileId: "sam", plan: expect.objectContaining({ account_id: "livret-a", kind: "deposit", amount: 50, position_id: null }) },
+    ]);
   });
 
   it("« Opération » aussi : un versement sur le Livret A de Sam", async () => {
