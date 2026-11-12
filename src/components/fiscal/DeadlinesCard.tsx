@@ -1,5 +1,5 @@
 import { Link, useInRouterContext } from "react-router-dom";
-import { Card, CardHeader, Chip, EmptyState, Glyph, type GlyphName } from "../ui";
+import { Card, CardHeader, Chip, EmptyState, Glyph, WithInfo, type GlyphName } from "../ui";
 import type { Deadline, DeadlineTone, TimelineModel } from "./fiscalModel";
 
 const ICON: Record<DeadlineTone, GlyphName> = {
@@ -51,7 +51,7 @@ function DeadlineRow({ d }: { d: Deadline }) {
       </span>
       <div className="fisc-ech-text">
         <div className="fisc-ech-t">{d.title}</div>
-        <div className="fisc-ech-d">{d.body}</div>
+        <div className="fisc-ech-d">{d.info ? <WithInfo info={d.info} label="Cas de déblocage">{d.body}</WithInfo> : d.body}</div>
       </div>
       <span className="fisc-ech-end">
         {d.href ? (

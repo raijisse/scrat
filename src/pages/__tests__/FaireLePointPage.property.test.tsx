@@ -133,6 +133,8 @@ describe("Faire le point — bien sans prêt (incident du 12/11/2026)", () => {
     toProperty();
     fireEvent.change(screen.getByLabelText("Capital restant dû"), { target: { value: "261 049,50" } });
     expect(screen.getByText(/de capital remboursé/)).toBeInTheDocument();
+    // Revue lot 5 : l'estimation reste dite, derrière « i ».
+    expect(screen.getByRole("button", { name: /Capital remboursé/ })).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     });

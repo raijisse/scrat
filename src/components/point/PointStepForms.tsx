@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { AmountInput, Callout, Card, Chip, Money } from "../ui";
+import { AmountInput, Callout, Card, Chip, InfoTip, Money } from "../ui";
 import { propertyPath } from "../shell/routes";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
@@ -429,7 +429,7 @@ export function PropertyForm({
               {/* Montant remboursé, positif : « −953 € de capital remboursé » se contredisait. */}
               <Money value={repaid} currency={currency} />
             </Chip>
-            <span>de capital remboursé</span>
+            <span>de capital remboursé <InfoTip label="Capital remboursé" text="Estimé d'après tes relevés : le restant dû du dernier relevé moins celui saisi." /></span>
           </div>
         )}
         <div className="pt-hint">

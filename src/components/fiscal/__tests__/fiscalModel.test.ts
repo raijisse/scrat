@@ -209,6 +209,8 @@ describe("échéances", () => {
     // Une ligne par échéance.
     for (const d of list) expect(d.body).not.toMatch(/[.;]\s+[A-ZÀÂÉÈÊ]/);
     expect(list[3].title).toBe("PER de Camille · bloqué jusqu'à la retraite");
+    // Revue lot 5 : les cas de déblocage (projet immo en cours) restent lisibles, derrière « i ».
+    expect(list[3].info).toMatch(/résidence principale.*accident de la vie/);
   });
 
   it("hors foyer, le compte garde son libellé", () => {
