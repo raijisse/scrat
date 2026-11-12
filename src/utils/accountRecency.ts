@@ -42,6 +42,23 @@ export function formatAgo(days: number): string {
   return `${m} mois`;
 }
 
+/**
+ * « Dernier point » — UNE définition pour l'accueil (phrase récit « Depuis ton
+ * point du … », carte « Dernier point le … ») et le point (intro, récap) : la
+ * saisie la plus récente, compte ou bien, AVANT le 1er du mois de `today`.
+ * Le point est mensuel : un solde isolé saisi ce mois-ci (le 9 nov.) n'est
+ * pas « un point », et une fois le point du mois fait, la phrase récit
+ * raconte ce qu'il a changé depuis le précédent. null sans saisie antérieure.
+ */
+export function lastPointDate(entries: { date: string }[], updates: { date: string }[], today: string): string | null {
+  const monthStart = `${today.slice(0, 8)}01`;
+  let best: string | null = null;
+  for (const { date } of [...entries, ...updates]) {
+    if (date < monthStart && (best === null || date > best)) best = date;
+  }
+  return best;
+}
+
 export function computeReviewState(
   accounts: Account[],
   entries: Entry[],

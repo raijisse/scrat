@@ -16,7 +16,6 @@ import {
   itemsLabel,
   listNames,
   periodComplement,
-  pointBaseline,
   pointSummary,
   sinceLabel,
   spanLabel,
@@ -59,19 +58,6 @@ describe("libellés de période", () => {
   });
 });
 
-describe("pointBaseline", () => {
-  const entries = [{ date: "2026-09-02" }, { date: "2026-10-03" }, { date: "2026-11-05" }];
-  it("prend le dernier point fait AVANT le mois en cours", () => {
-    expect(pointBaseline(entries, [], TODAY)).toBe("2026-10-03");
-  });
-  it("compte aussi les réestimations de biens", () => {
-    expect(pointBaseline(entries, [{ date: "2026-10-20" }], TODAY)).toBe("2026-10-20");
-  });
-  it("null sans relevé antérieur au mois", () => {
-    expect(pointBaseline([{ date: "2026-11-02" }], [], TODAY)).toBeNull();
-  });
-});
-
 describe("pointSummary", () => {
   it("reprend la règle du badge (11 soldes : 10 comptes et 1 bien) et estime la durée", () => {
     const s = pointSummary(
@@ -80,6 +66,15 @@ describe("pointSummary", () => {
       TODAY,
     );
     expect(s).toMatchObject({ month: "novembre", accounts: 10, properties: 1, total: 11, minutes: 3 });
+    expect(s.lastPoint).toBe("2026-10-03");
+  });
+  it("« Dernier point » = la date de la phrase récit : une saisie isolée ce mois-ci n'en est pas un", () => {
+    const entries = [...foyer.entries, { ...foyer.entries[0], id: "isolee", date: "2026-11-09" }];
+    const s = pointSummary(
+      { accounts: foyer.accounts, entries, properties: foyer.properties, propertyUpdates: foyer.property_updates },
+      new Date(2026, 10, 11),
+      TODAY,
+    );
     expect(s.lastPoint).toBe("2026-10-03");
   });
   it("itemsLabel accorde au pluriel", () => {

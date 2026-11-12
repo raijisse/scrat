@@ -3,6 +3,7 @@ import {
   computeReviewState,
   daysSinceDate,
   formatAgo,
+  lastPointDate,
   REVIEW_THRESHOLD_DAYS,
 } from "../utils/accountRecency";
 import type { Account, Entry } from "../types";
@@ -88,5 +89,21 @@ describe("computeReviewState", () => {
     const state = computeReviewState([acc("a")], [], [], NOW);
     expect(state.lastReviewDaysSince).toBeNull();
     expect(state.staleForNudge).toBe(false);
+  });
+});
+
+// Une seule définition du « dernier point » : l'accueil disait « Depuis ton
+// point du 30 octobre » et la carte du point « Dernier point le 9 nov. ».
+describe("lastPointDate", () => {
+  const TODAY = "2026-11-12";
+  const entries = [{ date: "2026-09-02" }, { date: "2026-10-30" }, { date: "2026-11-09" }];
+  it("la dernière saisie AVANT le mois en cours : une saisie isolée ce mois-ci n'est pas un point", () => {
+    expect(lastPointDate(entries, [], TODAY)).toBe("2026-10-30");
+  });
+  it("compte aussi les réestimations de biens", () => {
+    expect(lastPointDate([{ date: "2026-10-03" }], [{ date: "2026-10-20" }], TODAY)).toBe("2026-10-20");
+  });
+  it("null sans saisie antérieure au mois", () => {
+    expect(lastPointDate([{ date: "2026-11-02" }], [], TODAY)).toBeNull();
   });
 });

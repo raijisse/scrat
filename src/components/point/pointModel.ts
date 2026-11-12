@@ -264,16 +264,6 @@ export function estimateMinutes(steps: number): number {
   return Math.max(1, Math.round((steps * 16) / 60));
 }
 
-/** Date du dernier point : la saisie la plus récente avant ce mois-ci. */
-export function lastPointDate(input: Pick<PointInput, "entries" | "propertyUpdates">, now: Date): string | null {
-  const monthStart = monthStartIso(now);
-  let best: string | null = null;
-  for (const d of [...input.entries.map((e) => e.date), ...input.propertyUpdates.map((u) => u.date)]) {
-    if (d < monthStart && (best === null || d > best)) best = d;
-  }
-  return best;
-}
-
 // ─── Pré-remplissages ────────────────────────────────────────────────────────
 
 export interface CashSuggestion {

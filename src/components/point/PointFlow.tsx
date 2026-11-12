@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { useScope, useWriteProfile } from "../../ScopeContext";
+import { lastPointDate } from "../../utils/accountRecency";
 import { localIsoDate } from "../../utils/dates";
 import { decompose } from "../../utils/growth";
 import { annualObjectives } from "../../utils/objectives";
 import { Button, Callout, Sheet } from "../ui";
 import {
-  buildPointSteps, lastPointDate, monthName, pointTitle, type OwnerCtx, type PointStep,
+  buildPointSteps, monthName, pointTitle, type OwnerCtx, type PointStep,
 } from "./pointModel";
 import { saveStep, type SavedStep } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
@@ -58,7 +59,7 @@ export function PointFlow() {
     if (!everLoaded || steps) return;
     const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection };
     setSteps(buildPointSteps(input, ctx, now, all));
-    setLastPoint(lastPointDate(input, now));
+    setLastPoint(lastPointDate(entries, propertyUpdates, localIsoDate(now)));
   }, [everLoaded, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, envelopeSummaries, projection, ctx, now, all]);
 
   const [phase, setPhase] = useState<Phase>("intro");

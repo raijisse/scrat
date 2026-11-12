@@ -24,7 +24,6 @@ import {
   homeWindow,
   longDate,
   periodComplement,
-  pointBaseline,
   pointSummary,
   sinceLabel,
 } from "../components/home/homeModel";
@@ -101,12 +100,17 @@ export function DashboardPage() {
     [b, accounts, accountHistory, properties, heldUpdates],
   );
 
-  // La phrase récit part du dernier point fait avant ce mois-ci.
+  const point = useMemo(
+    () => pointSummary({ accounts, entries, properties, propertyUpdates }, new Date(`${today}T12:00:00`), today),
+    [accounts, entries, properties, propertyUpdates, today],
+  );
+  // La phrase récit part du « dernier point » (lastPointDate), le même que
+  // celui de la carte du point : les deux phrases citent la même date.
+  const base = point.lastPoint;
   const story = useMemo(() => {
-    const base = pointBaseline(entries, propertyUpdates, today);
     if (!base || !history.length || base >= today) return null;
     return narrative(decompose(data, base, today), `Depuis ton point du ${frenchDay(base, base.slice(0, 4) !== today.slice(0, 4))}`);
-  }, [data, entries, propertyUpdates, history.length, today]);
+  }, [data, base, history.length, today]);
 
   const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
   const insights = useMemo(
@@ -119,10 +123,6 @@ export function DashboardPage() {
         { today, profiles, limit: isPhone ? 3 : 4 },
       ),
     [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, today, profiles, isPhone],
-  );
-  const point = useMemo(
-    () => pointSummary({ accounts, entries, properties, propertyUpdates }, new Date(`${today}T12:00:00`), today),
-    [accounts, entries, properties, propertyUpdates, today],
   );
   const envelopes = useMemo(
     () => envelopeRows(accounts, projection?.per_account ?? [], netWorth?.total_equity ?? 0),

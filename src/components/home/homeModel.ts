@@ -1,6 +1,7 @@
 import type { Account, AccountProjection, Allocation, AssetClass, DailyPoint, Entry, EnvelopeType, Profile, Property, PropertyUpdate } from "../../types";
 import { CLASS_LABELS } from "../../utils";
 import { accountName } from "../../utils/alerts";
+import { lastPointDate } from "../../utils/accountRecency";
 import { frenchDay, periodStart, propertyAt, type BreakdownRowKey, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
 import { fmtSince } from "../../utils/perfDisplay";
 import { normalizeLabel } from "../../utils/mergeProfiles";
@@ -65,27 +66,6 @@ export function alignPropertyUpdates(updates: PropertyUpdate[], firstDate: strin
 }
 
 // ─── Point du mois ───────────────────────────────────────────────────────────
-
-/** Date du dernier point fait AVANT le mois en cours : la phrase récit part de
- *  là. Le point de ce mois-ci une fois fait, elle raconte donc ce qu'il a
- *  changé (et non « rien depuis ce matin »). null si aucun relevé antérieur. */
-export function pointBaseline(entries: Pick<Entry, "date">[], updates: Pick<PropertyUpdate, "date">[], today: string): string | null {
-  const monthStart = `${today.slice(0, 8)}01`;
-  let best: string | null = null;
-  for (const { date } of [...entries, ...updates]) {
-    if (date < monthStart && (best === null || date > best)) best = date;
-  }
-  return best;
-}
-
-/** Dernière saisie (compte ou bien) à la date du jour ou avant. */
-export function lastPointDate(entries: Pick<Entry, "date">[], updates: Pick<PropertyUpdate, "date">[], today: string): string | null {
-  let best: string | null = null;
-  for (const { date } of [...entries, ...updates]) {
-    if (date <= today && (best === null || date > best)) best = date;
-  }
-  return best;
-}
 
 export interface PointSummary {
   /** « novembre » */
