@@ -281,15 +281,27 @@ fn add_copy(data: &mut AppData, property: Property, t: &Template) -> Result<(), 
     Ok(())
 }
 
-fn stamp(p: &mut Property, label: &str, price: f64, share: f64, now: DateTime<Utc>) {
-    p.label = label.to_string();
-    p.purchase_price = price;
+/// Ce qu'une modification change dans une copie déjà là : le libellé et le
+/// prix seulement s'ils diffèrent de ceux du profil (des copies saisies chacune
+/// de son côté gardent leur casse, leurs espaces, leur prix), la quote-part.
+struct Change<'a> {
+    label: Option<&'a str>,
+    price: Option<f64>,
+}
+
+fn stamp(p: &mut Property, change: &Change<'_>, share: f64, now: DateTime<Utc>) {
+    if let Some(label) = change.label {
+        p.label = label.to_string();
+    }
+    if let Some(price) = change.price {
+        p.purchase_price = price;
+    }
     p.share = share;
     p.modified_at = now;
 }
 
-/// Modifie le bien `id` du profil et ses copies : libellé et prix partout,
-/// quote-part de chacun ; un nouveau propriétaire reçoit une copie complète
+/// Modifie le bien `id` du profil et ses copies : libellé et prix partout
+/// s'ils changent, quote-part de chacun ; un nouveau propriétaire reçoit une copie complète
 /// (relevés et prêts du bien du profil) ; un co-déclarant retiré perd la
 /// sienne, avec ses relevés et ses prêts. Rend la copie du profil, `None`
 /// s'il ne fait plus partie des propriétaires.
@@ -306,20 +318,26 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, fields: Prope
             check_free(uow, &members, &key, copy_of)?;
         }
         let template = template_of(uow.data(profile)?, id);
+        let own = &copies[0].1;
+        let change = Change {
+            label: (label != own.label.trim()).then_some(label.as_str()),
+            price: (fields.purchase_price != own.purchase_price).then_some(fields.purchase_price),
+        };
+        let fresh = Change { label: Some(&label), price: Some(fields.purchase_price) };
         let mut mine = None;
         for o in &owners {
             let data = uow.data_mut(&o.profile_id)?;
             match copies.iter().find(|(p, _)| *p == o.profile_id) {
                 Some((_, copy)) => {
                     let slot = data.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
-                    stamp(slot, &label, fields.purchase_price, o.share, now);
+                    stamp(slot, &change, o.share, now);
                     if o.profile_id == profile {
                         mine = Some(slot.clone());
                     }
                 }
                 None => {
-                    let mut property = Property { id: Uuid::new_v4().to_string(), ..copies[0].1.clone() };
-                    stamp(&mut property, &label, fields.purchase_price, o.share, now);
+                    let mut property = Property { id: Uuid::new_v4().to_string(), ..own.clone() };
+                    stamp(&mut property, &fresh, o.share, now);
                     add_copy(data, property, &template)?;
                 }
             }
@@ -502,6 +520,7 @@ mod tests {
         a_removed_co_owner_loses_the_copy_its_statements_and_its_loans,
         invalid_owners_are_refused_in_french_and_write_nothing,
         a_rename_onto_another_property_of_an_owner_is_a_conflict,
+        a_share_edit_leaves_each_copy_its_own_label_and_price,
         a_property_can_be_created_with_its_owners_in_one_write,
         the_owners_read_lists_each_copy_and_the_household,
     );
@@ -638,6 +657,32 @@ mod tests {
         assert_eq!(h.fingerprint(), before, "refus : rien d'écrit");
         // Le reste de la quote-part peut être hors foyer.
         update_property(s, "regis", "maison", fields("Maison", &[("regis", 0.3), ("eva", 0.2)])).unwrap();
+    }
+
+    /// Des copies saisies chacune de son côté : casse, espaces, prix différents.
+    fn a_share_edit_leaves_each_copy_its_own_label_and_price(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let mut eva = s.load_data("eva").unwrap();
+        eva.properties.push(Property { purchase_price: 290_000.0, ..property("maison-eva", " maison ", 0.45) });
+        ops::replace_data(s, "eva", eva).unwrap();
+        update_property(s, "regis", "maison", fields("Maison", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
+        let copy = eva_copy_by_id(s, "maison-eva");
+        assert_eq!((copy.label.as_str(), copy.purchase_price), (" maison ", 290_000.0), "ni renommée ni repricée");
+        // Un prix changé vaut pour toutes les copies, un libellé changé aussi.
+        update_property(s, "regis", "maison", PropertyFields { purchase_price: 305_000.0, ..fields("Maison", &[("regis", 0.55), ("eva", 0.45)]) })
+            .unwrap();
+        let copy = eva_copy_by_id(s, "maison-eva");
+        assert_eq!((copy.label.as_str(), copy.purchase_price), (" maison ", 305_000.0));
+        update_property(s, "eva", "maison-eva", fields("maison", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
+        assert_eq!(eva_copy_by_id(s, "maison-eva").label, " maison ", "libellé nettoyé identique : inchangé");
+        update_property(s, "eva", "maison-eva", fields("Maison", &[("regis", 0.55), ("eva", 0.45)])).unwrap();
+        assert_eq!(s.load_data("regis").unwrap().properties[0].label, "Maison");
+        assert_eq!(eva_copy_by_id(s, "maison-eva").label, "Maison");
+    }
+
+    fn eva_copy_by_id(s: &dyn Store, id: &str) -> Property {
+        s.load_data("eva").unwrap().properties.into_iter().find(|p| p.id == id).unwrap()
     }
 
     fn a_rename_onto_another_property_of_an_owner_is_a_conflict(h: &dyn Harness) {

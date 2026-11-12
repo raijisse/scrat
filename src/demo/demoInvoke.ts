@@ -802,14 +802,14 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     return label.trim();
   }
 
-  /** Change un bien en place (libellé, prix, quote-part), puis patrimoine et courbe. */
-  function retouchProperty(pid: string, propertyId: string, fields: Omit<Property, "id">): Property {
+  /** Change un bien en place (libellé et prix s'ils sont donnés, quote-part), puis patrimoine et courbe. */
+  function retouchProperty(pid: string, propertyId: string, fields: Partial<Omit<Property, "id">> & { share: number }): Property {
     const d = profileData(pid);
     const before = snapshotProperty(d, propertyId);
     const property = d.properties.find((p) => p.id === propertyId)!;
     Object.assign(property, fields);
     const summary = d.net_worth.properties.find((s) => s.property_id === propertyId);
-    if (summary) Object.assign(summary, { label: fields.label, purchase_price: fields.purchase_price, share: fields.share });
+    if (summary) Object.assign(summary, { label: property.label, purchase_price: property.purchase_price, share: property.share });
     syncProperty(pid, propertyId, before);
     return property;
   }
@@ -887,15 +887,20 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     const clean = checkOwners(label, purchasePrice, owners, members);
     const key = normalizeLabel(clean);
     if (key !== normalizeLabel(copies[0].property.label)) checkFree(members, key, (m) => copies.find((c) => c.pid === m)?.property.id);
+    // Comme le serveur : libellé et prix touchés seulement s'ils changent.
+    const own = copies[0].property;
+    const change = {
+      ...(clean !== own.label.trim() ? { label: clean } : {}),
+      ...(purchasePrice !== own.purchase_price ? { purchase_price: purchasePrice } : {}),
+    };
     let mine: Property | null = null;
     for (const o of owners) {
-      const fields = { label: clean, purchase_price: purchasePrice, share: o.share };
       const copy = copies.find((c) => c.pid === o.profile_id);
       if (copy) {
-        const p = retouchProperty(o.profile_id, copy.property.id, fields);
+        const p = retouchProperty(o.profile_id, copy.property.id, { ...change, share: o.share });
         if (o.profile_id === pid) mine = p;
       } else {
-        addCopy(o.profile_id, { id: newId(), ...fields }, { pid, propertyId });
+        addCopy(o.profile_id, { id: newId(), label: clean, purchase_price: purchasePrice, share: o.share }, { pid, propertyId });
       }
     }
     for (const c of copies) if (!owners.some((o) => o.profile_id === c.pid)) dropCopy(c.pid, c.property.id);
