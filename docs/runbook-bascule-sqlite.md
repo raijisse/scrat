@@ -335,6 +335,19 @@ refuse aussi de démarrer en json (« scrat.db illisible… format 3 ») : remet
 `.env` (sans contrôle de la base, à retirer ensuite). Tant que l'image C+D n'a tourné qu'en json, la base
 est restée en v1 : rien à faire de ce côté.
 
+### f. Après E1 (format 4, versements programmés)
+
+E1 passe le format à 4 (`plans`, `plan_occurrences`). En json, chaque `data.json` est réécrit au format 4
+à sa première écriture (le reste à l'identique) ; en sqlite, la base est mise à niveau (DDL v4 : tables
+`plans` et `plan_occurrences`) à sa première ouverture, en une transaction, après une copie
+`_backups/<date>-avant-schema-v4/scrat.db`. La prod étant en v1, la mise à niveau va de la v1 à la v4
+d'un coup : la copie `avant-schema-v4` contient alors la base **v1**, relue par l'image de B. Une image
+d'avant E1 refuse ensuite les données au format 4 : tarball du §1 d'abord.
+
+Revenir à l'image d'avant E1, en sqlite, en perdant ce qui a été saisi depuis la mise à niveau : comme au
+d, avec `base-v4`, la copie `<date>-avant-schema-v4` et le tag de l'image dont elle vient (B si la prod
+était en v1). En json : `tar -xzf` de la tarball.
+
 ## 8. Répétition locale (Mac)
 
 ```bash

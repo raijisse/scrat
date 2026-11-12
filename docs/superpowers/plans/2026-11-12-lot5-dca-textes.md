@@ -37,6 +37,20 @@ pub struct PlanOccurrence { plan_id, date, status /* confirmed | skipped */, ope
   coûtent 0 € (les frais de gestion annuels sont hors du DCA). Grilles BoursoBank à vérifier à la source
   et à dater.
 
+Serveur fait (E1, 12/11, format 4) — précisions par rapport au texte ci-dessus :
+- Une échéance par mois : un mois qui a déjà une échéance confirmée ou passée n'est pas reproposé (changer
+  le jour du plan ne redemande pas un mois réglé) ; supprimer l'opération confirmée remet la sienne en
+  proposition.
+- Reprendre un plan en pause le fait repartir du jour : les mois de la pause ne sont pas proposés.
+- Préréglages : un barème par tranches avec un plafond (PEA : 0,5 % de l'ordre), évalué sur le montant de
+  l'échéance ; la saisie libre garde max(min, fixed + pct × montant). Retenus, à la source et datés :
+  BoursoBank (brochure du 5 octobre 2026 : Découverte, Classic, Trader, Ultimate Trader, ETF
+  Boursomarkets à 0 €, Plan d'épargne à 0 €), Linxea Spirit 2, Avenir 2, Spirit PER (0 % sur versement,
+  ETF 0,06 % ou 0,1 %), Lucya Cardif et Lucya Cardif PER (0 % sur versement, ETF 0,10 % maximum).
+- Un achat confirmé est une seule opération `buy` (versement du montant, `fees` réglés avec l'ordre et
+  comptés dans le PRU, versement PER déduit) ; aucune part achetable : un versement seul ; cours inconnu :
+  à saisir.
+
 Front :
 - **Accueil** : carte « À confirmer » si des échéances sont dues, avec une ligne par échéance (compte,
   montant, parts × cours) et les boutons Confirmer et « Pas cette fois ». « Tout confirmer » apparaît dès

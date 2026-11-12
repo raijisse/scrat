@@ -95,11 +95,12 @@ Procédure de bascule sur la VM et retour arrière : [runbook-bascule-sqlite.md]
 ## Version du format
 
 `data.json` (et, en SQLite, `profile_settings.schema_version`) porte un `schema_version` (actuellement
-**3** : prêts `loans`, `loan_adjustments`, `loan_insurance_periods`, et `crd` d'un relevé facultatif ;
+**4** : versements programmés `plans` et leurs échéances confirmées ou passées `plan_occurrences` ;
+3 = prêts `loans`, `loan_adjustments`, `loan_insurance_periods`, et `crd` d'un relevé facultatif ;
 2 = journal des opérations `operations`, `operation_id` des saisies et relevés). Un fichier sans ce
-champ (écrit avant son introduction) est lu comme la version 0, compatible ; un fichier au format 1 ou 2
-est lu au format 3 (journal vide, aucun prêt, chaque relevé avec son CRD) : chacun reçoit le numéro à sa
-prochaine écriture, sans autre changement.
+champ (écrit avant son introduction) est lu comme la version 0, compatible ; un fichier au format 1 à 3
+est lu au format 4 (journal vide, aucun prêt, aucun plan, chaque relevé avec son CRD) : chacun reçoit le
+numéro à sa prochaine écriture, sans autre changement.
 
 Prêts : un bien qui a des prêts prend le CRD de leurs échéanciers partout (patrimoine, courbe, relevés
 renvoyés par `/api/all` avec `crd_source` = `pret`) ; les CRD saisis avant restent dans les relevés et
