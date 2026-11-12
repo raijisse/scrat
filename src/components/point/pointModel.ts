@@ -1,0 +1,427 @@
+import type {
+  Account, EnvelopeSummary, EnvelopeType, Entry, Portfolio, Position, Projection, Property, PropertyUpdate,
+} from "../../types";
+import { splitScopedId } from "../../ScopeContext";
+import { normalizeLabel } from "../../utils/mergeProfiles";
+import { localIsoDate } from "../../utils/dates";
+import { lastCash } from "../../utils/cash";
+import { propertyAt, roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
+import { crdMonthlyDrop } from "../../utils/projections";
+import type { RichText } from "../../utils/richText";
+
+/**
+ * « Faire le point » pas à pas : quelles étapes, dans quel ordre, avec quelles
+ * valeurs pré-remplies. Fonctions pures — l'écran (PointFlow) n'orchestre que
+ * la saisie et les écritures.
+ */
+
+export interface PointInput {
+  accounts: Account[];
+  entries: Entry[];
+  positions: Position[];
+  portfolios: Record<string, Portfolio>;
+  properties: Property[];
+  propertyUpdates: PropertyUpdate[];
+  envelopeSummaries?: EnvelopeSummary[];
+  projection?: Projection | null;
+}
+
+/** À qui appartient un id : en foyer, préfixé « profil:id » ; sinon le profil affiché. */
+export interface OwnerCtx {
+  isFoyer: boolean;
+  /** Profil affiché (périmètre profil) ou profil courant (foyer). */
+  profileId: string;
+  /** Ordre des profils du périmètre (pastille pleine pour le premier). */
+  memberOrder: string[];
+}
+
+export function ownerOf(id: string, ctx: OwnerCtx): { profileId: string; localId: string } {
+  if (ctx.isFoyer) {
+    const s = splitScopedId(id);
+    if (s) return s;
+  }
+  return { profileId: ctx.profileId, localId: id };
+}
+
+export interface PointPosition {
+  id: string;
+  localId: string;
+  ticker: string;
+  label: string;
+  shares: number;
+  avgCost: number;
+  /** Cours du jour ; null si la cotation manque (on retombe sur le PRU). */
+  price: number | null;
+}
+
+export interface PropertyRef {
+  id: string;
+  localId: string;
+  profileId: string;
+  share: number;
+}
+
+interface StepBase {
+  /** Clé stable de l'étape (id du compte, ou « bien:<libellé> »). */
+  key: string;
+  label: string;
+  /** Profils concernés : un bien commun en a deux. */
+  owners: string[];
+  /** Dernière saisie (AAAA-MM-JJ), null si jamais. */
+  lastDate: string | null;
+  /** Valeur affichée dans l'intro. */
+  value: number;
+}
+
+export interface CashStep extends StepBase {
+  kind: "cash";
+  accountId: string;
+  localId: string;
+  profileId: string;
+  envelope: EnvelopeType;
+  valuation: ValuationKind;
+  lastCash: number;
+  /** L'écart peut contenir des intérêts ou de l'effet marché (AV, PER, PEE,
+   *  livret qui a passé le 1er janvier) : « dont versé » n'en est pas déduit. */
+  ambiguous: boolean;
+  /** Versement mensuel habituel (projection), pour le pré-remplissage ambigu. */
+  habitualMonthly: number;
+  /** % du plafond réglementaire, s'il y en a un. */
+  ceilingPct: number | null;
+}
+
+export interface PortfolioStep extends StepBase {
+  kind: "portfolio";
+  accountId: string;
+  localId: string;
+  profileId: string;
+  envelope: EnvelopeType;
+  lastCash: number;
+  positions: PointPosition[];
+}
+
+export interface PropertyStep extends StepBase {
+  kind: "property";
+  refs: PropertyRef[];
+  /** Somme des quotes-parts du périmètre. */
+  share: number;
+  lastValue: number;
+  lastCrd: number;
+  /** Baisse mensuelle du CRD (bien entier), 0 sans prêt connu. */
+  crdMonthly: number;
+}
+
+export type PointStep = CashStep | PortfolioStep | PropertyStep;
+
+/** Ordre des enveloppes dans le point : l'épargne réglementée, puis les placements. */
+const ENVELOPE_ORDER: EnvelopeType[] = [
+  "livret_a", "ldds", "lep", "pel", "pea", "pea_pme", "assurance_vie", "per", "pee", "cto", "other",
+];
+
+export function monthStartIso(now: Date): string {
+  return localIsoDate(new Date(now.getFullYear(), now.getMonth(), 1));
+}
+
+const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+/** « novembre » ; « Point de novembre » / « Point d'octobre ». */
+export function monthName(now: Date): string {
+  return MONTHS[now.getMonth()];
+}
+export function pointTitle(now: Date): string {
+  const m = monthName(now);
+  return /^[aeiou]/.test(m) ? `Point d'${m}` : `Point de ${m}`;
+}
+
+function lastDates<T>(items: T[], key: (t: T) => string, date: (t: T) => string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const it of items) {
+    const k = key(it);
+    const d = date(it);
+    if (d > (out.get(k) ?? "")) out.set(k, d);
+  }
+  return out;
+}
+
+function daysBetween(a: string, b: string): number {
+  const ms = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+  return Math.round((ms(b) - ms(a)) / 86_400_000);
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Les étapes du point. Même règle que le badge de la sidebar (countPointItems) :
+ * tout compte dont la dernière saisie précède le 1er du mois — y compris un
+ * compte à positions, dont liquidités et quantités sont saisies à la main —
+ * et tout bien sans relevé ce mois-ci ; un bien commun aux deux profils du
+ * foyer est une seule étape. Un compte périmé compte même si un autre est à
+ * jour (calc07). `all` : tout reprendre, même à jour (« refaire le point »).
+ * Ordre : par profil, puis par enveloppe ; les biens à la fin.
+ */
+export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all = false): PointStep[] {
+  const monthStart = monthStartIso(now);
+  const today = localIsoDate(now);
+  const yearStart = `${now.getFullYear()}-01-01`;
+  const lastEntry = lastDates(input.entries, (e) => e.account_id, (e) => e.date);
+  const ownerRank = (p: string) => {
+    const i = ctx.memberOrder.indexOf(p);
+    return i < 0 ? ctx.memberOrder.length : i;
+  };
+
+  const accounts = input.accounts
+    .map((a, i) => ({ a, i, owner: ownerOf(a.id, ctx), last: lastEntry.get(a.id) ?? null }))
+    .filter((x) => all || x.last === null || x.last < monthStart)
+    .sort(
+      (x, y) =>
+        ownerRank(x.owner.profileId) - ownerRank(y.owner.profileId) ||
+        ENVELOPE_ORDER.indexOf(x.a.envelope_type) - ENVELOPE_ORDER.indexOf(y.a.envelope_type) ||
+        x.i - y.i,
+    );
+
+  const steps: PointStep[] = accounts.map(({ a, owner, last }) => {
+    const cash = lastCash(a.id, input.entries, input.accounts);
+    const lines = input.portfolios[a.id]?.lines ?? [];
+    const positions: PointPosition[] = input.positions
+      .filter((p) => p.account_id === a.id)
+      .map((p) => ({
+        id: p.id,
+        localId: ownerOf(p.id, ctx).localId,
+        ticker: p.ticker,
+        label: p.label,
+        shares: p.shares,
+        avgCost: p.avg_cost,
+        price: lines.find((l) => l.position.id === p.id)?.current_price ?? null,
+      }));
+    const base = { key: a.id, label: a.label, owners: [owner.profileId], lastDate: last, accountId: a.id, localId: owner.localId, profileId: owner.profileId, envelope: a.envelope_type };
+    if (positions.length > 0) {
+      return { ...base, kind: "portfolio", lastCash: cash, positions, value: portfolioValue(cash, positions, positions.map((p) => p.shares)) };
+    }
+    const valuation = valuationKind(a);
+    const ceiling = input.envelopeSummaries?.find((e) => e.account_id === a.id && e.plafond != null);
+    return {
+      ...base,
+      kind: "cash",
+      valuation,
+      lastCash: cash,
+      value: cash,
+      ambiguous:
+        valuation === "placements" || valuation === "crypto" ||
+        (valuation === "livrets" && last !== null && last < yearStart && today >= yearStart),
+      habitualMonthly: input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
+      ceilingPct: ceiling ? ceiling.pct : null,
+    };
+  });
+
+  // Biens : regroupés par libellé (un bien commun = une étape, écrit chez chacun).
+  const groups = new Map<string, Property[]>();
+  for (const p of input.properties) {
+    const k = normalizeLabel(p.label);
+    groups.set(k, [...(groups.get(k) ?? []), p]);
+  }
+  for (const [k, props] of groups) {
+    const ups = input.propertyUpdates
+      .filter((u) => props.some((p) => p.id === u.property_id))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const last = ups[ups.length - 1];
+    if (!all && last && last.date >= monthStart) continue;
+    const refs = props
+      .map((p) => ({ id: p.id, ...ownerOf(p.id, ctx), share: p.share }))
+      .sort((a, b) => ownerRank(a.profileId) - ownerRank(b.profileId));
+    const share = refs.reduce((t, r) => t + r.share, 0);
+    // Le relevé le plus récent fait foi ; la pente du CRD se lit sur les relevés
+    // de tous les propriétaires (chacun porte la valeur et le CRD du bien entier).
+    const lastValue = last?.estimated_value ?? props[0].purchase_price;
+    const lastCrd = last?.crd ?? 0;
+    steps.push({
+      kind: "property",
+      key: `bien:${k}`,
+      label: props[0].label,
+      owners: refs.map((r) => r.profileId),
+      lastDate: last?.date ?? null,
+      value: share * (lastValue - lastCrd),
+      refs,
+      share,
+      lastValue,
+      lastCrd,
+      crdMonthly: crdMonthlyDrop(ups),
+    });
+  }
+  return steps;
+}
+
+/** Durée annoncée : une quinzaine de secondes par écran, au moins une minute. */
+export function estimateMinutes(steps: number): number {
+  return Math.max(1, Math.round((steps * 16) / 60));
+}
+
+/** Date du dernier point : la saisie la plus récente avant ce mois-ci. */
+export function lastPointDate(input: Pick<PointInput, "entries" | "propertyUpdates">, now: Date): string | null {
+  const monthStart = monthStartIso(now);
+  let best: string | null = null;
+  for (const d of [...input.entries.map((e) => e.date), ...input.propertyUpdates.map((u) => u.date)]) {
+    if (d < monthStart && (best === null || d > best)) best = d;
+  }
+  return best;
+}
+
+// ─── Pré-remplissages ────────────────────────────────────────────────────────
+
+export interface CashSuggestion {
+  /** Nouveau solde − dernier solde. */
+  ecart: number;
+  /** « Dont versé » proposé. */
+  contribution: number;
+}
+
+/**
+ * « Dont versé » proposé pour un compte sans positions. Livret, compte
+ * courant : tout l'écart est un versement (ou un retrait). Écart ambigu (AV,
+ * PER, PEE, intérêts du 1er janvier) : le versement habituel sur la période,
+ * le reste étant de l'effet marché — modifiable.
+ */
+export function suggestCashContribution(step: CashStep, balance: number, today: string): CashSuggestion {
+  const ecart = round2(balance - step.lastCash);
+  if (Math.abs(ecart) < 0.005) return { ecart: 0, contribution: 0 };
+  if (!step.ambiguous) return { ecart, contribution: ecart };
+  const months = step.lastDate ? Math.max(1, Math.round(daysBetween(step.lastDate, today) / 30.44)) : 1;
+  return { ecart, contribution: Math.round(step.habitualMonthly * months) };
+}
+
+const priceOf = (p: PointPosition) => p.price ?? p.avgCost;
+
+/** Liquidités + parts × cours du jour (le PRU si la cotation manque). */
+export function portfolioValue(cash: number, positions: PointPosition[], shares: number[]): number {
+  return positions.reduce((t, p, i) => t + (shares[i] ?? p.shares) * priceOf(p), cash);
+}
+
+/**
+ * Versé estimé sur un compte à positions : l'argent qui est entré = hausse des
+ * liquidités + achats (au cours du jour) − ventes. Un dividende réinvesti
+ * passerait pour un versement : d'où « un dividende ? Le préciser ».
+ */
+export function suggestPortfolioContribution(step: PortfolioStep, cash: number, shares: number[]): number {
+  const moved = step.positions.reduce((t, p, i) => t + ((shares[i] ?? p.shares) - p.shares) * priceOf(p), 0);
+  return Math.max(0, round2(cash - step.lastCash + moved));
+}
+
+/** PRU après la saisie : un renfort est compté au cours du jour ; une vente ne change pas le PRU. */
+export function nextAvgCost(p: PointPosition, shares: number): number {
+  if (shares <= p.shares || p.price == null || shares <= 0) return p.avgCost;
+  return (p.shares * p.avgCost + (shares - p.shares) * p.price) / shares;
+}
+
+/** Pas du stepper : 1 part pour un titre entier, sinon la décimale saisie (0,001 BTC). */
+export function shareStep(shares: number): number {
+  if (Number.isInteger(shares)) return 1;
+  const decimals = Math.min(8, (String(shares).split(".")[1] ?? "").length);
+  return 10 ** -decimals;
+}
+
+/** CRD proposé : le dernier relevé, moins le remboursement mensuel connu depuis. */
+export function suggestCrd(step: PropertyStep, today: string): number {
+  if (!step.lastDate || step.crdMonthly <= 0) return step.lastCrd;
+  const months = daysBetween(step.lastDate, today) / 30.44;
+  return Math.max(0, Math.round(step.lastCrd - step.crdMonthly * months));
+}
+
+// ─── Récapitulatif ───────────────────────────────────────────────────────────
+
+export interface RecapTile {
+  key: "epargne" | "marche" | "ajoutes";
+  value: number;
+}
+
+/** Les tuiles de l'équation : épargne + effet marché (+ comptes ajoutés),
+ *  mêmes arrondis que la phrase récit (splitParts). */
+export function recapTiles(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): RecapTile[] {
+  const p = splitParts(b);
+  const tiles: RecapTile[] = [
+    { key: "epargne", value: p.epargne },
+    { key: "marche", value: p.valorisation },
+  ];
+  if (p.ajoutes !== 0) tiles.push({ key: "ajoutes", value: p.ajoutes });
+  return tiles;
+}
+
+/** Part immobilière, arrondie dans chaque tuile : capital remboursé (épargne)
+ *  et réestimation (effet marché, estimée). */
+export function propertyShares(b: Pick<PeriodBreakdown, "capitalRembourse" | "reval">): { rembourse: number; reval: number } {
+  const [rembourse, reval] = roundParts([b.capitalRembourse, b.reval], b.capitalRembourse + b.reval);
+  return { rembourse, reval };
+}
+
+/** Lecture en une phrase, quand une cause domine (≥ 80 % de la hausse). */
+export function interpretation(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): RichText | null {
+  const p = splitParts(b);
+  if (p.delta > 0 && p.epargne >= 0.8 * p.delta && p.valorisation >= 0) {
+    return ["Ce mois-ci, c'est ton épargne qui fait avancer le patrimoine : le marché n'y est presque pour rien."];
+  }
+  if (p.delta > 0 && p.valorisation >= 0.8 * p.delta && p.epargne >= 0) {
+    return ["Ce mois-ci, ce sont surtout les marchés qui font avancer le patrimoine."];
+  }
+  if (p.valorisation < 0 && p.epargne > 0) {
+    return p.delta >= 0
+      ? ["Les marchés ont reculé, mais ton épargne a plus que compensé."]
+      : ["Les marchés ont reculé ; ton épargne a amorti une partie de la baisse."];
+  }
+  return null;
+}
+
+export interface RecapRow {
+  key: string;
+  step: PointStep;
+  /** Variation de valeur sur la période. */
+  delta: number;
+  /** Versements nets (comptes) ou capital remboursé (biens). */
+  saved: number;
+  /** Effet marché (comptes) ou réestimation (biens, estimée). */
+  market: number;
+  unchanged: boolean;
+}
+
+/**
+ * Une ligne par étape du point, chiffrée sur la même période que la phrase
+ * récit (decompose) : variation, versé, effet marché. Les biens se lisent sur
+ * leurs relevés (quote-part × valeur et CRD interpolés).
+ */
+export function recapRows(
+  steps: PointStep[],
+  b: Pick<PeriodBreakdown, "from" | "to" | "perAccount">,
+  updates: PropertyUpdate[],
+): RecapRow[] {
+  return steps.map((step) => {
+    let delta = 0;
+    let saved = 0;
+    let market = 0;
+    if (step.kind === "property") {
+      for (const ref of step.refs) {
+        const ups = updates.filter((u) => u.property_id === ref.id).sort((x, y) => x.date.localeCompare(y.date));
+        const a = propertyAt(ups, b.from);
+        const z = propertyAt(ups, b.to);
+        if (!a || !z) continue;
+        saved += ref.share * (a.crd - z.crd);
+        market += ref.share * (z.value - a.value);
+      }
+      delta = saved + market;
+    } else {
+      const acc = b.perAccount.find((p) => p.accountId === step.accountId);
+      if (acc) {
+        delta = acc.end - acc.start;
+        saved = acc.versements;
+        market = acc.marche;
+      }
+    }
+    const unchanged = Math.abs(delta) < 0.5 && Math.abs(saved) < 0.5;
+    return { key: step.key, step, delta, saved, market, unchanged };
+  });
+}
+
+/** « 1 min 48 s », « 42 s ». */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? `${m} min ${r} s` : `${m} min`;
+}

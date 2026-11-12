@@ -48,4 +48,11 @@ describe("NewYearBanner", () => {
     expect(errorSpy).toHaveBeenCalledWith("[scrat] set_yearly_targets failed", expect.any(Error));
     errorSpy.mockRestore();
   });
+
+  it("parle un français accentué, pré-rempli avec l'objectif précédent (ux-d18)", () => {
+    render(<NewYearBanner accounts={accounts} previousYear={2025} currency="EUR" onComplete={vi.fn()} />);
+    expect(screen.getByRole("dialog", { name: "Objectifs 2026" })).toBeInTheDocument();
+    expect(screen.getByText(/Les objectifs 2025 sont archivés\. Définis ceux de 2026/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Objectif 2026 : Livret A")).toHaveValue("5 000");
+  });
 });

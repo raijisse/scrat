@@ -1,41 +1,88 @@
-import { ProgressBar } from "./ProgressBar";
-import { useMoney } from "../utils/money";
-import type { AnnualProgress } from "../utils";
-import { Money } from "./Money";
+import { progressLabel, type AnnualSummary } from "../utils/objectives";
+import { fmtPct } from "../utils/format";
+import { Card, CardFoot, CardHeader, EmptyState, Gauge, Legend, Money, StackedBar } from "./ui";
 import "./AnnualTargetCard.css";
 
 interface Props {
-  progress: AnnualProgress;
+  total: AnnualSummary["total"];
   currency: string;
   year: number;
 }
 
-/** Aggregate "objectif court terme" card: sum of every account's annual objective
- *  and the progress toward it — the same figure the Hero shows on the dashboard. */
-export function AnnualTargetCard({ progress, currency, year }: Props) {
-  const money = useMoney();
-  const remaining = progress.target - progress.current;
-
+/**
+ * Objectif de l'année, tous comptes : un seul pourcentage, une seule base
+ * (calc03/ux-d08) — « +X € depuis janvier sur Y € prévus (Z %) ». L'objectif
+ * est un SOLDE à atteindre au 31 décembre : versements et marchés y
+ * contribuent, d'où « pour atteindre l'objectif » et non « à épargner ».
+ */
+export function AnnualTargetCard({ total, currency, year }: Props) {
+  if (!total) {
+    return (
+      <Card stretch className="annual-card">
+        <CardHeader title={`Objectif ${year}`} />
+        <EmptyState
+          compact
+          icon="target"
+          title="Pas d'objectif cette année"
+          body="Fixe un solde à atteindre au 31 décembre pour un ou plusieurs comptes, dans le tableau ci-dessous."
+        />
+      </Card>
+    );
+  }
+  const remaining = total.target - total.current;
   return (
-    <div className="annual-target-content">
-      <div className="annual-target-balance">
-        <Money value={progress.current} currency={currency} className="annual-target-current" />
-        <span className="annual-target-sep"> / </span>
-        <Money value={progress.target} currency={currency} className="annual-target-goal" />
-        <span className="annual-target-year">fin {year}</span>
+    <Card stretch className="annual-card">
+      <CardHeader title={`Objectif ${year}`} sub={<>Solde visé au 31 décembre : <Money value={total.target} currency={currency} /></>} />
+      <div className="annual-figures">
+        <Money value={total.done} signed currency={currency} size="lg" />
+        <span className="annual-of">
+          depuis janvier, sur <Money value={total.planned} currency={currency} /> prévus
+        </span>
       </div>
-
-      <ProgressBar value={progress.pct} color="var(--section-invest)" />
-
-      {/* « pour atteindre l'objectif », pas « à épargner » : la cible est un SOLDE
-          à atteindre (projection.rs compare total_target au solde courant), pas
-          un montant à verser. Les gains de marché y contribuent autant que
-          l'épargne — promettre un effort d'épargne serait faux. */}
-      <div className="annual-target-caption">
-        {remaining > 0
-          ? `Reste ${money(remaining, currency)} pour atteindre l'objectif`
-          : "Objectif de l'année atteint 🎉"}
+      <Gauge
+        value={total.pct ?? (total.reached ? 100 : 0)}
+        size={10}
+        label={`Objectif ${year}`}
+        start={progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 }))}
+        end={<>base au 1er janvier : <Money value={total.base} currency={currency} /></>}
+      />
+      {/* D'où vient la progression : l'épargne (violet) et le marché (vert/rouge). */}
+      <div className="annual-split">
+        <span className="label-micro">D'où vient la progression</span>
+        <StackedBar
+          height={6}
+          label="Épargne versée et effet marché depuis janvier"
+          segments={[
+            { value: total.saved, kind: "savings", label: "Épargne versée" },
+            { value: total.done - total.saved, kind: total.done - total.saved < 0 ? "loss" : "gain", label: "Effet marché" },
+          ]}
+        />
+        <Legend
+          currency={currency}
+          items={[
+            { kind: "savings", label: "Épargne versée", amount: total.saved, signed: true },
+            {
+              kind: total.done - total.saved < 0 ? "loss" : "gain",
+              label: "Effet marché",
+              amount: total.done - total.saved,
+              signed: true,
+              tone: total.done - total.saved < 0 ? "neg" : "pos",
+            },
+          ]}
+        />
       </div>
-    </div>
+      <CardFoot>
+        <p className="annual-caption">
+          {remaining > 0 ? (
+            <>
+              Reste <Money value={remaining} currency={currency} /> pour atteindre l'objectif : versements et
+              marchés y comptent tous les deux.
+            </>
+          ) : (
+            "Objectif de l'année atteint."
+          )}
+        </p>
+      </CardFoot>
+    </Card>
   );
 }

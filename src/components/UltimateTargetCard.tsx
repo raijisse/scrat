@@ -1,14 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../invoke-adapter";
 import type { UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
-import { ProgressBar } from "./ProgressBar";
-import { YearlyCheckpoints } from "./YearlyCheckpoints";
-import { useMoney } from "../utils/money";
-import { computeYearlyCheckpoints, computeSavingsMonthlyGrowth, computeMonthlyContributions, computeMonthlyCrdDelta, monthsToTargetWithInterest } from "../utils/projections";
+import { AmountInput, Button, Card, CardHeader, EmptyState, Gauge, Glyph, IconButton, Money } from "./ui";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
+import { fmtDate, fmtPct } from "../utils/format";
+import { parseAmount } from "../utils/parseAmount";
+import { goalModel, goalSentence, type GoalModel } from "../utils/objectives";
 import "./UltimateTargetCard.css";
-import { Icon } from "./icons/Icon";
-import { fmtPct } from "../utils/format";
 
 interface Props {
   ultimateTarget: UltimateTarget | null;
@@ -20,220 +18,238 @@ interface Props {
   currency: string;
   interestEnabled: boolean;
   interestRate: number;
+  /** Écriture impossible (hors ligne) : les contrôles se désactivent. */
+  readOnly?: boolean;
+  /** Titre de la carte ; absent quand la page le porte déjà (intercalaire de l'accueil). */
+  title?: string;
 }
 
-function formatDuration(months: number): string {
-  if (months >= 24) {
-    const years = Math.floor(months / 12);
-    const rem = months % 12;
-    return rem > 0
-      ? `${years} an${years > 1 ? "s" : ""} ${rem} mois`
-      : `${years} an${years > 1 ? "s" : ""}`;
-  }
-  return `${months} mois`;
+/** Une ligne « 2028 · 160 000 € », la dernière « 2031 · objectif atteint ». */
+export function GoalCheckpoints({ model, currency, max = 5 }: { model: GoalModel; currency: string; max?: number }) {
+  if (model.checkpoints.length === 0) return null;
+  const shown = model.checkpoints.slice(0, max);
+  return (
+    <ol className="goal-cps" aria-label="Jalons">
+      {shown.map((cp) => (
+        <li key={cp.year} className={cp.reached ? "goal-cp goal-cp--reached" : "goal-cp"}>
+          <span className="goal-cp-year num">{cp.year}</span>
+          {cp.reached ? (
+            <span className="goal-cp-val">
+              <Glyph name="check" size={14} /> objectif atteint
+            </span>
+          ) : (
+            <Money value={cp.projected} currency={currency} className="goal-cp-val" />
+          )}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
-export function UltimateTargetCard({ ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency, interestEnabled, interestRate }: Props) {
-  const money = useMoney();
+/** La phrase unique de l'objectif (calc09), avec son pictogramme. */
+export function GoalLine({ model, rate, now }: { model: GoalModel; rate: number | null; now: Date }) {
+  const s = goalSentence({
+    paceMonths: model.paceMonths,
+    deadlineMonths: model.deadlineMonths,
+    rate,
+    rateLabel: rate ? `${fmtPct(rate, { ratio: true })}/an` : undefined,
+    now,
+  });
+  return (
+    <p className={`goal-line goal-line--${s.tone}`}>
+      <Glyph name={s.tone === "late" || s.tone === "none" ? "alert" : s.tone === "reached" ? "checkc" : "clock"} size={16} />
+      <span>{s.text}</span>
+    </p>
+  );
+}
+
+function TargetForm({
+  initial,
+  onDone,
+  onCancel,
+}: {
+  initial?: UltimateTarget | null;
+  onDone: () => void;
+  onCancel?: () => void;
+}) {
+  const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
+  const [date, setDate] = useState(initial?.target_date ?? "");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const value = parseAmount(amount);
+    if (!Number.isFinite(value) || value <= 0) return;
+    setBusy(true);
+    try {
+      await invoke("set_ultimate_target", { amount: value, targetDate: date || null });
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="goal-form" onSubmit={submit}>
+      <label className="goal-field">
+        <span className="goal-field-label">Montant cible</span>
+        <AmountInput className="form-input" value={amount} onChange={(raw) => setAmount(raw)} placeholder="500 000" autoFocus required />
+      </label>
+      <label className="goal-field">
+        <span className="goal-field-label">Date cible (facultatif)</span>
+        <input type="date" className="form-input" value={date} onChange={(e) => setDate(e.target.value)} />
+      </label>
+      <div className="goal-form-actions">
+        {onCancel && (
+          <Button variant="ghost" onClick={onCancel}>
+            Annuler
+          </Button>
+        )}
+        <Button variant="primary" type="submit" disabled={busy}>
+          {initial ? "Enregistrer" : "Définir"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Objectif long terme d'un profil : où il en est, une seule phrase sur la
+ * date d'atteinte (« au rythme actuel » ou « avec X %/an »), les jalons, et
+ * l'hypothèse de rendement — celle que suit aussi la courbe de projection.
+ */
+export function UltimateTargetCard({
+  ultimateTarget, netWorth, projection, properties, propertyUpdates, onTargetSet, currency, interestEnabled, interestRate, readOnly, title,
+}: Props) {
   const [interestOn, setInterestOn] = useState(interestEnabled);
   const [rate, setRate] = useState(interestRate);
   const [editing, setEditing] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [targetDate, setTargetDate] = useState("");
+  const [now] = useState(() => new Date());
 
-  // Re-sync avec les props (source de vérité persistée) : un changement de profil
-  // ou un reload de l'AppDataContext ne remonte pas ce composant, donc sans cet
-  // effet l'état local resterait bloqué sur les valeurs de l'ancien profil.
+  // Re-synchronise sur les props (valeurs persistées) : changer de profil
+  // recharge les données sans remonter la carte.
   useEffect(() => {
     setInterestOn(interestEnabled);
     setRate(interestRate);
   }, [interestEnabled, interestRate]);
 
+  const head = (action?: ReactNode) =>
+    title ? <CardHeader title={title} action={action} /> : action ? <div className="goal-head-actions">{action}</div> : null;
+
   if (!ultimateTarget) {
     return (
-      <div className="ultimate-target-empty" data-tour="objectif-lt">
+      <Card className="goal-card" data-tour="objectif-lt">
+        {head()}
         {editing ? (
-          <form className="ultimate-form" onSubmit={async (e) => {
-            e.preventDefault();
-            const parsedAmount = parseFloat(amount);
-            if (!parsedAmount) return;
-            await invoke("set_ultimate_target", {
-              amount: parsedAmount,
-              targetDate: targetDate || null,
-            });
-            setEditing(false);
-            onTargetSet();
-          }}>
-            <label className="ultimate-form-field">
-              <span className="ultimate-form-label">Montant cible</span>
-              <input type="number" placeholder="ex: 500000" value={amount}
-                onChange={(e) => setAmount(e.target.value)} className="form-input" required />
-            </label>
-            <label className="ultimate-form-field">
-              <span className="ultimate-form-label">Date cible (optionnel)</span>
-              <input type="date" value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
-            </label>
-            <button type="submit" className="form-submit">Définir</button>
-          </form>
+          <TargetForm onDone={() => { setEditing(false); onTargetSet(); }} onCancel={() => setEditing(false)} />
         ) : (
-          <button className="ultimate-set-btn" onClick={() => setEditing(true)}>
-            + Definir un objectif long terme
-          </button>
+          <EmptyState
+            compact
+            icon="target"
+            title="Pas encore d'objectif"
+            body="Un montant à atteindre, et si tu veux une date : Scrat te dit quand tu y seras, au rythme actuel."
+            action={
+              <Button variant="primary" icon="plus" onClick={() => setEditing(true)} disabled={readOnly}>
+                Définir un objectif long terme
+              </Button>
+            }
+          />
         )}
-      </div>
+      </Card>
     );
   }
 
-  // netWorth.total already includes portfolio values from backend
-  const currentNW = netWorth?.total ?? 0;
-  const progressPct = (currentNW / ultimateTarget.amount) * 100;
+  if (editing) {
+    return (
+      <Card className="goal-card" data-tour="objectif-lt">
+        {head()}
+        <TargetForm initial={ultimateTarget} onDone={() => { setEditing(false); onTargetSet(); }} onCancel={() => setEditing(false)} />
+      </Card>
+    );
+  }
 
-  // Deux flux : le capital financier capitalise au taux, l'immo croît seulement via le CRD.
-  // Avec un taux, versements seuls : les gains passés (intérêts des livrets)
-  // feraient double emploi avec le rendement appliqué. Même règle que la courbe.
-  const effectiveRate = interestOn ? rate : 0;
-  const savingsMonthly = effectiveRate > 0 ? computeMonthlyContributions(projection) : computeSavingsMonthlyGrowth(projection);
-  const realEstateMonthly = computeMonthlyCrdDelta(properties, propertyUpdates);
-  const streams = {
-    financialStart: netWorth?.total_savings ?? 0,
-    savingsMonthly,
-    realEstateStart: netWorth?.total_equity ?? 0,
-    realEstateMonthly,
-    target: ultimateTarget.amount,
-    annualRate: effectiveRate,
-  };
-  const checkpoints = computeYearlyCheckpoints(streams);
-
-  // Time remaining until target date (if set)
-  const deadlineMonths = ultimateTarget.target_date
-    ? (() => {
-        const target = new Date(ultimateTarget.target_date);
-        const now = new Date();
-        return (target.getFullYear() - now.getFullYear()) * 12 + (target.getMonth() - now.getMonth());
-      })()
-    : null;
-
-  // Estimated months at current pace
-  const paceMonths = monthsToTargetWithInterest(streams);
-
+  const effectiveRate = interestOn && rate > 0 ? rate : null;
+  const model = goalModel({ target: ultimateTarget, netWorth, projection, properties, propertyUpdates, rate: effectiveRate, now });
   const paceItems: PaceExclusionItem[] = (projection?.per_account ?? []).flatMap((a) =>
     (a.pace_months ?? []).map((pm) => ({ accountId: a.account_id, pm })),
   );
-
   const persistInterest = (enabled: boolean, r: number) => {
     void invoke("set_projection_interest", { enabled, rate: r }).then(() => onTargetSet());
   };
 
-  if (editing) {
-    return (
-      <div className="ultimate-target-content" data-tour="objectif-lt">
-        <form className="ultimate-form" onSubmit={async (e) => {
-          e.preventDefault();
-          const parsedAmount = parseFloat(amount);
-          if (!parsedAmount) return;
-          await invoke("set_ultimate_target", {
-            amount: parsedAmount,
-            targetDate: targetDate || null,
-          });
-          setEditing(false);
-          onTargetSet();
-        }}>
-          <label className="ultimate-form-field">
-            <span className="ultimate-form-label">Montant cible</span>
-            <input type="number" placeholder="ex: 500000" value={amount}
-              onChange={(e) => setAmount(e.target.value)} className="form-input" required />
-          </label>
-          <label className="ultimate-form-field">
-            <span className="ultimate-form-label">Date cible (optionnel)</span>
-            <input type="date" value={targetDate}
-              onChange={(e) => setTargetDate(e.target.value)} className="form-input" />
-          </label>
-          <div className="ultimate-form-actions">
-            <button type="submit" className="form-submit">Enregistrer</button>
-            <button type="button" className="form-cancel" onClick={() => setEditing(false)}>Annuler</button>
-          </div>
-        </form>
-      </div>
-    );
-  }
-
   return (
-    <div className="ultimate-target-content">
-      <div className="ultimate-balance">
-        <span className="ultimate-current">{money(currentNW, currency)}</span>
-        <span className="ultimate-sep"> / </span>
-        <span className="ultimate-goal">{money(ultimateTarget.amount, currency)}</span>
-        <button className="edit-btn" onClick={() => {
-          setAmount(String(ultimateTarget.amount));
-          setTargetDate(ultimateTarget.target_date ?? "");
-          setEditing(true);
-        }}><Icon name="edit" /></button>
-        <button className="edit-btn" aria-label="Supprimer l'objectif long terme" onClick={async () => {
-          await invoke("clear_ultimate_target");
-          onTargetSet();
-        }}><Icon name="close" /></button>
+    <Card className="goal-card" data-tour="objectif-lt">
+      {head(
+        <span className="goal-actions">
+          <IconButton
+            icon="pencil"
+            variant="ghost"
+            label="Modifier l'objectif long terme"
+            onClick={() => setEditing(true)}
+            disabled={readOnly}
+          />
+          <IconButton
+            icon="x"
+            variant="ghost"
+            label="Supprimer l'objectif long terme"
+            disabled={readOnly}
+            onClick={async () => {
+              await invoke("clear_ultimate_target");
+              onTargetSet();
+            }}
+          />
+        </span>,
+      )}
+      <div className="goal-figures">
+        <Money value={model.current} currency={currency} size="lg" />
+        <span className="goal-of">
+          sur <Money value={model.target} currency={currency} />
+          {ultimateTarget.target_date && <> · {fmtDate(ultimateTarget.target_date, "long")}</>}
+        </span>
+        <span className="goal-pct num">{fmtPct(model.pct)}</span>
       </div>
-
-      <ProgressBar value={progressPct} color="var(--violet)" showMilestones />
-
-      {deadlineMonths !== null && deadlineMonths > 0 && (
-        <div className="ultimate-countdown">
-          {formatDuration(deadlineMonths)} restants
-          <span className="ultimate-deadline-date">
-            {new Date(ultimateTarget.target_date!).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}
-          </span>
-        </div>
-      )}
-      {deadlineMonths !== null && deadlineMonths <= 0 && (
-        <div className="ultimate-countdown">Echeance depassee</div>
-      )}
-      {paceMonths !== null && paceMonths > 0 && (
-        <div className="ultimate-pace">
-          Au rythme actuel : {formatDuration(paceMonths)}
-          {deadlineMonths !== null && deadlineMonths > 0 && (
-            paceMonths <= deadlineMonths
-              ? <span style={{ color: "var(--green)" }}> <Icon name="check" /></span>
-              : <span style={{ color: "var(--orange)" }}> <Icon name="alert" /></span>
-          )}
-        </div>
-      )}
-
+      <Gauge value={model.pct} size={10} label="Progression vers l'objectif long terme" />
+      <GoalLine model={model} rate={effectiveRate} now={now} />
       <PaceExclusionChip items={paceItems} currency={currency} onChange={onTargetSet} />
 
-      <div className="interest-toggle-row">
-        <label className="interest-toggle-label">
+      <div className="goal-rate">
+        <label className="goal-switch">
           <input
             type="checkbox"
-            className="interest-checkbox"
+            role="switch"
             checked={interestOn}
+            disabled={readOnly}
             onChange={(e) => {
               const on = e.target.checked;
               setInterestOn(on);
               persistInterest(on, rate);
             }}
           />
-          <span className="interest-switch" aria-hidden="true" />
+          <span className="goal-switch-track" aria-hidden="true" />
           Intérêts composés
         </label>
+        {interestOn && (
+          <span className="goal-slider">
+            <input
+              type="range"
+              aria-label="Rendement annuel supposé"
+              min={0}
+              max={8}
+              step={0.5}
+              value={rate * 100}
+              disabled={readOnly}
+              onChange={(e) => setRate(Number(e.target.value) / 100)}
+              onPointerUp={() => persistInterest(true, rate)}
+              onKeyUp={() => persistInterest(true, rate)}
+            />
+            <span className="goal-slider-val num">{fmtPct(rate, { ratio: true })}/an</span>
+          </span>
+        )}
       </div>
-      {interestOn && (
-        <div className="interest-slider-row">
-          <input
-            type="range"
-            className="interest-slider"
-            min={0}
-            max={8}
-            step={0.5}
-            value={rate * 100}
-            onChange={(e) => setRate(Number(e.target.value) / 100)}
-            onPointerUp={() => persistInterest(true, rate)}
-          />
-          <span className="interest-rate-value">{fmtPct(rate, { ratio: true })}/an</span>
-        </div>
-      )}
-
-      <YearlyCheckpoints checkpoints={checkpoints} currency={currency} max={5} />
-    </div>
+      <p className="u-note goal-note">
+        {interestOn
+          ? "Versements habituels capitalisés au taux choisi, sur le seul patrimoine financier ; l'immobilier ne croît que du capital remboursé."
+          : "Rythme des 12 derniers mois (versements et gains), sans hypothèse de rendement."}
+      </p>
+      <GoalCheckpoints model={model} currency={currency} />
+    </Card>
   );
 }

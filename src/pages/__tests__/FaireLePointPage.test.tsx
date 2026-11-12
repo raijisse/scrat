@@ -1,87 +1,125 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+const invokeMock = vi.fn();
+vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+
+let offline = false;
+let mockData: Record<string, unknown>;
+vi.mock("../../AppDataContext", () => ({ useAppData: () => mockData }));
+vi.mock("../../ScopeContext", async (orig) => ({
+  ...(await orig<typeof import("../../ScopeContext")>()),
+  useScope: () => ({ scope: { kind: "profile", id: "eva" }, isFoyer: false, members: [{ id: "eva", name: "Eva", color: "" }], summaries: {} }),
+  useWriteProfile: () => ({ canWrite: !offline, profileId: "eva", reason: offline ? "offline" : null, chooseLabel: "", chooseProfile: () => {} }),
+}));
 import { FaireLePointPage } from "../FaireLePointPage";
 
-const navigateMock = vi.fn();
-vi.mock("react-router-dom", () => ({ useNavigate: () => navigateMock }));
-
-let readOnly = false;
-vi.mock("../../utils/offline", () => ({ useReadOnly: () => readOnly }));
-vi.mock("../../utils/money", () => ({ useMoney: () => (n: number) => `${n} €` }));
-
-// Stub CashEditor : on teste l'orchestration de la page, pas l'éditeur (couvert en Task 2).
-vi.mock("../../components/CashEditor", () => ({
-  CashEditor: (props: { initialCorrectBalance?: number }) => (
-    <div data-testid="cash-editor" data-prefill={String(props.initialCorrectBalance)} />
-  ),
-}));
-
-let mockData: {
-  accounts: { id: string; label: string; envelope_type: string; initial_balance: number }[];
-  entries: { account_id: string; date: string; balance: number }[];
-  allPositions: { account_id: string }[];
-  currency: string;
-  reload: () => void;
-  projection?: any;
-};
-vi.mock("../../AppDataContext", () => ({ useAppData: () => mockData }));
+const reload = vi.fn();
 
 beforeEach(() => {
-  navigateMock.mockReset();
-  readOnly = false;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 12, 10));
+  invokeMock.mockReset();
+  invokeMock.mockImplementation(async (cmd: string) => (cmd === "add_entry" ? { id: "new" } : true));
+  reload.mockReset().mockResolvedValue({});
+  offline = false;
   mockData = {
+    everLoaded: true,
+    profiles: [{ id: "eva", name: "Eva", color: "" }],
+    currentProfile: "eva",
+    currency: "EUR",
     accounts: [
-      { id: "livretA", label: "Livret A", envelope_type: "livret_a", initial_balance: 0 },
-      { id: "pea", label: "PEA", envelope_type: "pea", initial_balance: 0 },
+      { id: "livret", label: "Livret A", envelope_type: "livret_a", initial_balance: 0, target: 0, color: "", target_history: {} },
+      { id: "per", label: "PER", envelope_type: "per", initial_balance: 0, target: 0, color: "", target_history: {} },
+      { id: "ldds", label: "LDDS", envelope_type: "ldds", initial_balance: 0, target: 0, color: "", target_history: {} },
     ],
     entries: [
-      { account_id: "livretA", date: "2026-01-01", balance: 9200 },
-      { account_id: "pea", date: "2026-06-01", balance: 300 },
+      { id: "1", account_id: "livret", date: "2026-10-03", balance: 1000, contribution: 0 },
+      { id: "2", account_id: "per", date: "2026-06-01", balance: 5000, contribution: 0 },
+      // À jour ce mois-ci : pas proposé.
+      { id: "3", account_id: "ldds", date: "2026-11-02", balance: 300, contribution: 0 },
     ],
-    allPositions: [{ account_id: "pea" }],
-    currency: "EUR",
-    reload: vi.fn(),
-    projection: {
-      per_account: [
-        { account_id: "livretA", current_balance: 9200 },
-        { account_id: "pea", current_balance: 50300 },
-      ],
-    },
+    allPositions: [], portfolios: {}, properties: [], propertyUpdates: [], envelopeSummaries: [],
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 6300 }, ultimateTarget: null,
+    reload,
   };
 });
 
-describe("FaireLePointPage", () => {
-  it("lists manual accounts first, then live accounts", () => {
-    const { container } = render(<FaireLePointPage />);
-    const labels = Array.from(container.querySelectorAll(".point-row-label")).map((n) => n.textContent);
-    expect(labels).toEqual(["Livret A", "PEA"]);
+const renderPage = () => render(<MemoryRouter><FaireLePointPage /></MemoryRouter>);
+
+describe("Faire le point", () => {
+  it("intro : ne propose que les comptes périmés, même quand un autre est à jour (calc07)", () => {
+    renderPage();
+    expect(screen.getByRole("heading", { name: "2 soldes à mettre à jour" })).toBeInTheDocument();
+    expect(screen.getByText("Livret A")).toBeInTheDocument();
+    expect(screen.getByText("PER")).toBeInTheDocument();
+    expect(screen.queryByText("LDDS")).toBeNull();
   });
 
-  it("tags a live-positions account and links to its detail", () => {
-    render(<FaireLePointPage />);
-    expect(screen.getByText(/auto/i)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /ouvrir le détail/i }));
-    expect(navigateMock).toHaveBeenCalledWith("/comptes/pea");
+  it("Entrée valide le solde pré-rempli et saisi : add_entry avec l'écart en versement, puis l'étape suivante", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
+    const input = screen.getByLabelText(/Solde au 12 nov/);
+    expect(input).toHaveFocus();
+    expect((input as HTMLInputElement).value).toBe("1 000,00");
+    fireEvent.change(input, { target: { value: "1300" } });
+    expect(screen.getByText(/compté comme versement/)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.submit(input.closest("form")!);
+    });
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 300, balance: 1300 });
+    expect(await screen.findByRole("heading", { name: "PER" })).toBeInTheDocument();
   });
 
-  it("opens a prefilled CashEditor for a manual account", () => {
-    render(<FaireLePointPage />);
-    fireEvent.click(screen.getByRole("button", { name: /mettre à jour/i }));
-    const editor = screen.getByTestId("cash-editor");
-    expect(editor.getAttribute("data-prefill")).toBe("9200");
+  it("« Inchangé » en un geste : même solde, rien de versé ; la fin recharge et montre le récap", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
+    });
+    expect(invokeMock).toHaveBeenLastCalledWith("add_entry", { accountId: "livret", date: "2026-11-12", contribution: 0, balance: 1000 });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Inchangé" }));
+    });
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(await screen.findByText(/Fait en/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retour à l'accueil" })).toBeInTheDocument();
   });
 
-  it("disables the update action in read-only mode", () => {
-    readOnly = true;
-    render(<FaireLePointPage />);
-    expect((screen.getByRole("button", { name: /mettre à jour/i }) as HTMLButtonElement).disabled).toBe(true);
+  it("Passer n'écrit rien ; Retour revient à l'étape précédente", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Passer" }));
+    expect(screen.getByRole("heading", { name: "PER" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(screen.getByRole("heading", { name: "Livret A" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
-  it("shows the projection total for a live-positions account, not just cash", () => {
-    const { container } = render(<FaireLePointPage />);
-    const values = Array.from(container.querySelectorAll(".point-row-value")).map((n) => n.textContent);
-    // PEA cash entry balance is 300; its projection current_balance is 50300 → must show the total.
-    expect(values).toContain("50300 €");
-    expect(values).not.toContain("300 €");
+  it("une écriture refusée garde l'étape et le dit", async () => {
+    invokeMock.mockRejectedValue(new Error("500"));
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Suivant" }));
+    });
+    expect(screen.getByText(/Échec de l'enregistrement/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Livret A" })).toBeInTheDocument();
+  });
+
+  it("hors ligne : on ne peut pas commencer", () => {
+    offline = true;
+    renderPage();
+    expect(screen.getByRole("button", { name: /Commencer/ })).toBeDisabled();
+    expect(screen.getByText(/Hors ligne/)).toBeInTheDocument();
+  });
+
+  it("tout à jour : le dit, et propose de refaire le point", () => {
+    (mockData.entries as { date: string }[]).forEach((e) => (e.date = "2026-11-03"));
+    renderPage();
+    expect(screen.getByRole("heading", { name: "Tout est à jour" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Refaire le point" }));
+    expect(screen.getByRole("heading", { name: "3 soldes à mettre à jour" })).toBeInTheDocument();
   });
 });

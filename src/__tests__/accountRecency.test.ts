@@ -50,15 +50,33 @@ describe("computeReviewState", () => {
     expect(perAccount.find((r) => r.accountId === "pea")!.hasLivePositions).toBe(true);
   });
 
-  it("lastReviewDaysSince is the min across all accounts; not stale under threshold", () => {
+  it("follows the OLDEST manual reading: one stale account triggers the reminder (calc07)", () => {
     const accounts = [acc("a"), acc("b")];
     const entries = [entry("a", "2026-06-25"), entry("b", "2026-03-01")];
     const state = computeReviewState(accounts, entries, [], NOW);
-    expect(state.lastReviewDaysSince).toBe(5);
+    expect(state.lastReviewDaysSince).toBe(daysSinceDate("2026-03-01", NOW));
+    expect(state.staleCount).toBe(1);
+    expect(state.staleForNudge).toBe(true);
+  });
+
+  it("a fresh positions account does not hide a stale manual one", () => {
+    const accounts = [acc("per"), acc("pea")];
+    const entries = [entry("per", "2026-01-15"), entry("pea", "2026-06-28")];
+    const state = computeReviewState(accounts, entries, [{ account_id: "pea" }], NOW);
+    expect(state.staleForNudge).toBe(true);
+    expect(state.lastReviewDaysSince).toBeGreaterThan(100);
+  });
+
+  it("not stale while every manual reading is under the threshold", () => {
+    const accounts = [acc("a"), acc("b"), acc("pea")];
+    const entries = [entry("a", "2026-06-25"), entry("b", "2026-06-10"), entry("pea", "2026-01-01")];
+    const state = computeReviewState(accounts, entries, [{ account_id: "pea" }], NOW);
+    expect(state.lastReviewDaysSince).toBe(20);
+    expect(state.staleCount).toBe(0);
     expect(state.staleForNudge).toBe(false);
   });
 
-  it("flags staleForNudge when the most recent entry is older than the threshold", () => {
+  it("flags staleForNudge when a manual entry is older than the threshold", () => {
     const accounts = [acc("a")];
     const entries = [entry("a", "2026-04-01")]; // ~90 j > 30
     const state = computeReviewState(accounts, entries, [], NOW);

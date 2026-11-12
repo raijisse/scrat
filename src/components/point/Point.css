@@ -1,0 +1,665 @@
+/* ─── Faire le point (maquettes 6a–6d) ──────────────────────────────────────
+   Téléphone : plein écran au-dessus du shell, barre d'action collée en bas
+   (au-dessus du clavier). Au-delà : un panneau centré de 560 px. */
+
+.pt-root {
+  display: flex;
+  justify-content: center;
+}
+.pt-panel {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-surface);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+[data-theme="geek"] .pt-panel {
+  border: 1px solid var(--border);
+}
+
+/* ─── Barre du haut et progression ────────────────────────────────────────── */
+.pt-top {
+  display: grid;
+  grid-template-columns: var(--tap) 1fr minmax(var(--tap), auto);
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 56px;
+  padding: 6px 12px 0;
+}
+.pt-top-title {
+  margin: 0;
+  text-align: center;
+  font-size: var(--fs-4);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.pt-top-action {
+  justify-self: end;
+  padding-right: 8px;
+}
+.pt-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--fw-strong);
+  color: var(--violet);
+  cursor: pointer;
+}
+.pt-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pt-link--muted {
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.pt-link:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.pt-prog {
+  display: flex;
+  gap: 4px;
+  padding: 8px 24px 0;
+}
+.pt-prog-seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  transition: background-color var(--d-ui) var(--ease);
+}
+.pt-prog-seg--done,
+.pt-prog-seg--skipped {
+  background: var(--violet);
+}
+.pt-prog-seg--skipped {
+  opacity: 0.55;
+}
+.pt-prog-seg--current {
+  background: color-mix(in srgb, var(--violet) 45%, var(--border));
+}
+
+/* ─── Corps ───────────────────────────────────────────────────────────────── */
+.pt-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: 24px 32px 28px;
+}
+.pt-eyebrow {
+  margin-bottom: -6px;
+}
+.pt-h1 {
+  margin: 0;
+  font-size: var(--fs-6);
+  font-weight: var(--fw-strong);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text-bright);
+}
+.pt-lead {
+  margin: 0;
+  font-size: var(--fs-4);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* Liste de l'intro */
+.pt-list.ui-card {
+  margin: 4px 0 0;
+  padding: 4px 16px;
+  list-style: none;
+  background: var(--bg-primary);
+  box-shadow: none;
+}
+.pt-list li + li .pt-item {
+  border-top: 1px solid var(--border);
+}
+.pt-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.pt-item:hover:not(:disabled) .pt-item-label {
+  color: var(--violet);
+}
+.pt-item:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.pt-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pt-item-label {
+  font-size: var(--fs-4);
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.pt-item-sub {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.pt-item-chev {
+  color: var(--text-tertiary);
+}
+
+/* Pastilles et tuiles */
+.pt-owners {
+  display: inline-flex;
+  flex: none;
+}
+.pt-owners > .ui-av + .ui-av {
+  margin-left: -8px;
+  box-shadow: 0 0 0 2px var(--bg-card), inset 0 0 0 1.5px var(--violet-soft-border);
+}
+.pt-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 12px;
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.pt-tile--28 {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.pt-tile--40 {
+  width: 40px;
+  height: 40px;
+}
+
+/* ─── Étape ───────────────────────────────────────────────────────────────── */
+.pt-stepnav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.pt-count {
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
+  letter-spacing: 0;
+}
+.pt-stepnav-links {
+  display: inline-flex;
+  gap: var(--sp-4);
+  font-size: var(--fs-3);
+}
+.pt-acct {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 4px;
+}
+.pt-acct-name {
+  margin: 0;
+  font-size: 24px;
+  font-weight: var(--fw-strong);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--text-bright);
+}
+.pt-acct-sub {
+  margin-top: 2px;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+
+.pt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pt-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-3);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.pt-label--section {
+  margin-top: 8px;
+}
+.pt-label-aside {
+  font-weight: var(--fw-regular);
+  color: var(--text-tertiary);
+  text-align: right;
+}
+.pt-label-aside .num {
+  color: var(--text-secondary);
+}
+
+/* Le champ : le contour vit sur le cadre (anneau violet 2 + 6 px au focus). */
+.pt-input {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow var(--d-fast) var(--ease);
+}
+.pt-input:focus-within {
+  box-shadow: 0 0 0 2px var(--violet), 0 0 0 6px var(--violet-soft-bg);
+}
+.pt-input input.amount-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-num);
+  font-size: 24px;
+  letter-spacing: -0.04em;
+  color: var(--text-bright);
+}
+.pt-input--main {
+  padding: 14px 16px;
+}
+.pt-input--main input.amount-input {
+  min-height: 48px;
+  font-size: 34px;
+  letter-spacing: -0.05em;
+}
+.pt-input input.amount-input[aria-invalid="true"] {
+  color: var(--warn);
+}
+.pt-cur {
+  font-size: 15px;
+  font-weight: var(--fw-medium);
+  color: var(--text-tertiary);
+}
+.pt-input--main .pt-cur {
+  font-size: 18px;
+}
+.pt-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 2px;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* Positions */
+.pt-positions.ui-card,
+.pt-total.ui-card {
+  padding: 2px 16px;
+  background: var(--bg-primary);
+  box-shadow: none;
+}
+.pt-pos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+}
+.pt-pos + .pt-pos {
+  border-top: 1px solid var(--border);
+}
+.pt-pos-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pt-pos-ticker {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.pt-pos-sub {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.pt-stepper {
+  display: flex;
+  align-items: center;
+  height: var(--tap);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+.pt-stepper:focus-within {
+  border-color: var(--violet);
+}
+.pt-stepper-btn {
+  width: 40px;
+  height: 100%;
+  border: 0;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--violet);
+  cursor: pointer;
+}
+.pt-stepper-btn:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -4px;
+  border-radius: 10px;
+}
+.pt-stepper-input {
+  width: 64px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  text-align: center;
+  font-size: var(--fs-4);
+  font-weight: var(--fw-medium);
+  color: var(--violet);
+}
+.pt-total.ui-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 14px 16px;
+}
+
+/* ─── Barre d'action ──────────────────────────────────────────────────────── */
+.pt-actions {
+  display: flex;
+  gap: 10px;
+  padding: 16px 32px 28px;
+  border-top: 1px solid var(--border);
+}
+.pt-actions > .ui-btn {
+  flex: 1;
+}
+/* styles.css (chargé après le kit) ramène .btn-* à 32 px : on garde les 52 px. */
+.pt-actions > .ui-btn.ui-btn--lg {
+  min-height: 52px;
+  padding: 0 22px;
+}
+.pt-actions > .pt-next-btn {
+  flex: 1.4;
+}
+
+/* ─── Récapitulatif ───────────────────────────────────────────────────────── */
+.pt-recap {
+  gap: 18px;
+}
+.pt-recap-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.pt-recap-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: var(--cta-bg);
+  color: var(--cta-on);
+  box-shadow: 0 10px 22px -10px rgba(91, 33, 182, 0.55);
+}
+.pt-recap-check .ui-glyph {
+  stroke-width: 2.2;
+}
+.pt-recap-when {
+  margin-top: 4px;
+  font-size: var(--fs-4);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.pt-done-ic {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 22px;
+  background: var(--violet-soft-bg);
+  color: var(--violet);
+}
+.pt-net.ui-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px 20px;
+  background: var(--bg-primary);
+  box-shadow: none;
+}
+.pt-net-label {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.pt-net-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.pt-net-values .ui-glyph {
+  align-self: center;
+}
+
+/* Équation Épargne + Effet marché (+ comptes ajoutés) */
+.pt-eq {
+  display: grid;
+  gap: 8px;
+}
+.pt-eq--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pt-eq--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pt-eq-cell {
+  position: relative;
+  display: flex;
+}
+.pt-eq-op {
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  z-index: 1;
+  width: 8px;
+  transform: translateY(-50%);
+  text-align: center;
+  font-family: var(--font-num);
+  color: var(--text-tertiary);
+}
+.pt-eq-box.ui-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--bg-primary);
+  box-shadow: none;
+}
+.pt-eq-sub {
+  font-size: var(--fs-2);
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+/* Lignes par compte (greffe « Rituel ») */
+.pt-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.pt-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.pt-row .pt-tile {
+  background: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.pt-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pt-row-label {
+  font-size: var(--fs-4);
+  color: var(--text-bright);
+}
+.pt-row-sub {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.pt-row-num {
+  font-size: var(--fs-4);
+}
+
+.pt-section {
+  margin: 8px 2px 10px;
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.01em;
+  color: var(--text-bright);
+}
+.pt-goals.ui-card {
+  padding: 4px 20px;
+  background: var(--bg-primary);
+  box-shadow: none;
+}
+.pt-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 0;
+}
+.pt-goal + .pt-goal {
+  border-top: 1px solid var(--border);
+}
+.pt-goal-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pt-goal-name {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.pt-goal-saved {
+  margin-left: auto;
+  font-size: var(--fs-3);
+}
+.pt-next.ui-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  background: var(--bg-primary);
+  box-shadow: none;
+}
+.pt-next-title {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.pt-next-sub {
+  margin-top: 2px;
+  font-size: var(--fs-3);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* ─── Téléphone : plein écran ─────────────────────────────────────────────── */
+@media (max-width: 599px) {
+  .pt-root {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-nav);
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--bg-primary);
+    padding-top: env(safe-area-inset-top);
+  }
+  .pt-panel {
+    max-width: none;
+    min-height: 100%;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+  [data-theme="geek"] .pt-panel {
+    border: 0;
+  }
+  .pt-top {
+    padding: 4px 8px 0;
+  }
+  .pt-prog {
+    padding: 6px 20px 0;
+  }
+  .pt-body {
+    flex: 1;
+    padding: 24px 20px 24px;
+  }
+  .pt-list.ui-card,
+  .pt-positions.ui-card,
+  .pt-total.ui-card,
+  .pt-net.ui-card,
+  .pt-eq-box.ui-card,
+  .pt-goals.ui-card,
+  .pt-next.ui-card {
+    background: var(--bg-card);
+    box-shadow: var(--shadow-card);
+  }
+  .pt-input {
+    background: var(--bg-card);
+  }
+  /* Au-dessus du clavier : --pt-kb est posé depuis visualViewport. */
+  .pt-actions {
+    position: sticky;
+    bottom: var(--pt-kb, 0px);
+    z-index: 2;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--bg-primary);
+  }
+  .pt-eq--3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pt-eq--3 > .pt-eq-cell:last-child {
+    grid-column: span 2;
+  }
+  .pt-eq--3 > .pt-eq-cell:last-child .pt-eq-op {
+    display: none;
+  }
+}

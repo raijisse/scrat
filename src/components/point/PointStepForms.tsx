@@ -1,0 +1,394 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { AmountInput, Card, Chip, Money } from "../ui";
+import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
+import { parseAmount } from "../../utils/parseAmount";
+import {
+  portfolioValue, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  type CashStep, type PointStep, type PortfolioStep, type PropertyStep,
+} from "./pointModel";
+import type { StepValues } from "./pointWrites";
+
+// ─── Brouillons ──────────────────────────────────────────────────────────────
+
+export type StepDraft =
+  | { kind: "cash"; balance: string; contribution: string; touched: boolean }
+  | { kind: "portfolio"; cash: string; contribution: string; touched: boolean; open: boolean; shares: string[] }
+  | { kind: "property"; value: string; crd: string };
+
+const amount = (n: number) => fmtNumber(n, { decimals: 2 });
+const qty = (n: number) => fmtNumber(n, { maxDecimals: 8 });
+
+/** Saisie pré-remplie : le dernier solde, les parts détenues, la valeur et le CRD estimés. */
+export function initialDraft(step: PointStep, today: string): StepDraft {
+  if (step.kind === "cash") return { kind: "cash", balance: amount(step.lastCash), contribution: amount(0), touched: false };
+  if (step.kind === "portfolio") {
+    return {
+      kind: "portfolio",
+      cash: amount(step.lastCash),
+      contribution: amount(0),
+      touched: false,
+      open: false,
+      shares: step.positions.map((p) => qty(p.shares)),
+    };
+  }
+  return { kind: "property", value: amount(step.lastValue), crd: amount(suggestCrd(step, today)) };
+}
+
+/** Le brouillon a-t-il été modifié (quitter demande alors confirmation) ? */
+export function isDirty(step: PointStep, draft: StepDraft, today: string): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(initialDraft(step, today));
+}
+
+const num = (s: string) => parseAmount(s);
+
+/** Lit le brouillon ; null si un montant est illisible. */
+export function readDraft(step: PointStep, draft: StepDraft, today: string): StepValues | null {
+  if (step.kind === "cash" && draft.kind === "cash") {
+    const balance = num(draft.balance);
+    if (!Number.isFinite(balance)) return null;
+    const contribution = draft.touched ? num(draft.contribution) : suggestCashContribution(step, balance, today).contribution;
+    if (!Number.isFinite(contribution)) return null;
+    return { kind: "cash", balance, contribution };
+  }
+  if (step.kind === "portfolio" && draft.kind === "portfolio") {
+    const cash = num(draft.cash);
+    const shares = draft.shares.map(num);
+    if (!Number.isFinite(cash) || shares.some((s) => !Number.isFinite(s) || s < 0)) return null;
+    const contribution = draft.touched ? num(draft.contribution) : suggestPortfolioContribution(step, cash, shares);
+    if (!Number.isFinite(contribution)) return null;
+    return { kind: "portfolio", cash, contribution, shares };
+  }
+  if (step.kind === "property" && draft.kind === "property") {
+    const value = num(draft.value);
+    const crd = num(draft.crd);
+    if (!Number.isFinite(value) || !Number.isFinite(crd) || value < 0 || crd < 0) return null;
+    return { kind: "property", value, crd };
+  }
+  return null;
+}
+
+/** « Inchangé » : les valeurs du dernier relevé (le CRD suit son remboursement). */
+export function unchangedValues(step: PointStep, today: string): StepValues {
+  if (step.kind === "cash") return { kind: "cash", balance: step.lastCash, contribution: 0 };
+  if (step.kind === "portfolio") {
+    return { kind: "portfolio", cash: step.lastCash, contribution: 0, shares: step.positions.map((p) => p.shares) };
+  }
+  return { kind: "property", value: step.lastValue, crd: suggestCrd(step, today) };
+}
+
+// ─── Champs ──────────────────────────────────────────────────────────────────
+
+function Field({
+  id,
+  label,
+  aside,
+  main,
+  value,
+  onChange,
+  inputRef,
+  children,
+}: {
+  id: string;
+  label: ReactNode;
+  aside?: ReactNode;
+  main?: boolean;
+  value: string;
+  onChange: (raw: string) => void;
+  inputRef?: React.Ref<HTMLInputElement>;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="pt-field">
+      <div className="pt-label">
+        <label htmlFor={id}>{label}</label>
+        {aside && <span className="pt-label-aside">{aside}</span>}
+      </div>
+      <div className={main ? "pt-input pt-input--main" : "pt-input"}>
+        <AmountInput
+          ref={inputRef}
+          id={id}
+          value={value}
+          onChange={(raw) => onChange(raw)}
+          enterKeyHint="next"
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <span className="pt-cur" aria-hidden="true">€</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Met le focus sur le champ principal et sélectionne le pré-rempli : taper remplace. */
+function useAutofocus(key: string) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.select();
+  }, [key]);
+  return ref;
+}
+
+/** « 3 oct. », avec l'année si elle n'est pas celle du jour. */
+export function shortDate(iso: string, today: string): string {
+  const s = fmtDate(iso).replace(/^1(?=\s)/, "1er");
+  return iso.slice(0, 4) === today.slice(0, 4) ? s.replace(/\s\d{4}$/, "") : s;
+}
+const was = (d: string | null, today: string) => (d ? `au ${shortDate(d, today)}` : "dernier relevé");
+const sinceLabel = (d: string | null, today: string) => (d ? `Dont versé depuis le ${shortDate(d, today)}` : "Dont versé");
+
+interface FormProps<S extends PointStep, D extends StepDraft> {
+  step: S;
+  draft: D;
+  onDraft: (d: D) => void;
+  today: string;
+  currency: string;
+}
+
+// ─── Compte sans positions ───────────────────────────────────────────────────
+
+function cashHint(step: CashStep, ecart: number, contribution: number): ReactNode {
+  if (ecart === 0 && contribution === 0) return <span>Inchangé depuis le dernier relevé</span>;
+  const rest = Math.round((ecart - contribution) * 100) / 100;
+  const restLabel = step.valuation === "livrets" ? " d'intérêts" : " d'effet marché";
+  if (rest === 0) {
+    return <span>d'écart : compté comme {contribution >= 0 ? "versement" : "retrait"}</span>;
+  }
+  return (
+    <span>
+      d'écart : <Money value={Math.abs(contribution)} decimals={2} /> {contribution >= 0 ? "versés" : "retirés"},{" "}
+      <Money value={rest} decimals={2} signed tone={rest < 0 ? "neg" : "pos"} />
+      {restLabel}
+    </span>
+  );
+}
+
+export function CashForm({ step, draft, onDraft, today, currency }: FormProps<CashStep, Extract<StepDraft, { kind: "cash" }>>) {
+  const ref = useAutofocus(step.key);
+  const balance = num(draft.balance);
+  const sugg = Number.isFinite(balance) ? suggestCashContribution(step, balance, today) : { ecart: 0, contribution: 0 };
+  const contribution = draft.touched ? num(draft.contribution) : sugg.contribution;
+  const shown = draft.touched ? draft.contribution : amount(sugg.contribution);
+  return (
+    <>
+      <Field
+        id={`pt-${step.key}-bal`}
+        main
+        label={`Solde au ${shortDate(today, today)}`}
+        aside={<>{was(step.lastDate, today)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        value={draft.balance}
+        onChange={(raw) => onDraft({ ...draft, balance: raw })}
+        inputRef={ref}
+      >
+        {Number.isFinite(balance) && (
+          <div className="pt-hint">
+            {sugg.ecart !== 0 && (
+              <Chip variant="violet" num size="md">
+                <Money value={sugg.ecart} decimals={2} signed currency={currency} />
+              </Chip>
+            )}
+            {Number.isFinite(contribution) && cashHint(step, sugg.ecart, contribution)}
+          </div>
+        )}
+      </Field>
+      <Field
+        id={`pt-${step.key}-contrib`}
+        label={sinceLabel(step.lastDate, today)}
+        aside="modifiable"
+        value={shown}
+        onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
+      />
+    </>
+  );
+}
+
+// ─── Compte à positions ──────────────────────────────────────────────────────
+
+function Stepper({
+  id,
+  label,
+  value,
+  step,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  step: number;
+  onChange: (raw: string) => void;
+}) {
+  const n = num(value);
+  const bump = (d: number) => {
+    const base = Number.isFinite(n) ? n : 0;
+    const next = Math.max(0, Math.round((base + d) / step) * step);
+    onChange(qty(Number(next.toFixed(8))));
+  };
+  return (
+    <div className="pt-stepper">
+      <button type="button" className="pt-stepper-btn" aria-label={`Une part de moins : ${label}`} onClick={() => bump(-step)}>
+        −
+      </button>
+      <input
+        id={id}
+        className="pt-stepper-input num"
+        type="text"
+        inputMode="decimal"
+        enterKeyHint="next"
+        autoComplete="off"
+        aria-label={`Parts de ${label}`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <button type="button" className="pt-stepper-btn" aria-label={`Une part de plus : ${label}`} onClick={() => bump(step)}>
+        +
+      </button>
+    </div>
+  );
+}
+
+export function PortfolioForm({ step, draft, onDraft, today, currency }: FormProps<PortfolioStep, Extract<StepDraft, { kind: "portfolio" }>>) {
+  const ref = useAutofocus(step.key);
+  const cash = num(draft.cash);
+  const shares = draft.shares.map(num);
+  const readable = Number.isFinite(cash) && shares.every(Number.isFinite);
+  const estimate = readable ? suggestPortfolioContribution(step, cash, shares) : 0;
+  const shown = draft.touched ? draft.contribution : amount(estimate);
+  const changed = draft.shares.some((s, i) => num(s) !== step.positions[i].shares);
+  return (
+    <>
+      <Field
+        id={`pt-${step.key}-cash`}
+        main
+        label={`Liquidités au ${shortDate(today, today)}`}
+        aside={<>{was(step.lastDate, today)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        value={draft.cash}
+        onChange={(raw) => onDraft({ ...draft, cash: raw })}
+        inputRef={ref}
+      >
+        {!draft.open && (
+          <div className="pt-hint">
+            {estimate > 0 ? (
+              <>
+                <Chip variant="violet" num size="md">
+                  <Money value={estimate} decimals={2} signed currency={currency} />
+                </Chip>
+                <span>versé ce mois-ci</span>
+                <span className="u-faint">
+                  · un dividende ?{" "}
+                  <button type="button" className="pt-link" onClick={() => onDraft({ ...draft, open: true })}>
+                    Le préciser
+                  </button>
+                </span>
+              </>
+            ) : (
+              <button type="button" className="pt-link" onClick={() => onDraft({ ...draft, open: true })}>
+                Un versement ce mois-ci ? Le préciser
+              </button>
+            )}
+          </div>
+        )}
+      </Field>
+      {draft.open && (
+        <Field
+          id={`pt-${step.key}-contrib`}
+          label={sinceLabel(step.lastDate, today)}
+          aside="un dividende n'en est pas"
+          value={shown}
+          onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
+        />
+      )}
+
+      <div className="pt-label pt-label--section">
+        <span>Parts détenues</span>
+        {changed ? (
+          <button
+            type="button"
+            className="pt-link pt-link--muted"
+            onClick={() => onDraft({ ...draft, shares: step.positions.map((p) => qty(p.shares)) })}
+          >
+            Rétablir
+          </button>
+        ) : (
+          <span className="pt-label-aside">inchangées ?</span>
+        )}
+      </div>
+      <Card className="pt-positions">
+        {step.positions.map((p, i) => (
+          <div key={p.id} className="pt-pos">
+            <div className="pt-pos-text">
+              <span className="pt-pos-ticker">{p.ticker}</span>
+              <span className="pt-pos-sub">
+                {p.label}
+                {" · "}
+                {p.price != null ? <Money value={p.price} decimals={2} currency={currency} /> : "cours indisponible"}
+              </span>
+            </div>
+            <Stepper
+              id={`pt-${step.key}-pos-${i}`}
+              label={p.ticker}
+              value={draft.shares[i]}
+              step={shareStep(p.shares)}
+              onChange={(raw) => onDraft({ ...draft, shares: draft.shares.map((s, k) => (k === i ? raw : s)) })}
+            />
+          </div>
+        ))}
+      </Card>
+      <Card className="pt-total">
+        <span className="u-muted">Valeur du plan</span>
+        {readable ? <Money value={portfolioValue(cash, step.positions, shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
+      </Card>
+    </>
+  );
+}
+
+// ─── Bien immobilier ─────────────────────────────────────────────────────────
+
+export function PropertyForm({ step, draft, onDraft, today, currency }: FormProps<PropertyStep, Extract<StepDraft, { kind: "property" }>>) {
+  const ref = useAutofocus(step.key);
+  const value = num(draft.value);
+  const crd = num(draft.crd);
+  const suggested = suggestCrd(step, today);
+  const repaid = step.lastCrd - suggested;
+  return (
+    <>
+      <Field
+        id={`pt-${step.key}-value`}
+        main
+        label="Valeur estimée"
+        aside={<>{was(step.lastDate, today)} : <Money value={step.lastValue} currency={currency} /></>}
+        value={draft.value}
+        onChange={(raw) => onDraft({ ...draft, value: raw })}
+        inputRef={ref}
+      />
+      <Field
+        id={`pt-${step.key}-crd`}
+        label="Capital restant dû"
+        aside={<>{was(step.lastDate, today)} : <Money value={step.lastCrd} currency={currency} /></>}
+        value={draft.crd}
+        onChange={(raw) => onDraft({ ...draft, crd: raw })}
+      >
+        {repaid > 0 && num(draft.crd) === suggested && (
+          <div className="pt-hint">
+            <Chip variant="violet" num size="md">
+              <Money value={-repaid} signed currency={currency} />
+            </Chip>
+            <span>de capital remboursé, estimé d'après ton prêt</span>
+          </div>
+        )}
+      </Field>
+      <Card className="pt-total">
+        <span className="u-muted">
+          {step.owners.length > 1 ? "Part du foyer" : "Ta part nette"} ({fmtPct(step.share * 100, { decimals: 0 })})
+        </span>
+        {Number.isFinite(value) && Number.isFinite(crd) ? (
+          <Money value={step.share * (value - crd)} currency={currency} size="md" />
+        ) : (
+          <span>—</span>
+        )}
+      </Card>
+    </>
+  );
+}

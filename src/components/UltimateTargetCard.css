@@ -1,240 +1,200 @@
-.ultimate-target-content {
+/* Objectif long terme (carte du kit). */
+.goal-card {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-4);
+}
+.goal-card > .ui-card-head {
+  margin-bottom: 0;
+}
+.goal-head-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: -8px -8px -12px 0;
+}
+.goal-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.goal-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.goal-of {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.goal-pct {
+  margin-left: auto;
+  font-size: var(--fs-4);
+  color: var(--violet);
+}
+
+/* La phrase de l'objectif : violet (une échéance n'est pas une perf),
+   ambre si une action est attendue (en retard, hors d'atteinte). */
+.goal-line {
+  display: flex;
+  align-items: flex-start;
   gap: 8px;
-}
-
-.ultimate-balance {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.ultimate-current {
-  color: var(--violet);
-}
-
-.ultimate-sep {
-  color: var(--text-secondary);
-}
-
-.ultimate-goal {
-  color: var(--text-secondary);
-}
-
-.ultimate-target-empty {
-  text-align: center;
-  padding: 8px;
-}
-
-.ultimate-set-btn {
-  background: transparent;
-  border: 1px dashed var(--border-highlight);
-  color: var(--text-secondary);
-  font-family: var(--font-family);
-  font-size: 11px;
-  padding: 8px 16px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: var(--t-interactive);
-}
-
-.ultimate-set-btn:hover {
-  color: var(--violet);
-  border-color: var(--violet);
-}
-
-.ultimate-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 6px 0;
-}
-
-.ultimate-form-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ultimate-form-label {
-  font-size: 9px;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-  font-weight: 600;
-}
-
-.ultimate-form .form-input {
-  background: var(--bg-soft);
-  border: 1px solid var(--border);
+  margin: 0;
+  font-size: var(--fs-3);
+  line-height: 1.45;
   color: var(--text-primary);
-  font-family: var(--font-family);
-  font-size: 13px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  width: 100%;
 }
-
-.ultimate-form .form-input:focus {
-  outline: none;
-  border-color: var(--violet);
-}
-
-/* L'anneau global de styles.css (`input:focus-visible`, spécificité 0,1,1) ne
-   passe PAS devant la règle ci-dessus (0,3,0) : au clavier les deux états
-   matchent en même temps et la plus spécifique gagne, donc l'anneau était
-   supprimé ici et nulle part ailleurs. On le remet à la même spécificité. */
-.ultimate-form .form-input:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
-}
-
-.ultimate-form-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.ultimate-countdown {
-  font-size: 12px;
-  font-weight: 500;
+.goal-line .ui-glyph {
+  flex: none;
+  margin-top: 1px;
   color: var(--violet);
 }
-
-.ultimate-deadline-date {
-  margin-left: 8px;
-  font-size: 11px;
-  font-weight: 400;
-  /* --text-tertiary plutôt que --text-secondary à 70 % (3,4:1) : 4.5:1 tenu. */
-  color: var(--text-tertiary);
+.goal-line--late .ui-glyph,
+.goal-line--none .ui-glyph {
+  color: var(--warn);
 }
 
-.ultimate-pace {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.interest-toggle-row {
-  margin-top: 10px;
-}
-.interest-toggle-label {
+/* Hypothèse de rendement */
+.goal-rate {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  gap: var(--sp-3) var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
 }
-
-/* Native checkbox stays in the DOM for keyboard/screen-reader semantics
-   (label association, :checked, focus) — only visually hidden. The pill
-   below (.interest-switch) renders its state via the sibling selector. */
-.interest-checkbox {
+.goal-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.goal-switch input {
   position: absolute;
+  opacity: 0;
   width: 1px;
   height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  opacity: 0;
 }
-
-.interest-switch {
+.goal-switch-track {
   position: relative;
-  flex-shrink: 0;
-  width: 30px;
-  height: 17px;
-  border-radius: 999px;
+  width: 36px;
+  height: 22px;
+  border-radius: 11px;
   background: var(--border-strong);
-  transition: background var(--d-fast) var(--ease);
+  transition: background-color var(--d-fast) var(--ease);
 }
-.interest-switch::before {
+.goal-switch-track::after {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--violet-on);
+  background: var(--bg-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
   transition: transform var(--d-fast) var(--ease);
 }
-.interest-checkbox:checked + .interest-switch {
+.goal-switch input:checked + .goal-switch-track {
   background: var(--violet);
 }
-.interest-checkbox:checked + .interest-switch::before {
-  transform: translateX(13px);
+.goal-switch input:checked + .goal-switch-track::after {
+  transform: translateX(14px);
 }
-.interest-checkbox:focus-visible + .interest-switch {
+.goal-switch input:focus-visible + .goal-switch-track {
   outline: 2px solid var(--violet);
   outline-offset: 2px;
 }
-
-.interest-slider-row {
-  display: flex;
+.goal-switch input:disabled + .goal-switch-track {
+  opacity: 0.5;
+}
+.goal-slider {
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  margin-top: 8px;
-}
-
-/* Minimalist range: thin track + small violet thumb, same treatment as the
-   other in-app sliders (.foyer-sim in FoyerPanel.css, .sim-slider in
-   TotalCard.css) so every simulator control feels consistent. */
-.interest-slider {
   flex: 1;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--border);
-  cursor: pointer;
+  min-width: 180px;
 }
-.interest-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--violet);
-  border: none;
-  cursor: pointer;
+.goal-slider input[type="range"] {
+  flex: 1;
+  accent-color: var(--violet);
 }
-.interest-slider::-moz-range-thumb {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--violet);
-  border: none;
-  cursor: pointer;
+.goal-slider-val {
+  min-width: 64px;
+  text-align: right;
+  font-size: var(--fs-3);
+  color: var(--text-bright);
 }
-.interest-slider::-moz-range-track {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--border);
-}
-.interest-slider:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 3px;
+.goal-note {
+  margin: -6px 0 0;
 }
 
-.interest-rate-value {
-  display: inline-block;
+/* Jalons */
+.goal-cps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goal-cp {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-primary);
+}
+.goal-cp-year {
+  font-size: var(--fs-1);
+  color: var(--text-tertiary);
+  letter-spacing: var(--ls-micro);
+}
+.goal-cp-val {
+  font-size: var(--fs-3);
+  color: var(--text-bright);
+}
+.goal-cp--reached {
   background: var(--violet-soft-bg);
-  border-radius: 6px;
-  padding: 3px 10px;
-  font-size: 0.8rem;
-  font-weight: 600;
+}
+.goal-cp--reached .goal-cp-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: var(--fw-strong);
   color: var(--violet);
-  min-width: 72px;
-  text-align: center;
-  white-space: nowrap;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .interest-switch,
-  .interest-switch::before {
-    transition: none;
+/* Formulaire */
+.goal-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+.goal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.goal-field-label {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.goal-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+@media (max-width: 599px) {
+  .goal-form {
+    grid-template-columns: 1fr;
   }
 }
-
-/* Yearly checkpoints styles now live in YearlyCheckpoints.css */

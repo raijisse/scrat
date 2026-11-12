@@ -4,6 +4,7 @@ import { isIOS, isTauri } from "./platform";
 import { useOffline } from "./utils/offline";
 import { mergeProfiles, normalizeLabel, type ProfilePart } from "./utils/mergeProfiles";
 import { computeOfflineNoData } from "./utils/offlineNoData";
+import { recordMilestone } from "./utils/milestones";
 import { shouldReloadOnForeground } from "./utils/foregroundReload";
 import { uniqueProfileId, nextProfileColor, resolveCurrentProfile } from "./utils/profileId";
 import { readStoredScope, writeStoredScope, setAppliedScope, type Scope } from "./utils/scopeStore";
@@ -325,21 +326,15 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setShowNewYear(needsUpdate);
 
       if (accountIdForMilestone && data.projection) {
-        const THRESHOLDS = [100, 75, 50, 25];
         const acctProj = data.projection.per_account.find((p) => p.account_id === accountIdForMilestone);
-        if (acctProj) {
-          const newPct = (acctProj.current_balance / acctProj.target) * 100;
-          const key = `scrat-milestone-${accountIdForMilestone}`;
-          const lastPct = parseFloat(localStorage.getItem(key) || "0");
-          for (const threshold of THRESHOLDS) {
-            if (lastPct < threshold && newPct >= threshold) {
-              const label = data.accounts.find((a) => a.id === accountIdForMilestone)?.label ?? accountIdForMilestone;
-              onMilestoneRef.current?.(`${label} — ${threshold}% atteint !`);
-              onCelebrateRef.current?.();
-              break;
-            }
+        if (acctProj && acctProj.target > 0) {
+          // Clé par profil (calc16), cf. utils/milestones.
+          const threshold = recordMilestone(r.scope.id, accountIdForMilestone, (acctProj.current_balance / acctProj.target) * 100);
+          if (threshold !== null) {
+            const label = data.accounts.find((a) => a.id === accountIdForMilestone)?.label ?? accountIdForMilestone;
+            onMilestoneRef.current?.(`${label} : ${threshold} % de l'objectif atteint`);
+            onCelebrateRef.current?.();
           }
-          localStorage.setItem(key, String(newPct));
         }
       }
 

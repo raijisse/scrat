@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Glyph } from "./ui";
 import "./MilestoneToast.css";
 
 interface Props {
@@ -18,7 +19,10 @@ export function MilestoneToast({ message, onDone }: Props) {
   }, [onDone]);
 
   return (
-    <div className={`milestone-toast ${visible ? "milestone-toast-visible" : ""}`}>
+    <div className={`milestone-toast ${visible ? "milestone-toast-visible" : ""}`} role="status">
+      <span className="milestone-toast-ic" aria-hidden="true">
+        <Glyph name="target" size={16} />
+      </span>
       {message}
     </div>
   );

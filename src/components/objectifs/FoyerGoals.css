@@ -1,0 +1,39 @@
+.fg-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.fg-card > .ui-card-head {
+  margin-bottom: 0;
+}
+.fg-person {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+.fg-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.fg-name {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.fg-figures {
+  margin-left: auto;
+  font-size: var(--fs-3);
+}
+.fg-empty {
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.fg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
