@@ -1,14 +1,18 @@
 # Scrat — installation auto-hébergée (voir README.md).
 #
-#   docker compose up -d --build
+#   docker compose up -d
 #   docker compose logs scrat | grep "Première connexion"
 #
 # Le lien affiché (une seule fois, au premier démarrage) ouvre Scrat et
 # mémorise le code d'accès dans le navigateur.
 services:
   scrat:
+    # Image publiée à chaque version (amd64 + arm64). Avant la première
+    # publication, remplace `remplace_par_ton_compte` par le compte GitHub qui
+    # publie Scrat, en minuscules. Tant que l'image est introuvable, compose la
+    # construit depuis ce dossier (`build`) ; `--build` force la construction.
+    image: ghcr.io/remplace_par_ton_compte/scrat:latest
     build: .
-    image: scrat:local
     restart: unless-stopped
     ports:
       # Accessible depuis cette machine seulement. Pour le téléphone, passe par
