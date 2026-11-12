@@ -4,6 +4,7 @@ import type { CeilingMode, Household, Profile } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { useOffline } from "../utils/offline";
 import { joinNames } from "../ScopeContext";
+import { fmtNumber } from "../utils/format";
 import { AmountInput, Button, Segmented, Sheet } from "./ui";
 import { Check, Field } from "./settings/Field";
 import "./HouseholdModal.css";
@@ -56,13 +57,13 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
   });
   const [picked, setPicked] = useState<Record<string, boolean>>(Object.fromEntries(initialPicked.map((id) => [id, true])));
   const [income, setIncome] = useState<Record<string, string>>(
-    Object.fromEntries(decl.map((d) => [d.profile_id, d.taxable_income ? String(d.taxable_income).replace(".", ",") : ""])),
+    Object.fromEntries(decl.map((d) => [d.profile_id, d.taxable_income ? fmtNumber(d.taxable_income) : ""])),
   );
   const [ceilingMode, setCeilingMode] = useState<Record<string, CeilingMode>>(
     Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_mode ?? "disabled"])),
   );
   const [ceilingAmount, setCeilingAmount] = useState<Record<string, string>>(
-    Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_amount != null ? String(d.ceiling_amount) : ""])),
+    Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_amount != null ? fmtNumber(d.ceiling_amount) : ""])),
   );
   // Un couple qui se déclare ensemble mutualise par défaut ; null = pas encore choisi.
   const [mutualizeChoice, setMutualize] = useState<boolean | null>(household ? !!household.mutualize_ceilings : null);

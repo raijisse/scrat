@@ -67,7 +67,7 @@ describe("AppShell — un seul shell responsive", () => {
   it("iOS sans données ni Mac : écran de secours à la place de la page", () => {
     offlineNoData = true;
     renderShell();
-    expect(screen.getByText("Mac injoignable")).toBeInTheDocument();
+    expect(screen.getByText("Serveur injoignable")).toBeInTheDocument();
     expect(screen.queryByText("page d'accueil")).toBeNull();
   });
 });

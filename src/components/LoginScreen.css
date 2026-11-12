@@ -79,6 +79,7 @@
   line-height: var(--lh-base);
 }
 .login-help code {
+  white-space: nowrap;
   padding: 0 4px;
   border-radius: var(--r-xs);
   background: var(--bg-soft);
