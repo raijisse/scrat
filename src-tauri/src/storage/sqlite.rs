@@ -656,6 +656,42 @@ pub fn restrict_permissions(path: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// fsync d'un dossier (un renommage ou une création n'est durable qu'une fois
+/// son dossier synchronisé) ; sans objet hors Unix, erreurs ignorées.
+pub(crate) fn sync_dir(dir: &Path) {
+    if let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+}
+
+/// Écrit `bytes` dans `path` durablement : fichier temporaire voisin, droits
+/// 600 si `private`, fsync, renommage, puis fsync du dossier, de son parent
+/// et du grand-parent (un emplacement `_trash/<date>-<id>/` ou
+/// `_backups/<date>-…/` peut être neuf à chacun de ces niveaux).
+pub(crate) fn write_durable(path: &Path, bytes: &[u8], private: bool) -> Result<(), StorageError> {
+    use std::io::Write;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let tmp = path.with_file_name(format!("{name}.scrat-tmp"));
+    let done = (|| -> Result<(), StorageError> {
+        let mut f = fs::File::create(&tmp)?;
+        if private {
+            restrict_permissions(&tmp)?;
+        }
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+        return done;
+    }
+    for dir in path.ancestors().skip(1).take(3) {
+        sync_dir(dir);
+    }
+    Ok(())
+}
+
 /// Copie cohérente de la base dans `file` (inexistant) : VACUUM INTO dans un
 /// fichier temporaire voisin, droits 600, fsync, puis renommage — jamais de
 /// copie à moitié écrite sous le nom final.
@@ -672,6 +708,8 @@ fn vacuum_into(conn: &Connection, file: &Path) -> Result<(), StorageError> {
     })();
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
+    } else if let Some(parent) = file.parent() {
+        sync_dir(parent);
     }
     done
 }
@@ -1231,11 +1269,12 @@ fn trash(tx: &Connection, t: &TrashMove, created: &mut Vec<PathBuf>) -> Result<(
     if t.card.is_some() || data.is_some() {
         fs::create_dir_all(&t.slot)?;
         created.push(t.slot.clone());
+        // Durables avant le COMMIT qui efface les données de la base.
         if let Some(data) = &data {
-            fs::write(t.slot.join("data.json"), serde_json::to_string_pretty(data)?)?;
+            write_durable(&t.slot.join("data.json"), serde_json::to_string_pretty(data)?.as_bytes(), false)?;
         }
         if let Some(card) = &t.card {
-            fs::write(t.slot.join("profile.json"), serde_json::to_string_pretty(card)?)?;
+            write_durable(&t.slot.join("profile.json"), serde_json::to_string_pretty(card)?.as_bytes(), false)?;
         }
     }
     delete_data(tx, &t.id)
@@ -1368,11 +1407,7 @@ impl Store for SqliteStore {
         // La base suffit à revenir en arrière ; l'export est un plus : son
         // échec (données illisibles) n'empêche pas la restauration.
         match crate::backup::export_bundle(self) {
-            Ok(bundle) => {
-                let path = dest.join("export.json");
-                fs::write(&path, serde_json::to_vec_pretty(&bundle)?)?;
-                restrict_permissions(&path)?;
-            }
+            Ok(bundle) => write_durable(&dest.join("export.json"), &serde_json::to_vec_pretty(&bundle)?, true)?,
             Err(e) => eprintln!("[scrat] export.json de la copie {} impossible : {e}", dest.display()),
         }
         Ok(())
@@ -1651,6 +1686,25 @@ mod tests {
         // Et le même état au format d'export, restaurable depuis l'interface.
         let bundle = crate::backup::parse_bundle(&std::fs::read(dest.join("export.json")).unwrap()).unwrap();
         assert_same(&bundle.data["eva"], &s.load_data("eva").unwrap(), "export.json");
+        let mut names: Vec<String> =
+            std::fs::read_dir(&dest).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["export.json", "scrat.db"], "aucun fichier temporaire laissé");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dest.join("export.json")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "export.json contient toutes les données");
+        }
+
+        // Corbeille : data.json et profile.json écrits, sans fichier temporaire.
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::delete_profile(s, "eva").unwrap();
+        let trash = std::fs::read_dir(s.data_dir().join(crate::storage::TRASH_DIR)).unwrap().flatten().next().unwrap().path();
+        let mut names: Vec<String> =
+            std::fs::read_dir(&trash).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["data.json", "profile.json"]);
     }
 
     #[test]

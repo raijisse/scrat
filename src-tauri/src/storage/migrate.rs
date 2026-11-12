@@ -20,7 +20,7 @@
 
 use super::json::{write_json_pretty, JsonStore};
 use super::model::{AppData, Households, Profile, ShareTokens, StorageError, WebConfig};
-use super::sqlite::{db_files, restrict_permissions, SqliteStore, DAILY_KEEP, DB_FILE};
+use super::sqlite::{db_files, restrict_permissions, sync_dir, SqliteStore, DAILY_KEEP, DB_FILE};
 use super::store::{new_slot_in, relative_to, write_with, Store};
 use crate::backup::BACKUPS_DIR;
 use serde::{Deserialize, Serialize};
@@ -561,13 +561,6 @@ impl MigrationReport {
 fn remove_db_files(db: &Path) {
     for f in db_files(db) {
         let _ = fs::remove_file(f);
-    }
-}
-
-fn sync_dir(dir: &Path) {
-    // fsync d'un dossier : possible sous Unix, sans objet ailleurs.
-    if let Ok(d) = fs::File::open(dir) {
-        let _ = d.sync_all();
     }
 }
 
