@@ -93,6 +93,7 @@ ou passée, les dues sont calculées) :
 | `PUT` / `DELETE /api/plans/{profil}/{id}` | le plan / — (ses échéances enregistrées partent, ses opérations restent) | le plan / `true` |
 | `POST /api/plans/{profil}/{id}/confirm` | `{date, overrides?: {price?, shares?, fees?}}` — la date doit être due | `{occurrence, operation}` |
 | `POST /api/plans/{profil}/{id}/skip` | `{date}` | l'échéance passée |
+| `POST /api/plan-confirmations/{profil}` | `{items: [{profile_id?, plan_id, date, overrides?}]}` — « Tout confirmer », plusieurs profils en foyer, tout ou rien | `[{occurrence, operation}]` |
 
 Confirmer un achat = un seul `buy` (versement du montant, parts, cours, `fees` réglés avec l'ordre et
 comptés dans le PRU, versement PER déduit) ; aucune part achetable = un versement seul ; cours inconnu
@@ -126,6 +127,14 @@ cost, remainder}}]`).
   refuse toute autre lecture de `PropertyUpdate.crd` / `PropertySummary.crd`. Le front recalcule un
   échéancier (aperçu du formulaire, démo) avec `utils/loans.ts`, comparé au serveur sur
   `src/utils/__tests__/fixtures/loans.golden.json` (écrit par `src-tauri/tests/loan_golden.rs`).
+- Versements programmés : `utils/plans.ts` refait le calcul de `plans.rs` (échéances, barèmes, proposition)
+  pour l'aperçu d'une correction et la démo, choisit les préréglages de frais selon le courtier lu dans le
+  nom du compte, et envoie chaque geste en **une requête** (`add/update/delete_plan`,
+  `confirm_plan_occurrence`, `skip_plan_occurrence`, `confirm_plan_occurrences`). Accueil : carte
+  « À confirmer » (`components/home/DueCard.tsx`) seulement s'il y a des échéances dues, pastille sur
+  l'onglet Accueil ; fiche compte : carte « Programmés » (`PlansCard.tsx`, `PlanSheet.tsx`) dès qu'il y a
+  un plan, le premier se programme depuis « Gérer le compte ». Objectifs : les plans actifs d'un compte
+  remplacent son rythme moyen dans les projections (`withPlans`), une puce dit lequel.
 - Prêts sur la fiche bien (`components/patrimoine/LoansSection.tsx`, `LoanSheets.tsx`) : une carte par
   prêt, échéancier par année, une requête par geste (`add_loan`, `update_loan`, `delete_loan`,
   `add/delete_loan_adjustment`, `add/update/delete_loan_insurance`). Avec un prêt, « Mettre à jour » et

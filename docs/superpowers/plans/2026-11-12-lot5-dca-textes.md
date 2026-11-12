@@ -51,6 +51,20 @@ Serveur fait (E1, 12/11, format 4) — précisions par rapport au texte ci-dessu
   comptés dans le PRU, versement PER déduit) ; aucune part achetable : un versement seul ; cours inconnu :
   à saisir.
 
+Front fait (E2, 12/11) — précisions par rapport au texte ci-dessous :
+- « Tout confirmer » est un geste, donc une requête : `POST /api/plan-confirmations/{profile}` confirme
+  les échéances dans la même écriture (plusieurs profils en vue foyer), tout ou rien.
+- Accueil : une ligne par échéance (compte, date avec l'année, parts × cours, frais, montant), cours,
+  parts et frais corrigeables sur la ligne (les parts suivent le cours comme au serveur) ; cours inconnu :
+  à saisir avant de confirmer. Rien pour un lien de partage.
+- Fiche compte : pas de carte sans plan (densité) ; le premier se programme depuis « Gérer le compte ».
+  Un nouveau plan part du jour (rien de passé n'est proposé). Préréglages : ceux du courtier lu dans le
+  nom du compte (BoursoBank, Linxea, Lucya/Cardif), sinon saisie libre (fixe et %).
+- Objectifs : compte par compte, les plans actifs remplacent le rythme moyen ; un compte sans plan garde
+  le sien. Puce : « Apports : programmés », « programmés + rythme moyen » ou « rythme moyen ».
+- Démo : chez Camille, un achat mensuel de 750 € de CW8 sur le PEA (frais saisis) et un versement mensuel
+  de 150 € sur l'assurance-vie Linxea, une échéance due chacun à l'ouverture ; export au format 4.
+
 Front :
 - **Accueil** : carte « À confirmer » si des échéances sont dues, avec une ligne par échéance (compte,
   montant, parts × cours) et les boutons Confirmer et « Pas cette fois ». « Tout confirmer » apparaît dès
