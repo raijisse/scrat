@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { Account, Entry, Position, Property, PropertyUpdate } from "../../../types";
 import { countPointItems } from "../../shell/pointItems";
 import {
-  buildPointSteps, ceilingOverflow, estimateMinutes, formatElapsed, habitualSuggestion, nextAvgCost, pointTitle,
+  buildPointSteps, ceilingOverflow, formatElapsed, habitualSuggestion, nextAvgCost, pointTitle,
   portfolioValue, quasiStable, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
@@ -232,9 +232,7 @@ describe("pré-remplissages", () => {
 });
 
 describe("intro et récap", () => {
-  it("durée et titre", () => {
-    expect(estimateMinutes(11)).toBe(3);
-    expect(estimateMinutes(1)).toBe(1);
+  it("titre", () => {
     expect(pointTitle(NOW)).toBe("Point de novembre");
     expect(pointTitle(new Date(2026, 9, 1))).toBe("Point d'octobre");
     expect(pointTitle(new Date(2026, 7, 1))).toBe("Point d'août");

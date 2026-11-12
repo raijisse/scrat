@@ -13,7 +13,6 @@ import {
   goalDateLabel,
   heroPeriodLabel,
   homeWindow,
-  itemsLabel,
   listNames,
   periodComplement,
   pointSummary,
@@ -80,11 +79,7 @@ describe("pointSummary", () => {
       { accounts: foyer.accounts, entries: foyer.entries, properties: foyer.properties, propertyUpdates: foyer.property_updates },
       new Date(2026, 10, 11),
     );
-    expect(s).toMatchObject({ month: "novembre", accounts: 10, properties: 1, total: 11, minutes: 3 });
-  });
-  it("itemsLabel accorde au pluriel", () => {
-    expect(itemsLabel(10, 1)).toBe("10 comptes · 1 bien");
-    expect(itemsLabel(1, 0)).toBe("1 compte");
+    expect(s).toMatchObject({ month: "novembre", accounts: 10, properties: 1, total: 11 });
   });
 });
 

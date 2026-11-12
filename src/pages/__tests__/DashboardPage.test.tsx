@@ -202,7 +202,7 @@ describe("Accueil — cartes", () => {
     renderHome();
     expect(screen.getByRole("heading", { name: "Point de novembre" })).toBeInTheDocument();
     expect(screen.getByText("11 soldes à mettre à jour")).toBeInTheDocument();
-    expect(screen.getByText("10 comptes · 1 bien")).toBeInTheDocument();
+    expect(screen.queryByText("10 comptes · 1 bien")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/point");
   });

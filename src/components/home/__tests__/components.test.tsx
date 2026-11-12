@@ -98,7 +98,7 @@ describe("GrowthBreakdown", () => {
 });
 
 describe("PointCta", () => {
-  const summary = { month: "novembre", accounts: 0, properties: 0, total: 0, minutes: 1 };
+  const summary = { month: "novembre", accounts: 0, properties: 0, total: 0 };
   it("point du mois fait : plus de bouton, le prochain rendez-vous", () => {
     render(
       <MemoryRouter>

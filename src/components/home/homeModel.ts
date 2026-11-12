@@ -92,11 +92,7 @@ export interface PointSummary {
   accounts: number;
   properties: number;
   total: number;
-  /** Durée estimée, en minutes (≈ 15 s par solde). */
-  minutes: number;
 }
-
-const SECONDS_PER_ITEM = 15;
 
 /** Le bloc « Point de novembre » : même règle que le badge de la sidebar. */
 export function pointSummary(
@@ -107,16 +103,7 @@ export function pointSummary(
   return {
     month: MONTHS[now.getMonth()],
     ...items,
-    minutes: Math.max(1, Math.ceil((items.total * SECONDS_PER_ITEM) / 60)),
   };
-}
-
-/** « 10 comptes · 1 bien » */
-export function itemsLabel(accounts: number, properties: number): string {
-  const parts: string[] = [];
-  if (accounts > 0) parts.push(`${accounts} compte${accounts > 1 ? "s" : ""}`);
-  if (properties > 0) parts.push(`${properties} bien${properties > 1 ? "s" : ""}`);
-  return parts.join(" · ");
 }
 
 // ─── Répartition ─────────────────────────────────────────────────────────────
