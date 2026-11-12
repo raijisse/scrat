@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { foyerHouseholds, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
@@ -12,7 +12,8 @@ import { normalizeLabel } from "../utils/mergeProfiles";
 import { fmtDate, fmtPct } from "../utils/format";
 import { todayLocalIso } from "../utils/dates";
 import { currentOf, loansOf, statementCrd } from "../utils/propertyEquity";
-import type { PropertyUpdate } from "../types";
+import { invoke } from "../invoke-adapter";
+import type { PropertyOwnerCopy, PropertyOwners, PropertyUpdate } from "../types";
 import "../components/patrimoine/patrimoine.css";
 
 /**
@@ -36,6 +37,28 @@ export function PropertyDetailPage() {
   const today = todayLocalIso();
 
   const property = app.properties.find((p) => p.id === propertyId);
+
+  // Vue profil : les autres propriétaires ne sont pas dans les données du profil, on les lit.
+  const profileId = !isFoyer && scope.kind === "profile" ? scope.id : null;
+  const readId = profileId && property && !write.blocked ? property.id : null;
+  const [others, setOthers] = useState<PropertyOwnerCopy[]>([]);
+  // Liste vide gardée telle quelle : pas de rendu pour rien (bien à soi seul, le cas courant).
+  const showOthers = (rest: PropertyOwnerCopy[]) => setOthers((prev) => (prev.length === 0 && rest.length === 0 ? prev : rest));
+  useEffect(() => {
+    showOthers([]);
+    if (!profileId || !readId) return;
+    let live = true;
+    // Sans cette lecture (hors ligne, refus) : la fiche reste celle du profil seul.
+    invoke<PropertyOwners>("get_property_owners", { profileId, propertyId: readId })
+      .then((r) => r.owners.filter((o) => o.profile_id !== profileId))
+      .then((rest) => live && showOthers(rest))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // app.properties : relu après chaque rechargement (parts changées ici ou ailleurs).
+  }, [profileId, readId, app.properties]);
+
   if (!property) {
     // Lien écrit pour l'autre périmètre (préfixé ↔ brut) : même bien.
     const split = splitScopedId(propertyId);
@@ -96,9 +119,30 @@ export function PropertyDetailPage() {
 
   // Modifier le bien (nom, prix, propriétaires) : aussi en foyer, depuis la copie affichée.
   const editTarget = isFoyer ? splitScopedId(property.id) : me ? { profileId: me, localId: property.id } : null;
-  const editButton = editTarget && !write.blocked ? (
+  const canEdit = !!editTarget && !write.blocked;
+  const editButton = canEdit ? (
     <Button variant="secondary" icon="gear" onClick={() => setEditing(true)}>Modifier le bien</Button>
   ) : null;
+
+  const rank = (id: string) => {
+    const i = app.profiles.findIndex((p) => p.id === id);
+    return i < 0 ? app.profiles.length : i;
+  };
+  const otherChips = [...others].sort((a, b) => rank(a.profile_id) - rank(b.profile_id)).map((c) => {
+    const o = owners(c.profile_id);
+    const text = `${o.name} · ${fmtPct(c.share * 100, { decimals: 0 })}`;
+    const chip = (
+      <Chip className="acct-chip-owner">
+        <Avatar name={o.name} size={22} variant={o.variant} />
+        {text}
+      </Chip>
+    );
+    return canEdit ? (
+      <button key={c.profile_id} type="button" className="prop-chip-btn" aria-label={text} onClick={() => setEditing(true)}>{chip}</button>
+    ) : (
+      <span key={c.profile_id}>{chip}</span>
+    );
+  });
   const afterEdit = async ({ mine, kept, touched }: PropertySaved) => {
     // Les autres propriétaires ont changé aussi : le sélecteur de périmètre les relira.
     forgetSummaries(touched);
@@ -147,7 +191,7 @@ export function PropertyDetailPage() {
         crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: "Immobilier", href: patrimoinePath({ groupe: "immo" }) }, { label: property.label }]}
         leading={<span className="acct-tile" aria-hidden="true"><Glyph name="house" size={26} /></span>}
         title={property.label}
-        chips={<>{holderChips}<Chip>Acheté <Money value={property.purchase_price} currency={app.currency} /></Chip></>}
+        chips={<>{holderChips}{otherChips}<Chip>Acheté <Money value={property.purchase_price} currency={app.currency} /></Chip></>}
         actions={
           <div className="acct-head-right">
             <div className="label-micro">{last || loans.length ? `Part nette au ${fmtDate(loans.length ? today : last!.date)}` : "Part nette"}</div>
