@@ -6,7 +6,7 @@ import { buildInsights } from "../utils/alerts";
 import { todayLocalIso } from "../utils/dates";
 import { fmtNumber, fmtPct } from "../utils/format";
 import { useMoney } from "../utils/money";
-import { useOffline } from "../utils/offline";
+import { useWritesLocked } from "../utils/offline";
 import type { DashboardData, Household } from "../types";
 import { HouseholdModal } from "../components/HouseholdModal";
 import { PrivacyToggle } from "../components/PrivacyToggle";
@@ -36,7 +36,7 @@ export function FiscalitePage() {
   const { profiles, households, currency, netWorth, everLoaded, reload } = app;
   const { scope, isFoyer, household: scopeHousehold, members: scopeMembers, foyers, setScope } = useScope();
   const isPhone = useIsPhone();
-  const offline = useOffline();
+  const offline = useWritesLocked();
   const money = useMoney();
   const [editing, setEditing] = useState(false);
   const today = todayLocalIso();

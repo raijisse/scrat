@@ -123,6 +123,11 @@ export function createWebApiInvoke(
     set_currency: (args) => api.setCurrency(_currentProfile, args.currency),
     set_household: (args) => api.setHousehold(args.household),
     delete_household: (args) => api.deleteHousehold(args.householdId),
+    whoami: () => api.whoami(),
+    create_share: (args) =>
+      api.createShare(args.label, args.profileId ?? null, args.householdId ?? null, args.expiresAt ?? null),
+    list_shares: () => api.listShares(),
+    revoke_share: (args) => api.revokeShare(args.id),
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Household, Profile } from "./types";
 import { useOffline } from "./utils/offline";
+import { useIsReader } from "./utils/access";
 import { useAppliedScope, type Scope } from "./utils/scopeStore";
 
 export type { Scope } from "./utils/scopeStore";
@@ -121,8 +122,11 @@ export interface WriteProfile {
   canWrite: boolean;
   /** Profil qui recevra l'écriture ; null en foyer. */
   profileId: string | null;
-  /** Pourquoi on ne peut pas écrire : hors ligne, ou vue foyer (données fusionnées). */
-  reason: "offline" | "foyer" | null;
+  /** Pourquoi on ne peut pas écrire : lien de partage (lecture seule), hors
+   *  ligne, ou vue foyer (données fusionnées). */
+  reason: "lecture" | "offline" | "foyer" | null;
+  /** Aucune écriture possible, même en choisissant un profil (lecture, hors ligne). */
+  blocked: boolean;
   /** Libellé du bouton de remplacement en foyer : « Choisir le profil ». */
   chooseLabel: string;
   /** En foyer : avec un id, bascule sur ce profil ; sans, ouvre le sélecteur. */
@@ -133,9 +137,11 @@ export interface WriteProfile {
  * Peut-on écrire, et pour quel profil ? En foyer, une écriture n'a pas de
  * destinataire (les ids sont préfixés, le serveur ne les connaît pas) : le
  * bouton d'action devient « Choisir le profil » au lieu de bloquer la page.
+ * Un lien de partage ne peut rien écrire, foyer compris.
  */
 export function useWriteProfile(): WriteProfile {
   const offline = useOffline();
+  const reader = useIsReader();
   const { scope, setScope, openChooser } = useScope();
   const foyer = scope.kind === "foyer";
   const chooseProfile = (profileId?: string) => {
@@ -143,9 +149,10 @@ export function useWriteProfile(): WriteProfile {
     else openChooser();
   };
   return {
-    canWrite: !offline && !foyer,
+    canWrite: !offline && !foyer && !reader,
     profileId: foyer ? null : scope.id || null,
-    reason: offline ? "offline" : foyer ? "foyer" : null,
+    reason: reader ? "lecture" : offline ? "offline" : foyer ? "foyer" : null,
+    blocked: reader || offline,
     chooseLabel: CHOOSE_PROFILE_LABEL,
     chooseProfile,
   };

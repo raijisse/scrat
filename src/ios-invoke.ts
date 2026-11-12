@@ -28,6 +28,7 @@ const WRITES = new Set([
   "set_pace_override", "set_projection_interest", "add_profile",
   "rename_profile", "delete_profile", "import_data", "import_entries",
   "set_account_asset_class", "set_position_asset_class",
+  "create_share", "revoke_share",
 ]);
 
 /** Purely local commands (no network) → must never touch the offline flag. */

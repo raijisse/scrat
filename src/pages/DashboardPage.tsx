@@ -136,7 +136,7 @@ export function DashboardPage() {
   const greeting = memberNames.length ? `Bonjour ${joinNames(memberNames)}` : "Bonjour";
 
   const addButton = (
-    <Button variant="secondary" icon="plus" onClick={() => setAdding(true)} disabled={write.reason === "offline"}>
+    <Button variant="secondary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked}>
       Ajouter un compte
     </Button>
   );
@@ -194,7 +194,7 @@ export function DashboardPage() {
             body="Un livret, un PEA, une assurance-vie… ou un historique depuis un fichier CSV."
             action={
               <div className="home-empty-actions">
-                <Button variant="primary" icon="plus" onClick={() => setAdding(true)} disabled={write.reason === "offline"}>
+                <Button variant="primary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked}>
                   Ajouter un compte
                 </Button>
                 <Button variant="secondary" icon="upload" onClick={() => navigate("/reglages")}>

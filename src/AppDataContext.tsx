@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { invoke } from "./invoke-adapter";
 import { isIOS, isTauri } from "./platform";
 import { useOffline } from "./utils/offline";
+import { loadAccess } from "./utils/access";
 import { mergeProfiles, normalizeLabel, type ProfilePart } from "./utils/mergeProfiles";
 import { computeOfflineNoData } from "./utils/offlineNoData";
 import { recordMilestone } from "./utils/milestones";
@@ -444,6 +445,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
     // The remembered profile is local (no network); the list may fail when
     // offline at a cold start — then the remembered choice is trusted.
     const current = await invoke<string>("get_current_profile").catch(() => "");
+    // Propriétaire ou lien de partage (lecture seule) : avant tout affichage.
+    await loadAccess();
     let profs: Profile[] | null = null;
     try {
       profs = await invoke<Profile[]>("get_profiles");

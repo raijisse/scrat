@@ -274,6 +274,18 @@ export interface DailyPoint {
   total: number;
 }
 
+/** Lien de partage en lecture seule (shares.json). Sans profile_id ni
+ *  household_id : lien d'avant le périmètre, il ouvre tous les profils. */
+export interface ShareLink {
+  id: string;
+  token: string;
+  label: string;
+  created_at: string;
+  expires_at?: string | null;
+  profile_id?: string | null;
+  household_id?: string | null;
+}
+
 /** Les mêmes flux qu'un rendement rejoués sur un indice (benchmark.rs). */
 export interface BenchmarkStat {
   /** Ce que vaudraient aujourd'hui les mêmes apports placés sur l'indice. */

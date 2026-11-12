@@ -127,7 +127,9 @@ export function ComptesDetailPage() {
       {write.chooseLabel}
     </Button>
   );
-  const writeBlock = write.reason === "foyer" ? chooseBtn : <span className="pat-field-hint">Hors ligne : lecture seule.</span>;
+  const writeBlock = write.reason === "foyer"
+    ? chooseBtn
+    : <span className="pat-field-hint">{write.reason === "lecture" ? "Lecture seule." : "Hors ligne : lecture seule."}</span>;
   // En foyer, le titulaire est connu (id préfixé) : relevés et opérations
   // s'écrivent chez lui sans quitter la vue, comme dans le point (writeAs).
   const ownerRun = write.reason === "foyer" && ownerId ? invokeAs(ownerId, app.currentProfile) : undefined;

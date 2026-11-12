@@ -10,8 +10,10 @@ interface Props {
   isFoyer: boolean;
   memberOrder: string[];
   names: (id: string) => string;
-  /** Hors ligne : la saisie est impossible. */
+  /** Hors ligne, ou lien de partage : la saisie est impossible. */
   offline: boolean;
+  /** Lien de partage : lecture seule (au lieu du message « hors ligne »). */
+  reader?: boolean;
   onStart: (index?: number) => void;
   onLeave: () => void;
   /** « Tout est à jour » : refaire le point quand même. */
@@ -24,7 +26,7 @@ function plural(n: number, one: string, many: string): string {
 
 /** Intro du point : le mois, ce qu'il y a à mettre à jour, la durée. */
 export function PointIntro({
-  steps, eyebrow, currency, isFoyer, memberOrder, names, offline, onStart, onLeave, onRedoAll,
+  steps, eyebrow, currency, isFoyer, memberOrder, names, offline, reader = false, onStart, onLeave, onRedoAll,
 }: Props) {
 
   if (steps.length === 0) {
@@ -72,7 +74,7 @@ export function PointIntro({
         </p>
         {offline && (
           <Callout tone="warn" icon="alert">
-            Hors ligne : la saisie reprendra quand le serveur sera joignable.
+            {reader ? "Lien de partage : lecture seule." : "Hors ligne : la saisie reprendra quand le serveur sera joignable."}
           </Callout>
         )}
         <Card className="pt-list" as="ul">

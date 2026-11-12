@@ -30,6 +30,7 @@ vi.mock("../../ScopeContext", async (orig) => {
 });
 
 import { SettingsPage } from "../SettingsPage";
+import { OWNER_ACCESS, setAccess } from "../../utils/access";
 
 const renderPage = () =>
   render(<MemoryRouter><TourProvider><SettingsPage /><TourPanel /></TourProvider></MemoryRouter>);
@@ -44,13 +45,35 @@ beforeEach(() => {
 });
 
 describe("SettingsPage", () => {
-  it("sections en cartes : profils, foyer fiscal, données, apparence, devise, serveur, aide", () => {
+  it("sections en cartes : profils, foyer fiscal, partage, données, apparence, comparaison, devise, serveur, aide", () => {
     renderPage();
-    for (const title of ["Profils", "Foyer fiscal", "Données", "Apparence", "Devise", "Serveur", "Aide"]) {
+    for (const title of ["Profils", "Foyer fiscal", "Partage", "Données", "Apparence", "Comparaison", "Devise", "Serveur", "Aide"]) {
       expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
     }
     // Plus de doublon de l'œil : le masquage est dans l'en-tête.
     expect(screen.queryByRole("switch", { name: /masquer les montants/i })).toBeNull();
+  });
+
+  it("lien de partage : seulement ce qui touche l'appareil", () => {
+    setAccess({ owner: false, profileIds: ["regis"], householdId: null });
+    try {
+      renderPage();
+      for (const title of ["Apparence", "Comparaison", "Serveur", "Aide"]) {
+        expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+      }
+      for (const title of ["Profils", "Foyer fiscal", "Partage", "Données", "Devise"]) {
+        expect(screen.queryByRole("heading", { name: title })).toBeNull();
+      }
+    } finally {
+      setAccess(OWNER_ACCESS);
+    }
+  });
+
+  it("l'indice de comparaison se choisit ici, propre à l'appareil", () => {
+    renderPage();
+    const seg = screen.getByRole("tablist", { name: "Indice de comparaison" });
+    fireEvent.click(within(seg).getByRole("tab", { name: "S&P 500" }));
+    expect(localStorage.getItem("scrat.benchmark")).toBe("PSP5.PA");
   });
 
   // La charte fixe la police : plus de sélecteur, et une ancienne préférence

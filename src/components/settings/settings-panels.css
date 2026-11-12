@@ -168,6 +168,35 @@
   max-width: 280px;
 }
 
+/* --- Partage --------------------------------------------------------------- */
+.share-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+.share-label {
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.share-meta {
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
+}
+.share-legacy {
+  margin-top: 4px;
+}
+.share-url {
+  margin: 0 0 12px;
+}
+@media (max-width: 599px) {
+  .profiles-line:has(.share-main) {
+    flex-wrap: wrap;
+  }
+}
+
 /* --- Données : import CSV -------------------------------------------------- */
 .data-csv code,
 .set-row-desc code {
