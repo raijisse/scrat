@@ -26,6 +26,24 @@ export function writeAs<T>(profileId: string, current: string, fn: () => Promise
   return p;
 }
 
+/** Arguments qui portent un id de compte, de ligne, de saisie ou de bien. */
+const ID_ARGS = ["accountId", "positionId", "entryId", "propertyId"];
+
+/**
+ * Un `invoke` qui écrit chez `owner` (le titulaire d'un compte vu en foyer),
+ * comme le point : chaque commande passe par writeAs, et les ids préfixés du
+ * foyer (« sam:livret-a ») redeviennent locaux (« livret-a »). Un id déjà
+ * local passe tel quel.
+ */
+export function invokeAs(owner: string, current: string) {
+  const prefix = `${owner}:`;
+  const local = (v: unknown) => (typeof v === "string" && v.startsWith(prefix) ? v.slice(prefix.length) : v);
+  return <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+    const a = args && Object.fromEntries(Object.entries(args).map(([k, v]) => [k, ID_ARGS.includes(k) ? local(v) : v]));
+    return writeAs(owner, current, () => invoke<T>(cmd, a));
+  };
+}
+
 /** Saisie d'une étape, déjà lue (nombres). */
 export type StepValues =
   | { kind: "cash"; balance: number; contribution: number }

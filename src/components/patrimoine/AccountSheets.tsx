@@ -9,7 +9,7 @@ import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
 import { OPERATION_LABEL, sharesLabel, type Operation } from "../../utils/accountHistory";
 import { holdsSecurities } from "../../utils/accountRows";
-import { inputValue, round2, round6, settle } from "./operations";
+import { inputValue, round2, round6, settle, type WriteFn } from "./operations";
 
 /** Pied standard d'une feuille : Annuler + action principale. */
 function Foot({ form, label, disabled, onClose }: { form: string; label: string; disabled: boolean; onClose: () => void }) {
@@ -28,8 +28,12 @@ function Foot({ form, label, disabled, onClose }: { form: string; label: string;
  * formulaire « Versement + Solde » des livrets (ux-d10).
  */
 export function UpdateBalanceSheet({
-  account, cash, lastDate, currency, onClose, onDone,
-}: { account: Account; cash: number; lastDate: string | null; currency: string; onClose: () => void; onDone: () => void | Promise<void> }) {
+  account, cash, lastDate, currency, onClose, onDone, run = invoke,
+}: {
+  account: Account; cash: number; lastDate: string | null; currency: string; onClose: () => void; onDone: () => void | Promise<void>;
+  /** Écriture : chez le titulaire en vue foyer (invokeAs) ; `invoke` sinon. */
+  run?: WriteFn;
+}) {
   const today = todayLocalIso();
   const [balance, setBalance] = useState(inputValue(cash, 2));
   const [versed, setVersed] = useState("");
@@ -51,7 +55,7 @@ export function UpdateBalanceSheet({
     setBusy(true);
     setError(null);
     try {
-      await invoke("add_entry", { accountId: account.id, date, contribution: round2(v), balance: round2(b), deductible: isPer && v > 0 && deductible });
+      await run("add_entry", { accountId: account.id, date, contribution: round2(v), balance: round2(b), deductible: isPer && v > 0 && deductible });
       await settle(onDone);
       onClose();
     } catch {

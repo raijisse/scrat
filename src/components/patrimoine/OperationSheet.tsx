@@ -8,7 +8,7 @@ import { fmtNumber } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
 import { holdsSecurities } from "../../utils/accountRows";
 import {
-  failureMessage, fundingOf, inputValue, planBuy, planCash, planNewLine, planReinvest, planSell, round2, settle,
+  failureMessage, fundingOf, inputValue, planBuy, planCash, planNewLine, planReinvest, planSell, round2, settle, type WriteFn,
   type Step,
 } from "./operations";
 
@@ -53,11 +53,13 @@ interface Props {
   /** Après écriture (même partielle) : recharger. La feuille attend la fin du
    *  rechargement avant de se fermer (espèces à jour pour l'opération suivante). */
   onDone: () => void | Promise<void>;
+  /** Écriture : chez le titulaire en vue foyer (invokeAs) ; `invoke` sinon. */
+  run?: WriteFn;
 }
 
 const NEW_LINE = "__new__";
 
-export function OperationSheet({ account, cash, lastDate, lines, initialTab, initialPositionId, currency, onClose, onDone }: Props) {
+export function OperationSheet({ account, cash, lastDate, lines, initialTab, initialPositionId, currency, onClose, onDone, run = invoke }: Props) {
   const today = todayLocalIso();
   const tabs = tabsFor(account, lines.length > 0);
   const [tab, setTab] = useState<OpTab>(initialTab && tabs.includes(initialTab) ? initialTab : tabs[0]);
@@ -151,11 +153,11 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
     const done: Step[] = [];
     for (const s of steps) {
       try {
-        const res = await invoke<Position | undefined>(s.cmd, s.args);
+        const res = await run<Position | undefined>(s.cmd, s.args);
         done.push(s);
         // Ligne crypto : classée crypto d'emblée (au mieux, sans bloquer).
         if (s.cmd === "add_position" && pick?.quote_type === "CRYPTOCURRENCY" && res?.id) {
-          try { await invoke("set_position_asset_class", { positionId: res.id, assetClass: "crypto" }); } catch { /* best effort */ }
+          try { await run("set_position_asset_class", { positionId: res.id, assetClass: "crypto" }); } catch { /* best effort */ }
         }
       } catch {
         setError(failureMessage(done, s));

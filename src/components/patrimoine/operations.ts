@@ -15,6 +15,11 @@ export type Step =
   | { cmd: "delete_position"; args: { positionId: string } }
   | { cmd: "add_position"; args: { accountId: string; ticker: string; label: string; shares: number; avgCost: number } };
 
+/** Exécute une écriture : `invoke` (profil courant), ou invokeAs(titulaire)
+ *  depuis une fiche vue en foyer. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type WriteFn = <T>(cmd: string, args?: Record<string, any>) => Promise<T>;
+
 export const round2 = (x: number) => Math.round(x * 100) / 100;
 /** Parts : 6 décimales (fractions de crypto, d'ETF), sans bruit flottant. */
 export const round6 = (x: number) => Math.round(x * 1e6) / 1e6;

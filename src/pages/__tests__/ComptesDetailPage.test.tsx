@@ -219,15 +219,45 @@ describe("Fiche compte — autres enveloppes", () => {
 });
 
 describe("Fiche compte — vue foyer", () => {
-  it("se lit en foyer ; une écriture propose d'ouvrir le profil du titulaire", () => {
+  const foyer = () => {
     const r = mergeProfiles([{ profileId: "camille", data: camille }, { profileId: "sam", data: sam }]);
     if (!r.ok) throw new Error("fusion");
     app = appFrom(r.data);
-    const s = scope({ scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, members: profiles });
+    return scope({ scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, members: profiles });
+  };
+
+  it("se lit en foyer ; modifier ou supprimer le compte propose d'ouvrir le profil du titulaire", () => {
+    const s = foyer();
     renderAt("sam:cto", s);
     expect(screen.getByRole("heading", { level: 1, name: "CTO Trade Republic" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Opération" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
     fireEvent.click(screen.getByRole("button", { name: "Choisir le profil" }));
     expect(s.setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
+  });
+
+  it("« Mettre à jour » écrit chez le titulaire (id local), sans quitter le foyer", async () => {
+    const s = foyer();
+    renderAt("sam:livret-a", s);
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
+    const dialog = screen.getByRole("dialog", { name: /Mettre à jour/ });
+    fireEvent.change(within(dialog).getAllByRole("textbox")[0], { target: { value: "17 029" } });
+    await act(async () => { fireEvent.submit(dialog.querySelector("form")!); });
+    const cmds = invokeMock.mock.calls.map((c) => c[0]);
+    expect(cmds).toEqual(["set_current_profile", "add_entry", "set_current_profile"]);
+    expect(invokeMock.mock.calls[0][1]).toEqual({ profileId: "sam" });
+    expect(invokeMock.mock.calls[1][1]).toMatchObject({ accountId: "livret-a", balance: 17029 });
+    expect(invokeMock.mock.calls[2][1]).toEqual({ profileId: "camille" });
+    expect(s.setScope).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("« Opération » aussi : un versement sur le Livret A de Sam", async () => {
+    renderAt("sam:livret-a", foyer());
+    fireEvent.click(screen.getByRole("button", { name: "Opération" }));
+    const op = screen.getByRole("dialog", { name: "Opération" });
+    fireEvent.change(within(op).getByLabelText(/Montant/), { target: { value: "100" } });
+    await act(async () => { fireEvent.submit(op.querySelector("form")!); });
+    expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ accountId: "livret-a", contribution: 100 }));
+    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(["set_current_profile", "add_entry", "set_current_profile"]);
   });
 });

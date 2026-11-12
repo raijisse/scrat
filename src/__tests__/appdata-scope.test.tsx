@@ -210,4 +210,18 @@ describe("AppDataProvider — périmètre foyer | profil", () => {
     await act(async () => { release(); await gate; });
     expect(ctx.current!.everLoaded).toBe(true);
   });
+
+  it("un rechargement pendant une écriture chez l'autre membre (writeAs) lit le bon profil", async () => {
+    // writeAs bascule le profil courant le temps d'écrire chez l'autre : un
+    // rechargement de fond (60 s) qui tombait là, sans profil explicite,
+    // lisait le profil basculé et l'affichait comme le sien.
+    localStorage.setItem(SCOPE_KEY, JSON.stringify({ kind: "profile", id: "regis" }));
+    const state = mockBackend({ regis: data(1000), eva: data(500) });
+    await mount();
+    expect(ctx.current!.netWorth!.total).toBe(1000);
+    state.current = "eva"; // bascule transitoire en cours
+    await act(async () => { await ctx.current!.reload(); });
+    expect(ctx.current!.netWorth!.total).toBe(1000);
+    expect(dataCalls().every((c) => typeof c[1]?.profileId === "string" && c[1].profileId !== "")).toBe(true);
+  });
 });

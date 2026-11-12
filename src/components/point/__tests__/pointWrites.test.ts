@@ -11,7 +11,7 @@ vi.mock("../../../invoke-adapter", () => ({
     return cmd === "add_entry" ? { id: `e-${calls.length}` } : true;
   },
 }));
-import { saveStep, writeAs } from "../pointWrites";
+import { invokeAs, saveStep, writeAs } from "../pointWrites";
 
 beforeEach(() => {
   calls.length = 0;
@@ -50,6 +50,26 @@ describe("writeAs", () => {
       "set_current_profile", "update_position", "set_current_profile",
     ]);
     expect(calls[calls.length - 1]?.[1]).toEqual({ profileId: "camille" });
+  });
+});
+
+describe("invokeAs (fiche compte en foyer)", () => {
+  it("écrit chez le titulaire, ids locaux (préfixe du foyer retiré), puis revient", async () => {
+    const run = invokeAs("sam", "camille");
+    await run("add_entry", { accountId: "sam:livret-a", date: "2026-11-12", contribution: 100, balance: 200, deductible: false });
+    await run("update_position", { positionId: "sam:p2", shares: 3, avgCost: 10 });
+    expect(calls).toEqual([
+      ["set_current_profile", { profileId: "sam" }],
+      ["add_entry", { accountId: "livret-a", date: "2026-11-12", contribution: 100, balance: 200, deductible: false }],
+      ["set_current_profile", { profileId: "camille" }],
+      ["set_current_profile", { profileId: "sam" }],
+      ["update_position", { positionId: "p2", shares: 3, avgCost: 10 }],
+      ["set_current_profile", { profileId: "camille" }],
+    ]);
+  });
+  it("un id déjà local (rendu par add_position) passe tel quel ; titulaire courant : pas de bascule", async () => {
+    await invokeAs("camille", "camille")("set_position_asset_class", { positionId: "p9", assetClass: "crypto" });
+    expect(calls).toEqual([["set_position_asset_class", { positionId: "p9", assetClass: "crypto" }]]);
   });
 });
 

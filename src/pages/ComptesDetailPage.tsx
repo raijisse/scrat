@@ -17,6 +17,7 @@ import { useOwners } from "../components/patrimoine/AccountCells";
 import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
 import { DividendsCard, EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { OperationSheet, type OpTab } from "../components/patrimoine/OperationSheet";
+import { invokeAs } from "../components/point/pointWrites";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, exitTaxOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
@@ -124,6 +125,10 @@ export function ComptesDetailPage() {
     </Button>
   );
   const writeBlock = write.reason === "foyer" ? chooseBtn : <span className="pat-field-hint">Hors ligne : lecture seule.</span>;
+  // En foyer, le titulaire est connu (id préfixé) : relevés et opérations
+  // s'écrivent chez lui sans quitter la vue, comme dans le point (writeAs).
+  const ownerRun = write.reason === "foyer" && ownerId ? invokeAs(ownerId, app.currentProfile) : undefined;
+  const canOperate = write.canWrite || !!ownerRun;
   const open = (p: Panel) => setPanel(p);
   const close = () => setPanel(null);
   // Les feuilles attendent la relecture avant de se fermer : une opération
@@ -153,7 +158,13 @@ export function ComptesDetailPage() {
             <Button variant="secondary" icon="pencil" onClick={() => open({ kind: "update" })}>Mettre à jour</Button>
             <Button variant="primary" icon="plus" onClick={() => open({ kind: "op" })}>Opération</Button>
           </>
-        ) : write.reason === "foyer" ? chooseBtn : (
+        ) : ownerRun ? (
+          <>
+            <IconButton icon="more" label="Gérer le compte" onClick={() => open({ kind: "menu" })} />
+            <Button variant="secondary" icon="pencil" onClick={() => open({ kind: "update" })}>Mettre à jour</Button>
+            <Button variant="primary" icon="plus" onClick={() => open({ kind: "op" })}>Opération</Button>
+          </>
+        ) : (
           <Button variant="primary" icon="plus" disabled>Opération</Button>
         )}
       </div>
@@ -191,7 +202,7 @@ export function ComptesDetailPage() {
   }
 
   // ── Cartes ──
-  const positionsActions = write.canWrite ? (
+  const positionsActions = canOperate ? (
     <div className="acct-card-actions">
       {lines.length > 0 && <Button variant="secondary" icon="minus" onClick={() => open({ kind: "op", tab: "vente" })}>Vendre</Button>}
       <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Acheter</Button>
@@ -205,7 +216,7 @@ export function ComptesDetailPage() {
       currency={app.currency}
       actions={positionsActions}
       onOpen={(line) => open({ kind: "position", line })}
-      onCash={() => (write.canWrite ? open({ kind: "update" }) : undefined)}
+      onCash={() => (canOperate ? open({ kind: "update" }) : undefined)}
       empty={
         <EmptyState
           compact
@@ -214,7 +225,7 @@ export function ComptesDetailPage() {
           body={cash > 0
             ? <>Ce compte n'a qu'un solde (<Money value={cash} currency={app.currency} decimals={2} />). Ajoute les lignes que tu détiens déjà, puis indique les liquidités réelles.</>
             : "Ajoute les titres détenus sur ce compte pour suivre leur valeur au cours du jour."}
-          action={write.canWrite ? <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Ajouter une ligne</Button> : undefined}
+          action={canOperate ? <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Ajouter une ligne</Button> : undefined}
         />
       }
     />
@@ -340,10 +351,11 @@ export function ComptesDetailPage() {
           currency={app.currency}
           onClose={close}
           onDone={done}
+          run={ownerRun}
         />
       )}
       {panel?.kind === "update" && (
-        <UpdateBalanceSheet account={account} cash={cash} lastDate={reading} currency={app.currency} onClose={close} onDone={done} />
+        <UpdateBalanceSheet account={account} cash={cash} lastDate={reading} currency={app.currency} onClose={close} onDone={done} run={ownerRun} />
       )}
       {panel?.kind === "position" && (
         <PositionSheet
@@ -362,10 +374,17 @@ export function ComptesDetailPage() {
       {panel?.kind === "goal" && <GoalSheet account={account} onClose={close} onDone={done} />}
       {panel?.kind === "menu" && (
         <Sheet open onClose={close} title="Gérer le compte" description={account.label}>
-          <div className="pat-form">
-            <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
-            <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
-          </div>
+          {write.canWrite ? (
+            <div className="pat-form">
+              <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
+              <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
+            </div>
+          ) : (
+            <div className="pat-form">
+              <p className="pat-field-hint">Modifier ou supprimer le compte se fait depuis le profil de {owner.name}.</p>
+              {chooseBtn}
+            </div>
+          )}
         </Sheet>
       )}
       {panel?.kind === "edit" && (

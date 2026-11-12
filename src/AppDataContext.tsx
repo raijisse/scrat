@@ -239,10 +239,11 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   // profil pendant un chargement lent ne doit pas réafficher le foyer).
   const reloadSeq = useRef(0);
 
+  // Toujours le profil explicite, jamais « le courant » : writeAs (écriture
+  // chez l'autre membre du foyer) bascule le profil courant le temps d'écrire,
+  // et un rechargement de fond tombé pendant la bascule lirait l'autre profil.
   const fetchProfile = useCallback<Fetch>(
-    (profileId) => (profileId === currentRef.current
-      ? invoke<DashboardData>("get_all_data")
-      : invoke<DashboardData>("get_all_data", { profileId })),
+    (profileId) => invoke<DashboardData>("get_all_data", { profileId }),
     [],
   );
 
