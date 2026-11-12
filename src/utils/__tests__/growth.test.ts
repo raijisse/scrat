@@ -7,7 +7,6 @@ import {
   accountApportsSeries,
   apportsSeries,
   breakdownRows,
-  breakdownShares,
   decompose,
   narrative,
   periodLead,
@@ -264,7 +263,7 @@ describe("narrative — la phrase récit", () => {
   });
 });
 
-describe("breakdownRows / breakdownShares — la cascade de la maquette", () => {
+describe("breakdownRows — la cascade de la maquette", () => {
   it("foyer 2026 : chaque ligne à l'euro, mêmes totaux que la barre du héros", () => {
     const b = decompose(foyer, "2026-01-01", TODAY);
     const rows = breakdownRows(b);
@@ -279,11 +278,5 @@ describe("breakdownRows / breakdownShares — la cascade de la maquette", () => 
     ]);
     expect(rows.reduce((t, r) => t + r.value, 0)).toBe(48926);
     expect(rows.find((r) => r.key === "reval")?.estimate).toBe(true);
-    // « Ton épargne explique 42 %… 35 % viennent de comptes ajoutés… 23 % »
-    expect(breakdownShares(b)).toEqual({ epargne: 42, ajoutes: 35, valorisation: 23 });
-  });
-
-  it("pas de pourcentage d'une baisse", () => {
-    expect(breakdownShares({ epargne: 400, ajoutes: 0, valorisation: -630, residu: 0, delta: -230 })).toBeNull();
   });
 });

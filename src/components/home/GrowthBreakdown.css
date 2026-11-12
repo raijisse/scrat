@@ -62,23 +62,6 @@
   background: var(--border);
 }
 
-.gb-foot {
-  margin-top: auto;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--bg-soft);
-  font-size: var(--fs-3);
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-[data-theme="geek"] .gb-foot {
-  background: var(--bg-row-hover);
-}
-.gb-foot b {
-  font-weight: var(--fw-strong);
-  color: var(--text-bright);
-}
-
 /* Dans la feuille du téléphone : colonnes resserrées. */
 .gb-embedded .gb {
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto;

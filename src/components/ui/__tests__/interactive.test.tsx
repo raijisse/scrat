@@ -10,6 +10,7 @@ import { DataTable, Cell2, type Column } from "../DataTable";
 import { InsightItem, InsightList } from "../InsightItem";
 import { Sheet } from "../Sheet";
 import { PageHeader } from "../PageHeader";
+import { InfoTip } from "../InfoTip";
 import { Money } from "../../Money";
 import type { Insight } from "../../../utils/alerts";
 
@@ -264,5 +265,47 @@ describe("PageHeader", () => {
     render(<PageHeader eyebrow="Mardi 11 novembre 2026" title="Bonjour Camille & Sam" />);
     expect(screen.getByText("Mardi 11 novembre 2026")).toHaveClass("label-micro");
     expect(screen.queryByRole("navigation")).toBeNull();
+  });
+});
+
+describe("InfoTip — une définition derrière une icône, au survol comme au toucher", () => {
+  const DEF = "Versements moins retraits, depuis l'ouverture.";
+
+  it("un bouton nommé, le texte en title (survol) et rien d'affiché d'emblée", () => {
+    render(<InfoTip label="Versé net" text={DEF} />);
+    const btn = screen.getByRole("button", { name: "Versé net : définition" });
+    expect(btn).toHaveAttribute("title", DEF);
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("un toucher l'ouvre (bulle liée au bouton), un second la ferme", () => {
+    render(<InfoTip label="Versé net" text={DEF} />);
+    const btn = screen.getByRole("button", { name: "Versé net : définition" });
+    fireEvent.click(btn);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent(DEF);
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    expect(btn).toHaveAttribute("aria-describedby", tip.id);
+    fireEvent.click(btn);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("Échap ou un toucher ailleurs la ferme ; le clic ne remonte pas au parent", () => {
+    const parent = vi.fn();
+    render(
+      <div onClick={parent}>
+        <InfoTip label="Versé net" text={DEF} />
+        <span>ailleurs</span>
+      </div>,
+    );
+    const btn = screen.getByRole("button", { name: "Versé net : définition" });
+    fireEvent.click(btn);
+    expect(parent).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(btn);
+    fireEvent.pointerDown(screen.getByText("ailleurs"));
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });

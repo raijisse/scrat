@@ -18,7 +18,7 @@ export function SeeAllLink({ to, children }: { to: string; children: string }) {
  */
 export function WatchCard({ items, currency, phone, className }: { items: Insight[]; currency: string; phone?: boolean; className?: string }) {
   const list = (
-    <InsightList items={items} currency={currency} empty="Rien à signaler : plafonds, échéances et relevés sont en ordre." />
+    <InsightList items={items} currency={currency} empty="Rien à signaler." />
   );
   if (phone) return <Card className={className ? `home-watch ${className}` : "home-watch"}>{list}</Card>;
   return (

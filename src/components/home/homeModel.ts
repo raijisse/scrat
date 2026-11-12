@@ -1,7 +1,6 @@
 import type { Account, AccountProjection, Allocation, AssetClass, DailyPoint, Entry, EnvelopeType, Profile, Property, PropertyUpdate } from "../../types";
 import { CLASS_LABELS } from "../../utils";
 import { accountName } from "../../utils/alerts";
-import { lastPointDate } from "../../utils/accountRecency";
 import { frenchDay, periodStart, propertyAt, type BreakdownRowKey, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
 import { fmtDayMonth, fmtSince } from "../../utils/perfDisplay";
 import { normalizeLabel } from "../../utils/mergeProfiles";
@@ -91,7 +90,6 @@ export interface PointSummary {
   total: number;
   /** Durée estimée, en minutes (≈ 15 s par solde). */
   minutes: number;
-  lastPoint: string | null;
 }
 
 const SECONDS_PER_ITEM = 15;
@@ -100,14 +98,12 @@ const SECONDS_PER_ITEM = 15;
 export function pointSummary(
   data: { accounts: Account[]; entries: Entry[]; properties: Property[]; propertyUpdates: PropertyUpdate[] },
   now: Date,
-  today: string,
 ): PointSummary {
   const items = countPointItems(data, now);
   return {
     month: MONTHS[now.getMonth()],
     ...items,
     minutes: Math.max(1, Math.ceil((items.total * SECONDS_PER_ITEM) / 60)),
-    lastPoint: lastPointDate(data.entries, data.propertyUpdates, today),
   };
 }
 
@@ -276,13 +272,6 @@ export function breakdownSub(key: BreakdownRowKey, b: PeriodBreakdown, ctx: Brea
       return list.length ? listNames(list) : undefined;
     }
   }
-}
-
-/** Les comptes ajoutés au suivi le sont-ils tous le même jour ? (« … ajoutés
- *  au suivi le 3 janv. ») */
-export function addedOn(b: PeriodBreakdown, accountHistory: Record<string, DailyPoint[]>): string | null {
-  const dates = new Set(b.addedAccountIds.map((id) => accountHistory[id]?.[0]?.date).filter(Boolean));
-  return dates.size === 1 && b.addedPropertyIds.length === 0 ? [...dates][0]! : null;
 }
 
 export interface Bar {

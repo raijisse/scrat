@@ -430,21 +430,6 @@ export function breakdownRows(b: PeriodBreakdown): BreakdownRow[] {
   return rows.filter((r) => r.value !== 0);
 }
 
-/**
- * Part de chaque nature dans la hausse, en % entiers qui somment à 100 (« ton
- * épargne explique 42 % »). null si la variation n'est pas une hausse ou si une
- * part est négative : un pourcentage d'une baisse ne se lit pas.
- */
-export function breakdownShares(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): { epargne: number; ajoutes: number; valorisation: number } | null {
-  const p = splitParts(b);
-  if (p.delta <= 0 || p.epargne < 0 || p.ajoutes < 0 || p.valorisation < 0) return null;
-  const [epargne, ajoutes, valorisation] = roundParts(
-    [(p.epargne / p.delta) * 100, (p.ajoutes / p.delta) * 100, (p.valorisation / p.delta) * 100],
-    100,
-  );
-  return { epargne, ajoutes, valorisation };
-}
-
 // ─── Récit ───────────────────────────────────────────────────────────────────
 
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];

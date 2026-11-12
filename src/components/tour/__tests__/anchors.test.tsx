@@ -13,7 +13,7 @@ describe("ancres de la visite", () => {
       <MemoryRouter>
         <NetWorthHero
           total={1000} currency="EUR" isFoyer={false} period="YTD" onPeriodChange={() => {}} parts={null}
-          sinceText="" perf={null} showPerf={false} perfPeriodLabel="" asOf="2026-11-11" netExit={null} story={null} chart={null}
+          sinceText="" perf={null} showPerf={false} perfPeriodLabel="" asOf="2026-11-11" netExit={null} chart={null}
         />
       </MemoryRouter>,
     );

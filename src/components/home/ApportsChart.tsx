@@ -4,6 +4,7 @@ import { useMoney } from "../../utils/money";
 import { usePrivacy } from "../../PrivacyContext";
 import { fmtDate } from "../../utils/format";
 import { Money } from "../Money";
+import { InfoTip } from "../ui/InfoTip";
 import { axisLabel, chartGeometry, nearestIndex, timeTicks } from "./apportsGeometry";
 import type { ChartEvent } from "./homeModel";
 import "./ApportsChart.css";
@@ -31,6 +32,9 @@ const LAYOUT = {
   compact: { gutter: 40, xAxis: 26, inset: 8, top: 14 },
 };
 const FALLBACK_WIDTH = 640; // jsdom, premier rendu
+
+/** La couche « Apports », définie une fois derrière l.icône de la légende. */
+const APPORTS_DEF = "Versements, capital remboursé et comptes ajoutés au suivi : ce que tu as mis, pas ce que ton argent a rapporté.";
 
 export function ApportsChart({ series, events = [], height = 250, compact, currency, legend = true }: Props) {
   const money = useMoney();
@@ -188,10 +192,12 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
         )}
       </div>
       {legend && (
-        <ul className="apc-legend" aria-hidden="true">
-          <li><i className="apc-sw apc-sw--line" />Patrimoine net</li>
-          <li><i className="apc-sw apc-sw--apports" />{compact ? "Apports" : "Apports (versements, capital remboursé, comptes ajoutés)"}</li>
-          <li><i className="apc-sw apc-sw--band" />Valorisation</li>
+        <ul className="apc-legend">
+          <li><i className="apc-sw apc-sw--line" aria-hidden="true" />Patrimoine net</li>
+          <li>
+            <i className="apc-sw apc-sw--apports" aria-hidden="true" />Apports <InfoTip label="Apports" text={APPORTS_DEF} />
+          </li>
+          <li><i className="apc-sw apc-sw--band" aria-hidden="true" />Valorisation</li>
         </ul>
       )}
     </div>

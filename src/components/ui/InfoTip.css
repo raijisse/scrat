@@ -1,0 +1,44 @@
+/* L'icône « i » d'une définition : discrète, alignée sur le texte qu'elle
+   suit. La zone de toucher déborde de 8 px (marge négative) pour atteindre
+   ~30 px au doigt sans décaler la ligne. */
+.ui-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -2px;
+  padding: 8px;
+  margin: -8px -6px -8px -4px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: help;
+}
+.ui-info:hover,
+.ui-info[aria-expanded="true"] {
+  color: var(--violet);
+}
+.ui-card--cta .ui-info {
+  color: var(--cta-sub);
+}
+
+.ui-info-tip {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: max-content;
+  max-width: min(280px, calc(100vw - 32px));
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-regular);
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-secondary);
+  white-space: normal;
+}
+[data-theme="geek"] .ui-info-tip {
+  border: 1px solid var(--border);
+}

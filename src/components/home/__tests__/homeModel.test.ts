@@ -6,7 +6,6 @@ import { mergeProfiles } from "../../../utils/mergeProfiles";
 import { breakdownRows, decompose } from "../../../utils/growth";
 import {
   addedEvents,
-  addedOn,
   alignPropertyUpdates,
   breakdownSub,
   classRows,
@@ -80,19 +79,8 @@ describe("pointSummary", () => {
     const s = pointSummary(
       { accounts: foyer.accounts, entries: foyer.entries, properties: foyer.properties, propertyUpdates: foyer.property_updates },
       new Date(2026, 10, 11),
-      TODAY,
     );
     expect(s).toMatchObject({ month: "novembre", accounts: 10, properties: 1, total: 11, minutes: 3 });
-    expect(s.lastPoint).toBe("2026-10-03");
-  });
-  it("« Dernier point » = la date de la phrase récit : une saisie isolée ce mois-ci n'en est pas un", () => {
-    const entries = [...foyer.entries, { ...foyer.entries[0], id: "isolee", date: "2026-11-09" }];
-    const s = pointSummary(
-      { accounts: foyer.accounts, entries, properties: foyer.properties, propertyUpdates: foyer.property_updates },
-      new Date(2026, 10, 11),
-      TODAY,
-    );
-    expect(s.lastPoint).toBe("2026-10-03");
   });
   it("itemsLabel accorde au pluriel", () => {
     expect(itemsLabel(10, 1)).toBe("10 comptes · 1 bien");
@@ -143,7 +131,6 @@ describe("cascade — libellés et géométrie", () => {
 
   it("nomme les comptes ajoutés avec leur titulaire", () => {
     expect(breakdownSub("ajoutes", b, ctx)).toBe("LDDS de Camille, LEP de Sam");
-    expect(addedOn(b, foyer.account_history)).toBe("2026-01-03");
   });
   it("liste les enveloppes des marchés et les livrets", () => {
     expect(breakdownSub("marches", b, ctx)).toBe("PEA, CTO, AV, PER, PEE");
