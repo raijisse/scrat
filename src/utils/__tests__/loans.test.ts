@@ -58,6 +58,15 @@ describe("prêts — repères", () => {
     expect(previewInsurance(fields(), { start_date: "2024-01-10", label: "Délégation", mode: "rate_on_crd", annual_rate: 0.0036 })).toBe(60);
   });
 
+  it("assurance : l'aperçu d'un prêt enregistré (avec son id) n'est pas nul", () => {
+    const demo = fields({ principal: 244_000, annual_rate: 0.015, start_date: "2021-05-20", first_payment_date: "2021-06-05" });
+    const saved = { id: "demo-pret-appartement", property_id: "bien", ...demo };
+    const period = { start_date: "2026-11-12", label: "Nouvel assureur", mode: "rate_on_crd" as const, annual_rate: 0.0008 };
+    // 0,08 %/an sur les 197 876,96 € dus avant l'échéance du 5 déc. 2026.
+    expect(previewInsurance(saved, period)).toBe(13.19);
+    expect(previewPayment(saved)).toBe(previewPayment(demo));
+  });
+
   it("correction : le ratio de la dernière correction s'applique ensuite", () => {
     const loan = { id: "L", ...fields() };
     const rows = schedule(loan);
