@@ -1515,7 +1515,6 @@ mod tests {
         orphan.entries[0].account_id = "absent".into();
         let err = ops::replace_data(s, "regis", orphan).unwrap_err();
         assert!(matches!(err, StorageError::Invalid(_)), "{err}");
-        // add_position ne vérifie pas le compte (le JSON l'écrit orpheline) : ici refusée.
         let err = ops::add_position(s, "eva", "absent".into(), "X".into(), "X".into(), 1.0, 1.0).unwrap_err();
         assert!(matches!(err, StorageError::Invalid(_)), "{err}");
         let mut update = small_data();
