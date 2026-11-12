@@ -1693,6 +1693,9 @@ mod tests {
         crate::storage::operations::apply_batch(&db, "regis", batch, day).unwrap();
         let state = Instance::read(&db).unwrap();
         assert_eq!(state.data["regis"].operations.len(), 1, "le journal fait partie du retour en JSON");
+        let eva = &state.data["eva"];
+        assert_eq!((eva.loans.len(), eva.loan_adjustments.len(), eva.loan_insurance_periods.len()), (3, 2, 2), "les prêts aussi");
+        assert!(eva.property_updates.iter().any(|u| u.crd.is_none()), "et un relevé sans CRD");
 
         let dest = TempDir::new("migrate-dump-dest");
         let target = dest.path().join("json");

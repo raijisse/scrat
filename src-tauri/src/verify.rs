@@ -374,6 +374,31 @@ mod tests {
     }
 
     #[test]
+    fn loans_are_verified_like_the_rest_and_a_tampered_loan_or_crd_is_caught() {
+        let dir = TempDir::new("verify-loans");
+        tree(dir.path());
+        assert_eq!(JsonStore::new(dir.path()).load_data("eva").unwrap().loans.len(), 3);
+        let dry = run(dir.path(), false);
+        assert!(dry.ok(), "{}", dry.render());
+        migrate(dir.path()).unwrap();
+        let after = run(dir.path(), true);
+        assert!(after.ok(), "{}", after.render());
+
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute("UPDATE loans SET principal = principal + 1 WHERE profile_id = 'eva' AND id = 'pret'", []).unwrap();
+        // CRD saisi d'un bien à crédit : sans effet sur le tableau de bord, mais une donnée.
+        conn.execute("UPDATE property_updates SET crd = NULL WHERE profile_id = 'eva' AND id = 'u1'", []).unwrap();
+        drop(conn);
+        let tampered = run(dir.path(), true);
+        assert!(!tampered.ok());
+        let found: Vec<(String, String)> = tampered.diffs.iter().map(|d| (d.what.clone(), d.path.clone())).collect();
+        assert!(found.contains(&("données de eva".into(), "$.loans[0].principal".into())), "{found:?}");
+        assert!(found.contains(&("données de eva".into(), "$.property_updates[1].crd".into())), "{found:?}");
+        // Le capital change l'échéancier, donc le CRD, l'historique et le patrimoine.
+        assert!(found.iter().any(|(what, path)| what == "tableau de bord de eva" && path.starts_with("$.history")), "{found:?}");
+    }
+
+    #[test]
     fn orphans_are_listed_and_block_the_dry_run() {
         let dir = TempDir::new("verify-orphans");
         tree(dir.path());

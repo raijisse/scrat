@@ -245,4 +245,88 @@ mod tests {
         let nw = compute_net_worth(&data, &HashMap::new(), today());
         assert_eq!(nw.total_savings, 13200.0);
     }
+
+    fn loan(id: &str, principal: f64) -> crate::loans::Loan {
+        crate::loans::Loan {
+            id: id.into(),
+            property_id: Some("prop-1".into()),
+            label: id.into(),
+            kind: crate::loans::LoanKind::Amortissable,
+            principal,
+            annual_rate: 0.035,
+            duration_months: 300,
+            start_date: NaiveDate::from_ymd_opt(2024, 1, 10).unwrap(),
+            first_payment_date: NaiveDate::from_ymd_opt(2024, 2, 5).unwrap(),
+            deferral_months: 0,
+            deferral_kind: crate::loans::DeferralKind::Partiel,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        }
+    }
+
+    fn with_statement(crd: Option<f64>) -> AppData {
+        let mut data = base_data();
+        data.properties.push(Property {
+            id: "prop-1".into(),
+            label: "Maison".into(),
+            purchase_price: 290000.0,
+            share: 0.55,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        data.property_updates.push(PropertyUpdate {
+            id: "u1".into(),
+            property_id: "prop-1".into(),
+            date: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            estimated_value: 320000.0,
+            crd,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
+        });
+        data
+    }
+
+    #[test]
+    fn with_loans_the_crd_is_their_schedule_today_and_the_share_applies_once() {
+        let mut data = with_statement(Some(245000.0));
+        let without = compute_net_worth(&data, &HashMap::new(), today());
+        assert_eq!((without.properties[0].crd, without.properties[0].crd_source), (245000.0, CrdSource::Releve));
+
+        data.loans = vec![loan("main", 200_000.0), loan("ptz", 40_000.0)];
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
+        let schedule = |l: &crate::loans::Loan| crate::loans::crd_at(l, &[], today());
+        let crd = ((schedule(&data.loans[0]) + schedule(&data.loans[1])) * 100.0).round() / 100.0;
+        assert_eq!((nw.properties[0].crd, nw.properties[0].crd_source), (crd, CrdSource::Pret));
+        assert_eq!(nw.properties[0].estimated_value, 320000.0, "la valeur reste celle du relevé");
+        assert_eq!(nw.properties[0].equity, (320000.0 - crd) * 0.55);
+        assert_eq!(nw.total, 12500.0 + nw.properties[0].equity);
+        // Le CRD saisi n'est pas touché.
+        assert_eq!(data.property_updates[0].crd, Some(245000.0));
+        // Un autre jour, un autre CRD : celui de l'échéancier à cette date.
+        let later = NaiveDate::from_ymd_opt(2030, 1, 1).unwrap();
+        assert!(compute_net_worth(&data, &HashMap::new(), later).properties[0].crd < crd);
+    }
+
+    #[test]
+    fn without_loans_a_statement_without_crd_takes_the_last_one_typed() {
+        let mut data = with_statement(Some(245000.0));
+        let mut later = data.property_updates[0].clone();
+        later.id = "u2".into();
+        later.date = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        later.estimated_value = 330000.0;
+        later.crd = None;
+        data.property_updates.push(later);
+        let nw = compute_net_worth(&data, &HashMap::new(), today());
+        assert_eq!((nw.properties[0].estimated_value, nw.properties[0].crd), (330000.0, 245000.0));
+        assert_eq!(compute_net_worth(&with_statement(None), &HashMap::new(), today()).properties[0].crd, 0.0);
+        // Et la source se lit dans le JSON.
+        let json = serde_json::to_value(&nw).unwrap();
+        assert_eq!(json["properties"][0]["crd_source"], "releve");
+    }
+
+    #[test]
+    fn a_cached_net_worth_without_crd_source_still_reads() {
+        let old = r#"{"total_savings":1.0,"total_equity":2.0,"total":3.0,"properties":[{"property_id":"p","label":"M",
+            "purchase_price":1.0,"estimated_value":1.0,"crd":0.5,"share":1.0,"equity":0.5}]}"#;
+        let nw: NetWorth = serde_json::from_str(old).unwrap();
+        assert_eq!(nw.properties[0].crd_source, CrdSource::Releve);
+    }
 }

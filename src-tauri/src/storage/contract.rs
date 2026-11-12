@@ -1084,6 +1084,51 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     let u = ops::add_property_update(s, "regis", maison.id.clone(), d, 310_000.0, Some(180_000.0)).unwrap();
     let ug = ops::add_property_update(s, "regis", garage.id.clone(), d, 21_000.0, Some(0.0)).unwrap();
     step("biens", json!([maison, garage, u, ug]), &mut check);
+    {
+        use super::loan_ops::*;
+        use crate::loans::{DeferralKind, InsuranceMode, LoanKind};
+        let fields = |principal: f64| LoanFields {
+            label: "Prêt".into(),
+            kind: LoanKind::Amortissable,
+            principal,
+            annual_rate: 0.035,
+            duration_months: 300,
+            start_date: day(2024, 1, 10),
+            first_payment_date: day(2024, 1, 31),
+            deferral_months: 0,
+            deferral_kind: DeferralKind::Partiel,
+        };
+        let insurance = |label: &str| InsuranceFields {
+            start_date: day(2024, 1, 10),
+            label: label.into(),
+            mode: InsuranceMode::Fixed,
+            monthly: Some(30.0),
+            annual_rate: None,
+        };
+        let on = |profile: &str, property: &str| LoanTarget { profile_id: profile.into(), property_id: property.into() };
+        let pret = add_loan(s, "regis", NewLoan { loan: fields(200_000.0), targets: vec![on("regis", &maison.id)], insurance: vec![insurance("Banque")] })
+            .unwrap();
+        let pret_garage = add_loan(s, "regis", NewLoan { loan: fields(10_000.0), targets: vec![on("regis", &garage.id)], insurance: vec![] }).unwrap();
+        let adj = add_loan_adjustment(s, "regis", NewAdjustment { loan_id: pret.id.clone(), date: d, outstanding: 150_000.0 }, d).unwrap();
+        let ins = add_loan_insurance(s, "regis", NewInsurance { loan_id: pret.id.clone(), period: insurance("Délégation") }).unwrap();
+        let ins2 = update_loan_insurance(s, "regis", &ins.id, insurance("Délégation Lemoine")).unwrap();
+        let edited = update_loan(s, "regis", &pret.id, LoanEdit { loan: fields(210_000.0) }).unwrap();
+        let without_crd = ops::add_property_update(s, "regis", maison.id.clone(), d, 311_000.0, Some(1.0)).unwrap();
+        step("prêts", json!([pret, pret_garage, adj, ins, ins2, edited, without_crd]), &mut check);
+        delete_loan_adjustment(s, "regis", &adj.id).unwrap();
+        delete_loan_insurance(s, "regis", &ins.id).unwrap();
+        step("correction et assurance retirées", json!(null), &mut check);
+        let eva_maison = ops::add_property(s, "eva", "Maison".into(), 300_000.0, 0.5).unwrap();
+        let common = add_loan(
+            s,
+            "eva",
+            NewLoan { loan: fields(100_000.0), targets: vec![on("eva", &eva_maison.id), on("regis", &maison.id)], insurance: vec![] },
+        )
+        .unwrap();
+        step("prêt commun", json!(common), &mut check);
+        delete_loan(s, "regis", &common.id).unwrap();
+        step("prêt commun supprimé", json!(null), &mut check);
+    }
     step("bien supprimé", json!(ops::delete_property(s, "regis", &garage.id).unwrap()), &mut check);
     step("badge", json!([ops::unlock_badge(s, "regis", "first".into(), d).unwrap(), ops::unlock_badge(s, "regis", "first".into(), d).unwrap()]), &mut check);
     ops::set_currency(s, "eva", "USD".into()).unwrap();

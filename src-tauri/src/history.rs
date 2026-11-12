@@ -1028,6 +1028,61 @@ mod tests {
     }
 
     #[test]
+    fn equity_series_with_a_loan_uses_the_schedule_at_every_point_up_to_today() {
+        let mut data = base_data();
+        data.properties.push(Property {
+            id: "prop-1".into(),
+            label: "Maison".into(),
+            purchase_price: 300000.0,
+            share: 0.5,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        });
+        for (id, date, value, crd) in [("u1", "2025-01-01", 300000.0, 250000.0), ("u2", "2026-01-01", 320000.0, 240000.0)] {
+            data.property_updates.push(PropertyUpdate {
+                id: id.into(),
+                property_id: "prop-1".into(),
+                date: d(date),
+                estimated_value: value,
+                crd: Some(crd),
+                modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+                operation_id: None,
+            });
+        }
+        let loan = crate::loans::Loan {
+            id: "main".into(),
+            property_id: Some("prop-1".into()),
+            label: "Prêt".into(),
+            kind: crate::loans::LoanKind::Amortissable,
+            principal: 200_000.0,
+            annual_rate: 0.035,
+            duration_months: 300,
+            start_date: d("2024-01-10"),
+            first_payment_date: d("2024-02-05"),
+            deferral_months: 0,
+            deferral_kind: crate::loans::DeferralKind::Partiel,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        };
+        data.loans.push(loan.clone());
+        let today = d("2026-11-12");
+        let s = equity_series("prop-1", &data, today);
+        let crd = |date: &str| crate::loans::crd_at(&loan, &[], d(date));
+        // Relevés : valeur saisie − échéancier (le CRD saisi est ignoré).
+        assert_eq!(s.value_at(d("2025-01-01")), Some((300000.0 - crd("2025-01-01")) * 0.5));
+        assert_eq!(s.value_at(d("2026-01-01")), Some((320000.0 - crd("2026-01-01")) * 0.5));
+        // Échéances : valeur interpolée (ou à plat) − échéancier.
+        assert_eq!(s.value_at(d("2026-03-05")), Some((320000.0 - crd("2026-03-05")) * 0.5));
+        assert_eq!(s.value_at(d("2024-06-05")), Some((300000.0 - crd("2024-06-05")) * 0.5));
+        // Aujourd'hui : le patrimoine net du jour.
+        assert_eq!(s.value_at(today), Some((320000.0 - crd("2026-11-12")) * 0.5));
+        // Pas d'échéance après aujourd'hui : la courbe s'arrête à plat.
+        assert_eq!(s.value_at(d("2030-01-01")), s.value_at(today));
+        // Sans relevé : le prix d'achat moins l'échéancier.
+        data.property_updates.clear();
+        let s = equity_series("prop-1", &data, today);
+        assert_eq!(s.value_at(d("2025-02-05")), Some((300000.0 - crd("2025-02-05")) * 0.5));
+    }
+
+    #[test]
     fn equity_series_unknown_property_returns_empty() {
         let data = base_data();
         let s = equity_series("nonexistent", &data, d("2026-11-12"));

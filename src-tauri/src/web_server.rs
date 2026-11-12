@@ -1860,6 +1860,147 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn loan_routes_are_owner_only_and_mapped_to_http_statuses() {
+        let t = TestServer::new("loans-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let maison = ops::add_property(t.store(), "regis", "Maison".into(), 300_000.0, 1.0).unwrap();
+        ops::add_property_update(t.store(), "regis", maison.id.clone(), NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(), 310_000.0, Some(190_000.0))
+            .unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let loan = |principal: f64| {
+            format!(
+                r#"{{"label":"Prêt principal","kind":"amortissable","principal":{principal},"annual_rate":0.035,
+                    "duration_months":300,"start_date":"2024-01-10","first_payment_date":"2024-02-05"}}"#
+            )
+        };
+        let create = |principal: f64, property: &str| {
+            format!(
+                r#"{{"loan":{},"targets":[{{"profile_id":"regis","property_id":"{property}"}}],
+                    "insurance":[{{"start_date":"2024-01-10","label":"Banque","mode":"fixed","monthly":45}}]}}"#,
+                loan(principal)
+            )
+        };
+
+        let (status, body) = call(owner_req("POST", "/api/loan/regis", &create(200_000.0, &maison.id))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let created: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        assert_eq!(created["property_id"], maison.id.as_str());
+        let (_, body) = call(get_as("/api/all/regis", "owner-token")).await;
+        let all: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(all["loans"][0]["loan"]["id"], id.as_str());
+        assert_eq!(all["loans"][0]["view"]["monthly_payment"], 1001.25);
+        assert_eq!(all["loans"][0]["insurance_periods"][0]["monthly"], 45.0);
+        assert_eq!(all["property_updates"][0]["crd_source"], "pret");
+        assert_eq!(all["net_worth"]["properties"][0]["crd_source"], "pret");
+        let period = all["loans"][0]["insurance_periods"][0]["id"].as_str().unwrap().to_string();
+
+        // Lecture seule : aucune écriture de prêt.
+        for (method, uri) in [
+            ("POST", "/api/loan/regis".to_string()),
+            ("PUT", format!("/api/loan/regis/{id}")),
+            ("DELETE", format!("/api/loan/regis/{id}")),
+            ("POST", "/api/loan-adjustment/regis".to_string()),
+            ("DELETE", "/api/loan-adjustment/regis/x".to_string()),
+            ("POST", "/api/loan-insurance/regis".to_string()),
+            ("PUT", format!("/api/loan-insurance/regis/{period}")),
+            ("DELETE", format!("/api/loan-insurance/regis/{period}")),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(create(1.0, &maison.id)))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+
+        let before = t.store().load_data("regis").unwrap();
+        for (method, uri, body, status) in [
+            ("POST", "/api/loan/regis".to_string(), create(0.0, &maison.id), StatusCode::BAD_REQUEST),
+            ("POST", "/api/loan/regis".to_string(), create(1.0, "inconnu"), StatusCode::BAD_REQUEST),
+            ("POST", "/api/loan/zoe".to_string(), create(1.0, &maison.id), StatusCode::NOT_FOUND),
+            ("PUT", "/api/loan/regis/zzz".to_string(), format!(r#"{{"loan":{}}}"#, loan(1.0)), StatusCode::NOT_FOUND),
+            ("PUT", format!("/api/loan/regis/{id}"), format!(r#"{{"loan":{}}}"#, loan(-1.0)), StatusCode::BAD_REQUEST),
+            ("DELETE", "/api/loan/eva/zzz".to_string(), String::new(), StatusCode::NOT_FOUND),
+            (
+                "POST",
+                "/api/loan-adjustment/regis".to_string(),
+                format!(r#"{{"loan_id":"{id}","date":"2999-01-01","outstanding":1}}"#),
+                StatusCode::BAD_REQUEST,
+            ),
+            ("DELETE", "/api/loan-adjustment/regis/zzz".to_string(), String::new(), StatusCode::NOT_FOUND),
+            (
+                "POST",
+                "/api/loan-insurance/regis".to_string(),
+                format!(r#"{{"loan_id":"{id}","start_date":"2026-12-01","label":"Délégation","mode":"rate_on_crd"}}"#),
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            let (got, text) = call(owner_req(method, &uri, &body)).await;
+            assert_eq!(got, status, "{method} {uri} {body} → {text}");
+        }
+        let (_, text) = call(owner_req("POST", "/api/loan/regis", &create(0.0, &maison.id))).await;
+        assert!(text.contains("montant emprunté"), "message en français : {text}");
+        let after = t.store().load_data("regis").unwrap();
+        assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap(), "refus : rien d'écrit");
+
+        // Correction, changement d'assurance, modification, puis suppressions.
+        let (status, body) = call(owner_req(
+            "POST",
+            "/api/loan-adjustment/regis",
+            &format!(r#"{{"loan_id":"{id}","date":"2026-09-30","outstanding":180000}}"#),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let adjustment: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let (status, body) = call(owner_req(
+            "POST",
+            "/api/loan-insurance/regis",
+            &format!(r#"{{"loan_id":"{id}","start_date":"2026-12-01","label":"Délégation","mode":"rate_on_crd","annual_rate":0.0012}}"#),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let switched: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let (status, body) = call(owner_req(
+            "PUT",
+            &format!("/api/loan-insurance/regis/{}", switched["id"].as_str().unwrap()),
+            r#"{"start_date":"2026-12-01","label":"Délégation Lemoine","mode":"fixed","monthly":12.5}"#,
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(owner_req("PUT", &format!("/api/loan/regis/{id}"), &format!(r#"{{"loan":{}}}"#, loan(210_000.0)))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let data = t.store().load_data("regis").unwrap();
+        assert_eq!(data.loans[0].principal, 210_000.0);
+        assert_eq!(data.loan_insurance_periods.len(), 2);
+        assert_eq!(data.loan_insurance_periods[1].label, "Délégation Lemoine");
+        let adjustment_id = adjustment["id"].as_str().unwrap();
+        assert_eq!(call(owner_req("DELETE", &format!("/api/loan-adjustment/regis/{adjustment_id}"), "")).await.0, StatusCode::OK);
+        assert_eq!(call(owner_req("DELETE", &format!("/api/loan-insurance/regis/{period}"), "")).await.0, StatusCode::OK);
+        assert_eq!(call(owner_req("DELETE", &format!("/api/loan/regis/{id}"), "")).await.0, StatusCode::OK);
+        assert_eq!(call(owner_req("DELETE", &format!("/api/loan/regis/{id}"), "")).await.0, StatusCode::NOT_FOUND);
+        let (_, body) = call(get_as("/api/all/regis", "owner-token")).await;
+        let all: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(all["loans"], serde_json::json!([]));
+        assert_eq!(all["property_updates"][0]["crd"], 190_000.0, "prêt supprimé : le CRD saisi revient");
+        assert_eq!(all["property_updates"][0]["crd_source"], "releve");
+        let data = t.store().load_data("regis").unwrap();
+        assert!(data.loans.is_empty() && data.loan_adjustments.is_empty() && data.loan_insurance_periods.is_empty());
+    }
+
+    #[tokio::test]
     async fn put_and_delete_profile_routes() {
         let t = TestServer::new("profiles-put-delete");
         let dir = t.data_dir();
