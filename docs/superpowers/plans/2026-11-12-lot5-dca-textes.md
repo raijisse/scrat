@@ -87,3 +87,16 @@ une phrase. Méthode :
 4. Les tests qui vérifient des textes sont adaptés, pas supprimés.
 
 Les nouveaux écrans des opérations et du prêt sont aussi concernés.
+
+Passe faite (T, 12/11) — 41 écrans et feuilles de la démo, bureau et téléphone : −13 % de mots visibles
+(4 958 → 4 322 au bureau, 3 713 → 3 227 au téléphone ; feuille Foyer fiscal 216 → 47, Réglages 154 → 102,
+fiche bien 241 → 204, liste Patrimoine 240 → 187). 114 textes relevés : 38 retirés, 14 derrière l'icône
+« i », 40 raccourcis, 22 gardés (règle fiscale ou légale, conséquence d'une suppression, effet chez un
+co-propriétaire, format exigé).
+- `CardHeader`, `Field` (Réglages, foyer) et `SettingRow` ont un prop `info` : l'icône suit le libellé,
+  hors du titre ou du `<label>`, qui gardent leur nom accessible.
+- Sous-titres de groupe et nom long de l'enveloppe retirés de Patrimoine ; formule de la part nette, coût
+  total du prêt, « brut, estimé », hypothèses de projection et définitions du foyer fiscal derrière « i » ;
+  états vides réduits à leur titre ; dates de décembre avec l'année.
+- Aperçu « Changer d'assurance » : il affichait 0 € pour un prêt enregistré (l'id du prêt écrasait celui
+  de l'aperçu, la période n'était plus appliquée) ; corrigé, 13,19 € à 0,08 % sur le prêt de démo.
