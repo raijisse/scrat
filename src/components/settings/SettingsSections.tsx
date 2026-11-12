@@ -45,7 +45,7 @@ export function AppearanceSettings() {
           ]}
         />
       </SettingRow>
-      <SettingRow label="Taille de l'interface" desc="Agrandit ou resserre tout l'écran.">
+      <SettingRow label="Taille de l'interface">
         <Segmented<UiScale>
           variant="ui"
           block
@@ -79,11 +79,11 @@ export function CurrencySettings() {
   };
   return (
     <Card>
-      <CardHeader title="Devise" sub="Celle dans laquelle ce profil est affiché." />
+      <CardHeader title="Devise" />
       <SettingRow
         label="Devise du profil"
         htmlFor="settings-currency"
-        desc="Les cours des titres cotés dans une autre devise sont convertis. Les soldes que tu saisis ne le sont pas : changer de devise ne recalcule pas tes montants."
+        desc="Les cours étrangers sont convertis, pas les soldes saisis."
       >
         {write.reason === "foyer" ? (
           <Button variant="secondary" onClick={() => write.chooseProfile()}>
@@ -106,7 +106,7 @@ export function CurrencySettings() {
         )}
       </SettingRow>
       {write.reason === "foyer" && (
-        <p className="set-note">Le foyer additionne ses profils : ils doivent partager la même devise.</p>
+        <p className="set-note">En foyer, tous les profils partagent la même devise.</p>
       )}
       {error && (
         <p className="fld-error" role="alert">
@@ -135,10 +135,7 @@ export function FoyerSettings() {
           {fmtNumber(household.parts)} parts
         </p>
       ) : (
-        <p className="set-lead">
-          Aucun foyer configuré. Il sert à estimer ton taux marginal d'imposition (TMI) et l'impôt économisé par tes
-          versements PER.
-        </p>
+        <p className="set-lead">Aucun foyer configuré.</p>
       )}
       <div className="set-actions">
         <Link className="btn-secondary ui-btn" to="/fiscalite">
@@ -177,7 +174,7 @@ export function ServerSettings() {
   };
   return (
     <Card>
-      <CardHeader title="Serveur" sub="Là où vivent tes données." />
+      <CardHeader title="Serveur" />
       {isTauri ? (
         <SettingRow label="Adresse" desc={peer ? peer.url : "Serveur intégré à cette app."}>
           <Button variant="secondary" onClick={() => setOpen(true)}>
@@ -189,7 +186,7 @@ export function ServerSettings() {
           label="Connexion"
           desc={
             <>
-              Cet appareil est connecté à <span className="set-mono">{window.location.host}</span> avec un code d'accès.
+              Connecté à <span className="set-mono">{window.location.host}</span>.
             </>
           }
         >

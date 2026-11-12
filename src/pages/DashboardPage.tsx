@@ -21,19 +21,17 @@ import {
   classRows,
   envelopeRows,
   HOME_PERIODS,
+  heroPeriodLabel,
   homeWindow,
   longDate,
   periodComplement,
   pointSummary,
-  sinceLabel,
 } from "../components/home/homeModel";
 import { buildInsights } from "../utils/alerts";
 import { todayLocalIso } from "../utils/dates";
 import {
   apportsSeries,
   decompose,
-  frenchDay,
-  narrative,
   PERF_KEY,
   splitParts,
   valuationKind,
@@ -101,17 +99,9 @@ export function DashboardPage() {
   );
 
   const point = useMemo(
-    () => pointSummary({ accounts, entries, properties, propertyUpdates }, new Date(`${today}T12:00:00`), today),
+    () => pointSummary({ accounts, entries, properties, propertyUpdates }, new Date(`${today}T12:00:00`)),
     [accounts, entries, properties, propertyUpdates, today],
   );
-  // La phrase récit part du « dernier point » (lastPointDate), le même que
-  // celui de la carte du point : les deux phrases citent la même date.
-  const base = point.lastPoint;
-  const story = useMemo(() => {
-    if (!base || !history.length || base >= today) return null;
-    return narrative(decompose(data, base, today), `Depuis ton point du ${frenchDay(base, base.slice(0, 4) !== today.slice(0, 4))}`);
-  }, [data, base, history.length, today]);
-
   const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
   const insights = useMemo(
     () =>
@@ -201,7 +191,7 @@ export function DashboardPage() {
           <EmptyState
             icon="spark"
             title="Commence par ajouter un compte"
-            body="Un livret, un PEA, une assurance-vie… Scrat suit ensuite ce que tu épargnes et ce que ton argent rapporte. Tu peux aussi reprendre un historique depuis un fichier CSV."
+            body="Un livret, un PEA, une assurance-vie… ou un historique depuis un fichier CSV."
             action={
               <div className="home-empty-actions">
                 <Button variant="primary" icon="plus" onClick={() => setAdding(true)} disabled={write.reason === "offline"}>
@@ -229,7 +219,6 @@ export function DashboardPage() {
         compact
         icon="trend"
         title="Fais ton premier point pour voir ta courbe"
-        body="La courbe se dessine dès ton deuxième relevé."
         action={
           <Button variant="secondary" onClick={() => navigate("/point")}>
             Faire le point
@@ -245,13 +234,12 @@ export function DashboardPage() {
       period={period}
       onPeriodChange={setPeriod}
       parts={parts}
-      sinceText={sinceLabel(from, to)}
+      sinceText={heroPeriodLabel(period, today, firstDate)}
       perf={perf}
       showPerf={hasPlacements}
       perfPeriodLabel={period === "YTD" ? `en ${today.slice(0, 4)}` : periodComplement(period, from, to)}
       asOf={today}
       netExit={tax > 0 ? { value: total - tax, tax } : null}
-      story={story}
       chart={chart}
       phone={isPhone}
       onSplitOpen={isPhone && b ? () => setCascadeOpen(true) : undefined}
@@ -292,9 +280,8 @@ export function DashboardPage() {
             open={cascadeOpen}
             onClose={() => setCascadeOpen(false)}
             title={<RichText parts={breakdownTitle(b, period)} currency={currency} />}
-            description="Ce que tu as mis, ce qui a été ajouté, ce que ton argent a rapporté."
           >
-            <GrowthBreakdown b={b} period={period} ctx={ctx} accountHistory={accountHistory} currency={currency} embedded />
+            <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} embedded />
           </Sheet>
         )}
         {overlays}
@@ -308,7 +295,7 @@ export function DashboardPage() {
       {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
       {hero}
       <div className="ui-grid ui-grid--split ui-grid--eqh">
-        {b && <GrowthBreakdown b={b} period={period} ctx={ctx} accountHistory={accountHistory} currency={currency} className="ui-span-7" />}
+        {b && <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} className="ui-span-7" />}
         <div className={`ui-stack home-side ${b ? "ui-span-5" : "ui-span-12"}`}>
           <PointCta summary={point} names={memberNames} today={today} />
           <WatchCard items={insights} currency={currency} />

@@ -7,7 +7,6 @@ import { localIsoDate } from "../../utils/dates";
 import { lastCash } from "../../utils/cash";
 import { propertyAt, roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
 import { crdMonthlyDrop } from "../../utils/projections";
-import type { RichText } from "../../utils/richText";
 
 /**
  * « Faire le point » pas à pas : quelles étapes, dans quel ordre, avec quelles
@@ -430,23 +429,6 @@ export function quasiStable(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "va
 export function propertyShares(b: Pick<PeriodBreakdown, "capitalRembourse" | "reval">): { rembourse: number; reval: number } {
   const [rembourse, reval] = roundParts([b.capitalRembourse, b.reval], b.capitalRembourse + b.reval);
   return { rembourse, reval };
-}
-
-/** Lecture en une phrase, quand une cause domine (≥ 80 % de la hausse). */
-export function interpretation(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): RichText | null {
-  const p = splitParts(b);
-  if (p.delta > 0 && p.epargne >= 0.8 * p.delta && p.valorisation >= 0) {
-    return ["Ce mois-ci, c'est ton épargne qui fait avancer le patrimoine : le marché n'y est presque pour rien."];
-  }
-  if (p.delta > 0 && p.valorisation >= 0.8 * p.delta && p.epargne >= 0) {
-    return ["Ce mois-ci, ce sont surtout les marchés qui font avancer le patrimoine."];
-  }
-  if (p.valorisation < 0 && p.epargne > 0) {
-    return p.delta >= 0
-      ? ["Les marchés ont reculé, mais ton épargne a plus que compensé."]
-      : ["Les marchés ont reculé ; ton épargne a amorti une partie de la baisse."];
-  }
-  return null;
 }
 
 export interface RecapRow {

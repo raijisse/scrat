@@ -10,6 +10,7 @@ import { todayLocalIso } from "./dates";
  * chargées, triées par urgence. Ambre = une action est attendue ; violet = une
  * information (échéance proche, plafond presque plein) ; « ok » = échéance
  * atteinte, en violet elle aussi — jamais en vert, réservé à la performance.
+ * Chaque élément : un titre et UNE ligne (l'essentiel, pas d'explication).
  */
 
 export type InsightTone = "warn" | "info" | "ok";
@@ -102,6 +103,12 @@ function monthLabel(iso: string): string {
   return `${MONTHS_SHORT[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 }
 
+/** « A », « A et B », « A, B et C », « A, B, C et 2 autres ». */
+function listFr(names: string[], max = 3): string {
+  if (names.length > max) return `${names.slice(0, max).join(", ")} et ${names.length - max} autre${names.length - max > 1 ? "s" : ""}`;
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
+}
+
 interface Ranked extends Insight {
   rank: number;
 }
@@ -127,10 +134,10 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const room = capped
       .filter((x) => x.account_id !== e.account_id && ownerOf(x.account_id) === ownerOf(e.account_id) && x.pct < 100 && x.basis === "balance")
       .sort((a, b) => b.remaining - a.remaining)[0];
-    const body: RichText = [{ money: e.basis_amount }, " pour un plafond de ", { money: e.plafond! }, "."];
-    if (room) {
-      body.push(" Les prochains versements iront sur le ", name(room.account_id, room.label), " (", { money: room.remaining }, " de marge).");
-    }
+    // L'essentiel est où verser ensuite ; à défaut, le dépassement.
+    const body: RichText = room
+      ? ["Verse plutôt sur le ", name(room.account_id, room.label), " (", { money: room.remaining }, " de marge)."]
+      : [{ money: e.basis_amount }, " pour un plafond de ", { money: e.plafond! }, "."];
     out.push({
       id: `ceiling-full:${e.account_id}`,
       tone: "warn",
@@ -149,8 +156,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   const year = today.slice(0, 4);
   const yearEndSoon = daysBetween(today, `${year}-12-31`) <= 92;
   const perExample: RichText = tmi
-    ? [{ money: 1000 }, " versés = ", { money: 1000 * tmi }, ` d'impôt en moins (TMI ${fmtPct(tmi, { ratio: true, decimals: 0 })}).`]
-    : ["chaque versement sur le PER réduit le revenu imposable."];
+    ? [{ money: 1000 }, " versés = ", { money: 1000 * tmi }, ` d'impôt en moins (TMI ${fmtPct(tmi, { ratio: true, decimals: 0 })})`]
+    : ["Chaque versement réduit le revenu imposable"];
   // En foyer, chaque profil apporte le même statut de foyer : un seul élément.
   const households = [...new Map(data.ceiling_status.map((c) => [c.household_id, c])).values()];
   let perShown = false;
@@ -167,7 +174,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       tone: yearEndSoon ? "warn" : "info",
       icon: "fisc",
       title: ["PER : ", { money: remaining }, ` encore déductibles en ${year}`],
-      body: ["Avant le 31 déc., ", ...perExample, ...(estimated ? [" Plafond estimé."] : [])],
+      body: [...perExample, estimated ? " · plafond estimé." : "."],
       href: "/fiscalite",
       rank: 20,
     });
@@ -178,8 +185,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       id: "per-deadline",
       tone: "info",
       icon: "fisc",
-      title: ["PER : versements déductibles jusqu'au 31 déc."],
-      body: ["Avant la fin de l'année, ", ...perExample, " Renseigne ton plafond pour savoir ce qui reste."],
+      title: [`PER : versements déductibles jusqu'au 31 déc. ${year}`],
+      body: [...perExample, "."],
       href: "/fiscalite",
       rank: 20,
     });
@@ -197,21 +204,17 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       tone: "warn",
       icon: "refresh",
       title: [`${name(r.accountId, r.accountId)} : pas mis à jour depuis ${months} mois`],
-      body: [`Dernier relevé le ${fmtSince(r.lastEntryDate!, "")}. Sa valeur a pu changer depuis.`],
+      body: [`Dernier relevé le ${fmtSince(r.lastEntryDate!)}.`],
       href: "/point",
       rank: 30,
     });
   } else if (stale.length > 1) {
-    const list = stale
-      .slice(0, 3)
-      .map((r) => `${name(r.accountId, r.accountId)} (${fmtSince(r.lastEntryDate!, today)})`)
-      .join(", ");
     out.push({
       id: "stale:many",
       tone: "warn",
       icon: "refresh",
       title: [`${stale.length} comptes pas mis à jour depuis plus de 2 mois`],
-      body: [`${list}${stale.length > 3 ? "…" : ""}. Le prochain point les remet à jour.`],
+      body: [`${listFr(stale.map((r) => name(r.accountId, r.accountId)))}.`],
       href: "/point",
       rank: 30,
     });
@@ -231,12 +234,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       tone: pct >= 100 ? "warn" : "info",
       icon: "layers",
       title: [`PEA + PEA-PME${who ? ` ${ofName(who)}` : ""} : ${pct >= 100 ? "plafond commun atteint" : `${fmtPct(Math.floor(pct), { decimals: 0 })} du plafond commun`}`],
-      body: [
-        { money: used },
-        " versés sur ",
-        { money: PEA_PME_COMBINED_CEILING },
-        " de plafond partagé entre les deux plans.",
-      ],
+      body: [{ money: used }, " versés sur ", { money: PEA_PME_COMBINED_CEILING }, "."],
       href: "/fiscalite",
       rank: 35,
     });
@@ -249,9 +247,9 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const label = name(m.account_id, m.envelope_type === "pea" ? "PEA" : "Assurance-vie");
     const yrs = m.maturity_years;
     const what = m.envelope_type === "assurance_vie"
-      ? "Ensuite, abattement annuel de 4 600 € sur les gains retirés (9 200 € pour un couple)."
+      ? " : abattement de 4 600 €/an sur les gains retirés (9 200 € en couple)"
       : m.envelope_type === "pea" || m.envelope_type === "pea_pme"
-        ? "Ensuite, un retrait ne clôt plus le plan et les gains ne paient que les prélèvements sociaux."
+        ? " : gains soumis aux seuls prélèvements sociaux"
         : "";
     if (!m.matured && m.months_remaining != null && m.months_remaining <= 12) {
       out.push({
@@ -259,7 +257,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         tone: "info",
         icon: "clock",
         title: [`${label} : ${yrs} ans dans ${m.months_remaining} mois`],
-        body: [`Le ${fmtSince(m.maturity_date, "")}. ${what}`.trim()],
+        body: [`Le ${fmtSince(m.maturity_date)}${what}.`],
         href: acctHref(m.account_id),
         rank: 50,
       });
@@ -269,7 +267,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         tone: "ok",
         icon: "check",
         title: [`${label} : ${yrs} ans atteints`],
-        body: [`Depuis le ${fmtSince(m.maturity_date, "")}. ${what}`.trim()],
+        body: [`Depuis le ${fmtSince(m.maturity_date)}${what}.`],
         href: acctHref(m.account_id),
         rank: 70,
       });
@@ -284,8 +282,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     // rythme que la date de la fiche (estimated_target_date du serveur).
     const proj = data.projection.per_account.find((p) => p.account_id === e.account_id);
     const pace = proj ? proj.monthly_avg_contribution + Math.max(0, proj.monthly_avg_gain ?? 0) : 0;
-    const body: RichText = ["Encore ", { money: e.remaining }, " de marge."];
-    if (pace > 0) body.push(` Au rythme actuel, plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}.`);
+    const body: RichText = ["Encore ", { money: e.remaining }, " de marge"];
+    body.push(pace > 0 ? ` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))} au rythme actuel.` : ".");
     out.push({
       id: `ceiling-near:${e.account_id}`,
       tone: "info",

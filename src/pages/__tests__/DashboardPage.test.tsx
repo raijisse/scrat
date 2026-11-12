@@ -137,24 +137,25 @@ describe("Accueil — héros", () => {
     expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
     expect(norm(hero.querySelector(".ui-delta-chip")?.textContent)).toBe("+48 926 €");
     expect(hero.querySelector(".ui-delta-chip .money-pos")).toBeNull();
-    expect(within(hero).getByText("depuis le 1er janvier, dont :")).toBeInTheDocument();
+    expect(within(hero).getByText("depuis le 1er janvier 2026")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
     expect(legend).toContain("Épargne versée20 754 €");
     expect(legend).toContain("Comptes ajoutés16 853 €");
     expect(legend).toContain("Valorisation+11 319 €");
   });
 
-  it("raconte ce qui a changé depuis le dernier point (phrase récit)", () => {
+  it("pas de phrase récit sous le chiffre : le récit vit dans le récap du point", () => {
     renderHome();
-    const story = document.querySelector(".nwh-story");
-    expect(norm(story?.textContent)).toMatch(/^Depuis ton point du 3 octobre, ton patrimoine/);
+    const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
+    expect(hero.textContent).not.toMatch(/Depuis ton point/);
+    expect(document.querySelector(".ui-narrative")).toBeNull();
   });
 
   it("change de période : variation, rendement et libellés suivent, le choix est mémorisé", () => {
     renderHome();
     fireEvent.click(screen.getByRole("tab", { name: "Tout" }));
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
-    expect(within(hero).getByText("depuis le 3 janvier 2025, dont :")).toBeInTheDocument();
+    expect(within(hero).getByText("depuis le 3 janvier 2025")).toBeInTheDocument();
     expect(localStorage.getItem("scrat.home.period")).toBe("Tout");
     // Le rendement dit toujours sa période réelle, jamais « depuis l'origine ».
     expect(hero.querySelector(".ui-perf")?.textContent).toMatch(/cumulé depuis le/);
@@ -165,7 +166,7 @@ describe("Accueil — héros", () => {
     renderHome();
     expect(screen.queryByRole("button", { name: /Net\*/ })).toBeNull();
     const link = screen.getByRole("link", { name: /Net de sortie/ });
-    expect(norm(link.textContent)).toMatch(/Net de sortie 249 289 € · après 1 851 € d'impôt latent estimé/);
+    expect(norm(link.textContent)).toMatch(/Net de sortie 249 289 € · 1 851 € d'impôt latent estimé/);
     fireEvent.click(link);
     expect(screen.getByTestId("where")).toHaveTextContent("/fiscalite");
   });
@@ -194,13 +195,13 @@ describe("Accueil — cartes", () => {
     expect(within(card).getByText("Comptes ajoutés au suivi")).toBeInTheDocument();
     expect(within(card).getByText("LDDS de Camille, LEP de Sam")).toBeInTheDocument();
     expect(norm(card.textContent)).toContain("+48 926 €");
-    expect(card.querySelector(".gb-foot")?.textContent).toMatch(/Ton épargne explique 42 %/);
+    expect(card.querySelector(".gb-foot")).toBeNull();
   });
 
   it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
     renderHome();
     expect(screen.getByRole("heading", { name: "Point de novembre" })).toBeInTheDocument();
-    expect(screen.getByText(/11 soldes à mettre à jour · environ 3 min\. Dernier point le 3 oct\.$/)).toBeInTheDocument();
+    expect(screen.getByText("11 soldes à mettre à jour · environ 3 min")).toBeInTheDocument();
     expect(screen.getByText("10 comptes · 1 bien")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/point");

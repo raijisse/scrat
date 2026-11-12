@@ -131,13 +131,8 @@ function useAutofocus(key: string) {
   return ref;
 }
 
-/** « 3 oct. », avec l'année si elle n'est pas celle du jour. */
-export function shortDate(iso: string, today: string): string {
-  const s = fmtDate(iso);
-  return iso.slice(0, 4) === today.slice(0, 4) ? s.replace(/\s\d{4}$/, "") : s;
-}
-const was = (d: string | null, today: string) => (d ? `au ${shortDate(d, today)}` : "dernier relevé");
-const sinceLabel = (d: string | null, today: string) => (d ? `Dont versé depuis le ${shortDate(d, today)}` : "Dont versé");
+const was = (d: string | null) => (d ? `au ${fmtDate(d)}` : "dernier relevé");
+const sinceLabel = (d: string | null) => (d ? `Dont versé depuis le ${fmtDate(d)}` : "Dont versé");
 
 interface FormProps<S extends PointStep, D extends StepDraft> {
   step: S;
@@ -185,8 +180,8 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
       <Field
         id={`pt-${step.key}-bal`}
         main
-        label={`Solde au ${shortDate(today, today)}`}
-        aside={<>{was(step.lastDate, today)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        label={`Solde au ${fmtDate(today)}`}
+        aside={<>{was(step.lastDate)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
         value={draft.balance}
         onChange={(raw) => onDraft({ ...draft, balance: raw })}
         inputRef={ref}
@@ -204,7 +199,7 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
       </Field>
       <Field
         id={`pt-${step.key}-contrib`}
-        label={sinceLabel(step.lastDate, today)}
+        label={sinceLabel(step.lastDate)}
         aside="modifiable"
         value={shown}
         onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
@@ -225,15 +220,13 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
         <Callout tone="warn" icon="alert">
           {step.ceiling.basis === "deposits" ? (
             <>
-              Ce versement porterait le cumul versé au-delà du plafond de{" "}
-              <Money value={step.ceiling.plafond} currency={currency} /> (de <Money value={over} currency={currency} />). Vérifie
-              le montant.
+              Versement au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+              <Money value={over} currency={currency} />) : vérifie le montant.
             </>
           ) : (
             <>
-              Ce versement porterait le solde au-delà du plafond de{" "}
-              <Money value={step.ceiling.plafond} currency={currency} /> (de <Money value={over} currency={currency} />). Vérifie
-              le montant : seuls les intérêts peuvent dépasser le plafond.
+              Solde au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+              <Money value={over} currency={currency} />) : seuls les intérêts peuvent le dépasser.
             </>
           )}
         </Callout>
@@ -300,8 +293,8 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
       <Field
         id={`pt-${step.key}-cash`}
         main
-        label={`Liquidités au ${shortDate(today, today)}`}
-        aside={<>{was(step.lastDate, today)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        label={`Liquidités au ${fmtDate(today)}`}
+        aside={<>{was(step.lastDate)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
         value={draft.cash}
         onChange={(raw) => onDraft({ ...draft, cash: raw })}
         inputRef={ref}
@@ -332,7 +325,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
       {draft.open && (
         <Field
           id={`pt-${step.key}-contrib`}
-          label={sinceLabel(step.lastDate, today)}
+          label={sinceLabel(step.lastDate)}
           aside="un dividende n'en est pas"
           value={shown}
           onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
@@ -396,7 +389,7 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         id={`pt-${step.key}-value`}
         main
         label="Valeur estimée"
-        aside={<>{was(step.lastDate, today)} : <Money value={step.lastValue} currency={currency} /></>}
+        aside={<>{was(step.lastDate)} : <Money value={step.lastValue} currency={currency} /></>}
         value={draft.value}
         onChange={(raw) => onDraft({ ...draft, value: raw })}
         inputRef={ref}
@@ -404,7 +397,7 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
       <Field
         id={`pt-${step.key}-crd`}
         label="Capital restant dû"
-        aside={<>{was(step.lastDate, today)} : <Money value={step.lastCrd} currency={currency} /></>}
+        aside={<>{was(step.lastDate)} : <Money value={step.lastCrd} currency={currency} /></>}
         value={draft.crd}
         onChange={(raw) => onDraft({ ...draft, crd: raw })}
       >

@@ -20,15 +20,13 @@ import "./geo.css";
 export type EvoPeriod = "1M" | "3M" | "1A" | "Tout";
 
 export function EvolutionCard({
-  perf, period, onPeriod, series, currency, showNote, apportsLabel,
+  perf, period, onPeriod, series, currency, apportsLabel,
 }: {
   perf: PerfView;
   period: EvoPeriod;
   onPeriod: (p: EvoPeriod) => void;
   series: ApportsPoint[];
   currency: string;
-  /** Rendement suivi ≠ plus-value depuis l'ouverture : on dit pourquoi. */
-  showNote: boolean;
   apportsLabel: string;
 }) {
   const phone = useIsPhone();
@@ -39,7 +37,7 @@ export function EvolutionCard({
         <div>
           <h2 className="ui-card-title">Évolution</h2>
           {perf.kind === "none" && perf.reason === "regulated" ? (
-            <p className="acct-note">Taux réglementé : la courbe suit le solde, sans effet de marché.</p>
+            <p className="acct-note">Taux réglementé, sans effet de marché.</p>
           ) : (
             <PerfCell perf={perf} currency={currency} layout="hero" />
           )}
@@ -61,12 +59,7 @@ export function EvolutionCard({
           </ul>
         </>
       ) : (
-        <EmptyState compact icon="trend" title="Pas encore de courbe" body="Elle se dessine à partir de deux relevés : mets à jour le compte au prochain point." />
-      )}
-      {showNote && (
-        <p className="acct-note">
-          Le rendement court depuis le début du suivi dans Scrat ; la plus-value latente, depuis l'ouverture. D'où deux montants différents.
-        </p>
+        <EmptyState compact icon="trend" title="Pas encore de courbe" body="Elle se dessine dès deux relevés." />
       )}
     </Card>
   );
@@ -164,7 +157,6 @@ export function PositionsCard({
             rowLabel={(r) => (r.kind === "cash" ? "Liquidités : mettre à jour" : `${r.line.position.ticker} : détail et actions`)}
             caption="Positions du compte"
           />
-          <p className="acct-note">Cours en direct · plus-value calculée par rapport au prix de revient (PRU).</p>
         </>
       )}
     </Card>
@@ -334,7 +326,7 @@ export function DividendsCard({ dividends, currency }: { dividends: DividendRece
     <Card>
       <CardHeader title="Dividendes reçus" />
       <KeyValueList rows={sorted.map((d) => ({ label: `${fmtDate(d.date)} · ${d.ticker}`, value: <Money value={d.amount} currency={currency} decimals={2} signed /> }))} />
-      <CardFoot><p className="acct-note">Montants bruts estimés à partir des dates de détachement.</p></CardFoot>
+      <CardFoot><p className="acct-note">Montants bruts estimés.</p></CardFoot>
     </Card>
   );
 }

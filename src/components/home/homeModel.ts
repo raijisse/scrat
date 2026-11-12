@@ -1,9 +1,8 @@
 import type { Account, AccountProjection, Allocation, AssetClass, DailyPoint, Entry, EnvelopeType, Profile, Property, PropertyUpdate } from "../../types";
 import { CLASS_LABELS } from "../../utils";
 import { accountName } from "../../utils/alerts";
-import { lastPointDate } from "../../utils/accountRecency";
 import { frenchDay, periodStart, propertyAt, type BreakdownRowKey, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
-import { fmtSince } from "../../utils/perfDisplay";
+import { fmtDayMonth, fmtSince } from "../../utils/perfDisplay";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { countPointItems } from "../shell/pointItems";
 import type { PatrimoineGroup } from "../shell/routes";
@@ -30,21 +29,37 @@ export function homeWindow(period: GrowthPeriod, today: string, firstDate?: stri
   return { from: from > today ? today : from, to: today };
 }
 
-/** « depuis le 1er janvier », « depuis le 3 janvier 2025 ». */
-export function sinceLabel(from: string, to: string): string {
-  return `depuis le ${frenchDay(from, from.slice(0, 4) !== to.slice(0, 4))}`;
+/** « depuis le 1er janvier 2026 », « depuis le 3 janvier 2025 ». */
+export function sinceLabel(from: string): string {
+  return `depuis le ${frenchDay(from)}`;
+}
+
+const PERIOD_NAME: Record<Exclude<GrowthPeriod, "YTD" | "Tout">, string> = { "1M": "1 mois", "3M": "3 mois", "1A": "1 an" };
+
+/**
+ * La période de la variation du héros. Quand la période choisie remonte avant
+ * le premier jour suivi (« 2026 » pour un suivi commencé le 30 mai), le
+ * libellé le dit : « 2026 · suivi depuis le 30 mai 2026 », pas un « depuis le
+ * 30 mai » qui contredit le « 2026 » sélectionné.
+ */
+export function heroPeriodLabel(period: GrowthPeriod, today: string, firstDate?: string): string {
+  const { from } = homeWindow(period, today, firstDate);
+  if (period === "Tout" || from <= periodStart(period, today, firstDate)) return sinceLabel(from);
+  const name = period === "YTD" ? today.slice(0, 4) : PERIOD_NAME[period];
+  return `${name} · suivi ${sinceLabel(from)}`;
 }
 
 /** Complément du titre de la cascade : « de 2026 » pour l'année civile,
- *  sinon « depuis le 11 octobre ». */
+ *  sinon « depuis le 11 octobre 2026 ». */
 export function periodComplement(period: GrowthPeriod, from: string, to: string): string {
   if (period === "YTD" && from.slice(5) === "01-01") return `de ${to.slice(0, 4)}`;
-  return sinceLabel(from, to);
+  return sinceLabel(from);
 }
 
-/** « du 1er janv. au 11 nov. » */
+/** « du 1er janv. au 11 nov. 2026 » : l'année une fois si elle ne change pas. */
 export function spanLabel(from: string, to: string): string {
-  return `du ${fmtSince(from, to)} au ${fmtSince(to, to)}`;
+  const start = from.slice(0, 4) === to.slice(0, 4) ? fmtDayMonth(from) : fmtSince(from);
+  return `du ${start} au ${fmtSince(to)}`;
 }
 
 /**
@@ -75,7 +90,6 @@ export interface PointSummary {
   total: number;
   /** Durée estimée, en minutes (≈ 15 s par solde). */
   minutes: number;
-  lastPoint: string | null;
 }
 
 const SECONDS_PER_ITEM = 15;
@@ -84,14 +98,12 @@ const SECONDS_PER_ITEM = 15;
 export function pointSummary(
   data: { accounts: Account[]; entries: Entry[]; properties: Property[]; propertyUpdates: PropertyUpdate[] },
   now: Date,
-  today: string,
 ): PointSummary {
   const items = countPointItems(data, now);
   return {
     month: MONTHS[now.getMonth()],
     ...items,
     minutes: Math.max(1, Math.ceil((items.total * SECONDS_PER_ITEM) / 60)),
-    lastPoint: lastPointDate(data.entries, data.propertyUpdates, today),
   };
 }
 
@@ -252,7 +264,7 @@ export function breakdownSub(key: BreakdownRowKey, b: PeriodBreakdown, ctx: Brea
     }
     case "reval": {
       const last = ctx.propertyUpdates.filter((u) => u.date <= b.to).reduce((m, u) => (u.date > m ? u.date : m), "");
-      return last ? `estimation au ${fmtSince(last, b.to)}` : "estimation";
+      return last ? `estimation au ${fmtSince(last)}` : "estimation";
     }
     case "crypto":
     case "autres": {
@@ -260,13 +272,6 @@ export function breakdownSub(key: BreakdownRowKey, b: PeriodBreakdown, ctx: Brea
       return list.length ? listNames(list) : undefined;
     }
   }
-}
-
-/** Les comptes ajoutés au suivi le sont-ils tous le même jour ? (« … ajoutés
- *  au suivi le 3 janv. ») */
-export function addedOn(b: PeriodBreakdown, accountHistory: Record<string, DailyPoint[]>): string | null {
-  const dates = new Set(b.addedAccountIds.map((id) => accountHistory[id]?.[0]?.date).filter(Boolean));
-  return dates.size === 1 && b.addedPropertyIds.length === 0 ? [...dates][0]! : null;
 }
 
 export interface Bar {
@@ -313,7 +318,7 @@ export interface ChartEvent {
 }
 
 /** Comptes (et biens) entrés dans le suivi pendant la période, regroupés par
- *  jour : « 3 janv. : LDDS et LEP ajoutés (comptés en apports) ». */
+ *  jour : « 3 janv. 2026 : LDDS et LEP ajoutés ». */
 export function addedEvents(
   b: Pick<PeriodBreakdown, "addedAccountIds" | "addedPropertyIds" | "to">,
   accounts: Pick<Account, "id" | "label">[],
@@ -339,7 +344,7 @@ export function addedEvents(
       const names = [...new Set(labels)];
       const who = names.length > 3 ? `${names.length} comptes` : names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
       const verb = names.length > 1 ? "ajoutés" : "ajouté";
-      return { date, label: `${fmtSince(date, b.to)} : ${who} ${verb} (compté${names.length > 1 ? "s" : ""} en apports)` };
+      return { date, label: `${fmtSince(date)} : ${who} ${verb}` };
     });
 }
 
@@ -349,7 +354,7 @@ export function addedEvents(
 export function goalDateLabel(iso: string | null | undefined): string | null {
   if (!iso) return null;
   if (iso.slice(5) === "12-31") return `fin ${iso.slice(0, 4)}`;
-  return frenchDay(iso, true);
+  return frenchDay(iso);
 }
 
 // ─── En-tête ─────────────────────────────────────────────────────────────────

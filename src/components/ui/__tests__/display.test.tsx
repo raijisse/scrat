@@ -197,6 +197,18 @@ describe("KpiStrip, KpiTile", () => {
     expect(screen.getByText("depuis l'ouverture")).toHaveClass("ui-kpi-sub");
     expect(screen.getByText("Impôt latent").closest(".ui-kpi-card")).not.toBeNull();
   });
+
+  it("une définition passe dans l'icône d'info du libellé, pas sous le chiffre", () => {
+    wrap(
+      <>
+        <KpiStrip items={[{ label: "Versé net", value: "17 674 €", info: "Versements moins retraits, depuis l'ouverture." }]} />
+        <KpiTile label="Valeur nette de sortie" value="249 289 €" info="Si tout était retiré aujourd'hui." />
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "Versé net : définition" })).toHaveAttribute("title", "Versements moins retraits, depuis l'ouverture.");
+    expect(screen.getByRole("button", { name: "Valeur nette de sortie : définition" })).toHaveAttribute("title", "Si tout était retiré aujourd'hui.");
+    expect(document.querySelector(".ui-kpi-sub")).toBeNull();
+  });
 });
 
 describe("EmptyState, Callout, KeyValueList, Avatar, Glyph", () => {
@@ -257,8 +269,8 @@ describe("RichText, Narrative", () => {
 
 describe("ReadingDate — relevé en ambre au-delà de deux mois", () => {
   it.each([
-    ["2026-10-03", false, "3 oct."],
-    ["2026-01-03", true, "3 janv."],
+    ["2026-10-03", false, "3 oct. 2026"],
+    ["2026-01-03", true, "3 janv. 2026"],
     ["2025-12-03", true, "3 déc. 2025"],
   ])("%s", (date, stale, label) => {
     const { container } = render(<ReadingDate date={date} today="2026-11-11" />);

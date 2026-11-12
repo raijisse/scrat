@@ -79,19 +79,26 @@ describe("ApportsChart", () => {
 describe("GrowthBreakdown", () => {
   const ctx = { accounts: foyer.accounts, properties: foyer.properties, propertyUpdates: foyer.property_updates };
 
-  it("une baisse se dit en phrase, pas en pourcentages", () => {
+  it("une baisse : titre et total le disent, aucun pied ne le répète en phrase", () => {
     const b = decompose(foyer, "2026-10-11", TODAY);
-    const { container } = render(
-      <GrowthBreakdown b={b} period="1M" ctx={ctx} accountHistory={foyer.account_history} currency="EUR" />,
-    );
-    expect(norm(container.querySelector(".ui-card-title")?.textContent)).toMatch(/^D'où vient la baisse de \d+ € depuis le 11 octobre \?$/);
+    const { container } = render(<GrowthBreakdown b={b} period="1M" ctx={ctx} currency="EUR" />);
+    expect(norm(container.querySelector(".ui-card-title")?.textContent)).toMatch(/^D'où vient la baisse de \d+ € depuis le 11 octobre 2026 \?$/);
     expect(screen.getByText("Baisse totale")).toBeInTheDocument();
-    expect(container.querySelector(".gb-foot")?.textContent).toBe("La baisse vient de la valorisation (marchés, crypto).");
+    expect(container.querySelector(".gb-foot")).toBeNull();
+    expect(container.querySelector(".ui-card-sub")).toBeNull();
+  });
+
+  it("« comptes ajoutés » se définit derrière une icône, une seule fois", () => {
+    const b = decompose(foyer, "2026-01-01", TODAY);
+    render(<GrowthBreakdown b={b} period="YTD" ctx={ctx} currency="EUR" />);
+    const info = screen.getByRole("button", { name: "Comptes ajoutés au suivi : définition" });
+    expect(info.getAttribute("title")).toMatch(/ce n'est pas un gain/);
+    expect(screen.getAllByRole("button", { name: /: définition$/ })).toHaveLength(1);
   });
 });
 
 describe("PointCta", () => {
-  const summary = { month: "novembre", accounts: 0, properties: 0, total: 0, minutes: 1, lastPoint: "2026-11-05" };
+  const summary = { month: "novembre", accounts: 0, properties: 0, total: 0, minutes: 1 };
   it("point du mois fait : plus de bouton, le prochain rendez-vous", () => {
     render(
       <MemoryRouter>

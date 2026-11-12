@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { Account, Entry, Position, Property, PropertyUpdate } from "../../../types";
 import { countPointItems } from "../../shell/pointItems";
 import {
-  buildPointSteps, ceilingOverflow, estimateMinutes, formatElapsed, habitualSuggestion, interpretation, nextAvgCost, pointTitle,
+  buildPointSteps, ceilingOverflow, estimateMinutes, formatElapsed, habitualSuggestion, nextAvgCost, pointTitle,
   portfolioValue, quasiStable, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
@@ -255,12 +255,6 @@ describe("intro et récap", () => {
     expect(quasiStable({ ...b, epargne: 1000, valorisation: -990, delta: 10 })).toBe(false);
     expect(quasiStable({ ...b, start: 1000 })).toBe(false);
     expect(quasiStable({ ...b, valorisation: 0, delta: 0 })).toBe(true);
-  });
-
-  it("une lecture seulement quand une cause domine", () => {
-    expect(interpretation({ epargne: 1342, ajoutes: 0, valorisation: 34, residu: 0, delta: 1376 })?.join("")).toMatch(/ton épargne/);
-    expect(interpretation({ epargne: 600, ajoutes: 0, valorisation: 500, residu: 0, delta: 1100 })).toBeNull();
-    expect(interpretation({ epargne: 300, ajoutes: 0, valorisation: -500, residu: 0, delta: -200 })?.join("")).toMatch(/amorti/);
   });
 });
 

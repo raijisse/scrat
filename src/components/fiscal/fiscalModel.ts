@@ -289,14 +289,14 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
     const n = nameIn(a, members, foyer);
     const isAv = m.envelope_type === "assurance_vie";
     const after = isAv
-      ? "abattement annuel de 4\u00a0600\u00a0€ sur les gains retirés (9\u00a0200\u00a0€ pour un couple)."
-      : "retraits partiels sans clôturer le plan ; gains exonérés d'impôt sur le revenu (restent les prélèvements sociaux).";
+      ? "abattement de 4\u00a0600\u00a0€/an sur les gains retirés (9\u00a0200\u00a0€ en couple)."
+      : "retraits sans clôture, gains aux seuls prélèvements sociaux.";
     if (m.needs_opening_date || !m.maturity_date) {
       out.push({
         id: `maturity:${a.id}`,
         tone: "missing",
         title: `${n.full} · ${m.maturity_years} ans`,
-        body: "Date d'ouverture inconnue : impossible de dire quand l'avantage fiscal commence.",
+        body: "Date d'ouverture à renseigner.",
         href: accountPath(a.id),
       });
     } else if (m.matured) {
@@ -316,7 +316,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
         id: `maturity:${a.id}`,
         tone: months <= 12 ? "soon" : "later",
         title: `${n.full} · ${m.maturity_years} ans`,
-        body: `Le ${longDate(m.maturity_date)}. Ensuite, ${after}`,
+        body: `Le ${longDate(m.maturity_date)} : ${after}`,
         chip: monthsLabel(months),
         date: m.maturity_date,
         short: n.short,
@@ -333,7 +333,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
           id: `pee:${a.id}`,
           tone: "missing",
           title: `${n.full} · blocage 5 ans`,
-          body: "Date d'adhésion inconnue : impossible de dire quand l'épargne est disponible.",
+          body: "Date d'adhésion à renseigner.",
           href: accountPath(a.id),
         });
       } else {
@@ -343,9 +343,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
           id: `pee:${a.id}`,
           tone: past ? "done" : "later",
           title: `${n.full} · blocage 5 ans`,
-          body: past
-            ? `Les premiers versements sont disponibles depuis le ${longDate(free)} ; chacun reste bloqué 5 ans.`
-            : `Premiers versements disponibles le ${longDate(free)} ; chacun reste bloqué 5 ans (sauf déblocage anticipé).`,
+          body: past ? `Premiers versements libres depuis le ${longDate(free)}.` : `Premiers versements libres le ${longDate(free)}.`,
           chip: past ? "Disponible" : "5 ans par versement",
           date: free,
           short: n.short,
@@ -357,7 +355,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
         id: `per-lock:${a.id}`,
         tone: "locked",
         title: `${n.full} · bloqué jusqu'à la retraite`,
-        body: "Sauf cas de déblocage anticipé (achat de la résidence principale, accident de la vie…).",
+        body: "Sauf déblocage anticipé (résidence principale, accident de la vie).",
         chip: "retraite",
       });
     }
@@ -525,26 +523,4 @@ export function propertyRowLabel(data: Pick<FiscalData, "properties">): string {
   if (labels.length !== 1) return "Immobilier (quote-parts)";
   const shares = [...new Set(data.properties.map((p) => Math.round(p.share * 100)))];
   return shares.length === 1 ? `${labels[0]} (${shares[0]} %)` : labels[0];
-}
-
-// ─── Phrase récit ───────────────────────────────────────────────────────────
-
-/** « En 2026, tes versements PER t'ont fait économiser 180 € d'impôt ; il reste
- *  13 962 € à placer sans impôt sur les livrets du foyer. » null si rien à dire. */
-export function fiscalNarrative(o: { year: string; taxSaved: number; room: number; foyer: boolean }): RichText | null {
-  const parts: RichText = [];
-  if (o.taxSaved >= 0.5) {
-    const who = o.foyer ? "les versements PER du foyer ont" : "tes versements PER t'ont";
-    parts.push(`En ${o.year}, ${who} fait économiser `, { money: o.taxSaved }, " d'impôt");
-  }
-  if (o.room >= 0.5) {
-    parts.push(
-      parts.length ? " ; il reste " : "Il reste ",
-      { money: o.room },
-      ` à placer sans impôt sur ${o.foyer ? "les livrets du foyer" : "tes livrets"}`,
-    );
-  }
-  if (!parts.length) return null;
-  parts.push(".");
-  return parts;
 }

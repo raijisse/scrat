@@ -170,7 +170,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
     setBusy(false);
     if (tab === "achat" && isNew && held) {
       // Reprise d'un portefeuille : la ligne est là, reste à caler les espèces.
-      setNotice("Ligne ajoutée. Indique maintenant les liquidités réelles du compte, telles que ton courtier les affiche.");
+      setNotice("Ligne ajoutée : indique maintenant les liquidités réelles.");
       setPick(null); setQuery(""); setShares(""); setPrice("");
       setTab("correction");
       setAmount(inputValue(cash, 2));
@@ -189,7 +189,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
   const dateField = field(
     "Date",
     <input className="pat-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />,
-    lastDate ? `Au plus tôt le ${frenchDay(lastDate, true)} (dernier relevé).` : undefined,
+    lastDate ? `Au plus tôt le ${frenchDay(lastDate)} (dernier relevé).` : undefined,
   );
   const amountField = (label: string) =>
     field(label, <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="done" data-autofocus placeholder="0,00" />);
@@ -263,7 +263,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
             {field(
               holdsSecurities(account) ? "Liquidités réelles" : "Nouveau solde",
               <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} />,
-              <>Aujourd'hui : <Money value={cash} currency={currency} decimals={2} />. Une correction n'est pas un versement : l'écart compte comme gain ou perte.</>,
+              <>Aujourd'hui : <Money value={cash} currency={currency} decimals={2} /> · l'écart compte comme gain ou perte.</>,
             )}
             {dateField}
             {Number.isFinite(x) && Math.abs(x - cash) >= 0.005 && (
@@ -301,8 +301,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
               <>
                 {firstLines && (
                   <Callout>
-                    Ce compte n'a qu'un solde (<Money value={cash} currency={currency} decimals={2} />). Ajoute les lignes que tu détiens déjà avec leur prix de revient,
-                    puis indique les liquidités réelles : le rendement se calculera sur des bases justes.
+                    Ajoute tes lignes avec leur prix de revient, puis les liquidités réelles.
                   </Callout>
                 )}
                 {field("Titre", (
@@ -321,7 +320,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
                 )}
                 <label className="pat-check">
                   <input type="checkbox" checked={held} onChange={(e) => setHeld(e.target.checked)} />
-                  Ligne déjà détenue (reprise d'un portefeuille, sans toucher aux liquidités)
+                  Ligne déjà détenue (sans toucher aux liquidités)
                 </label>
               </>
             )}
@@ -351,7 +350,7 @@ export function OperationSheet({ account, cash, lastDate, lines, initialTab, ini
             {n > 0 && p > 0 && !oversell && (
               <div className="pat-sum"><span>Produit de la vente</span><Money value={n * p} currency={currency} decimals={2} /></div>
             )}
-            <p className="pat-field-hint">Les parts sont datées du jour de la saisie ; une ligne vendue en entier quitte les positions, son historique reste.</p>
+            <p className="pat-field-hint">Les parts sont datées du jour de la saisie.</p>
           </>
         )}
         {error && <p className="pat-field-error" role="alert">{error}</p>}

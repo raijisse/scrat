@@ -18,12 +18,17 @@ function addDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** « 1er janv. », « 3 janv. 2025 » : l'année seulement si elle diffère de celle
- *  de `asOf` (« depuis le 1er janv. » se lit « cette année »). */
-export function fmtSince(iso: string, asOf: string): string {
+/** « 1er janv. », « 30 mai » : jour et mois seuls, pour un intervalle qui
+ *  porte l'année une fois (« du 30 mai au 12 nov. 2026 »). */
+export function fmtDayMonth(iso: string): string {
   const d = +iso.slice(8, 10);
-  const head = `${d === 1 ? "1er" : d} ${MONTHS_SHORT[+iso.slice(5, 7) - 1]}`;
-  return iso.slice(0, 4) === asOf.slice(0, 4) ? head : `${head} ${iso.slice(0, 4)}`;
+  return `${d === 1 ? "1er" : d} ${MONTHS_SHORT[+iso.slice(5, 7) - 1]}`;
+}
+
+/** « 1er janv. 2026 », « 30 mai 2026 » : TOUJOURS avec l'année. Sans elle,
+ *  « depuis le 30 mai » à côté d'une période « 2026 » se lisait 2025. */
+export function fmtSince(iso: string): string {
+  return `${fmtDayMonth(iso)} ${iso.slice(0, 4)}`;
 }
 
 /** Durée lisible d'une période : « 12 jours », « 22 mois », « 3 ans ». */
@@ -49,7 +54,7 @@ export type PerfDisplay =
       spanDays: number;
       /** Date de début réelle : asOf − return_span_days. */
       since: string;
-      /** « 3 janv. 2025 » / « 1er janv. » */
+      /** « 3 janv. 2025 » / « 1er janv. 2026 » */
       sinceLabel: string;
       /** « 22 mois » */
       spanLabel: string;
@@ -85,7 +90,7 @@ export function perfDisplay(stat: PerfStat | null | undefined, asOf: string = to
     annualizedPct: annual,
     spanDays: span,
     since,
-    sinceLabel: fmtSince(since, asOf),
+    sinceLabel: fmtSince(since),
     spanLabel: fmtSpan(span),
     tone: toneOf(cum),
     pctText: fmtPct(cum, { signed: true }),

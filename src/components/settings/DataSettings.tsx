@@ -55,7 +55,7 @@ export function DataSettings() {
     try {
       const bundle = await invoke<unknown>("export_data");
       downloadJson(`scrat-sauvegarde-${todayStamp()}.json`, bundle);
-      setNotice("Sauvegarde téléchargée. Garde-la en lieu sûr : elle contient tout ton patrimoine.");
+      setNotice("Sauvegarde téléchargée : garde-la en lieu sûr.");
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -92,11 +92,11 @@ export function DataSettings() {
 
   return (
     <Card aria-labelledby="data-settings-title">
-      <CardHeader title={<span id="data-settings-title">Données</span>} sub="Sauvegarder, restaurer, importer." />
+      <CardHeader title={<span id="data-settings-title">Données</span>} />
 
       <SettingRow
         label="Sauvegarde complète"
-        desc="Un fichier JSON avec tous les profils, comptes, opérations et foyers. Il ne contient ni ton code d'accès ni les liens de partage."
+        desc="Profils, comptes, opérations et foyers, sans code d'accès."
       >
         <Button variant="secondary" icon="download" disabled={locked} onClick={exportAll}>Exporter</Button>
         <label className="btn-secondary ui-btn set-file">

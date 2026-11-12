@@ -37,7 +37,7 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
 
   return (
     <Card className="fg-card" data-tour="objectif-lt">
-      <CardHeader title="Objectifs long terme" sub="Chacun le sien, avec sa propre hypothèse de rendement." />
+      <CardHeader title="Objectifs long terme" />
       {lines.map(({ m, i, d, t, rate, model }) => (
         <section key={m.id} className="fg-person" aria-label={`Objectif de ${m.name}`}>
           <div className="fg-top">

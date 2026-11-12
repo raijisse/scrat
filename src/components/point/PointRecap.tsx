@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import { Avatar, Button, Callout, Card, Gauge, Glyph, Money, Narrative, RichText, StackedBar } from "../ui";
+import { Avatar, Button, Card, Gauge, Glyph, Money, Narrative, StackedBar } from "../ui";
 import { narrative, periodLead, splitParts, type PeriodBreakdown } from "../../utils/growth";
 import { fmtPct } from "../../utils/format";
 import {
-  formatElapsed, interpretation, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
+  formatElapsed, propertyShares, quasiStable, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
-import { shortDate } from "./PointStepForms";
+import { fmtDate } from "../../utils/format";
 import type { PropertyUpdate } from "../../types";
 
 export interface GoalLine {
@@ -52,7 +52,7 @@ function pctOf(v: number, target: number): number {
   return target > 0 ? (v / target) * 100 : 0;
 }
 
-function RowSub({ row, today, isFoyer, names, currency }: { row: RecapRow; today: string; isFoyer: boolean; names: (id: string) => string; currency: string }) {
+function RowSub({ row, isFoyer, names, currency }: { row: RecapRow; isFoyer: boolean; names: (id: string) => string; currency: string }) {
   const parts: ReactNode[] = [];
   if (isFoyer) parts.push(row.step.owners.map(names).join(" & "));
   if (row.step.kind === "property") {
@@ -70,7 +70,7 @@ function RowSub({ row, today, isFoyer, names, currency }: { row: RecapRow; today
     }
     if (row.step.kind === "cash" && row.step.ceilingPct != null) parts.push(`${fmtPct(row.step.ceilingPct, { decimals: 0 })} du plafond`);
   }
-  if (parts.length === 0 && row.step.lastDate) parts.push(`depuis le ${shortDate(row.step.lastDate, today)}`);
+  if (parts.length === 0 && row.step.lastDate) parts.push(`depuis le ${fmtDate(row.step.lastDate)}`);
   return (
     <span className="pt-row-sub">
       {parts.map((p, i) => (
@@ -93,7 +93,6 @@ export function PointRecap(p: Props) {
   const tiles = b ? recapTiles(b) : [];
   const immo = b ? propertyShares(b) : { rembourse: 0, reval: 0 };
   const countSaving = b ? b.perAccount.filter((a) => a.versements > 0.5).length : 0;
-  const lesson = b ? interpretation(b) : null;
 
   return (
     <>
@@ -189,11 +188,6 @@ export function PointRecap(p: Props) {
                 </div>
               ))}
             </div>
-            {lesson && (
-              <Callout>
-                <RichText parts={lesson} currency={currency} />
-              </Callout>
-            )}
           </>
         )}
 
@@ -206,7 +200,7 @@ export function PointRecap(p: Props) {
                 </span>
                 <span className="pt-row-text">
                   <span className="pt-row-label">{r.step.label}</span>
-                  <RowSub row={r} today={p.today} isFoyer={p.isFoyer} names={p.names} currency={currency} />
+                  <RowSub row={r} isFoyer={p.isFoyer} names={p.names} currency={currency} />
                 </span>
                 <Money value={r.delta} signed currency={currency} className="pt-row-num" />
               </li>
@@ -277,7 +271,7 @@ export function PointRecap(p: Props) {
                     label={`Objectif ${p.annual.year}`}
                     start={
                       <>
-                        progression depuis janvier :{" "}
+                        progression :{" "}
                         {p.annual.before != null && <>{fmtPct(p.annual.before, { decimals: 0 })} → </>}
                         <b className="u-strong">{fmtPct(p.annual.after, { decimals: 0 })}</b>
                       </>
@@ -295,10 +289,7 @@ export function PointRecap(p: Props) {
           </span>
           <div>
             <div className="pt-next-title">Prochain point : début {p.nextMonth}</div>
-            <div className="pt-next-sub">
-              Le compteur « Faire le point » se rallume le 1er {p.nextMonth}.
-              {p.hasPer && ` Versements PER déductibles de ${p.today.slice(0, 4)} : jusqu'au 31 décembre.`}
-            </div>
+            {p.hasPer && <div className="pt-next-sub">Versements PER {p.today.slice(0, 4)} déductibles jusqu'au 31 décembre.</div>}
           </div>
         </Card>
       </div>

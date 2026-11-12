@@ -4,7 +4,6 @@ import { useScope } from "../../ScopeContext";
 import type { CeilingView, PerfView } from "../../utils/accountRows";
 import { fmtPct } from "../../utils/format";
 import { fmtSince } from "../../utils/perfDisplay";
-import { todayLocalIso } from "../../utils/dates";
 import type { FiscalBadge } from "./fiscal";
 
 /**
@@ -36,9 +35,9 @@ export function OwnersAvatar({ profileIds, size = 28 }: { profileIds: string[]; 
 }
 
 /** Raison affichée à la place d'un rendement absent. */
-export function perfEmptyLabel(perf: Extract<PerfView, { kind: "none" }>, today = todayLocalIso()): string {
+export function perfEmptyLabel(perf: Extract<PerfView, { kind: "none" }>): string {
   if (perf.reason === "regulated") return "taux réglementé";
-  if (perf.reason === "stale") return perf.since ? `non réévalué depuis le ${fmtSince(perf.since, today)}` : "non réévalué";
+  if (perf.reason === "stale") return perf.since ? `non réévalué depuis le ${fmtSince(perf.since)}` : "non réévalué";
   return "non calculé";
 }
 

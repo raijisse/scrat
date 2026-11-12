@@ -82,12 +82,17 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     expect(kpi("Impôt si retrait total")).toContain("1 103");
     expect(kpi("Impôt si retrait total")).toMatch(/prélèvements sociaux 18,6 %.*estimé/);
     expect(kpi("Valeur nette de sortie")).toContain("22 500");
+    // Les définitions passent dans l'icône d'info, plus sous le chiffre.
+    expect(screen.getByRole("button", { name: "Versé net : définition" })).toHaveAttribute("title", "Versements moins retraits, depuis l'ouverture.");
+    expect(kpi("Versé net")).not.toMatch(/depuis l'ouverture/);
+    expect(kpi("Valeur nette de sortie")).not.toMatch(/toucherait/);
   });
 
-  it("rendement suivi (XIRR serveur), et la note qui distingue rendement et plus-value", () => {
+  it("rendement suivi (XIRR serveur), sans note de bas de carte qui le commente", () => {
     renderAt("pea");
     expect(screen.getAllByText("+39,0 %").length).toBeGreaterThan(0);
-    expect(screen.getByText(/Le rendement court depuis le début du suivi/)).toBeInTheDocument();
+    expect(screen.queryByText(/Le rendement court depuis le début du suivi/)).toBeNull();
+    expect(screen.queryByText(/Cours en direct/)).toBeNull();
   });
 
   it("plafond de versements visible (marc00) : 17 751 € sur 150 000 €", () => {
@@ -188,7 +193,7 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
 describe("Fiche compte — autres enveloppes", () => {
   it("livret : onglets Intérêts (pas d'achat), impôt nul, plafond de dépôt", () => {
     renderAt("livret-a");
-    expect(kpi("Impôt si retrait total")).toContain("exonérés");
+    expect(kpi("Impôt si retrait total")).toContain("exonéré");
     expect(screen.getByText("Plafond de dépôt")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Opération" }));
     const tabs = within(screen.getByRole("dialog", { name: "Opération" })).getAllByRole("tab").map((t) => t.textContent);
@@ -211,7 +216,7 @@ describe("Fiche compte — autres enveloppes", () => {
   it("compte titres sans ligne avec un solde : guide la reprise du portefeuille (rend10)", () => {
     app = { ...appFrom(camille), portfolios: {}, allPositions: [] };
     renderAt("pea");
-    expect(screen.getByText(/n'a qu'un solde/)).toBeInTheDocument();
+    expect(screen.getByText(/puis les liquidités réelles/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter une ligne" }));
     const op = screen.getByRole("dialog", { name: "Opération" });
     expect(within(op).getByLabelText(/Ligne déjà détenue/)).toBeChecked();

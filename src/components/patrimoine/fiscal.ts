@@ -39,7 +39,7 @@ export function inMonths(n: number): string {
 const isPea = (t: EnvelopeType) => t === "pea" || t === "pea_pme";
 
 function maturityText(m: MaturityView): string {
-  const date = m.date ? frenchDay(m.date, true) : "";
+  const date = m.date ? frenchDay(m.date) : "";
   if (m.matured) return `${m.years} ans atteints le ${date}`;
   return `${m.years} ans le ${date}${m.monthsRemaining != null ? ` · ${inMonths(m.monthsRemaining)}` : ""}`;
 }
@@ -106,17 +106,17 @@ export function fiscalPlan(
   o: { taxSaving?: TaxSavingLine | null; year: string },
 ): FiscalPlan | null {
   const t = account.envelope_type;
-  const opening = account.opening_date ? frenchDay(account.opening_date, true) : "à renseigner";
+  const opening = account.opening_date ? frenchDay(account.opening_date) : "à renseigner";
   const missing = maturity?.missingDate
     ? { tone: "warn" as const, icon: "alert" as GlyphName, text: [t === "pee" ? "Renseigne la date d'adhésion : chaque versement est bloqué 5 ans." : "Renseigne la date d'ouverture : elle fixe l'échéance fiscale."] as RichText }
     : undefined;
 
   if (isPea(t)) {
-    const date = maturity?.date ? frenchDay(maturity.date, true) : null;
+    const date = maturity?.date ? frenchDay(maturity.date) : null;
     const callout = missing ?? (maturity && date
       ? maturity.matured
-        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`5 ans atteints le ${date}. Retraits possibles sans clôturer, gains exonérés d'impôt sur le revenu.`] }
-        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`5 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""}. Avant, un retrait clôture le plan et les gains supportent la flat tax de ${PFU}.`] }
+        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`5 ans atteints le ${date} : retraits sans clôture du plan.`] }
+        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`5 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""} : avant, un retrait clôture le plan.`] }
       : undefined);
     return {
       callout,
@@ -137,11 +137,11 @@ export function fiscalPlan(
     };
   }
   if (t === "assurance_vie") {
-    const date = maturity?.date ? frenchDay(maturity.date, true) : null;
+    const date = maturity?.date ? frenchDay(maturity.date) : null;
     const callout = missing ?? (maturity && date
       ? maturity.matured
-        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`8 ans atteints le ${date}. Abattement annuel de `, { money: 4600 }, " sur les gains retirés (", { money: 9200 }, " pour un couple)."] as RichText }
-        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`8 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""} : l'abattement annuel s'appliquera ensuite aux gains retirés.`] }
+        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`8 ans atteints le ${date} : abattement de `, { money: 4600 }, "/an sur les gains retirés (", { money: 9200 }, " en couple)."] as RichText }
+        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`8 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""}, puis abattement annuel sur les gains.`] }
       : undefined);
     return {
       callout,

@@ -48,7 +48,7 @@ export function FirstProfileForm({ busy = false, error, submitLabel, onSubmit }:
       <Check
         checked={withPartner}
         onChange={setWithPartner}
-        hint="Vous verrez chacun vos comptes, et le foyer les additionnera."
+        hint="Le foyer additionne vos deux profils."
       >
         Je suis aussi le patrimoine de mon/ma conjoint·e (un profil chacun)
       </Check>

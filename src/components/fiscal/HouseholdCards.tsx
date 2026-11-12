@@ -32,7 +32,7 @@ export function HouseholdSharesCard({
   const pair = rows.length === 2;
   return (
     <Card stretch className={className}>
-      <CardHeader title="Parts du foyer" sub="Qui détient quoi." />
+      <CardHeader title="Parts du foyer" />
       {pair ? (
         <div className="fisc-share-top">
           <span>
@@ -105,10 +105,7 @@ export function FoyerSummaryCard({
     return (
       <Card stretch className={className}>
         <CardHeader title="Foyer fiscal" sub="Aucun foyer configuré." />
-        <p className="u-muted fisc-foyer-lead">
-          Le foyer fiscal réunit les personnes qui déclarent leurs revenus ensemble. Il sert à calculer ton taux marginal
-          d'imposition (TMI) et l'impôt économisé par les versements PER.
-        </p>
+        <p className="u-muted fisc-foyer-lead">Il sert à calculer ta TMI et l'impôt économisé par le PER.</p>
         {onEdit && (
           <Button variant="primary" onClick={onEdit} icon="users">
             Configurer le foyer

@@ -1,5 +1,4 @@
 import { useNavigate } from "react-router-dom";
-import { fmtSince } from "../../utils/perfDisplay";
 import { AvatarStack, Button, Card } from "../ui";
 import { itemsLabel, type PointSummary } from "./homeModel";
 import "./PointCta.css";
@@ -29,15 +28,13 @@ export function PointCta({ summary: s, names, today, phone }: Props) {
       <Card className="pcta pcta--done">
         <div className="label-micro">Rituel mensuel</div>
         <h2 className="ui-card-title pcta-title">{title} fait</h2>
-        <p className="ui-card-sub">Tous les soldes sont à jour. Prochain point début {next}.</p>
+        <p className="ui-card-sub">Prochain point début {next}.</p>
       </Card>
     );
   }
 
   const soldes = `${s.total} solde${s.total > 1 ? "s" : ""}`;
-  // « le 3 oct. » porte déjà son point final.
-  const last = s.lastPoint ? ` Dernier point le ${fmtSince(s.lastPoint, today)}`.replace(/([^.])$/, "$1.") : "";
-  const text = phone ? `${soldes} · environ ${s.minutes} min` : `${soldes} à mettre à jour · environ ${s.minutes} min.${last}`;
+  const text = phone ? `${soldes} · environ ${s.minutes} min` : `${soldes} à mettre à jour · environ ${s.minutes} min`;
 
   return (
     <Card variant="cta" className="pcta">

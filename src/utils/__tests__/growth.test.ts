@@ -7,7 +7,6 @@ import {
   accountApportsSeries,
   apportsSeries,
   breakdownRows,
-  breakdownShares,
   decompose,
   narrative,
   periodLead,
@@ -202,10 +201,10 @@ describe("roundParts", () => {
 
 describe("periodLead", () => {
   it.each([
-    ["2026-10-01", "2026-11-01", "En octobre"],
-    ["2026-10-01", "2026-10-31", "En octobre"],
-    ["2026-10-03", TODAY, "Depuis le 3 octobre"],
-    ["2026-01-01", TODAY, "Depuis le 1er janvier"],
+    ["2026-10-01", "2026-11-01", "En octobre 2026"],
+    ["2026-10-01", "2026-10-31", "En octobre 2026"],
+    ["2026-10-03", TODAY, "Depuis le 3 octobre 2026"],
+    ["2026-01-01", TODAY, "Depuis le 1er janvier 2026"],
     ["2025-11-11", TODAY, "Depuis le 11 novembre 2025"],
   ])("%s → %s : %s", (from, to, lead) => expect(periodLead(from, to)).toBe(lead));
 });
@@ -217,7 +216,7 @@ describe("narrative — la phrase récit", () => {
   it("épargne et effet marché (Camille, octobre)", () => {
     const b = decompose(camille, "2026-10-01", "2026-11-01");
     expect(text(b, periodLead(b.from, b.to))).toBe(
-      "En octobre, ton patrimoine a pris +1 149 € : 927 € épargnés et 222 € d'effet marché.",
+      "En octobre 2026, ton patrimoine a pris +1 149 € : 927 € épargnés et 222 € d'effet marché.",
     );
   });
 
@@ -264,7 +263,7 @@ describe("narrative — la phrase récit", () => {
   });
 });
 
-describe("breakdownRows / breakdownShares — la cascade de la maquette", () => {
+describe("breakdownRows — la cascade de la maquette", () => {
   it("foyer 2026 : chaque ligne à l'euro, mêmes totaux que la barre du héros", () => {
     const b = decompose(foyer, "2026-01-01", TODAY);
     const rows = breakdownRows(b);
@@ -279,11 +278,5 @@ describe("breakdownRows / breakdownShares — la cascade de la maquette", () => 
     ]);
     expect(rows.reduce((t, r) => t + r.value, 0)).toBe(48926);
     expect(rows.find((r) => r.key === "reval")?.estimate).toBe(true);
-    // « Ton épargne explique 42 %… 35 % viennent de comptes ajoutés… 23 % »
-    expect(breakdownShares(b)).toEqual({ epargne: 42, ajoutes: 35, valorisation: 23 });
-  });
-
-  it("pas de pourcentage d'une baisse", () => {
-    expect(breakdownShares({ epargne: 400, ajoutes: 0, valorisation: -630, residu: 0, delta: -230 })).toBeNull();
   });
 });

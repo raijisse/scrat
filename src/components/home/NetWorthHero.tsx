@@ -2,14 +2,13 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { PerfStat as PerfStatData } from "../../types";
 import type { GrowthPeriod, SplitParts } from "../../utils/growth";
-import type { RichText } from "../../utils/richText";
-import { Card, DeltaChip, Glyph, GrowthSplit, Money, Narrative, PerfStat, Segmented, type SegmentedOption } from "../ui";
+import { Card, DeltaChip, Glyph, GrowthSplit, Money, PerfStat, Segmented, type SegmentedOption } from "../ui";
 import { HOME_PERIODS } from "./homeModel";
 import "./NetWorthHero.css";
 
 /**
- * Le héros de l'accueil : le patrimoine net, la phrase récit depuis le dernier
- * point, puis la variation de la période — neutre, et toujours décomposée en
+ * Le héros de l'accueil : le patrimoine net, puis la variation de la période
+ * — neutre, et toujours décomposée en
  * épargne · comptes ajoutés · valorisation (règle n° 1). À droite, le rendement
  * des placements (règle n° 3) et le net de sortie, explicite, à la place de
  * l'ancienne bascule Brut/Net*.
@@ -22,7 +21,7 @@ interface Props {
   onPeriodChange: (p: GrowthPeriod) => void;
   /** Les trois parts de la variation ; null sans historique. */
   parts: SplitParts | null;
-  /** « depuis le 1er janvier » */
+  /** « depuis le 1er janvier 2026 », « 2026 · suivi depuis le 30 mai 2026 » */
   sinceText: string;
   perf: PerfStatData | null | undefined;
   /** Faux sans compte de placement : pas de rendement à montrer. */
@@ -31,7 +30,6 @@ interface Props {
   perfPeriodLabel: string;
   asOf: string;
   netExit: { value: number; tax: number } | null;
-  story: RichText | null;
   /** La courbe, ou son état vide. */
   chart: ReactNode;
   /** Téléphone : héros sur le fond, courbe dans sa propre carte. */
@@ -53,7 +51,7 @@ export function NetWorthHero(p: Props) {
     <Link to="/fiscalite" className="nwh-net">
       Net de sortie <Money value={p.netExit.value} currency={p.currency} />
       <span aria-hidden="true"> · </span>
-      après <Money value={p.netExit.tax} currency={p.currency} /> d'impôt latent{" "}
+      <Money value={p.netExit.tax} currency={p.currency} /> d'impôt latent{" "}
       <span className="nwh-net-end">
         estimé
         <Glyph name="right" size={14} />
@@ -65,7 +63,7 @@ export function NetWorthHero(p: Props) {
     <>
       <div className="nwh-delta">
         <DeltaChip value={p.parts.delta} currency={p.currency} />
-        <span>{p.sinceText}, dont :</span>
+        <span>{p.sinceText}</span>
       </div>
       {p.onSplitOpen ? (
         <div
@@ -93,7 +91,6 @@ export function NetWorthHero(p: Props) {
     <div className="nwh-main">
       <div className="label-micro">{eyebrow}</div>
       <Money value={p.total} currency={p.currency} size="hero" className="nwh-num" />
-      {p.story && <Narrative parts={p.story} currency={p.currency} className="nwh-story" />}
       {split}
     </div>
   );

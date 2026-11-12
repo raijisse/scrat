@@ -6,12 +6,12 @@ import { mergeProfiles } from "../../../utils/mergeProfiles";
 import { breakdownRows, decompose } from "../../../utils/growth";
 import {
   addedEvents,
-  addedOn,
   alignPropertyUpdates,
   breakdownSub,
   classRows,
   envelopeRows,
   goalDateLabel,
+  heroPeriodLabel,
   homeWindow,
   itemsLabel,
   listNames,
@@ -45,16 +45,32 @@ describe("homeWindow", () => {
 });
 
 describe("libellés de période", () => {
-  it("dit la date de départ, l'année seulement si elle change", () => {
-    expect(sinceLabel("2026-01-01", TODAY)).toBe("depuis le 1er janvier");
-    expect(sinceLabel("2025-01-03", TODAY)).toBe("depuis le 3 janvier 2025");
+  it("dit la date de départ, toujours avec l'année", () => {
+    expect(sinceLabel("2026-01-01")).toBe("depuis le 1er janvier 2026");
+    expect(sinceLabel("2025-01-03")).toBe("depuis le 3 janvier 2025");
   });
   it("complément du titre de la cascade", () => {
     expect(periodComplement("YTD", "2026-01-01", TODAY)).toBe("de 2026");
-    expect(periodComplement("1M", "2026-10-11", TODAY)).toBe("depuis le 11 octobre");
+    expect(periodComplement("1M", "2026-10-11", TODAY)).toBe("depuis le 11 octobre 2026");
   });
-  it("span « du … au … »", () => {
-    expect(spanLabel("2026-01-01", TODAY)).toBe("du 1er janv. au 11 nov.");
+  it("span « du … au … » : l'année une fois si elle ne change pas", () => {
+    expect(spanLabel("2026-01-01", TODAY)).toBe("du 1er janv. au 11 nov. 2026");
+    expect(spanLabel("2025-01-03", TODAY)).toBe("du 3 janv. 2025 au 11 nov. 2026");
+  });
+});
+
+describe("heroPeriodLabel", () => {
+  it("période couverte par l'historique : « depuis le … » daté", () => {
+    expect(heroPeriodLabel("YTD", TODAY, "2025-01-03")).toBe("depuis le 1er janvier 2026");
+    expect(heroPeriodLabel("1M", TODAY, "2025-01-03")).toBe("depuis le 11 octobre 2026");
+  });
+  it("période plus longue que l'historique : le dit sans ambiguïté", () => {
+    expect(heroPeriodLabel("YTD", TODAY, "2026-05-30")).toBe("2026 · suivi depuis le 30 mai 2026");
+    expect(heroPeriodLabel("1A", TODAY, "2026-05-30")).toBe("1 an · suivi depuis le 30 mai 2026");
+    expect(heroPeriodLabel("3M", TODAY, "2026-09-01")).toBe("3 mois · suivi depuis le 1er septembre 2026");
+  });
+  it("« Tout » part toujours du début du suivi", () => {
+    expect(heroPeriodLabel("Tout", TODAY, "2026-05-30")).toBe("depuis le 30 mai 2026");
   });
 });
 
@@ -63,19 +79,8 @@ describe("pointSummary", () => {
     const s = pointSummary(
       { accounts: foyer.accounts, entries: foyer.entries, properties: foyer.properties, propertyUpdates: foyer.property_updates },
       new Date(2026, 10, 11),
-      TODAY,
     );
     expect(s).toMatchObject({ month: "novembre", accounts: 10, properties: 1, total: 11, minutes: 3 });
-    expect(s.lastPoint).toBe("2026-10-03");
-  });
-  it("« Dernier point » = la date de la phrase récit : une saisie isolée ce mois-ci n'en est pas un", () => {
-    const entries = [...foyer.entries, { ...foyer.entries[0], id: "isolee", date: "2026-11-09" }];
-    const s = pointSummary(
-      { accounts: foyer.accounts, entries, properties: foyer.properties, propertyUpdates: foyer.property_updates },
-      new Date(2026, 10, 11),
-      TODAY,
-    );
-    expect(s.lastPoint).toBe("2026-10-03");
   });
   it("itemsLabel accorde au pluriel", () => {
     expect(itemsLabel(10, 1)).toBe("10 comptes · 1 bien");
@@ -126,14 +131,13 @@ describe("cascade — libellés et géométrie", () => {
 
   it("nomme les comptes ajoutés avec leur titulaire", () => {
     expect(breakdownSub("ajoutes", b, ctx)).toBe("LDDS de Camille, LEP de Sam");
-    expect(addedOn(b, foyer.account_history)).toBe("2026-01-03");
   });
   it("liste les enveloppes des marchés et les livrets", () => {
     expect(breakdownSub("marches", b, ctx)).toBe("PEA, CTO, AV, PER, PEE");
     expect(breakdownSub("interetsLivrets", b, ctx)).toMatch(/Livrets A/);
     expect(breakdownSub("versements", b, ctx)).toMatch(/^sur \d+ comptes$/);
     expect(breakdownSub("capitalRembourse", b, ctx)).toBe("prêt · Appartement Lyon 7e");
-    expect(breakdownSub("reval", b, ctx)).toMatch(/^estimation au /);
+    expect(breakdownSub("reval", b, ctx)).toBe("estimation au 1er oct. 2026");
   });
   it("les barres flottent sur le cumul et le total va de 0 au delta", () => {
     const rows = breakdownRows(b);
@@ -166,7 +170,7 @@ describe("addedEvents", () => {
   it("regroupe les ajouts du même jour en une annotation", () => {
     const b = decompose(foyer, "2026-01-01", TODAY);
     const ev = addedEvents(b, foyer.accounts, foyer.account_history, foyer.properties, foyer.property_updates);
-    expect(ev).toEqual([{ date: "2026-01-03", label: "3 janv. : LDDS et LEP ajoutés (comptés en apports)" }]);
+    expect(ev).toEqual([{ date: "2026-01-03", label: "3 janv. 2026 : LDDS et LEP ajoutés" }]);
   });
   it("au singulier pour un seul compte", () => {
     const ev = addedEvents(
@@ -176,7 +180,7 @@ describe("addedEvents", () => {
       [],
       [],
     );
-    expect(ev[0].label).toBe("2 mai : PEA ajouté (compté en apports)");
+    expect(ev[0].label).toBe("2 mai 2026 : PEA ajouté");
   });
 });
 

@@ -17,11 +17,6 @@
   display: block;
   margin: 14px 0 0;
 }
-.nwh-story {
-  max-width: 600px;
-  margin-top: 14px;
-  color: var(--text-secondary);
-}
 .nwh-delta {
   display: flex;
   flex-wrap: wrap;
@@ -112,10 +107,6 @@
 }
 .nwh-phone .nwh-num {
   margin-top: 10px;
-}
-.nwh-phone .nwh-story {
-  margin-top: 12px;
-  font-size: var(--fs-3);
 }
 .nwh-phone .nwh-delta {
   margin-top: 14px;

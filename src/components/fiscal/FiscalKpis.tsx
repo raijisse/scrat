@@ -63,9 +63,10 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
         className="ui-span-3"
         label="Valeur nette de sortie"
         value={<Money value={gross - latentTax} currency={currency} />}
+        info="Ce qui resterait si tout était retiré aujourd'hui, impôt latent déduit."
         sub={
           <>
-            si tout était retiré aujourd'hui · avant impôt <Money value={gross} currency={currency} />
+            avant impôt <Money value={gross} currency={currency} />
           </>
         }
       />

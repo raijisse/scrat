@@ -8,7 +8,6 @@ import { fmtPct } from "../../utils/format";
 import { fmtSince } from "../../utils/perfDisplay";
 import { frenchDay } from "../../utils/growth";
 import { ENVELOPE_LONG } from "../../utils/accountRows";
-import { todayLocalIso } from "../../utils/dates";
 import { CeilingGauge, FiscalBadgeView, OwnerAvatar, OwnersAvatar, PerfCell, perfShort, useOwners } from "./AccountCells";
 import { fiscalBadge, type TaxSavingLine } from "./fiscal";
 import type { ClassGroup, ClassPiece, Group, PatrimoineLine, PropertyLine } from "./patrimoineModel";
@@ -57,10 +56,10 @@ function holdingLabel(p: PropertyLine): string {
 }
 
 function propertySub(p: PropertyLine): string {
-  return p.reading ? `${holdingLabel(p)} · estimé le ${frenchDay(p.reading, true)}` : holdingLabel(p);
+  return p.reading ? `${holdingLabel(p)} · estimé le ${frenchDay(p.reading)}` : holdingLabel(p);
 }
 
-const monthYear = (iso: string) => fmtSince(iso, "0000-01-01").replace(/^\S+ /, "");
+const monthYear = (iso: string) => fmtSince(iso).replace(/^\S+ /, "");
 
 export function EnvelopeGroupCard({
   group, period, taxSavingOf, year, ...c
@@ -123,7 +122,7 @@ export function EnvelopeGroupCard({
                     <span className="pat-acct-name">{name(l)}</span>
                     <span className={`pat-acct-sub${l.kind === "account" && l.ceiling?.full ? " pat-row-sub-warn" : ""}`}>
                       {hint}
-                      {l.reading && <>{hint ? " · " : ""}<span className="pat-nowrap">{fmtSince(l.reading, todayLocalIso())}</span></>}
+                      {l.reading && <>{hint ? " · " : ""}<span className="pat-nowrap">{fmtSince(l.reading)}</span></>}
                     </span>
                   </span>
                   <span className="pat-row-right">

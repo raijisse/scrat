@@ -10,6 +10,7 @@ export { Badge, Chip, DeltaChip, type BadgeVariant, type ChipVariant } from "./C
 export { Cell2, DataTable, type Column } from "./DataTable";
 export { EmptyState } from "./EmptyState";
 export { Gauge } from "./Gauge";
+export { InfoTip, WithInfo } from "./InfoTip";
 export { Glyph, type GlyphName } from "./Glyph";
 export { InsightItem, InsightList } from "./InsightItem";
 export { KeyValueList, type KeyValueRow } from "./KeyValueList";

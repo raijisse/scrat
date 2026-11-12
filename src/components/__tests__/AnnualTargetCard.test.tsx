@@ -13,7 +13,8 @@ describe("AnnualTargetCard — trois chiffres qui s'additionnent", () => {
   it("+compté sur prévu, reste = prévu − compté, dépassement dit à part", () => {
     const { container } = render(<AnnualTargetCard total={total} currency="EUR" year={2026} />);
     const text = norm(container.textContent);
-    expect(text).toMatch(/\+1000€depuisjanvier,sur1500€prévus/);
+    expect(text).toMatch(/\+1000€en2026,sur1500€prévus/);
+    expect(text).toMatch(/baseau1erjanvier2026/);
     expect(text).toMatch(/Reste500€/);
     expect(text).toMatch(/\+300€au-delàdelacibledeLivretA/);
   });

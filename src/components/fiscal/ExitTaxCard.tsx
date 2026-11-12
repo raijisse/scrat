@@ -1,5 +1,5 @@
 import { useNavigate, useInRouterContext } from "react-router-dom";
-import { Card, CardHeader, Cell2, DataTable, Money, type Column } from "../ui";
+import { Card, CardHeader, Cell2, DataTable, InfoTip, Money, type Column } from "../ui";
 import { fmtPct } from "../../utils/format";
 import { accountPath, patrimoinePath } from "../shell/routes";
 import type { ExitTaxSummary, Member } from "./fiscalModel";
@@ -30,6 +30,10 @@ function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
 }
 
 /** Tableau dense (greffe « Pro ») : ce que coûterait un retrait total, compte par compte. */
+/** Les règles du calcul, derrière l'icône du sous-titre. */
+const EXIT_TAX_INFO =
+  "Taux 2026 (LFSS 2026). PFU : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : gain = valeur − versements ; après 5 ans, PS seuls. CTO : plus-values latentes, moins-values déduites. Assurance-vie, PER, PEE et crypto : non estimés.";
+
 export function ExitTaxCard({
   summary,
   members,
@@ -110,17 +114,19 @@ export function ExitTaxCard({
 
   return (
     <Card stretch className={className}>
-      <CardHeader title="Impôt latent et valeur nette de sortie" sub="Ce que coûterait un retrait total aujourd'hui, compte par compte (estimation)." />
+      <CardHeader
+        title="Impôt latent et valeur nette de sortie"
+        sub={
+          <>
+            Si tout était retiré aujourd'hui · estimé{"\u00a0"}<InfoTip label="Calcul de l'impôt latent" text={EXIT_TAX_INFO} />
+          </>
+        }
+      />
       {inRouter ? (
         <NavTable rows={rows} columns={columns} />
       ) : (
         <DataTable className="fisc-exit-table" columns={columns} rows={rows} rowKey={(r) => r.id} showTotal />
       )}
-      <p className="u-note fisc-exit-note">
-        Taux 2026 (LFSS 2026). PFU (« flat tax ») : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : gain =
-        valeur − versements ; après 5 ans, PS seuls. CTO : plus-values latentes des lignes, moins-values déduites.
-        Assurance-vie, PER, PEE et crypto : régimes propres, non estimés.
-      </p>
     </Card>
   );
 }

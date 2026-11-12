@@ -13,14 +13,6 @@
   border-color: var(--border-strong);
   background: var(--bg-card);
 }
-.fisc-narrative {
-  max-width: 760px;
-  margin-top: -8px;
-}
-.fisc-narrative + * {
-  margin-top: 20px;
-}
-
 .fisc-inline-link {
   padding: 0;
   border: 0;
@@ -376,9 +368,6 @@
 }
 
 /* ─── Impôt de sortie ─────────────────────────────────────────────────── */
-.fisc-exit-note {
-  margin-top: 12px;
-}
 /* Le nom du compte va à la ligne (« CTO Trade Rep… » sur téléphone). */
 .fisc-exit-table .ui-cell2-main {
   overflow-wrap: anywhere;
@@ -515,8 +504,5 @@
   }
   .fisc-sim-in {
     width: 100%;
-  }
-  .fisc-narrative {
-    margin-top: 0;
   }
 }

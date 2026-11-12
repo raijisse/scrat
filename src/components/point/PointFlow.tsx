@@ -182,8 +182,6 @@ export function PointFlow() {
         <PointIntro
           steps={list}
           eyebrow={eyebrow}
-          lastPoint={lastPoint}
-          today={today}
           currency={currency}
           isFoyer={isFoyer}
           memberOrder={memberOrder}
@@ -357,7 +355,7 @@ export function PointFlow() {
         open={confirmQuit}
         onClose={() => setConfirmQuit(false)}
         title="Quitter le point ?"
-        description="Les comptes déjà validés sont enregistrés. La saisie de cet écran sera perdue."
+        description="Les comptes validés sont enregistrés ; tu reprendras où tu en étais."
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirmQuit(false)}>
@@ -369,7 +367,7 @@ export function PointFlow() {
           </>
         }
       >
-        <p className="pt-lead">Tu pourras reprendre où tu en étais : seuls les comptes restants seront proposés.</p>
+        <p className="pt-lead">La saisie de cet écran sera perdue.</p>
       </Sheet>
     </PointFrame>
   );
