@@ -570,7 +570,7 @@ async fn post_property(
             let fields = storage::property_ops::PropertyFields { label: payload.label, purchase_price: payload.purchase_price, owners };
             storage::property_ops::create_property(&*ctx.store, &profile, fields)
         }
-        (None, Some(share)) => storage::ops::add_property(&*ctx.store, &profile, payload.label, payload.purchase_price, share),
+        (None, Some(share)) => storage::property_ops::add_own_copy(&*ctx.store, &profile, payload.label, payload.purchase_price, share),
         (None, None) => return Err((StatusCode::BAD_REQUEST, "Indique au moins un propriétaire.".into())),
     }
     .map_err(storage_err)?;
@@ -1992,6 +1992,9 @@ mod tests {
             ("PUT", "/api/property/regis/zzz".into(), edit("Maison", regis_only, &now), StatusCode::NOT_FOUND, "introuvable"),
             ("POST", "/api/property/regis".into(), edit("maison", regis_only, &now), StatusCode::CONFLICT, "Maison"),
             ("POST", "/api/property/regis".into(), r#"{"label":"Cave","purchase_price":1}"#.into(), StatusCode::BAD_REQUEST, "propriétaire"),
+            // Ancien corps : ni copie en double, ni bien au-delà de 100 % dans le foyer.
+            ("POST", "/api/property/regis".into(), r#"{"label":"maison","purchase_price":1,"share":0.1}"#.into(), StatusCode::CONFLICT, "a déjà un bien « Maison »"),
+            ("POST", "/api/property/eva".into(), r#"{"label":"Maison","purchase_price":1,"share":0.45}"#.into(), StatusCode::CONFLICT, "145"),
             ("GET", "/api/property/regis/zzz".into(), String::new(), StatusCode::NOT_FOUND, "introuvable"),
         ] {
             let (got, text) = call(owner_req(method, &uri, &body)).await;

@@ -159,9 +159,15 @@ fn name_of(uow: &mut Uow<'_>, profile: &str) -> Result<String, StorageError> {
     Ok(uow.profiles()?.iter().find(|p| p.id == profile).map_or_else(|| profile.to_string(), |p| p.name.clone()))
 }
 
-/// La copie du bien chez `profile` : celle de libellé normalisé `key`.
-fn copy_in(data: &AppData, key: &str) -> Option<Property> {
-    data.properties.iter().find(|p| property_key(&p.label) == key).cloned()
+/// La copie du bien chez `m` : celle de libellé normalisé `key`. 409 s'il en
+/// a deux : n'en traiter qu'une laisserait l'autre hors du groupe.
+fn copy_of(uow: &mut Uow<'_>, m: &str, key: &str) -> Result<Option<Property>, StorageError> {
+    let mut found: Vec<Property> = uow.data(m)?.properties.iter().filter(|p| property_key(&p.label) == key).cloned().collect();
+    if found.len() > 1 {
+        let name = name_of(uow, m)?;
+        return Err(StorageError::Conflict(format!("{name} a deux biens « {} ».", found[0].label.trim())));
+    }
+    Ok(found.pop())
 }
 
 /// Les champs validés : libellé nettoyé, propriétaires du foyer, parts dans
@@ -221,9 +227,10 @@ fn check_free(uow: &mut Uow<'_>, profiles: &[String], key: &str, except: impl Fn
 fn copies(uow: &mut Uow<'_>, profile: &str, id: &str, members: &[String]) -> Result<Vec<(String, Property)>, StorageError> {
     let own = uow.data(profile)?.properties.iter().find(|p| p.id == id).cloned().ok_or_else(|| property_not_found(id))?;
     let key = property_key(&own.label);
+    copy_of(uow, profile, &key)?;
     let mut out = vec![(profile.to_string(), own)];
     for m in members.iter().filter(|m| *m != profile) {
-        if let Some(p) = copy_in(uow.data(m)?, &key) {
+        if let Some(p) = copy_of(uow, m, &key)? {
             out.push((m.clone(), p));
         }
     }
@@ -285,7 +292,7 @@ pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields)
         check_free(uow, &[profile.to_string()], &key, |_| None)?;
         let mut existing = Vec::new();
         for m in members.iter().filter(|m| *m != profile) {
-            if let Some(p) = copy_in(uow.data(m)?, &key) {
+            if let Some(p) = copy_of(uow, m, &key)? {
                 existing.push((m.clone(), p));
             }
         }
@@ -322,6 +329,30 @@ pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields)
             }
         }
         Ok(created.expect("le profil est propriétaire, sans copie"))
+    })
+}
+
+/// Ancien corps de `POST /api/property/{profile}` (app Mac installée) : la
+/// copie du profil seule, à sa quote-part, reliée par son libellé. 409 si le
+/// profil a déjà ce libellé normalisé ou si le bien dépasserait 100 % dans le foyer.
+pub fn add_own_copy(store: &dyn Store, profile: &str, label: String, purchase_price: f64, share: f64) -> Result<Property, StorageError> {
+    validate_profile_id(profile)?;
+    write_with(store, |uow| {
+        let members = household_members(uow, profile)?;
+        let key = property_key(&label);
+        check_free(uow, &[profile.to_string()], &key, |_| None)?;
+        let mut total = share;
+        for m in members.iter().filter(|m| *m != profile) {
+            if let Some(p) = copy_of(uow, m, &key)? {
+                total += p.share;
+            }
+        }
+        if total > 1.0 + 1e-9 {
+            return Err(StorageError::Conflict(format!("Total des parts : {}, au plus 100\u{a0}%.", pct(total))));
+        }
+        let property = Property { id: Uuid::new_v4().to_string(), label, purchase_price, share, modified_at: Utc::now() };
+        uow.data_mut(profile)?.properties.push(property.clone());
+        Ok(property)
     })
 }
 
@@ -699,6 +730,7 @@ mod tests {
         creating_what_a_member_already_has_joins_it_when_that_member_is_listed,
         statements_copied_to_a_new_owner_follow_their_valuation,
         a_removed_owner_leaves_no_target_in_the_other_journals,
+        the_old_body_neither_duplicates_a_copy_nor_goes_over_100,
     );
 
     fn changing_the_shares_only_touches_the_shares_and_back_restores_everything(h: &dyn Harness) {
@@ -1047,6 +1079,40 @@ mod tests {
         assert_eq!(valuations(&s.load_data("regis").unwrap(), "maison").last(), Some(&(d("2026-10-01"), 410_000.0)));
         let e = s.load_data("eva").unwrap();
         assert!(e.operations.is_empty() && e.property_updates.is_empty(), "rien de recréé chez Eva");
+    }
+
+    /// L'ancien corps (app Mac installée : une copie, une quote-part).
+    fn the_old_body_neither_duplicates_a_copy_nor_goes_over_100(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let chalet = create_property(s, "regis", fields("Chalet", &[("regis", 0.5), ("eva", 0.5)])).unwrap();
+        let before = h.fingerprint();
+        let err = add_own_copy(s, "eva", " chalet".into(), 300_000.0, 0.45).unwrap_err();
+        assert!(matches!(&err, StorageError::Conflict(m) if m == "Eva a déjà un bien « Chalet »."), "{err}");
+        add_own_copy(s, "regis", "Cave".into(), 10_000.0, 0.6).unwrap();
+        let before_cave = h.fingerprint();
+        let err = add_own_copy(s, "eva", "cave".into(), 10_000.0, 0.5).unwrap_err();
+        assert!(matches!(&err, StorageError::Conflict(m) if m == "Total des parts : 110\u{a0}%, au plus 100\u{a0}%."), "{err}");
+        assert_eq!(h.fingerprint(), before_cave);
+        assert_ne!(before, before_cave);
+        // Le chemin d'avant : Régis 55 %, puis Eva 45 %.
+        add_own_copy(s, "regis", "Mas".into(), 200_000.0, 0.55).unwrap();
+        let mas = add_own_copy(s, "eva", "mas".into(), 200_000.0, 0.45).unwrap();
+        assert_eq!((mas.label.as_str(), mas.share), ("mas", 0.45));
+        assert_eq!(property_owners(s, "eva", &mas.id).unwrap().owners.len(), 2);
+
+        // Deux copies chez un même membre (écrites avant ce contrôle) : refusé, pas à moitié traité.
+        let mut eva = s.load_data("eva").unwrap();
+        eva.properties.push(property("dup", "chalet", 0.45));
+        ops::replace_data(s, "eva", eva).unwrap();
+        let before = h.fingerprint();
+        let err = property_owners(s, "regis", &chalet.id).unwrap_err();
+        assert!(matches!(&err, StorageError::Conflict(m) if m == "Eva a deux biens « Chalet »."), "{err}");
+        let err = put(s, "regis", &chalet.id, fields("Chalet des Alpes", &[("regis", 0.5), ("eva", 0.5)])).unwrap_err();
+        assert!(matches!(err, StorageError::Conflict(_)), "{err}");
+        let err = create_property(s, "regis", fields("chalet", &[("regis", 0.5), ("eva", 0.5)])).unwrap_err();
+        assert!(matches!(err, StorageError::Conflict(_)), "{err}");
+        assert_eq!(h.fingerprint(), before);
     }
 
     #[test]
