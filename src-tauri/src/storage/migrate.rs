@@ -763,7 +763,11 @@ pub fn open_for_server(base: &Path, reimport: bool) -> Result<(SqliteStore, Open
         Opening::Fresh
     };
     let store = SqliteStore::open(base)?.with_daily_copies(DAILY_KEEP);
-    restrict_permissions(&db)?;
+    // La base et son journal WAL (une base neuve vient d'être créée avec
+    // les droits par défaut ; SQLite crée ensuite -wal et -shm comme la base).
+    for f in db_files(&db).iter().filter(|f| f.exists()) {
+        restrict_permissions(f)?;
+    }
     if let Err(e) = store.daily_copy_if_due() {
         eprintln!("[scrat] copie quotidienne de la base impossible : {e}");
     }
@@ -1192,6 +1196,11 @@ mod tests {
         let dir = TempDir::new("migrate-native");
         let (store, opening) = open_for_server(dir.path(), false).unwrap();
         assert!(matches!(opening, Opening::Fresh));
+        #[cfg(unix)]
+        for f in db_files(&dir.path().join(DB_FILE)).iter().filter(|f| f.exists()) {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(f).unwrap().permissions().mode() & 0o777, 0o600, "{}", f.display());
+        }
         assert!(store.config_or_init().unwrap().1, "code d'accès créé en base");
         ops::add_profile(&store, profile("eva")).unwrap();
         drop(store);
