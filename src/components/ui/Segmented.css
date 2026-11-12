@@ -67,5 +67,6 @@
   .ui-seg-opt,
   .ui-seg--block .ui-seg-opt {
     min-height: var(--tap);
+    min-width: var(--tap);
   }
 }

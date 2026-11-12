@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { categoryOf, ENVELOPE_LABELS } from "../utils";
+import { categoryOf, CLASS_LABELS, ENVELOPE_LABELS } from "../utils";
 
 describe("envelope helpers", () => {
   it("derives the legacy category from the envelope type", () => {
@@ -18,5 +18,12 @@ describe("envelope helpers", () => {
   it("has a label for every envelope type", () => {
     expect(ENVELOPE_LABELS.livret_a).toBe("Livret A");
     expect(Object.keys(ENVELOPE_LABELS)).toHaveLength(11);
+  });
+
+  // La répartition par classe d'actifs affichait « Cash 0 % » : libellés en français.
+  it("libellés de classes d'actifs en français", () => {
+    expect(CLASS_LABELS.cash).toBe("Liquidités");
+    expect(CLASS_LABELS.private_equity).toBe("Capital-investissement");
+    for (const l of Object.values(CLASS_LABELS)) expect(l).not.toMatch(/\b(Cash|Private|equity|Stocks|Bonds)\b/);
   });
 });

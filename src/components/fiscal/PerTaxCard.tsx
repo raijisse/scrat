@@ -180,7 +180,7 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
 
       <p className="u-note fisc-per-note">
         {per.ceilingState === "estimated"
-          ? "Plafond estimé : 10 % des revenus, au moins 4 710 € (10 % du PASS). Le montant exact figure sur l'avis d'impôt."
+          ? "Plafond estimé : 10 % des revenus, au moins 4\u00a0710\u00a0€ (10\u00a0% du PASS). Le montant exact figure sur l'avis d'impôt."
           : per.ceilingState === "known"
             ? "Plafonds de l'avis d'impôt, reports des années précédentes inclus."
             : "Le plafond figure sur l'avis d'impôt, rubrique « Plafond épargne retraite »."}

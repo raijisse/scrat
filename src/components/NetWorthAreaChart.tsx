@@ -36,6 +36,12 @@ export function compactTick(n: number): string {
   return `${Math.round(n)}`;
 }
 
+/** Formateur de l'axe des montants : vide en mode confidentialité (les
+ *  graduations donneraient l'ordre de grandeur du patrimoine masqué). */
+export function yAxisTick(hidden: boolean): (n: number) => string {
+  return hidden ? () => "" : compactTick;
+}
+
 function NWTooltip({
   active,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -168,9 +174,8 @@ function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWo
 export function NetWorthAreaChart({ data, currency, height = 160, background = false, axisY = false }: Props) {
   const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
-  useHorizonTransition(rootRef, data);
-  // Mode confidentialité : l'échelle de l'axe Y dirait le montant.
   const { hidden } = usePrivacy();
+  useHorizonTransition(rootRef, data);
   // Au-delà de 18 mois affichés, le jour n'aide plus : « nov. 2027 ».
   const spanDays = data.length > 1 ? (data[data.length - 1].t - data[0].t) / 86_400_000 : 0;
   const fmtTick = (t: number) =>
@@ -193,7 +198,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
       <ResponsiveContainer width="100%" height={background ? "100%" : height}>
         {/* Marge droite de 10 : le halo du point final fait 7px de rayon et se
             faisait rogner par le bord du cadre. */}
-        <ComposedChart data={data} margin={{ top: 8, right: axisY ? 0 : 10, left: 4, bottom: 4 }}>
+        <ComposedChart data={data} margin={{ top: axisY ? 18 : 8, right: axisY ? 0 : 10, left: 4, bottom: 4 }}>
           <defs>
             {/* Trois arrêts et non deux : le remplissage doit s'éteindre AVANT
                 le bas du cadre pour que la courbe se fonde dans le fond au lieu
@@ -210,8 +215,10 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             hide={!axisY}
             orientation="right"
             domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
-            tickFormatter={compactTick}
-            tick={hidden ? false : { fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
+            tickFormatter={yAxisTick(hidden)}
+            // Étiquettes posées AU-DESSUS de leur repère : centrée sur la ligne du bas,
+            // « 145 k » chevauchait la dernière date de l'axe X (« nov. 2031 »).
+            tick={hidden ? false : { fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)", dy: -7 }}
             tickLine={false}
             axisLine={false}
             width={52}

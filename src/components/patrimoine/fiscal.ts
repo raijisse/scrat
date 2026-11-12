@@ -44,6 +44,27 @@ function maturityText(m: MaturityView): string {
   return `${m.years} ans le ${date}${m.monthsRemaining != null ? ` · ${inMonths(m.monthsRemaining)}` : ""}`;
 }
 
+/** Titre de la carte fiscale d'une fiche : seuls PEA, PER, PEE et PEL sont des
+ *  « plans » ; l'assurance-vie est un contrat, un livret un livret. */
+export function taxCardTitle(account: Pick<Account, "envelope_type" | "asset_class">): string {
+  switch (account.envelope_type) {
+    case "pea":
+    case "pea_pme":
+    case "per":
+    case "pee":
+    case "pel":
+      return "Fiscalité du plan";
+    case "assurance_vie":
+      return "Fiscalité du contrat";
+    case "livret_a":
+    case "ldds":
+    case "lep":
+      return "Fiscalité du livret";
+    default:
+      return "Fiscalité du compte";
+  }
+}
+
 /** Badge fiscal d'une ligne (colonne « Plafond · échéance » sans plafond). */
 export function fiscalBadge(
   account: Pick<Account, "envelope_type" | "asset_class">,
@@ -129,7 +150,7 @@ export function fiscalPlan(
         { label: "Impôt sur le revenu", value: maturity?.matured ? "7,5 % au-delà de l'abattement" : "12,8 % avant 8 ans" },
         { label: "Prélèvements sociaux", value: "17,2 %" },
       ],
-      note: "Taux de 7,5 % pour les versements jusqu'à 150 000 € ; au-delà, 12,8 %.",
+      note: "Taux de 7,5 % pour les versements jusqu'à 150\u00a0000\u00a0€ ; au-delà, 12,8 %.",
     };
   }
   if (t === "per") {

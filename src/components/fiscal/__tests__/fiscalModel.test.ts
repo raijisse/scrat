@@ -180,6 +180,9 @@ describe("échéances", () => {
     expect(list[0].chip).toBe("Atteint");
     expect(list[1].chip).toBe("dans 6 mois");
     expect(list[1].body).toContain("1er juin 2027");
+    // Montants légaux insécables : sur téléphone, « de 4 / 600 € » se coupait.
+    expect(list[1].body).toContain("4 600 €");
+    expect(list[1].body).toContain("9 200 €");
     expect(list[2].href).toBe("/patrimoine/sam:pee");
     expect(list[3].title).toBe("PER de Camille · bloqué jusqu'à la retraite");
   });
@@ -266,7 +269,8 @@ describe("parts du foyer", () => {
 describe("phrase récit", () => {
   it("économie et marge, avec les montants en parts (mode confidentialité)", () => {
     const parts = fiscalNarrative({ year: "2026", taxSaved: 180, room: 8516, foyer: true })!;
-    expect(parts[0]).toBe("En 2026, vos versements PER vous ont fait économiser ");
+    // Tutoiement partout ; en foyer, la phrase reste neutre (ni « vous » isolé, ni « tes » pour deux).
+    expect(parts[0]).toBe("En 2026, les versements PER du foyer ont fait économiser ");
     expect(parts[1]).toEqual({ money: 180 });
     expect(parts).toContainEqual({ money: 8516 });
     expect(parts[parts.length - 1]).toBe(".");

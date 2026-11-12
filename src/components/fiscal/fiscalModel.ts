@@ -289,7 +289,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
     const n = nameIn(a, members, foyer);
     const isAv = m.envelope_type === "assurance_vie";
     const after = isAv
-      ? "abattement annuel de 4 600 € sur les gains retirés (9 200 € pour un couple)."
+      ? "abattement annuel de 4\u00a0600\u00a0€ sur les gains retirés (9\u00a0200\u00a0€ pour un couple)."
       : "retraits partiels sans clôturer le plan ; gains exonérés d'impôt sur le revenu (restent les prélèvements sociaux).";
     if (m.needs_opening_date || !m.maturity_date) {
       out.push({
@@ -534,7 +534,7 @@ export function propertyRowLabel(data: Pick<FiscalData, "properties">): string {
 export function fiscalNarrative(o: { year: string; taxSaved: number; room: number; foyer: boolean }): RichText | null {
   const parts: RichText = [];
   if (o.taxSaved >= 0.5) {
-    const who = o.foyer ? "vos versements PER vous ont" : "tes versements PER t'ont";
+    const who = o.foyer ? "les versements PER du foyer ont" : "tes versements PER t'ont";
     parts.push(`En ${o.year}, ${who} fait économiser `, { money: o.taxSaved }, " d'impôt");
   }
   if (o.room >= 0.5) {

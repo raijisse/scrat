@@ -3,7 +3,7 @@ import type { Account, Entry, Position, Property, PropertyUpdate } from "../../.
 import { countPointItems } from "../../shell/pointItems";
 import {
   buildPointSteps, estimateMinutes, formatElapsed, interpretation, lastPointDate, nextAvgCost, pointTitle,
-  portfolioValue, recapTiles, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  portfolioValue, recapTiles, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
 
@@ -196,5 +196,20 @@ describe("intro et récap", () => {
     expect(interpretation({ epargne: 1342, ajoutes: 0, valorisation: 34, residu: 0, delta: 1376 })?.join("")).toMatch(/ton épargne/);
     expect(interpretation({ epargne: 600, ajoutes: 0, valorisation: 500, residu: 0, delta: 1100 })).toBeNull();
     expect(interpretation({ epargne: 300, ajoutes: 0, valorisation: -500, residu: 0, delta: -200 })?.join("")).toMatch(/amorti/);
+  });
+});
+
+// Récap du foyer : « Livret A, LDDS, …, Livret A inchangés » ne disait pas
+// de qui était chaque Livret A.
+describe("stepLabels", () => {
+  const names = (id: string) => ({ camille: "Camille", sam: "Sam" })[id] ?? id;
+  const s = (label: string, owners: string[]) => ({ label, owners });
+  it("en foyer, un libellé présent deux fois prend le prénom", () => {
+    expect(stepLabels([s("Livret A", ["camille"]), s("LDDS", ["camille"]), s("Livret A", ["sam"])], true, names))
+      .toEqual(["Livret A de Camille", "LDDS", "Livret A de Sam"]);
+  });
+  it("un libellé unique, ou hors foyer, reste tel quel", () => {
+    expect(stepLabels([s("Livret A", ["camille"]), s("Livret A", ["camille"])], false, names)).toEqual(["Livret A", "Livret A"]);
+    expect(stepLabels([s("Appartement", ["camille", "sam"])], true, names)).toEqual(["Appartement"]);
   });
 });

@@ -599,6 +599,11 @@ body {
   letter-spacing: 0;
   margin-left: 0.18em;
 }
+/* Sur un fond violet pâle (encart, pastille violette, palier atteint), le
+   tertiaire tombe à 4,1:1 en sombre (sous l'AA) : le « € » passe au secondaire. */
+:is(.ui-callout, .ui-chip--violet, .goal-cp--reached) .num .cur {
+  color: var(--text-secondary);
+}
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--bg-primary); }

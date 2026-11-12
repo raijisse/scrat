@@ -1,14 +1,20 @@
 /* Taille de la refonte posée sur les classes globales .btn-* : la couleur, le
-   survol et l'état désactivé restent définis à un seul endroit (styles.css). */
-.ui-btn {
+   survol et l'état désactivé restent définis à un seul endroit (styles.css).
+   Classe doublée : styles.css est chargé APRÈS les composants et ses .btn-*
+   (min-height 32 px, padding 6/16) écrasaient la hauteur du kit à égalité de
+   spécificité — tous les boutons de la refonte sortaient à 32 px au lieu de 40. */
+.ui-btn.ui-btn {
   min-height: var(--control-h);
   padding: 0 16px;
   border-radius: var(--r-control);
 }
+.ui-btn.ui-btn.btn-ghost {
+  padding: 0 12px;
+}
 .ui-btn .ui-glyph {
   flex: none;
 }
-.ui-btn--lg {
+.ui-btn--lg.ui-btn--lg {
   min-height: 52px;
   padding: 0 22px;
   border-radius: calc(var(--r-control) + 4px);
@@ -115,11 +121,11 @@
 
 /* Au doigt : 44 px de cible, quitte à déborder le dessin du bouton. */
 @media (pointer: coarse) {
-  .ui-btn,
+  .ui-btn.ui-btn,
   .ui-btn--on-accent {
     min-height: var(--tap);
   }
-  .ui-btn--lg {
+  .ui-btn--lg.ui-btn--lg {
     min-height: 52px;
   }
   .ui-icon-btn {
@@ -129,9 +135,10 @@
   .ui-link {
     position: relative;
   }
+  /* −14 px : un lien de 17 px de haut atteint 45 px (à −12, il restait à 41). */
   .ui-link::before {
     content: "";
     position: absolute;
-    inset: -12px -8px;
+    inset: -14px -8px;
   }
 }

@@ -14,7 +14,7 @@ import { GeoMap } from "../components/GeoMap";
 import { GeoZoneEditor } from "../components/GeoZoneEditor";
 import { GROUP_META, groupOf } from "../components/patrimoine/patrimoineModel";
 import { useOwners } from "../components/patrimoine/AccountCells";
-import { fiscalPlan } from "../components/patrimoine/fiscal";
+import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
 import { DividendsCard, EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { OperationSheet, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
@@ -270,7 +270,7 @@ export function ComptesDetailPage() {
     />
   );
   const taxCard = (
-    <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} onFix={write.canWrite ? () => open({ kind: "edit" }) : undefined} />
+    <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} title={taxCardTitle(account)} onFix={write.canWrite ? () => open({ kind: "edit" }) : undefined} />
   );
   const goalCard = (
     <GoalCard

@@ -19,11 +19,11 @@ export const CLASS_LABELS: Record<AssetClass, string> = {
   bonds: "Obligations",
   funds_euro: "Fonds euros",
   money_market: "Monétaire",
-  cash: "Cash",
+  cash: "Liquidités",
   real_estate: "Immobilier",
   crypto: "Crypto",
   commodities: "Or & mat. premières",
-  private_equity: "Private equity",
+  private_equity: "Capital-investissement",
 };
 
 export function categoryOf(t: EnvelopeType): "safe" | "market" | "retirement" {

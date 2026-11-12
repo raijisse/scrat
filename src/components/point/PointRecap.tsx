@@ -3,7 +3,7 @@ import { Avatar, Button, Callout, Card, Gauge, Glyph, Money, Narrative, RichText
 import { narrative, periodLead, splitParts, type PeriodBreakdown } from "../../utils/growth";
 import { fmtPct } from "../../utils/format";
 import {
-  formatElapsed, interpretation, propertyShares, recapRows, recapTiles, type PointStep, type RecapRow,
+  formatElapsed, interpretation, propertyShares, recapRows, recapTiles, stepLabels, type PointStep, type RecapRow,
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
 import { shortDate } from "./PointStepForms";
@@ -209,7 +209,7 @@ export function PointRecap(p: Props) {
                   <Glyph name="check" size={18} />
                 </span>
                 <span className="pt-row-text">
-                  <span className="pt-row-label">{still.map((r) => r.step.label).join(", ")}</span>
+                  <span className="pt-row-label">{stepLabels(still.map((r) => r.step), p.isFoyer, p.names).join(", ")}</span>
                   <span className="pt-row-sub">{still.length > 1 ? "inchangés" : "inchangé"}</span>
                 </span>
                 <span className="pt-row-num u-faint">—</span>

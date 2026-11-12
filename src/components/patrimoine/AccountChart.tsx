@@ -71,9 +71,11 @@ interface Props {
   height?: number;
   /** Libellé de la couche du bas (« Versé net »). */
   apportsLabel?: string;
+  /** Nom de la bande valeur − versé : « Plus-value », « Intérêts » pour un livret. */
+  gainLabel?: string;
 }
 
-export function AccountChart({ series, currency, height = 240, apportsLabel = "Versé net" }: Props) {
+export function AccountChart({ series, currency, height = 240, apportsLabel = "Versé net", gainLabel = "Plus-value" }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const [hover, setHover] = useState<number | null>(null);
@@ -192,7 +194,7 @@ export function AccountChart({ series, currency, height = 240, apportsLabel = "V
           <div className="acct-chart-tip-date">{fmtDate(h.date)}</div>
           <div><span>Valeur</span><Money value={h.value} currency={currency} /></div>
           <div><span>{apportsLabel}</span><Money value={h.apports} currency={currency} /></div>
-          <div><span>Plus-value</span><Money value={h.value - h.apports} currency={currency} signed tone="auto" /></div>
+          <div><span>{gainLabel}</span><Money value={h.value - h.apports} currency={currency} signed tone="auto" /></div>
         </div>
       )}
     </div>

@@ -337,6 +337,15 @@ export interface RecapTile {
   value: number;
 }
 
+/** Libellés d'une liste d'étapes. En foyer, un libellé porté par deux comptes
+ *  (le Livret A de chacun) prend le prénom : « Livret A de Camille ». */
+export function stepLabels(steps: { label: string; owners: string[] }[], isFoyer: boolean, names: (id: string) => string): string[] {
+  return steps.map((s) => {
+    const twice = steps.filter((x) => x.label === s.label).length > 1;
+    return isFoyer && twice ? `${s.label} de ${s.owners.map(names).join(" et ")}` : s.label;
+  });
+}
+
 /** Les tuiles de l'équation : épargne + effet marché (+ comptes ajoutés),
  *  mêmes arrondis que la phrase récit (splitParts). */
 export function recapTiles(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): RecapTile[] {

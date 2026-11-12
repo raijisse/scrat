@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fmtPct, fmtNumber, fmtDate, NNBSP } from "../format";
+import { fmtPct, fmtNumber, fmtDate, fmtPrice, NNBSP } from "../format";
 
 // Le dashboard affichait quatre formats de pourcentage à la fois (« +6,1 % »,
 // « 56.6% », « 47.5 % », « 4.5 %/an ») et des dates ISO. Un seul formateur,
@@ -81,8 +81,32 @@ describe("fmtDate", () => {
     expect(fmtDate("2026-06-15T10:00:00", "numerique")).toBe("15/06/2026");
   });
 
+  // Typographie française : « 1er octobre », jamais « 1 octobre » (la fiche
+  // d'un bien affichait « Part nette au 1 oct. 2026 » à côté de « 1er oct. »).
+  it("le premier du mois s'écrit « 1er », en court comme en long", () => {
+    expect(fmtDate("2026-10-01")).toBe("1er oct. 2026");
+    expect(fmtDate("2026-10-01", "long")).toBe("1er octobre 2026");
+    expect(fmtDate(new Date(2025, 0, 1))).toBe("1er janv. 2025");
+    expect(fmtDate("2026-10-11")).toBe("11 oct. 2026");
+    expect(fmtDate("2026-10-21", "long")).toBe("21 octobre 2026");
+    expect(fmtDate("2026-10-01", "numerique")).toBe("01/10/2026");
+  });
+
   it("une valeur illisible ressort telle quelle plutôt que « Invalid Date »", () => {
     expect(fmtDate("pas une date")).toBe("pas une date");
     expect(fmtDate("")).toBe("");
+  });
+});
+
+// Cours d'une ligne : les centimes d'un bitcoin à 67 007,79 € n'apportent rien
+// et débordaient la colonne « Cours » des positions (collision avec « Parts »).
+describe("fmtPrice", () => {
+  it("2 décimales sous 1 000", () => {
+    expect(fmtPrice(711.814)).toBe("711,81");
+    expect(fmtPrice(34.9)).toBe("34,90");
+  });
+  it("arrondi à l'unité à partir de 1 000", () => {
+    expect(fmtPrice(67007.79)).toBe(`67${NNBSP}008`);
+    expect(fmtPrice(1000)).toBe(`1${NNBSP}000`);
   });
 });

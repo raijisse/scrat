@@ -84,10 +84,13 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
     expect(s.tone).toBe("info");
   });
 
+  // La date suit le même rythme que la fiche du compte (versements + intérêts,
+  // le plafond se lisant sur le solde) : l'alerte disait « mars 2028 » quand la
+  // fiche du même Livret A annonçait « déc. 2027 » pour le même montant.
   it("livret presque plein : 89,999 % se lit 90 %, avec la date de remplissage", () => {
     expect(t(items[4])).toEqual({
       title: "Livret A de Camille rempli à 90 %",
-      body: "Encore 2 295 € de marge. Au rythme actuel, plein vers mars 2028.",
+      body: "Encore 2 295 € de marge. Au rythme actuel, plein vers déc. 2027.",
       tone: "info",
       href: "/patrimoine/camille%3Alivret-a",
     });

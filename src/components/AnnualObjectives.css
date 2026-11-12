@@ -73,3 +73,11 @@
     padding: 0 8px 8px;
   }
 }
+
+/* Au doigt, 44 px pour les icônes Modifier / Supprimer de chaque objectif. */
+@media (pointer: coarse) {
+  .ao-target .ui-icon-btn {
+    width: var(--tap);
+    height: var(--tap);
+  }
+}

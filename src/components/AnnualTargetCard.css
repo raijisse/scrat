@@ -30,3 +30,10 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
+
+/* Étirée à la hauteur des objectifs long terme (foyer : deux personnes), la
+   carte laissait un trou au milieu avant « Reste … » : la phrase suit la
+   progression, le blanc va en bas. */
+.annual-card > .ui-card-foot {
+  margin-top: 0;
+}

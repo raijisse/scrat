@@ -379,6 +379,11 @@
 .fisc-exit-note {
   margin-top: 12px;
 }
+/* Le nom du compte va à la ligne (« CTO Trade Rep… » sur téléphone). */
+.fisc-exit-table .ui-cell2-main {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .fisc-regime {
   white-space: nowrap;
   font-size: var(--fs-2);

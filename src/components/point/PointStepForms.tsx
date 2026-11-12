@@ -133,7 +133,7 @@ function useAutofocus(key: string) {
 
 /** « 3 oct. », avec l'année si elle n'est pas celle du jour. */
 export function shortDate(iso: string, today: string): string {
-  const s = fmtDate(iso).replace(/^1(?=\s)/, "1er");
+  const s = fmtDate(iso);
   return iso.slice(0, 4) === today.slice(0, 4) ? s.replace(/\s\d{4}$/, "") : s;
 }
 const was = (d: string | null, today: string) => (d ? `au ${shortDate(d, today)}` : "dernier relevé");
@@ -373,7 +373,8 @@ export function PropertyForm({ step, draft, onDraft, today, currency }: FormProp
         {repaid > 0 && num(draft.crd) === suggested && (
           <div className="pt-hint">
             <Chip variant="violet" num size="md">
-              <Money value={-repaid} signed currency={currency} />
+              {/* Montant remboursé, positif : « −953 € de capital remboursé » se contredisait. */}
+              <Money value={repaid} currency={currency} />
             </Chip>
             <span>de capital remboursé, estimé d'après ton prêt</span>
           </div>
