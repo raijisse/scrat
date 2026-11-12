@@ -894,6 +894,10 @@ pub fn save_data(profile: &str, data: &AppData) -> Result<(), StorageError> {
 pub fn add_entry(profile: &str, account_id: String, date: NaiveDate, contribution: f64, balance: f64, deductible: bool) -> Result<Entry, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
+    // Jamais d'entrée orpheline (id préfixé du foyer, compte supprimé ailleurs).
+    if !data.accounts.iter().any(|a| a.id == account_id) {
+        return Err(StorageError::Invalid(format!("Compte inconnu : « {account_id} »")));
+    }
     // Auto-increment total_deposits when contribution > 0
     if contribution > 0.0 {
         if let Some(account) = data.accounts.iter_mut().find(|a| a.id == account_id) {
@@ -1147,6 +1151,9 @@ pub fn add_property_update(
 ) -> Result<PropertyUpdate, StorageError> {
     let _guard = write_lock();
     let mut data = load_data(profile)?;
+    if !data.properties.iter().any(|p| p.id == property_id) {
+        return Err(StorageError::Invalid(format!("Bien inconnu : « {property_id} »")));
+    }
     let update = PropertyUpdate {
         id: Uuid::new_v4().to_string(),
         property_id,
@@ -2219,10 +2226,33 @@ mod tests {
         });
     }
 
+    #[test]
+    fn entries_and_property_updates_refuse_an_unknown_target() {
+        // Une saisie qui vise un compte (ou un bien) absent — id préfixé du
+        // foyer « regis:pea », client resté sur un compte supprimé ailleurs —
+        // était écrite telle quelle : une entrée orpheline, invisible, jamais
+        // nettoyée. Elle est refusée, et rien n'est écrit.
+        with_temp_data_dir(|| {
+            let d = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+            let a = add_account("regis", "PEA".into(), EnvelopeType::Pea, 0.0, 0.0, None, None).unwrap();
+            let p = add_property("regis", "Maison".into(), 300_000.0, 0.5).unwrap();
+            let before = fs::read_to_string(data_file_path("regis")).unwrap();
+
+            assert!(matches!(add_entry("regis", format!("regis:{}", a.id), d, 100.0, 100.0, false), Err(StorageError::Invalid(_))));
+            assert!(matches!(add_entry("regis", "inconnu".into(), d, 100.0, 100.0, false), Err(StorageError::Invalid(_))));
+            assert!(matches!(add_property_update("regis", "inconnu".into(), d, 1.0, 0.0), Err(StorageError::Invalid(_))));
+            assert_eq!(fs::read_to_string(data_file_path("regis")).unwrap(), before, "rien n'est écrit");
+
+            // Les cibles connues passent toujours.
+            add_entry("regis", a.id.clone(), d, 100.0, 100.0, false).unwrap();
+            add_property_update("regis", p.id.clone(), d, 310_000.0, 0.0).unwrap();
+            let data = load_data("regis").unwrap();
+            assert_eq!((data.entries.len(), data.property_updates.len()), (1, 1));
+        });
+    }
+
     fn with_temp_data_dir<T>(f: impl FnOnce() -> T) -> T {
-        use std::sync::{Mutex, OnceLock};
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        let _g = LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("scrat-shares-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2361,6 +2391,7 @@ mod tests {
         // `/app` in the headless Docker image, ephemeral), silently bypassing
         // the guard instead of failing loudly. Empty must fall through exactly
         // like unset, so without SCRAT_ALLOW_DEFAULT_DIR the call must refuse.
+        let _lock = crate::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev_data_dir = std::env::var("SCRAT_DATA_DIR").ok();
         let prev_allow_default = std::env::var("SCRAT_ALLOW_DEFAULT_DIR").ok();
 

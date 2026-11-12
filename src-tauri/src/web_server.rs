@@ -952,11 +952,11 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use std::sync::Mutex;
     use tower::ServiceExt; // for `oneshot`
 
-    /// Process-wide lock for env-mutating tests (env::set_var is not thread-safe).
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    /// Process-wide lock for env-mutating tests (env::set_var is not thread-safe),
+    /// shared with storage's tests.
+    use crate::TEST_ENV_LOCK as ENV_LOCK;
 
     /// RAII guard: holds ENV_LOCK and restores SCRAT_DATA_DIR to its prior value
     /// (or removes it) on drop. SCRAT_ALLOW_DEFAULT_DIR is left set, harmlessly.
@@ -1008,8 +1008,10 @@ mod tests {
         // were silently non-deductible (no PER tax saving). The flag must survive.
         let (_dir, _guard) = set_temp_data_dir("post-entry-deductible");
         known_profile("regis");
+        // add_entry refuse un compte inconnu : le PER doit exister.
+        let per = storage::add_account("regis", "PER".into(), storage::EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
         let router = build_router("owner-token".to_string(), quotes::new_cache(), None);
-        let body = r#"{"account_id":"per","date":"2026-07-30","contribution":300.0,"balance":3264.0,"deductible":true}"#;
+        let body = format!(r#"{{"account_id":"{}","date":"2026-07-30","contribution":300.0,"balance":3264.0,"deductible":true}}"#, per.id);
         let post = Request::builder()
             .method("POST").uri("/api/entry/regis")
             .header("content-type", "application/json")
@@ -1019,7 +1021,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK, "POST /api/entry → 200");
         let data = storage::load_data("regis").unwrap();
         let e = data.entries.iter()
-            .find(|e| e.account_id == "per" && (e.contribution - 300.0).abs() < 1e-9)
+            .find(|e| e.account_id == per.id && (e.contribution - 300.0).abs() < 1e-9)
             .expect("entry persisted");
         assert!(e.deductible, "deductible must survive the web API (handler used to hardcode false)");
     }

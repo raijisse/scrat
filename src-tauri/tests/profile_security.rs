@@ -162,9 +162,11 @@ async fn owner_write_to_known_profile_still_creates_its_data() {
     let (dir, _guard) = common::set_temp_data_dir("sec-owner-write");
     // Profil créé par l'onboarding (aucun profil implicite au premier lancement).
     storage::add_profile(storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-    let body = r#"{"account_id":"livret-a","date":"2026-11-11","contribution":0.0,"balance":100.0}"#;
+    // Première écriture réelle de l'onboarding : un compte (une saisie sur un
+    // compte inconnu est refusée).
+    let body = r#"{"label":"Livret A","envelope_type":"livret_a","initial_balance":100.0,"target":0.0,"opening_date":null,"total_deposits":null}"#;
     let req = Request::builder()
-        .method("POST").uri("/api/entry/regis")
+        .method("POST").uri("/api/account/regis")
         .header("authorization", format!("Bearer {OWNER}"))
         .header("content-type", "application/json")
         .body(Body::from(body)).unwrap();
