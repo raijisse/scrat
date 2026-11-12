@@ -20,7 +20,7 @@ pub mod sqlite;
 pub mod store;
 
 #[cfg(test)]
-mod contract;
+pub(crate) mod contract;
 
 pub use json::{resolve_data_dir, JsonStore};
 pub use model::*;

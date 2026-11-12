@@ -1687,6 +1687,35 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["status"], "ok");
         assert_eq!(v["schema_version"], storage::SCHEMA_VERSION);
+        assert_eq!(v["storage"], "json", "le stockage est exposé (json par défaut)");
+        let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["schema_version", "status", "storage", "version"], "rien d'autre");
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn healthz_tells_the_sqlite_backend() {
+        let dir = TempDir::new("healthz-sqlite");
+        let store: Arc<dyn Store> = Arc::new(storage::SqliteStore::open(dir.path()).unwrap());
+        let ctx = AppCtx::new(store, PriceCache::in_dir(&dir.path().join("cache")));
+        let router = build_router("owner-token".into(), ctx, None);
+        let req = Request::builder().method("GET").uri("/healthz").body(Body::empty()).unwrap();
+        let resp = router.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["storage"], "sqlite");
+    }
+
+    #[test]
+    fn storage_backend_comes_from_scrat_storage_json_by_default() {
+        use storage::Backend;
+        assert_eq!(Backend::from_env(None), Ok(Backend::Json), "absente : json (comportement inchangé)");
+        assert_eq!(Backend::from_env(Some("")), Ok(Backend::Json), "vide = absente");
+        assert_eq!(Backend::from_env(Some(" json ")), Ok(Backend::Json));
+        assert_eq!(Backend::from_env(Some("sqlite")), Ok(Backend::Sqlite));
+        assert!(Backend::from_env(Some("SQLite")).is_err(), "valeur exacte exigée");
+        assert!(Backend::from_env(Some("postgres")).is_err());
+        assert_eq!(Backend::Sqlite.as_str(), "sqlite");
     }
 
     #[test]

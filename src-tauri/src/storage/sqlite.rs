@@ -1649,5 +1649,112 @@ mod tests {
         assert_same(&reopened.profiles().unwrap(), &s.profiles().unwrap(), "profils");
         assert_same(&reopened.load_data("eva").unwrap(), &s.load_data("eva").unwrap(), "données");
         assert_same(&reopened.households().unwrap(), &s.households().unwrap(), "foyers");
+        // Et le même état au format d'export, restaurable depuis l'interface.
+        let bundle = crate::backup::parse_bundle(&std::fs::read(dest.join("export.json")).unwrap()).unwrap();
+        assert_same(&bundle.data["eva"], &s.load_data("eva").unwrap(), "export.json");
+    }
+
+    #[test]
+    fn a_restore_first_copies_the_base_and_an_export_of_the_previous_state() {
+        let h = SqliteHarness::new("sqlite-restore-copy");
+        let s = h.store();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::replace_data(s, "eva", rich_data()).unwrap();
+        let previous = crate::backup::export_bundle(s).unwrap();
+        let mut bundle = previous.clone();
+        bundle.data.get_mut("eva").unwrap().currency = "GBP".into();
+        let report = crate::backup::import_bundle(s, bundle).unwrap();
+        assert_eq!(s.load_data("eva").unwrap().currency, "GBP");
+
+        let copy = s.data_dir().join(&report.backup);
+        assert!(report.backup.ends_with("-avant-restauration"), "{}", report.backup);
+        let saved = crate::backup::parse_bundle(&std::fs::read(copy.join("export.json")).unwrap()).unwrap();
+        assert_same(&saved.data, &previous.data, "export.json = état d'avant la restauration");
+        check_copy(&copy.join(DB_FILE)).unwrap();
+        let other = TempDir::new("sqlite-restore-copy-open");
+        std::fs::copy(copy.join(DB_FILE), other.path().join(DB_FILE)).unwrap();
+        assert_eq!(SqliteStore::open(other.path()).unwrap().load_data("eva").unwrap().currency, "EUR");
+    }
+
+    #[test]
+    fn backup_to_writes_a_checked_private_copy_and_never_overwrites() {
+        let h = SqliteHarness::new("sqlite-backup-to");
+        let s = h.sqlite();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::replace_data(s, "eva", rich_data()).unwrap();
+        let out = TempDir::new("sqlite-backup-to-out");
+        let file = out.path().join("sous-dossier").join("scrat-copie.db");
+        s.backup_to(&file).unwrap();
+        let summary = check_copy(&file).unwrap();
+        assert!(summary.contains("intégrité ok") && summary.contains("1 profil(s), 5 saisie(s)"), "{summary}");
+        assert!(!file.with_file_name("scrat-copie.db-wal").exists(), "contrôle sans -wal");
+        assert!(!file.with_file_name("scrat-copie.db.scrat-tmp").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let before = std::fs::read(&file).unwrap();
+        assert!(matches!(s.backup_to(&file), Err(StorageError::Invalid(_))), "jamais d'écrasement");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        std::fs::write(out.path().join("abîmé.db"), b"SQLite format 3\0 tronque").unwrap();
+        assert!(check_copy(&out.path().join("abîmé.db")).is_err());
+    }
+
+    #[test]
+    fn daily_copies_once_a_day_before_the_first_write_keeping_seven() {
+        let dir = TempDir::new("sqlite-daily");
+        let s = SqliteStore::open(dir.path()).unwrap().with_daily_copies(DAILY_KEEP);
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        let daily = dir.path().join(DAILY_DIR);
+        let today = daily.join(format!("scrat-{}.db", chrono::Local::now().format("%Y-%m-%d")));
+        assert!(today.is_file(), "copie faite avant la première écriture du jour");
+        // Elle reflète l'état d'avant cette écriture (base vide).
+        assert!(check_copy(&today).unwrap().contains("0 profil(s)"));
+        // Les écritures suivantes du jour ne la refont pas.
+        let first = std::fs::read(&today).unwrap();
+        ops::replace_data(&s, "eva", rich_data()).unwrap();
+        assert_eq!(std::fs::read(&today).unwrap(), first);
+        assert_eq!(s.daily_copy_if_due().unwrap(), None);
+
+        // Rotation : les 7 plus récentes restent (copie du jour comprise).
+        for d in 1..=9 {
+            std::fs::write(daily.join(format!("scrat-2026-01-{d:02}.db")), "ancienne").unwrap();
+        }
+        std::fs::write(daily.join("notes.txt"), "pas une copie").unwrap();
+        std::fs::remove_file(&today).unwrap();
+        let reopened = SqliteStore::open(dir.path()).unwrap().with_daily_copies(DAILY_KEEP);
+        assert_eq!(reopened.daily_copy_if_due().unwrap().as_deref(), Some(today.as_path()));
+        let mut kept: Vec<String> =
+            std::fs::read_dir(&daily).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        kept.sort();
+        let mut expected: Vec<String> = (4..=9).map(|d| format!("scrat-2026-01-{d:02}.db")).collect();
+        expected.push("notes.txt".into());
+        expected.push(today.file_name().unwrap().to_string_lossy().to_string());
+        expected.sort();
+        assert_eq!(kept, expected);
+        assert!(check_copy(&today).unwrap().contains("1 profil(s)"));
+
+        // Sans copies quotidiennes (tests, outils), rien n'est créé.
+        let plain = TempDir::new("sqlite-daily-off");
+        let s = SqliteStore::open(plain.path()).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        assert!(!plain.path().join(DAILY_DIR).exists());
+    }
+
+    #[test]
+    fn config_and_data_profiles_read_without_writing() {
+        let h = SqliteHarness::new("sqlite-config-read");
+        let s = h.store();
+        let before = h.fingerprint();
+        assert!(s.config().unwrap().is_none(), "jamais créée par une lecture");
+        assert!(s.data_profiles().unwrap().is_empty());
+        assert_eq!(h.fingerprint(), before);
+        let (config, _) = s.config_or_init().unwrap();
+        assert_eq!(s.config().unwrap().unwrap().web_token, config.web_token);
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::replace_data(s, "zoe", small_data()).unwrap();
+        ops::replace_data(s, "eva", small_data()).unwrap();
+        assert_eq!(s.data_profiles().unwrap(), ["eva", "zoe"], "profils avec données, triés (regis n'en a pas)");
     }
 }

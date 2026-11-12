@@ -304,3 +304,189 @@ mod sqlite_cmds {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(feature = "sqlite")]
+    use crate::storage::{ops, Profile};
+    use crate::testutil::TempDir;
+    use std::path::Path;
+
+    fn env_for(dir: &Path) -> CliEnv {
+        CliEnv {
+            data_dir: Some(dir.display().to_string()),
+            // Jamais le cache des cours de la machine qui lance les tests.
+            cache_dir: Some(dir.join("cache").display().to_string()),
+            ..CliEnv::default()
+        }
+    }
+
+    fn call(args: &[&str], env: &CliEnv) -> (i32, String, String) {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run(&args, env, &mut out, &mut err);
+        (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
+    }
+
+    #[cfg(feature = "sqlite")]
+    fn profile(id: &str) -> Profile {
+        Profile { id: id.into(), name: id.into(), color: "#000".into() }
+    }
+
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn unknown_or_malformed_commands_are_refused_without_touching_anything() {
+        let dir = TempDir::new("cli-usage");
+        let env = env_for(dir.path());
+        for args in [
+            &["--migrate-storge"][..],
+            &["--verify-storage", "--force"],
+            &["--dump-json"],
+            &["--backup-db", "a", "b"],
+            &["--purge-orphans", "--yes"],
+            &["--print-login-url", "x"],
+            &["serve"],
+        ] {
+            let (code, out, err) = call(args, &env);
+            assert_eq!(code, 2, "{args:?}");
+            let refused = err.contains("Usage") || (cfg!(not(feature = "sqlite")) && err.contains("sans SQLite"));
+            assert!(out.is_empty() && refused, "{args:?} : {err}");
+        }
+        let (code, out, _) = call(&["--help"], &env);
+        assert_eq!(code, 0);
+        assert!(out.contains("--migrate-storage") && out.contains("SCRAT_STORAGE"));
+        let (code, _, err) = call(&["--print-login-url"], &CliEnv::default());
+        assert_eq!(code, 1);
+        assert!(err.contains("SCRAT_DATA_DIR"), "{err}");
+        assert!(listing(dir.path()).is_empty(), "rien d'écrit");
+    }
+
+    #[test]
+    fn print_login_url_reads_the_access_code_and_never_creates_it() {
+        let dir = TempDir::new("cli-login-url");
+        let mut env = env_for(dir.path());
+        let (code, _, err) = call(&["--print-login-url"], &env);
+        assert_eq!(code, 1);
+        assert!(err.contains("aucun code d'accès"), "{err}");
+        assert!(listing(dir.path()).is_empty(), "aucun code créé par la commande");
+
+        let (config, _) = JsonStore::new(dir.path()).config_or_init().unwrap();
+        let (code, out, _) = call(&["--print-login-url"], &env);
+        assert_eq!((code, out), (0, format!("http://localhost:3001/?token={}\n", config.web_token)));
+        env.port = Some("4000".into());
+        env.public_url = Some("https://scrat.tailnet.ts.net/".into());
+        let (_, out, _) = call(&["--print-login-url"], &env);
+        assert_eq!(out, format!("https://scrat.tailnet.ts.net/?token={}\n", config.web_token));
+        env.storage = Some("mongo".into());
+        assert_eq!(call(&["--print-login-url"], &env).0, 1, "SCRAT_STORAGE invalide");
+    }
+
+    #[test]
+    fn json_storage_stays_the_default_and_writes_nothing_at_opening() {
+        let dir = TempDir::new("cli-open-json");
+        let (store, note) = open_server_store(dir.path().to_path_buf(), Backend::Json, false).unwrap();
+        assert_eq!(store.backend(), Backend::Json);
+        assert_eq!(note, format!("Stockage : json ({})", dir.path().display()));
+        assert!(listing(dir.path()).is_empty());
+        std::fs::write(dir.path().join("scrat.db"), "").unwrap();
+        let (_, note) = open_server_store(dir.path().to_path_buf(), Backend::Json, false).unwrap();
+        assert!(note.contains("scrat.db présent, ignoré en mode json"), "{note}");
+    }
+
+    #[cfg(not(feature = "sqlite"))]
+    #[test]
+    fn without_sqlite_the_sqlite_commands_and_storage_are_refused() {
+        let dir = TempDir::new("cli-no-sqlite");
+        let env = env_for(dir.path());
+        assert_eq!(call(&["--migrate-storage"], &env).0, 2);
+        assert_eq!(call(&["--verify-storage"], &env).0, 2);
+        assert!(open_server_store(dir.path().to_path_buf(), Backend::Sqlite, false).is_err());
+        assert!(listing(dir.path()).is_empty());
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_storage_imports_the_json_at_first_start_then_reopens() {
+        let dir = TempDir::new("cli-open-sqlite");
+        let json = JsonStore::new(dir.path());
+        ops::add_profile(&json, profile("eva")).unwrap();
+        ops::set_currency(&json, "eva", "USD".into()).unwrap();
+        let (config, _) = json.config_or_init().unwrap();
+
+        let (store, note) = open_server_store(dir.path().to_path_buf(), Backend::Sqlite, false).unwrap();
+        assert_eq!(store.backend(), Backend::Sqlite);
+        assert!(note.contains("JSON importés au démarrage") && note.contains("eva : 0 compte(s)"), "{note}");
+        assert_eq!(store.load_data("eva").unwrap().currency, "USD");
+        let (imported, created) = store.config_or_init().unwrap();
+        assert_eq!((imported.web_token, created), (config.web_token.clone(), false), "même code d'accès, pas de nouveau lien");
+        drop(store);
+        let (_, note) = open_server_store(dir.path().to_path_buf(), Backend::Sqlite, false).unwrap();
+        assert_eq!(note, format!("Stockage : sqlite ({})", dir.path().join("scrat.db").display()));
+
+        // Le lien de connexion vient alors de la base.
+        let mut env = env_for(dir.path());
+        env.storage = Some("sqlite".into());
+        let (code, out, _) = call(&["--print-login-url"], &env);
+        assert_eq!((code, out), (0, format!("http://localhost:3001/?token={}\n", config.web_token)));
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn the_runbook_commands_chain_on_a_json_folder() {
+        let dir = TempDir::new("cli-runbook");
+        let json = JsonStore::new(dir.path());
+        ops::add_profile(&json, profile("eva")).unwrap();
+        let account = ops::add_account(&json, "eva", "PEA".into(), crate::storage::EnvelopeType::Pea, 100.0, 0.0, None, None).unwrap();
+        ops::add_entry(&json, "eva", account.id, chrono::NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(), 0.0, 150.0, false).unwrap();
+        json.config_or_init().unwrap();
+        let mut env = env_for(dir.path());
+
+        let (code, out, err) = call(&["--verify-storage", "--offline"], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("Résultat : 0 écart"), "{out}");
+        let (code, out, err) = call(&["--purge-orphans"], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        let (code, out, err) = call(&["--migrate-storage"], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("eva : 1 compte(s), 1 saisie(s)") && out.contains("--verify-storage --against-db"), "{out}");
+        let (code, out, _) = call(&["--migrate-storage"], &env);
+        assert_eq!(code, 0);
+        assert!(out.contains("rien à faire"), "{out}");
+        let (code, out, err) = call(&["--verify-storage", "--against-db", "--offline"], &env);
+        assert_eq!(code, 0, "{out}{err}");
+
+        let copy = dir.path().join("_backups").join("copie.db");
+        let target = copy.display().to_string();
+        let (code, out, err) = call(&["--backup-db", &target], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("intégrité ok, 1 profil(s), 1 saisie(s)"), "{out}");
+        let (code, _, err) = call(&["--backup-db", &target], &env);
+        assert_eq!(code, 1, "jamais d'écrasement");
+        assert!(err.contains("existe déjà"), "{err}");
+
+        let dump = TempDir::new("cli-runbook-dump");
+        let dest = dump.path().join("json").display().to_string();
+        let (code, out, err) = call(&["--dump-json", &dest], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("eva/data.json") && out.contains("relu à l'identique"), "{out}");
+
+        // JSON modifiés après l'import : --migrate-storage refuse, sauf réimport.
+        ops::set_currency(&json, "eva", "CHF".into()).unwrap();
+        let (code, _, err) = call(&["--migrate-storage"], &env);
+        assert_eq!(code, 1);
+        assert!(err.contains("périmée") && err.contains("eva/data.json"), "{err}");
+        env.reimport = true;
+        let (code, out, err) = call(&["--migrate-storage"], &env);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("mise de côté"), "{out}");
+        let (code, out, _) = call(&["--verify-storage", "--against-db", "--offline"], &env);
+        assert_eq!(code, 0, "{out}");
+    }
+}

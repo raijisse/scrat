@@ -251,3 +251,104 @@ pub async fn verify_storage(
     drop(store);
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::contract::{households_fixture, rich_data, small_data};
+    use crate::storage::migrate::migrate;
+    use crate::storage::{ops, write_with, Profile, ShareTarget, Store};
+    use crate::testutil::TempDir;
+
+    fn profile(id: &str) -> Profile {
+        Profile { id: id.into(), name: id.into(), color: "#000".into() }
+    }
+
+    fn tree(dir: &Path) {
+        let s = JsonStore::new(dir);
+        ops::add_profile(&s, profile("eva")).unwrap();
+        ops::add_profile(&s, profile("regis")).unwrap();
+        ops::replace_data(&s, "eva", rich_data()).unwrap();
+        ops::replace_data(&s, "regis", small_data()).unwrap();
+        write_with(&s, |uow| {
+            uow.put_households(households_fixture());
+            Ok(())
+        })
+        .unwrap();
+        ops::add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+        s.config_or_init().unwrap();
+    }
+
+    fn run(dir: &Path, against_db: bool) -> VerifyReport {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        let opts = VerifyOptions { against_db, offline: true };
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(verify_storage(dir, &PriceHistory::default(), opts, today))
+            .unwrap()
+    }
+
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn zero_diff_before_and_after_migration_then_a_tampered_amount_is_caught() {
+        let dir = TempDir::new("verify-tamper");
+        tree(dir.path());
+        let before = listing(dir.path());
+
+        // À blanc : rien n'est écrit dans le dossier de données.
+        let dry = run(dir.path(), false);
+        assert!(dry.ok(), "{}", dry.render());
+        let text = dry.render();
+        assert!(text.contains("import à blanc") && text.contains("Résultat : 0 écart"), "{text}");
+        assert!(text.contains("eva : identique") && text.contains("regis : identique"), "{text}");
+        assert_eq!(listing(dir.path()), before, "aucun fichier créé");
+
+        migrate(dir.path()).unwrap();
+        let after = run(dir.path(), true);
+        assert!(after.ok(), "{}", after.render());
+        assert!(after.render().contains("JSON inchangés depuis"), "{}", after.render());
+
+        // Un montant altéré dans la base : l'agrégat et le tableau de bord le disent.
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute("UPDATE entries SET balance = balance + 1 WHERE profile_id = 'eva' AND id = 'e3'", []).unwrap();
+        drop(conn);
+        let tampered = run(dir.path(), true);
+        assert!(!tampered.ok());
+        let found: Vec<(String, String)> = tampered.diffs.iter().map(|d| (d.what.clone(), d.path.clone())).collect();
+        assert!(found.contains(&("données de eva".into(), "$.entries[0].balance".into())), "{found:?}");
+        assert!(found.iter().any(|(what, _)| what == "tableau de bord de eva"), "{found:?}");
+        assert!(tampered.render().contains("13000.0 ≠ 13001.0"), "{}", tampered.render());
+
+        // Des JSON réécrits après l'import sont signalés comme tels.
+        ops::set_currency(&JsonStore::new(dir.path()), "regis", "CHF".into()).unwrap();
+        let stale = run(dir.path(), true);
+        assert!(!stale.ok());
+        assert!(stale.render().contains("JSON modifiés depuis : modifié : regis/data.json"), "{}", stale.render());
+    }
+
+    #[test]
+    fn orphans_are_listed_and_block_the_dry_run() {
+        let dir = TempDir::new("verify-orphans");
+        tree(dir.path());
+        write_with(&JsonStore::new(dir.path()), |uow| {
+            let d = uow.data_mut("regis")?;
+            let mut e = d.entries[0].clone();
+            e.id = "perdue".into();
+            e.account_id = "disparu".into();
+            d.entries.push(e);
+            Ok(())
+        })
+        .unwrap();
+        let report = run(dir.path(), false);
+        assert!(!report.ok());
+        let text = report.render();
+        assert!(text.contains("regis | saisie | perdue") && text.contains("compte disparu"), "{text}");
+        assert!(!dir.path().join(DB_FILE).exists());
+    }
+}

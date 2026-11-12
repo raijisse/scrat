@@ -881,3 +881,417 @@ pub fn purge_orphans(base: &Path, apply: bool) -> Result<PurgeReport, MigrationE
     }
     Ok(PurgeReport { audit: found, backup: Some(relative_to(base, &slot)), applied: true })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::contract::{households_fixture, rich_data, small_data};
+    use crate::storage::model::{EnvelopeType, Entry, Position, PropertyUpdate, ShareTarget, ShareToken};
+    use crate::storage::ops;
+    use crate::testutil::TempDir;
+    use chrono::NaiveDate;
+
+    fn profile(id: &str) -> Profile {
+        Profile { id: id.into(), name: id.to_uppercase(), color: "#7c6fd8".into() }
+    }
+
+    /// Un dossier JSON réaliste : trois profils listés (dont un sans données),
+    /// un profil « dossier seul », un fichier ancien (sans `schema_version`,
+    /// avec `category`), foyers, lien de partage, code d'accès — et les
+    /// fichiers parasites d'un vrai dossier (copies `.bak`, AppleDouble `._*`,
+    /// `.DS_Store`, cache, corbeille, sauvegardes).
+    fn json_tree(dir: &Path) {
+        let s = JsonStore::new(dir);
+        for id in ["eva", "regis", "bianca"] {
+            ops::add_profile(&s, profile(id)).unwrap();
+        }
+        ops::replace_data(&s, "eva", rich_data()).unwrap();
+        ops::replace_data(&s, "regis", small_data()).unwrap();
+        ops::replace_data(&s, "legacy", small_data()).unwrap();
+        write_with(&s, |uow| {
+            uow.put_households(households_fixture());
+            Ok(())
+        })
+        .unwrap();
+        ops::add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
+        s.config_or_init().unwrap();
+        fs::create_dir_all(dir.join("ancien")).unwrap();
+        fs::write(
+            dir.join("ancien").join("data.json"),
+            r##"{"accounts":[{"id":"a1","label":"Livret A","initial_balance":1.0,"target":0.0,"color":"#fff","category":"safe"}],"entries":[],"objective_deadline":"2026-12-31"}"##,
+        )
+        .unwrap();
+        fs::write(dir.join("._profiles.json"), b"\x00\x05\x16\x07 AppleDouble").unwrap();
+        fs::write(dir.join(".DS_Store"), b"\x00\x00\x00\x01Bud1").unwrap();
+        fs::write(dir.join("dashboard.html"), "<html></html>").unwrap();
+        fs::write(dir.join("eva").join("._data.json"), b"\x00\x05\x16\x07").unwrap();
+        fs::write(dir.join("eva").join("data.json.pre-repair-20261112"), "{}").unwrap();
+        fs::create_dir_all(dir.join("cache")).unwrap();
+        fs::write(dir.join("cache").join("price_history.json"), "{}").unwrap();
+        fs::create_dir_all(dir.join("_trash").join("2026-01-01_000000-vieux")).unwrap();
+        fs::write(dir.join("_trash").join("2026-01-01_000000-vieux").join("data.json"), "pas du json").unwrap();
+    }
+
+    /// Tous les fichiers du dossier (chemin relatif → contenu), hors base.
+    fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+        fn walk(base: &Path, cur: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+            for e in fs::read_dir(cur).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(base, &p, out);
+                } else {
+                    let rel = relative_to(base, &p);
+                    if !rel.starts_with("scrat.db") {
+                        out.insert(rel, fs::read(&p).unwrap());
+                    }
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    fn assert_same_instance(a: &Instance, b: &Instance) {
+        let (diffs, total) = diff_instances(a, b);
+        assert_eq!(total, 0, "écarts : {diffs:#?}");
+    }
+
+    #[test]
+    fn migration_roundtrips_exactly_and_never_touches_the_json() {
+        let dir = TempDir::new("migrate-roundtrip");
+        json_tree(dir.path());
+        let before = files(dir.path());
+        let json = Instance::read(&JsonStore::open_read_only(dir.path())).unwrap();
+        assert_eq!(json.data.keys().collect::<Vec<_>>(), ["ancien", "eva", "legacy", "regis"]);
+
+        let report = migrate(dir.path()).unwrap();
+        assert_eq!(files(dir.path()), before, "JSON et fichiers voisins intacts, aucun .bak créé");
+        assert!(dir.path().join(DB_FILE).is_file());
+        for leftover in db_files(&dir.path().join(TMP_DB_FILE)).iter().chain(&db_files(&dir.path().join(DB_FILE))[1..]) {
+            assert!(!leftover.exists(), "{} ne doit pas rester", leftover.display());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(dir.path().join(DB_FILE)).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "la base contient le code d'accès");
+        }
+        let listed: Vec<(&str, bool)> = report.profiles.iter().map(|p| (p.id.as_str(), p.listed)).collect();
+        assert_eq!(listed, [("eva", true), ("regis", true), ("bianca", true), ("ancien", false), ("legacy", false)]);
+        assert_eq!((report.households, report.shares), (2, 1));
+
+        let db = SqliteStore::open(dir.path()).unwrap();
+        assert_same_instance(&json, &Instance::read(&db).unwrap());
+        assert!(db.profile_exists("legacy").unwrap() && db.profile_exists("bianca").unwrap());
+        assert!(!db.profile_exists("vieux").unwrap(), "la corbeille n'est pas importée");
+        let ancien = db.load_data("ancien").unwrap();
+        assert_eq!(ancien.accounts[0].envelope_type, EnvelopeType::LivretA, "migration des enveloppes en mémoire");
+        assert_eq!(db.config().unwrap().unwrap().web_token, json.config.unwrap().web_token, "même code d'accès");
+        let fingerprint = json_fingerprint(dir.path()).unwrap();
+        assert_eq!(db.meta("json_fingerprint").unwrap().as_deref(), Some(fingerprint.digest.as_str()));
+        assert!(db.meta("json_imported_at").unwrap().is_some());
+        assert_eq!(db.meta("imported_by_version").unwrap().as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        let files: Vec<FileHash> = serde_json::from_str(&db.meta("json_files").unwrap().unwrap()).unwrap();
+        assert_eq!(files, fingerprint.files);
+        assert_eq!(
+            files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            [
+                "ancien/data.json",
+                "config.json",
+                "eva/data.json",
+                "households.json",
+                "legacy/data.json",
+                "profiles.json",
+                "regis/data.json",
+                "shares.json"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_migration_does_nothing_and_changed_json_makes_the_base_stale() {
+        let dir = TempDir::new("migrate-stale");
+        json_tree(dir.path());
+        migrate(dir.path()).unwrap();
+        assert!(matches!(db_state(dir.path()).unwrap(), DbState::UpToDate { .. }));
+        assert!(matches!(migrate(dir.path()), Err(MigrationError::Refused(_))), "base existante : pas de second import");
+        let (store, opening) = open_for_server(dir.path(), false).unwrap();
+        assert!(matches!(opening, Opening::Existing));
+        drop(store);
+
+        // Retour temporaire en json, avec une écriture : la base est périmée.
+        ops::set_currency(&JsonStore::new(dir.path()), "eva", "CHF".into()).unwrap();
+        match db_state(dir.path()).unwrap() {
+            DbState::Stale { changes, .. } => assert_eq!(changes, ["modifié : eva/data.json"]),
+            other => panic!("{other:?}"),
+        }
+        let err = open_for_server(dir.path(), false).err().expect("base périmée refusée");
+        let msg = err.to_string();
+        assert!(msg.contains("périmée") && msg.contains("eva/data.json") && msg.contains("SCRAT_SQLITE_REIMPORT"), "{msg}");
+
+        // SCRAT_SQLITE_REIMPORT=1 : l'ancienne base est gardée, les JSON réimportés.
+        let (store, opening) = open_for_server(dir.path(), true).unwrap();
+        match opening {
+            Opening::Migrated { set_aside: Some(slot), .. } => {
+                assert!(slot.join(DB_FILE).is_file(), "ancienne base mise de côté");
+                assert!(relative_to(dir.path(), &slot).starts_with("_backups/"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(store.load_data("eva").unwrap().currency, "CHF");
+        drop(store);
+        assert!(matches!(db_state(dir.path()).unwrap(), DbState::UpToDate { .. }));
+    }
+
+    #[test]
+    fn a_leftover_temporary_base_is_replaced() {
+        let dir = TempDir::new("migrate-leftover");
+        json_tree(dir.path());
+        fs::write(dir.path().join(TMP_DB_FILE), "reste d'une migration interrompue").unwrap();
+        fs::write(dir.path().join(format!("{TMP_DB_FILE}-wal")), "x").unwrap();
+        migrate(dir.path()).unwrap();
+        assert!(!dir.path().join(TMP_DB_FILE).exists());
+        assert!(!dir.path().join(format!("{TMP_DB_FILE}-wal")).exists());
+        SqliteStore::open(dir.path()).unwrap().integrity_check().unwrap();
+    }
+
+    fn orphan_tree(dir: &Path) -> String {
+        let s = JsonStore::new(dir);
+        ops::add_profile(&s, profile("eva")).unwrap();
+        let mut d = rich_data();
+        let day = NaiveDate::from_ymd_opt(2026, 3, 15).unwrap();
+        d.entries.push(Entry {
+            id: "orph-e".into(),
+            account_id: "disparu".into(),
+            date: day,
+            contribution: 10.0,
+            balance: 123.45,
+            deductible: false,
+            modified_at: chrono::Utc::now(),
+        });
+        d.positions.push(Position {
+            id: "orph-p".into(),
+            account_id: "disparu".into(),
+            ticker: "ZZ.PA".into(),
+            label: "Ligne perdue".into(),
+            shares: 2.0,
+            avg_cost: 50.0,
+            shares_history: vec![crate::storage::model::SharesAt { date: day, shares: 2.0 }],
+            asset_class: None,
+            modified_at: chrono::Utc::now(),
+        });
+        d.property_updates.push(PropertyUpdate {
+            id: "orph-u".into(),
+            property_id: "disparu".into(),
+            date: day,
+            estimated_value: 200_000.0,
+            crd: 90_000.0,
+            modified_at: chrono::Utc::now(),
+        });
+        ops::replace_data(&s, "eva", d).unwrap();
+        let dead = ShareToken {
+            id: "partage-zoe".into(),
+            token: "secret-zoe".into(),
+            label: "Zoé".into(),
+            created_at: "2026-02-01T10:00:00Z".parse().unwrap(),
+            expires_at: None,
+            profile_id: Some("zoe".into()),
+            household_id: None,
+        };
+        write_with(&s, |uow| {
+            uow.shares_mut()?.tokens.push(dead.clone());
+            Ok(())
+        })
+        .unwrap();
+        dead.id
+    }
+
+    #[test]
+    fn orphans_refuse_the_migration_with_their_list_and_nothing_is_written() {
+        let dir = TempDir::new("migrate-orphans");
+        let share = orphan_tree(dir.path());
+        // Un doublon aussi (saisie recopiée).
+        write_with(&JsonStore::new(dir.path()), |uow| {
+            let d = uow.data_mut("eva")?;
+            let first = d.entries[0].clone();
+            d.entries.push(first);
+            Ok(())
+        })
+        .unwrap();
+        let before = files(dir.path());
+
+        let err = migrate(dir.path()).unwrap_err();
+        let MigrationError::Audit(found) = &err else { panic!("{err}") };
+        let listed: Vec<(&str, &str, &str, &str)> =
+            found.orphans.iter().map(|o| (o.profile.as_str(), o.kind.as_str(), o.id.as_str(), o.date.as_str())).collect();
+        assert_eq!(
+            listed,
+            [
+                ("eva", "saisie", "orph-e", "2026-03-15"),
+                ("eva", "ligne", "orph-p", "2026-03-15"),
+                ("eva", "relevé de bien", "orph-u", "2026-03-15"),
+                ("zoe", "lien de partage", share.as_str(), "2026-02-01"),
+            ]
+        );
+        assert_eq!(found.orphans[0].amount, "solde 123.45 (versement 10.00)");
+        assert_eq!(found.orphans[0].missing, "compte disparu");
+        assert_eq!(found.orphans[1].amount, "2 parts × PRU 50.00 = 100.00");
+        assert_eq!(found.orphans[2].amount, "valeur 200000.00 (CRD 90000.00)");
+        assert_eq!(found.duplicates, [Duplicate { scope: "eva".into(), kind: "saisie".into(), id: "e3".into(), count: 2 }]);
+        let msg = err.to_string();
+        assert!(msg.contains("orph-e") && msg.contains("--purge-orphans"), "{msg}");
+        assert_eq!(files(dir.path()), before, "rien n'est écrit");
+        assert!(!dir.path().join(DB_FILE).exists() && !dir.path().join(TMP_DB_FILE).exists());
+        // Le démarrage en sqlite refuse de même.
+        assert!(matches!(open_for_server(dir.path(), false), Err(MigrationError::Audit(_))));
+        assert!(!dir.path().join(DB_FILE).exists());
+
+        // Aperçu de la purge : rien n'est écrit ; l'appliquer est refusé tant
+        // qu'il reste un doublon (à trancher à la main).
+        let preview = purge_orphans(dir.path(), false).unwrap();
+        assert!(!preview.applied && preview.backup.is_none());
+        assert_eq!(preview.audit.orphans.len(), 4);
+        assert!(matches!(purge_orphans(dir.path(), true), Err(MigrationError::Refused(_))));
+        assert_eq!(files(dir.path()), before, "toujours rien d'écrit");
+    }
+
+    #[test]
+    fn purge_copies_the_json_first_then_removes_only_the_orphans() {
+        let dir = TempDir::new("migrate-purge");
+        let share = orphan_tree(dir.path());
+        let before = files(dir.path());
+        let source = JsonStore::open_read_only(dir.path()).source_files().unwrap();
+
+        let report = purge_orphans(dir.path(), true).unwrap();
+        assert!(report.applied);
+        let slot = dir.path().join(report.backup.as_deref().unwrap());
+        assert!(report.backup.as_deref().unwrap().starts_with("_backups/") && report.backup.as_deref().unwrap().ends_with("-avant-purge-orphelins"));
+        for rel in &source {
+            assert_eq!(&fs::read(slot.join(rel)).unwrap(), &before[rel], "copie exacte de {rel}");
+        }
+        let listed: serde_json::Value = serde_json::from_slice(&fs::read(slot.join("orphelins.json")).unwrap()).unwrap();
+        assert_eq!(listed["orphans"].as_array().unwrap().len(), 4);
+
+        let after = Instance::read(&JsonStore::open_read_only(dir.path())).unwrap();
+        assert!(audit(&after).is_clean());
+        let eva = &after.data["eva"];
+        let mut expected = rich_data();
+        crate::storage::model::migrate_schema(&mut expected).unwrap();
+        assert_eq!(to_value(eva), to_value(&expected), "seuls les orphelins sont retirés");
+        assert!(!after.shares.tokens.iter().any(|s| s.id == share));
+        // Puis la migration passe.
+        migrate(dir.path()).unwrap();
+        assert_same_instance(&after, &Instance::read(&SqliteStore::open(dir.path()).unwrap()).unwrap());
+        // Plus rien à purger ; et plus de purge une fois la base créée.
+        assert!(purge_orphans(dir.path(), true).unwrap().audit.is_clean());
+    }
+
+    #[test]
+    fn a_native_base_opens_and_an_unrelated_one_is_refused() {
+        let dir = TempDir::new("migrate-native");
+        let (store, opening) = open_for_server(dir.path(), false).unwrap();
+        assert!(matches!(opening, Opening::Fresh));
+        assert!(store.config_or_init().unwrap().1, "code d'accès créé en base");
+        ops::add_profile(&store, profile("eva")).unwrap();
+        drop(store);
+        assert!(!dir.path().join("config.json").exists(), "rien en JSON");
+        assert_eq!(db_state(dir.path()).unwrap(), DbState::Native);
+        assert!(matches!(open_for_server(dir.path(), false).unwrap().1, Opening::Existing));
+
+        // Des JSON apparaissent à côté d'une base qui n'en vient pas.
+        fs::write(dir.path().join("profiles.json"), r##"{"profiles":[{"id":"zoe","name":"Zoé","color":"#000"}]}"##).unwrap();
+        assert_eq!(db_state(dir.path()).unwrap(), DbState::Unrelated);
+        assert!(matches!(open_for_server(dir.path(), false), Err(MigrationError::Refused(_))));
+        let (store, opening) = open_for_server(dir.path(), true).unwrap();
+        let Opening::Migrated { set_aside: Some(slot), .. } = opening else { panic!("{opening:?}") };
+        assert!(slot.join(DB_FILE).is_file(), "la base native est gardée");
+        assert_eq!(store.profiles().unwrap()[0].id, "zoe");
+    }
+
+    #[test]
+    fn dump_json_rewrites_the_base_as_a_complete_json_folder() {
+        let dir = TempDir::new("migrate-dump");
+        json_tree(dir.path());
+        migrate(dir.path()).unwrap();
+        let db = SqliteStore::open(dir.path()).unwrap();
+        // Des écritures après la bascule : le retour doit les garder.
+        let pea = db.load_data("regis").unwrap().accounts[0].id.clone();
+        ops::add_entry(&db, "regis", pea, NaiveDate::from_ymd_opt(2026, 11, 12).unwrap(), 0.0, 4321.0, false).unwrap();
+        ops::add_profile(&db, profile("zoe")).unwrap();
+        ops::add_share(&db, "Zoé".into(), None, ShareTarget::Profile("zoe".into())).unwrap();
+        let state = Instance::read(&db).unwrap();
+
+        let dest = TempDir::new("migrate-dump-dest");
+        let target = dest.path().join("json");
+        let report = dump_json(&db, &target).unwrap();
+        assert!(report.files.contains(&"config.json".to_string()) && report.files.contains(&"legacy/data.json".to_string()));
+        assert_same_instance(&state, &Instance::read(&JsonStore::open_read_only(&target)).unwrap());
+        assert!(matches!(dump_json(&db, &target), Err(MigrationError::Refused(_))), "dossier non vide refusé");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(target.join("config.json")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        // Le dossier écrit est un dossier de données JSON complet : réimporté,
+        // il redonne la même base.
+        migrate(&target).unwrap();
+        assert_same_instance(&state, &Instance::read(&SqliteStore::open(&target).unwrap()).unwrap());
+    }
+
+    #[test]
+    fn the_fingerprint_covers_only_the_data_files() {
+        let dir = TempDir::new("migrate-fingerprint");
+        json_tree(dir.path());
+        let fp = json_fingerprint(dir.path()).unwrap();
+        fs::write(dir.path().join("eva").join("data.json.bak"), "copie").unwrap();
+        fs::write(dir.path().join("._config.json"), "x").unwrap();
+        fs::create_dir_all(dir.path().join("_backups").join("daily")).unwrap();
+        fs::write(dir.path().join("_backups").join("daily").join("scrat-2026-11-12.db"), "x").unwrap();
+        fs::write(dir.path().join("cache").join("price_history.json"), "{\"prices\":{}}").unwrap();
+        fs::create_dir_all(dir.path().join("vide")).unwrap(); // dossier sans data.json
+        assert_eq!(json_fingerprint(dir.path()).unwrap(), fp, "copies, cache, parasites : ignorés");
+
+        let path = dir.path().join("households.json");
+        let mut content = fs::read(&path).unwrap();
+        content.push(b'\n');
+        fs::write(&path, content).unwrap();
+        let changed = json_fingerprint(dir.path()).unwrap();
+        assert_ne!(changed.digest, fp.digest, "un octet de plus change l'empreinte");
+        assert_eq!(fingerprint_changes(&fp.files, &changed.files), ["modifié : households.json"]);
+        fs::remove_file(dir.path().join("shares.json")).unwrap();
+        fs::create_dir_all(dir.path().join("zoe")).unwrap();
+        fs::write(dir.path().join("zoe").join("data.json"), "{}").unwrap();
+        assert_eq!(
+            fingerprint_changes(&fp.files, &json_fingerprint(dir.path()).unwrap().files),
+            ["modifié : households.json", "disparu : shares.json", "nouveau : zoe/data.json"]
+        );
+    }
+
+    #[test]
+    fn icloud_drive_is_refused_for_sqlite() {
+        let home = Path::new("/Users/x/Library/Mobile Documents/com~apple~CloudDocs/Scrat");
+        assert!(matches!(refuse_icloud(home), Err(MigrationError::Refused(_))));
+        assert!(matches!(open_for_server(home, false), Err(MigrationError::Refused(_))));
+        assert!(refuse_icloud(Path::new("/var/lib/scrat")).is_ok());
+    }
+
+    #[test]
+    fn diff_values_lists_leaf_paths_and_tolerates_only_when_asked() {
+        let a = serde_json::json!({ "x": [1.0, 2.0], "y": { "k": "v" }, "t": 0.1 + 0.2, "n": [1] });
+        let b = serde_json::json!({ "x": [1.0, 2.5], "y": { "k": "w", "extra": 1 }, "t": 0.3, "n": [1, 2] });
+        let (mut out, mut tolerated) = (Vec::new(), Vec::new());
+        assert_eq!(diff_values("état", &a, &b, 0.0, &mut out, &mut tolerated), 5);
+        let paths: Vec<&str> = out.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(paths, ["$.n", "$.t", "$.x[1]", "$.y.extra", "$.y.k"]);
+        assert_eq!((out[0].left.as_str(), out[0].right.as_str()), ("1 élément(s)", "2 élément(s)"));
+        assert!(tolerated.is_empty());
+        let mut out = Vec::new();
+        assert_eq!(diff_values("état", &a, &b, 1e-12, &mut out, &mut tolerated), 4);
+        assert_eq!(tolerated, ["état $.t"]);
+        // -0.0 et 0.0 sont égaux ; 1 et 1.0 ne sont pas confondus avec 2.
+        let mut none = Vec::new();
+        assert_eq!(diff_values("z", &serde_json::json!(-0.0), &serde_json::json!(0.0), 0.0, &mut out, &mut none), 0);
+    }
+}
