@@ -1,7 +1,8 @@
 //! Le binaire `scrat-server` et `SCRAT_STORAGE` : json par défaut (rien ne
-//! change), sqlite sur demande (JSON importés au démarrage, jamais modifiés),
-//! valeur inconnue refusée. Chaque serveur est lancé avec son propre
-//! environnement et un port libre ; celui du processus de test n'est pas touché.
+//! change), sqlite sur demande (JSON importés par `--migrate-storage`, jamais
+//! au démarrage ni modifiés), valeur inconnue refusée, arrêt propre sur
+//! SIGTERM. Chaque serveur est lancé avec son propre environnement et un port
+//! libre ; celui du processus de test n'est pas touché.
 
 mod common;
 
