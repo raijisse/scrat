@@ -84,7 +84,7 @@ export interface CommandMap {
   add_property: { label: string; purchasePrice: number; owners: PropertyOwner[] };
   /** Copies du bien (quote-parts) et profils qui peuvent en être propriétaires. */
   get_property_owners: { profileId?: string; propertyId: string };
-  /** Libellé et prix partout ; un propriétaire ajouté reçoit une copie
+  /** Libellé et prix dans chaque copie s'ils changent ; un propriétaire ajouté reçoit une copie
    *  complète, un retiré perd la sienne. Rend la copie du profil, ou null. */
   update_property: { profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[] };
   add_property_update: {

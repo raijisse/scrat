@@ -55,7 +55,7 @@ Disposition du dossier, format versionné, export et restauration : voir
 | Module | Rôle |
 |--------|------|
 | `web_server.rs` | routes HTTP, authentification (code propriétaire / partage en lecture seule), `/healthz`, démarrage (`SCRAT_BIND`, `SCRAT_PORT`) |
-| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `operations.rs` (opérations atomiques : un geste = une écriture, soldes calculés au moment d'écrire, effets notés pour annuler ou modifier, PRU rejoué dans l'ordre du journal ; routes `/api/operation/{profile}` ; les anciennes routes de saisie décalent aussi les soldes calculés qui suivent et refusent (409) la saisie d'une opération), `loan_ops.rs` (prêts, corrections du restant dû, périodes d'assurance ; bien commun : une copie par profil sous le même id ; routes `/api/loan`, `/api/loan-adjustment`, `/api/loan-insurance`), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
+| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `operations.rs` (opérations atomiques : un geste = une écriture, soldes calculés au moment d'écrire, effets notés pour annuler ou modifier, PRU rejoué dans l'ordre du journal ; routes `/api/operation/{profile}` ; les anciennes routes de saisie décalent aussi les soldes calculés qui suivent et refusent (409) la saisie d'une opération), `loan_ops.rs` (prêts, corrections du restant dû, périodes d'assurance ; bien commun : une copie par profil sous le même id ; routes `/api/loan`, `/api/loan-adjustment`, `/api/loan-insurance`), `property_ops.rs` (propriétaires d'un bien : copies reliées par le libellé normalisé, quote-parts, renommage, propriétaire ajouté ou retiré, en une écriture ; route `/api/property`), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
 | `cli.rs`, `verify.rs` | choix du stockage au démarrage (`SCRAT_STORAGE=json\|sqlite`, json par défaut) et commandes d'exploitation de `scrat-server` (`--verify-storage`, `--migrate-storage`, `--dump-json`, `--backup-db`, `--restore-db`, `--print-login-url`, `--purge-orphans`) ; le vérificateur compare les agrégats puis les tableaux de bord (`commands::frozen_inputs` + `assemble_dashboard`) des deux stores |
 | `ctx.rs` | `AppCtx` : store + cours en direct + cache des clôtures, construit par `scrat-server` |
 | `backup.rs` | export d'une instance en un fichier, restauration validée |
@@ -76,6 +76,19 @@ Prêts (propriétaire seulement, une écriture par geste ; taux en décimal, 0,0
 | `DELETE /api/loan-adjustment/{profil}/{id}` | — | `true` |
 | `POST /api/loan-insurance/{profil}` | `{loan_id, start_date, label, mode: fixed\|rate_on_crd, monthly?, annual_rate?}` | la période |
 | `PUT` / `DELETE /api/loan-insurance/{profil}/{id}` | période sans `loan_id` / — | la période / `true` |
+
+Biens (un bien commun = une copie par profil propriétaire, reliées par le libellé normalisé, la règle de
+`normalizeLabel` ; parts en fraction, 0,55 = 55 %) :
+
+| Route | Corps | Rend |
+|-------|-------|------|
+| `POST /api/property/{profil}` | `{label, purchase_price, owners: [{profile_id, share}]}` — le profil en fait partie, une copie chacun ; ancien corps `{label, purchase_price, share}` gardé (app Mac installée) | la copie du profil |
+| `GET /api/property/{profil}/{id}` | — | `{owners: [{profile_id, property_id, share, statements, loans}], members}` (propriétaire seulement) |
+| `PUT /api/property/{profil}/{id}` | comme `POST` : libellé et prix dans chaque copie s'ils changent, quote-part de chacun ; un nouveau propriétaire reçoit les relevés (ids neufs, hors journal) et les prêts (mêmes ids) du bien du profil ; un co-déclarant retiré perd sa copie, ses relevés et ses prêts | la copie du profil, `null` s'il n'est plus propriétaire |
+
+Refus : nom vide, prix ≤ 0, aucun propriétaire, part hors de (0, 100 %], total > 100 % (le reste peut
+être hors foyer), propriétaire hors du foyer du profil (400) ; un autre bien du même libellé normalisé
+chez un membre du foyer (409).
 
 `/api/all` : `loans: [{loan, adjustments, insurance_periods, view}]` (`view` = `LoanView` : mensualité,
 fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût total, échéancier) ;
@@ -107,6 +120,9 @@ fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût tota
   refuse toute autre lecture de `PropertyUpdate.crd` / `PropertySummary.crd`. Le front recalcule un
   échéancier (aperçu du formulaire, démo) avec `utils/loans.ts`, comparé au serveur sur
   `src/utils/__tests__/fixtures/loans.golden.json` (écrit par `src-tauri/tests/loan_golden.rs`).
+- Propriétaires d'un bien (`components/patrimoine/PropertySheets.tsx`, `PropertyOwnersEditor.tsx`,
+  règles dans `utils/propertyOwners.ts`) : création et « Modifier le bien » (profil et foyer, depuis la
+  copie affichée), une part par membre du foyer ; retirer un propriétaire se confirme.
 - Prêts sur la fiche bien (`components/patrimoine/LoansSection.tsx`, `LoanSheets.tsx`) : une carte par
   prêt, échéancier par année, une requête par geste (`add_loan`, `update_loan`, `delete_loan`,
   `add/delete_loan_adjustment`, `add/update/delete_loan_insurance`). Avec un prêt, « Mettre à jour » et
