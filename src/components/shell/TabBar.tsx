@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { ShellIcon, type ShellIconName } from "./ShellIcon";
+import { useIsReader } from "../../utils/access";
 import "./TabBar.css";
 
 interface Tab {
@@ -22,9 +23,12 @@ export const PHONE_TABS: Tab[] = [
 /** Barre d'onglets fixe (< 600 px). « Point » est le bouton central en
  *  accent, avec le nombre d'éléments à mettre à jour. */
 export function TabBar({ pointCount }: { pointCount: number }) {
+  // Lien de partage : rien à saisir, pas d'onglet « Point ».
+  const reader = useIsReader();
+  const tabs = reader ? PHONE_TABS.filter((t) => t.to !== "/point") : PHONE_TABS;
   return (
-    <nav className="tabbar" aria-label="Navigation principale">
-      {PHONE_TABS.map((t) =>
+    <nav className={reader ? "tabbar tabbar--reader" : "tabbar"} aria-label="Navigation principale">
+      {tabs.map((t) =>
         t.to === "/point" ? (
           <NavLink
             key={t.to}

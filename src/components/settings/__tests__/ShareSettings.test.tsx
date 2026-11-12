@@ -45,7 +45,7 @@ describe("Réglages › Partage", () => {
     expect(sam.textContent).toContain("Sam · sans expiration");
     expect(sam.textContent).not.toContain("à recréer");
     const legacy = screen.getByTestId("share-row-old");
-    expect(legacy.textContent).toContain("Tous les profils");
+    expect(legacy.textContent).toContain("sans expiration");
     expect(legacy.textContent).toContain("accès à tous les profils — à recréer");
   });
 

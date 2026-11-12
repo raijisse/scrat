@@ -145,7 +145,7 @@ export function ShareSettings() {
                   <span className="share-main">
                     <span className="share-label">{s.label}</span>
                     <span className="share-meta">
-                      {targetLabel(s, profiles, households)} · {expiryLabel(s)}
+                      {isLegacy(s) ? expiryLabel(s) : `${targetLabel(s, profiles, households)} · ${expiryLabel(s)}`}
                     </span>
                     {isLegacy(s) && (
                       <Chip variant="warn" size="sm" icon="alert" className="share-legacy">

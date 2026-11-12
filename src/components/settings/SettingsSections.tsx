@@ -66,7 +66,7 @@ export function BenchmarkSettings() {
   return (
     <Card>
       <CardHeader title="Comparaison" sub="Propre à cet appareil." />
-      <SettingRow label="Indice" desc="Tes versements rejoués sur cet indice, aux mêmes dates.">
+      <SettingRow label="Indice">
         <Segmented<string>
           variant="ui"
           block

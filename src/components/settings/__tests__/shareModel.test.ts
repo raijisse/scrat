@@ -35,6 +35,11 @@ describe("cible d'un lien", () => {
     expect(targetLabel(link({ profile_id: "zzz" }), profiles, households)).toBe("zzz");
   });
 
+  it("un foyer déjà nommé « Foyer … » ne le répète pas", () => {
+    const named = [{ id: "g", label: "Foyer Martin", parts: 2, declarants: [] }] as unknown as Household[];
+    expect(targetLabel(link({ household_id: "g" }), profiles, named)).toBe("Foyer Martin");
+  });
+
   it("options : chaque profil, puis chaque foyer", () => {
     expect(shareTargets(profiles, households)).toEqual([
       { value: "p:camille", label: "Camille" },

@@ -13,7 +13,8 @@ export function isLegacy(s: ShareLink): boolean {
   return !s.profile_id && !s.household_id;
 }
 
-const foyerLabel = (h: Household) => `Foyer ${h.label}`;
+/** « Foyer Camille & Sam » ; un libellé qui dit déjà « Foyer » reste tel quel. */
+const foyerLabel = (h: Household) => (/^foyer\b/i.test(h.label.trim()) ? h.label.trim() : `Foyer ${h.label.trim()}`);
 
 export function targetLabel(s: ShareLink, profiles: Profile[], households: Household[]): string {
   if (s.profile_id) return profiles.find((p) => p.id === s.profile_id)?.name ?? s.profile_id;

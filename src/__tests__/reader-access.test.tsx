@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { TabBar } from "../components/shell/TabBar";
 import { useWriteProfile } from "../ScopeContext";
 import { useReadOnly, useWritesLocked, setOffline } from "../utils/offline";
 import { OWNER_ACCESS, setAccess } from "../utils/access";
@@ -28,6 +30,17 @@ describe("lien de partage → lecture seule", () => {
     expect(result.current.w.blocked).toBe(true);
     expect(result.current.ro).toBe(true);
     expect(result.current.locked).toBe(true);
+  });
+
+  it("lien de partage : pas d'onglet « Point » (rien à saisir)", () => {
+    const tabs = () => render(<MemoryRouter><TabBar pointCount={3} /></MemoryRouter>);
+    const owner = tabs();
+    expect(owner.queryByRole("link", { name: /Faire le point/ })).not.toBeNull();
+    owner.unmount();
+    setAccess({ owner: false, profileIds: ["eva"], householdId: null });
+    const reader = tabs();
+    expect(reader.queryByRole("link", { name: /Faire le point/ })).toBeNull();
+    expect(reader.getAllByRole("link")).toHaveLength(4);
   });
 
   it("hors ligne : bloqué aussi, raison « offline »", () => {
