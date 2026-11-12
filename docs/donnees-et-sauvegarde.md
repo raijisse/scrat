@@ -105,7 +105,8 @@ Prêts : un bien qui a des prêts prend le CRD de leurs échéanciers partout (p
 renvoyés par `/api/all` avec `crd_source` = `pret`) ; les CRD saisis avant restent dans les relevés et
 l'export, et reviennent si l'on supprime les prêts. Un relevé saisi pendant un prêt n'a pas de CRD.
 En SQLite, une base plus ancienne est mise à niveau en place à son ouverture (copie
-`_backups/<date>-avant-schema-vN/scrat.db` d'abord, puis une transaction). Un fichier d'une version **plus récente** que le serveur est **refusé**
+`_backups/<date>-avant-schema-vN/scrat.db` d'abord, puis une transaction) ; le serveur en mode json et
+`--verify-storage` la lisent sur une copie temporaire, sans la mettre à niveau. Un fichier d'une version **plus récente** que le serveur est **refusé**
 (message « mets Scrat à jour ») : un serveur plus ancien ne doit pas réécrire, donc tronquer, des
 données qu'il ne comprend pas. `GET /healthz` indique la version de l'application et du format.
 

@@ -957,6 +957,56 @@ pub fn has_scrat_schema(file: &Path) -> Result<bool, StorageError> {
     Ok(conn.query_row(SCHEMA_EXISTS, [], |r| r.get(0))?)
 }
 
+/// La base d'un dossier ouverte pour une lecture qui ne doit pas la changer
+/// (mode json, `--verify-storage`) : au format courant, elle-même ; d'un
+/// format plus ancien, une copie temporaire mise à niveau, effacée ensuite,
+/// pour que l'image d'avant puisse encore lire la base.
+pub struct UnchangedView {
+    pub store: SqliteStore,
+    scratch: Option<PathBuf>,
+}
+
+impl UnchangedView {
+    /// La base elle-même (et non une copie) : un constat peut s'y enregistrer.
+    pub fn is_live(&self) -> bool {
+        self.scratch.is_none()
+    }
+}
+
+impl Drop for UnchangedView {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.scratch {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// Voir `UnchangedView`. `base/scrat.db` doit exister et porter le schéma.
+pub fn open_unchanged(base: &Path) -> Result<UnchangedView, StorageError> {
+    let db = base.join(DB_FILE);
+    let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    if ddl_version(&conn)? >= DDL_VERSION {
+        drop(conn);
+        return Ok(UnchangedView { store: SqliteStore::open(base)?, scratch: None });
+    }
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let scratch = std::env::temp_dir().join(format!("scrat-lecture-{}-{nanos}", std::process::id()));
+    fs::create_dir_all(&scratch)?;
+    let view = (|| {
+        vacuum_into(&conn, &scratch.join(DB_FILE))?;
+        drop(conn);
+        SqliteStore::open_file(base, scratch.join(DB_FILE))
+    })();
+    match view {
+        Ok(store) => Ok(UnchangedView { store, scratch: Some(scratch) }),
+        Err(e) => {
+            let _ = fs::remove_dir_all(&scratch);
+            Err(e)
+        }
+    }
+}
+
 /// Garde les `keep` copies quotidiennes les plus récentes (`scrat-AAAA-MM-JJ.db`).
 fn prune_daily(dir: &Path, keep: usize) -> Result<(), StorageError> {
     let mut copies: Vec<PathBuf> = fs::read_dir(dir)?
@@ -2381,6 +2431,55 @@ mod tests {
         let reopened = SqliteStore::open(dir.path()).unwrap();
         assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 3 relu");
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
+    /// Relecture C–D : la prod en json avec une scrat.db migrée par l'image
+    /// d'avant (DDL v1, pas encore basculée). Démarrer en json ou vérifier
+    /// la lit sans la mettre à niveau : l'image d'avant la relit ensuite.
+    #[test]
+    fn json_mode_and_verify_read_an_older_base_without_upgrading_it() {
+        use crate::storage::migrate::{self, META_FILES, META_FINGERPRINT, META_SYNCED_AT, META_SYNCED_WRITES};
+        let dir = TempDir::new("sqlite-json-mode-v1");
+        let data = pre_loans(rich_data());
+        v1_base(dir.path(), &data);
+        let json = crate::storage::JsonStore::new(dir.path());
+        ops::add_profile(&json, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::replace_data(&json, "eva", data).unwrap();
+        let fp = migrate::json_fingerprint(dir.path()).unwrap();
+        let raw = || Connection::open(dir.path().join(DB_FILE)).unwrap();
+        let set = |key: &str, value: String| {
+            raw().execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2", params![key, value])
+                .unwrap();
+        };
+        set(META_FINGERPRINT, fp.digest.clone());
+        set(META_FILES, serde_json::to_string(&fp.files).unwrap());
+        set(META_SYNCED_AT, "2026-11-12T00:00:00Z".into());
+        set(META_SYNCED_WRITES, "0".into());
+        let files = |d: &Path| -> Vec<(PathBuf, Vec<u8>)> {
+            let mut out: Vec<_> = std::fs::read_dir(d.join("eva")).unwrap().flatten().map(|e| (e.path(), std::fs::read(e.path()).unwrap())).collect();
+            out.sort();
+            out
+        };
+        let json_before = files(dir.path());
+
+        let note = migrate::check_json_mode(dir.path()).unwrap();
+        assert!(note.contains("ignoré en mode json"), "{note}");
+        assert_eq!(versions(&raw()), [1], "base laissée en v1");
+        assert!(upgrade_copies(dir.path()).is_empty(), "rien à copier : rien n'est mis à niveau");
+
+        // La base a écrit depuis : contenus comparés, sur une copie.
+        set(META_WRITES, "1".into());
+        let _ = migrate::check_json_mode(dir.path());
+        let report = tokio::runtime::Runtime::new().unwrap().block_on(crate::verify::verify_storage(
+            dir.path(),
+            &crate::price_history::PriceHistory::default(),
+            crate::verify::VerifyOptions { against_db: true, offline: true },
+            chrono::NaiveDate::from_ymd_opt(2026, 11, 12).unwrap(),
+        ));
+        assert!(report.is_ok(), "{:?}", report.err());
+        assert_eq!(versions(&raw()), [1], "base laissée en v1");
+        assert!(upgrade_copies(dir.path()).is_empty());
+        assert_eq!(files(dir.path()), json_before, "JSON intacts");
     }
 
     #[test]

@@ -280,6 +280,10 @@ sa première écriture ; en sqlite, la base est mise à niveau (DDL v2) à sa pr
 transaction, après une copie `_backups/<date>-avant-schema-v2/scrat.db`. Une image d'avant C refuse
 ensuite ces données (« format 2 ») : tarball du §1 d'abord.
 
+Le serveur en mode json et `--verify-storage` ne mettent jamais à niveau une `scrat.db` voisine d'un
+format plus ancien (ils la lisent sur une copie temporaire) : seul le mode sqlite (ou `--migrate-storage`,
+`--dump-json`, `--restore-db`) la met à niveau, avec sa copie d'avant.
+
 Revenir à l'image d'avant C, en sqlite, en perdant ce qui a été saisi depuis la mise à niveau :
 
 ```bash
@@ -305,6 +309,26 @@ D refuse ensuite ces données (« format 3 ») : tarball du §1 d'abord.
 Revenir à l'image d'avant D (celle de C), en sqlite, en perdant ce qui a été saisi depuis la mise à
 niveau : comme au d, avec `base-v3` et la copie `<date>-avant-schema-v3`. En json : `tar -xzf` de la
 tarball.
+
+**C et D déployés ensemble** (image `step-up/d2` ou suivante, directement après B) : la base passe de la
+v1 à la v3 en une seule mise à niveau, avec une seule copie, `_backups/<date>-avant-schema-v3/scrat.db`,
+qui contient la base **v1** ; il n'y a ni copie `avant-schema-v2` ni image de C. Le retour arrière va
+donc à l'image de B :
+
+```bash
+docker compose stop scrat
+mkdir -p /var/lib/scrat/_backups/base-v3 && mv /var/lib/scrat/scrat.db* /var/lib/scrat/_backups/base-v3/
+SCRAT_TAG=<tag de B> docker compose run --rm -T --no-deps scrat \
+  --restore-db /data/_backups/<date>-avant-schema-v3/scrat.db
+SCRAT_TAG=<tag de B> docker compose up -d
+```
+
+En json avec l'image de B : `tar -xzf` de la tarball (les `data.json` déjà réécrits au format 3 sont
+refusés par B). Si la `scrat.db` voisine a été mise à niveau en v3 (l'image C+D a tourné en sqlite), B
+refuse aussi de démarrer en json (« scrat.db illisible… format 3 ») : remettre la copie
+`<date>-avant-schema-v3` comme ci-dessus (B la relit), ou démarrer avec `SCRAT_JSON_IGNORE_DB=1` dans
+`.env` (sans contrôle de la base, à retirer ensuite). Tant que l'image C+D n'a tourné qu'en json, la base
+est restée en v1 : rien à faire de ce côté.
 
 ## 8. Répétition locale (Mac)
 

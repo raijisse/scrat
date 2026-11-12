@@ -24,7 +24,7 @@ use crate::storage::migrate::{
     audit, diff_instances, diff_values, fingerprint_changes, json_fingerprint, Audit, Diff, FileHash, Instance,
     MigrationError, META_FILES, META_FINGERPRINT, META_IMPORTED_AT, META_SYNCED_AT, META_SYNCED_WRITES,
 };
-use crate::storage::sqlite::DB_FILE;
+use crate::storage::sqlite::{open_unchanged, DB_FILE};
 use crate::storage::{JsonStore, SqliteStore};
 use chrono::NaiveDate;
 use std::collections::HashMap;
@@ -182,12 +182,20 @@ pub async fn verify_storage(
     }
 
     let scratch;
-    let store = if opts.against_db {
+    let view;
+    let blank;
+    let store: &SqliteStore = if opts.against_db {
         let db = base.join(DB_FILE);
         if !db.exists() {
             return Err(MigrationError::Refused(format!("{} n'existe pas : lancer d'abord --migrate-storage", db.display())));
         }
-        let store = SqliteStore::open(base)?;
+        // Vérifier ne change pas la base : d'un format plus ancien, elle est
+        // lue sur une copie mise à niveau (l'image d'avant la relit ensuite).
+        view = open_unchanged(base)?;
+        let store = &view.store;
+        if !view.is_live() {
+            report.lines.push("Base d'un format plus ancien : comparée sur une copie mise à niveau, laissée telle quelle".into());
+        }
         let synced_at = match store.meta(META_SYNCED_AT)? {
             Some(at) => Some(at),
             None => store.meta(META_IMPORTED_AT)?,
@@ -215,13 +223,13 @@ pub async fn verify_storage(
         store
     } else {
         scratch = Scratch::new()?;
-        let store = SqliteStore::open_file(&scratch.0, scratch.0.join(DB_FILE))?;
-        store.import_instance(&inst)?;
+        blank = SqliteStore::open_file(&scratch.0, scratch.0.join(DB_FILE))?;
+        blank.import_instance(&inst)?;
         report.lines.push("Base : import à blanc dans un dossier temporaire (rien n'est écrit dans le dossier de données)".into());
-        store
+        &blank
     };
 
-    let back = Instance::read(&store)?;
+    let back = Instance::read(store)?;
     let (diffs, total) = diff_instances(&inst, &back);
     report.diffs.extend(diffs);
     report.total += total;
@@ -247,7 +255,7 @@ pub async fn verify_storage(
     ));
     for id in inst.all_profile_ids() {
         let left = assemble_dashboard(frozen_inputs(&json, &id, &quotes, prices, today)?, today);
-        let right = assemble_dashboard(frozen_inputs(&store, &id, &quotes, prices, today)?, today);
+        let right = assemble_dashboard(frozen_inputs(store, &id, &quotes, prices, today)?, today);
         let to_value = |d| serde_json::to_value(d).map_err(crate::storage::StorageError::from);
         let (l, r) = (to_value(&left)?, to_value(&right)?);
         let what = format!("tableau de bord de {id}");
@@ -255,7 +263,6 @@ pub async fn verify_storage(
         report.total += n;
         report.lines.push(format!("  {id} : {}", if n == 0 { "identique".to_string() } else { format!("{n} écart(s)") }));
     }
-    drop(store);
     Ok(report)
 }
 

@@ -27,7 +27,7 @@ use super::audit::{data_duplicates, duplicates, render_duplicates, share_orphan}
 use super::json::{write_json_pretty, JsonStore};
 use super::model::{AppData, Households, Profile, ShareTokens, StorageError, WebConfig};
 use super::sqlite::{
-    check_copy, db_files, has_scrat_schema, restrict_permissions, sync_dir, SqliteStore, DAILY_DIR, DAILY_KEEP, DB_FILE,
+    check_copy, db_files, has_scrat_schema, open_unchanged, restrict_permissions, sync_dir, SqliteStore, DAILY_DIR, DAILY_KEEP, DB_FILE,
 };
 use super::store::{new_slot_in, relative_to, write_with, Store};
 use crate::backup::BACKUPS_DIR;
@@ -736,7 +736,11 @@ pub enum DbState {
 
 /// Compare la base `base/scrat.db` (qui doit exister) aux JSON du dossier.
 pub fn db_state(base: &Path) -> Result<DbState, MigrationError> {
-    let store = SqliteStore::open(base)?;
+    db_state_of(&SqliteStore::open(base)?, base)
+}
+
+/// `db_state` sur une base déjà ouverte (ou sa copie, voir `open_unchanged`).
+fn db_state_of(store: &SqliteStore, base: &Path) -> Result<DbState, MigrationError> {
     let synced_at = match store.meta(META_SYNCED_AT)? {
         Some(at) => Some(at),
         None => store.meta(META_IMPORTED_AT)?,
@@ -748,7 +752,6 @@ pub fn db_state(base: &Path) -> Result<DbState, MigrationError> {
     };
     let at_sync: u64 = store.meta(META_SYNCED_WRITES)?.and_then(|v| v.parse().ok()).unwrap_or(0);
     let (total, last_write_at) = store.writes()?;
-    drop(store);
     let writes = DbWrites { total, since_sync: total.saturating_sub(at_sync), last_write_at };
     let current = json_fingerprint(base)?;
     Ok(match stored_digest {
@@ -802,7 +805,18 @@ fn record_sync(store: &SqliteStore, fp: &Fingerprint, writes: u64) -> Result<boo
 /// : comparer aussi quand seule la base a écrit (retour en json, où une
 /// saisie de test supprimée aussitôt ne doit pas bloquer).
 pub fn sync_state(base: &Path, compare_db_writes: bool) -> Result<SyncState, MigrationError> {
-    let (synced_at, changes, writes) = match db_state(base)? {
+    sync_state_of(&SqliteStore::open(base)?, base, compare_db_writes, true)
+}
+
+/// `sync_state` sur une base déjà ouverte. `record` : enregistrer le nouveau
+/// point de synchronisation (jamais sur une copie).
+fn sync_state_of(
+    store: &SqliteStore,
+    base: &Path,
+    compare_db_writes: bool,
+    record: bool,
+) -> Result<SyncState, MigrationError> {
+    let (synced_at, changes, writes) = match db_state_of(store, base)? {
         DbState::Native { writes } => return Ok(SyncState::Native { writes }),
         DbState::UpToDate { writes, .. } if writes.since_sync == 0 => return Ok(SyncState::InSync { resynced: false }),
         DbState::UpToDate { writes, .. } if !compare_db_writes => return Ok(SyncState::DbAhead { writes }),
@@ -811,12 +825,16 @@ pub fn sync_state(base: &Path, compare_db_writes: bool) -> Result<SyncState, Mig
         DbState::Unrelated { writes } => (None, vec!["aucune synchronisation enregistrée avec ces JSON".into()], writes),
     };
     let before = json_fingerprint(base)?;
-    let store = SqliteStore::open(base)?;
     let total = store.writes()?.0;
     let json = Instance::read(&JsonStore::open_read_only(base))?;
-    let (_, diffs) = diff_instances(&json, &Instance::read(&store)?);
-    if diffs == 0 && json_fingerprint(base)? == before && record_sync(&store, &before, total)? {
-        return Ok(SyncState::InSync { resynced: true });
+    let (_, diffs) = diff_instances(&json, &Instance::read(store)?);
+    if diffs == 0 && json_fingerprint(base)? == before {
+        if !record {
+            return Ok(SyncState::InSync { resynced: false });
+        }
+        if record_sync(store, &before, total)? {
+            return Ok(SyncState::InSync { resynced: true });
+        }
     }
     Ok(if changes.is_empty() {
         SyncState::DbAhead { writes }
@@ -866,7 +884,10 @@ pub fn check_json_mode(base: &Path) -> Result<String, MigrationError> {
     if !has_scrat_schema(&base.join(DB_FILE))? {
         return Ok(format!("{ignored} (aucune donnée Scrat dedans)."));
     }
-    let writes = match sync_state(base, true)? {
+    // Une base d'un format plus ancien reste telle quelle : l'image d'avant
+    // doit pouvoir la relire (retour arrière).
+    let view = open_unchanged(base)?;
+    let writes = match sync_state_of(&view.store, base, true, view.is_live())? {
         SyncState::InSync { resynced } => {
             return Ok(format!(
                 "{ignored} : la base n'a aucune écriture que les JSON n'aient pas{}.",
