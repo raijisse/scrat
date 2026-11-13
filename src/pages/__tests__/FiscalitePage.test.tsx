@@ -147,7 +147,7 @@ describe("FiscalitePage — vue profil", () => {
     renderPage();
     expect(screen.getByText(/Camille · aucun.foyer.fiscal/)).toBeInTheDocument();
     expect(screen.getByText("Configure ton foyer fiscal")).toBeInTheDocument();
-    expect(screen.getByText(/Encore/)).toHaveTextContent(/21\s?950/);
+    expect(screen.getByText(/^Reste/)).toHaveTextContent(/21\s?950/);
   });
 
   it("dans un foyer : propose la vue foyer", () => {

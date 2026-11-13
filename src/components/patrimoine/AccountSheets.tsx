@@ -108,7 +108,7 @@ export function UpdateBalanceSheet({
         <label className="pat-field">
           <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate)}` : "le dernier relevé"}</span>
           <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
-          <span className="pat-field-hint">Retrait en négatif ; le reste de l'écart compte comme {securities ? "gain ou perte" : "intérêts"}.</span>
+          <span className="pat-field-hint">Retrait en négatif.</span>
         </label>
         {isPer && v > 0 && (
           <label className="pat-check">
@@ -208,7 +208,7 @@ export function PositionSheet({
         </div>
       ) : (
         <form id="position-form" className="pat-form" onSubmit={save} noValidate>
-          <Callout>Corriger une ligne modifie ses parts et son prix de revient sans mouvement d'espèces. Pour un achat ou une vente, utilise plutôt « Opération ».</Callout>
+          <Callout>Sans mouvement d'espèces. Pour un achat ou une vente : « Opération ».</Callout>
           <div className="pat-row2">
             <label className="pat-field"><span>Parts</span><AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} data-autofocus /></label>
             <label className="pat-field"><span>Prix de revient (PRU)</span><AmountInput className="pat-input" value={pru} onChange={(raw) => setPru(raw)} /></label>
@@ -287,7 +287,7 @@ export function OperationDetailSheet({
   } else if (canWriteLegacy) {
     actions = (
       <>
-        <p className="pat-field-hint">Saisie ancienne : pour la corriger, supprime-la puis ressaisis-la.</p>
+        <p className="pat-field-hint">Saisie ancienne : supprime-la puis ressaisis-la.</p>
         <div className="pat-sheet-foot">{deleteButton}</div>
       </>
     );

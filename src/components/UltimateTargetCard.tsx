@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../invoke-adapter";
 import type { DashboardLoan, UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
-import { AmountInput, Button, Card, CardHeader, EmptyState, Gauge, Glyph, IconButton, Money } from "./ui";
+import { AmountInput, Button, Card, CardHeader, EmptyState, Gauge, Glyph, IconButton, InfoTip, Money } from "./ui";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
@@ -152,7 +152,6 @@ export function UltimateTargetCard({
             compact
             icon="target"
             title="Pas encore d'objectif"
-            body="Un montant, et si tu veux une date : Scrat te dit quand tu y seras."
             action={
               <Button variant="primary" icon="plus" onClick={() => setEditing(true)} disabled={readOnly}>
                 Définir un objectif long terme
@@ -244,21 +243,33 @@ export function UltimateTargetCard({
       <PaceExclusionChip items={paceItems} currency={currency} onChange={onTargetSet} />
 
       <div className="goal-rate">
-        <label className="goal-switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={interestOn}
-            disabled={readOnly}
-            onChange={(e) => {
-              const on = e.target.checked;
-              setInterestOn(on);
-              persistInterest(on, rate);
-            }}
+        <span className="goal-switch-line">
+          <label className="goal-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={interestOn}
+              disabled={readOnly}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setInterestOn(on);
+                persistInterest(on, rate);
+              }}
+            />
+            <span className="goal-switch-track" aria-hidden="true" />
+            Intérêts composés
+          </label>
+          <InfoTip
+            label="Intérêts composés"
+            text={
+              interestOn
+                ? livrets?.length
+                  ? "Placements au taux choisi, livrets à leur taux, hors immobilier."
+                  : "Versements capitalisés au taux choisi, hors immobilier."
+                : "Sans : rythme des 12 derniers mois, sans hypothèse de rendement."
+            }
           />
-          <span className="goal-switch-track" aria-hidden="true" />
-          Intérêts composés
-        </label>
+        </span>
         {interestOn && (
           <span className="goal-slider">
             <input
@@ -277,13 +288,6 @@ export function UltimateTargetCard({
           </span>
         )}
       </div>
-      <p className="u-note goal-note">
-        {interestOn
-          ? livrets?.length
-            ? "Placements au taux choisi, livrets à leur taux, hors immobilier."
-            : "Versements capitalisés au taux choisi, hors immobilier."
-          : "Rythme des 12 derniers mois, sans hypothèse de rendement."}
-      </p>
       <GoalCheckpoints model={model} currency={currency} />
     </Card>
   );

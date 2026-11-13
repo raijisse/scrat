@@ -66,7 +66,7 @@ export function PerfCell({ perf, currency, layout = "cell" }: { perf: PerfView; 
         <span className="ui-perf-main">
           <span className="num ui-perf-pct">{fmtPct(perf.rate, { ratio: true })}/an</span>
         </span>
-        <span className="ui-perf-sub">{layout === "hero" ? `taux en vigueur ${since}` : "taux en vigueur"}</span>
+        {layout === "hero" && <span className="ui-perf-sub">taux en vigueur {since}</span>}
       </div>
     );
   }

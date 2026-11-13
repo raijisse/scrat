@@ -62,6 +62,27 @@ describe("ObjectifsPage", () => {
     expect(screen.queryByText(/à épargner/i)).toBeNull();
   });
 
+  it("projection : sans plan actif, le rythme moyen ; avec, les versements programmés à la place", () => {
+    const pace = { account_id: "pea", current_balance: 18000, target: 23000, monthly_avg_contribution: 200, monthly_avg_gain: 0, estimated_target_date: null, on_track: false };
+    mockData = { ...baseData, projection: { ...baseData.projection, per_account: [pace] as never[] } };
+    const { unmount } = renderPage();
+    const card = () => screen.getByRole("heading", { name: "Projection du patrimoine" }).closest("section")!;
+    expect(card()).toHaveTextContent("Apports : rythme moyen");
+    const monthly = (re: RegExp) => Number(re.exec((card().textContent ?? "").replace(/[\s\u202f\u00a0]/g, ""))![1].replace("−", "-"));
+    const trend = monthly(/12derniersmois\(([+\-−]?\d+)€\/mois/);
+    unmount();
+
+    const plan = {
+      id: "p1", account_id: "pea", kind: "buy", amount: 700, day_of_month: 5, start_date: "2026-01-05", paused: false,
+      position_id: "cw8", fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "2026-01-01T00:00:00Z",
+    };
+    mockData = { ...mockData, plans: [plan], allPositions: [{ id: "cw8" }] } as typeof mockData;
+    renderPage();
+    expect(card()).toHaveTextContent("Apports : programmés");
+    // La pente des 12 derniers mois, avec les 700 € du plan à la place des 200 € moyens du PEA.
+    expect(monthly(/à([+\-−]?\d+)€\/mois\./)).toBe(trend + 500);
+  });
+
   it("foyer : un objectif long terme par personne, la somme, et l'édition passe par le profil", async () => {
     foyer = true;
     invokeMock.mockImplementation(async (_cmd: string, args: { profileId: string }) => ({

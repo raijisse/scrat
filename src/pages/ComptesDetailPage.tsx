@@ -17,6 +17,8 @@ import { useOwners } from "../components/patrimoine/AccountCells";
 import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
 import { EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
+import { PlansCard } from "../components/patrimoine/PlansCard";
+import { PlanSheet } from "../components/patrimoine/PlanSheet";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
 import { lastAnchorDate } from "../utils/operations";
@@ -31,6 +33,7 @@ import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
 import { computePeriodPerf } from "../utils/householdPerf";
 import { lastCash } from "../utils/cash";
 import { todayLocalIso } from "../utils/dates";
+import { withPlans } from "../utils/plans";
 import { fmtDate, fmtPct } from "../utils/format";
 import { computeGeoBreakdown } from "../utils/geo";
 import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
@@ -48,6 +51,7 @@ type Panel =
   | { kind: "edit-op"; op: Operation }
   | { kind: "goal" }
   | { kind: "menu" }
+  | { kind: "plan" }
   | { kind: "edit" }
   | { kind: "delete" };
 
@@ -198,8 +202,7 @@ export function ComptesDetailPage() {
     {
       label: "Versé net",
       value: <Money value={versed} currency={app.currency} size="lg" />,
-      sub: account.total_deposits != null ? "total versé déclaré" : undefined,
-      info: account.total_deposits != null ? undefined : "Versements moins retraits, depuis l'ouverture.",
+      info: account.total_deposits != null ? "Total versé déclaré." : "Versements moins retraits, depuis l'ouverture.",
     },
     {
       label: securities ? "Plus-value latente" : "Intérêts et gains",
@@ -262,7 +265,6 @@ export function ComptesDetailPage() {
           compact
           icon="trend"
           title="Aucune ligne"
-          body={cash > 0 ? "Ajoute les lignes détenues, puis les liquidités réelles." : "Ajoute les titres détenus pour suivre leur cours."}
           action={canOperate ? <Button variant="secondary" icon="plus" onClick={() => open({ kind: "op", tab: "achat" })}>Ajouter une ligne</Button> : undefined}
         />
       }
@@ -324,7 +326,7 @@ export function ComptesDetailPage() {
     <GoalCard
       account={account}
       current={balance}
-      proj={app.projection?.per_account.find((p) => p.account_id === id)}
+      proj={withPlans(app.projection, app.plans ?? [], today, app.allPositions).projection?.per_account.find((p) => p.account_id === id)}
       currency={app.currency}
       onEdit={write.canWrite ? () => open({ kind: "goal" }) : undefined}
     />
@@ -333,6 +335,17 @@ export function ComptesDetailPage() {
     <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} />
   );
   const opsCard = <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} />;
+  const plansCard = (
+    <PlansCard
+      account={account}
+      plans={(app.plans ?? []).filter((p) => p.account_id === id)}
+      lines={lines}
+      currency={app.currency}
+      canWrite={canOperate}
+      profileId={writeTo}
+      onSaved={done}
+    />
+  );
 
   return (
     <div className="pat-page">
@@ -357,7 +370,7 @@ export function ComptesDetailPage() {
               { value: "operations", label: "Opérations", count: ops.filter((o) => o.kind !== "releve").length },
             ]}
           />
-          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{incomeCard}</>}
+          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{plansCard}{incomeCard}</>}
           {phoneTab === "positions" && <>{positionsCard}{geoCard}</>}
           {phoneTab === "operations" && opsCard}
         </>
@@ -372,6 +385,7 @@ export function ComptesDetailPage() {
             <div className="ui-span-4 ui-stack">
               {taxCard}
               {goalCard}
+              {plansCard}
               {incomeCard}
             </div>
           </div>
@@ -434,16 +448,21 @@ export function ComptesDetailPage() {
         <Sheet open onClose={close} title="Gérer le compte" description={account.label}>
           {write.canWrite ? (
             <div className="pat-form">
+              <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>
               <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
               <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
             </div>
           ) : (
             <div className="pat-form">
+              {writeTo && <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>}
               <p className="pat-field-hint">Modifier ou supprimer le compte se fait depuis le profil de {owner.name}.</p>
               {chooseBtn}
             </div>
           )}
         </Sheet>
+      )}
+      {panel?.kind === "plan" && (
+        <PlanSheet account={account} lines={lines} currency={app.currency} profileId={writeTo} onClose={close} onSaved={done} />
       )}
       {panel?.kind === "edit" && (
         <AccountEditModal account={account} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />

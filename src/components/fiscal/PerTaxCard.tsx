@@ -3,6 +3,7 @@ import { invoke } from "../../invoke-adapter";
 import type { SimResult } from "../../types";
 import { fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
+import { todayLocalIso } from "../../utils/dates";
 import { AmountInput, Avatar, Button, Callout, Card, CardHeader, EmptyState, Gauge, InfoTip, Money } from "../ui";
 import type { PerModel } from "./fiscalModel";
 
@@ -22,7 +23,7 @@ const SIM_DELAY_MS = 300;
  * moins ? ». Le serveur calcule (simulate_per_contribution, plafond restant
  * compris) ; s'il ne répond pas, repli sur montant × TMI, signalé « ≈ ».
  */
-export function PerSimulator({ per, currency }: { per: PerModel; currency: string }) {
+export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency }: { per: PerModel; year?: string; currency: string }) {
   const id = useId();
   const [raw, setRaw] = useState("1 000");
   const [result, setResult] = useState<{ amount: number; sim: SimResult | null } | null>(null);
@@ -54,7 +55,7 @@ export function PerSimulator({ per, currency }: { per: PerModel; currency: strin
           Simuler un versement
         </label>
         <div className="fisc-sim-sub">
-          avant le 31 déc.{per.tmi != null && ` · TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}`}
+          avant le 31 déc. {year}{per.tmi != null && ` · TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}`}
         </div>
       </div>
       <span className="fisc-sim-in">
@@ -84,6 +85,7 @@ function noteInfo(state: PerModel["ceilingState"], mutualized: boolean): string 
   const parts = [
     state === "estimated" && "10\u00a0% des revenus, au moins 4\u00a0710\u00a0€ (10\u00a0% du PASS). Le montant exact figure sur l'avis d'impôt.",
     state === "known" && "Reports des trois années précédentes inclus.",
+    state === "missing" && "Sur l'avis d'impôt, rubrique « Plafond épargne retraite ».",
     mutualized && "Mutualisés : chacun peut verser sur la part inutilisée de l'autre.",
   ].filter((s): s is string => !!s);
   return parts.length ? parts.join(" ") : null;
@@ -94,12 +96,11 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
   if (!per) {
     return (
       <Card stretch className={className}>
-        <CardHeader title="PER et impôt sur le revenu" sub="Ce que tes versements font économiser." />
+        <CardHeader title="PER et impôt sur le revenu" />
         <EmptyState
           compact
           icon="users"
           title="Configure ton foyer fiscal"
-          body="Pour estimer l'impôt économisé par tes versements PER."
           action={
             onEditHousehold && (
               <Button variant="primary" onClick={onEditHousehold}>
@@ -115,7 +116,7 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
   const several = per.declarants.length > 1;
   return (
     <Card stretch className={className}>
-      <CardHeader title="PER et impôt sur le revenu" sub={`Versements déductibles du revenu imposable ${year}.`} />
+      <CardHeader title="PER et impôt sur le revenu" />
       {!per.complete ? (
         <Callout tone="warn" icon="alert">
           Renseigne le revenu imposable du foyer pour estimer l'impôt économisé.{" "}
@@ -186,14 +187,14 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
         </ul>
       )}
 
-      {per.complete && <PerSimulator per={per} currency={currency} />}
+      {per.complete && <PerSimulator per={per} year={year} currency={currency} />}
 
       <p className="u-note fisc-per-note">
         {per.ceilingState === "estimated"
           ? "Plafond estimé"
           : per.ceilingState === "known"
             ? "Plafonds de l'avis d'impôt"
-            : "Plafond : avis d'impôt, « Plafond épargne retraite »"}
+            : "Plafond PER"}
         {per.mutualized && several && " · mutualisés"}
         {noteInfo(per.ceilingState, per.mutualized && several) && (
           <>

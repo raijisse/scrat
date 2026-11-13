@@ -55,12 +55,13 @@ Disposition du dossier, format versionné, export et restauration : voir
 | Module | Rôle |
 |--------|------|
 | `web_server.rs` | routes HTTP, authentification (code propriétaire / partage en lecture seule), `/healthz`, démarrage (`SCRAT_BIND`, `SCRAT_PORT`) |
-| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `operations.rs` (opérations atomiques : un geste = une écriture, soldes calculés au moment d'écrire, effets notés pour annuler ou modifier, PRU rejoué dans l'ordre du journal ; routes `/api/operation/{profile}` ; les anciennes routes de saisie décalent aussi les soldes calculés qui suivent et refusent (409) la saisie d'une opération), `loan_ops.rs` (prêts, corrections du restant dû, périodes d'assurance ; bien commun : une copie par profil sous le même id ; routes `/api/loan`, `/api/loan-adjustment`, `/api/loan-insurance`), `property_ops.rs` (propriétaires d'un bien : copies reliées par le libellé normalisé, quote-parts, renommage, propriétaire ajouté ou retiré, en une écriture ; route `/api/property`), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
+| `storage/` | `model.rs` (modèle, `schema_version`, migrations en mémoire, validation des ids), `store.rs` (trait `Store`, unité de travail `Uow`, `Backend`), `ops.rs` (écritures métier, une fois pour tous les backends), `operations.rs` (opérations atomiques : un geste = une écriture, soldes calculés au moment d'écrire, effets notés pour annuler ou modifier, PRU rejoué dans l'ordre du journal ; routes `/api/operation/{profile}` ; les anciennes routes de saisie décalent aussi les soldes calculés qui suivent et refusent (409) la saisie d'une opération), `loan_ops.rs` (prêts, corrections du restant dû, périodes d'assurance ; bien commun : une copie par profil sous le même id ; routes `/api/loan`, `/api/loan-adjustment`, `/api/loan-insurance`), `property_ops.rs` (propriétaires d'un bien : copies reliées par le libellé normalisé, quote-parts, renommage, propriétaire ajouté ou retiré, en une écriture ; route `/api/property`), `plan_ops.rs` (versements programmés : plan, confirmation d'une échéance = l'opération et l'échéance dans la même écriture, échéance passée ; routes `/api/plans`), `json.rs` (backend JSON, seul à toucher aux fichiers JSON), `sqlite.rs` (backend SQLite, feature `sqlite`, serveur seulement : un `scrat.db`, WAL, une transaction par écriture, copies quotidiennes, `VACUUM INTO`), `audit.rs` (orphelins et doublons, communs à la migration et à la restauration), `migrate.rs` (JSON → SQLite : `Instance`, empreinte, point de synchronisation, import vérifié, ouverture du serveur, `--dump-json`, `--restore-db`, purge), `contract.rs` (tests : les mêmes scénarios sur les deux backends) |
 | `cli.rs`, `verify.rs` | choix du stockage au démarrage (`SCRAT_STORAGE=json\|sqlite`, json par défaut) et commandes d'exploitation de `scrat-server` (`--verify-storage`, `--migrate-storage`, `--dump-json`, `--backup-db`, `--restore-db`, `--print-login-url`, `--purge-orphans`) ; le vérificateur compare les agrégats puis les tableaux de bord (`commands::frozen_inputs` + `assemble_dashboard`) des deux stores |
 | `ctx.rs` | `AppCtx` : store + cours en direct + cache des clôtures, construit par `scrat-server` |
 | `backup.rs` | export d'une instance en un fichier, restauration validée |
 | `commands/mod.rs` | `build_dashboard_data` : tout ce que l'écran principal affiche, en un appel (`/api/all/{profil}`) = `gather_inputs` (stockage, cours, caches, écritures du propriétaire) + `assemble_dashboard` (calcul pur sur des entrées figées) |
 | `history.rs`, `aggregation.rs`, `projection.rs`, `net_worth.rs`, `allocation.rs` | calculs : courbes journalières, rendements (TRI), projections, patrimoine net, répartition |
+| `plans.rs` | versements programmés et DCA, pur : échéances dues (une par mois depuis le début, aucune dans un mois déjà enregistré ni en pause), frais (préréglages datés `src/rules/broker_fees.json`, ou saisis), proposition d'une échéance (clôture du jour ou la dernière avant, parts entières sur PEA, PEA-PME et CTO, fractionnaires ailleurs, reste en espèces) |
 | `loans.rs`, `property_equity.rs` | prêts amortis (échéancier, CRD à une date, assurance par périodes, validations) ; CRD et valeur nette d'un bien à une date, seul point d'accès côté serveur (échéancier des prêts du bien, sinon relevés) |
 | `envelopes.rs`, `tax.rs`, `exit_tax.rs` | règles fiscales françaises (plafonds, PER, ancienneté, fiscalité de sortie) |
 | `quotes.rs`, `price_history.rs` | cours Yahoo Finance (cache 60 s, boucle de fond) et historique des prix |
@@ -96,6 +97,34 @@ fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût tota
 `property_updates[].crd` = CRD effectif à leur date et `crd_source` (`pret` | `releve`), de même pour
 `net_worth.properties[]` au jour du calcul.
 
+Versements programmés (écritures : propriétaire seulement ; une échéance n'est enregistrée que confirmée
+ou passée, les dues sont calculées) :
+
+| Route | Corps | Rend |
+|-------|-------|------|
+| `GET /api/plans/{profil}` | — | `{plans, occurrences, due}` (échéances dues et leur proposition, sur le cache des clôtures) |
+| `POST /api/plans/{profil}` | `{account_id, kind: deposit\|buy, amount, day_of_month: 1–28 ou 0 (dernier jour), start_date, end_date?, paused?, position_id? (achat), fees?: {preset?, fixed, pct, min}, label?}` | le plan |
+| `PUT` / `DELETE /api/plans/{profil}/{id}` | le plan / — (ses échéances enregistrées partent, ses opérations restent) | le plan / `true` |
+| `POST /api/plans/{profil}/{id}/confirm` | `{date, overrides?: {price?, shares?, fees?}}` — la date doit être due | `{occurrence, operation}` |
+| `POST /api/plans/{profil}/{id}/skip` | `{date}` | l'échéance passée |
+| `POST /api/plans/{profil}/{id}/unskip` | `{date}` — « Annuler » après « Pas cette fois » (404 sans échéance passée, 409 si elle est confirmée) | `true` |
+| `POST /api/plan-confirmations/{profil}` | `{items: [{profile_id?, plan_id, date, overrides?}]}` — « Tout confirmer », plusieurs profils en foyer, tout ou rien | `[{occurrence, operation}]` |
+
+Confirmer un achat = un seul `buy` (versement du montant, parts, cours, `fees` réglés avec l'ordre et
+comptés dans le PRU, versement PER déduit) ; parts = le plus que le montant paie avec les frais de
+l'**ordre exécuté** (barème et plafond PEA sur l'ordre) ; aucune part achetable = un versement seul ;
+cours inconnu, ou dernière clôture de plus de 5 jours ouvrés avant l'échéance = à saisir (400). Le front
+renvoie cours, parts et frais affichés en `overrides` : ce qui est enregistré est ce qui était montré.
+Une échéance avant un solde constaté du compte (relevé, correction, saisie d'avant le journal) ou, pour
+un achat, avant le début de l'historique des parts est `covered_by` : déjà comptée, refusée à la
+confirmation (400), réglée par « Pas cette fois » ; un relevé le jour même = `statement_same_day`.
+Supprimer l'opération confirmée (ou la remplacer) retire l'échéance : elle redevient due ; supprimer
+l'achat qui avait ouvert la ligne d'un achat programmé retire le plan avec la ligne (l'audit signale un
+plan sans sa ligne). Reprendre un plan en pause le fait repartir du jour. `/api/all` : `plans` et
+`due_occurrences` (`[{plan_id, account_id, kind, date, amount, proposal: {position_id?, price,
+price_date, shares, fees, cost, remainder}, covered_by?: {kind: statement|shares_history, date?},
+statement_same_day?}]`).
+
 ## Frontend (`src`)
 
 - `main.tsx` choisit le démarrage (web : code d'accès dans l'URL ou le stockage local ; macOS : URL du
@@ -121,6 +150,17 @@ fin, CRD du jour, capital remboursé, intérêts et assurance payés, coût tota
   refuse toute autre lecture de `PropertyUpdate.crd` / `PropertySummary.crd`. Le front recalcule un
   échéancier (aperçu du formulaire, démo) avec `utils/loans.ts`, comparé au serveur sur
   `src/utils/__tests__/fixtures/loans.golden.json` (écrit par `src-tauri/tests/loan_golden.rs`).
+- Versements programmés : `utils/plans.ts` refait le calcul de `plans.rs` (échéances, barèmes, proposition)
+  pour l'aperçu d'une correction et la démo, choisit les préréglages de frais selon le courtier lu dans le
+  nom du compte, et envoie chaque geste en **une requête** (`add/update/delete_plan`,
+  `confirm_plan_occurrence`, `skip_plan_occurrence`, `unskip_plan_occurrence`, `confirm_plan_occurrences`),
+  avec un toast « Annuler » après Confirmer et « Pas cette fois ». Accueil : carte
+  « À confirmer » (`components/home/DueCard.tsx`) seulement s'il y a des échéances dues, pastille sur
+  l'onglet Accueil ; fiche compte : carte « Programmés » (`PlansCard.tsx`, `PlanSheet.tsx`) dès qu'il y a
+  un plan, le premier se programme depuis « Gérer le compte ». Les plans actifs d'un compte remplacent
+  son rythme moyen (`withPlans` : moyenne des 12 prochaines échéances, fin comprise ; un achat sans sa
+  ligne ne compte pas) dans Objectifs (une puce dit lequel), la carte objectif de la fiche compte et
+  l'alerte « livret presque plein ».
 - Propriétaires d'un bien (`components/patrimoine/PropertySheets.tsx`, `PropertyOwnersEditor.tsx`,
   règles dans `utils/propertyOwners.ts`) : création et « Modifier le bien » (profil et foyer, depuis la
   copie affichée), une part par membre du foyer, dans l'ordre des profils ; retirer un propriétaire se

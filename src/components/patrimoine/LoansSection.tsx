@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { DashboardLoan, LoanAdjustment, LoanInsurancePeriod } from "../../types";
 import { fmtDate, fmtPct } from "../../utils/format";
-import { Button, Card, CardHeader, Chip, DataTable, IconButton, Money, type Column } from "../ui";
+import { Button, Card, CardHeader, Chip, DataTable, IconButton, Money, WithInfo, type Column } from "../ui";
 import { AdjustmentSheet, ConfirmSheet, InsuranceSheet, LoanFormSheet } from "./LoanSheets";
 import { durationLabel, scheduleByYear, type ScheduleRow } from "./loanModel";
 import "./loans.css";
@@ -52,7 +52,7 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
       </div>
       {loans.length === 0 ? (
         <Card className="loan-empty">
-          <p>Ajoute ton prêt : le restant dû suit alors son échéancier, sans saisie.</p>
+          <p>Aucun prêt.</p>
           {add}
         </Card>
       ) : (
@@ -165,16 +165,14 @@ function LoanCard({ l, currency, today, canWrite, onOpen }: {
         <div>
           <dt className="label-micro">Restant dû</dt>
           <dd><Money value={v.crd_today} currency={currency} size="md" /></dd>
-          <dd className="loan-kpi-sub">au {fmtDate(today)}</dd>
         </div>
         <div>
           <dt className="label-micro">Capital remboursé</dt>
           <dd><Money value={v.capital_repaid} currency={currency} size="md" /></dd>
         </div>
         <div>
-          <dt className="label-micro">Coût total</dt>
+          <dt className="label-micro"><WithInfo info="Intérêts et assurance, sur toute la durée.">Coût total</WithInfo></dt>
           <dd><Money value={v.total_cost} currency={currency} size="md" /></dd>
-          <dd className="loan-kpi-sub">intérêts et assurance</dd>
         </div>
       </dl>
 

@@ -269,6 +269,8 @@ export interface Deadline {
   short?: string;
   /** Sous-titre sur la frise : « 5 ans atteints », « 8 ans le ». */
   shortSub?: string;
+  /** Précision derrière l'icône « i » du texte. */
+  info?: string;
 }
 
 const TONE_ORDER: Record<DeadlineTone, number> = { done: 0, soon: 1, later: 2, missing: 3, locked: 4 };
@@ -369,7 +371,8 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
         id: `per-lock:${a.id}`,
         tone: "locked",
         title: `${n.full} · bloqué jusqu'à la retraite`,
-        body: "Sauf déblocage anticipé (résidence principale, accident de la vie).",
+        body: "Sauf déblocage anticipé.",
+        info: "Achat de la résidence principale, ou accident de la vie : invalidité, décès du conjoint, surendettement, fin des droits au chômage.",
         chip: "retraite",
       });
     }

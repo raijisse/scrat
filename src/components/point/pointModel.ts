@@ -272,11 +272,6 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
   return steps;
 }
 
-/** Durée annoncée : une quinzaine de secondes par écran, au moins une minute. */
-export function estimateMinutes(steps: number): number {
-  return Math.max(1, Math.round((steps * 16) / 60));
-}
-
 // ─── Pré-remplissages ────────────────────────────────────────────────────────
 
 export interface CashSuggestion {

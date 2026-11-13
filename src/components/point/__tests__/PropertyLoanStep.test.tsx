@@ -69,14 +69,15 @@ describe("Faire le point — bien avec un prêt", () => {
     expect(readDraft(step, initialDraft(step), TODAY)).toEqual({ kind: "property", value: 322500, crd: null });
   });
 
-  it("l'intro annonce la valeur seule (le restant dû n'est pas demandé)", () => {
+  // Passe « moins de texte » : l'intro ne donne que la date ; elle ne promet pas le restant dû.
+  it("l'intro ne demande pas le restant dû", () => {
     render(
       <MemoryRouter>
         <PointIntro steps={[step]} eyebrow="" currency="EUR" isFoyer memberOrder={["camille", "sam"]} names={(id) => id} offline={false} onStart={() => {}} onLeave={() => {}} onRedoAll={() => {}} />
       </MemoryRouter>,
     );
     const item = screen.getByText("Appartement Lyon 7e").closest("button")!;
-    expect(item).toHaveTextContent("valeur · au 1er oct. 2026");
+    expect(item).toHaveTextContent("au 1er oct. 2026");
     expect(item).not.toHaveTextContent(/restant dû/);
   });
 

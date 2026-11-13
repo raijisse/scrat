@@ -67,7 +67,6 @@ export function ProfilesSettings() {
     <Card aria-labelledby="profiles-settings-title">
       <CardHeader
         title={<span id="profiles-settings-title">Profils</span>}
-        sub="Une personne, un profil, ses comptes."
       />
       <ul className="profiles-list">
         {profiles.map((p, i) => {
@@ -106,7 +105,7 @@ export function ProfilesSettings() {
 
               {renaming === p.id && (
                 <form className="set-panel" onSubmit={(e) => { e.preventDefault(); if (newName.trim()) saveRename(p.id); }}>
-                  <Field label="Nouveau nom" htmlFor={`rename-${p.id}`} hint="Seul le nom affiché change.">
+                  <Field label="Nouveau nom" htmlFor={`rename-${p.id}`}>
                     <input id={`rename-${p.id}`} className="fld-input" type="text" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
                   </Field>
                   <span className="set-actions">

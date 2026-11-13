@@ -607,12 +607,49 @@ mod tests {
         ops::set_currency(&s, "eva", "EUR".into()).unwrap();
         let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let original: serde_json::Value = serde_json::from_str(v2).unwrap();
-        assert_eq!(written["schema_version"], 3);
+        assert_eq!(written["schema_version"], SCHEMA_VERSION);
         assert_eq!(written["property_updates"], original["property_updates"], "relevés et CRD inchangés");
         assert_eq!(written["loans"], serde_json::json!([]));
         assert_eq!(written["loan_adjustments"], serde_json::json!([]));
         assert_eq!(written["loan_insurance_periods"], serde_json::json!([]));
         assert!(std::fs::read_to_string(&file).unwrap().contains("\"crd\": -0.0"), "zéro négatif écrit tel quel");
+    }
+
+    /// La prod d'après D en json (format 3) : relue au format 4 sans plan,
+    /// réécrite au format 4 à la première écriture, le reste à l'identique.
+    #[test]
+    fn a_v3_data_file_reads_as_v4_and_is_written_as_v4_unchanged_otherwise() {
+        let dir = TempDir::new("json-v3-to-v4");
+        std::fs::create_dir_all(dir.path().join("eva")).unwrap();
+        let v3 = r##"{
+  "schema_version": 3,
+  "accounts": [{"id": "pea", "label": "PEA", "initial_balance": 0.0, "target": 0.0, "color": "#000",
+    "envelope_type": "pea", "modified_at": "2026-01-31T10:00:00Z"}],
+  "entries": [{"id": "e1", "account_id": "pea", "date": "2026-01-01", "contribution": 100.0, "balance": 100.0,
+    "modified_at": "1970-01-01T00:00:00Z", "operation_id": "op1"}],
+  "objective_deadline": "2026-12-31",
+  "operations": [],
+  "loans": [],
+  "loan_adjustments": [],
+  "loan_insurance_periods": []
+}"##;
+        let file = dir.path().join("eva").join("data.json");
+        std::fs::write(&file, v3).unwrap();
+        let s = JsonStore::new(dir.path());
+        let data = s.load_data("eva").unwrap();
+        assert_eq!(data.schema_version, SCHEMA_VERSION);
+        assert!(data.plans.is_empty() && data.plan_occurrences.is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), v3, "une lecture n'écrit rien");
+
+        ops::set_currency(&s, "eva", "EUR".into()).unwrap();
+        let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(written["schema_version"], 4);
+        assert_eq!(written["plans"], serde_json::json!([]));
+        assert_eq!(written["plan_occurrences"], serde_json::json!([]));
+        let mut again = s.load_data("eva").unwrap();
+        again.modified_at = data.modified_at;
+        assert_eq!(serde_json::to_value(&again).unwrap(), serde_json::to_value(&data).unwrap(), "relu à l'identique");
+        assert!(dir.path().join("eva").join("data.json.bak").exists(), "copie du fichier v3 avant réécriture");
     }
 
     #[test]

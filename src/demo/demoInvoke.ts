@@ -1,13 +1,15 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
-  Account, DailyPoint, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod,
-  LoanTarget, Op, OpEffect, OperationRecord, Portfolio, PortfolioLine, Position, Profile, Property, PropertyOwner, PropertySeen, PropertyUpdate, ReplacedStatement, SearchResult,
-  ShareLink, SimResult,
+  Account, ConfirmedOccurrence, DailyPoint, DashboardData, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
+  LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
+  PortfolioLine, Position, Profile, Property, PropertyOwner, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
+  SearchResult, ShareLink, SimResult,
 } from "../types";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
-import { coverageStart, lastAnchorDate, round2, round6 } from "../utils/operations";
+import { coverageStart, lastAnchorDate, round2, round6, statementDays } from "../utils/operations";
 import { loanView, validateAdjustment, validateInsurance, validateLoan } from "../utils/loans";
+import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/plans";
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { ownersError } from "../utils/propertyOwners";
@@ -35,8 +37,17 @@ export interface DemoSeed {
   data: Record<string, DashboardData>;
   /** Prêts fictifs posés au démarrage, comme saisis (bien commun : une copie par profil). */
   loans?: DemoLoan[];
+  /** Versements programmés posés au démarrage. */
+  plans?: DemoPlan[];
   /** Biens fictifs ajoutés au démarrage, avec leurs relevés (une copie par propriétaire). */
   properties?: DemoProperty[];
+}
+
+/** Sans `start_date`, le plan part de sa dernière date passée : une échéance due à l'ouverture. */
+export interface DemoPlan {
+  profile_id: string;
+  id: string;
+  fields: Omit<PlanFields, "start_date"> & { start_date?: string };
 }
 
 export interface DemoProperty {
@@ -167,10 +178,10 @@ function emptyDashboard(currency = "EUR"): DashboardData {
 
 /** Champs « stockés » d'un profil, au format d'une sauvegarde Scrat (format 3 :
  *  un relevé garde le CRD saisi, aucun sous un prêt). */
-function rawProfileData(d: DashboardData, year: number, typed: (u: PropertyUpdate) => number | null) {
+function rawProfileData(d: DashboardData, year: number, typed: (u: PropertyUpdate) => number | null, occurrences: PlanOccurrence[]) {
   const loans = d.loans ?? [];
   return {
-    schema_version: 3,
+    schema_version: 4,
     accounts: d.accounts,
     entries: d.entries,
     properties: d.properties,
@@ -187,6 +198,8 @@ function rawProfileData(d: DashboardData, year: number, typed: (u: PropertyUpdat
     projection_interest_enabled: d.projection_interest_enabled ?? false,
     projection_interest_rate: d.projection_interest_rate ?? 0.03,
     operations: d.operations ?? [],
+    plans: d.plans ?? [],
+    plan_occurrences: occurrences,
   };
 }
 
@@ -245,6 +258,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   const stamp = () => new Date((lastStamp = Math.max(Date.now(), lastStamp + 1))).toISOString();
   /** CRD saisi de chaque relevé (`profil|relevé`) ; null : saisi sous un prêt, sans CRD. */
   const typedCrd = new Map<string, number | null>();
+  /** Échéances enregistrées (confirmées ou passées), par profil. */
+  let occurrences: Record<string, PlanOccurrence[]> = {};
   const crdKey = (pid: string, updateId: string) => `${pid}|${updateId}`;
 
   function profileData(id: string): DashboardData {
@@ -510,6 +525,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         const price = positive(op.price, "Cours");
         const paid = op.paid ?? true;
         const dep = round2(op.deposit ?? 0);
+        const fees = round2(op.fees ?? 0);
+        if (!(fees >= 0)) throw invalid("Frais : nombre positif ou nul attendu");
         const anchored = anchor != null && op.date < anchor;
         if (paid && anchored && dep > 0) throw invalid(`Versement impossible avant le dernier relevé du compte (le ${frDay(anchor!)})`);
         checkCoverage(d, accountId, op.date);
@@ -530,11 +547,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           }
         } else throw invalid("Achat : une ligne détenue (position_id) ou une nouvelle ligne (new_line)");
         const [s0, a0] = [p.shares, p.avg_cost];
-        effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, n * price, price)));
+        effects.push(changeShares(d, p, op.date, n), setAvg(p, blended(s0, a0, n, n * price + fees, price)));
         repricePosition(d, p);
         if (paid && !anchored) {
-          if (dep > 0) effects.push(opEntry(d, id, accountId, op.date, dep, false, { delta: dep }));
-          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: -round2(n * price) }));
+          if (dep > 0) effects.push(opEntry(d, id, accountId, op.date, dep, !!op.deductible, { delta: dep }));
+          effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: -round2(n * price + fees) }));
         }
         break;
       }
@@ -618,11 +635,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   /** Tout ou rien, comme une transaction : l'état d'avant revient sur un refus. */
   function atomically<T>(fn: () => T): T {
     const snapshot = clone(data);
+    const recorded = clone(occurrences);
     try {
       return fn();
     } catch (e) {
       for (const k of Object.keys(data)) delete data[k];
       Object.assign(data, snapshot);
+      occurrences = recorded;
       throw e;
     }
   }
@@ -839,6 +858,138 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (t.profile_id === pid) created = loan;
     });
     return created!;
+  }
+
+  // --- versements programmés : les règles de plan_ops.rs. Les cours de la
+  // démo sont figés : la clôture d'une échéance est le cours du jeu de données.
+
+  const planNotFound = (id: string) => new ApiError(404, `Versement programmé introuvable : « ${id} »`);
+  const occurrencesOf = (pid: string) => (occurrences[pid] ??= []);
+
+  function planFrom(d: DashboardData, f: PlanFields, id: string): RecurringPlan {
+    const account = d.accounts.find((a) => a.id === f.account_id);
+    if (!account) throw invalid(`Compte inconnu : « ${f.account_id} »`);
+    if (!(round2(f.amount) > 0)) throw invalid("Le montant doit être positif");
+    if (!(Number.isInteger(f.day_of_month) && f.day_of_month >= 0 && f.day_of_month <= 28)) throw invalid("Jour du mois : de 1 à 28, ou le dernier jour");
+    if (f.end_date && f.end_date < f.start_date) throw invalid("La fin précède le début");
+    let positionId: string | undefined;
+    if (f.kind === "buy") {
+      if (!f.position_id) throw invalid("Achat programmé : choisis une ligne");
+      if (!d.positions.some((p) => p.id === f.position_id && p.account_id === f.account_id)) throw invalid(`Ligne inconnue sur ce compte : « ${f.position_id} »`);
+      positionId = f.position_id;
+    }
+    const fee = (x: number) => {
+      if (!(Number.isFinite(x) && x >= 0)) throw invalid("Frais : nombre positif ou nul attendu");
+      return x;
+    };
+    const fees = { ...(f.fees.preset ? { preset: f.fees.preset } : {}), fixed: fee(f.fees.fixed), pct: fee(f.fees.pct), min: fee(f.fees.min) };
+    if (fees.pct >= 1) throw invalid("Frais : pourcentage en décimal (0.005 = 0,5 %)");
+    if (fees.preset) {
+      const p = presetById(fees.preset);
+      if (!p) throw invalid(`Préréglage de frais inconnu : « ${fees.preset} »`);
+      if (!p.kinds.includes(f.kind) || !p.envelopes.includes(account.envelope_type)) throw invalid(`Préréglage « ${p.label} » : pas pour ce compte`);
+    }
+    if (f.kind === "deposit" && (fees.fixed > 0 || fees.pct > 0 || fees.min > 0)) throw invalid("Un versement programmé n'a pas de frais");
+    return {
+      id, account_id: f.account_id, kind: f.kind, amount: round2(f.amount), day_of_month: f.day_of_month, start_date: f.start_date,
+      ...(f.end_date ? { end_date: f.end_date } : {}), paused: !!f.paused, ...(positionId ? { position_id: positionId } : {}),
+      fees, label: (f.label ?? "").trim(), modified_at: stamp(),
+    };
+  }
+
+  /** Le cours figé de la ligne achetée ; null : versement, ou cours inconnu. */
+  function closeOf(d: DashboardData, plan: RecurringPlan, date: string): { date: string; price: number } | null {
+    const line = plan.position_id ? findPosition(d, plan.position_id) : undefined;
+    const known = line ? knownPrice(line.ticker) : null;
+    return known ? { date, price: known.price } : null;
+  }
+
+  function dueOf(pid: string): DueOccurrence[] {
+    const d = profileData(pid);
+    const out: DueOccurrence[] = [];
+    for (const plan of d.plans ?? []) {
+      const account = d.accounts.find((a) => a.id === plan.account_id);
+      if (!account || (plan.kind === "buy" && !d.positions.some((p) => p.id === plan.position_id && p.account_id === account.id))) continue;
+      const statements = statementDays(plan.account_id, d.entries, d.operations ?? []);
+      for (const date of dueDates(plan, occurrencesOf(pid), today())) {
+        try {
+          const proposal = propose(plan, account.envelope_type, closeOf(d, plan, date));
+          const covered = coveredBy(d, plan.account_id, date, plan.kind === "buy" && proposal.shares !== 0, today());
+          out.push({
+            plan_id: plan.id, account_id: plan.account_id, kind: plan.kind, date, amount: plan.amount, proposal,
+            ...(covered ? { covered_by: covered } : statements.includes(date) ? { statement_same_day: true } : {}),
+          });
+        } catch {
+          /* proposition impossible : rien à confirmer */
+        }
+      }
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function planOf(pid: string, planId: string): RecurringPlan {
+    const plan = (profileData(pid).plans ?? []).find((p) => p.id === planId);
+    if (!plan) throw planNotFound(planId);
+    return plan;
+  }
+
+  function checkDue(pid: string, plan: RecurringPlan, date: string): void {
+    if (occurrencesOf(pid).some((o) => o.plan_id === plan.id && o.date.slice(0, 7) === date.slice(0, 7))) {
+      throw conflict(`Échéance de ${date.slice(5, 7)}/${date.slice(0, 4)} déjà enregistrée`);
+    }
+    if (!dueDates(plan, occurrencesOf(pid), today()).includes(date)) throw invalid(`Pas d'échéance due le ${frDay(date)}`);
+  }
+
+  function confirmIn(pid: string, planId: string, date: string, overrides: PlanOverrides = {}): ConfirmedOccurrence {
+    const d = profileData(pid);
+    const plan = planOf(pid, planId);
+    checkDue(pid, plan, date);
+    const envelope = accountOf(d, plan.account_id).envelope_type;
+    let proposal;
+    try {
+      proposal = propose(plan, envelope, closeOf(d, plan, date), overrides);
+    } catch (e) {
+      throw invalid((e as Error).message);
+    }
+    const covered = coveredBy(d, plan.account_id, date, plan.kind === "buy" && proposal.shares !== 0, today());
+    if (covered) {
+      const where = covered.kind === "statement" ? "le relevé" : "les parts";
+      throw invalid(`Échéance du ${frDay(date)} déjà dans ${where}${covered.date ? ` du ${frDay(covered.date)}` : " de la ligne"} : passe-la`);
+    }
+    const deductible = envelope === "per";
+    const deposit: Op = { kind: "deposit", account_id: plan.account_id, date, amount: plan.amount, deductible };
+    let op: Op;
+    if (plan.kind === "deposit" || (proposal.shares != null && proposal.shares <= 0)) op = deposit;
+    else if (proposal.shares != null && proposal.price != null) {
+      op = {
+        kind: "buy", account_id: plan.account_id, date, position_id: plan.position_id, shares: proposal.shares, price: proposal.price,
+        deposit: plan.amount, paid: true, fees: proposal.fees, deductible,
+      };
+    } else throw invalid(`Cours inconnu au ${frDay(date)} : indique-le`);
+    const operation = applyOp(pid, op, newId());
+    const occurrence: PlanOccurrence = { plan_id: plan.id, date, status: "confirmed", operation_id: operation.id };
+    occurrencesOf(pid).push(occurrence);
+    return { occurrence, operation };
+  }
+
+  /** L'échéance confirmée par l'opération redevient due (opération supprimée ou remplacée). */
+  function releaseOccurrence(pid: string, operationId: string): void {
+    occurrences[pid] = occurrencesOf(pid).filter((o) => o.operation_id !== operationId);
+  }
+
+  /** Plans (et leurs échéances) dont le compte ou la ligne disparaît. */
+  function dropPlansWhere(pid: string, gone: (p: RecurringPlan) => boolean): void {
+    const d = profileData(pid);
+    const dropped = new Set((d.plans ?? []).filter(gone).map((p) => p.id));
+    if (dropped.size === 0) return;
+    d.plans = (d.plans ?? []).filter((p) => !dropped.has(p.id));
+    occurrences[pid] = occurrencesOf(pid).filter((o) => !dropped.has(o.plan_id));
+  }
+
+  /** Un achat programmé suit sa ligne, partie avec l'achat qui l'avait ouverte (operations.rs). */
+  function dropPlansOfGoneLines(pid: string): void {
+    const d = profileData(pid);
+    dropPlansWhere(pid, (p) => !!p.position_id && !d.positions.some((l) => l.id === p.position_id));
   }
 
   // --- propriétaires d'un bien (property_ops.rs) : une copie par propriétaire,
@@ -1083,6 +1234,14 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   for (const l of seed.loans ?? []) {
     addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
+  for (const s of seed.plans ?? []) {
+    const t = today();
+    const [y, m] = [+t.slice(0, 4), +t.slice(5, 7)];
+    const thisMonth = planDate(s.fields.day_of_month, y, m);
+    const start = s.fields.start_date ?? (thisMonth <= t ? thisMonth : planDate(s.fields.day_of_month, m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1));
+    const d = profileData(s.profile_id);
+    (d.plans ??= []).push(planFrom(d, { ...s.fields, start_date: start }, s.id));
+  }
 
   const handlers: Handlers = {
     // --- profils
@@ -1115,7 +1274,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
 
     // --- lecture
-    get_all_data: (args) => clone({ ...profileData(args?.profileId ?? current), households }),
+    get_all_data: (args) => {
+      const pid = args?.profileId ?? current;
+      const d = profileData(pid);
+      return clone({ ...d, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
+    },
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
     get_portfolio: ({ accountId }) => clone(cur().portfolios[accountId] ?? emptyPortfolio()),
@@ -1136,11 +1299,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const year = Number(today().slice(0, 4));
       return clone({
         format: "scrat-export",
-        schema_version: 3,
+        schema_version: 4,
         app_version: "démo",
         exported_at: stamp(),
         profiles,
-        data: Object.fromEntries(Object.entries(data).map(([id, d]) => [id, rawProfileData(d, year, (u) => typedCrd.get(crdKey(id, u.id)) ?? null)])),
+        data: Object.fromEntries(
+          Object.entries(data).map(([id, d]) => [id, rawProfileData(d, year, (u) => typedCrd.get(crdKey(id, u.id)) ?? null, occurrencesOf(id))]),
+        ),
         households: { households },
       });
     },
@@ -1237,6 +1402,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       delete d.account_history[accountId];
       delete d.account_returns[accountId];
       for (const k of Object.keys(d.portfolio_snapshots)) if (k.endsWith(`_${accountId}`)) delete d.portfolio_snapshots[k];
+      dropPlansWhere(current, (p) => p.account_id === accountId);
       retarget(d);
       return true;
     },
@@ -1440,6 +1606,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (!p) return false;
       d.positions = d.positions.filter((x) => x.id !== positionId);
       repricePosition(d, p, true);
+      dropPlansWhere(current, (x) => x.position_id === positionId);
       return true;
     },
 
@@ -1455,8 +1622,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           if (at < 0) throw new ApiError(404, `Opération introuvable : « ${id} »`);
           return { id, at };
         });
-        for (const { id } of order.sort((a, b) => b.at - a.at)) undoOp(pid, id);
-        return ops.map((op) => applyOp(pid, op, newId()));
+        for (const { id } of order.sort((a, b) => b.at - a.at)) {
+          undoOp(pid, id);
+          releaseOccurrence(pid, id);
+        }
+        const created = ops.map((op) => applyOp(pid, op, newId()));
+        dropPlansOfGoneLines(pid);
+        return created;
       }));
     },
     update_operation: ({ profileId, operationId, op, expectedCash }) => {
@@ -1475,12 +1647,68 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           moved.created_at = record.created_at;
           h.operations!.splice(Math.min(at, h.operations!.length), 0, moved);
         }
+        dropPlansOfGoneLines(pid);
         return next;
       }));
     },
     delete_operation: ({ profileId, operationId }) => {
-      atomically(() => undoOp(profileId || current, operationId));
+      const pid = profileId || current;
+      atomically(() => {
+        undoOp(pid, operationId);
+        releaseOccurrence(pid, operationId);
+        dropPlansOfGoneLines(pid);
+      });
       return true;
+    },
+
+    // --- versements programmés (plan_ops.rs) : une échéance n'est enregistrée
+    // que confirmée (avec son opération) ou passée.
+    add_plan: ({ profileId, plan }) => {
+      const d = profileData(profileId || current);
+      const created = planFrom(d, plan, newId());
+      (d.plans ??= []).push(created);
+      return clone(created);
+    },
+    update_plan: ({ profileId, planId, plan }) => {
+      const d = profileData(profileId || current);
+      const at = (d.plans ?? []).findIndex((p) => p.id === planId);
+      if (at < 0) throw planNotFound(planId);
+      const next = planFrom(d, plan, planId);
+      if (d.plans![at].paused && !next.paused && next.start_date < today()) next.start_date = today();
+      d.plans![at] = next;
+      return clone(next);
+    },
+    delete_plan: ({ profileId, planId }) => {
+      const pid = profileId || current;
+      planOf(pid, planId);
+      dropPlansWhere(pid, (p) => p.id === planId);
+      return true;
+    },
+    confirm_plan_occurrence: ({ profileId, planId, date, overrides }) =>
+      clone(atomically(() => confirmIn(profileId || current, planId, date, overrides))),
+    skip_plan_occurrence: ({ profileId, planId, date }) => {
+      const pid = profileId || current;
+      const plan = planOf(pid, planId);
+      checkDue(pid, plan, date);
+      const occurrence: PlanOccurrence = { plan_id: plan.id, date, status: "skipped" };
+      occurrencesOf(pid).push(occurrence);
+      return clone(occurrence);
+    },
+    unskip_plan_occurrence: ({ profileId, planId, date }) => {
+      const pid = profileId || current;
+      planOf(pid, planId);
+      const at = occurrencesOf(pid).findIndex((o) => o.plan_id === planId && o.date === date);
+      if (at < 0) throw new ApiError(404, `Pas d'échéance passée le ${frDay(date)}`);
+      if (occurrencesOf(pid)[at].status === "confirmed") {
+        throw conflict(`Échéance du ${frDay(date)} confirmée : supprime son opération du journal du compte`);
+      }
+      occurrencesOf(pid).splice(at, 1);
+      return true;
+    },
+    confirm_plan_occurrences: ({ profileId, items }) => {
+      if (items.length === 0) throw invalid("Aucune échéance à confirmer");
+      const pid = profileId || current;
+      return clone(atomically(() => items.map((i) => confirmIn(i.profile_id || pid, i.plan_id, i.date, i.overrides))));
     },
 
     // --- fiscalité et foyer (le foyer est commun à l'instance)

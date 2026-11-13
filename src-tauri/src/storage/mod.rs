@@ -6,6 +6,8 @@
 //!   calculés au moment d'écrire, annulables) ;
 //! - `loan_ops` : prêts, corrections du restant dû et périodes d'assurance
 //!   (bien commun : une copie par profil, sous le même id) ;
+//! - `plan_ops` : versements programmés et DCA (créer, confirmer une échéance
+//!   avec son opération en une écriture, la passer) ;
 //! - `property_ops` : propriétaires d'un bien (copies reliées par le libellé
 //!   normalisé : quote-parts, renommage, propriétaire ajouté ou retiré) ;
 //! - `audit` : données orphelines et identifiants en double (migration et
@@ -25,6 +27,7 @@ pub mod loan_ops;
 pub mod migrate;
 pub mod model;
 pub mod operations;
+pub mod plan_ops;
 pub mod ops;
 pub mod property_ops;
 #[cfg(feature = "sqlite")]

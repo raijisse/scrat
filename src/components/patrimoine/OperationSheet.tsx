@@ -293,8 +293,8 @@ export function OperationSheet({
       ? "Historique des parts incomplet : datée du jour."
       : beforeReading
         ? `Avant le dernier relevé (le ${frenchDay(lastDate!)}) : parts seules, liquidités inchangées.`
-        : coverage ? `Au plus tôt le ${frenchDay(coverage)} (début de l'historique des parts).` : undefined
-    : lastDate ? `Au plus tôt le ${frenchDay(lastDate)} (dernier relevé).` : undefined;
+        : coverage ? `Au plus tôt le ${frenchDay(coverage)}.` : undefined
+    : lastDate ? `Au plus tôt le ${frenchDay(lastDate)}.` : undefined;
   const dateField = field(
     "Date",
     <input

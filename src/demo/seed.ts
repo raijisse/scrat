@@ -1,5 +1,5 @@
 import type { DashboardData, Profile } from "../types";
-import type { DemoLoan, DemoProperty, DemoSeed } from "./demoInvoke";
+import type { DemoLoan, DemoPlan, DemoProperty, DemoSeed } from "./demoInvoke";
 
 /** Foyer fictif de la démo publique. Les données (fixtures/*.json) sont des
  *  réponses get_all_data du vrai serveur, calculées sur un foyer généré : les
@@ -41,6 +41,25 @@ export const DEMO_LOANS: DemoLoan[] = [
   },
 ];
 
+/** Versements programmés de Camille, une échéance due chacun à l'ouverture :
+ *  un achat mensuel de CW8 sur le PEA (courtier sans préréglage : frais saisis)
+ *  et un versement mensuel sur l'assurance-vie Linxea. */
+export const DEMO_PLANS: DemoPlan[] = [
+  {
+    profile_id: "camille",
+    id: "demo-dca-cw8",
+    fields: {
+      account_id: "pea", kind: "buy", amount: 750, day_of_month: 5, position_id: "a0078465-cd06-5fd3-bcba-9e9c5e6c3fcd",
+      fees: { fixed: 1.9, pct: 0, min: 0 }, label: "DCA World",
+    },
+  },
+  {
+    profile_id: "camille",
+    id: "demo-versement-av",
+    fields: { account_id: "av", kind: "deposit", amount: 150, day_of_month: 10, fees: { preset: "linxea-spirit-2", fixed: 0, pct: 0, min: 0 } },
+  },
+];
+
 /** Un bien SANS prêt relevé chaque mois le 28, au lendemain de l'échéance : le
  *  CRD ne baisse qu'à l'échéance (incident du 12/11/2026). Faire le point le
  *  propose avec son dernier CRD tel quel, et le lien pour ajouter le prêt. */
@@ -75,6 +94,7 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
       sam: sam.default as unknown as DashboardData,
     },
     loans: DEMO_LOANS,
+    plans: DEMO_PLANS,
     properties: DEMO_PROPERTIES,
   };
 }

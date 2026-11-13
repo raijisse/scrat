@@ -406,6 +406,34 @@ mod tests {
     }
 
     #[test]
+    fn plans_are_verified_like_the_rest_and_a_tampered_occurrence_is_caught() {
+        let dir = TempDir::new("verify-plans");
+        tree(dir.path());
+        let eva = JsonStore::new(dir.path()).load_data("eva").unwrap();
+        assert_eq!((eva.plans.len(), eva.plan_occurrences.len()), (2, 3));
+        let dry = run(dir.path(), false);
+        assert!(dry.ok(), "{}", dry.render());
+        migrate(dir.path()).unwrap();
+        let after = run(dir.path(), true);
+        assert!(after.ok(), "{}", after.render());
+
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute("UPDATE plans SET amount = 260 WHERE profile_id = 'eva' AND id = 'dca'", []).unwrap();
+        conn.execute("DELETE FROM plan_occurrences WHERE profile_id = 'eva' AND date = '2026-03-31'", []).unwrap();
+        drop(conn);
+        let tampered = run(dir.path(), true);
+        assert!(!tampered.ok());
+        let found: Vec<(String, String)> = tampered.diffs.iter().map(|d| (d.what.clone(), d.path.clone())).collect();
+        assert!(found.contains(&("données de eva".into(), "$.plans[0].amount".into())), "{found:?}");
+        assert!(found.iter().any(|(what, path)| what == "données de eva" && path.starts_with("$.plan_occurrences")), "{found:?}");
+        // Mars redevient dû : le tableau de bord le dit aussi.
+        assert!(
+            found.iter().any(|(what, path)| what == "tableau de bord de eva" && path.starts_with("$.due_occurrences")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
     fn orphans_are_listed_and_block_the_dry_run() {
         let dir = TempDir::new("verify-orphans");
         tree(dir.path());

@@ -30,7 +30,8 @@ export function IncomeCard({ rows, currency, className }: { rows: MonthIncome[];
     <Card className={className ? `inc-card ${className}` : "inc-card"}>
       <CardHeader
         title="Revenus"
-        sub="12 derniers mois · brut, estimé"
+        info="Brut, estimé. Les intérêts des livrets courent chaque mois et sont versés le 31/12."
+        sub="12 derniers mois"
         action={<Money value={total} currency={currency} size="md" />}
       />
       <div className="inc-body">
@@ -60,7 +61,6 @@ export function IncomeCard({ rows, currency, className }: { rows: MonthIncome[];
               </li>
             )}
           </ul>
-          {interest >= 0.5 && <p className="u-note inc-note">Intérêts courus chaque mois, versés le 31/12.</p>}
         </div>
       </div>
       {/* Masquée par son conteneur : une table ignore height et overflow, en

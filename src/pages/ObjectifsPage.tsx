@@ -11,6 +11,7 @@ import { PageHeader } from "../components/ui";
 import { annualObjectives } from "../utils/objectives";
 import { livretStreams } from "../utils/livrets";
 import { todayLocalIso } from "../utils/dates";
+import { withPlans } from "../utils/plans";
 import "./ObjectifsPage.css";
 
 /**
@@ -21,7 +22,7 @@ import "./ObjectifsPage.css";
 export function ObjectifsPage() {
   const {
     ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, currency, projectionInterestEnabled,
-    projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload,
+    projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload, plans = [], allPositions = [],
   } = useAppData();
   const { isFoyer, members } = useScope();
   const write = useWriteProfile();
@@ -37,9 +38,11 @@ export function ObjectifsPage() {
     [history, accounts, entries, accountHistory, properties, propertyUpdates, loans],
   );
   const rate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
+  // Les plans actifs d'un compte remplacent son rythme moyen dans toutes les projections de la page.
+  const planned = useMemo(() => withPlans(projection, plans, todayLocalIso(), allPositions), [projection, plans, allPositions]);
   const livrets = useMemo(
-    () => livretStreams(accounts, projection, envelopeSummaries, todayLocalIso()),
-    [accounts, projection, envelopeSummaries],
+    () => livretStreams(accounts, planned.projection, envelopeSummaries, todayLocalIso()),
+    [accounts, planned, envelopeSummaries],
   );
   const order = members.map((m) => m.id);
   const owner = isFoyer
@@ -70,7 +73,7 @@ export function ObjectifsPage() {
             <UltimateTargetCard
               ultimateTarget={ultimateTarget}
               netWorth={netWorth}
-              projection={projection}
+              projection={planned.projection}
               properties={properties}
               propertyUpdates={propertyUpdates}
               loans={loans}
@@ -88,7 +91,15 @@ export function ObjectifsPage() {
           <AnnualTargetCard total={summary.total} currency={currency} year={year} />
         </div>
       </div>
-      <ProjectionCard data={trendData} netWorth={netWorth} projection={projection} rate={isFoyer ? null : rate} livrets={livrets} currency={currency} />
+      <ProjectionCard
+        data={trendData}
+        netWorth={netWorth}
+        projection={planned.projection}
+        rate={isFoyer ? null : rate}
+        livrets={livrets}
+        currency={currency}
+        contributions={planned}
+      />
       <AnnualObjectives summary={summary} year={year} currency={currency} onChanged={() => void reload()} write={write} owner={owner} />
     </div>
   );

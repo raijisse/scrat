@@ -202,8 +202,8 @@ describe("Accueil — cartes", () => {
   it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
     renderHome();
     expect(screen.getByRole("heading", { name: "Point de novembre" })).toBeInTheDocument();
-    expect(screen.getByText("11 soldes à mettre à jour · environ 3 min")).toBeInTheDocument();
-    expect(screen.getByText("10 comptes · 1 bien")).toBeInTheDocument();
+    expect(screen.getByText("11 soldes à mettre à jour")).toBeInTheDocument();
+    expect(screen.queryByText("10 comptes · 1 bien")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/point");
   });
@@ -279,12 +279,35 @@ describe("Accueil — périmètre profil", () => {
   });
 });
 
+describe("Accueil — à confirmer", () => {
+  const due = [{
+    plan_id: "dca", account_id: "pea", kind: "buy" as const, date: "2026-11-05", amount: 750,
+    proposal: { position_id: camille.positions[0].id, price: 711.81, price_date: "2026-11-05", shares: 1, fees: 1.9, cost: 713.71, remainder: 36.29 },
+  }];
+
+  it("sans échéance due : pas de carte", () => {
+    mockAppData = appData(camille);
+    renderHome("camille");
+    expect(screen.queryByRole("heading", { name: /À confirmer/ })).toBeNull();
+  });
+
+  it("une échéance due : la carte, et Confirmer envoie une requête puis relit", async () => {
+    mockAppData = appData(camille, { dueOccurrences: due, plans: [] });
+    renderHome("camille");
+    const card = screen.getByRole("heading", { name: /À confirmer/ }).closest("section")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "dca", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } });
+  });
+});
+
 describe("Accueil — ajouter un compte", () => {
   it("en foyer, demande d'abord le profil titulaire", () => {
     renderHome();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/à qui est-il/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/À qui est-il/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: /Sam/ }));
     expect(setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
   });

@@ -435,6 +435,52 @@ pub(crate) fn rich_data() -> AppData {
                 modified_at: epoch(),
             },
         ],
+        plans: vec![
+            RecurringPlan {
+                id: "dca".into(),
+                account_id: "pea".into(),
+                kind: PlanKind::Buy,
+                amount: 250.0,
+                day_of_month: 0,
+                start_date: day(2026, 1, 31),
+                end_date: None,
+                paused: false,
+                position_id: Some("cw8".into()),
+                fees: FeeModel { preset: Some("boursobank-decouverte-pea".into()), fixed: 0.0, pct: 0.0, min: 0.0 },
+                label: "DCA « Monde » — été".into(),
+                modified_at: ts("2026-11-12T10:00:00.123456789Z"),
+            },
+            // Plan sans ligne ni préréglage, en pause, avec une fin.
+            RecurringPlan {
+                id: "a-versement".into(),
+                account_id: "0-per".into(),
+                kind: PlanKind::Deposit,
+                amount: 0.1 + 0.2,
+                day_of_month: 28,
+                start_date: day(2025, 2, 28),
+                end_date: Some(day(2027, 12, 31)),
+                paused: true,
+                position_id: None,
+                fees: FeeModel { preset: None, fixed: 1.5, pct: 0.0035, min: -0.0 },
+                label: String::new(),
+                modified_at: epoch(),
+            },
+        ],
+        plan_occurrences: vec![
+            PlanOccurrence { plan_id: "dca".into(), date: day(2026, 3, 31), status: OccurrenceStatus::Skipped, operation_id: None },
+            PlanOccurrence {
+                plan_id: "dca".into(),
+                date: day(2026, 2, 28),
+                status: OccurrenceStatus::Confirmed,
+                operation_id: Some("op-fevrier".into()),
+            },
+            PlanOccurrence {
+                plan_id: "a-versement".into(),
+                date: day(2025, 2, 28),
+                status: OccurrenceStatus::Confirmed,
+                operation_id: Some("op-x".into()),
+            },
+        ],
     }
 }
 
@@ -448,6 +494,8 @@ pub(crate) fn small_data() -> AppData {
     d.loans.clear();
     d.loan_adjustments.clear();
     d.loan_insurance_periods.clear();
+    d.plans.clear();
+    d.plan_occurrences.clear();
     d.positions.truncate(1);
     d.ultimate_target = Some(UltimateTarget { amount: 50_000.0, target_date: Some(day(2030, 1, 1)) });
     d.currency = "USD".into();
@@ -1154,6 +1202,8 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
             price: 400.0,
             deposit: 0.0,
             paid: true,
+            fees: 0.0,
+            deductible: false,
         };
         let batch = Batch { ops: vec![deposit(100.0), buy], replaces: vec![], expected_cash: None };
         let created = apply_batch(s, "regis", batch, today).unwrap();
@@ -1162,6 +1212,40 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
         step("opération modifiée", json!(update_operation(s, "regis", &created[0].id, replay, today).unwrap()), &mut check);
         delete_operation(s, "regis", &created[1].id).unwrap();
         step("opération supprimée", json!(null), &mut check);
+    }
+    {
+        use super::operations::delete_operation;
+        use super::plan_ops::{add_plan, confirm_occurrence, delete_plan, skip_occurrence, update_plan, ConfirmRequest, PlanFields};
+        let today = chrono::Local::now().date_naive();
+        let start = today - chrono::Duration::days(70);
+        let fields = |account: &str, kind: PlanKind, position: Option<&str>| PlanFields {
+            account_id: account.into(),
+            kind,
+            amount: 100.0,
+            day_of_month: 0,
+            start_date: start,
+            end_date: None,
+            paused: false,
+            position_id: position.map(String::from),
+            fees: FeeModel::default(),
+            label: "DCA".into(),
+        };
+        let versement = add_plan(s, "regis", fields(&pea.id, PlanKind::Deposit, None)).unwrap();
+        let dca = add_plan(s, "regis", fields(&pea.id, PlanKind::Buy, Some(&cw8.id))).unwrap();
+        // Retiré avec son compte plus loin (« compte supprimé »).
+        let on_livret = add_plan(s, "regis", fields(&livret.id, PlanKind::Deposit, None)).unwrap();
+        let due = crate::plans::due_dates(&versement, &[], today);
+        let request = ConfirmRequest { date: due[0], overrides: Default::default() };
+        let prices = crate::price_history::PriceHistory::default();
+        let confirmed = confirm_occurrence(s, "regis", &versement.id, request, &prices, today).unwrap();
+        let skipped = skip_occurrence(s, "regis", &dca.id, due[0], today).unwrap();
+        skip_occurrence(s, "regis", &on_livret.id, due[0], today).unwrap();
+        step("versements programmés", json!([versement, dca, on_livret, confirmed, skipped]), &mut check);
+        let paused = PlanFields { paused: true, ..fields(&pea.id, PlanKind::Buy, Some(&cw8.id)) };
+        let edited = update_plan(s, "regis", &dca.id, paused, today).unwrap();
+        delete_operation(s, "regis", &confirmed.operation.id).unwrap();
+        delete_plan(s, "regis", &versement.id).unwrap();
+        step("plan modifié, échéance confirmée et plan supprimés", json!(edited), &mut check);
     }
     step("ligne supprimée", json!(ops::delete_position(s, "regis", &ai.id).unwrap()), &mut check);
     step("compte supprimé", json!(ops::delete_account(s, "regis", &livret.id).unwrap()), &mut check);

@@ -123,6 +123,11 @@ function prefixPart({ profileId, data }: ProfilePart): DashboardData {
     property_updates: data.property_updates.map((u) => ({ ...u, id: p(u.id), property_id: p(u.property_id), ...(u.operation_id ? { operation_id: p(u.operation_id) } : {}) })),
     operations: (data.operations ?? []).map((o) => prefixOperation(o, p)),
     loans: (data.loans ?? []).map((l) => prefixLoan(l, p)),
+    plans: (data.plans ?? []).map((x) => ({ ...x, id: p(x.id), account_id: p(x.account_id), ...(x.position_id ? { position_id: p(x.position_id) } : {}) })),
+    due_occurrences: (data.due_occurrences ?? []).map((o) => ({
+      ...o, plan_id: p(o.plan_id), account_id: p(o.account_id),
+      proposal: { ...o.proposal, ...(o.proposal.position_id ? { position_id: p(o.proposal.position_id) } : {}) },
+    })),
     // clés « YYYY-MM_<account_id> » : on ne préfixe que la partie compte
     portfolio_snapshots: Object.fromEntries(
       Object.entries(data.portfolio_snapshots).map(([k, v]) => {
@@ -254,6 +259,8 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       property_updates: cat((d) => d.property_updates),
       operations: cat((d) => d.operations ?? []),
       loans: cat((d) => d.loans ?? []),
+      plans: cat((d) => d.plans ?? []),
+      due_occurrences: cat((d) => d.due_occurrences ?? []).sort((a, b) => a.date.localeCompare(b.date)),
       envelope_summaries: cat((d) => d.envelope_summaries),
       maturities: cat((d) => d.maturities),
       dividends_received: cat((d) => d.dividends_received),

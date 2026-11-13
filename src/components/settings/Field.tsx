@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { InfoTip } from "../ui";
 import "./field.css";
 
 /**
@@ -12,20 +13,33 @@ export function Field({
   label,
   htmlFor,
   hint,
+  info,
   children,
   className,
 }: {
   label: ReactNode;
   htmlFor?: string;
   hint?: ReactNode;
+  /** Définition derrière une icône « i » après le libellé. */
+  info?: string;
   children: ReactNode;
   className?: string;
 }) {
+  const labelEl = (
+    <label className="fld-label" htmlFor={htmlFor}>
+      {label}
+    </label>
+  );
   return (
     <div className={className ? `fld ${className}` : "fld"}>
-      <label className="fld-label" htmlFor={htmlFor}>
-        {label}
-      </label>
+      {info ? (
+        <span className="fld-label-row">
+          {labelEl}
+          <InfoTip label={typeof label === "string" ? label : "Définition"} text={info} />
+        </span>
+      ) : (
+        labelEl
+      )}
       {children}
       {hint && <p className="fld-hint">{hint}</p>}
     </div>

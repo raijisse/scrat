@@ -190,16 +190,19 @@ function addMonthsIso(iso: string, months: number): string {
  * Projection linéaire : prolonge le patrimoine au rythme (pente des moindres carrés)
  * des 12 derniers mois. `null` si horizon <= 0 ou si les données de la fenêtre
  * couvrent moins de 3 mois. Le premier point est le dernier de `history` (jonction).
+ * `offsetMonthly` : apport mensuel ajouté à la pente (versements programmés à la
+ * place du rythme moyen des comptes concernés, cf. utils/plans withPlans).
  */
 export function projectLinear(
   history: DailyPoint[],
   horizonMonths: number,
   today = new Date(),
+  offsetMonthly = 0,
 ): { points: DailyPoint[]; monthlyRate: number } | null {
   if (horizonMonths <= 0) return null;
   const trend = linearTrend(history, today);
   if (!trend) return null;
-  const { monthlyRate } = trend;
+  const monthlyRate = trend.monthlyRate + offsetMonthly;
   const last = history[history.length - 1];
   const points: DailyPoint[] = [{ date: last.date, total: last.total }];
   for (let k = 1; k <= horizonMonths; k++) {

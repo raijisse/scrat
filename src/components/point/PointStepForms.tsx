@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { AmountInput, Callout, Card, Chip, Money } from "../ui";
+import { AmountInput, Callout, Card, Chip, InfoTip, Money } from "../ui";
 import { propertyPath } from "../shell/routes";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
@@ -145,7 +145,7 @@ interface FormProps<S extends PointStep, D extends StepDraft> {
 // ─── Compte sans positions ───────────────────────────────────────────────────
 
 function cashHint(step: CashStep, ecart: number, contribution: number): ReactNode {
-  if (ecart === 0 && contribution === 0) return <span>Inchangé depuis le dernier relevé</span>;
+  if (ecart === 0 && contribution === 0) return <span>Inchangé</span>;
   const rest = Math.round((ecart - contribution) * 100) / 100;
   const restLabel = step.valuation === "livrets" ? " d'intérêts" : " d'effet marché";
   if (rest === 0) {
@@ -200,7 +200,6 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
       <Field
         id={`pt-${step.key}-contrib`}
         label={sinceLabel(step.lastDate)}
-        aside="modifiable"
         value={shown}
         onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
         last
@@ -430,7 +429,7 @@ export function PropertyForm({
               {/* Montant remboursé, positif : « −953 € de capital remboursé » se contredisait. */}
               <Money value={repaid} currency={currency} />
             </Chip>
-            <span>de capital remboursé</span>
+            <span>de capital remboursé <InfoTip label="Capital remboursé" text="Estimé d'après tes relevés : le restant dû du dernier relevé moins celui saisi." /></span>
           </div>
         )}
         <div className="pt-hint">

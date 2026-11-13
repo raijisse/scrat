@@ -27,12 +27,12 @@ export interface GroupMeta {
 }
 
 export const GROUP_META: Record<PatrimoineGroup, GroupMeta> = {
-  immo: { label: "Immobilier", short: "Immobilier", desc: "Part nette : valeur estimée − capital restant dû", glyph: "house" },
-  livrets: { label: "Épargne réglementée", short: "Livrets", desc: "Livret A, LDDS, LEP, PEL", glyph: "layers" },
-  bourse: { label: "Bourse", short: "Bourse", desc: "PEA, compte-titres", glyph: "trend" },
-  av: { label: "Assurance-vie", short: "Assurance-vie", desc: "Fonds euros et unités de compte", glyph: "shield" },
-  retraite: { label: "Retraite & épargne salariale", short: "Retraite & salariale", desc: "PER, PEE · épargne bloquée", glyph: "sunset" },
-  crypto: { label: "Crypto", short: "Crypto", desc: "Actifs numériques", glyph: "btc" },
+  immo: { label: "Immobilier", short: "Immobilier", desc: "", glyph: "house" },
+  livrets: { label: "Épargne réglementée", short: "Livrets", desc: "", glyph: "layers" },
+  bourse: { label: "Bourse", short: "Bourse", desc: "", glyph: "trend" },
+  av: { label: "Assurance-vie", short: "Assurance-vie", desc: "", glyph: "shield" },
+  retraite: { label: "Retraite & épargne salariale", short: "Retraite & salariale", desc: "", glyph: "sunset" },
+  crypto: { label: "Crypto", short: "Crypto", desc: "", glyph: "btc" },
 };
 
 /** Groupe d'un compte (spec §4, AccountGroupCard). Un compte « autre » non
@@ -297,7 +297,7 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
         key,
         label,
         short: label,
-        desc: key === "unclassified" ? "Classe d'actifs non renseignée (Réglages du compte)" : "",
+        desc: key === "unclassified" ? "À renseigner dans le compte" : "",
         glyph: CLASS_GLYPH[key as AssetClass] ?? "info",
         total: sum,
         share: pct(sum),

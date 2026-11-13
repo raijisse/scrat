@@ -66,6 +66,13 @@ describe("Fiche bien", () => {
     expect(screen.queryByText(/Equity|CRD/)).toBeNull();
   });
 
+  // Revue lot 5 : la passe texte avait retiré « tout le bien » ; à côté de la part nette, on ne savait plus.
+  it("quote-part 50 % : les montants du bien entier le disent", () => {
+    renderPage();
+    expect(screen.getByRole("heading", { name: "Payé et restant dû · bien entier" })).toBeInTheDocument();
+    expect(flat(document.querySelector(".ui-kpis")?.textContent)).toMatch(/Capital remboursé.*depuis le .* 20\d\d · bien entier/);
+  });
+
   it("même pourcentage payé pour tous les co-propriétaires (calc14) : 38 %", () => {
     renderPage();
     expect(screen.getByRole("img", { name: /Payé 38\s%/ })).toBeInTheDocument();

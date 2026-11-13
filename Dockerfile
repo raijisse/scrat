@@ -28,6 +28,8 @@ RUN npm run build
 FROM rust:1-bookworm AS server
 WORKDIR /src/src-tauri
 COPY src-tauri/ ./
+# Préréglages de frais des versements programmés, lus aussi par le front.
+COPY src/rules/broker_fees.json /src/src/rules/broker_fees.json
 RUN cargo build --release --locked --no-default-features --features sqlite --bin scrat-server \
  && ./target/release/scrat-server --sqlite-selftest
 

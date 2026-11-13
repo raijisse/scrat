@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { DashboardData, Profile } from "../../types";
 import { goalModel } from "../../utils/objectives";
 import { livretStreams } from "../../utils/livrets";
+import { withPlans } from "../../utils/plans";
 import { localIsoDate } from "../../utils/dates";
 import { fmtDate, fmtPct } from "../../utils/format";
 import { GoalCheckpoints, GoalLine } from "../UltimateTargetCard";
@@ -28,10 +29,11 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
     const d = data[m.id];
     const t = d?.ultimate_target ?? null;
     const rate = d?.projection_interest_enabled && (d.projection_interest_rate ?? 0) > 0 ? d.projection_interest_rate! : null;
+    const projection = d ? withPlans(d.projection, d.plans ?? [], localIsoDate(now), d.positions ?? []).projection : null;
     const model = d && t
       ? goalModel({
-          target: t, netWorth: d.net_worth, projection: d.projection, properties: d.properties, propertyUpdates: d.property_updates, loans: d.loans, rate, now,
-          livrets: livretStreams(d.accounts ?? [], d.projection, d.envelope_summaries ?? [], localIsoDate(now)),
+          target: t, netWorth: d.net_worth, projection, properties: d.properties, propertyUpdates: d.property_updates, loans: d.loans, rate, now,
+          livrets: livretStreams(d.accounts ?? [], projection, d.envelope_summaries ?? [], localIsoDate(now)),
         })
       : null;
     return { m, i, d, t, rate, model };

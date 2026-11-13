@@ -105,7 +105,6 @@ export function FoyerSummaryCard({
     return (
       <Card stretch className={className}>
         <CardHeader title="Foyer fiscal" sub="Aucun foyer configuré." />
-        <p className="u-muted fisc-foyer-lead">Il sert à calculer ta TMI et l'impôt économisé par le PER.</p>
         {onEdit && (
           <Button variant="primary" onClick={onEdit} icon="users">
             Configurer le foyer

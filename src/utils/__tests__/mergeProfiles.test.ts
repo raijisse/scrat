@@ -281,4 +281,28 @@ describe("mergeProfiles", () => {
     expect(val.request).toMatchObject({ targets: [{ property_id: "regis:apt" }, { property_id: "eva:apt2" }] });
     expect(val.effects).toEqual([{ type: "property_update", profile_id: "eva", update_id: "eva:u2" }]);
   });
+
+  it("versements programmés et échéances : ids préfixés, échéances du foyer par date", () => {
+    const fees = { fixed: 0, pct: 0, min: 0 };
+    const plan = (id: string, kind: "buy" | "deposit") => ({
+      id, account_id: "pea", kind, amount: 100, day_of_month: 5, start_date: "2026-10-01", paused: false,
+      ...(kind === "buy" ? { position_id: "cw8" } : {}), fees, label: "", modified_at: "2026-10-01T00:00:00Z",
+    });
+    const due = (plan_id: string, date: string, position_id?: string) => ({
+      plan_id, account_id: "pea", kind: "buy" as const, date, amount: 100,
+      proposal: { ...(position_id ? { position_id } : {}), price: 10, price_date: date, shares: 9, fees: 1, cost: 91, remainder: 9 },
+    });
+    const d = merge(
+      ["regis", fixture({ plans: [plan("p1", "buy")], due_occurrences: [due("p1", "2026-11-05", "cw8")] })],
+      ["eva", fixture({ plans: [plan("p1", "deposit")], due_occurrences: [due("p1", "2026-10-05")] })],
+    );
+    expect(d.plans!.map((p) => [p.id, p.account_id, p.position_id])).toEqual([
+      ["regis:p1", "regis:pea", "regis:cw8"],
+      ["eva:p1", "eva:pea", undefined],
+    ]);
+    expect(d.due_occurrences!.map((o) => [o.plan_id, o.account_id, o.date, o.proposal.position_id])).toEqual([
+      ["eva:p1", "eva:pea", "2026-10-05", undefined],
+      ["regis:p1", "regis:pea", "2026-11-05", "regis:cw8"],
+    ]);
+  });
 });

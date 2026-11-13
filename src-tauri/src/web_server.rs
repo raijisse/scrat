@@ -890,6 +890,116 @@ async fn delete_loan_insurance_handler(
     Ok(Json(true))
 }
 
+// ---------------------------------------------------------------------------
+// Versements programmés : échéances proposées, confirmées d'un geste
+// ---------------------------------------------------------------------------
+
+/// `GET /api/plans/{profile}` : les plans, leurs échéances enregistrées et
+/// celles à confirmer (proposées sur le cache des clôtures, sans réseau).
+#[derive(serde::Serialize)]
+struct PlansView {
+    plans: Vec<crate::plans::RecurringPlan>,
+    occurrences: Vec<crate::plans::PlanOccurrence>,
+    due: Vec<crate::plans::DueOccurrence>,
+}
+
+async fn get_plans(
+    Path(profile): Path<String>,
+    AxumState(ctx): AxumState<AppCtx>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
+    let today = Local::now().date_naive();
+    let due = crate::plans::due_occurrences(&data, &ctx.prices.load(), today);
+    Ok(Json(PlansView { plans: data.plans, occurrences: data.plan_occurrences, due }))
+}
+
+async fn post_plan(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(fields): Json<storage::plan_ops::PlanFields>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let plan = storage::plan_ops::add_plan(&*ctx.store, &profile, fields).map_err(storage_err)?;
+    Ok(Json(plan))
+}
+
+async fn put_plan(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(fields): Json<storage::plan_ops::PlanFields>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let plan = storage::plan_ops::update_plan(&*ctx.store, &profile, &id, fields, today).map_err(storage_err)?;
+    Ok(Json(plan))
+}
+
+async fn delete_plan_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::plan_ops::delete_plan(&*ctx.store, &profile, &id).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+async fn post_plan_confirm(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(request): Json<storage::plan_ops::ConfirmRequest>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let prices = ctx.prices.load();
+    let confirmed =
+        storage::plan_ops::confirm_occurrence(&*ctx.store, &profile, &id, request, &prices, today).map_err(storage_err)?;
+    Ok(Json(confirmed))
+}
+
+/// « Tout confirmer » : les échéances (de plusieurs profils en foyer) en une écriture.
+async fn post_plan_confirmations(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(batch): Json<storage::plan_ops::ConfirmBatch>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let prices = ctx.prices.load();
+    let confirmed =
+        storage::plan_ops::confirm_occurrences(&*ctx.store, &profile, batch, &prices, today).map_err(storage_err)?;
+    Ok(Json(confirmed))
+}
+
+async fn post_plan_skip(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(request): Json<storage::plan_ops::SkipRequest>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let skipped =
+        storage::plan_ops::skip_occurrence(&*ctx.store, &profile, &id, request.date, today).map_err(storage_err)?;
+    Ok(Json(skipped))
+}
+
+/// « Annuler » après « Pas cette fois » : l'échéance redevient due.
+async fn post_plan_unskip(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(request): Json<storage::plan_ops::SkipRequest>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::plan_ops::unskip_occurrence(&*ctx.store, &profile, &id, request.date).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn post_household(
     AxumState(ctx): AxumState<AppCtx>,
     Json(payload): Json<SetHouseholdPayload>,
@@ -1171,6 +1281,12 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
             "/api/loan-insurance/{profile}/{id}",
             axum::routing::put(put_loan_insurance).delete(delete_loan_insurance_handler),
         )
+        .route("/api/plans/{profile}", get(get_plans).post(post_plan))
+        .route("/api/plans/{profile}/{id}", axum::routing::put(put_plan).delete(delete_plan_handler))
+        .route("/api/plans/{profile}/{id}/confirm", post(post_plan_confirm))
+        .route("/api/plans/{profile}/{id}/skip", post(post_plan_skip))
+        .route("/api/plans/{profile}/{id}/unskip", post(post_plan_unskip))
+        .route("/api/plan-confirmations/{profile}", post(post_plan_confirmations))
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
@@ -2020,6 +2136,247 @@ mod tests {
         }
         let after = t.store().load_data("regis").unwrap();
         assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap(), "refus : rien d'écrit");
+    }
+
+    #[tokio::test]
+    async fn plan_routes_propose_confirm_skip_and_are_owner_only() {
+        let t = TestServer::new("plans-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let today = Local::now().date_naive();
+        let start = today - chrono::Duration::days(40);
+        // Fin du mois du début : passée, donc due.
+        let due_date = crate::plans::plan_date(0, chrono::Datelike::year(&start), chrono::Datelike::month(&start));
+        let pea = ops::add_account(t.store(), "regis", "PEA".into(), storage::EnvelopeType::Pea, 0.0, 0.0, None, Some(0.0))
+            .unwrap();
+        storage::write_with(t.store(), |uow| {
+            uow.data_mut("regis")?.positions.push(storage::Position {
+                id: "cw8".into(),
+                account_id: pea.id.clone(),
+                ticker: "CW8.PA".into(),
+                label: "World".into(),
+                shares: 1.0,
+                avg_cost: 40.0,
+                shares_history: vec![storage::SharesAt { date: NaiveDate::from_ymd_opt(2020, 1, 2).unwrap(), shares: 1.0 }],
+                asset_class: None,
+                modified_at: chrono::Utc::now(),
+            });
+            Ok(())
+        })
+        .unwrap();
+        let mut prices = crate::price_history::PriceHistory::default();
+        // Clôture du jour de l'échéance : une clôture plus vieille de 5 jours ouvrés est à saisir.
+        prices.merge_prices("CW8.PA", [(due_date, 50.0)].into_iter().collect());
+        t.ctx.prices.save(&prices);
+        let livret = ops::add_account(t.store(), "eva", "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None)
+            .unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let plan = |account: &str, kind: &str, line: &str, fees: &str| {
+            format!(
+                r#"{{"account_id":"{account}","kind":"{kind}",{line}"amount":200,"day_of_month":0,"start_date":"{start}","fees":{fees},"label":"DCA"}}"#
+            )
+        };
+
+        let (status, body) =
+            call(owner_req("POST", "/api/plans/regis", &plan(&pea.id, "buy", r#""position_id":"cw8","#, r#"{"min":1}"#))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let created: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        assert_eq!((created["kind"].as_str(), created["fees"]["min"].as_f64()), (Some("buy"), Some(1.0)));
+
+        // Lecture (lien compris) : plans, échéances enregistrées, échéances dues et leur proposition.
+        let (status, body) = call(get_as("/api/plans/regis", &share.token)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let view: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(view["plans"][0]["id"], id.as_str());
+        assert_eq!(view["occurrences"], serde_json::json!([]));
+        let first = &view["due"][0];
+        assert_eq!(first["date"], due_date.to_string());
+        assert_eq!(first["proposal"]["price"], 50.0);
+        assert_eq!(first["proposal"]["shares"], 3.0, "(200 − 1) / 50, parts entières");
+        assert_eq!((first["proposal"]["fees"].as_f64(), first["proposal"]["remainder"].as_f64()), (Some(1.0), Some(49.0)));
+
+        // Lien en lecture seule : aucune écriture.
+        for (method, uri) in [
+            ("POST", "/api/plans/regis".to_string()),
+            ("PUT", format!("/api/plans/regis/{id}")),
+            ("DELETE", format!("/api/plans/regis/{id}")),
+            ("POST", format!("/api/plans/regis/{id}/confirm")),
+            ("POST", format!("/api/plans/regis/{id}/skip")),
+            ("POST", format!("/api/plans/regis/{id}/unskip")),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(format!(r#"{{"date":"{due_date}"}}"#)))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+        let (status, _) = call(get_as("/api/plans/eva", &share.token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "hors du périmètre du lien");
+
+        let before = t.store().load_data("regis").unwrap();
+        for (method, uri, body, status) in [
+            ("POST", "/api/plans/regis".to_string(), plan("zzz", "deposit", "", "{}"), StatusCode::BAD_REQUEST),
+            ("POST", "/api/plans/regis".to_string(), plan(&pea.id, "buy", "", "{}"), StatusCode::BAD_REQUEST),
+            ("POST", "/api/plans/zoe".to_string(), plan(&pea.id, "deposit", "", "{}"), StatusCode::NOT_FOUND),
+            ("PUT", "/api/plans/regis/zzz".to_string(), plan(&pea.id, "deposit", "", "{}"), StatusCode::NOT_FOUND),
+            ("POST", format!("/api/plans/regis/{id}/confirm"), r#"{"date":"2999-01-31"}"#.to_string(), StatusCode::BAD_REQUEST),
+            (
+                "POST",
+                format!("/api/plans/regis/{id}/confirm"),
+                format!(r#"{{"date":"{due_date}","overrides":{{"shares":1.5}}}}"#),
+                StatusCode::BAD_REQUEST,
+            ),
+            ("POST", "/api/plans/regis/zzz/skip".to_string(), format!(r#"{{"date":"{due_date}"}}"#), StatusCode::NOT_FOUND),
+        ] {
+            let (got, text) = call(owner_req(method, &uri, &body)).await;
+            assert_eq!(got, status, "{method} {uri} {body} → {text}");
+        }
+        assert_eq!(
+            serde_json::to_value(t.store().load_data("regis").unwrap()).unwrap(),
+            serde_json::to_value(&before).unwrap(),
+            "refus : rien d'écrit"
+        );
+
+        // Confirmer : l'achat (versement, frais) et l'échéance, en une requête.
+        let (status, body) =
+            call(owner_req("POST", &format!("/api/plans/regis/{id}/confirm"), &format!(r#"{{"date":"{due_date}"}}"#))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let done: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let op_id = done["operation"]["id"].as_str().unwrap().to_string();
+        assert_eq!(done["occurrence"]["status"], "confirmed");
+        assert_eq!(done["occurrence"]["operation_id"], op_id.as_str());
+        assert_eq!(done["operation"]["request"]["shares"], 3.0);
+        assert_eq!(done["operation"]["request"]["fees"], 1.0);
+        let (status, _) =
+            call(owner_req("POST", &format!("/api/plans/regis/{id}/confirm"), &format!(r#"{{"date":"{due_date}"}}"#))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "déjà confirmée");
+        let data = t.store().load_data("regis").unwrap();
+        assert_eq!((data.operations.len(), data.plan_occurrences.len()), (1, 1));
+
+        // Supprimer l'opération remet l'échéance en proposition.
+        let (status, _) = call(owner_req("DELETE", &format!("/api/operation/regis/{op_id}"), "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, body) = call(get_as("/api/plans/regis", "owner-token")).await;
+        let view: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(view["occurrences"], serde_json::json!([]));
+        assert_eq!(view["due"][0]["date"], due_date.to_string());
+
+        // Passer, puis modifier et supprimer le plan.
+        let (status, body) =
+            call(owner_req("POST", &format!("/api/plans/regis/{id}/skip"), &format!(r#"{{"date":"{due_date}"}}"#))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let skipped: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(skipped["status"], "skipped");
+        assert!(skipped.get("operation_id").is_none());
+        // « Annuler » : de nouveau due, puis passée encore.
+        let skip_body = format!(r#"{{"date":"{due_date}"}}"#);
+        let (status, body) = call(owner_req("POST", &format!("/api/plans/regis/{id}/unskip"), &skip_body)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, body) = call(get_as("/api/plans/regis", "owner-token")).await;
+        let view: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(view["occurrences"], serde_json::json!([]));
+        assert_eq!(view["due"][0]["date"], due_date.to_string());
+        let (status, _) = call(owner_req("POST", &format!("/api/plans/regis/{id}/unskip"), &skip_body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "rien à remettre");
+        let (status, _) = call(owner_req("POST", &format!("/api/plans/regis/{id}/skip"), &skip_body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = call(owner_req(
+            "PUT",
+            &format!("/api/plans/regis/{id}"),
+            &plan(&pea.id, "buy", r#""position_id":"cw8","paused":true,"#, r#"{"preset":"boursobank-decouverte-pea"}"#),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, body) = call(get_as("/api/plans/regis", "owner-token")).await;
+        let view: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(view["plans"][0]["paused"], true);
+        assert_eq!(view["due"], serde_json::json!([]), "en pause : rien à confirmer");
+        assert_eq!(view["occurrences"][0]["status"], "skipped");
+        let (status, _) = call(owner_req("DELETE", &format!("/api/plans/regis/{id}"), "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = call(owner_req("DELETE", &format!("/api/plans/regis/{id}"), "")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let data = t.store().load_data("regis").unwrap();
+        assert!(data.plans.is_empty() && data.plan_occurrences.is_empty());
+
+        // Le tableau de bord porte les plans et les échéances dues (livret : sans cours).
+        let (status, body) =
+            call(owner_req("POST", "/api/plans/eva", &plan(&livret.id, "deposit", "", "{}"))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, body) = call(get_as("/api/all/eva", "owner-token")).await;
+        let all: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(all["plans"][0]["account_id"], livret.id.as_str());
+        assert_eq!(all["due_occurrences"][0]["date"], due_date.to_string());
+        assert_eq!(all["due_occurrences"][0]["kind"], "deposit");
+        assert_eq!(all["due_occurrences"][0]["proposal"]["remainder"], 200.0);
+    }
+
+    #[tokio::test]
+    async fn confirm_all_is_one_request_across_profiles_and_owner_only() {
+        let t = TestServer::new("plan-confirmations-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let today = Local::now().date_naive();
+        let start = today - chrono::Duration::days(40);
+        let due_date = crate::plans::plan_date(0, chrono::Datelike::year(&start), chrono::Datelike::month(&start));
+        let mut ids = Vec::new();
+        for profile in ["regis", "eva"] {
+            let livret = ops::add_account(t.store(), profile, "Livret A".into(), storage::EnvelopeType::LivretA, 0.0, 0.0, None, None)
+                .unwrap();
+            let fields: storage::plan_ops::PlanFields = serde_json::from_value(serde_json::json!({
+                "account_id": livret.id, "kind": "deposit", "amount": 100, "day_of_month": 0, "start_date": start,
+            }))
+            .unwrap();
+            ids.push(storage::plan_ops::add_plan(t.store(), profile, fields).unwrap().id);
+        }
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let body = format!(
+            r#"{{"items":[{{"plan_id":"{}","date":"{due_date}"}},{{"profile_id":"eva","plan_id":"{}","date":"{due_date}"}}]}}"#,
+            ids[0], ids[1]
+        );
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/plan-confirmations/regis")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::from(body.clone()))
+            .unwrap();
+        assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "lien en lecture seule");
+        let (status, _) = call(owner_req("POST", "/api/plan-confirmations/regis", r#"{"items":[]}"#)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, text) = call(owner_req("POST", "/api/plan-confirmations/regis", &body)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let done: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(done.as_array().map(Vec::len), Some(2));
+        for profile in ["regis", "eva"] {
+            let data = t.store().load_data(profile).unwrap();
+            assert_eq!((data.operations.len(), data.plan_occurrences.len()), (1, 1), "{profile}");
+        }
+        let (status, _) = call(owner_req("POST", "/api/plan-confirmations/regis", &body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "déjà confirmées");
     }
 
     #[tokio::test]

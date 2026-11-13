@@ -93,6 +93,18 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   add_loan_insurance: { loanId: "l1", period: { start_date: "2026-03-05", label: "Délégation", mode: "rate_on_crd", annual_rate: 0.0012 } },
   update_loan_insurance: { periodId: "i1", period: { start_date: "2026-03-05", label: "Délégation", mode: "fixed", monthly: 20 } },
   delete_loan_insurance: { periodId: "i1" },
+  add_plan: {
+    plan: { account_id: "pea", kind: "buy", amount: 200, day_of_month: 5, start_date: "2026-01-05", position_id: "cw8", fees: { fixed: 0, pct: 0, min: 1 } },
+  },
+  update_plan: {
+    profileId: "bob", planId: "p1",
+    plan: { account_id: "av", kind: "deposit", amount: 100, day_of_month: 0, start_date: "2026-01-31", paused: true, fees: { preset: "linxea-spirit-2", fixed: 0, pct: 0, min: 0 } },
+  },
+  delete_plan: { planId: "p1" },
+  confirm_plan_occurrence: { planId: "p1", date: "2026-11-05", overrides: { price: 101.5, shares: 2 } },
+  skip_plan_occurrence: { profileId: "bob", planId: "p1", date: "2026-11-05" },
+  unskip_plan_occurrence: { profileId: "bob", planId: "p1", date: "2026-11-05" },
+  confirm_plan_occurrences: { items: [{ plan_id: "p1", date: "2026-11-05" }, { profile_id: "bob", plan_id: "p2", date: "2026-11-10" }] },
   set_household: {
     household: { id: "h1", label: "Foyer", parts: 2, declarants: [{ profile_id: "alice", taxable_income: 40000 }] },
   },

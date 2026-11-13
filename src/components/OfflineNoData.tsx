@@ -16,7 +16,7 @@ export function OfflineNoData({ onRetry }: Props) {
         <EmptyState
           icon="refresh"
           title="Serveur injoignable"
-          body="Aucune donnée en cache sur cet appareil. Vérifie ta connexion (et que le serveur Scrat est démarré), puis réessaie."
+          body="Aucune donnée sur cet appareil : vérifie la connexion au serveur."
           action={
             <Button variant="primary" icon="refresh" onClick={onRetry}>
               Réessayer

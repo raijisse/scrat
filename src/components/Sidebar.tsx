@@ -25,6 +25,8 @@ interface Props {
   onSearchClick: () => void;
   /** Comptes et biens à mettre à jour ce mois-ci (badge de « Faire le point »). */
   pointCount: number;
+  /** Échéances programmées à confirmer (pastille de l'Accueil). */
+  dueCount?: number;
 }
 
 /** Segment Clair / Sombre du pied de sidebar. */
@@ -56,7 +58,7 @@ function ThemeSegment() {
  * 72 px entre 600 et 1199 px (libellés en info-bulle). Sticky sur toute la
  * hauteur, au-dessus du contenu pour que le popover du périmètre le recouvre.
  */
-export function Sidebar({ onSearchClick, pointCount }: Props) {
+export function Sidebar({ onSearchClick, pointCount, dueCount = 0 }: Props) {
   // Lien de partage : rien à saisir, pas de « Faire le point ».
   const reader = useIsReader();
   return (
@@ -88,18 +90,23 @@ export function Sidebar({ onSearchClick, pointCount }: Props) {
       )}
 
       <nav className="sb-nav" data-tour="nav-sections" aria-label="Navigation principale">
-        {NAV_ITEMS.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            title={item.label}
-            className={({ isActive }) => `sb-link${isActive ? " sb-link-on" : ""}`}
-          >
-            <ShellIcon name={item.icon} />
-            <span className="sb-label">{item.label}</span>
-          </NavLink>
-        ))}
+        {NAV_ITEMS.map((item) => {
+          const count = item.to === "/" ? dueCount : 0;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              title={item.label}
+              aria-label={count > 0 ? `${item.label}, ${count} à confirmer` : undefined}
+              className={({ isActive }) => `sb-link${isActive ? " sb-link-on" : ""}`}
+            >
+              <ShellIcon name={item.icon} />
+              <span className="sb-label">{item.label}</span>
+              {count > 0 && <span className="sb-count" aria-hidden="true">{count}</span>}
+            </NavLink>
+          );
+        })}
       </nav>
 
       <div className="sb-foot">

@@ -15,6 +15,8 @@ import { SeeAllLink, WatchCard } from "../components/home/WatchCard";
 import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
+import { DueCard } from "../components/home/DueCard";
+import { useIsReader } from "../utils/access";
 import {
   addedEvents,
   alignPropertyUpdates,
@@ -63,12 +65,13 @@ export function DashboardPage() {
   const {
     accounts, entries, history, accountHistory, properties, propertyUpdates, loans, netWorth, projection, periodPerf,
     allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
-    currentProfile, ultimateTarget, currency, everLoaded, loading, reload,
+    currentProfile, ultimateTarget, currency, everLoaded, loading, reload, plans = [], dueOccurrences = [],
   } = app;
   const { isFoyer, members, summaries } = useScope();
   const write = useWriteProfile();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
+  const reader = useIsReader();
   const today = todayLocalIso();
 
   const [period, setPeriodState] = useState<GrowthPeriod>(readPeriod);
@@ -108,11 +111,11 @@ export function DashboardPage() {
       buildInsights(
         {
           accounts, entries, positions: allPositions, envelope_summaries: envelopeSummaries, maturities,
-          ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION,
+          ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION, plans,
         },
         { today, profiles, limit: isPhone ? 3 : 4 },
       ),
-    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, today, profiles, isPhone],
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, isPhone],
   );
   const envelopes = useMemo(
     () => envelopeRows(accounts, projection?.per_account ?? [], netWorth?.total_equity ?? 0),
@@ -191,7 +194,6 @@ export function DashboardPage() {
           <EmptyState
             icon="spark"
             title="Commence par ajouter un compte"
-            body="Un livret, un PEA, une assurance-vie… ou un historique depuis un fichier CSV."
             action={
               <div className="home-empty-actions">
                 <Button variant="primary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked}>
@@ -245,6 +247,20 @@ export function DashboardPage() {
       onSplitOpen={isPhone && b ? () => setCascadeOpen(true) : undefined}
     />
   );
+  // Lien de partage : rien à confirmer. Vue foyer : chaque échéance part vers son titulaire.
+  const dueCard = !reader && (
+    <DueCard
+      due={dueOccurrences}
+      accounts={accounts}
+      positions={allPositions}
+      plans={plans}
+      currency={currency}
+      isFoyer={isFoyer}
+      disabled={write.blocked}
+      onDone={async () => { await reload(); }}
+      phone={isPhone}
+    />
+  );
   const allocationCard = (cls?: string) =>
     envelopes.length > 0 && (
       <AllocationCard
@@ -264,7 +280,8 @@ export function DashboardPage() {
         <h1 className="sr-only">Accueil</h1>
         {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
         {hero}
-        <PointCta summary={point} names={memberNames} today={today} phone />
+        {dueCard}
+        <PointCta summary={point} names={memberNames} today={today} />
         <h2 className="ui-section-title">
           À surveiller <SeeAllLink to="/fiscalite">Tout voir</SeeAllLink>
         </h2>
@@ -294,6 +311,7 @@ export function DashboardPage() {
       {header}
       {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
       {hero}
+      {dueCard}
       <div className="ui-grid ui-grid--split ui-grid--eqh">
         {b && <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} className="ui-span-7" />}
         <div className={`ui-stack home-side ${b ? "ui-span-5" : "ui-span-12"}`}>

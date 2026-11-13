@@ -4,6 +4,7 @@ import { fmtPct } from "./format";
 import { fmtSince } from "./perfDisplay";
 import type { RichText } from "./richText";
 import { todayLocalIso } from "./dates";
+import { withPlans } from "./plans";
 
 /**
  * Moteur « À surveiller » : quelques règles déterministes sur les données déjà
@@ -48,7 +49,7 @@ type Data = Pick<
   | "tax_savings"
   | "households"
   | "projection"
->;
+> & Partial<Pick<DashboardData, "plans">>;
 
 /** Plafond cumulé des versements PEA + PEA-PME d'une personne (art. L221-32-2). */
 export const PEA_PME_COMBINED_CEILING = 225_000;
@@ -275,15 +276,16 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   }
 
   // 6 · Livret presque plein (≥ 90 %) : la marge, et la date de remplissage
-  //     au rythme moyen des versements quand il est connu.
+  //     au rythme des versements quand il est connu.
+  const paced = withPlans(data.projection, data.plans ?? [], today, data.positions).projection;
   // Comparé à l'arrondi affiché : 89,999 % se lit « 90 % » partout ailleurs.
   for (const e of capped.filter((x) => Math.round(x.pct) >= NEAR_FULL_PCT && x.pct < 100 && x.basis === "balance")) {
     // Le plafond se lit sur le solde : versements ET intérêts le remplissent. Même
-    // rythme que la date de la fiche (estimated_target_date du serveur).
-    const proj = data.projection.per_account.find((p) => p.account_id === e.account_id);
+    // rythme que la fiche du compte : ses plans actifs, sinon le rythme moyen.
+    const proj = paced?.per_account.find((p) => p.account_id === e.account_id);
     const pace = proj ? proj.monthly_avg_contribution + Math.max(0, proj.monthly_avg_gain ?? 0) : 0;
-    const body: RichText = ["Encore ", { money: e.remaining }, " de marge"];
-    body.push(pace > 0 ? ` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))} au rythme actuel.` : ".");
+    const body: RichText = ["Reste ", { money: e.remaining }];
+    body.push(pace > 0 ? ` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}.` : ".");
     out.push({
       id: `ceiling-near:${e.account_id}`,
       tone: "info",

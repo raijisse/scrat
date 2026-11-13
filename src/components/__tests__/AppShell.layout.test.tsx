@@ -5,13 +5,14 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 let phone = false;
 vi.mock("../../platform", () => ({ isTauri: false, isIOS: false, useIsPhone: () => phone }));
 let offlineNoData = false;
+let dueOccurrences: { plan_id: string; date: string }[] = [];
 vi.mock("../../AppDataContext", () => ({
   useAppData: () => ({
     profiles: [{ id: "camille", name: "Camille", color: "" }], currency: "EUR", addProfile: vi.fn(),
     accounts: [{ id: "a", label: "Livret A", envelope_type: "livret_a" }],
     entries: [{ id: "e", account_id: "a", date: "2000-01-01", contribution: 0, balance: 0 }],
     properties: [], propertyUpdates: [], allPositions: [],
-    loading: false, reload: vi.fn(), offlineNoData,
+    loading: false, reload: vi.fn(), offlineNoData, dueOccurrences,
   }),
 }));
 vi.mock("../../utils/reviewReminder", () => ({ useReviewReminder: () => {} }));
@@ -30,7 +31,7 @@ function renderShell() {
   );
 }
 
-beforeEach(() => { phone = false; offlineNoData = false; localStorage.clear(); });
+beforeEach(() => { phone = false; offlineNoData = false; dueOccurrences = []; localStorage.clear(); });
 
 describe("AppShell — un seul shell responsive", () => {
   it("bureau : sidebar, pas de barre d'onglets ni d'en-tête compact", () => {
@@ -55,6 +56,18 @@ describe("AppShell — un seul shell responsive", () => {
   it("le badge du point compte les comptes pas mis à jour ce mois-ci", () => {
     renderShell();
     expect(screen.getByRole("link", { name: "Faire le point, 1 à mettre à jour" })).toBeInTheDocument();
+  });
+
+  it("échéances à confirmer : une pastille sur l'Accueil, au bureau comme au téléphone", () => {
+    renderShell();
+    expect(screen.getByRole("link", { name: "Accueil" })).toBeInTheDocument();
+    dueOccurrences = [{ plan_id: "p1", date: "2026-11-05" }, { plan_id: "p2", date: "2026-11-10" }];
+    const { unmount } = renderShell();
+    expect(screen.getByRole("link", { name: "Accueil, 2 à confirmer" })).toHaveTextContent("2");
+    unmount();
+    phone = true;
+    renderShell();
+    expect(screen.getByRole("link", { name: "Accueil, 2 à confirmer" })).toHaveClass("tab");
   });
 
   it("⌘K ouvre la palette", () => {

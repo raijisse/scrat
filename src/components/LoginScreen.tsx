@@ -69,7 +69,7 @@ export function LoginScreen({ error, onSubmit }: Props) {
   return (
     <AuthFrame label="Connexion" onSubmit={() => value && onSubmit(value)}>
       <h1 className="login-title">Connexion</h1>
-      <p className="login-lead">Saisis le code d'accès de ton serveur Scrat. Ce navigateur le gardera.</p>
+      <p className="login-lead">Ce navigateur gardera le code.</p>
 
       {error && (
         <p className="login-error" role="alert">

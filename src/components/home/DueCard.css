@@ -1,0 +1,135 @@
+/* « À confirmer » : une ligne par échéance — compte et détail à gauche,
+   montant, puis les gestes ; la correction s'ouvre sous la ligne. */
+.due-card .ui-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.due-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.due-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "main amount actions" "edit edit edit";
+  align-items: center;
+  column-gap: var(--sp-5);
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.due-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.due-row:last-child {
+  padding-bottom: 0;
+}
+
+.due-main {
+  grid-area: main;
+  min-width: 0;
+}
+.due-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-4);
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.due-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.due-detail {
+  margin-top: 2px;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--ls-num);
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.due-detail > span {
+  white-space: nowrap;
+}
+.due-error {
+  white-space: normal;
+  color: var(--red);
+}
+.due-warn {
+  color: var(--amber);
+}
+
+/* Échéance déjà comptée : la place de « Confirmer » reste, les montants restent alignés. */
+.due-placeholder {
+  visibility: hidden;
+}
+
+.due-amount {
+  grid-area: amount;
+  font-size: var(--fs-4);
+  color: var(--text-bright);
+}
+
+.due-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.due-gap {
+  flex: none;
+  width: var(--control-h);
+}
+
+.due-edit {
+  grid-area: edit;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 160px));
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
+.due-card > .pat-field-error {
+  margin-top: var(--sp-3);
+}
+
+/* Téléphone : le montant reste à droite du compte, les gestes passent dessous. */
+@media (max-width: 599px) {
+  .due-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title amount" "detail detail" "actions actions" "edit edit";
+    row-gap: var(--sp-3);
+    column-gap: var(--sp-3);
+  }
+  /* Le détail prend toute la largeur sous le compte et le montant. */
+  .due-main {
+    display: contents;
+  }
+  .due-title {
+    grid-area: title;
+  }
+  .due-detail {
+    grid-area: detail;
+    margin-top: -8px;
+  }
+  .due-actions .ui-btn {
+    flex: 1;
+  }
+  .due-gap,
+  .due-placeholder {
+    display: none;
+  }
+  .due-edit {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 0;
+  }
+}

@@ -110,6 +110,22 @@
 .sb-link-on:hover { background: var(--violet-soft-bg); color: var(--violet); font-weight: var(--fw-strong); }
 .sb-link-on .shell-ic { color: var(--violet); }
 
+/* Pastille d'un onglet (échéances à confirmer sur l'Accueil). */
+.sb-count {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--violet);
+  color: var(--cta-on);
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: var(--fw-medium);
+}
+
 .sb-search:focus-visible,
 .sb-point:focus-visible,
 .sb-link:focus-visible,
@@ -190,6 +206,16 @@
     box-shadow: 0 0 0 1.5px var(--violet-soft-border);
   }
   [data-theme="geek"] .sb-badge { background: var(--bg-card); }
-  .sb-link { justify-content: center; padding: 0; }
+  .sb-link { position: relative; justify-content: center; padding: 0; }
+  .sb-count {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    font-size: 10px;
+    box-shadow: 0 0 0 2px var(--bg-card);
+  }
   .sb-theme { grid-template-columns: 1fr; }
 }

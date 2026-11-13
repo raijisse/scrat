@@ -45,3 +45,6 @@
 .proj-implied {
   margin: 0;
 }
+.proj-source {
+  align-self: flex-start;
+}

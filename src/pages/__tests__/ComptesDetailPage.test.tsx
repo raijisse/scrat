@@ -196,6 +196,48 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
   });
 });
 
+describe("Fiche compte — programmés", () => {
+  const dca = {
+    id: "p1", account_id: "pea", kind: "buy" as const, amount: 750, day_of_month: 5, start_date: "2026-11-05", paused: false,
+    position_id: camille.positions[0].id, fees: { fixed: 1.9, pct: 0, min: 0 }, label: "", modified_at: "2026-11-01T00:00:00Z",
+  };
+
+  it("sans plan : pas de carte, « Programmer un versement » dans Gérer le compte", () => {
+    renderAt("pea");
+    expect(screen.queryByRole("heading", { name: "Programmés" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
+    fireEvent.click(screen.getByRole("button", { name: "Programmer un versement" }));
+    expect(screen.getByRole("dialog", { name: "Programmer" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  // Revue lot 5 : Objectifs prenait les plans, la fiche gardait le rythme moyen.
+  it("l'objectif du compte suit le rythme de ses plans actifs", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 12, 12));
+    try {
+      const goal = () => flat(screen.getByRole("heading", { name: "Objectif du compte" }).closest("section")?.textContent);
+      const { unmount } = renderAt("pea");
+      expect(goal()).toMatch(/au rythme de 355 ?€\/mois : oct\. 2030/);
+      unmount();
+      app = { ...appFrom(camille), plans: [dca] } as typeof app;
+      renderAt("pea");
+      // (40 000 − 23 602) / 750 → 22 mois.
+      expect(goal()).toMatch(/au rythme de 750 ?€\/mois : sept\. 2028/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("avec un plan : la carte de ses plans, et seulement ceux du compte", () => {
+    app = { ...appFrom(camille), plans: [dca, { ...dca, id: "p2", account_id: "av", kind: "deposit", position_id: undefined }] } as typeof app;
+    renderAt("pea");
+    const card = screen.getByRole("heading", { name: "Programmés" }).closest("section")!;
+    expect(within(card).getAllByRole("listitem")).toHaveLength(1);
+    expect(card).toHaveTextContent(/CW8\.PA/);
+  });
+});
+
 describe("Fiche compte — autres enveloppes", () => {
   it("livret : onglets Intérêts (pas d'achat), impôt nul, plafond de dépôt", () => {
     renderAt("livret-a");
@@ -231,7 +273,7 @@ describe("Fiche compte — autres enveloppes", () => {
       renderAt("livret-a");
       const card = screen.getByRole("heading", { level: 2, name: "Revenus" }).closest("section")!;
       expect(within(card).getByText(/Intérêts des livrets/)).toBeInTheDocument();
-      expect(within(card).getByText("Intérêts courus chaque mois, versés le 31/12.")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Revenus : définition" }).getAttribute("title")).toMatch(/versés le 31\/12/);
     });
 
     it("PEA : la carte revenus remplace la liste des dividendes", () => {
@@ -270,10 +312,10 @@ describe("Fiche compte — autres enveloppes", () => {
     expect(screen.getByText(/non réévalué depuis le/)).toBeInTheDocument();
   });
 
-  it("compte titres sans ligne avec un solde : guide la reprise du portefeuille (rend10)", () => {
+  it("compte titres sans ligne avec un solde : « Ajouter une ligne » ouvre l'achat (rend10)", () => {
     app = { ...appFrom(camille), portfolios: {}, allPositions: [] };
     renderAt("pea");
-    expect(screen.getByText(/puis les liquidités réelles/)).toBeInTheDocument();
+    expect(screen.getByText("Aucune ligne")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter une ligne" }));
     const op = screen.getByRole("dialog", { name: "Opération" });
     expect(within(op).getByLabelText(/Ligne déjà détenue/)).toBeChecked();
@@ -309,6 +351,21 @@ describe("Fiche compte — vue foyer", () => {
     expect(invokeMock.mock.calls[0][1]).toMatchObject({ profileId: "sam", ops: [{ kind: "releve", account_id: "livret-a", balance: 17029 }] });
     expect(s.setScope).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalled();
+  });
+
+  it("programmer depuis le foyer : le plan part chez le titulaire, ids locaux", async () => {
+    renderAt("sam:livret-a", foyer());
+    expect(screen.queryByRole("heading", { name: "Programmés" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
+    fireEvent.click(screen.getByRole("button", { name: "Programmer un versement" }));
+    const sheet = screen.getByRole("dialog", { name: "Programmer" });
+    fireEvent.change(within(sheet).getByLabelText("Montant par mois"), { target: { value: "50" } });
+    await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock.mock.calls[0]).toEqual([
+      "add_plan",
+      { profileId: "sam", plan: expect.objectContaining({ account_id: "livret-a", kind: "deposit", amount: 50, position_id: null }) },
+    ]);
   });
 
   it("« Opération » aussi : un versement sur le Livret A de Sam", async () => {

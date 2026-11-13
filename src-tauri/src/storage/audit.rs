@@ -59,6 +59,9 @@ pub fn data_duplicates(profile: &str, d: &AppData) -> Vec<Duplicate> {
     duplicates(profile, "prêt", d.loans.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "correction de prêt", d.loan_adjustments.iter().map(|x| x.id.as_str()), &mut out);
     duplicates(profile, "assurance de prêt", d.loan_insurance_periods.iter().map(|x| x.id.as_str()), &mut out);
+    duplicates(profile, "versement programmé", d.plans.iter().map(|x| x.id.as_str()), &mut out);
+    let keys: Vec<String> = d.plan_occurrences.iter().map(|o| occurrence_key(&o.plan_id, o.date)).collect();
+    duplicates(profile, "échéance", keys.iter().map(String::as_str), &mut out);
     out
 }
 
@@ -67,9 +70,15 @@ pub fn render_duplicates(found: &[Duplicate]) -> String {
     found.iter().map(|d| format!("  {} | {} | {} | {} fois\n", d.scope, d.kind, d.id, d.count)).collect()
 }
 
-/// Saisies, lignes, relevés et prêts orphelins d'un profil. Un prêt sans bien
-/// (`property_id` absent) n'est pas orphelin ; les corrections et assurances
-/// d'un prêt orphelin le sont aussi.
+/// Clé d'une échéance enregistrée (une par plan et par jour).
+fn occurrence_key(plan_id: &str, date: chrono::NaiveDate) -> String {
+    format!("{plan_id}@{date}")
+}
+
+/// Saisies, lignes, relevés, prêts et versements programmés orphelins d'un
+/// profil. Un prêt sans bien (`property_id` absent) n'est pas orphelin ; les
+/// corrections et assurances d'un prêt orphelin le sont aussi, comme les
+/// échéances d'un versement programmé orphelin.
 pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
     let accounts: HashSet<&str> = d.accounts.iter().map(|a| a.id.as_str()).collect();
     let properties: HashSet<&str> = d.properties.iter().map(|p| p.id.as_str()).collect();
@@ -150,7 +159,51 @@ pub fn data_orphans(profile: &str, d: &AppData) -> Vec<Orphan> {
             detail: p.label.clone(),
         });
     }
+    for p in &d.plans {
+        let Some((what, id)) = plan_target_missing(d, p) else { continue };
+        out.push(Orphan {
+            profile: profile.into(),
+            kind: "versement programmé".into(),
+            id: p.id.clone(),
+            date: p.start_date.to_string(),
+            amount: money(p.amount),
+            missing: format!("{what} {id}"),
+            detail: p.label.clone(),
+        });
+    }
+    let kept = kept_plans(d);
+    for o in d.plan_occurrences.iter().filter(|o| !kept.contains(o.plan_id.as_str())) {
+        out.push(Orphan {
+            profile: profile.into(),
+            kind: "échéance".into(),
+            id: occurrence_key(&o.plan_id, o.date),
+            date: o.date.to_string(),
+            amount: "—".into(),
+            missing: match d.plans.iter().find(|p| p.id == o.plan_id).and_then(|p| plan_target_missing(d, p)) {
+                Some((what, _)) => format!("{what} du versement programmé {}", o.plan_id),
+                None => format!("versement programmé {}", o.plan_id),
+            },
+            detail: o.operation_id.clone().unwrap_or_default(),
+        });
+    }
     out
+}
+
+/// Ce qui manque à un versement programmé : son compte, ou la ligne qu'il
+/// achète (un plan sans elle ne propose plus rien et compte encore dans les
+/// projections).
+fn plan_target_missing<'a>(d: &AppData, p: &'a crate::plans::RecurringPlan) -> Option<(&'static str, &'a str)> {
+    if !d.accounts.iter().any(|a| a.id == p.account_id) {
+        return Some(("compte", &p.account_id));
+    }
+    let line = p.position_id.as_deref()?;
+    let found = d.positions.iter().any(|l| l.id == line && l.account_id == p.account_id);
+    (!found).then_some(("ligne", line))
+}
+
+/// Versements programmés dont le compte (et la ligne achetée) existe.
+fn kept_plans(d: &AppData) -> HashSet<&str> {
+    d.plans.iter().filter(|p| plan_target_missing(d, p).is_none()).map(|p| p.id.as_str()).collect()
 }
 
 /// Prêts dont le bien existe (ou sans bien).
@@ -163,7 +216,8 @@ fn kept_loans(d: &AppData) -> HashSet<&str> {
         .collect()
 }
 
-/// Retire des données d'un profil ses saisies, lignes, relevés et prêts orphelins.
+/// Retire des données d'un profil ses saisies, lignes, relevés, prêts et
+/// versements programmés orphelins.
 pub fn drop_data_orphans(d: &mut AppData) {
     let accounts: HashSet<String> = d.accounts.iter().map(|a| a.id.clone()).collect();
     let properties: HashSet<String> = d.properties.iter().map(|p| p.id.clone()).collect();
@@ -174,6 +228,9 @@ pub fn drop_data_orphans(d: &mut AppData) {
     d.loans.retain(|l| kept.contains(&l.id));
     d.loan_adjustments.retain(|a| kept.contains(&a.loan_id));
     d.loan_insurance_periods.retain(|p| kept.contains(&p.loan_id));
+    let kept: HashSet<String> = kept_plans(d).into_iter().map(String::from).collect();
+    d.plans.retain(|p| kept.contains(&p.id));
+    d.plan_occurrences.retain(|o| kept.contains(&o.plan_id));
 }
 
 /// Un lien de partage qui vise un profil absent.
@@ -187,5 +244,50 @@ pub fn share_orphan(s: &ShareToken) -> Orphan {
         date: s.created_at.date_naive().to_string(),
         amount: "—".into(),
         detail: s.label.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::contract::rich_data;
+
+    #[test]
+    fn plans_of_a_missing_account_and_their_occurrences_are_orphans_and_dropped() {
+        let mut d = rich_data();
+        assert!(data_orphans("eva", &d).is_empty() && data_duplicates("eva", &d).is_empty());
+        // Le compte du plan en pause disparaît ; une échéance vise un plan inconnu.
+        d.accounts.retain(|a| a.id != "0-per");
+        d.entries.retain(|e| e.account_id != "0-per");
+        let mut lost = d.plan_occurrences[0].clone();
+        lost.plan_id = "inconnu".into();
+        d.plan_occurrences.push(lost);
+        let found: Vec<(String, String, String)> =
+            data_orphans("eva", &d).into_iter().map(|o| (o.kind, o.id, o.missing)).collect();
+        assert_eq!(
+            found,
+            [
+                ("versement programmé".into(), "a-versement".into(), "compte 0-per".into()),
+                ("échéance".into(), "a-versement@2025-02-28".into(), "compte du versement programmé a-versement".into()),
+                ("échéance".into(), "inconnu@2026-03-31".into(), "versement programmé inconnu".into()),
+            ]
+        );
+        drop_data_orphans(&mut d);
+        assert!(data_orphans("eva", &d).is_empty());
+        assert_eq!(d.plans.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["dca"]);
+        assert_eq!(d.plan_occurrences.len(), 2, "celles du plan gardé restent");
+    }
+
+    #[test]
+    fn a_plan_id_or_a_due_date_recorded_twice_is_a_duplicate() {
+        let mut d = rich_data();
+        d.plans.push(d.plans[0].clone());
+        d.plan_occurrences.push(d.plan_occurrences[1].clone());
+        let found: Vec<(String, String, usize)> =
+            data_duplicates("eva", &d).into_iter().map(|x| (x.kind, x.id, x.count)).collect();
+        assert_eq!(
+            found,
+            [("versement programmé".into(), "dca".into(), 2), ("échéance".into(), "dca@2026-02-28".into(), 2)]
+        );
     }
 }

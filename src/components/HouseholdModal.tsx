@@ -5,7 +5,7 @@ import { parseAmount } from "../utils/parseAmount";
 import { useOffline } from "../utils/offline";
 import { joinNames } from "../ScopeContext";
 import { fmtNumber } from "../utils/format";
-import { AmountInput, Button, Segmented, Sheet } from "./ui";
+import { AmountInput, Button, InfoTip, Segmented, Sheet } from "./ui";
 import { Check, Field } from "./settings/Field";
 import "./HouseholdModal.css";
 
@@ -46,6 +46,12 @@ interface FormProps {
  * l'étape « Foyer fiscal » du premier lancement. Chaque terme est défini une
  * fois, sous le champ qui le demande.
  */
+const INCOME_INFO = "Ligne « revenu net imposable » de la dernière déclaration (avis d'impôt).";
+const CEILING_INFO =
+  "Ce que chacun peut déduire en versant sur un PER. Estimé : 10 % des revenus, au moins 4 710 €. Avis d'impôt : le montant exact, rubrique « Plafond épargne retraite », reports inclus. Plus de déduction après 70 ans.";
+const PARTS_INFO =
+  "1 par adulte, ½ pour chacun des deux premiers enfants, 1 à partir du troisième. À corriger si ta situation diffère (parent isolé, invalidité…).";
+
 export function HouseholdForm({ profiles, household, formId, onSaved, preselect, onDeleted }: FormProps) {
   const offline = useOffline();
   const decl = household?.declarants ?? [];
@@ -143,11 +149,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
       </Field>
 
       <fieldset className="hh-decl">
-        <legend className="fld-label">Qui déclare ses revenus dans ce foyer ?</legend>
-        <p className="fld-hint">
-          Revenu net imposable : le montant de la dernière déclaration, ligne « revenu net imposable » de l'avis
-          d'impôt, pour chaque déclarant.
-        </p>
+        <legend className="fld-label">Déclarants</legend>
         {profiles.map((p) => (
           <div key={p.id} className={picked[p.id] ? "hh-person hh-person--on" : "hh-person"}>
             <Check checked={!!picked[p.id]} onChange={(v) => setPicked({ ...picked, [p.id]: v })}>
@@ -155,7 +157,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
             </Check>
             {picked[p.id] && (
               <div className="hh-person-fields">
-                <Field label="Revenu net imposable" htmlFor={`${uid}-inc-${p.id}`}>
+                <Field label="Revenu net imposable" htmlFor={`${uid}-inc-${p.id}`} info={INCOME_INFO}>
                   <span className="hh-amount">
                     <AmountInput
                       id={`${uid}-inc-${p.id}`}
@@ -169,7 +171,10 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                   </span>
                 </Field>
                 <div className="fld">
-                  <span className="fld-label" id={`${uid}-ceil-${p.id}`}>Plafond PER</span>
+                  <span className="fld-label-row">
+                    <span className="fld-label" id={`${uid}-ceil-${p.id}`}>Plafond PER</span>
+                    <InfoTip label="Plafond PER" text={CEILING_INFO} />
+                  </span>
                   <Segmented
                     variant="ui"
                     block
@@ -195,12 +200,6 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
             )}
           </div>
         ))}
-        <p className="fld-hint">
-          Plafond PER : ce que chacun peut déduire de son revenu en versant sur un PER. « Estimé » : 10 % des revenus,
-          au moins 4 710 € (10 % du plafond de la Sécurité sociale). « Avis d'impôt » : le montant exact, rubrique
-          « Plafond épargne retraite » de l'avis (reports des années précédentes inclus). Les versements faits après
-          70 ans ne sont plus déductibles.
-        </p>
       </fieldset>
 
       <div className="hh-row">
@@ -216,7 +215,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
             onChange={(e) => setChildren(e.target.value)}
           />
         </Field>
-        <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`}>
+        <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`} info={PARTS_INFO}>
           <input
             id={`${uid}-parts`}
             className="fld-input"
@@ -229,25 +228,17 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
           />
         </Field>
       </div>
-      <p className="fld-hint hh-parts-hint">
-        Les parts divisent le revenu avant d'appliquer le barème : 1 par adulte, ½ pour chacun des deux premiers
-        enfants, 1 à partir du troisième. Corrige-les si ta situation diffère (parent isolé, invalidité…).
-      </p>
 
       {pickedIds.length >= 2 && (
         <Check
           checked={mutualize}
           onChange={setMutualize}
-          hint="Couple marié ou pacsé : chacun peut utiliser le plafond PER que l'autre n'a pas consommé."
+          hint="Couple marié ou pacsé."
         >
           Mutualiser les plafonds PER
         </Check>
       )}
 
-      <p className="u-note">
-        Estimation : la décote, le plafonnement du quotient familial et la contribution sur les hauts revenus ne sont
-        pas pris en compte. TMI (taux marginal d'imposition) : le taux de la tranche où tombe ton dernier euro de revenu.
-      </p>
 
       {offline && <p className="fld-hint">Hors ligne : modification impossible pour l'instant.</p>}
       {error && (
@@ -302,7 +293,6 @@ export function HouseholdModal({ profiles, household, onClose, onSaved, preselec
       open
       onClose={onClose}
       title="Foyer fiscal"
-      description="Revenus, parts et plafonds PER : de quoi estimer l'impôt économisé et ce qu'il reste à verser."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>

@@ -101,9 +101,9 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
 
   if (write.reason === "foyer") {
     return (
-      <Sheet open onClose={onClose} title="Nouveau compte" description="Un compte appartient à une personne du foyer.">
+      <Sheet open onClose={onClose} title="Nouveau compte">
         <div className="pat-form">
-          <Callout>Choisis le profil qui détient ce compte : la vue foyer cumule les données sans pouvoir y écrire.</Callout>
+          <Callout>Choisis le profil qui détient ce compte.</Callout>
           <div className="pat-sheet-foot">
             {members.map((m) => (
               <Button key={m.id} variant="secondary" onClick={() => write.chooseProfile(m.id)}>Profil de {m.name}</Button>
@@ -172,9 +172,6 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
             <input className="pat-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
             <span className="pat-field-hint">Elle fixe l'échéance fiscale ({envelopeType === "assurance_vie" ? "8 ans" : "5 ans"}).</span>
           </label>
-        )}
-        {!holdsBalance && (
-          <p className="pat-field-hint">Après la création, ajoute les lignes détenues et les liquidités depuis la fiche du compte (bouton « Opération »).</p>
         )}
         {error && <p className="pat-field-error" role="alert">{error}</p>}
       </form>

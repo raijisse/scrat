@@ -113,7 +113,8 @@ describe("Patrimoine — vue foyer", () => {
     it("Bourse : les dividendes seuls, bruts et estimés", () => {
       renderAt("/patrimoine?groupe=bourse");
       const card = revenus();
-      expect(within(card).getByText("12 derniers mois · brut, estimé")).toBeInTheDocument();
+      expect(within(card).getByText("12 derniers mois")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Revenus : définition" }).getAttribute("title")).toMatch(/^Brut, estimé/);
       expect(flat(card.textContent)).toMatch(/Dividendes \d/);
       expect(within(card).queryByText(/Intérêts des livrets/)).toBeNull();
     });
@@ -122,14 +123,15 @@ describe("Patrimoine — vue foyer", () => {
       renderAt("/patrimoine?groupe=livrets");
       const card = revenus();
       expect(within(card).getByText(/Intérêts des livrets/)).toBeInTheDocument();
-      expect(within(card).getByText("Intérêts courus chaque mois, versés le 31/12.")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Revenus : définition" }).getAttribute("title")).toMatch(/versés le 31\/12/);
       expect(within(card).queryByText(/^Dividendes/)).toBeNull();
     });
 
-    it("la colonne rendement d'un livret dit son taux en vigueur", () => {
+    it("la colonne rendement d'un livret dit son taux en vigueur (daté au survol)", () => {
       renderAt("/patrimoine?groupe=livrets");
       const row = screen.getAllByRole("row").find((r) => /Livret A/.test(r.textContent ?? "") && /Camille/.test(r.textContent ?? ""))!;
-      expect(flat(row.textContent)).toMatch(/1,7 %\/an ?taux en vigueur/);
+      expect(flat(row.textContent)).toMatch(/1,7 %\/an/);
+      expect(row.querySelector(".ui-perf")?.getAttribute("title")).toMatch(/^Taux en vigueur depuis le /);
       expect(flat(row.textContent)).not.toMatch(/taux réglementé/);
     });
   });

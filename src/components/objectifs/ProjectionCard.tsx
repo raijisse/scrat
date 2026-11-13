@@ -7,7 +7,8 @@ import { monthlyRepayments } from "../../utils/propertyEquity";
 import type { RichText as RichParts } from "../../utils/richText";
 import type { LivretStream } from "../../utils/livrets";
 import { NetWorthAreaChart } from "../NetWorthAreaChart";
-import { Card, CardHeader, EmptyState, InfoTip, RichText, Segmented } from "../ui";
+import { CONTRIBUTION_LABEL, type ContributionSource } from "../../utils/plans";
+import { Card, CardHeader, Chip, EmptyState, InfoTip, RichText, Segmented } from "../ui";
 import "./ProjectionCard.css";
 
 type Horizon = "12" | "24" | "36" | "60" | "120";
@@ -40,6 +41,9 @@ interface Props {
   /** Livrets réglementés : avec un taux supposé, ils gardent le leur. */
   livrets?: LivretStream[];
   currency: string;
+  /** D'où viennent les apports (plans actifs ou rythme moyen) et l'écart
+   *  mensuel des plans sur le rythme moyen des comptes concernés. */
+  contributions?: { source: ContributionSource; delta: number };
 }
 
 /** Ce que l'effet marché exclut, derrière l'icône. */
@@ -55,7 +59,7 @@ const monthYear = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(
  * taux (les livrets au leur, plafond compris), la bande verte étant la part
  * des intérêts composés.
  */
-export function ProjectionCard({ data, netWorth, projection, rate, livrets, currency }: Props) {
+export function ProjectionCard({ data, netWorth, projection, rate, livrets, currency, contributions = { source: "pace", delta: 0 } }: Props) {
   const [horizon, setHorizonState] = useState<Horizon>(readHorizon);
   const setHorizon = (h: Horizon) => {
     setHorizonState(h);
@@ -71,7 +75,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
 
   const proj = useMemo(() => {
     if (rate === null) {
-      const p = projectLinear(trend, months);
+      const p = projectLinear(trend, months, new Date(), contributions.delta);
       return p && { points: p.points, monthly: p.monthlyRate };
     }
     const p = projectCompound(data.history, months, {
@@ -82,7 +86,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
       livrets,
     });
     return p && { points: p.points, monthly: p.monthlyContribution };
-  }, [rate, trend, months, data, netWorth, projection, livrets]);
+  }, [rate, trend, months, data, netWorth, projection, livrets, contributions.delta]);
 
   const implied = useMemo(() => impliedReturn(data), [data]);
 
@@ -97,10 +101,12 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
   const end = proj?.points[proj.points.length - 1];
   const headline: RichParts | null = end
     ? rate === null
-      ? [
-          `≈ `, { money: end.total }, ` en ${monthYear(end.date)} au rythme des 12 derniers mois (`,
-          { money: proj!.monthly, signed: true }, `/mois, comptes ajoutés exclus).`,
-        ]
+      ? contributions.source === "pace"
+        ? [
+            `≈ `, { money: end.total }, ` en ${monthYear(end.date)} au rythme des 12 derniers mois (`,
+            { money: proj!.monthly, signed: true }, `/mois, comptes ajoutés exclus).`,
+          ]
+        : [`≈ `, { money: end.total }, ` en ${monthYear(end.date)} à `, { money: proj!.monthly, signed: true }, `/mois.`]
       : [
           `≈ `, { money: end.total }, ` en ${monthYear(end.date)} avec ${fmtPct(rate, { ratio: true })}/an : versements `,
           { money: proj!.monthly, signed: true }, `/mois, dont `,
@@ -113,7 +119,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
     <Card className="proj-card">
       <CardHeader
         title="Projection du patrimoine"
-        sub={
+        info={
           rate === null
             ? "Tendance des 12 derniers mois, prolongée."
             : livrets?.length
@@ -133,8 +139,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
         <EmptyState
           compact
           icon="trend"
-          title="Pas encore assez d'historique"
-          body="Il faut au moins 3 mois de relevés."
+          title="Projection dès 3 mois de relevés."
         />
       ) : (
         <>
@@ -149,6 +154,9 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
               <RichText parts={headline} currency={currency} />
             </p>
           )}
+          <Chip size="sm" variant={contributions.source === "pace" ? "neutral" : "violet"} className="proj-source">
+            {CONTRIBUTION_LABEL[contributions.source]}
+          </Chip>
         </>
       )}
       <p className="u-note proj-implied">
@@ -157,8 +165,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
         ) : (
           <>
             Effet marché sur 12 mois :{" "}
-            <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span> du
-            patrimoine financier moyen
+            <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span>
             {rate !== null && <> · hypothèse {fmtPct(rate, { ratio: true })}/an</>}
             {"\u00a0"}
             <InfoTip label="Effet marché sur 12 mois" text={IMPLIED_INFO} />

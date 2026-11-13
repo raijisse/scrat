@@ -350,6 +350,17 @@ pub(crate) fn drop_loans_where(data: &mut AppData, gone: impl Fn(&crate::loans::
     data.loan_insurance_periods.retain(|p| !ids.contains(&p.loan_id));
 }
 
+/// Retire les versements programmés choisis et leurs échéances enregistrées
+/// (les opérations confirmées restent au journal).
+pub(crate) fn drop_plans_where(data: &mut AppData, gone: impl Fn(&crate::plans::RecurringPlan) -> bool) {
+    let ids: Vec<String> = data.plans.iter().filter(|p| gone(p)).map(|p| p.id.clone()).collect();
+    if ids.is_empty() {
+        return;
+    }
+    data.plans.retain(|p| !ids.contains(&p.id));
+    data.plan_occurrences.retain(|o| !ids.contains(&o.plan_id));
+}
+
 pub fn add_property_update(
     store: &dyn Store,
     profile: &str,
@@ -439,7 +450,9 @@ pub fn delete_position(store: &dyn Store, profile: &str, position_id: &str) -> R
         if !uow.data(profile)?.positions.iter().any(|p| p.id == position_id) {
             return Ok(false);
         }
-        uow.data_mut(profile)?.positions.retain(|p| p.id != position_id);
+        let data = uow.data_mut(profile)?;
+        data.positions.retain(|p| p.id != position_id);
+        drop_plans_where(data, |p| p.position_id.as_deref() == Some(position_id));
         Ok(true)
     })
 }
@@ -456,6 +469,7 @@ pub fn delete_account(store: &dyn Store, profile: &str, account_id: &str) -> Res
         data.entries.retain(|e| e.account_id != account_id);
         data.positions.retain(|p| p.account_id != account_id);
         data.operations.retain(|o| o.account_id.as_deref() != Some(account_id));
+        drop_plans_where(data, |p| p.account_id == account_id);
         let suffix = format!("_{account_id}");
         data.portfolio_snapshots.retain(|k, _| {
             !(k.len() == 8 + account_id.len() && k.as_bytes().get(7) == Some(&b'_') && k.ends_with(&suffix))

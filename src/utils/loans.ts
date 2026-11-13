@@ -183,12 +183,13 @@ export function loanView(loan: LoanCore, adjustments: LoanAdjustment[], insuranc
 
 /** Échéance régulière (capital + intérêts) d'un prêt saisi : l'aperçu du formulaire. */
 export function previewPayment(fields: LoanFields): number {
-  return amortize({ id: "", ...fields }, []).regular;
+  return amortize({ ...fields, id: "" }, []).regular;
 }
 
 /** Assurance de la première échéance d'une période saisie (aperçu du formulaire). */
 export function previewInsurance(fields: LoanFields, period: InsuranceFields): number {
-  const rows = amortize({ id: "", ...fields }, [{ id: "", loan_id: "", ...period }]).rows;
+  // L'id en dernier : un prêt enregistré garderait sinon le sien, que la période (loan_id "") ne vise pas.
+  const rows = amortize({ ...fields, id: "" }, [{ id: "", loan_id: "", ...period }]).rows;
   return rows.find((row) => row.date >= period.start_date)?.insurance ?? rows[0]?.insurance ?? 0;
 }
 

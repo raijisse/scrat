@@ -5,6 +5,7 @@
 //! dans `ops.rs`.
 
 pub use crate::loans::{Loan, LoanAdjustment, LoanInsurancePeriod};
+pub use crate::plans::{FeeModel, OccurrenceStatus, PlanKind, PlanOccurrence, RecurringPlan};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -395,7 +396,8 @@ pub struct Operation {
 /// v2 : journal des opérations (`operations`, `operation_id`).
 /// v3 : prêts (`loans`, `loan_adjustments`, `loan_insurance_periods`), CRD
 /// d'un relevé facultatif.
-pub const SCHEMA_VERSION: u32 = 3;
+/// v4 : versements programmés (`plans`, `plan_occurrences`).
+pub const SCHEMA_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -440,6 +442,12 @@ pub struct AppData {
     pub loan_adjustments: Vec<LoanAdjustment>,
     #[serde(default)]
     pub loan_insurance_periods: Vec<LoanInsurancePeriod>,
+    /// Versements programmés et DCA (v4), dans leur ordre.
+    #[serde(default)]
+    pub plans: Vec<RecurringPlan>,
+    /// Échéances confirmées ou passées (v4) ; les dues sont calculées.
+    #[serde(default)]
+    pub plan_occurrences: Vec<PlanOccurrence>,
 }
 
 fn default_property_share() -> f64 {
@@ -486,6 +494,8 @@ impl AppData {
             loans: vec![],
             loan_adjustments: vec![],
             loan_insurance_periods: vec![],
+            plans: vec![],
+            plan_occurrences: vec![],
         }
     }
 
@@ -520,6 +530,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 0 → 1: the key did not exist yet; nothing else changed.
     // 1 → 2: `operations` and `operation_id` start empty (serde defaults).
     // 2 → 3: no loan yet, and every stored `crd` is a number (Some).
+    // 3 → 4: no recurring plan yet (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1090,8 +1101,38 @@ mod tests {
         let v2 = r#"{"schema_version":2,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","operations":[]}"#;
         let mut d: AppData = serde_json::from_str(v2).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 3);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.loans.is_empty() && d.loan_adjustments.is_empty() && d.loan_insurance_periods.is_empty());
+    }
+
+    #[test]
+    fn a_v3_data_file_reads_as_v4_without_plans() {
+        let v3 = r#"{"schema_version":3,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","operations":[],"loans":[]}"#;
+        let mut d: AppData = serde_json::from_str(v3).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 4);
+        assert!(d.plans.is_empty() && d.plan_occurrences.is_empty());
+    }
+
+    #[test]
+    fn a_plan_and_its_occurrences_round_trip_with_optional_fields_left_out() {
+        let json = r#"{"id":"p","account_id":"pea","kind":"buy","amount":100.0,"day_of_month":0,"start_date":"2026-01-31"}"#;
+        let plan: RecurringPlan = serde_json::from_str(json).unwrap();
+        assert!(!plan.paused && plan.end_date.is_none() && plan.position_id.is_none());
+        assert_eq!(plan.fees, FeeModel::default());
+        let written = serde_json::to_value(&plan).unwrap();
+        assert!(written.get("end_date").is_none() && written.get("position_id").is_none());
+        assert_eq!(written["fees"], serde_json::json!({"fixed": 0.0, "pct": 0.0, "min": 0.0}));
+        let skipped = PlanOccurrence {
+            plan_id: "p".into(),
+            date: NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(),
+            status: OccurrenceStatus::Skipped,
+            operation_id: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&skipped).unwrap(),
+            serde_json::json!({"plan_id": "p", "date": "2026-01-31", "status": "skipped"})
+        );
     }
 
     #[test]

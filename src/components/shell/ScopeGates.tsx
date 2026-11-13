@@ -84,7 +84,7 @@ export function ProfileRequired({ title, children }: { title: string; children: 
   return (
     <ChooseProfilePanel
       title={title}
-      body="Cette page se consulte pour l'instant profil par profil. Choisis le profil à afficher."
+      body="Choisis le profil à afficher."
       candidates={members}
     />
   );

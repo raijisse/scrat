@@ -151,6 +151,8 @@ describe("Fiche bien — prêt", () => {
     fireEvent.change(within(sheet).getByLabelText("Date d'effet"), { target: { value: "2026-12-05" } });
     fireEvent.click(within(sheet).getByRole("tab", { name: "Taux sur le restant dû" }));
     fireEvent.change(within(sheet).getByLabelText("Taux annuel (%)"), { target: { value: "0,08" } });
+    // 0,08 %/an des 197 876,96 € dus avant l'échéance du 5 déc. 2026, pas 0 (le prêt enregistré a son id).
+    expect(flat(sheet.textContent)).toContain(eur(13.19, 2));
     await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
     expect(writes()).toEqual([["add_loan_insurance", {
       profileId: "camille", loanId: "pret",

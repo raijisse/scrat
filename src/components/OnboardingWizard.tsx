@@ -102,7 +102,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
         {step === "welcome" && (
           <div className="ob-step">
             <h1 className="ob-title">Bienvenue dans Scrat</h1>
-            <p className="ob-lead">Ce que tu épargnes, ce que ça rapporte, ce que l'impôt y change. Trois minutes pour démarrer.</p>
+            <p className="ob-lead">Trois minutes pour démarrer.</p>
             {needsProfile && profiles.length === 0 ? (
               <FirstProfileForm busy={busy} error={profileError} submitLabel="C'est parti" onSubmit={createFirstProfiles} />
             ) : (
@@ -116,7 +116,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
         {step === "accounts" && (
           <div className="ob-step">
             <h2 className="ob-title">Tes comptes</h2>
-            <p className="ob-lead">Livrets, PEA, assurance-vie… avec leur valeur d'aujourd'hui. Les détails viendront plus tard.</p>
+            <p className="ob-lead">Avec leur valeur d'aujourd'hui.</p>
             <ul className="ob-accounts">
               {accounts.map((a) => {
                 const type = a.asset_class === "crypto" ? "Crypto" : ENVELOPE_LABELS[a.envelope_type];
@@ -150,7 +150,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
         {step === "foyer" && (
           <div className="ob-step">
             <h2 className="ob-title">Foyer fiscal</h2>
-            <p className="ob-lead">Optionnel. Pour estimer l'impôt économisé par le PER et suivre tes plafonds.</p>
+            <p className="ob-lead">Optionnel.</p>
             <HouseholdForm
               profiles={profiles}
               household={null}
@@ -171,7 +171,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
             onSubmit={(e) => { e.preventDefault(); void finishObjective(); }}
           >
             <h2 className="ob-title">Objectif long terme</h2>
-            <p className="ob-lead">Optionnel. Le patrimoine que tu vises, et pour quand.</p>
+            <p className="ob-lead">Optionnel.</p>
             <div className="ob-row">
               <Field label="Montant visé" htmlFor={`${uid}-obj`}>
                 <span className="hh-amount">

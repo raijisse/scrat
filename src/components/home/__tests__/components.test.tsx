@@ -98,7 +98,7 @@ describe("GrowthBreakdown", () => {
 });
 
 describe("PointCta", () => {
-  const summary = { month: "novembre", accounts: 0, properties: 0, total: 0, minutes: 1 };
+  const summary = { month: "novembre", accounts: 0, properties: 0, total: 0 };
   it("point du mois fait : plus de bouton, le prochain rendez-vous", () => {
     render(
       <MemoryRouter>
@@ -106,7 +106,7 @@ describe("PointCta", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("heading", { name: "Point de novembre fait" })).toBeInTheDocument();
-    expect(screen.getByText(/Prochain point début décembre/)).toBeInTheDocument();
+    expect(screen.getByText(/Prochain point début décembre 2026/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Commencer/ })).toBeNull();
   });
 });
