@@ -1309,7 +1309,11 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
     let app = match dist_dir {
         Some(dir) => {
             let index = dir.join("index.html");
-            api.fallback_service(ServeDir::new(&dir).fallback(ServeFile::new(&index)))
+            // Fichiers versionnés : jamais l'index à leur place (404). Sinon une page restée ouverte sur
+            // une version précédente reçoit du HTML pour son script et reste blanche après un déploiement.
+            api.nest_service("/assets", ServeDir::new(dir.join("assets")))
+                .fallback_service(ServeDir::new(&dir).fallback(ServeFile::new(&index)))
+                .layer(middleware::from_fn(static_cache_headers))
         }
         None => api,
     };
@@ -1321,6 +1325,25 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
     app.layer(cors)
 }
+
+/// En-têtes de cache des fichiers du front (l'API n'est pas touchée) : les fichiers versionnés de
+/// `/assets` sont immuables ; l'index et la page servie à sa place sont revérifiés à chaque visite,
+/// pour qu'un déploiement soit vu tout de suite (Safari garde sinon l'ancien index).
+async fn static_cache_headers(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_owned();
+    let mut res = next.run(req).await;
+    if path.starts_with("/api/") || path == "/healthz" {
+        return res;
+    }
+    let value = if path.starts_with("/assets/") && res.status().is_success() {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static(value));
+    res
+}
+
 
 // ---------------------------------------------------------------------------
 // Public: run the web server until a shutdown signal
@@ -1445,6 +1468,40 @@ mod tests {
         fn router(&self, token: &str) -> Router {
             build_router(token.to_string(), self.ctx.clone(), None)
         }
+    }
+
+    #[tokio::test]
+    async fn front_files_cache_headers_and_missing_asset_is_a_404() {
+        let t = TestServer::new("front-cache");
+        let dist = t.dir.path().join("dist");
+        std::fs::create_dir_all(dist.join("assets")).unwrap();
+        std::fs::write(dist.join("index.html"), "<html>index</html>").unwrap();
+        std::fs::write(dist.join("assets/index-new.js"), "console.log(1)").unwrap();
+        let app = build_router("tok".into(), t.ctx.clone(), Some(dist));
+        let get = |uri: &str| {
+            let app = app.clone();
+            let req = axum::http::Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            async move { app.oneshot(req).await.unwrap() }
+        };
+        let cc = |r: &Response| r.headers().get("cache-control").map(|v| v.to_str().unwrap().to_string());
+
+        let asset = get("/assets/index-new.js").await;
+        assert_eq!(asset.status(), StatusCode::OK);
+        assert_eq!(cc(&asset).as_deref(), Some("public, max-age=31536000, immutable"));
+
+        // Ancien fichier d'un front précédent : une vraie 404, pas l'index en HTML.
+        let old = get("/assets/index-old.js").await;
+        assert_eq!(old.status(), StatusCode::NOT_FOUND);
+        assert_eq!(cc(&old).as_deref(), Some("no-cache"));
+
+        for uri in ["/", "/patrimoine/biens/abc"] {
+            let page = get(uri).await;
+            assert_eq!(page.status(), StatusCode::OK, "{uri}");
+            assert_eq!(cc(&page).as_deref(), Some("no-cache"), "{uri}");
+        }
+        // L'API garde ses propres en-têtes.
+        let api = get("/api/profiles").await;
+        assert!(cc(&api).is_none());
     }
 
     /// Registers a profile the way the onboarding does: a fresh install has
