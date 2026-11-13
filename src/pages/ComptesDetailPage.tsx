@@ -26,7 +26,7 @@ import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
 } from "../utils/accountRows";
-import { exitTaxes, exitTexts } from "../utils/exitTax";
+import { SOCIAL_RATE, exitTaxes, exitTexts } from "../utils/exitTax";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
@@ -215,8 +215,20 @@ export function ComptesDetailPage() {
   ];
   if (exitTax?.estimated) {
     const t = exitTexts(exitTax, account.envelope_type);
+    // PEA de moins de 5 ans : à plus-value égale, l'impôt tombe aux prélèvements sociaux à l'échéance.
+    const atMaturity =
+      exitTax.regime === "pfu" && (account.envelope_type === "pea" || account.envelope_type === "pea_pme") && maturity?.date
+        ? { date: fmtDate(maturity.date, "long"), tax: Math.max(0, exitTax.gain) * SOCIAL_RATE }
+        : null;
     kpis.push(
-      { label: "Impôt si retrait total", value: <Money value={exitTax.tax} currency={app.currency} size="lg" />, sub: `${t.rule} · estimé`, info: t.why },
+      {
+        label: "Impôt si retrait total",
+        value: <Money value={exitTax.tax} currency={app.currency} size="lg" />,
+        sub: atMaturity ? <><Money value={atMaturity.tax} currency={app.currency} /> dès le {atMaturity.date}</> : `${t.rule} · estimé`,
+        info: atMaturity
+          ? `${t.why} Dès le ${atMaturity.date} (5 ans) : prélèvements sociaux seuls, ${fmtPct(SOCIAL_RATE * 100, { decimals: 1 })}, à plus-value égale.`
+          : t.why,
+      },
       {
         label: "Valeur nette de sortie",
         value: <Money value={balance - exitTax.tax} currency={app.currency} size="lg" />,

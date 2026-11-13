@@ -90,6 +90,14 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     expect(kpi("Valeur nette de sortie")).not.toMatch(/toucherait/);
   });
 
+  it("PEA de moins de 5 ans : l'impôt d'aujourd'hui, et celui dès l'échéance sur une ligne", () => {
+    app = { ...app, maturities: app.maturities.map((m) => (m.account_id === "pea" ? { ...m, matured: false, maturity_date: "2027-03-15", months_remaining: 16 } : m)) };
+    renderAt("pea");
+    expect(kpi("Impôt si retrait total")).toMatch(/1 86[12]/);
+    expect(kpi("Impôt si retrait total")).toMatch(/1 103 ?€ dès le 15 mars 2027/);
+    expect(flat(screen.getByRole("button", { name: "Impôt si retrait total : définition" }).getAttribute("title"))).toMatch(/Dès le 15 mars 2027 \(5 ans\) : prélèvements sociaux seuls, 18,6 %/);
+  });
+
   it("rendement suivi (XIRR serveur), sans note de bas de carte qui le commente", () => {
     renderAt("pea");
     expect(screen.getAllByText("+39,0 %").length).toBeGreaterThan(0);
