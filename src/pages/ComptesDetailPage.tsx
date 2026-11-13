@@ -232,7 +232,10 @@ export function ComptesDetailPage() {
       {
         label: "Valeur nette de sortie",
         value: <Money value={balance - exitTax.tax} currency={app.currency} size="lg" />,
-        info: `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`,
+        ...(atMaturity && { sub: <><Money value={balance - atMaturity.tax} currency={app.currency} /> dès le {atMaturity.date}</> }),
+        info: atMaturity
+          ? `Ce que ${owner.name} toucherait en clôturant, impôt déduit. Dès le ${atMaturity.date}, à valeur égale.`
+          : `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`,
       },
     );
   } else if (exitTax?.reason === "tmi") {

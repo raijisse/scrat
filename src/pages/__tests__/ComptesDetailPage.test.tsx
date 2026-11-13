@@ -95,6 +95,8 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     renderAt("pea");
     expect(kpi("Impôt si retrait total")).toMatch(/1 86[12]/);
     expect(kpi("Impôt si retrait total")).toMatch(/1 103 ?€ dès le 15 mars 2027/);
+    // Valeur nette de sortie : 23 603 € de solde − 1 103 € de prélèvements sociaux.
+    expect(kpi("Valeur nette de sortie")).toMatch(/22 500 ?€ dès le 15 mars 2027/);
     expect(flat(screen.getByRole("button", { name: "Impôt si retrait total : définition" }).getAttribute("title"))).toMatch(/Dès le 15 mars 2027 \(5 ans\) : prélèvements sociaux seuls, 18,6 %/);
   });
 
