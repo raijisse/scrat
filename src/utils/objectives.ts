@@ -237,7 +237,7 @@ export function goalModel({ target, netWorth, projection, properties, propertyUp
       ? computeMonthlyContributions(projection) - ls.reduce((t, l) => t + l.monthly, 0)
       : computeSavingsMonthlyGrowth(projection),
     realEstateStart: netWorth?.total_equity ?? 0,
-    realEstateMonthly: monthlyRepayments({ properties, property_updates: propertyUpdates, loans }, localIsoDate(now)),
+    realEstateMonthly: monthlyRepayments({ properties, property_updates: propertyUpdates, loans }, localIsoDate(now), undefined, true),
     target: target.amount,
     annualRate: r,
     livrets: ls,

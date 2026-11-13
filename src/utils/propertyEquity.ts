@@ -254,8 +254,19 @@ export function crdMonthlyDrop(updates: PropertyUpdate[]): number {
  * total) ; un bien sans prêt garde la pente de ses relevés jusqu'à un CRD nul.
  * Vide si rien n'est remboursé.
  */
-export function monthlyRepayments(data: EquityData, today = todayLocalIso(), horizon = MAX_PROJECTION_MONTHS): number[] {
+export function monthlyRepayments(
+  data: EquityData,
+  today = todayLocalIso(),
+  horizon = MAX_PROJECTION_MONTHS,
+  /** Mois du calendrier : le 1er = de aujourd'hui à la fin du mois en cours, puis un mois civil
+   *  chacun. Les objectifs avancent ainsi (fin d'année) : sinon l'échéance de janvier tombe dans
+   *  l'année en cours. Sans : des mois glissants depuis aujourd'hui (courbe projetée). */
+  calendar = false,
+): number[] {
   const out: number[] = [];
+  const [ty, tm] = today.split("-").map(Number);
+  const monthEnd = (k: number) => new Date(Date.UTC(ty, tm - 1 + k, 0)).toISOString().slice(0, 10);
+  const bound = (k: number) => (k === 0 ? today : calendar ? monthEnd(k) : addMonths(today, k));
   const add = (k: number, amount: number) => {
     while (out.length < k) out.push(0);
     out[k - 1] += amount;
@@ -265,8 +276,8 @@ export function monthlyRepayments(data: EquityData, today = todayLocalIso(), hor
     if (loans.length) {
       const end = loans.reduce((m, l) => (l.view.end_date > m ? l.view.end_date : m), today);
       let before = loansCrdAt(loans, today);
-      for (let k = 1; k <= horizon && addMonths(today, k - 1) <= end; k++) {
-        const after = loansCrdAt(loans, addMonths(today, k));
+      for (let k = 1; k <= horizon && bound(k - 1) <= end; k++) {
+        const after = loansCrdAt(loans, bound(k));
         add(k, p.share * (before - after));
         before = after;
       }

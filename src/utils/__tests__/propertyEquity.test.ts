@@ -115,6 +115,14 @@ describe("propertyEquity — capital remboursé à venir (projections)", () => {
     expect(plan[plan.length - 1]).toBeGreaterThan(plan[0]); // l'amortissement s'accélère
     expect(plan.reduce((t, x) => t + x, 0)).toBeCloseTo(scheduled(TODAY) * 0.5, 2);
   });
+  it("mois du calendrier : le mois en cours n'a que ses échéances restantes, l'année ne prend pas celle de janvier", () => {
+    // Le 12 novembre, échéances le 5 : rien d'ici fin novembre, celle du 5 décembre en décembre.
+    const plan = monthlyRepayments(withLoan, TODAY, undefined, true);
+    expect(plan[0]).toBe(0);
+    expect(plan[1]).toBeCloseTo((scheduled("2026-11-30") - scheduled("2026-12-31")) * 0.5, 6);
+    expect(plan[0] + plan[1]).toBeCloseTo((scheduled(TODAY) - scheduled("2026-12-31")) * 0.5, 6);
+    expect(plan.reduce((t, x) => t + x, 0)).toBeCloseTo(scheduled(TODAY) * 0.5, 2);
+  });
   it("sans prêt : la pente des relevés, jusqu'à un CRD nul", () => {
     const plan = monthlyRepayments({ properties: [house], property_updates: ups }, TODAY);
     expect(new Set(plan.slice(0, -1).map((x) => Math.round(x * 100))).size).toBe(1);
