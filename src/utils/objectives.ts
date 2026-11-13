@@ -49,6 +49,8 @@ export interface AnnualTotal extends Omit<AnnualRow, "accountId" | "label" | "ba
   beyond: number;
   /** Comptes qui dépassent leur cible pendant l'année (libellés). */
   beyondLabels: string[];
+  /** Date de la base : null = 1er janvier ; « mixed » = comptes entrés dans le suivi à des dates différentes. */
+  baseSince: string | null | "mixed";
 }
 
 export interface AnnualSummary {
@@ -103,10 +105,12 @@ export function annualObjectives(data: AnnualData, year: number): AnnualSummary 
   const saved = sum((r) => r.saved);
   const beyondLabels = withGoal.filter((r) => r.current > r.target && r.current > r.base).map((r) => r.label);
   const reached = remaining <= 0;
+  const sinces = new Set(withGoal.map((r) => r.baseSince));
+  const baseSince = sinces.size === 1 ? [...sinces][0] : "mixed";
   return {
     rows,
     total: {
-      target, base, current, done, saved, planned, remaining, counted, beyond: done - counted, beyondLabels,
+      target, base, current, done, saved, planned, remaining, counted, beyond: done - counted, beyondLabels, baseSince,
       pct: planned > 0 ? (counted / planned) * 100 : null,
       reached,
     },

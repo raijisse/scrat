@@ -3,7 +3,7 @@ import { roundParts } from "../utils/growth";
 
 /** « Livret A », « LEP et PEA », « LEP, PEA et AV ». */
 const joinLabels = (l: string[]) => (l.length <= 1 ? l[0] ?? "" : `${l.slice(0, -1).join(", ")} et ${l[l.length - 1]}`);
-import { fmtPct } from "../utils/format";
+import { fmtDate, fmtPct } from "../utils/format";
 import { Card, CardFoot, CardHeader, EmptyState, Gauge, Legend, Money, StackedBar } from "./ui";
 import "./AnnualTargetCard.css";
 
@@ -52,7 +52,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         size={10}
         label={`Objectif ${year}`}
         start={progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 }))}
-        end={<>base au 1er janvier {year} : <Money value={total.base} currency={currency} /></>}
+        end={<>{baseLabel(total.baseSince, year)} : <Money value={total.base} currency={currency} /></>}
       />
       {beyond !== 0 && (
         <p className="annual-beyond">
@@ -115,4 +115,11 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
       </CardFoot>
     </Card>
   );
+}
+
+/** La base n'est au 1er janvier que si tous les comptes étaient suivis à cette date. */
+function baseLabel(since: string | null | "mixed", year: number): string {
+  if (since === null) return `base au 1er janvier ${year}`;
+  if (since === "mixed") return "base à l'entrée dans le suivi";
+  return `base au ${fmtDate(since, "long")}`;
 }

@@ -112,15 +112,17 @@ export function accountPeriod(
   const start = valueAt(series, from);
   const end = valueAt(series, to);
   const first = series[0].date;
+  const added = from < first && first <= to;
   let versements = 0;
-  let sameDayAsStart = 0;
+  let preStart = 0;
   for (const e of entries) {
     if (e.account_id !== accountId) continue;
     if (e.date > from && e.date <= to) versements += e.contribution;
-    if (e.date === first) sameDayAsStart += e.contribution;
+    // Versé dans ]from, first] : déjà dans la première valeur (le serveur fait entrer le compte à son
+    // premier point, cf. grounded_from). Il reste de l'épargne, et sort donc du montant « ajouté ».
+    if (added && e.date > from && e.date <= first) preStart += e.contribution;
   }
-  const added = from < first && first <= to;
-  const ajoute = added ? series[0].total - sameDayAsStart : 0;
+  const ajoute = added ? series[0].total - preStart : 0;
   return { start, end, versements, ajoute, marche: end - start - versements - ajoute, addedOn: added ? first : null };
 }
 
@@ -225,13 +227,16 @@ export function apportsSeries(data: Data, from: string, to: string, today = toda
     const s = data.account_history[acc.id];
     if (!s?.length) continue;
     const first = s[0].date;
-    let sameDay = 0;
+    const added = from < first && first <= to;
+    let preStart = 0;
     for (const e of data.entries) {
       if (e.account_id !== acc.id) continue;
-      if (e.date > from && e.date <= to) events.push({ date: e.date, amount: e.contribution });
-      if (e.date === first) sameDay += e.contribution;
+      // Un versement d'avant l'entrée du compte dans la courbe est daté de cette entrée : sinon la
+      // bande des apports devance la valeur du compte.
+      if (e.date > from && e.date <= to) events.push({ date: added && e.date < first ? first : e.date, amount: e.contribution });
+      if (added && e.date > from && e.date <= first) preStart += e.contribution;
     }
-    if (from < first && first <= to) events.push({ date: first, amount: s[0].total - sameDay });
+    if (added) events.push({ date: first, amount: s[0].total - preStart });
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
 
