@@ -257,10 +257,10 @@ export function UltimateTargetCard({
               }}
             />
             <span className="goal-switch-track" aria-hidden="true" />
-            Intérêts composés
+            Rendement supposé
           </label>
           <InfoTip
-            label="Intérêts composés"
+            label="Rendement supposé"
             text={
               interestOn
                 ? livrets?.length

@@ -111,7 +111,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
           `≈ `, { money: end.total }, ` en ${monthYear(end.date)} avec ${fmtPct(rate, { ratio: true })}/an : versements `,
           { money: proj!.monthly, signed: true }, `/mois, dont `,
           { money: end.total - ((end as { contributed?: number }).contributed ?? end.total) },
-          ` d'intérêts composés.`,
+          ` de gains futurs.`,
         ]
     : null;
 
@@ -147,7 +147,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
           <ul className="proj-legend" aria-hidden="true">
             <li><i className="proj-sw proj-sw--past" />Patrimoine</li>
             <li><i className="proj-sw proj-sw--proj" />Projection</li>
-            {rate !== null && <li><i className="proj-sw proj-sw--band" />Intérêts composés</li>}
+            {rate !== null && <li><i className="proj-sw proj-sw--band" />Gains futurs</li>}
           </ul>
           {headline && (
             <p className="proj-headline">

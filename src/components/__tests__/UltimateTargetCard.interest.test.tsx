@@ -36,7 +36,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
         interestRate={0.03}
       />,
     );
-    fireEvent.click(screen.getByRole("switch", { name: "Intérêts composés" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Rendement supposé" }));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith(
         "set_projection_interest",
@@ -61,7 +61,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
     );
 
     // État initial : toggle décoché, donc le slider n'est pas affiché.
-    expect(screen.getByRole("switch", { name: "Intérêts composés" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Rendement supposé" })).not.toBeChecked();
     expect(screen.queryByRole("slider")).toBeNull();
 
     // Le profil change → AppDataContext recharge de nouvelles valeurs, mais la
@@ -80,7 +80,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
       />,
     );
 
-    expect(screen.getByRole("switch", { name: "Intérêts composés" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Rendement supposé" })).toBeChecked();
     expect(screen.getByRole("slider")).toHaveValue("5");
   });
 
@@ -100,7 +100,7 @@ describe("UltimateTargetCard — intérêts composés", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("switch", { name: "Intérêts composés" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Rendement supposé" }));
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith(
@@ -127,6 +127,6 @@ describe("UltimateTargetCard — intérêts composés", () => {
       />,
     );
     expect(screen.getByRole("slider", { name: /placements/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Intérêts composés : définition" })).toHaveAttribute("title", "Placements au taux choisi, livrets à leur taux, hors immobilier.");
+    expect(screen.getByRole("button", { name: "Rendement supposé : définition" })).toHaveAttribute("title", "Placements au taux choisi, livrets à leur taux, hors immobilier.");
   });
 });
