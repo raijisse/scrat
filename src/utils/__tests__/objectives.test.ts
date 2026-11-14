@@ -113,10 +113,11 @@ describe("goalSentence (calc09)", () => {
   const now = new Date(2026, 10, 12);
   it("une phrase : date d'atteinte, mode, et écart à l'échéance", () => {
     expect(goalSentence({ paceMonths: 20, deadlineMonths: 45, rate: null, now }).text).toBe(
-      "Atteint vers juil. 2028 au rythme actuel, 2 ans 1 mois avant l'échéance (août 2030).",
+      // L'échéance est affichée à côté de la phrase : pas redite entre parenthèses.
+      "Atteint vers juil. 2028 au rythme actuel, 2 ans 1 mois avant l'échéance.",
     );
     expect(goalSentence({ paceMonths: 60, deadlineMonths: 45, rate: 0.04, rateLabel: "4 %/an", now })).toEqual({
-      text: "Atteint vers nov. 2031 avec 4 %/an, 15 mois après l'échéance (août 2030).",
+      text: "Atteint vers nov. 2031 avec 4 %/an, 15 mois après l'échéance.",
       tone: "late",
     });
     expect(goalSentence({ paceMonths: 20, deadlineMonths: null, rate: null, now }).text).toBe("Atteint vers juil. 2028 au rythme actuel.");
