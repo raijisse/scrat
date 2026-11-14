@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-
 import { useAppData } from "../AppDataContext";
 import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { coDeclarantIds } from "../components/patrimoine/coOwners";
-import { Avatar, Button, Card, CardHeader, Chip, DataTable, EmptyState, Glyph, KeyValueList, KpiStrip, Money, PageHeader, type Column } from "../components/ui";
+import { Avatar, Button, Card, CardHeader, Chip, DataTable, EmptyState, Glyph, KeyValueList, KpiStrip, Money, PageHeader, WithInfo, type Column } from "../components/ui";
 import { patrimoinePath, propertyPath } from "../components/shell/routes";
 import { PropertyUpdateSheet } from "../components/PropertyForm";
 import { useOwners } from "../components/patrimoine/AccountCells";
@@ -117,7 +117,7 @@ export function PropertyDetailPage() {
     return (
       <Chip key={h.profileId} className="acct-chip-owner">
         <Avatar name={o.name} size={22} variant={o.variant} />
-        {holders.length > 1 || isFoyer ? `${o.name} · ${fmtPct(h.share * 100, { decimals: 0 })}` : `Ta part : ${fmtPct(h.share * 100, { decimals: 0 })}`}
+        {`${o.name} · ${fmtPct(h.share * 100, { decimals: 0 })}`}
       </Chip>
     );
   });
@@ -156,8 +156,12 @@ export function PropertyDetailPage() {
     if (!mine && isFoyer && kept[0]) navigate(propertyPath(`${kept[0].profile_id}:${kept[0].property_id}`), { replace: true });
   };
 
+  // En foyer, le bouton bascule directement sur le profil de la copie affichée : il le nomme.
+  const copyOwner = splitScopedId(property.id)?.profileId;
   const chooseProfile = write.reason === "foyer" ? (
-    <Button variant="primary" icon="users" onClick={() => write.chooseProfile(splitScopedId(property.id)?.profileId)}>{write.chooseLabel}</Button>
+    <Button variant="primary" icon="users" onClick={() => write.chooseProfile(copyOwner)}>
+      {copyOwner ? `Profil de ${owners(copyOwner).name}` : write.chooseLabel}
+    </Button>
   ) : undefined;
   const action = write.canWrite && writeId ? (
     <Button variant="primary" icon="pencil" onClick={() => setUpdating(true)}>Mettre à jour</Button>
@@ -167,12 +171,13 @@ export function PropertyDetailPage() {
 
   // Ces montants valent pour tout le bien, la part nette pour sa quote-part.
   const whole = share < 1 ? " · bien entier" : "";
+  const partNetteInfo = "Part détenue × (valeur − restant dû).";
 
   const columns: Column<PropertyUpdate>[] = [
     { key: "date", header: "Date", width: "24%", render: (u) => fmtDate(u.date) },
     { key: "valeur", header: <span title="Valeur estimée du bien">Valeur</span>, numeric: true, width: "24%", render: (u) => <Money value={u.estimated_value} currency={app.currency} /> },
     { key: "crd", header: <span title="Capital restant dû">Restant dû</span>, numeric: true, width: "22%", render: (u) => <Money value={statementCrd(u)} currency={app.currency} /> },
-    { key: "paye", header: "Payé", numeric: true, width: "10%", hideBelow: "sm", render: (u) => <span className="pat-muted">{fmtPct(u.estimated_value > 0 ? ((u.estimated_value - statementCrd(u)) / u.estimated_value) * 100 : 0, { decimals: 0 })}</span> },
+    { key: "paye", header: <span title="Valeur nette, en % de la valeur">Net</span>, numeric: true, width: "10%", hideBelow: "sm", render: (u) => <span className="pat-muted">{fmtPct(u.estimated_value > 0 ? ((u.estimated_value - statementCrd(u)) / u.estimated_value) * 100 : 0, { decimals: 0 })}</span> },
     { key: "part", header: <span title={isFoyer && holders.length > 1 ? "Part nette du foyer" : "Ta part nette"}>Part nette</span>, numeric: true, width: "20%", hideBelow: "sm", render: (u) => <Money value={share * (u.estimated_value - statementCrd(u))} currency={app.currency} /> },
   ];
 
@@ -181,8 +186,9 @@ export function PropertyDetailPage() {
       loans={loans}
       currency={app.currency}
       write={write.canWrite && writeId ? { profileId: me, propertyId: writeId } : null}
-      writeBlock={chooseProfile}
       propertyLabel={property.label}
+      crd={crd}
+      totalsShown={!!last}
       coOwnerIds={coOwnerIds}
       today={today}
       openAdd={askLoan}
@@ -200,10 +206,18 @@ export function PropertyDetailPage() {
         crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: "Immobilier", href: patrimoinePath({ groupe: "immo" }) }, { label: property.label }]}
         leading={<span className="acct-tile" aria-hidden="true"><Glyph name="house" size={26} /></span>}
         title={property.label}
-        chips={<>{holderChips}{otherChips}<Chip>Acheté <Money value={property.purchase_price} currency={app.currency} /></Chip></>}
+        chips={
+          <>
+            {holderChips}
+            {otherChips}
+            {/* Le prix d'achat est dans « Achat et réestimation » dès la première estimation. */}
+            {!last && <Chip>Acheté <Money value={property.purchase_price} currency={app.currency} /></Chip>}
+          </>
+        }
         actions={
           <div className="acct-head-right">
-            <div className="label-micro">{last || loans.length ? `Part nette au ${fmtDate(loans.length ? today : last!.date)}` : "Part nette"}</div>
+            {/* Sans date : celle du jour n'apprend rien, celle de l'estimation est sous « Valeur estimée ». */}
+            <div className="label-micro"><WithInfo info={partNetteInfo}>Part nette</WithInfo></div>
             <Money value={net} currency={app.currency} className="acct-value" />
             <div className="acct-head-actions">{editButton}{action}</div>
           </div>
@@ -223,34 +237,36 @@ export function PropertyDetailPage() {
         <>
           <KpiStrip
             items={[
-              { label: "Valeur estimée", value: <Money value={value} currency={app.currency} size="lg" />, sub: `estimation du ${fmtDate(last.date)}` },
+              { label: "Valeur estimée", value: <Money value={value} currency={app.currency} size="lg" />, sub: `au ${fmtDate(last.date)}` },
               {
                 label: "Capital restant dû",
                 value: <Money value={crd} currency={app.currency} size="lg" />,
-                sub: share < 1 ? <>dont ta part : <Money value={share * crd} currency={app.currency} /></> : undefined,
+                sub: share < 1 ? <>ta part <Money value={share * crd} currency={app.currency} /></> : undefined,
               },
               {
                 label: "Capital remboursé",
                 value: <Money value={repaid} currency={app.currency} size="lg" />,
+                // Avec un prêt, sa date de départ est sous son titre, juste en dessous.
                 sub: firstLoan
-                  ? `depuis le ${fmtDate(firstLoan)}${whole}`
-                  : first && updates.length >= 2 ? `depuis le ${fmtDate(first.date)}${whole}` : "un seul relevé pour l'instant",
+                  ? whole.replace(" · ", "") || undefined
+                  : first && updates.length >= 2 ? `depuis le ${fmtDate(first.date)}${whole}` : "1 seul relevé",
               },
-              { label: "Part nette", value: <Money value={net} currency={app.currency} size="lg" />, info: `Quote-part ${fmtPct(share * 100, { decimals: 0 })} × (valeur − restant dû).` },
             ]}
           />
           {loansSection}
           <div className="ui-grid ui-grid--split pat-cols">
             <Card className="ui-span-7">
-              <CardHeader title={`Payé et restant dû${whole}`} />
+              {/* « Valeur nette » (valeur − restant dû) et non « Payé » : le chiffre
+                  compte la réestimation, pas seulement ce qui a été remboursé. */}
+              <CardHeader title={`Valeur nette et restant dû${whole}`} />
               <div className="prop-split">
-                <div className="prop-bar" role="img" aria-label={`Payé ${fmtPct(paidPct, { decimals: 0 })}, restant dû ${fmtPct(100 - paidPct, { decimals: 0 })}`}>
+                <div className="prop-bar" role="img" aria-label={`Valeur nette ${fmtPct(paidPct, { decimals: 0 })}, restant dû ${fmtPct(100 - paidPct, { decimals: 0 })}`}>
                   <i className="prop-equity" style={{ width: `${Math.max(0, Math.min(100, paidPct))}%` }} />
                   <i className="prop-crd" style={{ width: `${Math.max(0, Math.min(100, 100 - paidPct))}%` }} />
                 </div>
                 <KeyValueList
                   rows={[
-                    { label: "Payé", value: <><Money value={value - crd} currency={app.currency} /> · <span className="num">{fmtPct(paidPct, { decimals: 0 })}</span></> },
+                    { label: "Valeur nette", value: <><Money value={value - crd} currency={app.currency} /> · <span className="num">{fmtPct(paidPct, { decimals: 0 })}</span></> },
                     { label: "Restant dû", value: <><Money value={crd} currency={app.currency} /> · <span className="num">{fmtPct(100 - paidPct, { decimals: 0 })}</span></> },
                   ]}
                 />
@@ -263,7 +279,8 @@ export function PropertyDetailPage() {
                   { label: "Prix d'achat", value: <Money value={property.purchase_price} currency={app.currency} /> },
                   { label: "Valeur estimée", value: <Money value={value} currency={app.currency} /> },
                   ...(reval != null && first
-                    ? [{ label: `Réestimation depuis le ${fmtDate(first.date)}`, value: <Money value={reval} currency={app.currency} signed tone="auto" /> }]
+                    // Le point de départ est une estimation, pas l'achat (l'écart au prix d'achat diffère).
+                    ? [{ label: `Depuis l'estimation du ${fmtDate(first.date)}`, value: <Money value={reval} currency={app.currency} signed tone="auto" /> }]
                     : []),
                 ]}
               />

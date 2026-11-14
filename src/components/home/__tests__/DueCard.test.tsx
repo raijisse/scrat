@@ -67,7 +67,7 @@ describe("À confirmer : un geste, une requête", () => {
     expect(screen.getByRole("heading", { name: /À confirmer/ })).toHaveTextContent("2");
     const r = row("PEA Bourse Direct");
     expect(r).toHaveTextContent("5 nov. 2026");
-    expect(r).toHaveTextContent(/1 CW8\.PA × 711,81/);
+    expect(r).toHaveTextContent(/1 part CW8\.PA à 711,81\s?€/);
     expect(r).toHaveTextContent(/frais 1,90/);
     expect(r).toHaveTextContent(/750,00/);
     expect(row("Assurance-vie Linxea")).toHaveTextContent(/Versement/);
@@ -113,7 +113,7 @@ describe("À confirmer : un geste, une requête", () => {
     const r = row("PEA Bourse Direct");
     fireEvent.click(within(r).getByRole("button", { name: /Corriger/ }));
     fireEvent.change(within(r).getByLabelText("Cours"), { target: { value: "370" } });
-    expect(r).toHaveTextContent(/2 CW8\.PA × 370,00/);
+    expect(r).toHaveTextContent(/2 parts CW8\.PA à 370,00\s?€/);
     expect(within(r).getByLabelText("Parts")).toHaveValue("2");
     fireEvent.click(within(r).getByRole("button", { name: "Confirmer" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));

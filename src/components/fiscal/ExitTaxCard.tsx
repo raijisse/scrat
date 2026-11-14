@@ -30,7 +30,7 @@ function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
 
 /** Les règles du calcul, derrière l'icône du sous-titre. */
 const EXIT_TAX_INFO =
-  "Si tout était retiré aujourd'hui, estimé. Taux 2026. PFU : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : PS seuls après 5 ans. Assurance-vie : 12,8 % + PS 17,2 % ; après 8 ans, abattement puis 7,5 %. PER : versements déduits à la TMI, gains au PFU. PEE : PS seuls. Crypto : PFU. PEL : non estimé.";
+  "Si tout était retiré aujourd'hui, estimé. Taux 2026. Flat tax (PFU) : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : PS seuls après 5 ans. Assurance-vie : 12,8 % + PS 17,2 % ; après 8 ans, abattement puis 7,5 %. PER : versements déduits à la TMI, gains à la flat tax. PEE : PS seuls. Crypto : flat tax. PEL : non estimé.";
 
 export function ExitTaxCard({
   summary,

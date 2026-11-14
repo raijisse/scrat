@@ -62,20 +62,27 @@ describe("Fiche bien", () => {
     expect(kpis).toMatch(/Valeur estimée.*322 500/);
     expect(kpis).toMatch(/Capital restant dû.*199 510/);
     expect(kpis).toMatch(/Capital remboursé.*14 490/);
-    expect(kpis).toMatch(/Part nette.*61 495/);
+    // La part nette n'apparaît plus qu'en tête (sans date), sa définition derrière « i ».
+    expect(kpis).not.toMatch(/Part nette/);
+    const head = flat(document.querySelector(".acct-head-right")?.textContent);
+    expect(head).toMatch(/^Part nette.*61 495/);
+    expect(head).not.toMatch(/ au /);
+    expect(screen.getByRole("button", { name: "Part nette : définition" })).toHaveAttribute("title", "Part détenue × (valeur − restant dû).");
     expect(screen.queryByText(/Equity|CRD/)).toBeNull();
   });
 
   // Revue lot 5 : la passe texte avait retiré « tout le bien » ; à côté de la part nette, on ne savait plus.
   it("quote-part 50 % : les montants du bien entier le disent", () => {
     renderPage();
-    expect(screen.getByRole("heading", { name: "Payé et restant dû · bien entier" })).toBeInTheDocument();
+    // « Valeur nette » et non « Payé » : le chiffre compte la réestimation.
+    expect(screen.getByRole("heading", { name: "Valeur nette et restant dû · bien entier" })).toBeInTheDocument();
     expect(flat(document.querySelector(".ui-kpis")?.textContent)).toMatch(/Capital remboursé.*depuis le .* 20\d\d · bien entier/);
+    expect(flat(document.querySelector(".ui-kpis")?.textContent)).toMatch(/ta part 99 755/);
   });
 
-  it("même pourcentage payé pour tous les co-propriétaires (calc14) : 38 %", () => {
+  it("même pourcentage de valeur nette pour tous les co-propriétaires (calc14) : 38 %", () => {
     renderPage();
-    expect(screen.getByRole("img", { name: /Payé 38\s%/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Valeur nette 38\s%/ })).toBeInTheDocument();
   });
 
   it("historique des estimations, le plus récent d'abord", () => {
@@ -117,7 +124,8 @@ describe("Fiche bien", () => {
     invokeMock.mockImplementation(async (cmd: string) => (cmd === "get_property_owners" ? read : undefined));
     renderPage();
     const sam = await screen.findByRole("button", { name: /^Sam · 50\s%$/ });
-    expect(flat(document.querySelector(".ui-page-head, header")?.textContent ?? document.body.textContent)).toMatch(/Ta part : 50 %/);
+    // Un seul format de pastille, générique : « Camille · 50 % ».
+    expect(flat(document.querySelector(".ui-page-head, header")?.textContent ?? document.body.textContent)).toMatch(/Camille · 50 %/);
     expect(invokeMock).toHaveBeenCalledWith("get_property_owners", { profileId: "camille", propertyId: id });
     fireEvent.click(sam);
     expect(await screen.findByRole("dialog", { name: "Modifier le bien" })).toBeTruthy();

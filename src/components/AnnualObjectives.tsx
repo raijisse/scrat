@@ -106,7 +106,8 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
         label={`Objectif ${year} : ${r.label}`}
         start={
           r.pct == null ? (
-            "atteint dès janvier"
+            // Sans mois : la base peut être l'entrée dans le suivi, pas janvier.
+            "déjà atteint"
           ) : r.reached ? (
             <>
               <Money value={r.done} signed currency={currency} /> depuis {r.baseSince ? "le suivi" : "janvier"}

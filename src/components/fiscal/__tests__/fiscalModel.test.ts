@@ -124,7 +124,8 @@ describe("exitTax", () => {
     expect(pea.net).toBeCloseTo(23602.38 - pea.tax, 2);
     const cto = s.lines.find((l) => l.accountId === "sam:cto")!;
     expect(cto).toMatchObject({ regime: "pfu", sub: "compte-titres" });
-    expect(norm(cto.regimeText)).toBe("PFU · 31,4 %");
+    // « flat tax » partout (badge Patrimoine, fiche) : le même nom sur chaque écran.
+    expect(norm(cto.regimeText)).toBe("Flat tax · 31,4 %");
     expect(cto.tax).toBeCloseTo(2384.34 * 0.314, 2);
   });
 
@@ -134,7 +135,7 @@ describe("exitTax", () => {
     expect(line("camille:av")).toMatchObject({ regime: "av", sub: "moins de 8 ans" });
     expect(norm(line("camille:av").regimeText)).toBe("AV · 30 %");
     expect(line("camille:av").tax).toBeCloseTo(859.99 * 0.3, 2);
-    expect(norm(line("camille:per").regimeText)).toBe("TMI 30 % + PFU");
+    expect(norm(line("camille:per").regimeText)).toBe("TMI 30 % + flat tax");
     expect(line("camille:per").tax).toBeCloseTo(5000 * 0.3 + 225.21 * 0.314, 2);
     expect(norm(line("sam:pee").regimeText)).toBe("PS · 18,6 %");
     expect(line("sam:pee").tax).toBeCloseTo(636.46 * 0.186, 2);
@@ -183,11 +184,19 @@ describe("plafonds", () => {
     expect(livretRoom(rows)).toBeCloseTo((22950 - 20654.8) + (22950 - 16728.8), 2);
   });
 
-  it("liste les enveloppes courantes pas encore ouvertes, par membre", () => {
-    const list = notOpened(foyer(), MEMBERS);
-    expect(list.map((n) => `${n.owner}:${n.type}`)).toEqual(["camille:ldds", "sam:ldds", "sam:pea"]);
+  // Retour de Régis (14/11/2026) : « Pas encore ouvert : LDDS » s'affichait en
+  // permanence. Le LDDS n'a pas de condition de revenus, mais on ne le propose
+  // que lorsque le Livret A du même membre est plein.
+  it("propose le LDDS seulement à qui a un Livret A plein et pas de LDDS", () => {
+    expect(notOpened(foyer(), MEMBERS)).toEqual([]);
+    const d = foyer();
+    d.envelope_summaries = d.envelope_summaries.map((e) => (e.account_id === "sam:livret-a" ? { ...e, basis_amount: 22950, remaining: 0, pct: 100 } : e));
+    const list = notOpened(d, MEMBERS);
+    expect(list.map((n) => `${n.owner}:${n.type}`)).toEqual(["sam:ldds"]);
     expect(list[0].ceiling).toBe(12000);
-    expect(list.find((n) => n.type === "pea")!.ceiling).toBeNull();
+    // Un LDDS déjà ouvert : rien à proposer.
+    d.accounts = [...d.accounts, acc("sam:ldds", "LDDS", "ldds")];
+    expect(notOpened(d, MEMBERS)).toEqual([]);
   });
 });
 
@@ -197,18 +206,23 @@ describe("échéances", () => {
   it("PEA atteint, AV dans 6 mois, PEE sans date à renseigner, PER bloqué", () => {
     const list = deadlines(foyer(), MEMBERS, TODAY, true);
     expect(list.map((d) => d.tone)).toEqual(["done", "soon", "missing", "locked"]);
-    expect(list[0].title).toBe("PEA de Camille · plus de 5 ans");
+    expect(list[0].title).toBe("PEA de Camille · 5 ans");
     expect(list[0].chip).toBe("Atteint");
+    // Échéance atteinte : la date est sur la frise, le texte dit ce qui change.
+    expect(list[0].body).toBe("Retraits sans fermer le plan · gains exonérés d'impôt sur le revenu");
     expect(list[1].chip).toBe("dans 6 mois");
     expect(list[1].body).toContain("1er juin 2027");
     // Montants légaux insécables : sur téléphone, « de 4 / 600 € » se coupait.
-    expect(list[1].body).toContain("4 600 €");
-    expect(list[1].body).toContain("9 200 €");
+    // Foyer à deux déclarants : l'abattement du couple, sans la parenthèse.
+    expect(list[1].body).toContain("9\u00a0200\u00a0€");
+    expect(list[1].body).not.toContain("(");
     expect(list[2].href).toBe("/patrimoine/sam:pee");
-    expect(list[2].body).toBe("Date d'adhésion à renseigner.");
+    expect(list[2].body).toBe("Date d'adhésion manquante");
     // Une ligne par échéance.
     for (const d of list) expect(d.body).not.toMatch(/[.;]\s+[A-ZÀÂÉÈÊ]/);
     expect(list[3].title).toBe("PER de Camille · bloqué jusqu'à la retraite");
+    // Pas de pastille « retraite » : le titre le dit.
+    expect(list[3].chip).toBeUndefined();
     // Revue lot 5 : les cas de déblocage (projet immo en cours) restent lisibles, derrière « i ».
     expect(list[3].info).toMatch(/résidence principale.*accident de la vie/);
   });

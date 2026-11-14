@@ -33,7 +33,7 @@ export function PatrimoineSummary({
           <Link to="/fiscalite" className="pat-summary-exit" title="Détail de l'impôt latent dans Fiscalité & foyer">
             <span className="label-micro">Net de sortie</span>
             <Money value={total - exitTax} currency={currency} />
-            <small>après {money(exitTax, currency, { text: true })} d'impôt latent estimé</small>
+            <small>après {money(exitTax, currency, { text: true })} d'impôt</small>
           </Link>
         )}
       </div>

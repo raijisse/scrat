@@ -75,7 +75,7 @@ export function FiscalitePage() {
   const items = deadlines(data, members, today, isFoyer);
   const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
   const tl = timeline(items, today, hasPer);
-  const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles });
+  const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles, profileId: profileId || undefined });
   // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
   const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
 
@@ -136,7 +136,7 @@ export function FiscalitePage() {
         <CeilingsCard
           className="ui-span-7"
           rows={rows}
-          missing={notOpened(data, members)}
+          suggestions={notOpened(data, members)}
           members={members}
           foyer={isFoyer}
           currency={currency}

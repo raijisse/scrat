@@ -113,9 +113,9 @@ export function DashboardPage() {
           accounts, entries, positions: allPositions, envelope_summaries: envelopeSummaries, maturities,
           ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION, plans,
         },
-        { today, profiles, limit: isPhone ? 3 : 4 },
+        { today, profiles, limit: isPhone ? 3 : 4, profileId: currentProfile },
       ),
-    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, isPhone],
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, isPhone, currentProfile],
   );
   const envelopes = useMemo(
     () => envelopeRows(accounts, projection?.per_account ?? [], netWorth?.total_equity ?? 0),

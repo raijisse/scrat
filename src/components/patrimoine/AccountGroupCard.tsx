@@ -6,7 +6,6 @@ import { useIsPhone } from "../../platform";
 import { useMoney } from "../../utils/money";
 import { fmtPct } from "../../utils/format";
 import { fmtSince } from "../../utils/perfDisplay";
-import { frenchDay } from "../../utils/growth";
 import { CeilingGauge, FiscalBadgeView, OwnerAvatar, OwnersAvatar, PerfCell, perfShort, useOwners } from "./AccountCells";
 import { fiscalBadge, type TaxSavingLine } from "./fiscal";
 import type { ClassGroup, ClassPiece, Group, PatrimoineLine, PropertyLine } from "./patrimoineModel";
@@ -48,14 +47,10 @@ function GroupHead({ glyph, label, desc, total, share, rank, currency }: { glyph
 
 const lineHref = (l: PatrimoineLine) => (l.kind === "account" ? accountPath(l.id) : propertyPath(l.id));
 
-/** « Détenu à 50/50 », « Détenu à 100 % », « Ta part : 45 % ». */
+/** « Détenu à 50/50 », « Détenu à 45 % » ; rien à 100 % (le cas par défaut). */
 function holdingLabel(p: PropertyLine): string {
   if (p.holders.length === 2) return `Détenu à ${Math.round(p.holders[0].share * 100)}/${Math.round(p.holders[1].share * 100)}`;
-  return `Détenu à ${fmtPct(p.share * 100, { decimals: 0 })}`;
-}
-
-function propertySub(p: PropertyLine): string {
-  return p.reading ? `${holdingLabel(p)} · estimé le ${frenchDay(p.reading)}` : holdingLabel(p);
+  return Math.round(p.share * 100) >= 100 ? "" : `Détenu à ${fmtPct(p.share * 100, { decimals: 0 })}`;
 }
 
 const monthYear = (iso: string) => fmtSince(iso).replace(/^\S+ /, "");
@@ -70,7 +65,8 @@ export function EnvelopeGroupCard({
 
   const name = (l: PatrimoineLine) => (l.kind === "account" ? l.account.label : l.label);
   const sub = (l: PatrimoineLine) => {
-    if (l.kind === "property") return propertySub(l);
+    // La date d'estimation est dans la colonne Relevé de la même ligne.
+    if (l.kind === "property") return holdingLabel(l);
     return c.foyer ? owners(l.ownerId).name : "";
   };
 
@@ -95,7 +91,7 @@ export function EnvelopeGroupCard({
     return (
       <div className="ui-perf ui-perf--cell ui-perf--end" title="Réestimation de la valeur du bien : une estimation, pas un prix de marché">
         <span className="ui-perf-main"><Money value={l.reval.gain} currency={c.currency} signed tone="auto" /></span>
-        <span className="ui-perf-sub">réestimé depuis {monthYear(l.reval.since)}</span>
+        <span className="ui-perf-sub">depuis {monthYear(l.reval.since)}</span>
       </div>
     );
   };
@@ -171,7 +167,7 @@ export function EnvelopeGroupCard({
         if (!l.variation) return <span className="pat-dash">—</span>;
         const v = l.variation;
         const subText = v.added
-          ? "ajouté au suivi"
+          ? "ajouté"
           : "versements" in v && Math.abs(v.versements) >= 0.5
             ? <>dont <Money value={v.versements} currency={c.currency} /> versés</>
             : l.kind === "property" ? undefined : "sans versement";

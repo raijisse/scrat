@@ -51,9 +51,9 @@ export function NetWorthHero(p: Props) {
     <Link to="/fiscalite" className="nwh-net">
       Net de sortie <Money value={p.netExit.value} currency={p.currency} />
       <span aria-hidden="true"> · </span>
-      <Money value={p.netExit.tax} currency={p.currency} /> d'impôt latent{" "}
+      après <Money value={p.netExit.tax} currency={p.currency} />{" "}
       <span className="nwh-net-end">
-        estimé
+        d'impôt
         <Glyph name="right" size={14} />
       </span>
     </Link>

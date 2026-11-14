@@ -2,8 +2,8 @@ import type { Account, AccountProjection, Allocation, AssetClass, DailyPoint, Da
 import { CLASS_LABELS } from "../../utils";
 import { accountName } from "../../utils/alerts";
 import { frenchDay, periodStart, type BreakdownRowKey, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
-import { propertyAt, repaidBetween, trackedSince } from "../../utils/propertyEquity";
-import { fmtDayMonth, fmtSince } from "../../utils/perfDisplay";
+import { propertyAt, repaidBetween, trackedSince, type PropertyPoint } from "../../utils/propertyEquity";
+import { fmtSince } from "../../utils/perfDisplay";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { countPointItems } from "../shell/pointItems";
 import type { PatrimoineGroup } from "../shell/routes";
@@ -57,11 +57,6 @@ export function periodComplement(period: GrowthPeriod, from: string, to: string)
   return sinceLabel(from);
 }
 
-/** « du 1er janv. au 11 nov. 2026 » : l'année une fois si elle ne change pas. */
-export function spanLabel(from: string, to: string): string {
-  const start = from.slice(0, 4) === to.slice(0, 4) ? fmtDayMonth(from) : fmtSince(from);
-  return `du ${start} au ${fmtSince(to)}`;
-}
 
 /**
  * Le backend tient la valeur nette d'un bien AVANT son premier relevé (série
@@ -177,8 +172,8 @@ export function classRows(allocation: Allocation | null | undefined): Allocation
 export const ROW_LABEL: Record<BreakdownRowKey, string> = {
   versements: "Versements",
   capitalRembourse: "Capital remboursé",
-  ajoutes: "Comptes ajoutés au suivi",
-  marches: "Marchés financiers",
+  ajoutes: "Comptes ajoutés",
+  marches: "Marchés",
   interetsLivrets: "Intérêts des livrets",
   reval: "Immobilier réestimé",
   crypto: "Crypto",
@@ -224,20 +219,11 @@ export function breakdownSub(key: BreakdownRowKey, b: PeriodBreakdown, ctx: Brea
   switch (key) {
     case "versements": {
       const n = b.perAccount.filter((p) => Math.abs(p.versements) >= 0.5).length;
-      return n > 0 ? `sur ${n} compte${n > 1 ? "s" : ""}` : undefined;
+      return n > 0 ? `${n} compte${n > 1 ? "s" : ""}` : undefined;
     }
-    case "capitalRembourse": {
-      const data = { properties: ctx.properties, property_updates: ctx.propertyUpdates, loans: ctx.loans };
-      const labels = ctx.properties
-        .filter((p) => {
-          const a = propertyAt(data, p.id, b.from);
-          const z = propertyAt(data, p.id, b.to);
-          return a != null && z != null && repaidBetween(a, z) >= 0.5;
-        })
-        .map((p) => p.label);
-      const names = [...new Map(labels.map((l) => [normalizeLabel(l), l])).values()];
-      return names.length ? `prêt · ${listNames(names)}` : "prêt immobilier";
-    }
+    case "capitalRembourse":
+      // Le libellé dit déjà « prêt » : les biens suffisent.
+      return movedProperties(ctx, b, (a, z) => repaidBetween(a, z) >= 0.5);
     case "ajoutes": {
       const names = [
         ...b.addedAccountIds.map((id) => accountName(byId.get(id) ?? { id, label: id }, ctx.profiles)),
@@ -254,16 +240,30 @@ export function breakdownSub(key: BreakdownRowKey, b: PeriodBreakdown, ctx: Brea
       const list = distinctLabels(moved("livrets").map((a) => a.label));
       return list.length ? listNames(list) : undefined;
     }
-    case "reval": {
-      const last = ctx.propertyUpdates.filter((u) => u.date <= b.to).reduce((m, u) => (u.date > m ? u.date : m), "");
-      return last ? `estimation au ${fmtSince(last)}` : "estimation";
-    }
+    case "reval":
+      // Les biens réestimés expliquent le montant ; la date de l'estimation, non.
+      return movedProperties(ctx, b, (a, z) => Math.abs(z.value - a.value) >= 0.5);
     case "crypto":
     case "autres": {
       const list = distinctLabels(moved(key).map((a) => a.label)).filter((l) => l !== ROW_LABEL[key] && l !== "Crypto");
       return list.length ? listNames(list) : undefined;
     }
   }
+}
+
+/** Biens dont la valeur ou le restant dû a bougé sur la période (noms dédoublonnés :
+ *  un bien commun a une copie par propriétaire en foyer). */
+function movedProperties(ctx: BreakdownContext, b: PeriodBreakdown, moved: (a: PropertyPoint, z: PropertyPoint) => boolean): string | undefined {
+  const data = { properties: ctx.properties, property_updates: ctx.propertyUpdates, loans: ctx.loans };
+  const labels = ctx.properties
+    .filter((p) => {
+      const a = propertyAt(data, p.id, b.from);
+      const z = propertyAt(data, p.id, b.to);
+      return a != null && z != null && moved(a, z);
+    })
+    .map((p) => p.label);
+  const names = [...new Map(labels.map((l) => [normalizeLabel(l), l])).values()];
+  return names.length ? listNames(names) : undefined;
 }
 
 export interface Bar {

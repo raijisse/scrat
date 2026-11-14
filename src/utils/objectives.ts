@@ -170,20 +170,22 @@ export function goalSentence({ paceMonths, deadlineMonths, rate, rateLabel, now 
   if (paceMonths === 0) return { text: "Objectif atteint.", tone: "reached" };
   const how = rate != null && rate > 0 ? `avec ${rateLabel ?? `${rate * 100} %/an`}` : "au rythme actuel";
   const deadline = deadlineMonths != null ? monthLabel(now, deadlineMonths) : null;
+  // Le constat, sans injonction ; l'échéance n'est pas redite entre
+  // parenthèses (elle est affichée à côté de la phrase, avec son année).
   if (paceMonths == null) {
     return {
-      text: `Hors d'atteinte ${how}${deadline ? ` d'ici ${deadline}` : ""} : il faudrait verser davantage.`,
+      text: `Hors d'atteinte ${how}${deadline ? ` d'ici ${deadline}` : ""}.`,
       tone: "none",
     };
   }
   const when = monthLabel(now, paceMonths);
   if (deadlineMonths == null) return { text: `Atteint vers ${when} ${how}.`, tone: "ahead" };
-  if (deadlineMonths <= 0) return { text: `Atteint vers ${when} ${how}, après l'échéance passée (${deadline}).`, tone: "late" };
+  if (deadlineMonths <= 0) return { text: `Atteint vers ${when} ${how}, après l'échéance passée.`, tone: "late" };
   const gap = deadlineMonths - paceMonths;
   if (gap === 0) return { text: `Atteint vers ${when} ${how}, pile à l'échéance.`, tone: "ahead" };
   return gap > 0
-    ? { text: `Atteint vers ${when} ${how}, ${formatDuration(gap)} avant l'échéance (${deadline}).`, tone: "ahead" }
-    : { text: `Atteint vers ${when} ${how}, ${formatDuration(-gap)} après l'échéance (${deadline}).`, tone: "late" };
+    ? { text: `Atteint vers ${when} ${how}, ${formatDuration(gap)} avant l'échéance.`, tone: "ahead" }
+    : { text: `Atteint vers ${when} ${how}, ${formatDuration(-gap)} après l'échéance.`, tone: "late" };
 }
 
 /** Mois entiers entre `now` et une date « AAAA-MM-JJ » (calendrier). */

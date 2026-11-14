@@ -10,8 +10,8 @@ describe("perfShort", () => {
     const p = perfShort({ kind: "stat", stat: { gain_eur: 5544, gain_pct: 31, return_cumulative: 39.04, return_span_days: 670 } });
     expect(p).toEqual({ text: `+39,0${NNBSP}%`, hint: "cumulé", tone: "pos" });
   });
-  it("crypto : plus-value latente vs prix de revient, dite « latent »", () => {
-    expect(perfShort({ kind: "pru", pct: -14.1, gain: -264 })).toEqual({ text: `-14,1${NNBSP}%`, hint: "latent", tone: "neg" });
+  it("crypto : plus-value latente vs prix de revient, dite « depuis l'achat »", () => {
+    expect(perfShort({ kind: "pru", pct: -14.1, gain: -264 })).toEqual({ text: `-14,1${NNBSP}%`, hint: "depuis l'achat", tone: "neg" });
   });
   it("livret : le taux en vigueur, neutre (ce n'est pas une perf)", () => {
     expect(perfShort({ kind: "rate", rate: 0.017, from: "2026-08-01" })).toEqual({ text: `1,7${NNBSP}%/an`, hint: "", tone: "" });

@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { Account, AccountProjection, PortfolioLine } from "../../types";
 import {
   BenchmarkLine, Button, Callout, Card, CardHeader, Cell2, DataTable, EmptyState, Gauge, Glyph, IconButton, KeyValueList,
-  Money, Segmented, type Column, type GlyphName,
+  Money, Segmented, WithInfo, type Column, type GlyphName,
 } from "../ui";
 import { AccountChart } from "./AccountChart";
 import { CeilingGauge, PerfCell } from "./AccountCells";
@@ -174,75 +174,137 @@ const OP_ICON: Record<OperationKind, GlyphName> = {
 
 const PAGE = 8;
 
-export function OperationsCard({ ops, currency, onOpen }: { ops: Operation[]; currency: string; onOpen: (op: Operation) => void }) {
+/** Journal replié ou déplié, retenu par appareil (préférence d'affichage). */
+const OPS_OPEN_KEY = "scrat.compte.operations.open";
+
+function readOpsOpen(): boolean {
+  try {
+    return localStorage.getItem(OPS_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeOpsOpen(open: boolean) {
+  try {
+    localStorage.setItem(OPS_OPEN_KEY, open ? "1" : "0");
+  } catch { /* stockage indisponible : l'état vaut pour la page */ }
+}
+
+/**
+ * Journal des opérations. Sur ordinateur il est replié par défaut (une ligne :
+ * nombre et date de la dernière), il s'ouvre au clic ou à Entrée ; dans
+ * l'onglet « Opérations » du téléphone, l'onglet tient déjà lieu de repli.
+ */
+export function OperationsCard({
+  ops, currency, onOpen, collapsible = true,
+}: { ops: Operation[]; currency: string; onOpen: (op: Operation) => void; collapsible?: boolean }) {
   const phone = useIsPhone();
+  const bodyId = useId();
   const [all, setAll] = useState(false);
   const [showSame, setShowSame] = useState(false);
+  const [openPref, setOpenPref] = useState(readOpsOpen);
+  const open = !collapsible || openPref;
   const hiddenSame = ops.filter((o) => o.kind === "releve").length;
   const visible = ops.filter((o) => showSame || o.kind !== "releve");
   const shown = all ? visible : visible.slice(0, PAGE);
+  const latest = ops.find((o) => o.kind !== "releve");
+  const toggle = () => {
+    setOpenPref((v) => {
+      writeOpsOpen(!v);
+      return !v;
+    });
+  };
 
   const amount = (o: Operation) =>
     o.amount != null
       ? <Money value={o.amount} currency={currency} decimals={2} signed />
       : o.shares != null ? <span className="ops-shares">{sharesLabel(o.shares)}</span> : <span className="u-faint">—</span>;
 
+  const count = visible.length;
+  const allLink = open && count > PAGE ? (
+    <button type="button" className="ui-link" onClick={() => setAll((v) => !v)}>
+      {all ? "Réduire" : "Tout voir"}
+      <Glyph name={all ? "up" : "right"} size={16} />
+    </button>
+  ) : undefined;
+  const meta = (
+    <span className="ops-toggle-meta">
+      <span className="num">{count}</span>
+      {latest && <> · dernière le {fmtDate(latest.date)}</>}
+    </span>
+  );
+
   return (
-    <Card>
-      <CardHeader
-        title="Opérations"
-        action={visible.length > PAGE ? (
-          <button type="button" className="ui-link" onClick={() => setAll((v) => !v)}>
-            {all ? "Réduire" : `Voir les ${visible.length} opérations`}
-            <Glyph name={all ? "up" : "right"} size={16} />
-          </button>
-        ) : undefined}
-      />
-      {visible.length === 0 ? (
-        <EmptyState compact icon="clock" title="Aucune opération" />
-      ) : (
-        <ul className="ops" aria-label="Journal des opérations">
-          {!phone && (
-            <li className="ops-head label-micro" aria-hidden="true">
-              <span>Date</span><span>Opération</span><span>Détail</span><span>Montant</span>
-            </li>
-          )}
-          {shown.map((o) => (
-            <li key={o.key}>
-              <button type="button" className="ops-row" data-testid="op-row" onClick={() => onOpen(o)} aria-label={`${OPERATION_LABEL[o.kind]} du ${fmtDate(o.date)}`}>
-                {phone ? (
-                  <>
-                    <span className="ops-ic" aria-hidden="true"><Glyph name={OP_ICON[o.kind]} size={16} /></span>
-                    <span className="pat-acct-text">
-                      <span className="pat-acct-name">{OPERATION_LABEL[o.kind]}</span>
-                      <span className="pat-acct-sub">{fmtDate(o.date)} · <RichText parts={o.detail} currency={currency} /></span>
-                    </span>
-                    <span className="ops-amount num">{amount(o)}</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="ops-date">{fmtDate(o.date)}</span>
-                    <span className="ops-type">
-                      <span className="ops-ic" aria-hidden="true"><Glyph name={OP_ICON[o.kind]} size={16} /></span>
-                      {OPERATION_LABEL[o.kind]}
-                    </span>
-                    <span className="ops-detail"><RichText parts={o.detail} currency={currency} /></span>
-                    <span className="ops-amount num">{amount(o)}</span>
-                  </>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {hiddenSame > 0 && (
-        <div className="ops-foot">
-          <span className="pat-field-hint">
-            {showSame ? "Relevés sans changement affichés." : `${hiddenSame} relevé${hiddenSame > 1 ? "s" : ""} sans changement masqué${hiddenSame > 1 ? "s" : ""}.`}
-          </span>
-          <button type="button" className="ui-link" onClick={() => setShowSame((v) => !v)}>{showSame ? "Masquer" : "Afficher"}</button>
+    <Card className={collapsible ? (open ? "ops-card ops-card--open" : "ops-card") : undefined}>
+      {collapsible ? (
+        <div className="ops-card-head">
+          <h2 className="ui-card-title ops-toggle-title">
+            <button type="button" className="ops-toggle" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+              <span className="ops-toggle-chev" aria-hidden="true" />
+              Opérations
+              {meta}
+            </button>
+          </h2>
+          {allLink}
         </div>
+      ) : (
+        <CardHeader title={<>Opérations · <span className="num">{count}</span></>} action={allLink} />
       )}
+      <div id={bodyId} hidden={!open}>
+        {open && (
+          <>
+            {visible.length === 0 ? (
+              <EmptyState compact icon="clock" title="Aucune opération" />
+            ) : (
+              <ul className="ops" aria-label="Journal des opérations">
+                {!phone && (
+                  <li className="ops-head label-micro" aria-hidden="true">
+                    <span>Date</span><span>Opération</span><span>Détail</span><span>Montant</span>
+                  </li>
+                )}
+                {shown.map((o) => (
+                  <li key={o.key}>
+                    <button type="button" className="ops-row" data-testid="op-row" onClick={() => onOpen(o)} aria-label={`${OPERATION_LABEL[o.kind]} du ${fmtDate(o.date)}`}>
+                      {phone ? (
+                        <>
+                          <span className="ops-ic" aria-hidden="true"><Glyph name={OP_ICON[o.kind]} size={16} /></span>
+                          <span className="pat-acct-text">
+                            <span className="pat-acct-name">{OPERATION_LABEL[o.kind]}</span>
+                            <span className="pat-acct-sub">
+                              {fmtDate(o.date)}
+                              {o.detail.length > 0 && <> · <RichText parts={o.detail} currency={currency} /></>}
+                            </span>
+                          </span>
+                          <span className="ops-amount num">{amount(o)}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="ops-date">{fmtDate(o.date)}</span>
+                          <span className="ops-type">
+                            <span className="ops-ic" aria-hidden="true"><Glyph name={OP_ICON[o.kind]} size={16} /></span>
+                            {OPERATION_LABEL[o.kind]}
+                          </span>
+                          <span className="ops-detail"><RichText parts={o.detail} currency={currency} /></span>
+                          <span className="ops-amount num">{amount(o)}</span>
+                        </>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {hiddenSame > 0 && (
+              <div className="ops-foot">
+                <span className="pat-field-hint">
+                  {showSame ? "Relevés sans changement affichés." : `${hiddenSame} relevé${hiddenSame > 1 ? "s" : ""} sans changement masqué${hiddenSame > 1 ? "s" : ""}.`}
+                </span>
+                <button type="button" className="ui-link" onClick={() => setShowSame((v) => !v)}>{showSame ? "Masquer" : "Afficher"}</button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </Card>
   );
 }
@@ -263,7 +325,9 @@ export function TaxCard({
             )}
           </Callout>
         )}
-        {plan && plan.rows.length > 0 && <KeyValueList rows={plan.rows.map((r) => ({ label: r.label, value: r.value }))} />}
+        {plan && plan.rows.length > 0 && (
+          <KeyValueList rows={plan.rows.map((r) => ({ label: r.info ? <WithInfo info={r.info}>{r.label}</WithInfo> : r.label, value: r.value }))} />
+        )}
       </div>
       {ceiling && (
         <>
@@ -274,19 +338,20 @@ export function TaxCard({
             <small>sur <Money value={ceiling.ceiling} currency={currency} /></small>
           </div>
           {ceiling.full ? (
-            <CeilingGauge ceiling={ceiling} label={`Plafond — ${label}`} size={8} currency={currency} />
+            // Le plafond est écrit juste au-dessus : la pastille seule.
+            <CeilingGauge ceiling={ceiling} label={`Plafond — ${label}`} size={8} currency={currency} withAmount={false} />
           ) : (
             <Gauge
               value={ceiling.pct}
               size={8}
               label={`Plafond — ${label}`}
-              start={`${fmtPct(ceiling.pct, { decimals: 0 })} utilisé`}
+              start={fmtPct(ceiling.pct, { decimals: 0 })}
               end={<>reste <Money value={ceiling.remaining} currency={currency} /></>}
             />
           )}
         </>
       )}
-      {plan?.note && <p className="acct-note">{plan.note}</p>}
+      {plan?.note && <p className="acct-note"><RichText parts={plan.note} currency={currency} /></p>}
     </Card>
   );
 }
@@ -309,7 +374,7 @@ export function GoalCard({
   // Le libellé n'est pas borné (un compte à 103 % se dit 103 %, calc15) ; la barre, si.
   const pct = (current / account.target) * 100;
   const pace = proj && proj.monthly_avg_contribution > 0.5 && proj.estimated_target_date && pct < 100
-    ? <>au rythme de <Money value={proj.monthly_avg_contribution} currency={currency} />/mois : {monthYear(proj.estimated_target_date)}</>
+    ? <>vers {monthYear(proj.estimated_target_date)} à <Money value={proj.monthly_avg_contribution} currency={currency} />/mois</>
     : pct >= 100 ? "objectif atteint" : undefined;
   return (
     <Card>

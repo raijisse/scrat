@@ -4,9 +4,10 @@ import type {
 import { ENVELOPE_LABELS } from "../../utils";
 import { lastCash } from "../../utils/cash";
 import { currentOf, netOf } from "../../utils/propertyEquity";
-import { exitTaxes, exitTexts, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
+import { avAllowanceOf, exitTaxes, exitTexts, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
 import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
+import { PER_EARLY_RELEASE } from "../patrimoine/fiscal";
 
 /**
  * Calculs de la page Fiscalité & foyer, purs et testés. Ils lisent les données
@@ -26,9 +27,6 @@ export const CEILINGS_2026: Partial<Record<EnvelopeType, number>> = {
 
 /** Livrets dont les intérêts ne paient ni impôt ni prélèvements sociaux. */
 export const EXEMPT_TYPES: EnvelopeType[] = ["livret_a", "ldds", "lep"];
-/** Enveloppes qu'on propose d'ouvrir quand un déclarant n'en a pas (le LEP
- *  dépend des revenus, le PEL n'est plus un placement d'appoint : exclus). */
-const SUGGESTED_TYPES: EnvelopeType[] = ["livret_a", "ldds", "pea"];
 const CEILING_ORDER: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "pea", "pea_pme"];
 
 export type FiscalData = Pick<
@@ -238,14 +236,21 @@ export interface NotOpened {
   ceiling: number | null;
 }
 
-/** Enveloppes courantes qu'un membre n'a pas encore ouvertes. */
-export function notOpened(data: Pick<FiscalData, "accounts">, members: Member[]): NotOpened[] {
+/**
+ * Le LDDS qu'un membre n'a pas, seulement quand son Livret A est plein : c'est
+ * là que la question se pose. Une liste permanente « pas encore ouvert »
+ * supposait la situation de chacun. (Le LDDS n'a pas de condition de revenus,
+ * contrairement au LEP : tout majeur résident fiscal peut en ouvrir un.)
+ */
+export function notOpened(data: Pick<FiscalData, "accounts" | "envelope_summaries">, members: Member[]): NotOpened[] {
   const out: NotOpened[] = [];
   for (const m of members) {
-    const held = new Set(data.accounts.filter((a) => ownerOf(a.id, members) === m.id).map((a) => a.envelope_type));
-    for (const t of SUGGESTED_TYPES) {
-      if (!held.has(t)) out.push({ owner: m.id, name: m.name, type: t, ceiling: t === "pea" ? null : CEILINGS_2026[t] ?? null });
-    }
+    const mine = data.accounts.filter((a) => ownerOf(a.id, members) === m.id);
+    if (mine.some((a) => a.envelope_type === "ldds")) continue;
+    const livretAFull = mine.some(
+      (a) => a.envelope_type === "livret_a" && (data.envelope_summaries.find((e) => e.account_id === a.id)?.pct ?? 0) >= 100,
+    );
+    if (livretAFull) out.push({ owner: m.id, name: m.name, type: "ldds", ceiling: CEILINGS_2026.ldds ?? null });
   }
   return out;
 }
@@ -259,7 +264,7 @@ export interface Deadline {
   tone: DeadlineTone;
   title: string;
   body: string;
-  /** Pastille de droite : « Atteint », « dans 6 mois », « retraite ». */
+  /** Pastille de droite : « Atteint », « dans 6 mois ». */
   chip?: string;
   /** Date de l'échéance (frise). */
   date?: string;
@@ -267,7 +272,7 @@ export interface Deadline {
   href?: string;
   /** Libellé court sur la frise : « PEA · Camille ». */
   short?: string;
-  /** Sous-titre sur la frise : « 5 ans atteints », « 8 ans le ». */
+  /** Sous-titre sur la frise : « 5 ans atteints », « 8 ans ». */
   shortSub?: string;
   /** Précision derrière l'icône « i » du texte. */
   info?: string;
@@ -290,12 +295,22 @@ function monthsLabel(n: number): string {
   return `dans ${Math.round(n / 12)} ans`;
 }
 
+/** « 9 200 € » avec espaces insécables : sur téléphone, « 4 / 600 € » se coupait. */
+const legalAmount = (n: number) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0")}\u00a0€`;
+
 /**
  * Les dates qui changent la fiscalité : PEA 5 ans, assurance-vie 8 ans, PEE
  * (blocage 5 ans par versement), PER bloqué jusqu'à la retraite. Une date
- * d'ouverture manquante devient une action « Renseigner ».
+ * d'ouverture manquante devient une action « Renseigner ». Une échéance
+ * atteinte ne redit pas sa date (sur la frise) ; le texte, sans point final,
+ * dit ce qui change. L'abattement AV est celui du foyer fiscal du titulaire.
  */
-export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, members: Member[], today: string, foyer: boolean): Deadline[] {
+export function deadlines(
+  data: Pick<FiscalData, "accounts" | "maturities"> & Partial<Pick<FiscalData, "households">>,
+  members: Member[],
+  today: string,
+  foyer: boolean,
+): Deadline[] {
   const byId = new Map(data.accounts.map((a) => [a.id, a]));
   const out: Deadline[] = [];
 
@@ -304,23 +319,25 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
     if (!a) continue;
     const n = nameIn(a, members, foyer);
     const isAv = m.envelope_type === "assurance_vie";
+    const owner = ownerOf(a.id, members);
     const after = isAv
-      ? "abattement de 4\u00a0600\u00a0€/an sur les gains retirés (9\u00a0200\u00a0€ en couple)."
-      : "retraits sans clôture, gains aux seuls prélèvements sociaux.";
+      ? `abattement de ${legalAmount(avAllowanceOf(data.households, owner))}/an sur les gains`
+      : "retraits sans fermer le plan · gains exonérés d'impôt sur le revenu";
     if (m.needs_opening_date || !m.maturity_date) {
       out.push({
         id: `maturity:${a.id}`,
         tone: "missing",
         title: `${n.full} · ${m.maturity_years} ans`,
-        body: "Date d'ouverture à renseigner.",
+        // « manquante » : le lien « Renseigner » suit.
+        body: "Date d'ouverture manquante",
         href: accountPath(a.id),
       });
     } else if (m.matured) {
       out.push({
         id: `maturity:${a.id}`,
         tone: "done",
-        title: `${n.full} · plus de ${m.maturity_years} ans`,
-        body: `Depuis le ${longDate(m.maturity_date)} : ${after}`,
+        title: `${n.full} · ${m.maturity_years} ans`,
+        body: after.charAt(0).toUpperCase() + after.slice(1),
         chip: "Atteint",
         date: m.maturity_date,
         short: n.short,
@@ -332,11 +349,11 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
         id: `maturity:${a.id}`,
         tone: months <= 12 ? "soon" : "later",
         title: `${n.full} · ${m.maturity_years} ans`,
-        body: `Le ${longDate(m.maturity_date)} : ${after}`,
+        body: `Le ${longDate(m.maturity_date)}, puis ${after}`,
         chip: monthsLabel(months),
         date: m.maturity_date,
         short: n.short,
-        shortSub: `${m.maturity_years} ans le`,
+        shortSub: `${m.maturity_years} ans`,
       });
     }
   }
@@ -349,7 +366,7 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
           id: `pee:${a.id}`,
           tone: "missing",
           title: `${n.full} · blocage 5 ans`,
-          body: "Date d'adhésion à renseigner.",
+          body: "Date d'adhésion manquante",
           href: accountPath(a.id),
         });
       } else {
@@ -359,21 +376,21 @@ export function deadlines(data: Pick<FiscalData, "accounts" | "maturities">, mem
           id: `pee:${a.id}`,
           tone: past ? "done" : "later",
           title: `${n.full} · blocage 5 ans`,
-          body: past ? `Premiers versements libres depuis le ${longDate(free)}.` : `Premiers versements libres le ${longDate(free)}.`,
+          body: past ? `Premiers versements libres depuis le ${longDate(free)}` : `Premiers versements libres le ${longDate(free)}`,
           chip: past ? "Disponible" : "5 ans par versement",
           date: free,
           short: n.short,
-          shortSub: past ? "premiers versements libres" : "premiers versements libres le",
+          shortSub: "déblocage",
         });
       }
     } else if (a.envelope_type === "per") {
       out.push({
         id: `per-lock:${a.id}`,
         tone: "locked",
+        // Pas de pastille « retraite » : le titre le dit.
         title: `${n.full} · bloqué jusqu'à la retraite`,
-        body: "Sauf déblocage anticipé.",
-        info: "Achat de la résidence principale, ou accident de la vie : invalidité, décès du conjoint, surendettement, fin des droits au chômage.",
-        chip: "retraite",
+        body: "Sauf déblocage anticipé",
+        info: PER_EARLY_RELEASE,
       });
     }
   }
@@ -414,7 +431,7 @@ export function timeline(items: Deadline[], today: string, perDeadline: boolean)
     .map((d) => ({ id: d.id, pct: pct(d.date!), done: d.date! <= today, title: d.short ?? d.title, sub: `${d.shortSub ?? ""}\n${longDate(d.date!)}`.trim() }));
   if (perDeadline) {
     const iso = `${today.slice(0, 4)}-12-31`;
-    raw.push({ id: "per-deadline", pct: pct(iso), done: false, title: "PER · date limite", sub: `versements déductibles\n${today.slice(0, 4)} : 31 déc.` });
+    raw.push({ id: "per-deadline", pct: pct(iso), done: false, title: "PER · déduction", sub: longDate(iso) });
   }
   raw.sort((a, b) => a.pct - b.pct);
   // Deux libellés de 190 px ne tiennent pas à moins de ~17 % l'un de l'autre.

@@ -100,26 +100,28 @@ describe("PerfStat — la règle d'honnêteté rendue", () => {
   const pea = { gain_eur: 5543.55, gain_pct: 52, return_annualized: 19.41, return_cumulative: 38.96, return_span_days: 677 };
   const ytd = { gain_eur: 4752.49, gain_pct: 12.2, return_annualized: 13.43, return_cumulative: 11.45, return_span_days: 314 };
 
-  it("hero : cumulé, depuis le …, %/an seulement au-delà d'un an, gain en €", () => {
+  it("hero : depuis le …, %/an seulement au-delà d'un an, gain en € (« cumulé » dans le title)", () => {
     const { container } = wrap(<PerfStat layout="hero" label="Rendement des placements" stat={pea} asOf="2026-11-11" />);
     const text = sp(container.textContent);
     expect(text).toContain("Rendement des placements");
     expect(text).toContain("+39,0 %");
-    expect(text).toContain("cumulé depuis le 3 janv. 2025");
-    expect(text).toContain("+19,4 %/an");
+    expect(text).toContain("depuis le 3 janv. 2025 · +19,4 %/an");
+    expect(text).not.toContain("cumulé");
+    expect(text).not.toContain("soit");
+    expect(container.querySelector("[title]")?.getAttribute("title")).toContain("cumulé depuis le 3 janv. 2025");
     expect(text).toContain("+5 544€");
     expect(container.querySelector(".ui-perf-pct--pos")).not.toBeNull();
   });
 
   it("sous un an : pas de %/an", () => {
     const { container } = wrap(<PerfStat layout="inline" stat={ytd} asOf="2026-11-11" />);
-    expect(sp(container.textContent)).toContain("cumulé depuis le 1er janv.");
+    expect(sp(container.textContent)).toContain("depuis le 1er janv. 2026");
     expect(container.textContent).not.toContain("/an");
   });
 
   it("cell : deux lignes, durée en mois", () => {
     const { container } = wrap(<PerfStat layout="cell" stat={pea} asOf="2026-11-11" />);
-    expect(sp(container.querySelector(".ui-perf-sub")?.textContent)).toBe("cumulé, 22 mois · +19,4 %/an");
+    expect(sp(container.querySelector(".ui-perf-sub")?.textContent)).toBe("en 22 mois · +19,4 %/an");
     expect(container.firstElementChild).toHaveClass("ui-perf--end");
   });
 

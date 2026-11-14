@@ -88,8 +88,8 @@ export function GoalsCard({ rows, currency, isFoyer, phone, className }: Props) 
       {isFoyer && defined.length > 1 && (
         <div className="goals-sum">
           <Callout>
-            Ensemble : <b><Money value={current} currency={currency} /></b> sur <b><Money value={target} currency={currency} /></b>, soit{" "}
-            {fmtPct((current / target) * 100, { decimals: 0 })}.
+            Ensemble : <b><Money value={current} currency={currency} /></b> sur <b><Money value={target} currency={currency} /></b> ·{" "}
+            {fmtPct((current / target) * 100, { decimals: 0 })}
           </Callout>
         </div>
       )}

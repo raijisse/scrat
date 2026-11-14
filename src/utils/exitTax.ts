@@ -23,6 +23,15 @@ export const AV_MATURE_IR_RATE = 0.075;
 export const AV_PRIMES_THRESHOLD = 150_000;
 /** Par profil : 4 600 € seul, la moitié des 9 200 € d'un couple. */
 export const AV_ALLOWANCE = 4_600;
+/** Couple soumis à imposition commune : un seul abattement de foyer, tous contrats confondus. */
+export const AV_ALLOWANCE_COUPLE = 9_200;
+
+/** L'abattement AV qu'on annonce à un titulaire : celui de son foyer fiscal.
+ *  Un foyer à deux déclarants est imposé en commun (mariage, Pacs). */
+export function avAllowanceOf(households: Pick<Household, "declarants">[] | undefined, profileId: string | undefined): number {
+  const couple = !!profileId && (households ?? []).some((h) => h.declarants.length >= 2 && h.declarants.some((d) => d.profile_id === profileId));
+  return couple ? AV_ALLOWANCE_COUPLE : AV_ALLOWANCE;
+}
 
 /**
  * pfu : CTO, PEA de moins de 5 ans, crypto (31,4 %) ; ps : PEA de plus de
@@ -193,7 +202,7 @@ export function exitTexts(e: Extract<ExitEstimate, { estimated: true }>, type: E
   switch (e.regime) {
     case "pfu":
       return {
-        regime: `PFU · ${PFU}`,
+        regime: `Flat tax · ${PFU}`,
         rule: `flat tax ${PFU}`,
         why: e.crypto
           ? "Flat tax sur la plus-value. Exonérée si le foyer ne vend pas plus de 305\u00a0€ dans l'année."
@@ -202,13 +211,13 @@ export function exitTexts(e: Extract<ExitEstimate, { estimated: true }>, type: E
             : "Plan de moins de 5 ans : un retrait le clôture, flat tax sur les gains.",
       };
     case "ps":
-      return { regime: `PS · ${PS}`, rule: `prélèvements sociaux ${PS}`, why: "Plan de plus de 5 ans : prélèvements sociaux seuls sur les gains." };
+      return { regime: `PS · ${PS}`, rule: `${PS} sur les gains`, why: "Plan de plus de 5 ans : prélèvements sociaux seuls sur les gains." };
     case "pee":
-      return { regime: `PS · ${PS}`, rule: `prélèvements sociaux ${PS}`, why: "Gains exonérés d'impôt : prélèvements sociaux seuls." };
+      return { regime: `PS · ${PS}`, rule: `${PS} sur les gains`, why: "Gains exonérés d'impôt : prélèvements sociaux seuls." };
     case "av":
       return {
         regime: `AV · ${pct(AV_IR_RATE + AV_SOCIAL_RATE, 0)}`,
-        rule: `${pct(AV_IR_RATE)} + PS ${AV_PS}`,
+        rule: `${pct(AV_IR_RATE + AV_SOCIAL_RATE, 0)} sur les gains`,
         why: `Contrat de moins de 8 ans : ${pct(AV_IR_RATE)} d'impôt et ${AV_PS} de prélèvements sociaux sur les gains.`,
       };
     case "av8":
@@ -220,11 +229,11 @@ export function exitTexts(e: Extract<ExitEstimate, { estimated: true }>, type: E
     case "per":
       return e.tmi != null
         ? {
-            regime: `TMI ${pct(e.tmi, 0)} + PFU`,
-            rule: `TMI ${pct(e.tmi, 0)} + flat tax`,
+            regime: `TMI ${pct(e.tmi, 0)} + flat tax`,
+            rule: `${pct(e.tmi, 0)} sur les versements · ${PFU} sur les gains`,
             why: `Sortie en capital : versements déduits imposés à la TMI du foyer, gains à la flat tax ${PFU}.`,
           }
-        : { regime: `PFU · ${PFU}`, rule: `flat tax ${PFU}`, why: "Versements non déduits : seuls les gains sont imposés." };
+        : { regime: `Flat tax · ${PFU}`, rule: `flat tax ${PFU}`, why: "Versements non déduits : seuls les gains sont imposés." };
   }
 }
 

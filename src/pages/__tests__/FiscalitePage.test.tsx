@@ -84,12 +84,12 @@ describe("FiscalitePage — vue foyer", () => {
     expect(tile).toHaveTextContent(/54\s?287/);
   });
 
-  it("impôt latent par compte : PEA de plus de 5 ans aux prélèvements sociaux, CTO au PFU", () => {
+  it("impôt latent par compte : PEA de plus de 5 ans aux prélèvements sociaux, CTO à la flat tax", () => {
     renderPage();
     const table = screen.getByRole("table", { name: /Impôt latent et valeur nette de sortie/ });
     expect(within(table).getByText("PEA Bourse Direct")).toBeInTheDocument();
     expect(within(table).getByText(/PS · 18,6/)).toBeInTheDocument();
-    expect(within(table).getByText(/PFU · 31,4/)).toBeInTheDocument();
+    expect(within(table).getByText(/Flat tax · 31,4/)).toBeInTheDocument();
   });
 
   it("assurance-vie estimée ; seul le PEL reste « non estimé »", () => {
@@ -103,23 +103,44 @@ describe("FiscalitePage — vue foyer", () => {
     expect(row("Autres enveloppes")).toHaveTextContent(/PEL.*non estimé/);
   });
 
-  it("plafond PER non suivi : « plafond non renseigné » et un lien pour le saisir", () => {
+  // Retour de Régis (14/11/2026) : le rappel se répétait quatre fois sur la page.
+  it("plafond PER non suivi : « plafond non renseigné » une seule fois, dans la tuile du haut, avec son lien", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Le renseigner" }));
+    expect(screen.getAllByText(/plafond non renseigné/)).toHaveLength(1);
+    const tile = screen.getByText(/plafond non renseigné/).closest(".ui-kpi-card") as HTMLElement;
+    expect(within(tile).getByRole("button", { name: "PER déductible restant : définition" }).getAttribute("title")).toMatch(/Plafond épargne retraite/);
+    fireEvent.click(within(tile).getByRole("button", { name: "le renseigner" }));
     expect(screen.getByRole("dialog", { name: "Foyer fiscal" })).toBeInTheDocument();
   });
 
-  it("parts du foyer et enveloppes pas encore ouvertes", () => {
+  // Plus de liste permanente « Pas encore ouvert » : le LDDS n'est proposé
+  // qu'à qui a un Livret A plein, sur une ligne qu'on peut masquer.
+  it("parts du foyer ; pas de suggestion d'ouverture tant qu'aucun Livret A n'est plein", () => {
     renderPage();
     expect(screen.getByText("Parts du foyer")).toBeInTheDocument();
-    expect(screen.getByText(/Pas encore ouverts/)).toBeInTheDocument();
-    expect(screen.getByText("LDDS de Sam")).toBeInTheDocument();
+    expect(screen.queryByText(/Pas encore ouvert/)).toBeNull();
+    expect(screen.queryByText(/non ouvert/)).toBeNull();
+  });
+
+  it("Livret A plein sans LDDS : une ligne « LDDS : non ouvert », masquable et retenue", () => {
+    localStorage.removeItem("scrat.fiscalite.suggestions.masquees");
+    appData.envelopeSummaries = appData.envelopeSummaries.map((e) =>
+      e.account_id === "camille:livret-a" ? { ...e, basis_amount: 22950, remaining: 0, pct: 100 } : e);
+    const { unmount } = renderPage();
+    const line = screen.getByText(/non ouvert/).closest(".ui-callout") as HTMLElement;
+    expect(line).toHaveTextContent(/LDDS de Camille : non ouvert · plafond 12\s?000/);
+    fireEvent.click(within(line).getByRole("button", { name: "Masquer" }));
+    expect(screen.queryByText(/non ouvert/)).toBeNull();
+    unmount();
+    renderPage();
+    expect(screen.queryByText(/non ouvert/)).toBeNull();
+    localStorage.removeItem("scrat.fiscalite.suggestions.masquees");
   });
 
   it("« À surveiller » complet et échéances", () => {
     renderPage();
     expect(screen.getByText("À surveiller")).toBeInTheDocument();
-    expect(screen.getByText("PEA de Camille · plus de 5 ans")).toBeInTheDocument();
+    expect(screen.getByText("PEA de Camille · 5 ans")).toBeInTheDocument();
   });
 
   it("mode confidentialité : aucun montant", () => {
@@ -147,7 +168,7 @@ describe("FiscalitePage — vue profil", () => {
     renderPage();
     expect(screen.getByText(/Camille · aucun.foyer.fiscal/)).toBeInTheDocument();
     expect(screen.getByText("Configure ton foyer fiscal")).toBeInTheDocument();
-    expect(screen.getByText(/^Reste/)).toHaveTextContent(/21\s?950/);
+    expect(screen.getByText(/^Livrets : reste/)).toHaveTextContent(/21\s?950/);
   });
 
   it("dans un foyer : propose la vue foyer", () => {

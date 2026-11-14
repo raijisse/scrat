@@ -4,13 +4,15 @@ import type { RichText } from "../../utils/richText";
 import { frenchDay } from "../../utils/growth";
 import { fmtPct } from "../../utils/format";
 import type { MaturityView } from "../../utils/accountRows";
-import { PFU_RATE, SOCIAL_RATE } from "../../utils/exitTax";
+import { AV_ALLOWANCE, PFU_RATE, SOCIAL_RATE } from "../../utils/exitTax";
 
 /**
  * Ce qu'on dit de la fiscalité d'un compte : le badge de la colonne
  * « Plafond · échéance » et le contenu de la carte « Fiscalité du plan ».
  * Échéance atteinte, plafond, déduction : violet ; donnée manquante : ambre.
  * Les taux viennent des mêmes constantes que l'impôt de sortie (2026).
+ * Phrasé : label + valeur courte, la règle détaillée derrière l'icône « i » ;
+ * la date d'ouverture n'est pas répétée (pastille de l'en-tête de la fiche).
  */
 
 export interface FiscalBadge {
@@ -27,21 +29,17 @@ export interface TaxSavingLine {
 const PFU = fmtPct(PFU_RATE * 100);
 const PS = fmtPct(SOCIAL_RATE * 100);
 
-/** « dans 6 mois », « dans 1 an et 3 mois ». */
-export function inMonths(n: number): string {
-  if (n <= 0) return "ce mois-ci";
-  const y = Math.floor(n / 12);
-  const m = n % 12;
-  const parts = [y > 0 ? `${y} an${y > 1 ? "s" : ""}` : "", m > 0 ? `${m} mois` : ""].filter(Boolean);
-  return `dans ${parts.join(" et ")}`;
-}
+/** Cas de déblocage anticipé du PER : même texte sur la fiche et dans Fiscalité. */
+export const PER_EARLY_RELEASE =
+  "Achat de la résidence principale, ou accident de la vie : invalidité, décès du conjoint, surendettement, fin des droits au chômage.";
 
 const isPea = (t: EnvelopeType) => t === "pea" || t === "pea_pme";
 
+/** « 8 ans le 1er juin 2027 » : la date avec l'année suffit, sans « dans 6 mois ». */
 function maturityText(m: MaturityView): string {
   const date = m.date ? frenchDay(m.date) : "";
   if (m.matured) return `${m.years} ans atteints le ${date}`;
-  return `${m.years} ans le ${date}${m.monthsRemaining != null ? ` · ${inMonths(m.monthsRemaining)}` : ""}`;
+  return `${m.years} ans le ${date}`;
 }
 
 /** Titre de la carte fiscale d'une fiche : seuls PEA, PER, PEE et PEL sont des
@@ -76,11 +74,12 @@ export function fiscalBadge(
     return {
       icon: "alert",
       tone: "warn",
-      text: [t === "pee" ? "Date d'adhésion à renseigner (blocage 5 ans)" : "Date d'ouverture à renseigner"],
+      text: [t === "pee" ? "Date d'adhésion à renseigner" : "Date d'ouverture à renseigner"],
     };
   }
   if (maturity && maturity.date) return { icon: maturity.matured ? "checkc" : "clock", tone: "violet", text: [maturityText(maturity)] };
-  if (t === "cto" || account.asset_class === "crypto") return { icon: "percent", tone: "violet", text: [`Flat tax ${PFU} sur les gains`] };
+  // La flat tax ne frappe que les gains : « sur les gains » serait redondant.
+  if (t === "cto" || account.asset_class === "crypto") return { icon: "percent", tone: "violet", text: [`Flat tax ${PFU}`] };
   if (t === "per") {
     const s = o.taxSaving;
     if (s && s.deductible > 0) {
@@ -94,34 +93,35 @@ export function fiscalBadge(
 
 export interface FiscalPlan {
   callout?: { tone: "info" | "warn"; icon: GlyphName; text: RichText };
-  rows: { label: string; value: string }[];
+  /** `info` : la règle détaillée, derrière l'icône « i » du libellé. */
+  rows: { label: string; value: string; info?: string }[];
   /** Note de bas de carte. */
-  note?: string;
+  note?: RichText;
 }
 
-/** Contenu de la carte « Fiscalité du plan ». null : rien de fiable à dire. */
+/** Contenu de la carte « Fiscalité du plan ». null : rien de fiable à dire.
+ *  `avAllowance` : l'abattement AV du foyer du titulaire (avAllowanceOf). */
 export function fiscalPlan(
   account: Pick<Account, "envelope_type" | "asset_class" | "opening_date">,
   maturity: MaturityView | null,
-  o: { taxSaving?: TaxSavingLine | null; year: string },
+  o: { taxSaving?: TaxSavingLine | null; year: string; avAllowance?: number },
 ): FiscalPlan | null {
   const t = account.envelope_type;
-  const opening = account.opening_date ? frenchDay(account.opening_date) : "à renseigner";
+  // « manquante » et non « à renseigner » : le lien « Renseigner » suit.
   const missing = maturity?.missingDate
-    ? { tone: "warn" as const, icon: "alert" as GlyphName, text: [t === "pee" ? "Renseigne la date d'adhésion : chaque versement est bloqué 5 ans." : "Renseigne la date d'ouverture : elle fixe l'échéance fiscale."] as RichText }
+    ? { tone: "warn" as const, icon: "alert" as GlyphName, text: [t === "pee" ? "Date d'adhésion manquante" : "Date d'ouverture manquante"] as RichText }
     : undefined;
 
   if (isPea(t)) {
     const date = maturity?.date ? frenchDay(maturity.date) : null;
     const callout = missing ?? (maturity && date
       ? maturity.matured
-        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`5 ans atteints le ${date} : retraits sans clôture du plan.`] }
-        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`5 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""} : avant, un retrait clôture le plan.`] }
+        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: ["Retraits sans fermer le plan"] }
+        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`5 ans le ${date} · d'ici là, un retrait ferme le plan`] }
       : undefined);
     return {
       callout,
       rows: [
-        { label: "Ouverture", value: opening },
         { label: "Impôt sur le revenu", value: maturity?.matured ? "exonéré" : "12,8 % avant 5 ans" },
         { label: "Prélèvements sociaux", value: PS },
       ],
@@ -138,30 +138,33 @@ export function fiscalPlan(
   }
   if (t === "assurance_vie") {
     const date = maturity?.date ? frenchDay(maturity.date) : null;
+    const allowance = o.avAllowance ?? AV_ALLOWANCE;
     const callout = missing ?? (maturity && date
       ? maturity.matured
-        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: [`8 ans atteints le ${date} : abattement de `, { money: 4600 }, "/an sur les gains retirés (", { money: 9200 }, " en couple)."] as RichText }
-        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`8 ans le ${date}${maturity.monthsRemaining != null ? ` (${inMonths(maturity.monthsRemaining)})` : ""}, puis abattement annuel sur les gains.`] }
+        ? { tone: "info" as const, icon: "checkc" as GlyphName, text: ["Abattement de ", { money: allowance }, "/an sur les gains"] as RichText }
+        : { tone: "info" as const, icon: "clock" as GlyphName, text: [`8 ans le ${date}`] }
       : undefined);
     return {
       callout,
       rows: [
-        { label: "Ouverture", value: opening },
-        { label: "Impôt sur le revenu", value: maturity?.matured ? "7,5 % au-delà de l'abattement" : "12,8 % avant 8 ans" },
+        maturity?.matured
+          ? { label: "Impôt sur le revenu", value: "7,5 % au-delà de l'abattement", info: "12,8 % sur la part des versements au-delà de 150\u00a0000\u00a0€." }
+          : { label: "Impôt sur le revenu", value: "12,8 % avant 8 ans" },
         { label: "Prélèvements sociaux", value: "17,2 %" },
       ],
-      note: "Taux de 7,5 % pour les versements jusqu'à 150\u00a0000\u00a0€ ; au-delà, 12,8 %.",
+      // Avant 8 ans seulement : ce qui change à l'échéance (après, le bandeau le dit).
+      note: maturity?.matured ? undefined : ["Après 8 ans : abattement de ", { money: allowance }, "/an sur les gains, puis 7,5 %"],
     };
   }
   if (t === "per") {
     const s = o.taxSaving;
     return {
       callout: s && s.deductible > 0
-        ? { tone: "info", icon: "fisc", text: [{ money: s.deductible }, ` déduits en ${o.year} : `, { money: s.saving }, " d'impôt en moins."] }
+        ? { tone: "info", icon: "fisc", text: [{ money: s.deductible }, ` déduits en ${o.year} · `, { money: s.saving }, " d'impôt en moins"] }
         : undefined,
       rows: [
-        { label: "Versements", value: "déductibles du revenu imposable" },
-        { label: "Disponibilité", value: "à la retraite, sauf déblocage anticipé" },
+        { label: "Versements", value: "déductibles", info: "Du revenu imposable, dans la limite du plafond épargne retraite." },
+        { label: "Disponibilité", value: "à la retraite", info: `Sauf déblocage anticipé : ${PER_EARLY_RELEASE.charAt(0).toLowerCase()}${PER_EARLY_RELEASE.slice(1)}` },
       ],
     };
   }
@@ -169,7 +172,6 @@ export function fiscalPlan(
     return {
       callout: missing,
       rows: [
-        { label: "Adhésion", value: opening },
         { label: "Disponibilité", value: "5 ans après chaque versement" },
         { label: "Plus-values", value: "exonérées d'impôt sur le revenu" },
       ],
@@ -177,8 +179,15 @@ export function fiscalPlan(
   }
   if (t === "livret_a" || t === "ldds" || t === "lep") {
     return {
-      rows: [{ label: "Intérêts", value: "exonérés d'impôt et de prélèvements sociaux" }],
-      note: t === "lep" ? "Éligibilité au LEP à revérifier chaque année (revenu fiscal de référence)." : undefined,
+      rows: [
+        {
+          label: "Intérêts",
+          value: "exonérés",
+          info: t === "lep"
+            ? "Ni impôt ni prélèvements sociaux. Le LEP est sous condition de revenus, vérifiée chaque année par la banque."
+            : "Ni impôt ni prélèvements sociaux.",
+        },
+      ],
     };
   }
   if (account.asset_class === "crypto") {

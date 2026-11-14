@@ -82,8 +82,8 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
       ))}
       {withGoal.length > 1 && (
         <Callout icon="users">
-          Ensemble : <Money value={sumCurrent} currency={currency} /> sur <Money value={sumTarget} currency={currency} /> visés (
-          {fmtPct(sumTarget > 0 ? (sumCurrent / sumTarget) * 100 : 0)}).
+          Ensemble : <Money value={sumCurrent} currency={currency} /> sur <Money value={sumTarget} currency={currency} /> ·{" "}
+          {fmtPct(sumTarget > 0 ? (sumCurrent / sumTarget) * 100 : 0, { decimals: 0 })}
         </Callout>
       )}
       <div className="fg-foot">

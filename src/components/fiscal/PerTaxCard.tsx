@@ -1,10 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { SimResult } from "../../types";
-import { fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
-import { AmountInput, Avatar, Button, Callout, Card, CardHeader, EmptyState, Gauge, InfoTip, Money } from "../ui";
+import { AmountInput, Avatar, Button, Card, CardHeader, EmptyState, Gauge, InfoTip, Money } from "../ui";
 import type { PerModel } from "./fiscalModel";
 
 interface Props {
@@ -54,9 +53,7 @@ export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency
         <label className="fisc-sim-title" htmlFor={id}>
           Simuler un versement
         </label>
-        <div className="fisc-sim-sub">
-          avant le 31 déc. {year}{per.tmi != null && ` · TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}`}
-        </div>
+        <div className="fisc-sim-sub">avant le 31 déc. {year}</div>
       </div>
       <span className="fisc-sim-in">
         <AmountInput id={id} className="num" value={raw} onChange={(r) => setRaw(r)} aria-describedby={`${id}-out`} />
@@ -80,15 +77,22 @@ export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency
   );
 }
 
-/** Le détail du plafond, derrière l'icône de la note. */
+/** Le détail du plafond, derrière l'icône de la note. (Plafond absent : où le
+ *  trouver est dit sur la tuile du haut, seul rappel de la page.) */
 function noteInfo(state: PerModel["ceilingState"], mutualized: boolean): string | null {
   const parts = [
     state === "estimated" && "10\u00a0% des revenus, au moins 4\u00a0710\u00a0€ (10\u00a0% du PASS). Le montant exact figure sur l'avis d'impôt.",
     state === "known" && "Reports des trois années précédentes inclus.",
-    state === "missing" && "Sur l'avis d'impôt, rubrique « Plafond épargne retraite ».",
     mutualized && "Mutualisés : chacun peut verser sur la part inutilisée de l'autre.",
   ].filter((s): s is string => !!s);
   return parts.length ? parts.join(" ") : null;
+}
+
+/** Libellé de la note du plafond ; null quand il n'y a rien à qualifier. */
+function noteLabel(state: PerModel["ceilingState"], mutualized: boolean): string | null {
+  if (state === "estimated") return mutualized ? "Plafond estimé · mutualisés" : "Plafond estimé";
+  if (state === "known") return mutualized ? "Plafonds de l'avis d'impôt · mutualisés" : "Plafonds de l'avis d'impôt";
+  return mutualized ? "Plafonds mutualisés" : null;
 }
 
 /** PER et impôt sur le revenu : économie de l'année, plafond, simulateur. */
@@ -114,24 +118,22 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
   }
 
   const several = per.declarants.length > 1;
+  const mutualized = per.mutualized && several;
+  const label = noteLabel(per.ceilingState, mutualized);
+  const info = noteInfo(per.ceilingState, mutualized);
   return (
     <Card stretch className={className}>
       <CardHeader title="PER et impôt sur le revenu" />
-      {!per.complete ? (
-        <Callout tone="warn" icon="alert">
-          Renseigne le revenu imposable du foyer pour estimer l'impôt économisé.{" "}
-          {onEditHousehold && (
-            <button type="button" className="ui-link fisc-inline-link" onClick={onEditHousehold}>
-              Compléter le foyer
-            </button>
-          )}
-        </Callout>
-      ) : (
-        <div className="fisc-per-big">
-          <Money value={per.taxSaved} currency={currency} size="lg" />
-          <span className="u-muted">d'impôt en moins pour {year}</span>
-        </div>
-      )}
+      {/* Revenus manquants : la tuile du haut le dit déjà ; ici, le lien seul. */}
+      <div className="fisc-per-big">
+        {per.complete ? <Money value={per.taxSaved} currency={currency} size="lg" /> : <span className="num fisc-dash">—</span>}
+        <span className="u-muted">d'impôt en moins</span>
+        {!per.complete && onEditHousehold && (
+          <button type="button" className="ui-link fisc-inline-link" onClick={onEditHousehold}>
+            Compléter le foyer
+          </button>
+        )}
+      </div>
 
       {per.pool != null && per.remaining != null ? (
         <Gauge
@@ -141,8 +143,7 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
           label="Plafond PER utilisé"
           start={
             <>
-              <Money value={per.deductible} currency={currency} /> versés sur <Money value={per.pool} currency={currency} /> de
-              plafond{several ? " foyer" : ""}
+              <Money value={per.deductible} currency={currency} /> versés sur <Money value={per.pool} currency={currency} />
             </>
           }
           end={
@@ -154,13 +155,8 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
       ) : (
         <div className="fisc-per-missing">
           <span>
-            <Money value={per.deductible} currency={currency} /> versés en {year} · plafond non renseigné
+            <Money value={per.deductible} currency={currency} /> versés en {year}
           </span>
-          {onEditHousehold && (
-            <button type="button" className="ui-link fisc-inline-link" onClick={onEditHousehold}>
-              Le renseigner
-            </button>
-          )}
         </div>
       )}
 
@@ -170,13 +166,11 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
             <li key={d.id}>
               <Avatar name={d.name} size={22} variant={i === 0 ? "solid" : "soft"} />
               <span className="fisc-per-who">
-                {d.name} ·{" "}
-                {d.ceiling != null ? (
+                {d.name}
+                {d.ceiling != null && (
                   <>
-                    plafond <Money value={d.ceiling} currency={currency} />
+                    {" "}· plafond <Money value={d.ceiling} currency={currency} />
                   </>
-                ) : (
-                  "plafond non renseigné"
                 )}
               </span>
               <span className="fisc-per-used">
@@ -189,20 +183,17 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
 
       {per.complete && <PerSimulator per={per} year={year} currency={currency} />}
 
-      <p className="u-note fisc-per-note">
-        {per.ceilingState === "estimated"
-          ? "Plafond estimé"
-          : per.ceilingState === "known"
-            ? "Plafonds de l'avis d'impôt"
-            : "Plafond PER"}
-        {per.mutualized && several && " · mutualisés"}
-        {noteInfo(per.ceilingState, per.mutualized && several) && (
-          <>
-            {"\u00a0"}
-            <InfoTip label="Plafond PER" text={noteInfo(per.ceilingState, per.mutualized && several)!} />
-          </>
-        )}
-      </p>
+      {label && (
+        <p className="u-note fisc-per-note">
+          {label}
+          {info && (
+            <>
+              {"\u00a0"}
+              <InfoTip label="Plafond PER" text={info} />
+            </>
+          )}
+        </p>
+      )}
     </Card>
   );
 }

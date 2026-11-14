@@ -51,10 +51,10 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
     ]);
   });
 
-  it("plafond atteint : où verser ensuite, en une ligne", () => {
+  it("plafond atteint : la marge qui reste ailleurs, sans injonction", () => {
     expect(t(items[0])).toEqual({
       title: "LEP de Sam : plafond atteint",
-      body: "Verse plutôt sur le Livret A de Sam (6 221 € de marge).",
+      body: "Reste 6 221 € sur le Livret A de Sam",
       tone: "warn",
       href: "/patrimoine/sam%3Alep",
     });
@@ -62,25 +62,27 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
 
   it("relevés périmés regroupés, comptes à positions cotées exclus", () => {
     const s = t(items[1]);
-    expect(s.title).toBe("3 comptes pas mis à jour depuis plus de 2 mois");
-    expect(s.body).toBe("LDDS de Camille, LEP de Sam et PER Linxea de Camille.");
+    expect(s.title).toBe("3 soldes datent de plus de 2 mois");
+    expect(s.body).toBe("LDDS de Camille, LEP de Sam et PER Linxea de Camille");
     expect(s.body).not.toMatch(/Crypto/); // BTC coté : valorisé sans relevé
     expect(s.href).toBe("/point");
   });
 
-  it("PER sans plafond renseigné : on rappelle l'échéance, sans inventer de montant", () => {
+  // Retour de Régis (14/11/2026) : le rappel reste, en une ligne courte, sans « (TMI 30 %) ».
+  it("PER sans plafond renseigné : on rappelle l'échéance et l'impôt en jeu, sans inventer de plafond", () => {
     expect(t(items[2])).toEqual({
-      title: "PER : versements déductibles jusqu'au 31 déc. 2026",
-      body: "1 000 € versés = 300 € d'impôt en moins (TMI 30 %).",
+      title: "PER : verser avant le 31 déc. 2026",
+      body: "300 € d'impôt en moins pour 1 000 € versés",
       tone: "info",
       href: "/fiscalite",
     });
   });
 
-  it("échéance assurance-vie à moins de 12 mois", () => {
+  // Camille et Sam forment un foyer fiscal à deux : l'abattement annoncé est celui du couple.
+  it("échéance assurance-vie à moins de 12 mois : la date une fois, l'abattement du foyer", () => {
     const s = t(items[3]);
-    expect(s.title).toBe("Assurance-vie Linxea de Camille : 8 ans dans 6 mois");
-    expect(s.body).toBe("Le 1er juin 2027 : abattement de 4 600 €/an sur les gains retirés (9 200 € en couple).");
+    expect(s.title).toBe("Assurance-vie Linxea de Camille : 8 ans le 1er juin 2027");
+    expect(s.body).toBe("Puis abattement de 9 200 €/an sur les gains");
     expect(s.tone).toBe("info");
   });
 
@@ -90,7 +92,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   it("livret presque plein : 89,999 % se lit 90 %, avec la date de remplissage", () => {
     expect(t(items[4])).toEqual({
       title: "Livret A de Camille rempli à 90 %",
-      body: "Reste 2 295 € · plein vers déc. 2027.",
+      body: "Reste 2 295 € · plein vers déc. 2027",
       tone: "info",
       href: "/patrimoine/camille%3Alivret-a",
     });
@@ -103,17 +105,19 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
       start_date: "2026-11-01", paused: false, fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "",
     };
     const withPlan = buildInsights({ ...foyer, plans: [plan] }, { today: TODAY, profiles: PROFILES });
-    expect(t(withPlan.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2026.");
+    expect(t(withPlan.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2026");
     // Un plan en pause ne change rien.
     const paused = buildInsights({ ...foyer, plans: [{ ...plan, paused: true }] }, { today: TODAY, profiles: PROFILES });
-    expect(t(paused.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2027.");
+    expect(t(paused.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2027");
   });
 
-  it("titre + une ligne : chaque texte tient en une phrase courte", () => {
+  it("titre + une ligne : chaque texte tient en une proposition courte, sans parenthèse ni point final", () => {
     for (const i of items) {
       const body = richToText(i.body, eur);
       expect(body).not.toMatch(/[.!?]\s+[A-ZÀÂÉÈÊ]/); // une seule phrase
-      expect(body.length).toBeLessThanOrEqual(90);
+      expect(body).not.toMatch(/[()]/);
+      expect(body).not.toMatch(/\.$/);
+      expect(body.length).toBeLessThanOrEqual(60);
     }
   });
 
@@ -126,17 +130,24 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   it("hors foyer, les ids ne sont pas préfixés et les noms restent nus", () => {
     const solo = buildInsights(camille, { today: TODAY });
     const stale = solo.find((i) => i.id === "stale:many")!;
-    expect(richToText(stale.title, eur)).toBe("2 comptes pas mis à jour depuis plus de 2 mois");
-    expect(richToText(stale.body, eur)).toBe("LDDS et PER Linxea.");
+    expect(richToText(stale.title, eur)).toBe("2 soldes datent de plus de 2 mois");
+    expect(richToText(stale.body, eur)).toBe("LDDS et PER Linxea");
   });
 
-  // Seuls les montants LÉGAUX (abattement de l'assurance-vie) restent en texte :
-  // tout montant de l'utilisateur passe par une part { money } et se masque.
-  it("aucun montant de l'utilisateur n'est écrit en dur (mode confidentialité)", () => {
+  it("hors foyer, l'abattement AV suit le foyer fiscal du profil affiché", () => {
+    const av = (o: { profileId?: string }) =>
+      t(buildInsights(camille, { today: TODAY, ...o }).find((i) => i.id === "maturity-soon:av")!).body;
+    expect(av({ profileId: "camille" })).toBe(camille.households.some((h) => h.declarants.length >= 2)
+      ? "Puis abattement de 9 200 €/an sur les gains"
+      : "Puis abattement de 4 600 €/an sur les gains");
+    // Profil inconnu : l'abattement d'une personne seule.
+    expect(av({})).toBe("Puis abattement de 4 600 €/an sur les gains");
+  });
+
+  // Tout montant passe par une part { money } et se masque, abattements légaux compris.
+  it("aucun montant n'est écrit en dur (mode confidentialité)", () => {
     for (const i of items) {
-      const masked = sp(richToText([...i.title, " ", ...i.body], () => "•••• €"))
-        .replace("4 600 €", "")
-        .replace("9 200 €", "");
+      const masked = sp(richToText([...i.title, " ", ...i.body], () => "•••• €"));
       expect(masked).not.toMatch(/\d[\d\s]*€/);
     }
   });
@@ -172,13 +183,17 @@ describe("buildInsights — règles isolées", () => {
       ],
     };
     const [i] = buildInsights(data, { today: TODAY });
+    // Le montant en jeu (reste × TMI, une borne haute) ; « plafond estimé » reste dit.
     expect(t(i)).toEqual({
-      title: "PER : 8 820 € encore déductibles en 2026",
-      body: "1 000 € versés = 300 € d'impôt en moins (TMI 30 %) · plafond estimé.",
+      title: "PER : 8 820 € déductibles avant le 31 déc. 2026",
+      body: "Jusqu'à 2 646 € d'impôt en moins · plafond estimé",
       tone: "warn",
       href: "/fiscalite",
     });
     expect(buildInsights(data, { today: "2026-03-01" })[0].tone).toBe("info");
+    // Plafond connu et sans TMI : la déduction seule justifie la date.
+    const known = { ...data, tax_savings: [], ceiling_status: [{ ...data.ceiling_status[0], per_declarant: [{ ...data.ceiling_status[0].per_declarant[0], estimated: false }] }] };
+    expect(t(buildInsights(known, { today: TODAY })[0]).body).toBe("Déductible du revenu imposable");
   });
 
   it("plafond commun PEA + PEA-PME", () => {
@@ -189,7 +204,7 @@ describe("buildInsights — règles isolées", () => {
     const data = { ...base, envelope_summaries: [env("pea", "pea", 150000), env("pme", "pea_pme", 60000)] };
     const [i] = buildInsights(data, { today: TODAY });
     expect(t(i).title).toBe("PEA + PEA-PME : 93 % du plafond commun");
-    expect(t(i).body).toBe("210 000 € versés sur 225 000 €.");
+    expect(t(i).body).toBe("210 000 € versés sur 225 000 €");
     // Sans PEA-PME, le plafond commun ne se pose pas.
     expect(buildInsights({ ...base, envelope_summaries: [env("pea", "pea", 150000)] }, { today: TODAY })).toEqual([]);
   });
@@ -202,6 +217,8 @@ describe("buildInsights — règles isolées", () => {
     const [i] = buildInsights(data, { today: TODAY });
     expect(i.tone).toBe("ok");
     expect(richToText(i.title, eur)).toBe("PEA : 5 ans atteints");
+    // La date d'une échéance passée ne change plus rien : seul l'effet reste.
+    expect(richToText(i.body, eur)).toBe("Gains exonérés d'impôt sur le revenu");
     expect(buildInsights({ ...data, maturities: [{ ...data.maturities[0], maturity_date: "2026-03-15" }] }, { today: TODAY })).toEqual([]);
   });
 
@@ -212,9 +229,10 @@ describe("buildInsights — règles isolées", () => {
       entries: [{ id: "e", account_id: "ldds", date: "2026-01-03", contribution: 0, balance: 100 }],
     };
     const [i] = buildInsights(data, { today: TODAY });
+    // Titre seul : le corps redisait la même chose.
     expect(t(i)).toEqual({
-      title: "LDDS : pas mis à jour depuis 10 mois",
-      body: "Dernier relevé le 3 janv. 2026.",
+      title: "LDDS : dernier solde il y a 10 mois",
+      body: "",
       tone: "warn",
       href: "/point",
     });

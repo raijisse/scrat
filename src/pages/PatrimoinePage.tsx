@@ -111,7 +111,7 @@ export function PatrimoinePage() {
   );
   const addPropertyButton = (
     <Button variant="ghost" icon="plus" onClick={() => (write.canWrite ? setAdding("property") : write.chooseProfile())} disabled={write.blocked}>
-      {write.reason === "foyer" ? `Ajouter un bien · ${write.chooseLabel.toLowerCase()}` : "Ajouter un bien"}
+      Ajouter un bien
     </Button>
   );
 

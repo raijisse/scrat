@@ -26,7 +26,7 @@ import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
 } from "../utils/accountRows";
-import { SOCIAL_RATE, exitTaxes, exitTexts } from "../utils/exitTax";
+import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts } from "../utils/exitTax";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
@@ -119,7 +119,7 @@ export function ComptesDetailPage() {
   ).get(id);
   const taxSaving = app.taxSavings.flatMap((s) => s.per_declarant).find((d) => d.profile_id === ownerId) ?? null;
   const year = today.slice(0, 4);
-  const plan = fiscalPlan(account, maturity, { taxSaving, year });
+  const plan = fiscalPlan(account, maturity, { taxSaving, year, avAllowance: avAllowanceOf(app.households, ownerId) });
 
   // Rendement de la période : le XIRR du serveur pour « Tout », le même calcul
   // fenêtré (householdPerf) sinon — jamais pour un compte que le serveur ne
@@ -137,9 +137,10 @@ export function ComptesDetailPage() {
   const from = period === "Tout" ? undefined : periodStart(period, today);
   const series = accountApportsSeries({ accounts: app.accounts, entries: app.entries, account_history: app.accountHistory }, id, from, today);
 
+  // Le bouton bascule directement sur le profil du titulaire : il le nomme.
   const chooseBtn = (
     <Button variant="primary" icon="users" onClick={() => write.chooseProfile(ownerId)}>
-      {write.chooseLabel}
+      Profil de {owner.name}
     </Button>
   );
   const writeBlock = write.reason === "foyer"
@@ -162,14 +163,15 @@ export function ComptesDetailPage() {
 
   // ── En-tête ──
   const envelopeChip = account.asset_class === "crypto" ? "Crypto" : ENVELOPE_LONG[account.envelope_type];
-  const valueLabel = securities || !reading ? `Valeur au ${fmtDate(today)}` : `Solde au ${fmtDate(reading)}`;
+  // La date du jour n'apprend rien ; celle d'un relevé dit l'âge du solde.
+  const valueLabel = securities || !reading ? "Valeur" : `Solde au ${fmtDate(reading)}`;
   const chips = (
     <>
       <Chip className="acct-chip-owner"><Avatar name={owner.name} size={22} variant={owner.variant} />{owner.name}</Chip>
       {envelopeChip !== account.label && <Chip>{envelopeChip}</Chip>}
       {account.opening_date && <Chip icon="cal">{account.envelope_type === "pee" ? "Adhésion le" : "Ouvert le"} {frenchDay(account.opening_date)}</Chip>}
       {maturity?.matured && <Chip variant="violet" icon="checkc">Plus de {maturity.years} ans</Chip>}
-      {maturity?.missingDate && <Chip variant="warn" icon="alert">{account.envelope_type === "pee" ? "Date d'adhésion à renseigner" : "Date d'ouverture à renseigner"}</Chip>}
+      {/* Date manquante : rappelée une fois, dans la carte fiscale (avec son lien). */}
     </>
   );
   const actions = (
@@ -198,6 +200,9 @@ export function ComptesDetailPage() {
 
   // ── Indicateurs ──
   const gain = balance - versed;
+  const livret = isRegulated(account.envelope_type) && account.envelope_type !== "pel";
+  // Un PER est bloqué jusqu'à la retraite : pas de « retrait total ».
+  const taxLabel = account.envelope_type === "per" ? "Impôt à la sortie" : "Impôt si retrait total";
   const kpis: Kpi[] = [
     {
       label: "Versé net",
@@ -205,12 +210,13 @@ export function ComptesDetailPage() {
       info: account.total_deposits != null ? "Total versé déclaré." : "Versements moins retraits, depuis l'ouverture.",
     },
     {
-      label: securities ? "Plus-value latente" : "Intérêts et gains",
+      label: securities ? "Plus-value latente" : livret ? "Intérêts" : "Intérêts et gains",
       value: <Money value={gain} currency={app.currency} size="lg" signed tone={unknownVersed ? undefined : "auto"} />,
       info: "Valeur actuelle moins versé net.",
+      // Livret : le taux réglementé dit déjà le rendement, pas de % en plus.
       sub: unknownVersed
         ? <span className="pat-badge--warn">versé incomplet : renseigne le total versé (⋯ › Modifier)</span>
-        : versed > 0 ? <>{fmtPct((gain / versed) * 100, { signed: true })} du versé</> : undefined,
+        : versed > 0 && !livret ? <>{fmtPct((gain / versed) * 100, { signed: true })} des versements</> : undefined,
     },
   ];
   if (exitTax?.estimated) {
@@ -222,9 +228,9 @@ export function ComptesDetailPage() {
         : null;
     kpis.push(
       {
-        label: "Impôt si retrait total",
+        label: taxLabel,
         value: <Money value={exitTax.tax} currency={app.currency} size="lg" />,
-        sub: atMaturity ? <><Money value={atMaturity.tax} currency={app.currency} /> dès le {atMaturity.date}</> : `${t.rule} · estimé`,
+        sub: atMaturity ? <><Money value={atMaturity.tax} currency={app.currency} /> dès le {atMaturity.date}</> : t.rule,
         info: atMaturity
           ? `${t.why} Dès le ${atMaturity.date} (5 ans) : prélèvements sociaux seuls, ${fmtPct(SOCIAL_RATE * 100, { decimals: 1 })}, à plus-value égale.`
           : t.why,
@@ -240,13 +246,14 @@ export function ComptesDetailPage() {
     );
   } else if (exitTax?.reason === "tmi") {
     kpis.push({
-      label: "Impôt si retrait total",
+      label: taxLabel,
       value: <span className="u-faint">—</span>,
-      sub: "non estimé · TMI inconnue",
+      sub: "TMI inconnue",
       info: "Les versements déduits sont imposés à la TMI du foyer : renseigne ses revenus dans Fiscalité & foyer.",
     });
-  } else if (isRegulated(account.envelope_type) && account.envelope_type !== "pel") {
-    kpis.push({ label: "Impôt si retrait total", value: <Money value={0} currency={app.currency} size="lg" />, sub: "exonéré" });
+  } else if (livret) {
+    // « exonérés » est dans la carte fiscale ; 0 € suffit ici.
+    kpis.push({ label: taxLabel, value: <Money value={0} currency={app.currency} size="lg" /> });
   }
   // Livret A, LDDS, LEP : les intérêts de l'année, au taux en vigueur, sur les soldes saisis.
   const interestYear = yearInterest(account, app.entries, +year);
@@ -254,7 +261,8 @@ export function ComptesDetailPage() {
     kpis.splice(2, 0, {
       label: `Intérêts estimés ${year}`,
       value: <Money value={interestYear} currency={app.currency} size="lg" />,
-      sub: "versés le 31/12",
+      // « crédités » : « versés » désigne partout les dépôts de l'utilisateur.
+      sub: `crédités le 31 déc. ${year}`,
       info: "Règle des quinzaines, sur les soldes saisis et le taux en vigueur.",
     });
   }
@@ -387,7 +395,7 @@ export function ComptesDetailPage() {
           />
           {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{plansCard}{incomeCard}</>}
           {phoneTab === "positions" && <>{positionsCard}{geoCard}</>}
-          {phoneTab === "operations" && opsCard}
+          {phoneTab === "operations" && <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} collapsible={false} />}
         </>
       ) : (
         <>

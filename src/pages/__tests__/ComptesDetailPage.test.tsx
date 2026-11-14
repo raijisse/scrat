@@ -59,9 +59,12 @@ function renderAt(id: string, s: ScopeValue = scope()) {
 
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
 const kpi = (label: string) => flat(screen.getByText(label, { selector: "dt" }).closest(".ui-kpi")?.textContent);
+/** Le journal est replié par défaut sur ordinateur : on l'ouvre. */
+const openJournal = () => fireEvent.click(screen.getByRole("button", { name: /^Opérations/ }));
 
 beforeEach(() => {
   app = appFrom(camille);
+  localStorage.removeItem("scrat.compte.operations.open");
   invokeMock.mockReset();
   invokeMock.mockResolvedValue(undefined);
   reload.mockReset();
@@ -80,9 +83,10 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     renderAt("pea");
     expect(kpi("Versé net")).toContain("17 674");
     expect(kpi("Plus-value latente")).toContain("+5 928");
-    expect(kpi("Plus-value latente")).toContain("+33,5 % du versé");
+    expect(kpi("Plus-value latente")).toContain("+33,5 % des versements");
     expect(kpi("Impôt si retrait total")).toContain("1 103");
-    expect(kpi("Impôt si retrait total")).toMatch(/prélèvements sociaux 18,6 %.*estimé/);
+    // Le taux et son assiette ; « estimé » est dans l'icône d'info.
+    expect(kpi("Impôt si retrait total")).toMatch(/18,6 % sur les gains$/);
     expect(kpi("Valeur nette de sortie")).toContain("22 500");
     // Les définitions passent dans l'icône d'info, plus sous le chiffre.
     expect(screen.getByRole("button", { name: "Versé net : définition" })).toHaveAttribute("title", "Versements moins retraits, depuis l'ouverture.");
@@ -114,18 +118,41 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     expect(within(card).getByRole("progressbar", { name: /Plafond/ })).toHaveAttribute("aria-valuenow", "12");
   });
 
+  // Demande de Régis (14/11/2026) : le journal replié par défaut, réductible.
+  it("journal replié par défaut : une ligne (nombre, dernière date avec l'année), s'ouvre et s'en souvient", () => {
+    const { unmount } = renderAt("pea");
+    const toggle = screen.getByRole("button", { name: /^Opérations/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(flat(toggle.textContent)).toMatch(/^Opérations\d+ · dernière le 3 oct\. 2026$/);
+    expect(screen.queryAllByTestId("op-row")).toHaveLength(0);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByTestId("op-row").length).toBeGreaterThan(0);
+    // Le choix est retenu sur l'appareil : la fiche suivante s'ouvre dépliée.
+    unmount();
+    renderAt("pea");
+    expect(screen.getByRole("button", { name: /^Opérations/ })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: /^Opérations/ }));
+    expect(screen.queryAllByTestId("op-row")).toHaveLength(0);
+  });
+
   it("journal typé : versements et achats, dates françaises, aucun « +0 € » anonyme", () => {
     renderAt("pea");
+    openJournal();
     const rows = screen.getAllByTestId("op-row");
     expect(rows.length).toBe(8);
-    expect(flat(rows[0].textContent)).toMatch(/3 oct\. 2026.*Versement.*Virement vers le plan.*\+527,00/);
+    // Le détail ne redit plus « Virement vers le plan » : la colonne Opération le dit.
+    expect(flat(rows[0].textContent)).toMatch(/3 oct\. 2026.*Versement.*\+527,00/);
+    expect(flat(rows[0].textContent)).not.toMatch(/Virement/);
     expect(flat(rows[1].textContent)).toMatch(/Achat.*CW8\.PA.*\+1 part/);
     for (const r of rows) expect(flat(r.textContent)).not.toMatch(/\+0(,00)? €/);
-    expect(screen.getByRole("button", { name: /Voir les \d+ opérations/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tout voir" }));
+    expect(screen.getAllByTestId("op-row").length).toBeGreaterThan(8);
   });
 
   it("supprimer une saisie : depuis la feuille de l'opération, avec confirmation", async () => {
     renderAt("pea");
+    openJournal();
     fireEvent.click(screen.getAllByTestId("op-row")[0]);
     const dialog = screen.getByRole("dialog", { name: "Versement" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Supprimer l'opération" }));
@@ -228,12 +255,12 @@ describe("Fiche compte — programmés", () => {
     try {
       const goal = () => flat(screen.getByRole("heading", { name: "Objectif du compte" }).closest("section")?.textContent);
       const { unmount } = renderAt("pea");
-      expect(goal()).toMatch(/au rythme de 355 ?€\/mois : oct\. 2030/);
+      expect(goal()).toMatch(/vers oct\. 2030 à 355 ?€\/mois/);
       unmount();
       app = { ...appFrom(camille), plans: [dca] } as typeof app;
       renderAt("pea");
       // (40 000 − 23 602) / 750 → 22 mois.
-      expect(goal()).toMatch(/au rythme de 750 ?€\/mois : sept\. 2028/);
+      expect(goal()).toMatch(/vers sept\. 2028 à 750 ?€\/mois/);
     } finally {
       vi.useRealTimers();
     }
@@ -251,7 +278,10 @@ describe("Fiche compte — programmés", () => {
 describe("Fiche compte — autres enveloppes", () => {
   it("livret : onglets Intérêts (pas d'achat), impôt nul, plafond de dépôt", () => {
     renderAt("livret-a");
-    expect(kpi("Impôt si retrait total")).toContain("exonéré");
+    // 0 € suffit : « exonérés » est dit une fois, dans la carte fiscale.
+    expect(kpi("Impôt si retrait total")).toMatch(/0 ?€$/);
+    expect(flat(document.querySelector(".ui-kpis")?.textContent)).not.toMatch(/du versé|des versements/);
+    expect(screen.getByText("exonérés")).toBeInTheDocument();
     expect(screen.getByText("Plafond de dépôt")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Opération" }));
     const tabs = within(screen.getByRole("dialog", { name: "Opération" })).getAllByRole("tab").map((t) => t.textContent);
@@ -265,18 +295,19 @@ describe("Fiche compte — autres enveloppes", () => {
     });
     afterEach(() => vi.useRealTimers());
 
-    it("« Intérêts estimés 2026 · versés le 31/12 », par quinzaine sur les soldes saisis", () => {
+    it("« Intérêts estimés 2026 · crédités le 31 déc. 2026 », par quinzaine sur les soldes saisis", () => {
       renderAt("livret-a");
       // 12 quinzaines à 1,7 % (janvier, août-décembre) et 12 à 1,5 %, sur 19 155 € → 20 655 € : 321,37 €.
-      expect(kpi("Intérêts estimés 2026")).toMatch(/^Intérêts estimés 2026 ?321 ?€ ?versés le 31\/12$/);
+      expect(kpi("Intérêts estimés 2026")).toMatch(/^Intérêts estimés 2026 ?321 ?€ ?crédités le 31 déc\. 2026$/);
     });
 
     it("l'évolution dit le taux en vigueur, daté, quelle que soit la période", () => {
       renderAt("livret-a");
-      expect(screen.getByText("taux en vigueur depuis le 1er août 2026")).toBeInTheDocument();
-      expect(flat(screen.getByText("taux en vigueur depuis le 1er août 2026").closest(".ui-perf")?.textContent)).toMatch(/^1,7 %\/an/);
+      const since = () => screen.getByText("depuis le 1er août 2026", { selector: ".ui-perf-sub" });
+      expect(flat(since().closest(".ui-perf")?.textContent)).toMatch(/^1,7 %\/an/);
+      expect(since().closest(".ui-perf")).toHaveAttribute("title", "Taux en vigueur depuis le 1er août 2026");
       fireEvent.click(screen.getByRole("tab", { name: "1A" }));
-      expect(screen.getByText("taux en vigueur depuis le 1er août 2026")).toBeInTheDocument();
+      expect(since()).toBeInTheDocument();
     });
 
     it("revenus : intérêts courus sur 12 mois, versés le 31/12", () => {
@@ -298,20 +329,26 @@ describe("Fiche compte — autres enveloppes", () => {
     renderAt("av");
     // Gain 19 959,99 − (15 800 + 3 300) = 859,99 ; × 30 % = 258.
     expect(kpi("Impôt si retrait total")).toContain("258");
-    expect(kpi("Impôt si retrait total")).toMatch(/12,8 % \+ PS 17,2 % · estimé/);
+    expect(kpi("Impôt si retrait total")).toMatch(/30 % sur les gains$/);
     expect(kpi("Valeur nette de sortie")).toContain("19 702");
-    expect(screen.getByText(/8 ans le 1er juin 2027/)).toBeInTheDocument();
+    expect(screen.getByText("8 ans le 1er juin 2027")).toBeInTheDocument();
+    // Avant 8 ans, la note dit ce qui change à l'échéance (plus de « 7,5 % jusqu'à 150 000 € » hors sujet).
+    expect(flat(document.querySelector(".acct-note")?.textContent)).toMatch(/^Après 8 ans : abattement de \d[\d ]* ?€\/an sur les gains, puis 7,5 %$/);
+    // La date d'ouverture n'est plus redite dans la carte : la pastille de l'en-tête la porte.
+    expect(screen.queryByText("Ouverture")).toBeNull();
   });
 
   it("PER : versements déduits à la TMI du foyer, gains en flat tax ; sans revenus, non estimé", () => {
     renderAt("per");
     // 5 000 versés réputés déduits × 30 % + 225,21 de gain × 31,4 % = 1 571.
-    expect(kpi("Impôt si retrait total")).toContain("1 571");
-    expect(kpi("Impôt si retrait total")).toMatch(/TMI 30 % \+ flat tax · estimé/);
+    // Un PER est bloqué jusqu'à la retraite : « à la sortie », pas « retrait total ».
+    expect(screen.queryByText("Impôt si retrait total", { selector: "dt" })).toBeNull();
+    expect(kpi("Impôt à la sortie")).toContain("1 571");
+    expect(kpi("Impôt à la sortie")).toMatch(/30 % sur les versements · 31,4 % sur les gains$/);
     cleanup();
     app = { ...appFrom(camille), taxSavings: camille.tax_savings.map((s) => ({ ...s, complete: false })) };
     renderAt("per");
-    expect(kpi("Impôt si retrait total")).toMatch(/— ?non estimé · TMI inconnue/);
+    expect(kpi("Impôt à la sortie")).toMatch(/— ?TMI inconnue$/);
     expect(screen.queryByText("Valeur nette de sortie", { selector: "dt" })).toBeNull();
   });
 
@@ -345,7 +382,8 @@ describe("Fiche compte — vue foyer", () => {
     renderAt("sam:cto", s);
     expect(screen.getByRole("heading", { level: 1, name: "CTO Trade Republic" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
-    fireEvent.click(screen.getByRole("button", { name: "Choisir le profil" }));
+    // Le bouton bascule directement sur le profil du titulaire : il le nomme.
+    fireEvent.click(screen.getByRole("button", { name: "Profil de Sam" }));
     expect(s.setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
   });
 
@@ -459,6 +497,7 @@ describe("Fiche compte — journal modifiable", () => {
   it("une opération enregistrée se modifie : feuille pré-remplie, une requête PUT", async () => {
     app = appFrom(withOp());
     renderAt("pea");
+    openJournal();
     const row = screen.getAllByTestId("op-row")[0];
     expect(flat(row.textContent)).toMatch(/20 oct\. 2026.*Versement.*\+100,00/);
     fireEvent.click(row);
@@ -479,6 +518,7 @@ describe("Fiche compte — journal modifiable", () => {
   it("une opération enregistrée se supprime d'une requête DELETE", async () => {
     app = appFrom(withOp());
     renderAt("pea");
+    openJournal();
     fireEvent.click(screen.getAllByTestId("op-row")[0]);
     const dialog = screen.getByRole("dialog", { name: "Versement" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Supprimer l'opération" }));
@@ -490,6 +530,7 @@ describe("Fiche compte — journal modifiable", () => {
   it("une saisie ancienne reste supprimable par l'ancienne route, sans « Modifier »", () => {
     app = appFrom(withOp());
     renderAt("pea");
+    openJournal();
     fireEvent.click(screen.getAllByTestId("op-row")[1]);
     const dialog = screen.getByRole("dialog", { name: "Versement" });
     expect(within(dialog).queryByRole("button", { name: "Modifier" })).toBeNull();
@@ -501,6 +542,7 @@ describe("Fiche compte — journal modifiable", () => {
     if (!r.ok) throw new Error("fusion");
     app = appFrom(r.data);
     renderAt("camille:pea", scope({ scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, members: profiles }));
+    openJournal();
     fireEvent.click(screen.getAllByTestId("op-row")[0]);
     fireEvent.click(within(screen.getByRole("dialog", { name: "Versement" })).getByRole("button", { name: "Modifier" }));
     const edit = screen.getByRole("dialog", { name: "Modifier le versement" });
