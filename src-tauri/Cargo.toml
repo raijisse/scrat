@@ -51,6 +51,11 @@ rusqlite = { version = "0.42", default-features = false, features = ["bundled", 
 # Empreinte sha256 des fichiers JSON importés (base périmée = refus). Pur Rust.
 sha2 = { version = "0.10", optional = true }
 
+# Typed access to the app's WKWebView, to switch on the trackpad back/forward swipe
+# that Tauri does not expose (lib.rs). Same crate and version wry already links.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"], optional = true }
+
 [dev-dependencies]
 # tower::ServiceExt::oneshot drives build_router() in tests without binding a socket.
 # Already a transitive dep (axum 0.8 → tower 0.5.3); pin the same major.
@@ -59,7 +64,7 @@ tower = { version = "0.5", features = ["util"] }
 [features]
 default = ["tauri-app"]
 # Intègre l'app Tauri (desktop + iOS). Désactivée pour le binaire serveur headless.
-tauri-app = ["dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-plugin-notification"]
+tauri-app = ["dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-plugin-notification", "dep:objc2-web-kit"]
 # Stockage SQLite, réservé au binaire serveur (jamais avec tauri-app) :
 #   cargo build --no-default-features --features sqlite --bin scrat-server
 sqlite = ["dep:rusqlite", "dep:sha2"]
