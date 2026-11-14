@@ -299,7 +299,7 @@ export function OperationDetailSheet({
       <div className="pat-form">
         <KeyValueList
           rows={[
-            { label: "Détail", value: <RichText parts={op.detail} currency={currency} /> },
+            ...(op.detail.length > 0 ? [{ label: "Détail", value: <RichText parts={op.detail} currency={currency} /> }] : []),
             ...(op.amount != null
               ? [{ label: "Montant", value: <Money value={op.amount} currency={currency} decimals={2} signed /> }]
               : op.shares != null ? [{ label: "Parts", value: <span className="num">{sharesLabel(op.shares)}</span> }] : []),

@@ -1,4 +1,4 @@
-import type { Account, DividendReceived, EnvelopeType, Entry, OperationRecord, Position } from "../types";
+import type { Account, DividendReceived, Entry, OperationRecord, Position } from "../types";
 import type { RichText } from "./richText";
 import { fmtNumber } from "./format";
 import { isRegulated } from "./accountRows";
@@ -71,14 +71,9 @@ const DAY_ORDER: Record<OperationKind, number> = {
   dividende: 6, interets: 7, ligne: 8, correction: 9, point: 10, initial: 11, releve: 12,
 };
 
-function placeOf(t: EnvelopeType): string {
-  if (t === "assurance_vie") return "le contrat";
-  if (t === "pea" || t === "pea_pme" || t === "per" || t === "pee") return "le plan";
-  if (t === "livret_a" || t === "ldds" || t === "lep" || t === "pel") return "le livret";
-  return "le compte";
-}
-
-const fromPlace = (place: string) => (place.startsWith("le ") ? `du ${place.slice(3)}` : `de ${place}`);
+/** Versement, retrait, intérêts : la colonne Opération dit déjà tout. Le détail
+ *  ne garde que ce qu'elle ne dit pas (un versement déductible). */
+const depositDetail = (deductible: boolean | undefined): RichText => (deductible ? ["Déductible"] : []);
 
 function daysApart(a: string, b: string): number {
   const t = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
@@ -129,7 +124,6 @@ export function buildOperations(
     }
   }
   const opCash = new Map<string, number>();
-  const place = placeOf(account.envelope_type);
   const own = entries
     .map((e, i) => ({ e, i }))
     .filter(({ e }) => e.account_id === account.id)
@@ -168,11 +162,11 @@ export function buildOperations(
     }
     const base = { key: `entry:${e.id}`, date: e.date, entryId: e.id };
     if (e.contribution > 0) {
-      ops.push({ ...base, kind: "versement", amount: e.contribution, detail: [e.deductible ? `Versement déductible vers ${place}` : `Virement vers ${place}`] });
+      ops.push({ ...base, kind: "versement", amount: e.contribution, detail: depositDetail(e.deductible) });
       return;
     }
     if (e.contribution < 0) {
-      ops.push({ ...base, kind: "retrait", amount: e.contribution, detail: [`Retrait ${fromPlace(place)}`] });
+      ops.push({ ...base, kind: "retrait", amount: e.contribution, detail: [] });
       return;
     }
     if (Math.abs(delta) < 0.005) {
@@ -198,14 +192,14 @@ export function buildOperations(
       return;
     }
     if (delta > 0 && isRegulated(account.envelope_type)) {
-      ops.push({ ...base, kind: "interets", amount: delta, detail: ["Intérêts crédités"] });
+      ops.push({ ...base, kind: "interets", amount: delta, detail: [] });
       return;
     }
     ops.push({ ...base, kind: "correction", amount: delta, detail: ["Nouveau solde : ", { money: e.balance, decimals: 2 }] });
   });
 
   for (const o of records.values()) {
-    const row = operationRow(o, opCash.get(o.id) ?? 0, lines, place);
+    const row = operationRow(o, opCash.get(o.id) ?? 0, lines);
     if (row) ops.push(row);
   }
 
@@ -213,7 +207,7 @@ export function buildOperations(
 }
 
 /** La ligne du journal d'une opération enregistrée. */
-function operationRow(o: OperationRecord, cashDelta: number, lines: Position[], place: string): Operation | null {
+function operationRow(o: OperationRecord, cashDelta: number, lines: Position[]): Operation | null {
   const base = { key: `op:${o.id}`, date: o.date, operation: o, cashDelta };
   const moves = o.effects.filter((e) => e.type === "shares");
   const shares = moves.reduce((t, e) => t + (e.type === "shares" ? e.delta : 0), 0);
@@ -223,11 +217,11 @@ function operationRow(o: OperationRecord, cashDelta: number, lines: Position[], 
   const r = o.request;
   switch (r.kind) {
     case "deposit":
-      return { ...base, kind: "versement", amount: r.amount, detail: [r.deductible ? `Versement déductible vers ${place}` : `Virement vers ${place}`] };
+      return { ...base, kind: "versement", amount: r.amount, detail: depositDetail(r.deductible) };
     case "withdrawal":
-      return { ...base, kind: "retrait", amount: -r.amount, detail: [`Retrait ${fromPlace(place)}`] };
+      return { ...base, kind: "retrait", amount: -r.amount, detail: [] };
     case "interest":
-      return { ...base, kind: "interets", amount: r.amount, detail: ["Intérêts crédités"] };
+      return { ...base, kind: "interets", amount: r.amount, detail: [] };
     case "dividend":
       return r.reinvest
         ? { ...base, kind: "dividende", shares, detail: [`${ticker ?? "Ligne"} · réinvesti, `, { money: r.amount, decimals: 2 }] }
