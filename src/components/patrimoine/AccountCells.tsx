@@ -53,7 +53,7 @@ export function PerfCell({ perf, currency, layout = "cell" }: { perf: PerfView; 
           <span className={`num ui-perf-pct ui-perf-pct--${tone}`}>{fmtPct(perf.pct, { signed: true })}</span>
         </span>
         <span className="ui-perf-sub">
-          vs prix de revient · <Money value={perf.gain} currency={currency} signed />
+          depuis l'achat · <Money value={perf.gain} currency={currency} signed />
         </span>
       </div>
     );
@@ -66,7 +66,7 @@ export function PerfCell({ perf, currency, layout = "cell" }: { perf: PerfView; 
         <span className="ui-perf-main">
           <span className="num ui-perf-pct">{fmtPct(perf.rate, { ratio: true })}/an</span>
         </span>
-        {layout === "hero" && <span className="ui-perf-sub">taux en vigueur {since}</span>}
+        {layout === "hero" && <span className="ui-perf-sub">{since}</span>}
       </div>
     );
   }
@@ -80,25 +80,29 @@ export function perfShort(perf: PerfView): { text: string; hint: string; tone: "
   const pct = perf.kind === "stat" ? perf.stat.return_cumulative ?? null : perf.kind === "pru" ? perf.pct : null;
   if (pct == null) return { text: "", hint: "", tone: "" };
   const r = Math.round(pct * 10);
-  return { text: fmtPct(pct, { signed: true }), hint: perf.kind === "pru" ? "latent" : "cumulé", tone: r > 0 ? "pos" : r < 0 ? "neg" : "" };
+  return { text: fmtPct(pct, { signed: true }), hint: perf.kind === "pru" ? "depuis l'achat" : "cumulé", tone: r > 0 ? "pos" : r < 0 ? "neg" : "" };
 }
 
-/** Plafond : jauge violette, ambre seulement une fois atteint (spec §0.2). */
-export function CeilingGauge({ ceiling, label, size = 6, currency }: { ceiling: CeilingView; label: string; size?: 4 | 6 | 8; currency?: string }) {
+/** Plafond : jauge violette, ambre seulement une fois atteint (spec §0.2).
+ *  `withAmount` : le plafond en € à côté de la pastille, sauf s'il est écrit
+ *  juste au-dessus (carte fiscale de la fiche). L'en-tête de colonne dit déjà
+ *  « Plafond » : « 90 % · reste … » suffit. « Versements » reste : le plafond
+ *  du PEA porte sur les versements, pas sur le solde. */
+export function CeilingGauge({ ceiling, label, size = 6, currency, withAmount = true }: { ceiling: CeilingView; label: string; size?: 4 | 6 | 8; currency?: string; withAmount?: boolean }) {
   if (ceiling.full) {
     return (
       <div className="pat-ceiling">
         <Gauge value={100} tone="full" size={size} label={label} />
         <span className="pat-ceiling-full">
           <Chip variant="warn" size="sm">Plafond atteint</Chip>
-          <Money value={ceiling.ceiling} currency={currency} />
+          {withAmount && <Money value={ceiling.ceiling} currency={currency} />}
         </span>
       </div>
     );
   }
   const start = ceiling.basis === "deposits"
     ? <>Versements <Money value={ceiling.used} currency={currency} /> / <Money value={ceiling.ceiling} currency={currency} /></>
-    : <>{fmtPct(ceiling.pct, { decimals: 0 })} du plafond · reste <Money value={ceiling.remaining} currency={currency} /></>;
+    : <>{fmtPct(ceiling.pct, { decimals: 0 })} · reste <Money value={ceiling.remaining} currency={currency} /></>;
   return (
     <div className="pat-ceiling">
       <Gauge value={ceiling.pct} size={size} label={label} />

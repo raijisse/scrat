@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { DashboardLoan, LoanAdjustment, LoanInsurancePeriod } from "../../types";
 import { fmtDate, fmtPct } from "../../utils/format";
+import { fmtSince } from "../../utils/perfDisplay";
 import { Button, Card, CardHeader, Chip, DataTable, IconButton, Money, WithInfo, type Column } from "../ui";
 import { AdjustmentSheet, ConfirmSheet, InsuranceSheet, LoanFormSheet } from "./LoanSheets";
 import { durationLabel, scheduleByYear, type ScheduleRow } from "./loanModel";
@@ -27,9 +28,14 @@ interface Props {
   currency: string;
   /** Profil qui reçoit les écritures (périmètre profil : ids non préfixés) et le bien ; null : lecture seule. */
   write: { profileId: string; propertyId: string } | null;
-  /** Ce qui remplace les actions sans écriture possible (« Choisir le profil »). */
+  /** Ce qui remplace les actions sans écriture possible ; rien quand l'en-tête
+   *  de la page porte déjà le bouton (fiche bien en foyer). */
   writeBlock?: ReactNode;
   propertyLabel: string;
+  /** Restant dû du bien : sans prêt détaillé, un CRD saisi n'est pas « aucun prêt ». */
+  crd?: number;
+  /** Le bandeau de la fiche montre déjà restant dû et capital remboursé du bien. */
+  totalsShown?: boolean;
   /** Co-déclarants du profil : un bien commun reçoit le prêt dans chaque copie. */
   coOwnerIds: string[];
   today: string;
@@ -38,7 +44,7 @@ interface Props {
   onSaved: () => void | Promise<void>;
 }
 
-export function LoansSection({ loans, currency, write, writeBlock, propertyLabel, coOwnerIds, today, openAdd, onSaved }: Props) {
+export function LoansSection({ loans, currency, write, writeBlock, propertyLabel, crd = 0, totalsShown = false, coOwnerIds, today, openAdd, onSaved }: Props) {
   const [open, setOpen] = useState<Open | null>(() => (openAdd && write ? { kind: "add" } : null));
   const close = () => setOpen(null);
   const profileId = write?.profileId ?? "";
@@ -52,12 +58,13 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
       </div>
       {loans.length === 0 ? (
         <Card className="loan-empty">
-          <p>Aucun prêt.</p>
+          <p>{crd >= 0.5 ? "Prêt non détaillé." : "Aucun prêt."}</p>
           {add}
         </Card>
       ) : (
         loans.map((l) => (
-          <LoanCard key={l.loan.id} l={l} currency={currency} today={today} canWrite={!!write} onOpen={setOpen} />
+          // Un seul prêt : ses totaux sont ceux du bandeau du bien, pas répétés.
+          <LoanCard key={l.loan.id} l={l} currency={currency} today={today} canWrite={!!write} onOpen={setOpen} withTotals={!(totalsShown && loans.length === 1)} />
         ))
       )}
 
@@ -89,7 +96,7 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
       {open?.kind === "delete" && write && (
         <ConfirmSheet
           title={`Supprimer « ${open.loan.loan.label} » ?`}
-          body="Ses assurances et corrections partent avec lui ; le restant dû redevient celui de tes estimations."
+          body="Ses assurances et corrections seront supprimées. Le restant dû reprendra celui de tes estimations."
           confirmLabel="Supprimer le prêt"
           onConfirm={() => invoke("delete_loan", { profileId, loanId: open.loan.loan.id })}
           onClose={close}
@@ -120,14 +127,24 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
   );
 }
 
+/** « mai 2021 » : le jour du déblocage ne change aucune décision. */
+const monthYear = (iso: string) => fmtSince(iso).replace(/^\S+ /, "");
+
+/** La veille d'une date « AAAA-MM-JJ » : fin d'une période d'assurance remplacée. */
+function dayBefore(iso: string): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 function premiumLabel(p: LoanInsurancePeriod, currency: string): ReactNode {
   return p.mode === "fixed"
     ? <><Money value={p.monthly ?? 0} currency={currency} decimals={2} />/mois</>
     : <>{fmtPct(p.annual_rate ?? 0, { ratio: true, decimals: 2 })}/an du restant dû</>;
 }
 
-function LoanCard({ l, currency, today, canWrite, onOpen }: {
-  l: DashboardLoan; currency: string; today: string; canWrite: boolean; onOpen: (o: Open) => void;
+function LoanCard({ l, currency, today, canWrite, onOpen, withTotals }: {
+  l: DashboardLoan; currency: string; today: string; canWrite: boolean; onOpen: (o: Open) => void; withTotals: boolean;
 }) {
   const v = l.view;
   const ended = v.end_date < today;
@@ -138,6 +155,7 @@ function LoanCard({ l, currency, today, canWrite, onOpen }: {
     ended && "Remboursé",
   ].filter(Boolean) as string[];
   const lastAdjustment = [...l.adjustments].sort((a, b) => a.date.localeCompare(b.date)).pop();
+  const periods = [...l.insurance_periods].sort((a, b) => a.start_date.localeCompare(b.start_date));
 
   return (
     <Card className="loan-card">
@@ -147,7 +165,7 @@ function LoanCard({ l, currency, today, canWrite, onOpen }: {
         sub={
           <>
             <Money value={l.loan.principal} currency={currency} /> à {fmtPct(l.loan.annual_rate, { ratio: true, decimals: 2 })} sur{" "}
-            {durationLabel(l.loan.duration_months)}, débloqué le {fmtDate(l.loan.start_date)}
+            {durationLabel(l.loan.duration_months)} · depuis {monthYear(l.loan.start_date)}
           </>
         }
         action={chips.length > 0 ? <span className="loan-chips">{chips.map((c) => <Chip key={c} size="md">{c}</Chip>)}</span> : undefined}
@@ -162,26 +180,31 @@ function LoanCard({ l, currency, today, canWrite, onOpen }: {
           <dt className="label-micro">Fin</dt>
           <dd className="loan-kpi-text">{fmtDate(v.end_date)}</dd>
         </div>
+        {withTotals && (
+          <>
+            <div>
+              <dt className="label-micro">Restant dû</dt>
+              <dd><Money value={v.crd_today} currency={currency} size="md" /></dd>
+            </div>
+            <div>
+              <dt className="label-micro">Capital remboursé</dt>
+              <dd><Money value={v.capital_repaid} currency={currency} size="md" /></dd>
+            </div>
+          </>
+        )}
         <div>
-          <dt className="label-micro">Restant dû</dt>
-          <dd><Money value={v.crd_today} currency={currency} size="md" /></dd>
-        </div>
-        <div>
-          <dt className="label-micro">Capital remboursé</dt>
-          <dd><Money value={v.capital_repaid} currency={currency} size="md" /></dd>
-        </div>
-        <div>
-          <dt className="label-micro"><WithInfo info="Intérêts et assurance, sur toute la durée.">Coût total</WithInfo></dt>
+          <dt className="label-micro"><WithInfo info="Intérêts et assurance, sur toute la durée.">Coût du crédit</WithInfo></dt>
           <dd><Money value={v.total_cost} currency={currency} size="md" /></dd>
         </div>
       </dl>
 
       {(l.insurance_periods.length > 0 || l.adjustments.length > 0) && (
         <ul className="loan-list">
-          {[...l.insurance_periods].sort((a, b) => a.start_date.localeCompare(b.start_date)).map((p) => (
+          {periods.map((p, i) => (
             <li key={p.id}>
               <span className="loan-list-main">
-                <b>{p.label}</b> · depuis le {fmtDate(p.start_date)} · {premiumLabel(p, currency)}
+                {/* Une période remplacée dit sa fin : deux « depuis » laisseraient croire à deux assurances à la fois. */}
+                <b>{p.label}</b> · {periods[i + 1] ? `jusqu'au ${fmtDate(dayBefore(periods[i + 1].start_date))}` : `depuis le ${fmtDate(p.start_date)}`} · {premiumLabel(p, currency)}
               </span>
               {canWrite && (
                 <span className="loan-list-actions">

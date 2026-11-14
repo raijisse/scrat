@@ -81,12 +81,20 @@ describe("Fiche bien — prêt", () => {
     expect(card).toContain(eur(dl.view.monthly_payment + dl.view.current_insurance, 2));
     expect(card).toContain(`dont assurance ${eur(dl.view.current_insurance, 2)}`);
     expect(card).toContain("Fin5 mai 2046");
-    expect(card).toContain(eur(dl.view.crd_today));
-    expect(card).toContain(eur(dl.view.capital_repaid));
+    // Un seul prêt : restant dû et capital remboursé sont dans le bandeau du bien, pas répétés ici.
+    const loanKpis = flat(document.querySelector(".loan-kpis")?.textContent);
+    expect(loanKpis).not.toContain("Restant dû");
+    expect(loanKpis).not.toContain("Capital remboursé");
+    expect(card).toContain("Coût du crédit");
     expect(card).toContain(eur(dl.view.total_cost));
+    expect(card).toMatch(/244 000 ?€ à 1,50 % sur 25 ans · depuis \S+ 20\d\d/);
+    // L'assurance remplacée dit sa fin : deux « depuis » laissaient croire à deux assurances à la fois.
+    expect(card).toMatch(/Contrat groupe de la banque · jusqu'au 4 mars 2025 · /);
     expect(card).toMatch(/Délégation d'assurance · depuis le 5 mars 2025 · 0,10 %\/an du restant dû/);
     // Le restant dû de la fiche suit l'échéancier, pas le dernier relevé saisi.
-    expect(flat(document.querySelector(".ui-kpis")?.textContent)).toContain(`Capital restant dû${eur(dl.view.crd_today)}`);
+    const kpis = flat(document.querySelector(".ui-kpis")?.textContent);
+    expect(kpis).toContain(`Capital restant dû${eur(dl.view.crd_today)}`);
+    expect(kpis).toContain(`Capital remboursé${eur(dl.view.capital_repaid)}`);
   });
 
   it("échéancier groupé par année, l'année en cours dépliée", () => {
