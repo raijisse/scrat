@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { useState } from "react";
 import { Avatar, Callout, Card, CardHeader, Chip, EmptyState, Gauge, Money } from "../ui";
 import { ENVELOPE_LABELS } from "../../utils";
 import { fmtPct } from "../../utils/format";
@@ -6,17 +6,44 @@ import { livretRoom, ofName, type CeilingRow, type Member, type NotOpened } from
 
 interface Props {
   rows: CeilingRow[];
-  missing: NotOpened[];
+  /** Enveloppes à envisager (notOpened) : une ligne chacune, qu'on peut masquer. */
+  suggestions: NotOpened[];
   members: Member[];
   foyer: boolean;
   currency: string;
   className?: string;
 }
 
+/** Suggestions masquées, par appareil : une préférence d'affichage. */
+const HIDDEN_KEY = "scrat.fiscalite.suggestions.masquees";
+
+function readHidden(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHidden(keys: string[]) {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(keys));
+  } catch { /* stockage indisponible : masqué pour la page seulement */ }
+}
+
 /** Plafonds de versement des enveloppes réglementées, par compte et par personne. */
-export function CeilingsCard({ rows, missing, members, foyer, currency, className }: Props) {
+export function CeilingsCard({ rows, suggestions, members, foyer, currency, className }: Props) {
   const room = livretRoom(rows);
   const hasLivret = rows.some((r) => r.type === "livret_a" || r.type === "ldds" || r.type === "lep");
+  const [hidden, setHidden] = useState(readHidden);
+  const keyOf = (m: NotOpened) => `${m.owner}:${m.type}`;
+  const shown = suggestions.filter((m) => !hidden.includes(keyOf(m)));
+  const hide = (m: NotOpened) => {
+    const next = [...hidden, keyOf(m)];
+    setHidden(next);
+    writeHidden(next);
+  };
   return (
     <Card stretch className={className}>
       <CardHeader
@@ -24,7 +51,7 @@ export function CeilingsCard({ rows, missing, members, foyer, currency, classNam
         sub={
           hasLivret && (
             <>
-              Reste <Money value={room} currency={currency} /> sur {foyer ? "les livrets du foyer" : "tes livrets"}
+              Livrets : reste <Money value={room} currency={currency} />
             </>
           )
         }
@@ -75,29 +102,25 @@ export function CeilingsCard({ rows, missing, members, foyer, currency, classNam
           })}
         </ul>
       )}
-      {missing.length > 0 && (
-        <div className="fisc-ceiling-callout">
+      {shown.map((m) => (
+        <div key={keyOf(m)} className="fisc-ceiling-callout">
           <Callout>
-            {missing.length > 1 ? "Pas encore ouverts : " : "Pas encore ouvert : "}
-            {missing.map((m, i) => (
-              <Fragment key={`${m.owner}:${m.type}`}>
-                {i > 0 && (i === missing.length - 1 ? " et " : ", ")}
-                <b>
-                  {ENVELOPE_LABELS[m.type]}
-                  {foyer ? ` ${ofName(m.name)}` : ""}
-                </b>
-                {m.ceiling != null && (
-                  <>
-                    {" "}
-                    (<Money value={m.ceiling} currency={currency} /> de plafond)
-                  </>
-                )}
-              </Fragment>
-            ))}
-            .
+            <b>
+              {ENVELOPE_LABELS[m.type]}
+              {foyer ? ` ${ofName(m.name)}` : ""}
+            </b>{" "}
+            : non ouvert
+            {m.ceiling != null && (
+              <>
+                {" "}· plafond <Money value={m.ceiling} currency={currency} />
+              </>
+            )}{" "}
+            <button type="button" className="ui-link fisc-inline-link" onClick={() => hide(m)}>
+              Masquer
+            </button>
           </Callout>
         </div>
-      )}
+      ))}
     </Card>
   );
 }

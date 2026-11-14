@@ -240,7 +240,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
       )}
 
 
-      {offline && <p className="fld-hint">Hors ligne : modification impossible pour l'instant.</p>}
+      {offline && <p className="fld-hint">Hors ligne : lecture seule.</p>}
       {error && (
         <p className="fld-error" role="alert">
           {error}
