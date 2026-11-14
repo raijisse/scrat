@@ -94,6 +94,8 @@ pub fn run() {
                     }
                 });
             }
+            #[cfg(target_os = "macos")]
+            enable_swipe_navigation(_app);
             Ok(())
         })
         // Les seules commandes Tauri : le cache hors ligne durable du client iOS
@@ -104,4 +106,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Two-finger swipe right / left on the trackpad = back / forward, as in Safari.
+/// WKWebView has the gesture built in, but wry leaves it off and Tauri has no option
+/// for it. The front's routes are pushState entries of WKWebView's own back-forward
+/// list, so a swipe goes back one screen; the app's first load is the first entry,
+/// so there is nothing behind it to swipe to. A failure only loses the gesture: it
+/// must never stop the app from starting.
+#[cfg(all(feature = "tauri-app", target_os = "macos"))]
+fn enable_swipe_navigation(app: &tauri::App) {
+    use tauri::Manager;
+
+    let Some(window) = app.get_webview_window("main") else {
+        eprintln!("swipe navigation: no main webview");
+        return;
+    };
+    let result = window.with_webview(|webview| {
+        // SAFETY: on macOS `inner()` is the window's live WKWebView, and with_webview
+        // runs this closure on the main thread, which AppKit requires.
+        unsafe {
+            let wk = &*webview.inner().cast::<objc2_web_kit::WKWebView>();
+            wk.setAllowsBackForwardNavigationGestures(true);
+        }
+    });
+    if let Err(e) = result {
+        eprintln!("swipe navigation: {e}");
+    }
 }
