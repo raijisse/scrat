@@ -17,7 +17,6 @@ import {
   periodComplement,
   pointSummary,
   sinceLabel,
-  spanLabel,
   UNCLASSIFIED_KEY,
   waterfall,
 } from "../homeModel";
@@ -51,10 +50,6 @@ describe("libellés de période", () => {
   it("complément du titre de la cascade", () => {
     expect(periodComplement("YTD", "2026-01-01", TODAY)).toBe("de 2026");
     expect(periodComplement("1M", "2026-10-11", TODAY)).toBe("depuis le 11 octobre 2026");
-  });
-  it("span « du … au … » : l'année une fois si elle ne change pas", () => {
-    expect(spanLabel("2026-01-01", TODAY)).toBe("du 1er janv. au 11 nov. 2026");
-    expect(spanLabel("2025-01-03", TODAY)).toBe("du 3 janv. 2025 au 11 nov. 2026");
   });
 });
 
@@ -130,9 +125,10 @@ describe("cascade — libellés et géométrie", () => {
   it("liste les enveloppes des marchés et les livrets", () => {
     expect(breakdownSub("marches", b, ctx)).toBe("PEA, CTO, AV, PER, PEE");
     expect(breakdownSub("interetsLivrets", b, ctx)).toMatch(/Livrets A/);
-    expect(breakdownSub("versements", b, ctx)).toMatch(/^sur \d+ comptes$/);
-    expect(breakdownSub("capitalRembourse", b, ctx)).toBe("prêt · Appartement Lyon 7e");
-    expect(breakdownSub("reval", b, ctx)).toBe("estimation au 1er oct. 2026");
+    expect(breakdownSub("versements", b, ctx)).toMatch(/^\d+ comptes$/);
+    // Le libellé dit déjà « prêt » ; les biens expliquent le montant, la date non.
+    expect(breakdownSub("capitalRembourse", b, ctx)).toBe("Appartement Lyon 7e");
+    expect(breakdownSub("reval", b, ctx)).toBe("Appartement Lyon 7e");
   });
   it("les barres flottent sur le cumul et le total va de 0 au delta", () => {
     const rows = breakdownRows(b);

@@ -23,6 +23,15 @@ export const AV_MATURE_IR_RATE = 0.075;
 export const AV_PRIMES_THRESHOLD = 150_000;
 /** Par profil : 4 600 € seul, la moitié des 9 200 € d'un couple. */
 export const AV_ALLOWANCE = 4_600;
+/** Couple soumis à imposition commune : un seul abattement de foyer, tous contrats confondus. */
+export const AV_ALLOWANCE_COUPLE = 9_200;
+
+/** L'abattement AV qu'on annonce à un titulaire : celui de son foyer fiscal.
+ *  Un foyer à deux déclarants est imposé en commun (mariage, Pacs). */
+export function avAllowanceOf(households: Pick<Household, "declarants">[] | undefined, profileId: string | undefined): number {
+  const couple = !!profileId && (households ?? []).some((h) => h.declarants.length >= 2 && h.declarants.some((d) => d.profile_id === profileId));
+  return couple ? AV_ALLOWANCE_COUPLE : AV_ALLOWANCE;
+}
 
 /**
  * pfu : CTO, PEA de moins de 5 ans, crypto (31,4 %) ; ps : PEA de plus de

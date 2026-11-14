@@ -6,7 +6,7 @@ import { splitScopedId } from "../../ScopeContext";
 import { confirmAllDue, confirmDue, propose, skipDue, unskipDue } from "../../utils/plans";
 import { deleteOp, inputValue, operationError, writtenToast } from "../../utils/operations";
 import { parseAmount } from "../../utils/parseAmount";
-import { fmtDate, fmtNumber, fmtPrice } from "../../utils/format";
+import { fmtDate, fmtNumber } from "../../utils/format";
 import "../patrimoine/patrimoine.css";
 import "./DueCard.css";
 
@@ -102,8 +102,12 @@ function details(r: Row, currency: string): ReactNode[] {
   if (!v) return [<span key="e" className="due-error">{r.error}</span>];
   if (r.needsPrice) return [r.line?.ticker ?? "Achat", "cours à saisir", ...sameDay];
   if (!v.shares) return ["Versement seul", r.line?.ticker ?? "", ...sameDay];
+  const price = v.price ?? 0;
   return [
-    `${fmtNumber(v.shares, { maxDecimals: 6 })} ${r.line?.ticker ?? "part"} × ${fmtPrice(v.price ?? 0)}`,
+    <>
+      {fmtNumber(v.shares, { maxDecimals: 6 })} {Math.abs(v.shares) >= 2 ? "parts" : "part"}{r.line?.ticker ? ` ${r.line.ticker}` : ""} à{" "}
+      <Money value={price} currency={currency} decimals={Math.abs(price) >= 1000 ? 0 : 2} />
+    </>,
     ...(v.price_date && v.price_date !== r.due.date ? [`cours du ${fmtDate(v.price_date)}`] : []),
     ...(v.fees > 0 ? [<>frais <Money value={v.fees} currency={currency} decimals={2} /></>] : []),
     ...sameDay,

@@ -9,9 +9,10 @@ import "./PerfStat.css";
  * cumulé par défaut, « %/an » seulement au-delà d'un an, toujours la période
  * réelle, et le gain en € de la même base. Vert/rouge : c'est une perf.
  *
- * - hero   : « +10,2 % » en grand, puis « cumulé depuis le 1er janv. · +6 278 € »
+ * - hero   : « +10,2 % » en grand, puis « depuis le 1er janv. 2026 · +6 278 € »
  * - inline : tout sur une ligne
- * - cell   : deux lignes alignées à droite (« +39,0 % » / « cumulé, 22 mois · +19,4 %/an »)
+ * - cell   : deux lignes alignées à droite (« +39,0 % » / « en 22 mois · +19,4 %/an »)
+ * « cumulé » n'est écrit que dans le title : la période suffit à le lire.
  */
 interface Props {
   stat: PerfStatData | null | undefined;
@@ -76,7 +77,7 @@ export function PerfStat({
       <div className={cls} title={title}>
         <span className="ui-perf-main">{pct}</span>
         <span className="ui-perf-sub">
-          cumulé, {d.spanLabel}
+          en {d.spanLabel}
           {d.annualText && <> · <span className="num">{d.annualText}</span></>}
         </span>
       </div>
@@ -88,8 +89,8 @@ export function PerfStat({
       <span className={cls} title={title}>
         {pct}{" "}
         <span className="ui-perf-sub">
-          cumulé depuis le {d.sinceLabel}
-          {d.annualText && <> · soit <span className="num">{d.annualText}</span></>} · {gain}
+          depuis le {d.sinceLabel}
+          {d.annualText && <> · <span className="num">{d.annualText}</span></>} · {gain}
         </span>
       </span>
     );
@@ -100,8 +101,8 @@ export function PerfStat({
       {head}
       <span className="ui-perf-main">{pct}</span>
       <span className="ui-perf-sub">
-        cumulé depuis le {d.sinceLabel}
-        {d.annualText && <> · soit <span className="num">{d.annualText}</span></>} · {gain}
+        depuis le {d.sinceLabel}
+        {d.annualText && <> · <span className="num">{d.annualText}</span></>} · {gain}
       </span>
     </div>
   );

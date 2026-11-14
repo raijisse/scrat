@@ -79,7 +79,7 @@ export function InsightList({
             tone={i.tone}
             icon={ICON[i.icon]}
             title={<RichText parts={i.title} currency={currency} />}
-            body={<RichText parts={i.body} currency={currency} />}
+            body={i.body.length > 0 ? <RichText parts={i.body} currency={currency} /> : undefined}
             href={i.href}
           />
         </li>

@@ -1,11 +1,11 @@
 import { breakdownRows, splitParts, type BreakdownRow, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
 import type { RichText as RichParts } from "../../utils/richText";
 import { Card, CardHeader, EmptyState, Money, RichText, WithInfo } from "../ui";
-import { breakdownSub, periodComplement, ROW_LABEL, spanLabel, waterfall, type BreakdownContext } from "./homeModel";
+import { breakdownSub, periodComplement, ROW_LABEL, waterfall, type BreakdownContext } from "./homeModel";
 import "./GrowthBreakdown.css";
 
 /**
- * « D'où viennent les +X € » : la cascade de la variation, ligne par ligne,
+ * « D'où vient la hausse » : la cascade de la variation, ligne par ligne,
  * chaque barre posée là où s'arrête la précédente. Mêmes totaux à l'euro que
  * la barre du héros (breakdownRows ⊂ splitParts). Pas de pied qui redit les
  * barres en phrases : la définition des comptes ajoutés tient dans une icône.
@@ -28,13 +28,12 @@ function barKind(r: BreakdownRow): string {
   return r.value < 0 ? "loss" : "gain";
 }
 
-/** Titre : « D'où viennent les +48 926 € de 2026 ? », montant via <Money>. */
+/** Titre : « D'où vient la hausse de 2026 ? ». Sans montant : le héros et la
+ *  ligne Total le donnent déjà. */
 export function breakdownTitle(b: PeriodBreakdown, period: GrowthPeriod): RichParts {
   const delta = splitParts(b).delta;
   const when = periodComplement(period, b.from, b.to);
-  return delta >= 0
-    ? ["D'où viennent les ", { money: delta, signed: true }, ` ${when} ?`]
-    : ["D'où vient la baisse de ", { money: -delta }, ` ${when} ?`];
+  return [`D'où vient la ${delta >= 0 ? "hausse" : "baisse"} ${when} ?`];
 }
 
 /** Ce que « comptes ajoutés » veut dire, une fois, derrière l'icône. */
@@ -72,8 +71,7 @@ export function GrowthBreakdown({ b, period, ctx, currency, embedded, className 
           <div className="gb-sep" aria-hidden="true" />
           <div className="gb-row gb-row--total" role="row">
             <div className="gb-label" role="rowheader">
-              <b>{delta >= 0 ? "Hausse totale" : "Baisse totale"}</b>
-              <small>{spanLabel(b.from, b.to)}</small>
+              <b>Total</b>
             </div>
             <div className="gb-track" aria-hidden="true">
               <i className="gb-bar gb-bar--total" style={{ left: `${total.left}%`, width: `${total.width}%` }} />

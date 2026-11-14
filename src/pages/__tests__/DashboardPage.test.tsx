@@ -159,7 +159,7 @@ describe("Accueil — héros", () => {
     expect(within(hero).getByText("depuis le 3 janvier 2025")).toBeInTheDocument();
     expect(localStorage.getItem("scrat.home.period")).toBe("Tout");
     // Le rendement dit toujours sa période réelle, jamais « depuis l'origine ».
-    expect(hero.querySelector(".ui-perf")?.textContent).toMatch(/cumulé depuis le/);
+    expect(hero.querySelector(".ui-perf")?.textContent).toMatch(/depuis le \d/);
     expect(hero.textContent).not.toMatch(/origine/);
   });
 
@@ -167,7 +167,8 @@ describe("Accueil — héros", () => {
     renderHome();
     expect(screen.queryByRole("button", { name: /Net\*/ })).toBeNull();
     const link = screen.getByRole("link", { name: /Net de sortie/ });
-    expect(norm(link.textContent)).toMatch(/Net de sortie 247 342 € · 3 798 € d'impôt latent estimé/);
+    expect(norm(link.textContent)).toMatch(/Net de sortie 247 342 € · après 3 798 € d'impôt/);
+    expect(link.textContent).not.toMatch(/latent|estimé/);
     fireEvent.click(link);
     expect(screen.getByTestId("where")).toHaveTextContent("/fiscalite");
   });
@@ -192,8 +193,8 @@ describe("Accueil — cartes", () => {
   it("la cascade reprend les mêmes totaux que la barre du héros", () => {
     renderHome();
     const card = document.querySelector(".gb-card") as HTMLElement;
-    expect(norm(card.querySelector(".ui-card-title")?.textContent)).toBe("D'où viennent les +48 926 € de 2026 ?");
-    expect(within(card).getByText("Comptes ajoutés au suivi")).toBeInTheDocument();
+    expect(norm(card.querySelector(".ui-card-title")?.textContent)).toBe("D'où vient la hausse de 2026 ?");
+    expect(within(card).getByText("Comptes ajoutés")).toBeInTheDocument();
     expect(within(card).getByText("LDDS de Camille, LEP de Sam")).toBeInTheDocument();
     expect(norm(card.textContent)).toContain("+48 926 €");
     expect(card.querySelector(".gb-foot")).toBeNull();
@@ -201,7 +202,7 @@ describe("Accueil — cartes", () => {
 
   it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
     renderHome();
-    expect(screen.getByRole("heading", { name: "Point de novembre" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Point de novembre 2026" })).toBeInTheDocument();
     expect(screen.getByText("11 soldes à mettre à jour")).toBeInTheDocument();
     expect(screen.queryByText("10 comptes · 1 bien")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
@@ -237,7 +238,7 @@ describe("Accueil — cartes", () => {
     await waitFor(() => expect(norm(card.textContent)).toContain("113 650 € sur 200 000 €"));
     expect(norm(card.textContent)).toContain("137 491 € sur 250 000 €");
     expect(card.textContent).toContain("fin 2032");
-    expect(norm(card.querySelector(".ui-callout")?.textContent)).toMatch(/Ensemble : 251 141 € sur 450 000 €, soit 56 %/);
+    expect(norm(card.querySelector(".ui-callout")?.textContent)).toMatch(/Ensemble : 251 141 € sur 450 000 € · 56 %/);
     expect(invokeMock).toHaveBeenCalledWith("get_all_data", { profileId: "sam" });
     expect(within(card).getByRole("link", { name: /Projeter/ })).toHaveAttribute("href", "/objectifs");
   });
@@ -352,6 +353,6 @@ describe("Accueil — états vides et téléphone", () => {
     expect(document.querySelector(".gb-card")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Voir d'où vient la variation" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("Comptes ajoutés au suivi")).toBeInTheDocument();
+    expect(within(dialog).getByText("Comptes ajoutés")).toBeInTheDocument();
   });
 });

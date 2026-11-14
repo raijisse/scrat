@@ -21,7 +21,9 @@ const NEXT_MONTH = ["février", "mars", "avril", "mai", "juin", "juillet", "aoû
 export function PointCta({ summary: s, names, today }: Props) {
   const navigate = useNavigate();
   const reader = useIsReader();
-  const title = `Point de ${s.month}`;
+  // L'année avec le mois (dates toujours avec l'année) ; plus d'eyebrow
+  // « Rituel mensuel » : le titre dit déjà que c'est le point du mois.
+  const title = `Point de ${s.month} ${today.slice(0, 4)}`;
   // Lien de partage : rien à saisir, pas de rituel à proposer.
   if (reader) return null;
 
@@ -30,7 +32,6 @@ export function PointCta({ summary: s, names, today }: Props) {
     const next = `${NEXT_MONTH[month - 1]} ${+today.slice(0, 4) + (month === 12 ? 1 : 0)}`;
     return (
       <Card className="pcta pcta--done">
-        <div className="label-micro">Rituel mensuel</div>
         <h2 className="ui-card-title pcta-title">{title} fait</h2>
         <p className="ui-card-sub">Prochain point début {next}.</p>
       </Card>
@@ -42,7 +43,6 @@ export function PointCta({ summary: s, names, today }: Props) {
 
   return (
     <Card variant="cta" className="pcta">
-      <div className="label-micro">Rituel mensuel</div>
       <h2 className="ui-card-title pcta-title">{title}</h2>
       <p className="ui-card-sub">{text}</p>
       <div className="pcta-row">

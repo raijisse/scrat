@@ -79,11 +79,13 @@ describe("ApportsChart", () => {
 describe("GrowthBreakdown", () => {
   const ctx = { accounts: foyer.accounts, properties: foyer.properties, propertyUpdates: foyer.property_updates };
 
-  it("une baisse : titre et total le disent, aucun pied ne le répète en phrase", () => {
+  // Le montant est dans le héros et sur la ligne Total : le titre ne le redit pas.
+  it("une baisse : le titre la nomme, le total la chiffre, aucun pied ne le répète en phrase", () => {
     const b = decompose(foyer, "2026-10-11", TODAY);
     const { container } = render(<GrowthBreakdown b={b} period="1M" ctx={ctx} currency="EUR" />);
-    expect(norm(container.querySelector(".ui-card-title")?.textContent)).toMatch(/^D'où vient la baisse de \d+ € depuis le 11 octobre 2026 \?$/);
-    expect(screen.getByText("Baisse totale")).toBeInTheDocument();
+    expect(norm(container.querySelector(".ui-card-title")?.textContent)).toBe("D'où vient la baisse depuis le 11 octobre 2026 ?");
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    expect(norm(container.querySelector(".gb-row--total")?.textContent)).toMatch(/^Total-\d+ €$/);
     expect(container.querySelector(".gb-foot")).toBeNull();
     expect(container.querySelector(".ui-card-sub")).toBeNull();
   });
@@ -91,7 +93,7 @@ describe("GrowthBreakdown", () => {
   it("« comptes ajoutés » se définit derrière une icône, une seule fois", () => {
     const b = decompose(foyer, "2026-01-01", TODAY);
     render(<GrowthBreakdown b={b} period="YTD" ctx={ctx} currency="EUR" />);
-    const info = screen.getByRole("button", { name: "Comptes ajoutés au suivi : définition" });
+    const info = screen.getByRole("button", { name: "Comptes ajoutés : définition" });
     expect(info.getAttribute("title")).toMatch(/ce n'est pas un gain/);
     expect(screen.getAllByRole("button", { name: /: définition$/ })).toHaveLength(1);
   });
@@ -105,7 +107,9 @@ describe("PointCta", () => {
         <PointCta summary={summary} names={["Camille"]} today={TODAY} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("heading", { name: "Point de novembre fait" })).toBeInTheDocument();
+    // Le mois avec son année ; plus d'eyebrow « Rituel mensuel ».
+    expect(screen.getByRole("heading", { name: "Point de novembre 2026 fait" })).toBeInTheDocument();
+    expect(screen.queryByText(/Rituel mensuel/i)).toBeNull();
     expect(screen.getByText(/Prochain point début décembre 2026/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Commencer/ })).toBeNull();
   });
