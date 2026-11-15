@@ -306,6 +306,21 @@ describe("bien relevé après le premier jour de la courbe", () => {
     expect(b.capitalRembourse).toBe(1_000);
     expect(b.residu).toBe(0);
   });
+  it("relevé d'avant le premier jour, période qui commence avant : le bien entre avec la courbe, c'est un ajout", () => {
+    // Premier point d'un nouvel utilisateur : bien relevé en octobre, comptes saisis le 3 novembre.
+    const late = {
+      ...data,
+      accounts: [{ id: "a", label: "Livret A", initial_balance: 0, target: 0, color: "", target_history: {}, envelope_type: "livret_a" as const }],
+      entries: [{ id: "e", account_id: "a", date: "2026-11-03", balance: 20_000, contribution: 0 }],
+      account_history: { a: [{ date: "2026-11-03", total: 20_000 }, { date: "2026-11-15", total: 20_000 }] },
+      property_updates: [{ id: "u", property_id: "p", date: "2026-10-20", estimated_value: 350_000, crd: 267_000 }],
+      history: [{ date: "2026-11-03", total: 103_000 }, { date: "2026-11-15", total: 103_000 }],
+    };
+    const b = decompose(late, "2026-10-20", "2026-11-15", "2026-11-15");
+    expect(b.addedPropertyIds).toEqual(["p"]);
+    expect(b.ajoutes).toBe(103_000);
+    expect(b.residu).toBe(0);
+  });
   it("apportsSeries : pas de marche au premier relevé", () => {
     expect(apportsSeries(data, "2026-05-30", "2026-07-05").map((p) => p.apports)).toEqual([83_000, 84_000]);
   });

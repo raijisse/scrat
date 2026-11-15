@@ -190,8 +190,11 @@ describe("propertyCurve — tenu depuis le premier jour de la courbe", () => {
     expect(trackedSince(data, "p", TODAY, "2024-06-01")).toBe("2024-06-01");
     expect(propertyAt(data, "p", "2024-06-01", TODAY, "2024-06-01")).toEqual({ value: 300_000, crd: 250_000 });
   });
-  it("un relevé antérieur à ce jour garde sa date", () => {
-    expect(propertyCurve(data, "p", TODAY, "2025-06-01").since).toBe("2025-01-01");
+  it("un relevé antérieur à ce jour : rien avant ce jour, la courbe n'a pas encore le bien", () => {
+    const curve = propertyCurve(data, "p", TODAY, "2025-06-01");
+    expect(curve.since).toBe("2025-06-01");
+    expect(curve.at("2025-05-31")).toBeNull();
+    expect(curve.at("2025-06-01")!.crd).toBe(250_000);
   });
   it("prêt débloqué après ce jour : c'est le déblocage qui est tenu (valeur − capital), comme equityCurve", () => {
     const later = { ...loan, start_date: "2025-03-10", first_payment_date: "2025-04-05" };

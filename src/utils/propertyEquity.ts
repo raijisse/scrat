@@ -185,20 +185,21 @@ function curvePoints(data: EquityData, propertyId: string, today: string): Dated
 
 /** Un bien tel que la courbe du patrimoine le compte, calculé une fois pour plusieurs dates. */
 export interface PropertyCurve {
-  /** Premier jour du bien dans le suivi : son premier relevé, ou le déblocage d'un prêt ; le
-   *  premier jour de la courbe (`heldFrom`) s'il les précède. */
+  /** Premier jour du bien dans le suivi : son premier relevé, ou le déblocage d'un prêt ; avec
+   *  `heldFrom`, le premier jour de la courbe. */
   since: string | null;
   /** Valeur et CRD à `date` ; null avant `since`. */
   at(date: string): PropertyPoint | null;
 }
 
-/** `heldFrom` : premier jour de la courbe du patrimoine (`history[0].date`). Le serveur y tient
- *  le premier point du bien (history.rs value_at) : sans lui, un bien relevé plus tard passe pour
- *  ajouté pendant la période alors que la courbe le comptait déjà. */
+/** `heldFrom` : premier jour de la courbe du patrimoine (`history[0].date`). Le serveur compte
+ *  chaque bien dès ce jour, son premier point tenu avant lui (history.rs value_at), et rien avant :
+ *  sans `heldFrom`, un bien relevé plus tard passe pour ajouté pendant la période, et un bien
+ *  relevé plus tôt est compté là où la courbe ne l'a pas. */
 export function propertyCurve(data: EquityData, propertyId: string, today = todayLocalIso(), heldFrom?: string): PropertyCurve {
   const pts = curvePoints(data, propertyId, today);
   const first = pts[0]?.date ?? null;
-  const since = first != null && heldFrom != null && heldFrom < first ? heldFrom : first;
+  const since = first != null && heldFrom != null ? heldFrom : first;
   return { since, at: (date) => (since == null || date < since ? null : interpolate(pts, date)) };
 }
 
