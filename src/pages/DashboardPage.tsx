@@ -19,7 +19,6 @@ import { DueCard } from "../components/home/DueCard";
 import { useIsReader } from "../utils/access";
 import {
   addedEvents,
-  alignPropertyUpdates,
   classRows,
   envelopeRows,
   HOME_PERIODS,
@@ -88,17 +87,16 @@ export function DashboardPage() {
   const [cascadeOpen, setCascadeOpen] = useState(false);
 
   const firstDate = history[0]?.date;
-  const heldUpdates = useMemo(() => alignPropertyUpdates(propertyUpdates, firstDate, loans), [propertyUpdates, firstDate, loans]);
   const data = useMemo(
-    () => ({ accounts, entries, history, account_history: accountHistory, properties, property_updates: heldUpdates, loans }),
-    [accounts, entries, history, accountHistory, properties, heldUpdates, loans],
+    () => ({ accounts, entries, history, account_history: accountHistory, properties, property_updates: propertyUpdates, loans }),
+    [accounts, entries, history, accountHistory, properties, propertyUpdates, loans],
   );
   const { from, to } = homeWindow(period, today, firstDate);
   const b = useMemo(() => (history.length ? decompose(data, from, to) : null), [data, from, to, history.length]);
   const series = useMemo(() => (history.length >= 2 ? apportsSeries(data, from, to) : []), [data, from, to, history.length]);
   const events = useMemo(
-    () => (b ? addedEvents(b, accounts, accountHistory, properties, heldUpdates, loans) : []),
-    [b, accounts, accountHistory, properties, heldUpdates, loans],
+    () => (b ? addedEvents(b, accounts, accountHistory, properties, propertyUpdates, loans, firstDate) : []),
+    [b, accounts, accountHistory, properties, propertyUpdates, loans, firstDate],
   );
 
   const point = useMemo(
@@ -212,7 +210,7 @@ export function DashboardPage() {
   }
 
   const parts = b ? splitParts(b) : null;
-  const ctx = { accounts, properties, propertyUpdates: heldUpdates, loans, profiles };
+  const ctx = { accounts, properties, propertyUpdates, loans, profiles, historyStart: firstDate };
   const chart =
     series.length >= 2 ? (
       <ApportsChart series={series} events={events} height={isPhone ? 170 : 250} compact={isPhone} currency={currency} />

@@ -1,6 +1,6 @@
 import type { DailyPoint, DashboardData, Projection } from "../types";
 import { decompose } from "./growth";
-import { equityCurve, netOf, propertyCurve, type EquityData } from "./propertyEquity";
+import { equityCurve, type EquityData } from "./propertyEquity";
 import { todayLocalIso } from "./dates";
 import type { LivretStream } from "./livrets";
 
@@ -324,8 +324,10 @@ type TrendData = Pick<DashboardData, "history" | "accounts" | "entries" | "accou
  * L'historique sans « marches fantômes » (calc01) : le serveur vaut 0 un
  * compte avant sa première saisie, si bien qu'un compte ajouté au suivi dessine
  * une marche que la pente prenait pour de l'épargne (+3 527 €/mois au lieu de
- * 916). On reporte chaque compte (et bien) ajouté sur les dates antérieures à
- * son entrée : la courbe garde sa valeur du jour, sa pente ne garde que les flux.
+ * 916). On reporte chaque compte ajouté sur les dates antérieures à son entrée :
+ * la courbe garde sa valeur du jour, sa pente ne garde que les flux. Pas les
+ * biens : le serveur les compte dès le premier jour (history.rs value_at), ils
+ * ne font aucune marche.
  */
 export function trendHistory(data: TrendData): DailyPoint[] {
   const h = data.history;
@@ -339,11 +341,6 @@ export function trendHistory(data: TrendData): DailyPoint[] {
       .filter((e) => e.account_id === acc.id && e.date === s[0].date)
       .reduce((t, e) => t + e.contribution, 0);
     steps.push({ date: s[0].date, amount: s[0].total - sameDay });
-  }
-  for (const p of data.properties) {
-    const curve = propertyCurve(data, p.id);
-    if (curve.since == null || curve.since <= start) continue;
-    steps.push({ date: curve.since, amount: p.share * netOf(curve.at(curve.since)!) });
   }
   if (steps.length === 0) return h;
   return h.map((pt) => ({

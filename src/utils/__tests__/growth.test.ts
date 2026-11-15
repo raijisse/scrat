@@ -282,3 +282,31 @@ describe("breakdownRows — la cascade de la maquette", () => {
     expect(rows.find((r) => r.key === "reval")?.estimate).toBe(true);
   });
 });
+
+// Le serveur compte un bien dès le premier jour de la courbe, à son premier relevé (history.rs
+// value_at) : relevé après ce jour, il ne fait aucune marche. Démo : le studio d'Annecy de
+// Camille, relevé le 28/05/2026, faisait −50 % d'effet marché sur l'objectif du foyer.
+describe("bien relevé après le premier jour de la courbe", () => {
+  const ups = [
+    { id: "u1", property_id: "p", date: "2026-06-05", estimated_value: 350_000, crd: 267_000 },
+    { id: "u2", property_id: "p", date: "2026-07-05", estimated_value: 350_000, crd: 266_000 },
+  ];
+  const data = {
+    accounts: [],
+    entries: [],
+    account_history: {},
+    properties: [{ id: "p", label: "Maison", purchase_price: 300_000, share: 1 }],
+    property_updates: ups,
+    history: [{ date: "2026-05-30", total: 83_000 }, { date: "2026-07-05", total: 84_000 }],
+  };
+  it("decompose : ni ajout, ni effet marché inventé", () => {
+    const b = decompose(data, "2026-05-30", "2026-07-05");
+    expect(b.addedPropertyIds).toEqual([]);
+    expect(b.ajoutes).toBe(0);
+    expect(b.capitalRembourse).toBe(1_000);
+    expect(b.residu).toBe(0);
+  });
+  it("apportsSeries : pas de marche au premier relevé", () => {
+    expect(apportsSeries(data, "2026-05-30", "2026-07-05").map((p) => p.apports)).toEqual([83_000, 84_000]);
+  });
+});

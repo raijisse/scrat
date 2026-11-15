@@ -6,7 +6,6 @@ import { mergeProfiles } from "../../../utils/mergeProfiles";
 import { breakdownRows, decompose } from "../../../utils/growth";
 import {
   addedEvents,
-  alignPropertyUpdates,
   breakdownSub,
   classRows,
   envelopeRows,
@@ -175,32 +174,17 @@ describe("addedEvents", () => {
   });
 });
 
-describe("alignPropertyUpdates — un bien est dans la courbe dès le 1er jour", () => {
+describe("bien relevé après le premier jour suivi : dans la courbe dès ce jour", () => {
   const ups = [
     { id: "u1", property_id: "p", date: "2026-06-05", estimated_value: 350_000, crd: 267_000 },
     { id: "u2", property_id: "p", date: "2026-07-05", estimated_value: 350_000, crd: 266_000 },
   ];
-  it("recale le premier relevé au premier jour suivi (comme le backend)", () => {
-    const out = alignPropertyUpdates(ups, "2026-05-30");
-    expect(out).toHaveLength(3);
-    expect(out[0]).toMatchObject({ property_id: "p", date: "2026-05-30", crd: 267_000 });
-  });
-  it("le bien n'est alors plus compté comme ajouté", () => {
-    const data = {
-      accounts: [],
-      entries: [],
-      history: [{ date: "2026-05-30", total: 83_000 }, { date: "2026-07-05", total: 84_000 }],
-      account_history: {},
-      properties: [{ id: "p", label: "Maison", purchase_price: 300_000, share: 1 }],
-      property_updates: alignPropertyUpdates(ups, "2026-05-30"),
-    };
-    const b = decompose(data, "2026-05-30", "2026-07-05");
-    expect(b.ajoutes).toBe(0);
-    expect(b.capitalRembourse).toBe(1_000);
-    expect(b.residu).toBe(0);
-  });
-  it("ne touche à rien quand le relevé précède l'historique", () => {
-    expect(alignPropertyUpdates(ups, "2026-07-01")).toBe(ups);
+  const properties = [{ id: "p", label: "Maison", purchase_price: 300_000, share: 1 }];
+  const history = [{ date: "2026-05-30", total: 83_000 }, { date: "2026-07-05", total: 84_000 }];
+  it("le détail du capital remboursé nomme le bien", () => {
+    const b = decompose({ accounts: [], entries: [], history, account_history: {}, properties, property_updates: ups }, "2026-05-30", "2026-07-05");
+    const ctx = { accounts: [], properties, propertyUpdates: ups, historyStart: "2026-05-30" };
+    expect(breakdownSub("capitalRembourse", b, ctx)).toBe("Maison");
   });
 });
 

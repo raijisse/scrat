@@ -455,6 +455,8 @@ export function recapRows(
   steps: PointStep[],
   b: Pick<PeriodBreakdown, "from" | "to" | "perAccount">,
   equity: EquityData,
+  /** Premier jour de la courbe : un bien y est compté dès ce jour (cf. propertyCurve). */
+  historyStart?: string,
 ): RecapRow[] {
   return steps.map((step) => {
     let delta = 0;
@@ -462,7 +464,7 @@ export function recapRows(
     let market = 0;
     if (step.kind === "property") {
       for (const ref of step.refs) {
-        const curve = propertyCurve(equity, ref.id, b.to);
+        const curve = propertyCurve(equity, ref.id, b.to, historyStart);
         const a = curve.at(b.from);
         const z = curve.at(b.to);
         if (!a || !z) continue;

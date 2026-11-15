@@ -77,6 +77,22 @@ function withAddedAccount() {
   };
 }
 
+/** Un livret à 20 000 € sans versement, et un bien relevé pour la première fois le 1er mai 2026 :
+ *  le serveur le compte dès le premier jour, à ce relevé (history.rs value_at). */
+function withLateStatement() {
+  const days: string[] = [];
+  for (let d = new Date(Date.UTC(2025, 10, 1)); d <= new Date(Date.UTC(2026, 10, 12)); d.setUTCDate(d.getUTCDate() + 1)) {
+    days.push(d.toISOString().slice(0, 10));
+  }
+  return {
+    history: days.map((date) => ({ date, total: 20000 + (350000 - 267000) })),
+    entries: [], accounts: [acc("a")],
+    account_history: { a: days.map((date) => ({ date, total: 20000 })) },
+    properties: [{ id: "p", label: "Maison", purchase_price: 300000, share: 1 }],
+    property_updates: [{ id: "u", property_id: "p", date: "2026-05-01", estimated_value: 350000, crd: 267000 }],
+  };
+}
+
 describe("trendHistory / impliedReturn (calc01)", () => {
   it("efface la marche d'un compte ajouté : la pente ne garde que les versements", () => {
     const data = withAddedAccount();
@@ -96,5 +112,11 @@ describe("trendHistory / impliedReturn (calc01)", () => {
   it("null sous 12 mois d'historique", () => {
     const data = withAddedAccount();
     expect(impliedReturn({ ...data, history: data.history.slice(200) }, new Date(2026, 10, 12))).toBeNull();
+  });
+
+  it("bien relevé après le premier jour : la courbe le comptait déjà, ni marche à effacer ni rendement négatif", () => {
+    const data = withLateStatement();
+    expect(trendHistory(data)).toEqual(data.history);
+    expect(impliedReturn(data, new Date(2026, 10, 12))).toBeCloseTo(0, 6);
   });
 });

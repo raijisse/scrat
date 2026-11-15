@@ -167,7 +167,7 @@ function propertyLines(data: PatrimoineData, o: Options): Omit<PropertyLine, "we
     const { value, crd } = currentOf(data, refId, o.to);
     const share = shown.reduce((t, m) => t + m.share, 0);
     let variation: PropertyLine["variation"] = null;
-    const curve = propertyCurve(data, refId, o.to);
+    const curve = propertyCurve(data, refId, o.to, data.history[0]?.date);
     const end = curve.at(o.to);
     if (end) {
       const start = curve.at(o.from);
