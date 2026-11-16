@@ -304,6 +304,17 @@ describe("intro et récap", () => {
     expect(row.market).toBe(0);
   });
 
+  it("récap : point d'avant le premier jour de la courbe, le bien y entre comme un compte ajouté", () => {
+    const house: Property[] = [{ id: "s", label: "Maison", purchase_price: 300000, share: 1 }];
+    const u = (id: string, date: string, crd: number): PropertyUpdate => ({ id, property_id: "s", date, estimated_value: 300000, crd });
+    const ups = [u("a", "2026-10-01", 200000), u("b", "2026-11-15", 199000)];
+    const input: PointInput = { accounts: [], entries: [], positions: [], portfolios: {}, properties: house, propertyUpdates: ups };
+    const step = buildPointSteps(input, { isFoyer: false, profileId: "x", memberOrder: ["x"] }, new Date(2026, 10, 15), true)
+      .find((s) => s.kind === "property")!;
+    const row = recapRows([step], { from: "2026-10-01", to: "2026-11-15", perAccount: [] }, { properties: house, property_updates: ups }, "2026-11-03")[0];
+    expect(row).toMatchObject({ delta: 101000, saved: 1000, market: 0, unchanged: false });
+  });
+
   it("quasi stable : moins de 0,1 % du patrimoine en mouvement brut (pas de barre pleine rouge pour −9 €)", () => {
     const b = { epargne: 0, ajoutes: 0, valorisation: -9.2, residu: 0, delta: -9.2, start: 251150 };
     expect(quasiStable(b)).toBe(true);

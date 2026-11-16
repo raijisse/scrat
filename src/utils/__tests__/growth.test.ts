@@ -321,6 +321,18 @@ describe("bien relevé après le premier jour de la courbe", () => {
     expect(b.ajoutes).toBe(103_000);
     expect(b.residu).toBe(0);
   });
+  it("terrain au seul prix d'achat, période qui commence avant la courbe : un ajout, pas un effet marché", () => {
+    const land = {
+      ...data,
+      properties: [{ id: "t", label: "Terrain", purchase_price: 50_000, share: 1 }],
+      property_updates: [],
+      history: [{ date: "2026-11-03", total: 50_000 }, { date: "2026-11-15", total: 50_000 }],
+    };
+    const b = decompose(land, "2026-10-20", "2026-11-15", "2026-11-15");
+    expect(b.addedPropertyIds).toEqual(["t"]);
+    expect(b.ajoutes).toBe(50_000);
+    expect(b.residu).toBe(0);
+  });
   it("apportsSeries : pas de marche au premier relevé", () => {
     expect(apportsSeries(data, "2026-05-30", "2026-07-05").map((p) => p.apports)).toEqual([83_000, 84_000]);
   });

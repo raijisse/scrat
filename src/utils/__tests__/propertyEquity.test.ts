@@ -196,6 +196,14 @@ describe("propertyCurve — tenu depuis le premier jour de la courbe", () => {
     expect(curve.at("2025-05-31")).toBeNull();
     expect(curve.at("2025-06-01")!.crd).toBe(250_000);
   });
+  it("bien sans relevé ni prêt : son prix d'achat dès ce jour, comme history.rs::equity_series", () => {
+    const bare = { properties: [house], property_updates: [] };
+    expect(propertyCurve(bare, "p", TODAY).since).toBeNull();
+    const curve = propertyCurve(bare, "p", TODAY, "2025-06-01");
+    expect(curve.since).toBe("2025-06-01");
+    expect(curve.at("2025-05-31")).toBeNull();
+    expect(curve.at(TODAY)).toEqual({ value: 300_000, crd: 0 });
+  });
   it("prêt débloqué après ce jour : c'est le déblocage qui est tenu (valeur − capital), comme equityCurve", () => {
     const later = { ...loan, start_date: "2025-03-10", first_payment_date: "2025-04-05" };
     const statement = { id: "u", property_id: "p", date: "2025-06-01", estimated_value: 300_000, crd: 0 };

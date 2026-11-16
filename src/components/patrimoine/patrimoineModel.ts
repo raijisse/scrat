@@ -167,7 +167,10 @@ function propertyLines(data: PatrimoineData, o: Options): Omit<PropertyLine, "we
     const { value, crd } = currentOf(data, refId, o.to);
     const share = shown.reduce((t, m) => t + m.share, 0);
     let variation: PropertyLine["variation"] = null;
-    const curve = propertyCurve(data, refId, o.to, data.history[0]?.date);
+    // Tenu dès le début de la fenêtre, comme le serveur le tient dès le premier jour de sa courbe :
+    // la ligne dit la variation du bien. Pas history[0] : en foyer, la courbe fusionnée démarre au
+    // membre le plus tardif, et chaque bien passerait pour ajouté avec toute sa valeur.
+    const curve = propertyCurve(data, refId, o.to, o.from);
     const end = curve.at(o.to);
     if (end) {
       const start = curve.at(o.from);

@@ -92,4 +92,12 @@ describe("buildPatrimoine — bien relevé après le début de la période", () 
     // Premier relevé (01/04) tenu jusqu'au 01/01, puis −2 070 € de CRD par trimestre jusqu'au relevé du 01/10.
     expect(p.variation!.delta).toBeCloseTo(0.5 * (322_500 - 199_510 - (319_500 - 203_650)), 6);
   });
+  it("courbe qui commence après le début de la période (foyer dont un membre a commencé plus tard) : la variation du bien, pas « ajouté »", () => {
+    const late = { ...camille, history: camille.history.filter((h) => h.date >= "2026-03-02") };
+    const v = buildPatrimoine(late, { ownerOf: () => "camille", qui: "tous", from: "2026-01-01", to: "2026-11-11" });
+    const p = v.groups.flatMap((g) => g.lines).find((l): l is PropertyLine => l.kind === "property")!;
+    expect(p.variation!.added).toBe(false);
+    // Relevé du 01/01/2026 → relevé du 01/10/2026, tenu jusqu'au 11/11.
+    expect(p.variation!.delta).toBeCloseTo(0.5 * (322_500 - 199_510 - (318_000 - 205_720)), 6);
+  });
 });

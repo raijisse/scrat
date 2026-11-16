@@ -197,7 +197,10 @@ export interface PropertyCurve {
  *  sans `heldFrom`, un bien relevé plus tard passe pour ajouté pendant la période, et un bien
  *  relevé plus tôt est compté là où la courbe ne l'a pas. */
 export function propertyCurve(data: EquityData, propertyId: string, today = todayLocalIso(), heldFrom?: string): PropertyCurve {
-  const pts = curvePoints(data, propertyId, today);
+  let pts = curvePoints(data, propertyId, today);
+  const property = propertyOf(data, propertyId);
+  // Sans relevé ni prêt, le serveur compte le prix d'achat à plat (history.rs::equity_series).
+  if (!pts.length && heldFrom != null && property) pts = [{ date: heldFrom, value: property.purchase_price, crd: 0 }];
   const first = pts[0]?.date ?? null;
   const since = first != null && heldFrom != null ? heldFrom : first;
   return { since, at: (date) => (since == null || date < since ? null : interpolate(pts, date)) };
