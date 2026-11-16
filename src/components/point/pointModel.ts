@@ -6,7 +6,7 @@ import { normalizeLabel } from "../../utils/mergeProfiles";
 import { localIsoDate } from "../../utils/dates";
 import { lastCash } from "../../utils/cash";
 import { roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
-import { crdAt, hasLoans, propertyCurve, repaidBetween, statementCrd, type EquityData } from "../../utils/propertyEquity";
+import { crdAt, hasLoans, netOf, propertyCurve, repaidBetween, statementCrd, type EquityData } from "../../utils/propertyEquity";
 
 /**
  * « Faire le point » pas à pas : quelles étapes, dans quel ordre, avec quelles
@@ -455,6 +455,8 @@ export function recapRows(
   steps: PointStep[],
   b: Pick<PeriodBreakdown, "from" | "to" | "perAccount">,
   equity: EquityData,
+  /** Premier jour de la courbe : un bien y est compté dès ce jour (cf. propertyCurve). */
+  historyStart?: string,
 ): RecapRow[] {
   return steps.map((step) => {
     let delta = 0;
@@ -462,14 +464,17 @@ export function recapRows(
     let market = 0;
     if (step.kind === "property") {
       for (const ref of step.refs) {
-        const curve = propertyCurve(equity, ref.id, b.to);
-        const a = curve.at(b.from);
+        const curve = propertyCurve(equity, ref.id, b.to, historyStart);
         const z = curve.at(b.to);
-        if (!a || !z) continue;
+        if (!z) continue;
+        // Entré dans la courbe pendant la période : toute sa part nette, comme un compte ajouté
+        // (et comme decompose, qui le compte en ajout).
+        const added = curve.at(b.from) == null;
+        const a = added ? curve.at(curve.since!)! : curve.at(b.from)!;
         saved += ref.share * repaidBetween(a, z);
         market += ref.share * (z.value - a.value);
+        delta += ref.share * (added ? netOf(z) : netOf(z) - netOf(a));
       }
-      delta = saved + market;
     } else {
       const acc = b.perAccount.find((p) => p.accountId === step.accountId);
       if (acc) {

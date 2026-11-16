@@ -365,6 +365,7 @@ export function PointFlow() {
           onUndo={(key) => void undoFromRecap(key)}
           undoing={undoing}
           equity={{ properties, property_updates: propertyUpdates, loans }}
+          historyStart={data.history[0]?.date}
           elapsedMs={elapsed}
           today={today}
           currency={currency}

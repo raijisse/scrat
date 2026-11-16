@@ -57,28 +57,6 @@ export function periodComplement(period: GrowthPeriod, from: string, to: string)
   return sinceLabel(from);
 }
 
-
-/**
- * Le backend tient la valeur nette d'un bien AVANT son premier relevé (série
- * bornée en bas, history.rs `value_at`) : la courbe l'inclut dès le premier
- * jour. decompose() le compterait sinon comme « ajouté » pendant la période,
- * et l'écart (toute la valeur du bien) tomberait en valorisation négative.
- * On recale donc le premier relevé de chaque bien au premier jour suivi.
- */
-export function alignPropertyUpdates(updates: PropertyUpdate[], firstDate: string | undefined, loans: DashboardLoan[] = []): PropertyUpdate[] {
-  if (!firstDate) return updates;
-  // Un prêt débloqué avant le premier jour fait déjà entrer le bien dans la courbe.
-  const held = new Set(loans.filter((l) => l.loan.start_date <= firstDate).map((l) => l.loan.property_id));
-  const first = new Map<string, PropertyUpdate>();
-  for (const u of updates) {
-    if (held.has(u.property_id)) continue;
-    const f = first.get(u.property_id);
-    if (!f || u.date < f.date) first.set(u.property_id, u);
-  }
-  const extra = [...first.values()].filter((u) => u.date > firstDate).map((u) => ({ ...u, id: `${u.id}~held`, date: firstDate }));
-  return extra.length ? [...extra, ...updates] : updates;
-}
-
 // ─── Point du mois ───────────────────────────────────────────────────────────
 
 export interface PointSummary {
@@ -209,6 +187,8 @@ export interface BreakdownContext {
   propertyUpdates: PropertyUpdate[];
   loans?: DashboardLoan[];
   profiles?: Pick<Profile, "id" | "name">[];
+  /** Premier jour de la courbe du patrimoine : un bien y est compté dès ce jour (cf. propertyCurve). */
+  historyStart?: string;
 }
 
 /** Sous-titre d'une ligne de la cascade : sur quoi porte le montant. */
@@ -257,8 +237,8 @@ function movedProperties(ctx: BreakdownContext, b: PeriodBreakdown, moved: (a: P
   const data = { properties: ctx.properties, property_updates: ctx.propertyUpdates, loans: ctx.loans };
   const labels = ctx.properties
     .filter((p) => {
-      const a = propertyAt(data, p.id, b.from);
-      const z = propertyAt(data, p.id, b.to);
+      const a = propertyAt(data, p.id, b.from, undefined, ctx.historyStart);
+      const z = propertyAt(data, p.id, b.to, undefined, ctx.historyStart);
       return a != null && z != null && moved(a, z);
     })
     .map((p) => p.label);
@@ -318,6 +298,7 @@ export function addedEvents(
   properties: Property[],
   propertyUpdates: PropertyUpdate[],
   loans: DashboardLoan[] = [],
+  historyStart?: string,
 ): ChartEvent[] {
   const byDate = new Map<string, string[]>();
   const push = (date: string | undefined, label: string) => {
@@ -328,7 +309,7 @@ export function addedEvents(
     push(accountHistory[id]?.[0]?.date, accounts.find((a) => a.id === id)?.label ?? id);
   }
   for (const id of b.addedPropertyIds) {
-    push(trackedSince({ properties, property_updates: propertyUpdates, loans }, id) ?? undefined, properties.find((p) => p.id === id)?.label ?? id);
+    push(trackedSince({ properties, property_updates: propertyUpdates, loans }, id, undefined, historyStart) ?? undefined, properties.find((p) => p.id === id)?.label ?? id);
   }
   return [...byDate.entries()]
     .sort(([a], [c]) => a.localeCompare(c))

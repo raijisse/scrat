@@ -160,7 +160,7 @@ export function decompose(data: Data, from: string, to: string, today = todayLoc
   let capitalRembourse = 0;
   let reval = 0;
   for (const p of data.properties) {
-    const curve = propertyCurve(data, p.id, today);
+    const curve = propertyCurve(data, p.id, today, data.history[0]?.date);
     const pb = curve.at(to);
     if (!pb) continue;
     let pa = curve.at(from);
@@ -244,7 +244,7 @@ export function apportsSeries(data: Data, from: string, to: string, today = toda
   // entré pendant la période).
   const props = data.properties
     .map((p) => {
-      const curve = propertyCurve(data, p.id, today);
+      const curve = propertyCurve(data, p.id, today, data.history[0]?.date);
       const pa = curve.at(from);
       const base = pa ?? (curve.since != null && curve.since <= to ? curve.at(curve.since) : null);
       return base ? { p, curve, base, addedOn: pa ? null : curve.since } : null;

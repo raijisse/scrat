@@ -42,6 +42,8 @@ interface Props {
   /** Étape dont l'annulation est en cours. */
   undoing?: string | null;
   equity: EquityData;
+  /** Premier jour de la courbe du patrimoine. */
+  historyStart?: string;
   elapsedMs: number;
   today: string;
   currency: string;
@@ -95,7 +97,7 @@ export function PointRecap(p: Props) {
   const { breakdown: b, currency } = p;
   const recorded = p.steps.filter((s) => p.savedKeys.has(s.key) && p.recorded[s.key]);
   const labels = stepLabels(recorded, p.isFoyer, p.names);
-  const rows = new Map((b ? recapRows(recorded, b, p.equity) : []).map((r) => [r.key, r]));
+  const rows = new Map((b ? recapRows(recorded, b, p.equity, p.historyStart) : []).map((r) => [r.key, r]));
   const parts = b ? splitParts(b) : null;
   const tiles = b ? recapTiles(b) : [];
   const immo = b ? propertyShares(b) : { rembourse: 0, reval: 0 };

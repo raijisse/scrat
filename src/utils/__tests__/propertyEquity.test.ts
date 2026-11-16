@@ -177,3 +177,39 @@ describe("propertyEquity — CRD sans prêt : tenu entre deux relevés (incident
     expect(equityAt(data, "2026-11-30", "2026-12-10")).toBeCloseTo(350_000 - 262_034.49, 6);
   });
 });
+
+// Le serveur tient le premier point d'un bien depuis le premier jour de la courbe (history.rs
+// value_at) : le bien y est dès ce jour, pas à son premier relevé.
+describe("propertyCurve — tenu depuis le premier jour de la courbe", () => {
+  const data = { properties: [house], property_updates: ups };
+  it("tient le premier relevé depuis ce jour, rien avant", () => {
+    const curve = propertyCurve(data, "p", TODAY, "2024-06-01");
+    expect(curve.since).toBe("2024-06-01");
+    expect(curve.at("2024-06-01")).toEqual({ value: 300_000, crd: 250_000 });
+    expect(curve.at("2024-05-31")).toBeNull();
+    expect(trackedSince(data, "p", TODAY, "2024-06-01")).toBe("2024-06-01");
+    expect(propertyAt(data, "p", "2024-06-01", TODAY, "2024-06-01")).toEqual({ value: 300_000, crd: 250_000 });
+  });
+  it("un relevé antérieur à ce jour : rien avant ce jour, la courbe n'a pas encore le bien", () => {
+    const curve = propertyCurve(data, "p", TODAY, "2025-06-01");
+    expect(curve.since).toBe("2025-06-01");
+    expect(curve.at("2025-05-31")).toBeNull();
+    expect(curve.at("2025-06-01")!.crd).toBe(250_000);
+  });
+  it("bien sans relevé ni prêt : son prix d'achat dès ce jour, comme history.rs::equity_series", () => {
+    const bare = { properties: [house], property_updates: [] };
+    expect(propertyCurve(bare, "p", TODAY).since).toBeNull();
+    const curve = propertyCurve(bare, "p", TODAY, "2025-06-01");
+    expect(curve.since).toBe("2025-06-01");
+    expect(curve.at("2025-05-31")).toBeNull();
+    expect(curve.at(TODAY)).toEqual({ value: 300_000, crd: 0 });
+  });
+  it("prêt débloqué après ce jour : c'est le déblocage qui est tenu (valeur − capital), comme equityCurve", () => {
+    const later = { ...loan, start_date: "2025-03-10", first_payment_date: "2025-04-05" };
+    const statement = { id: "u", property_id: "p", date: "2025-06-01", estimated_value: 300_000, crd: 0 };
+    const data2 = { properties: [house], property_updates: [statement], loans: [dash(later)] };
+    const held = propertyCurve(data2, "p", TODAY, "2025-01-03").at("2025-01-03")!;
+    expect(held).toEqual({ value: 300_000, crd: 200_000 });
+    expect(house.share * netOf(held)).toBeCloseTo(equityAt(data2, "2025-01-03", TODAY), 6);
+  });
+});

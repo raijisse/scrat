@@ -185,26 +185,35 @@ function curvePoints(data: EquityData, propertyId: string, today: string): Dated
 
 /** Un bien tel que la courbe du patrimoine le compte, calculé une fois pour plusieurs dates. */
 export interface PropertyCurve {
-  /** Premier jour du bien dans le suivi : son premier relevé, ou le déblocage d'un prêt. */
+  /** Premier jour du bien dans le suivi : son premier relevé, ou le déblocage d'un prêt ; avec
+   *  `heldFrom`, le premier jour de la courbe. */
   since: string | null;
   /** Valeur et CRD à `date` ; null avant `since`. */
   at(date: string): PropertyPoint | null;
 }
 
-export function propertyCurve(data: EquityData, propertyId: string, today = todayLocalIso()): PropertyCurve {
-  const pts = curvePoints(data, propertyId, today);
-  const since = pts[0]?.date ?? null;
+/** `heldFrom` : premier jour de la courbe du patrimoine (`history[0].date`). Le serveur compte
+ *  chaque bien dès ce jour, son premier point tenu avant lui (history.rs value_at), et rien avant :
+ *  sans `heldFrom`, un bien relevé plus tard passe pour ajouté pendant la période, et un bien
+ *  relevé plus tôt est compté là où la courbe ne l'a pas. */
+export function propertyCurve(data: EquityData, propertyId: string, today = todayLocalIso(), heldFrom?: string): PropertyCurve {
+  let pts = curvePoints(data, propertyId, today);
+  const property = propertyOf(data, propertyId);
+  // Sans relevé ni prêt, le serveur compte le prix d'achat à plat (history.rs::equity_series).
+  if (!pts.length && heldFrom != null && property) pts = [{ date: heldFrom, value: property.purchase_price, crd: 0 }];
+  const first = pts[0]?.date ?? null;
+  const since = first != null && heldFrom != null ? heldFrom : first;
   return { since, at: (date) => (since == null || date < since ? null : interpolate(pts, date)) };
 }
 
 /** Le bien à `date` tel que la courbe du patrimoine le compte ; null avant son entrée dans le suivi. */
-export function propertyAt(data: EquityData, propertyId: string, date: string, today = todayLocalIso()): PropertyPoint | null {
-  return propertyCurve(data, propertyId, today).at(date);
+export function propertyAt(data: EquityData, propertyId: string, date: string, today = todayLocalIso(), heldFrom?: string): PropertyPoint | null {
+  return propertyCurve(data, propertyId, today, heldFrom).at(date);
 }
 
-/** Premier jour du bien dans le suivi : son premier relevé, ou le déblocage d'un prêt. */
-export function trackedSince(data: EquityData, propertyId: string, today = todayLocalIso()): string | null {
-  return propertyCurve(data, propertyId, today).since;
+/** Premier jour du bien dans le suivi (cf. PropertyCurve.since). */
+export function trackedSince(data: EquityData, propertyId: string, today = todayLocalIso(), heldFrom?: string): string | null {
+  return propertyCurve(data, propertyId, today, heldFrom).since;
 }
 
 /** Part nette de tous les biens, quote-parts comprises, comme la courbe du

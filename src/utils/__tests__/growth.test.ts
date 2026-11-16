@@ -282,3 +282,58 @@ describe("breakdownRows — la cascade de la maquette", () => {
     expect(rows.find((r) => r.key === "reval")?.estimate).toBe(true);
   });
 });
+
+// Le serveur compte un bien dès le premier jour de la courbe, à son premier relevé (history.rs
+// value_at) : relevé après ce jour, il ne fait aucune marche. Démo : le studio d'Annecy de
+// Camille, relevé le 28/05/2026, faisait −50 % d'effet marché sur l'objectif du foyer.
+describe("bien relevé après le premier jour de la courbe", () => {
+  const ups = [
+    { id: "u1", property_id: "p", date: "2026-06-05", estimated_value: 350_000, crd: 267_000 },
+    { id: "u2", property_id: "p", date: "2026-07-05", estimated_value: 350_000, crd: 266_000 },
+  ];
+  const data = {
+    accounts: [],
+    entries: [],
+    account_history: {},
+    properties: [{ id: "p", label: "Maison", purchase_price: 300_000, share: 1 }],
+    property_updates: ups,
+    history: [{ date: "2026-05-30", total: 83_000 }, { date: "2026-07-05", total: 84_000 }],
+  };
+  it("decompose : ni ajout, ni effet marché inventé", () => {
+    const b = decompose(data, "2026-05-30", "2026-07-05");
+    expect(b.addedPropertyIds).toEqual([]);
+    expect(b.ajoutes).toBe(0);
+    expect(b.capitalRembourse).toBe(1_000);
+    expect(b.residu).toBe(0);
+  });
+  it("relevé d'avant le premier jour, période qui commence avant : le bien entre avec la courbe, c'est un ajout", () => {
+    // Premier point d'un nouvel utilisateur : bien relevé en octobre, comptes saisis le 3 novembre.
+    const late = {
+      ...data,
+      accounts: [{ id: "a", label: "Livret A", initial_balance: 0, target: 0, color: "", target_history: {}, envelope_type: "livret_a" as const }],
+      entries: [{ id: "e", account_id: "a", date: "2026-11-03", balance: 20_000, contribution: 0 }],
+      account_history: { a: [{ date: "2026-11-03", total: 20_000 }, { date: "2026-11-15", total: 20_000 }] },
+      property_updates: [{ id: "u", property_id: "p", date: "2026-10-20", estimated_value: 350_000, crd: 267_000 }],
+      history: [{ date: "2026-11-03", total: 103_000 }, { date: "2026-11-15", total: 103_000 }],
+    };
+    const b = decompose(late, "2026-10-20", "2026-11-15", "2026-11-15");
+    expect(b.addedPropertyIds).toEqual(["p"]);
+    expect(b.ajoutes).toBe(103_000);
+    expect(b.residu).toBe(0);
+  });
+  it("terrain au seul prix d'achat, période qui commence avant la courbe : un ajout, pas un effet marché", () => {
+    const land = {
+      ...data,
+      properties: [{ id: "t", label: "Terrain", purchase_price: 50_000, share: 1 }],
+      property_updates: [],
+      history: [{ date: "2026-11-03", total: 50_000 }, { date: "2026-11-15", total: 50_000 }],
+    };
+    const b = decompose(land, "2026-10-20", "2026-11-15", "2026-11-15");
+    expect(b.addedPropertyIds).toEqual(["t"]);
+    expect(b.ajoutes).toBe(50_000);
+    expect(b.residu).toBe(0);
+  });
+  it("apportsSeries : pas de marche au premier relevé", () => {
+    expect(apportsSeries(data, "2026-05-30", "2026-07-05").map((p) => p.apports)).toEqual([83_000, 84_000]);
+  });
+});
