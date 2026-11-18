@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { NavLink } from "react-router-dom";
 import { useTheme } from "../utils/theme";
 import { useIsReader } from "../utils/access";
@@ -66,45 +67,40 @@ export function Sidebar({ onSearchClick, pointCount, dueCount = 0 }: Props) {
       <div className="sb-brand">
         <ScratMark size={30} />
         <span className="sb-label sb-word">Scrat</span>
+        <button type="button" className="sb-search" onClick={onSearchClick} title="Rechercher (⌘K)" aria-label="Rechercher">
+          <ShellIcon name="search" size={18} />
+        </button>
       </div>
-
-      <ScopeSwitcher />
-
-      <button type="button" className="sb-search" onClick={onSearchClick} title="Rechercher (⌘K)" aria-label="Rechercher">
-        <ShellIcon name="search" size={16} />
-        <span className="sb-label">Rechercher</span>
-        <kbd className="sb-label">⌘K</kbd>
-      </button>
-
-      {!reader && (
-        <NavLink
-          to="/point"
-          className={({ isActive }) => `sb-point${isActive ? " sb-point-on" : ""}`}
-          title="Faire le point"
-          aria-label={pointCount > 0 ? `Faire le point, ${pointCount} à mettre à jour` : "Faire le point"}
-        >
-          <ShellIcon name="point" />
-          <span className="sb-label">Faire le point</span>
-          {pointCount > 0 && <span className="sb-badge" aria-hidden="true">{pointCount}</span>}
-        </NavLink>
-      )}
 
       <nav className="sb-nav" data-tour="nav-sections" aria-label="Navigation principale">
         {NAV_ITEMS.map((item) => {
           const count = item.to === "/" ? dueCount : 0;
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              title={item.label}
-              aria-label={count > 0 ? `${item.label}, ${count} à confirmer` : undefined}
-              className={({ isActive }) => `sb-link${isActive ? " sb-link-on" : ""}`}
-            >
-              <ShellIcon name={item.icon} />
-              <span className="sb-label">{item.label}</span>
-              {count > 0 && <span className="sb-count" aria-hidden="true">{count}</span>}
-            </NavLink>
+            <Fragment key={item.to}>
+              <NavLink
+                to={item.to}
+                end={item.end}
+                title={item.label}
+                aria-label={count > 0 ? `${item.label}, ${count} à confirmer` : undefined}
+                className={({ isActive }) => `sb-link${isActive ? " sb-link-on" : ""}`}
+              >
+                <ShellIcon name={item.icon} />
+                <span className="sb-label">{item.label}</span>
+                {count > 0 && <span className="sb-count" aria-hidden="true">{count}</span>}
+              </NavLink>
+              {item.to === "/" && !reader && (
+                <NavLink
+                  to="/point"
+                  className={({ isActive }) => `sb-point${isActive ? " sb-point-on" : ""}`}
+                  title="Faire le point"
+                  aria-label={pointCount > 0 ? `Faire le point, ${pointCount} à mettre à jour` : "Faire le point"}
+                >
+                  <ShellIcon name="point" />
+                  <span className="sb-label">Faire le point</span>
+                  {pointCount > 0 && <span className="sb-badge" aria-hidden="true">{pointCount}</span>}
+                </NavLink>
+              )}
+            </Fragment>
           );
         })}
       </nav>
@@ -115,6 +111,7 @@ export function Sidebar({ onSearchClick, pointCount, dueCount = 0 }: Props) {
           <span className="sb-label">Réglages</span>
         </NavLink>
         <ThemeSegment />
+        <ScopeSwitcher />
       </div>
     </aside>
   );

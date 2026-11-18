@@ -11,6 +11,7 @@ vi.mock("../../AppDataContext", () => ({
 }));
 
 import { Sidebar } from "../Sidebar";
+import { OWNER_ACCESS, setAccess } from "../../utils/access";
 
 const PROFILES: Profile[] = [
   { id: "camille", name: "Camille", color: "" },
@@ -50,14 +51,36 @@ function renderAt(path: string, scope: ScopeValue = scopeValue(), extra: Partial
 beforeEach(() => { localStorage.clear(); addProfile.mockClear(); });
 
 describe("Sidebar", () => {
-  it("quatre destinations, plus Réglages en pied — sans montant par section", () => {
+  it("Accueil en tête, Faire le point juste dessous, Réglages en pied — sans montant par section", () => {
     const { container } = renderAt("/");
     const nav = screen.getByRole("navigation", { name: "Navigation principale" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Accueil", "Patrimoine", "Fiscalité & foyer", "Objectifs",
+      "Accueil", "Faire le point", "Patrimoine", "Fiscalité & foyer", "Objectifs",
     ]);
     expect(screen.getByRole("link", { name: "Réglages" })).toHaveAttribute("href", "/reglages");
     expect(container.querySelector(".num")).toBeNull();
+  });
+
+  it("lien de partage : pas de « Faire le point »", () => {
+    setAccess({ owner: false, profileIds: ["camille"], householdId: null });
+    try {
+      renderAt("/");
+      const nav = screen.getByRole("navigation", { name: "Navigation principale" });
+      expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
+        "Accueil", "Patrimoine", "Fiscalité & foyer", "Objectifs",
+      ]);
+    } finally {
+      setAccess(OWNER_ACCESS);
+    }
+  });
+
+  it("la recherche est sur la ligne du logo, le profil en pied après Réglages", () => {
+    const { container } = renderAt("/");
+    expect(screen.getByRole("button", { name: "Rechercher" }).closest(".sb-brand")).not.toBeNull();
+    const foot = container.querySelector(".sb-foot")!;
+    const scope = within(foot as HTMLElement).getByRole("button", { name: /Périmètre/ });
+    const settings = within(foot as HTMLElement).getByRole("link", { name: "Réglages" });
+    expect(settings.compareDocumentPosition(scope) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("l'entrée active suit la route, sous-pages comprises", () => {

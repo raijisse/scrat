@@ -30,33 +30,22 @@
 }
 .sb-brand svg { flex: none; }
 
+/* Loupe à droite du logo, comme celle de l'en-tête du téléphone. */
 .sb-search {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 40px;
-  margin-top: 6px;
-  padding: 0 12px;
+  width: 34px;
+  height: 34px;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
   border-radius: var(--r-control);
-  border: 1px solid var(--border);
   background: none;
   color: var(--text-tertiary);
-  font: inherit;
-  font-size: var(--fs-3);
-  text-align: left;
   cursor: pointer;
   transition: var(--t-interactive);
 }
-.sb-search:hover { border-color: var(--border-strong); color: var(--text-secondary); }
-.sb-search kbd {
-  margin-left: auto;
-  padding: 2px 6px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  font-family: var(--font-num);
-  font-size: 10px;
-  color: var(--text-tertiary);
-}
+.sb-search:hover { background: var(--bg-row-hover); color: var(--text-bright); }
 
 .sb-point {
   position: relative;
@@ -64,7 +53,7 @@
   align-items: center;
   gap: 12px;
   height: 44px;
-  margin: 10px 0 6px;
+  margin: 4px 0;
   padding: 0 12px;
   border-radius: 12px;
   background: var(--violet);
@@ -140,6 +129,8 @@
   border-top: 1px solid var(--border);
 }
 
+.sb-foot .scope-switcher { margin-top: 6px; }
+
 .sb-theme {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -186,12 +177,12 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .sb-brand { justify-content: center; padding: 4px 0 14px; }
+  .sb-brand { flex-direction: column; justify-content: center; gap: 12px; padding: 4px 0 14px; }
+  .sb-search { margin-left: 0; }
   .sb .sb-scope { justify-content: center; padding: 8px 4px; }
   .sb .sb-scope-text,
   .sb .sb-scope-chev { display: none; }
   .sb .scope-av-stack .scope-av + .scope-av { margin-left: -12px; }
-  .sb-search { justify-content: center; padding: 0; }
   .sb-point { justify-content: center; padding: 0; }
   .sb-badge {
     position: absolute;
