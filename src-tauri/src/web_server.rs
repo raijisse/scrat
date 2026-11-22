@@ -75,6 +75,12 @@ struct SetPaceOverridePayload {
 }
 
 #[derive(Deserialize)]
+struct SetTickerZonesPayload {
+    ticker: String,
+    zones: Vec<storage::ZoneWeight>,
+}
+
+#[derive(Deserialize)]
 struct SetProjectionInterestPayload {
     enabled: bool,
     rate: f64,
@@ -617,6 +623,17 @@ async fn post_pace_override(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     storage::ops::set_pace_override(&*ctx.store, &profile, &payload.account_id, &payload.month, payload.included)
         .map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+async fn post_ticker_zones(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(payload): Json<SetTickerZonesPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::ops::set_ticker_zones(&*ctx.store, &profile, &payload.ticker, payload.zones).map_err(storage_err)?;
     Ok(Json(true))
 }
 
@@ -1258,6 +1275,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/property/{profile}/{id}", get(get_property_owners).put(put_property))
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/pace-override/{profile}", post(post_pace_override))
+        .route("/api/ticker-zones/{profile}", post(post_ticker_zones))
         .route("/api/projection-interest/{profile}", post(post_projection_interest))
         .route("/api/account-envelope/{profile}", post(post_account_envelope))
         .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
@@ -2193,6 +2211,46 @@ mod tests {
         }
         let after = t.store().load_data("regis").unwrap();
         assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap(), "refus : rien d'écrit");
+    }
+
+    #[tokio::test]
+    async fn ticker_zones_route_writes_for_the_owner_and_reaches_all_data() {
+        let t = TestServer::new("ticker-zones-http");
+        known_profile(&t, "regis");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let body = r#"{"ticker":"DCAM.PA","zones":[{"zone":"Amérique du Nord","weight":0.7},{"zone":"Europe","weight":0.3}]}"#;
+
+        let (status, text) = call(owner_req("POST", "/api/ticker-zones/regis", body)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let (status, text) = call(get_as("/api/all/regis", &share.token)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(all["ticker_zones"]["DCAM.PA"][0]["zone"], "Amérique du Nord", "lu par tous les appareils");
+        assert_eq!(all["ticker_zones"]["DCAM.PA"][1]["weight"], 0.3);
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/ticker-zones/regis")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "lien en lecture seule");
+        let bad = r#"{"ticker":"DCAM.PA","zones":[{"zone":"Europe","weight":2}]}"#;
+        assert_eq!(call(owner_req("POST", "/api/ticker-zones/regis", bad)).await.0, StatusCode::BAD_REQUEST);
+
+        let (status, _) = call(owner_req("POST", "/api/ticker-zones/regis", r#"{"ticker":"DCAM.PA","zones":[]}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(t.store().load_data("regis").unwrap().ticker_zones.is_empty(), "liste vide : zones effacées");
     }
 
     #[tokio::test]

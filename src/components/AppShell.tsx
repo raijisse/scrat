@@ -16,6 +16,7 @@ import { useAppData } from "../AppDataContext";
 import { useIsPhone } from "../platform";
 import { useReviewReminder } from "../utils/reviewReminder";
 import { useIsReader } from "../utils/access";
+import { useLegacyZoneMigration } from "../utils/useLegacyZoneMigration";
 import "./AppShell.css";
 
 /**
@@ -34,6 +35,7 @@ export function AppShell() {
   const [adding, setAdding] = useState<AddAccountSection | null>(null);
   useReviewReminder();
   useThemeColorMeta();
+  useLegacyZoneMigration();
 
   // Le badge du point : recalculé quand les données changent, figé dans la
   // journée (une date par rendu ferait varier le compte à minuit pile).

@@ -1,3 +1,4 @@
+import type { ZoneWeight } from "./utils/tickerGeo";
 export type EnvelopeType =
   | "livret_a"
   | "ldds"
@@ -500,6 +501,9 @@ export interface DashboardData {
   plans?: RecurringPlan[];
   /** Échéances à confirmer, par date, avec leur proposition. */
   due_occurrences?: DueOccurrence[];
+  /** Zones géographiques saisies, par ticker (format 5) ; un ticker absent suit
+   *  la table par défaut (utils/tickerGeo). Absent des caches et serveurs antérieurs. */
+  ticker_zones?: Record<string, ZoneWeight[]>;
 }
 
 // ─── Versements programmés (src-tauri/src/plans.rs) ──────────────────────────

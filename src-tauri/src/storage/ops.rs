@@ -9,7 +9,7 @@
 use super::model::{
     clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, take_same_day_statements,
     validate_profile_id, Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
-    Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget,
+    Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget, ZoneWeight,
 };
 use super::store::{write_with, Store};
 use chrono::{NaiveDate, Utc};
@@ -567,6 +567,37 @@ pub fn set_pace_override(
         let data = uow.data_mut(profile)?;
         data.pace_overrides.retain(|o| !(o.account_id == account_id && o.month == month));
         data.pace_overrides.push(PaceOverride { account_id: account_id.to_string(), month: month.to_string(), included });
+        data.modified_at = Utc::now();
+        Ok(())
+    })
+}
+
+/// Zones géographiques d'un ticker, saisies par l'utilisateur ; une liste vide
+/// les efface (le front revient à sa table par défaut). Les parts sont
+/// stockées telles quelles (le front les normalise avant d'écrire).
+pub fn set_ticker_zones(store: &dyn Store, profile: &str, ticker: &str, zones: Vec<ZoneWeight>) -> Result<(), StorageError> {
+    let ticker = ticker.trim();
+    if ticker.is_empty() || ticker.len() > 64 {
+        return Err(StorageError::Invalid("Ticker vide ou trop long".into()));
+    }
+    if zones.len() > 16 {
+        return Err(StorageError::Invalid("Trop de zones pour un actif".into()));
+    }
+    for z in &zones {
+        if z.zone.trim().is_empty() || z.zone.len() > 64 {
+            return Err(StorageError::Invalid("Zone vide ou trop longue".into()));
+        }
+        if !z.weight.is_finite() || !(0.0..=1.0).contains(&z.weight) {
+            return Err(StorageError::Invalid(format!("Part de zone invalide : {}", z.weight)));
+        }
+    }
+    write_with(store, |uow| {
+        let data = uow.data_mut(profile)?;
+        if zones.is_empty() {
+            data.ticker_zones.remove(ticker);
+        } else {
+            data.ticker_zones.insert(ticker.to_string(), zones.clone());
+        }
         data.modified_at = Utc::now();
         Ok(())
     })

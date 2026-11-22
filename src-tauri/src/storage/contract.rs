@@ -227,6 +227,7 @@ contract!(
     too_new_data_is_refused,
     config_is_created_once,
     households_and_shares_persist,
+    ticker_zones_persist,
 );
 
 // ---------------------------------------------------------------------------
@@ -481,6 +482,21 @@ pub(crate) fn rich_data() -> AppData {
                 operation_id: Some("op-x".into()),
             },
         ],
+        // Parts dans l'ordre saisi (non trié), décimale inexacte, Unicode,
+        // ticker qu'aucune ligne ne détient.
+        ticker_zones: [
+            (
+                "IE000BI8OT95.SG".to_string(),
+                vec![
+                    ZoneWeight { zone: "Amérique du Nord".into(), weight: 0.7 },
+                    ZoneWeight { zone: "Europe".into(), weight: 0.1 + 0.2 - 0.12 },
+                    ZoneWeight { zone: "Reste de l'Asie".into(), weight: 0.12 },
+                ],
+            ),
+            ("AI.PA".to_string(), vec![ZoneWeight { zone: "Europe".into(), weight: 1.0 }]),
+        ]
+        .into_iter()
+        .collect(),
     }
 }
 
@@ -934,6 +950,39 @@ fn config_is_created_once(h: &dyn Harness) {
     let (reopened, created_reopened) = h.reopen().config_or_init().unwrap();
     assert!(!created_reopened);
     assert_eq!(reopened.web_token, first.web_token);
+}
+
+fn ticker_zones_persist(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    let zone = |zone: &str, weight: f64| ZoneWeight { zone: zone.into(), weight };
+    let world = vec![zone("Amérique du Nord", 0.7), zone("Europe", 0.3)];
+    ops::set_ticker_zones(s, "eva", "CW8.PA", world.clone()).unwrap();
+    ops::set_ticker_zones(s, "eva", "AI.PA", vec![zone("Europe", 1.0)]).unwrap();
+    let loaded = s.load_data("eva").unwrap().ticker_zones;
+    assert_same(&loaded["CW8.PA"], &world, "parts dans l'ordre saisi");
+    assert_eq!(loaded.len(), 2);
+
+    // Remplacer un ticker ne touche pas les autres ; une liste vide l'efface.
+    ops::set_ticker_zones(s, "eva", "CW8.PA", vec![zone("Europe", 1.0)]).unwrap();
+    ops::set_ticker_zones(s, "eva", "AI.PA", vec![]).unwrap();
+    let loaded = h.reopen().load_data("eva").unwrap().ticker_zones;
+    assert_same(&loaded["CW8.PA"], &vec![zone("Europe", 1.0)], "remplacé");
+    assert!(!loaded.contains_key("AI.PA"), "effacé : retour à la table par défaut");
+
+    // Refus : rien n'est écrit.
+    let before = h.fingerprint();
+    for bad in [
+        ("", vec![zone("Europe", 1.0)]),
+        ("CW8.PA", vec![zone("", 1.0)]),
+        ("CW8.PA", vec![zone("Europe", f64::NAN)]),
+        ("CW8.PA", vec![zone("Europe", -0.1)]),
+        ("CW8.PA", vec![zone("Europe", 1.5)]),
+    ] {
+        let err = ops::set_ticker_zones(s, "eva", bad.0, bad.1).unwrap_err();
+        assert!(matches!(err, StorageError::Invalid(_)), "{err}");
+    }
+    assert_eq!(h.fingerprint(), before, "refus sans écriture");
 }
 
 fn households_and_shares_persist(h: &dyn Harness) {

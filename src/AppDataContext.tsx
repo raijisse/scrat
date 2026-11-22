@@ -6,6 +6,7 @@ import { loadAccess } from "./utils/access";
 import { mergeProfiles, normalizeLabel, type ProfilePart } from "./utils/mergeProfiles";
 import { computeOfflineNoData } from "./utils/offlineNoData";
 import { recordMilestone } from "./utils/milestones";
+import type { ZoneWeight } from "./utils/tickerGeo";
 import { shouldReloadOnForeground } from "./utils/foregroundReload";
 import { uniqueProfileId, nextProfileColor, resolveCurrentProfile } from "./utils/profileId";
 import { readStoredScope, writeStoredScope, setAppliedScope, type Scope } from "./utils/scopeStore";
@@ -66,6 +67,8 @@ interface AppData {
   plans: RecurringPlan[];
   /** Échéances à confirmer, par date, avec leur proposition. */
   dueOccurrences: DueOccurrence[];
+  /** Zones géographiques saisies, par ticker (clés « profil:ticker » en foyer) ; vide avant le format 5. */
+  tickerZones: Record<string, ZoneWeight[]>;
   currency: string;
   loading: boolean;
   /** iOS : Mac injoignable ET aucun instantané en cache → écran de secours. */
@@ -219,6 +222,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [loans, setLoans] = useState<DashboardLoan[]>([]);
   const [plans, setPlans] = useState<RecurringPlan[]>([]);
   const [dueOccurrences, setDueOccurrences] = useState<DueOccurrence[]>([]);
+  const [tickerZones, setTickerZones] = useState<Record<string, ZoneWeight[]>>({});
   const [currency, setCurrency] = useState<string>("EUR");
   const [loading, setLoading] = useState(false);
   // Passe à true à la 1re lecture réussie de get_all_data : tant que c'est faux
@@ -319,6 +323,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setLoans(data.loans ?? []);
       setPlans(data.plans ?? []);
       setDueOccurrences(data.due_occurrences ?? []);
+      setTickerZones(data.ticker_zones ?? {});
       setHouseholds(data.households ?? []);
       setCurrency(data.currency);
       setEverLoaded(true);
@@ -549,7 +554,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, plans, dueOccurrences, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, plans, dueOccurrences, tickerZones, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,

@@ -4,7 +4,7 @@ import { useAppData } from "../AppDataContext";
 import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { invoke } from "../invoke-adapter";
 import {
-  Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, type Kpi,
+  Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, useToast, type Kpi,
 } from "../components/ui";
 import { patrimoinePath } from "../components/shell/routes";
 import { AccountEditModal } from "../components/AccountEditModal";
@@ -37,7 +37,7 @@ import { withPlans } from "../utils/plans";
 import { fmtDate, fmtPct } from "../utils/format";
 import { computeGeoBreakdown } from "../utils/geo";
 import { resolveZones, type ZoneWeight } from "../utils/tickerGeo";
-import { clearOverride, loadOverrides, saveOverride, type Overrides } from "../utils/geoOverrides";
+import { legacyPair, legacyZones, loadMigrated, loadOverrides, markMigrated, tickerZoneKey } from "../utils/geoOverrides";
 import type { PortfolioLine } from "../types";
 import { useIsPhone } from "../platform";
 import "../components/patrimoine/patrimoine.css";
@@ -76,8 +76,10 @@ export function ComptesDetailPage() {
   const [period, setPeriod] = useState<EvoPeriod>("Tout");
   const [panel, setPanel] = useState<Panel>(null);
   const [phoneTab, setPhoneTab] = useState<PhoneTab>("apercu");
-  const [overrides, setOverrides] = useState<Overrides>(() => loadOverrides());
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
+  // Zones en cours d'enregistrement, montrées aussitôt (null = retour à la table par défaut).
+  const [savingZones, setSavingZones] = useState<Record<string, ZoneWeight[] | null>>({});
+  const toast = useToast();
 
   const account = app.accounts.find((a) => a.id === accountId);
   const today = todayLocalIso();
@@ -294,7 +296,26 @@ export function ComptesDetailPage() {
     />
   );
 
-  const resolve = (t: string) => resolveZones(t, overrides);
+  // Zones du titulaire, sur le serveur ; à défaut celles saisies sur cet
+  // appareil avant (reprises par useLegacyZoneMigration), puis la table.
+  const legacy = loadOverrides();
+  const migrated = loadMigrated();
+  const resolve = (t: string): ZoneWeight[] => {
+    const own = t in savingZones ? savingZones[t] : app.tickerZones[tickerZoneKey(isFoyer, ownerId, t)] ?? legacyZones(legacy, migrated, ownerId, t);
+    return resolveZones(t, own?.length ? { [t]: own } : {});
+  };
+  const saveZones = async (t: string, zones: ZoneWeight[] | null) => {
+    setSavingZones((m) => ({ ...m, [t]: zones }));
+    try {
+      await invoke("set_ticker_zones", { profileId: ownerId, ticker: t, zones: zones ?? [] });
+      markMigrated([legacyPair(ownerId, t)]);
+      await app.reload();
+    } catch (e) {
+      toast.show({ message: `Zones de ${t} non enregistrées : ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setSavingZones(({ [t]: _, ...rest }) => rest);
+    }
+  };
   const geo = lines.length > 0
     ? computeGeoBreakdown(lines.map((l) => ({ ticker: l.position.ticker, marketValue: l.market_value, shares: l.position.shares, avgCost: l.position.avg_cost })), resolve)
     : null;
@@ -313,7 +334,7 @@ export function ComptesDetailPage() {
             return (
               <li key={ticker} className="geo-asset-row">
                 <span className="geo-asset-ticker">{ticker}</span>
-                <button type="button" className={`geo-asset-badge${todo ? " geo-asset-badge--todo" : ""}`} onClick={() => setEditingTicker(ticker)}>
+                <button type="button" className={`geo-asset-badge${todo ? " geo-asset-badge--todo" : ""}`} disabled={!canOperate} onClick={() => setEditingTicker(ticker)}>
                   {zones.length === 1 ? zones[0].zone : `${zones.length} zones`}
                 </button>
               </li>
@@ -321,13 +342,13 @@ export function ComptesDetailPage() {
           })}
         </ul>
       </details>
-      {editingTicker && (
+      {editingTicker && canOperate && (
         <GeoZoneEditor
           key={editingTicker}
           ticker={editingTicker}
           current={resolve(editingTicker)}
-          onSave={(t: string, w: ZoneWeight[]) => setOverrides(saveOverride(t, w))}
-          onReset={(t: string) => setOverrides(clearOverride(t))}
+          onSave={(t: string, w: ZoneWeight[]) => void saveZones(t, w)}
+          onReset={(t: string) => void saveZones(t, null)}
           onClose={() => setEditingTicker(null)}
         />
       )}

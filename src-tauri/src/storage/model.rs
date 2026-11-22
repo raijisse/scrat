@@ -8,7 +8,7 @@ pub use crate::loans::{Loan, LoanAdjustment, LoanInsurancePeriod};
 pub use crate::plans::{FeeModel, OccurrenceStatus, PlanKind, PlanOccurrence, RecurringPlan};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 #[derive(Debug)]
@@ -283,6 +283,14 @@ pub struct PaceOverride {
     pub included: bool,  // true = force-inclure un mois que l'auto-détection exclut
 }
 
+/// Part d'une zone géographique dans un actif (v5). Les parts d'un ticker
+/// somment à 1 ; la zone est un libellé du front (`src/utils/tickerGeo.ts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ZoneWeight {
+    pub zone: String,
+    pub weight: f64,
+}
+
 /// Genre d'une opération (plan 2026-11-12 §4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -397,7 +405,8 @@ pub struct Operation {
 /// v3 : prêts (`loans`, `loan_adjustments`, `loan_insurance_periods`), CRD
 /// d'un relevé facultatif.
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
-pub const SCHEMA_VERSION: u32 = 4;
+/// v5 : zones géographiques des actifs (`ticker_zones`).
+pub const SCHEMA_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -448,6 +457,10 @@ pub struct AppData {
     /// Échéances confirmées ou passées (v4) ; les dues sont calculées.
     #[serde(default)]
     pub plan_occurrences: Vec<PlanOccurrence>,
+    /// Zones géographiques saisies, par ticker (v5) ; un ticker absent suit
+    /// la table par défaut du front.
+    #[serde(default)]
+    pub ticker_zones: BTreeMap<String, Vec<ZoneWeight>>,
 }
 
 fn default_property_share() -> f64 {
@@ -496,6 +509,7 @@ impl AppData {
             loan_insurance_periods: vec![],
             plans: vec![],
             plan_occurrences: vec![],
+            ticker_zones: BTreeMap::new(),
         }
     }
 
@@ -531,6 +545,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 1 → 2: `operations` and `operation_id` start empty (serde defaults).
     // 2 → 3: no loan yet, and every stored `crd` is a number (Some).
     // 3 → 4: no recurring plan yet (serde defaults).
+    // 4 → 5: no zone entered yet (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1110,8 +1125,17 @@ mod tests {
         let v3 = r#"{"schema_version":3,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","operations":[],"loans":[]}"#;
         let mut d: AppData = serde_json::from_str(v3).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 4);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.plans.is_empty() && d.plan_occurrences.is_empty());
+    }
+
+    #[test]
+    fn a_v4_data_file_reads_as_v5_without_zones() {
+        let v4 = r#"{"schema_version":4,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","plans":[]}"#;
+        let mut d: AppData = serde_json::from_str(v4).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 5);
+        assert!(d.ticker_zones.is_empty());
     }
 
     #[test]

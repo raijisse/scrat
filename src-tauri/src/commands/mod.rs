@@ -68,6 +68,8 @@ pub struct DashboardData {
     /// Échéances à confirmer (ni confirmées ni passées), par date, avec leur
     /// proposition (cours, parts, frais).
     pub due_occurrences: Vec<crate::plans::DueOccurrence>,
+    /// Zones géographiques saisies, par ticker (le reste suit la table du front).
+    pub ticker_zones: std::collections::BTreeMap<String, Vec<crate::storage::ZoneWeight>>,
 }
 
 /// Un prêt tel que saisi (corrections du restant dû et périodes d'assurance
@@ -468,6 +470,7 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         loans: dashboard_loans(&data, today),
         plans: data.plans.clone(),
         due_occurrences: due,
+        ticker_zones: data.ticker_zones.clone(),
     }
 }
 

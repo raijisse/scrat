@@ -1661,6 +1661,14 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       return true;
     },
 
+    set_ticker_zones: ({ profileId, ticker, zones }) => {
+      const d = profileData(profileId || current);
+      const next = { ...(d.ticker_zones ?? {}) };
+      if (zones.length > 0) next[ticker] = clone(zones);
+      else delete next[ticker];
+      d.ticker_zones = next;
+      return true;
+    },
     // --- versements programmés (plan_ops.rs) : une échéance n'est enregistrée
     // que confirmée (avec son opération) ou passée.
     add_plan: ({ profileId, plan }) => {

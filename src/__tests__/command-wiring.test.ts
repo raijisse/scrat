@@ -48,6 +48,7 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   set_account_target: { accountId: "acc", target: 1000 },
   set_projection_interest: { enabled: true, rate: 3 },
   set_pace_override: { accountId: "acc", month: "2026-01", included: false },
+  set_ticker_zones: { profileId: "alice", ticker: "CW8.PA", zones: [{ zone: "Europe", weight: 1 }] },
   set_yearly_targets: { archiveYear: 2025, targets: [{ account_id: "acc", target: 1000 }] },
   set_currency: { currency: "EUR" },
   set_account_envelope: { accountId: "acc", envelopeType: "pea", openingDate: "2020-01-01" },

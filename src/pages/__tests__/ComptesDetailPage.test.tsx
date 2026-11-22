@@ -28,7 +28,7 @@ function appFrom(d: DashboardData) {
     accountReturns: d.account_returns, accountHistory: d.account_history, taxSavings: d.tax_savings, currency: d.currency,
     netWorth: d.net_worth, properties: d.properties, propertyUpdates: d.property_updates, history: d.history,
     households: d.households, everLoaded: true, currentProfile: "camille", profiles, reload, deleteEntry,
-    operations: d.operations ?? [],
+    operations: d.operations ?? [], tickerZones: d.ticker_zones ?? {},
   };
 }
 let app = appFrom(camille);
@@ -550,5 +550,59 @@ describe("Fiche compte — journal modifiable", () => {
     expect(invokeMock.mock.calls).toEqual([
       ["update_operation", { profileId: "camille", operationId: "op-dep", op: { kind: "deposit", account_id: "pea", date: "2026-10-20", amount: 100, deductible: false }, expectedCash: 230 }],
     ]);
+  });
+});
+
+describe("Fiche compte — zones géographiques (stockées sur le serveur)", () => {
+  const badge = (ticker: string) =>
+    screen.getByText(ticker, { selector: ".geo-asset-ticker" }).parentElement!.querySelector("button")!;
+  const pickEurope = async () => {
+    const dialog = screen.getByRole("dialog", { name: /Zones/ });
+    fireEvent.change(within(dialog).getByLabelText("Zone"), { target: { value: "Europe" } });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Enregistrer" })); });
+  };
+  afterEach(() => localStorage.clear());
+
+  it("montre les zones du serveur et écrit celles du profil, lues par tous les appareils", async () => {
+    app = { ...appFrom(camille), tickerZones: { "CW8.PA": [{ zone: "Japon", weight: 1 }] } } as typeof app;
+    renderAt("pea");
+    expect(badge("CW8.PA")).toHaveTextContent("Japon");
+    expect(badge("AI.PA")).toHaveTextContent("Non classé");
+    fireEvent.click(badge("AI.PA"));
+    await pickEurope();
+    expect(invokeMock).toHaveBeenCalledWith("set_ticker_zones", { profileId: "camille", ticker: "AI.PA", zones: [{ zone: "Europe", weight: 1 }] });
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("en foyer, écrit chez le titulaire du compte", async () => {
+    const r = mergeProfiles([
+      { profileId: "camille", data: camille },
+      { profileId: "sam", data: { ...sam, ticker_zones: { "VWCE.DE": [{ zone: "Europe", weight: 1 }] } } },
+    ]);
+    if (!r.ok) throw new Error("fusion");
+    app = appFrom(r.data);
+    renderAt("sam:cto", scope({ scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, members: profiles }));
+    expect(badge("VWCE.DE")).toHaveTextContent("Europe");
+    fireEvent.click(badge("MC.PA"));
+    await pickEurope();
+    expect(invokeMock).toHaveBeenCalledWith("set_ticker_zones", { profileId: "sam", ticker: "MC.PA", zones: [{ zone: "Europe", weight: 1 }] });
+  });
+
+  it("les zones saisies sur l'appareil avant restent visibles jusqu'à leur reprise", async () => {
+    localStorage.setItem("scrat:tickerGeoOverrides", JSON.stringify({ "AI.PA": [{ zone: "Japon", weight: 1 }] }));
+    renderAt("pea");
+    expect(badge("AI.PA")).toHaveTextContent("Japon");
+    fireEvent.click(badge("AI.PA"));
+    await pickEurope();
+    expect(JSON.parse(localStorage.getItem("scrat:tickerGeoMigrated")!)).toContain("camille|AI.PA");
+  });
+
+  it("un échec d'écriture est dit, et les zones d'avant reviennent", async () => {
+    invokeMock.mockRejectedValue(new Error("hors ligne"));
+    renderAt("pea");
+    fireEvent.click(badge("AI.PA"));
+    await pickEurope();
+    expect(reload).not.toHaveBeenCalled();
+    await waitFor(() => expect(badge("AI.PA")).toHaveTextContent("Non classé"));
   });
 });

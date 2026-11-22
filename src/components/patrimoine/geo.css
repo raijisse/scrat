@@ -19,6 +19,7 @@
 .geo-asset-row { position: relative; display: flex; align-items: center; gap: 0.4rem; }
 .geo-asset-ticker { font-size: 0.8rem; color: var(--text-secondary); }
 .geo-asset-badge { background: var(--violet-soft-bg); color: var(--violet); border: 1px solid var(--violet-soft-border); border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.78rem; cursor: pointer; }
+.geo-asset-badge:disabled { cursor: default; }
 .geo-asset-badge--todo { background: var(--amber-soft-bg); color: var(--amber); border-color: currentColor; }
 /* Éditeur de zones (dans un Sheet) : une ligne = zone, part, %, retirer. */
 .geo-editor-rows { display: flex; flex-direction: column; gap: var(--sp-3); }

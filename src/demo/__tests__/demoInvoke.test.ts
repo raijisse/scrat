@@ -440,6 +440,7 @@ describe("démo : couverture des commandes", () => {
       set_account_target: { accountId: "ldds", target: 1 },
       set_projection_interest: { enabled: true, rate: 0.03 },
       set_pace_override: { accountId: "ldds", month: "2026-10", included: false },
+      set_ticker_zones: { ticker: "CW8.PA", zones: [{ zone: "Europe", weight: 1 }] },
       set_yearly_targets: { archiveYear: 2026, targets: [{ account_id: "ldds", target: 2 }] },
       set_currency: { currency: "EUR" },
       set_account_envelope: { accountId: "ldds", envelopeType: "ldds" },
