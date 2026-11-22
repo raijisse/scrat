@@ -309,26 +309,28 @@ export function ComptesDetailPage() {
         <ul className="geo-assets">
           {[...new Set(lines.map((l) => l.position.ticker))].map((ticker) => {
             const zones = resolve(ticker);
+            const todo = zones.some((z) => z.zone === "Non classé");
             return (
               <li key={ticker} className="geo-asset-row">
                 <span className="geo-asset-ticker">{ticker}</span>
-                <button type="button" className="geo-asset-badge" onClick={() => setEditingTicker(ticker)}>
+                <button type="button" className={`geo-asset-badge${todo ? " geo-asset-badge--todo" : ""}`} onClick={() => setEditingTicker(ticker)}>
                   {zones.length === 1 ? zones[0].zone : `${zones.length} zones`}
                 </button>
-                {editingTicker === ticker && (
-                  <GeoZoneEditor
-                    ticker={ticker}
-                    current={zones}
-                    onSave={(t: string, w: ZoneWeight[]) => setOverrides(saveOverride(t, w))}
-                    onReset={(t: string) => setOverrides(clearOverride(t))}
-                    onClose={() => setEditingTicker(null)}
-                  />
-                )}
               </li>
             );
           })}
         </ul>
       </details>
+      {editingTicker && (
+        <GeoZoneEditor
+          key={editingTicker}
+          ticker={editingTicker}
+          current={resolve(editingTicker)}
+          onSave={(t: string, w: ZoneWeight[]) => setOverrides(saveOverride(t, w))}
+          onReset={(t: string) => setOverrides(clearOverride(t))}
+          onClose={() => setEditingTicker(null)}
+        />
+      )}
     </Card>
   );
 
