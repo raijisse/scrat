@@ -2,6 +2,7 @@ import type {
   AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields,
   PlanOverrides, PropertyOwner, PropertySeen,
 } from "./types";
+import type { ZoneWeight } from "./utils/tickerGeo";
 
 /**
  * Typed manifest of every command the front can `invoke` (see web-invoke.ts).
@@ -70,6 +71,8 @@ export interface CommandMap {
   set_account_target: { accountId: string; target: number };
   set_projection_interest: { enabled: boolean; rate: number };
   set_pace_override: { accountId: string; month: string; included: boolean };
+  /** Zones d'un ticker pour le profil ; `zones: []` les efface (table par défaut). */
+  set_ticker_zones: { profileId?: string; ticker: string; zones: ZoneWeight[] };
   set_yearly_targets: {
     archiveYear: number;
     targets: { account_id: string; target: number }[];
@@ -197,6 +200,7 @@ export const WEB_COMMANDS = [
   "set_account_target",
   "set_projection_interest",
   "set_pace_override",
+  "set_ticker_zones",
   "set_yearly_targets",
   "set_currency",
   "set_account_envelope",

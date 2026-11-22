@@ -42,4 +42,65 @@ describe("GeoZoneEditor", () => {
     // Must reflect the edited zone, not the original "Amérique du Nord".
     expect(onSave).toHaveBeenCalledWith("WPEA.PA", [{ zone: "Chine", weight: 1 }]);
   });
+
+  // Regression: "Non classé" was not an option, so the select showed its first
+  // option (Amérique du Nord) while the state stayed "Non classé". Picking that
+  // zone fired no change, and saving stored "Non classé" behind a "4 zones" badge.
+  it("shows an unclassified asset as Non classé and blocks saving until a zone is picked", () => {
+    const onSave = vi.fn();
+    render(
+      <GeoZoneEditor
+        ticker="DCAM.PA"
+        current={[{ zone: "Non classé", weight: 1 }]}
+        onSave={onSave}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const select = screen.getByLabelText("Zone") as HTMLSelectElement;
+    expect(select.value).toBe("Non classé");
+    expect(screen.getByText("Enregistrer").closest("button")).toBeDisabled();
+    fireEvent.change(select, { target: { value: "Amérique du Nord" } });
+    fireEvent.click(screen.getByText("Enregistrer"));
+    expect(onSave).toHaveBeenCalledWith("DCAM.PA", [{ zone: "Amérique du Nord", weight: 1 }]);
+  });
+
+  it("keeps Non classé visible when splitting an unclassified asset", () => {
+    render(
+      <GeoZoneEditor
+        ticker="DCAM.PA"
+        current={[{ zone: "Non classé", weight: 1 }]}
+        onSave={vi.fn()}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText("Répartir sur plusieurs zones"));
+    expect((screen.getAllByRole("combobox")[0] as HTMLSelectElement).value).toBe("Non classé");
+  });
+
+  it("lets a split that holds Non classé be repaired", () => {
+    const onSave = vi.fn();
+    render(
+      <GeoZoneEditor
+        ticker="DCAM.PA"
+        current={[
+          { zone: "Non classé", weight: 0.7 },
+          { zone: "Europe", weight: 0.3 },
+        ]}
+        onSave={onSave}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const first = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
+    expect(first.value).toBe("Non classé");
+    expect(screen.getByText("Enregistrer").closest("button")).toBeDisabled();
+    fireEvent.change(first, { target: { value: "Amérique du Nord" } });
+    fireEvent.click(screen.getByText("Enregistrer"));
+    expect(onSave).toHaveBeenCalledWith("DCAM.PA", [
+      { zone: "Amérique du Nord", weight: 0.7 },
+      { zone: "Europe", weight: 0.3 },
+    ]);
+  });
 });

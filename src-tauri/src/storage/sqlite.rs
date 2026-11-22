@@ -1,7 +1,7 @@
 //! Backend SQLite (feature `sqlite`, binaire serveur seulement) : un seul
 //! `scrat.db` dans le dossier de données, schéma relationnel à parité exacte
 //! avec le JSON (DDL v1, plan 2026-11-12 §2 ; v2 opérations §4, v3 prêts §5 ;
-//! v4 versements programmés, plan lot 5 §1).
+//! v4 versements programmés, plan lot 5 §1 ; v5 zones géographiques).
 //!
 //! - Connexions : un rédacteur (`Mutex`) qui sérialise les écritures, et une
 //!   réserve de lecteurs ouverts en lecture seule. En WAL, une lecture ne
@@ -22,7 +22,7 @@ use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, Account, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
-    StorageError, Tombstone, UltimateTarget, WebConfig, SCHEMA_VERSION,
+    StorageError, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
 };
 use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
 use chrono::{DateTime, Utc};
@@ -41,8 +41,9 @@ use uuid::Uuid;
 pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
-/// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés.
-pub const DDL_VERSION: u32 = 4;
+/// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
+/// v5 = zones géographiques des actifs.
+pub const DDL_VERSION: u32 = 5;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -423,6 +424,21 @@ CREATE TABLE plan_occurrences (
 ) STRICT;
 "#;
 
+/// DDL v5 : zones géographiques saisies par ticker (`AppData.ticker_zones`),
+/// une ligne par part, dans l'ordre saisi. Sans clé étrangère vers une ligne :
+/// la zone d'un ticker vaut pour toutes les lignes du profil qui le portent.
+const DDL_V5: &str = r#"
+CREATE TABLE ticker_zones (
+    profile_id TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ticker     TEXT NOT NULL,
+    ord        INTEGER NOT NULL,
+    zone       TEXT NOT NULL,
+    weight     REAL NOT NULL,
+    PRIMARY KEY (profile_id, ticker, ord)
+) STRICT;
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -430,11 +446,13 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (2, "v2 : opérations", DDL_V2),
     (3, "v3 : prêts", DDL_V3),
     (4, "v4 : versements programmés", DDL_V4),
+    (5, "v5 : zones géographiques", DDL_V5),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 16] = [
+const PROFILE_TABLES: [&str; 17] = [
+    "ticker_zones",
     "plan_occurrences",
     "plans",
     "loan_insurance_periods",
@@ -1360,6 +1378,13 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .query_map([profile], |r| Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)? }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
+    let mut zones = c.prepare_cached("SELECT ticker, zone, weight FROM ticker_zones WHERE profile_id = ?1 ORDER BY ticker, ord")?;
+    let rows = zones.query_map([profile], |r| Ok((r.get::<_, String>(0)?, ZoneWeight { zone: r.get(1)?, weight: r.get(2)? })))?;
+    for row in rows {
+        let (ticker, zone) = row?;
+        data.ticker_zones.entry(ticker).or_default().push(zone);
+    }
+
     data.tombstones = c
         .prepare_cached(
             "SELECT id, deleted_at FROM tombstones WHERE scope = 'data' AND profile_id = ?1 ORDER BY ord",
@@ -1722,6 +1747,14 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
         for (ord, o) in d.pace_overrides.iter().enumerate() {
             pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included])?;
         }
+        let mut zone = tx.prepare_cached(
+            "INSERT INTO ticker_zones (profile_id, ticker, ord, zone, weight) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        for (ticker, zones) in &d.ticker_zones {
+            for (ord, z) in zones.iter().enumerate() {
+                zone.execute(params![profile, ticker, ord as i64, z.zone, z.weight])?;
+            }
+        }
         let mut tombstone = tx.prepare_cached(
             "INSERT INTO tombstones (scope, profile_id, ord, id, deleted_at) VALUES ('data', ?1, ?2, ?3, ?4)",
         )?;
@@ -2055,6 +2088,7 @@ mod tests {
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
             ("shares", "id ord token label created_at expires_at profile_id household_id"),
+            ("ticker_zones", "profile_id ticker ord zone weight"),
             ("tombstones", "scope profile_id ord id deleted_at"),
         ];
         let tables: Vec<(String, bool)> = conn
@@ -2370,8 +2404,15 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant les zones géographiques (format ≤ 4).
+    fn pre_zones(mut d: AppData) -> AppData {
+        d.ticker_zones.clear();
+        d
+    }
+
     /// Données représentables avant les versements programmés (format ≤ 3).
-    fn pre_plans(mut d: AppData) -> AppData {
+    fn pre_plans(d: AppData) -> AppData {
+        let mut d = pre_zones(d);
         d.plans.clear();
         d.plan_occurrences.clear();
         d
@@ -2388,7 +2429,7 @@ mod tests {
         d
     }
 
-    /// Une base telle que l'écrivait un binaire de DDL `version` (1 à 3) :
+    /// Une base telle que l'écrivait un binaire de DDL `version` (1 à 4) :
     /// les lignes d'une base à jour remplie par `fill` (profil « eva »),
     /// colonnes de cette version seulement. Rend les données d'« eva » lues
     /// dans la base à jour.
@@ -2473,12 +2514,12 @@ mod tests {
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("4"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("5"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 4");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 5");
         assert!(s.config().unwrap().is_some());
 
         // Copie d'avant la mise à niveau : la base v1 intacte, pour l'ancien binaire.
@@ -2547,12 +2588,12 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("4"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("5"));
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 4");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 5");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2560,11 +2601,11 @@ mod tests {
         assert_eq!(old.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get::<_, u32>(0)).unwrap(), 2);
         drop(old);
 
-        // Le format 4 complet s'écrit ensuite (prêts, relevé sans CRD, plans).
+        // Le format 5 complet s'écrit ensuite (prêts, relevé sans CRD, plans, zones).
         ops::replace_data(&s, "eva", rich_data()).unwrap();
         drop(s);
         let reopened = SqliteStore::open(dir.path()).unwrap();
-        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 4 relu");
+        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 5 relu");
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
@@ -2587,11 +2628,11 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v3-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("4"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("5"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 4");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 5");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2603,7 +2644,39 @@ mod tests {
         ops::replace_data(&s, "eva", rich_data()).unwrap();
         drop(s);
         let reopened = SqliteStore::open(dir.path()).unwrap();
-        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 4 relu, plans compris");
+        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 5 relu, plans et zones compris");
+        assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
+    /// La base de la prod d'avant les zones (DDL v4) : tout est gardé à
+    /// l'identique, la table des zones s'ajoute, puis le format 5 s'écrit.
+    #[test]
+    fn a_v4_base_is_upgraded_in_place_keeping_plans_and_adding_zones() {
+        let dir = TempDir::new("sqlite-upgrade-v4");
+        let mut expected = old_base(dir.path(), 4, |s| ops::replace_data(s, "eva", pre_zones(rich_data())).unwrap());
+        assert_eq!((expected.plans.len(), expected.ticker_zones.len()), (2, 0));
+        let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v4-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("5"));
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+        expected.schema_version = SCHEMA_VERSION;
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 5");
+        s.integrity_check().unwrap();
+        let copies = upgrade_copies(dir.path());
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let old = Connection::open_with_flags(copies[0].join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(old.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get::<_, u32>(0)).unwrap(), 4);
+        assert_eq!(db_dump(&old), before, "la copie est la base v4 telle quelle");
+        drop(old);
+
+        ops::set_ticker_zones(&s, "eva", "CW8.PA", vec![ZoneWeight { zone: "Europe".into(), weight: 1.0 }]).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.load_data("eva").unwrap().ticker_zones["CW8.PA"][0].zone, "Europe");
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
@@ -2704,6 +2777,21 @@ mod tests {
         assert_eq!(db_dump(&conn), before, "transaction annulée : base v3 intacte");
         assert_eq!(schema_of(&conn), schema);
         assert_eq!(versions(&conn), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_failed_v5_upgrade_leaves_the_v4_base_untouched() {
+        let dir = TempDir::new("sqlite-upgrade-v5-fails");
+        old_base(dir.path(), 4, |s| ops::replace_data(s, "eva", pre_zones(rich_data())).unwrap());
+        // Une table du même nom fait échouer l'étape v5 dès son début.
+        Connection::open(dir.path().join(DB_FILE)).unwrap().execute_batch("CREATE TABLE ticker_zones (x TEXT)").unwrap();
+        let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+        let schema = schema_of(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+        assert!(SqliteStore::open(dir.path()).is_err());
+        let conn = Connection::open(dir.path().join(DB_FILE)).unwrap();
+        assert_eq!(db_dump(&conn), before, "transaction annulée : base v4 intacte");
+        assert_eq!(schema_of(&conn), schema);
+        assert_eq!(versions(&conn), [1, 2, 3, 4]);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import type { Account, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
+import type { ZoneWeight } from "./utils/tickerGeo";
 
 let _apiBase = "";
 
@@ -243,6 +244,10 @@ export function setPaceOverride(
     month,
     included,
   });
+}
+
+export function setTickerZones(profile: string, ticker: string, zones: ZoneWeight[]): Promise<boolean> {
+  return postJson(`/api/ticker-zones/${profile}`, { ticker, zones });
 }
 
 export function setAccountEnvelope(
