@@ -108,13 +108,22 @@ describe("Sidebar", () => {
     expect(onSearchClick).toHaveBeenCalledTimes(1);
   });
 
-  it("segment Clair / Sombre : bascule le thème", () => {
+  it("segment Clair / Sombre / Auto : bascule le thème", () => {
     renderAt("/");
     fireEvent.click(screen.getByRole("radio", { name: "Sombre" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("geek");
     expect(screen.getByRole("radio", { name: "Sombre" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Clair" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("halo");
+    fireEvent.click(screen.getByRole("radio", { name: "Auto" }));
+    expect(localStorage.getItem("scrat-theme")).toBe("auto");
+    expect(screen.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("sans choix enregistré, « Auto » est coché", () => {
+    renderAt("/");
+    expect(screen.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Clair" })).toHaveAttribute("aria-checked", "false");
   });
 
   describe("sélecteur de périmètre", () => {

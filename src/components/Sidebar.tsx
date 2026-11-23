@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { NavLink } from "react-router-dom";
-import { useTheme } from "../utils/theme";
+import { useThemeChoice } from "../utils/theme";
 import { useIsReader } from "../utils/access";
 import { ScopeSwitcher } from "./shell/ScopeSwitcher";
 import { ScratMark, ShellIcon, type ShellIconName } from "./shell/ShellIcon";
@@ -30,20 +30,20 @@ interface Props {
   dueCount?: number;
 }
 
-/** Segment Clair / Sombre du pied de sidebar. */
+/** Segment Clair / Sombre / Auto du pied de sidebar (Auto suit le système). */
 function ThemeSegment() {
-  const [theme, setTheme] = useTheme();
+  const [choice, setTheme] = useThemeChoice();
   return (
     <div className="sb-theme" role="radiogroup" aria-label="Thème">
-      {([["halo", "Clair", "sun"], ["geek", "Sombre", "moon"]] as const).map(([value, label, icon]) => (
+      {([["halo", "Clair", "sun"], ["geek", "Sombre", "moon"], ["auto", "Auto", "auto"]] as const).map(([value, label, icon]) => (
         <button
           key={value}
           type="button"
           role="radio"
-          aria-checked={theme === value}
+          aria-checked={choice === value}
           aria-label={label}
           title={label}
-          className={`sb-theme-opt${theme === value ? " sb-theme-on" : ""}`}
+          className={`sb-theme-opt${choice === value ? " sb-theme-on" : ""}`}
           onClick={() => setTheme(value)}
         >
           <ShellIcon name={icon} size={16} />

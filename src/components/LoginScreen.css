@@ -1,5 +1,5 @@
 /* Écrans d'avant l'app (connexion web, serveur) : uniquement des jetons, donc
-   clair ou sombre comme le reste (cf. loginTheme). Le body est en
+   clair ou sombre comme le reste (cf. initTheme). Le body est en
    overflow: hidden hors du shell : l'écran défile dans son propre cadre. */
 .login {
   position: fixed;

@@ -1,6 +1,11 @@
-export type Theme = "halo" | "geek";
+import { useSyncExternalStore } from "react";
 
-const LEGACY_TO_NEW: Record<string, Theme> = {
+/** Thème APPLIQUÉ (valeur de data-theme) : clair ou sombre. */
+export type Theme = "halo" | "geek";
+/** Ce que l'utilisateur a CHOISI : un thème, ou « auto » qui suit le système. */
+export type ThemeChoice = Theme | "auto";
+
+const LEGACY_TO_NEW: Record<string, ThemeChoice> = {
   midnight: "geek",
   charcoal: "geek",
   glacier: "geek",
@@ -8,46 +13,96 @@ const LEGACY_TO_NEW: Record<string, Theme> = {
   tundra: "halo",
   geek: "geek",
   halo: "halo",
+  auto: "auto",
 };
 
 export const STORAGE_KEY = "scrat-theme";
 
-export function migrateLegacyTheme(stored: string | null): Theme {
-  if (!stored) return "halo";
-  return LEGACY_TO_NEW[stored] ?? "halo";
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+/** Sans choix enregistré (ou valeur inconnue) : « auto ». Un appareil neuf suit
+ *  le système, comme l'écran de connexion qui le précède. */
+export function migrateLegacyTheme(stored: string | null): ThemeChoice {
+  if (!stored) return "auto";
+  return LEGACY_TO_NEW[stored] ?? "auto";
 }
 
-export function getStoredTheme(): Theme {
-  if (typeof localStorage === "undefined") return "halo";
-  const raw = localStorage.getItem(STORAGE_KEY);
+export function resolveTheme(choice: ThemeChoice, prefersDark: boolean): Theme {
+  if (choice === "auto") return prefersDark ? "geek" : "halo";
+  return choice;
+}
+
+function systemPrefersDark(): boolean {
+  try {
+    return window.matchMedia?.(DARK_QUERY).matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Choix enregistré. Une ancienne valeur est réécrite ; l'absence de choix ne
+ *  l'est PAS : « auto » doit rester le défaut tant que rien n'a été choisi. */
+export function getStoredTheme(): ThemeChoice {
+  if (typeof localStorage === "undefined") return "auto";
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(STORAGE_KEY); } catch { return "auto"; }
   const resolved = migrateLegacyTheme(raw);
-  if (raw !== resolved) {
-    localStorage.setItem(STORAGE_KEY, resolved);
+  if (raw && raw !== resolved) {
+    try { localStorage.setItem(STORAGE_KEY, resolved); } catch { /* stockage indisponible */ }
   }
   return resolved;
 }
 
-export function setStoredTheme(theme: Theme): void {
-  localStorage.setItem(STORAGE_KEY, theme);
+export function setStoredTheme(choice: ThemeChoice): void {
+  localStorage.setItem(STORAGE_KEY, choice);
 }
 
 export function applyTheme(theme: Theme): void {
   document.documentElement.setAttribute("data-theme", theme);
 }
 
-import { useSyncExternalStore } from "react";
-
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
 
-/** Current theme (reads localStorage; stable primitive so useSyncExternalStore is happy). */
-export function getTheme(): Theme {
+/** Choix courant (stable primitive so useSyncExternalStore is happy). */
+export function getThemeChoice(): ThemeChoice {
   return getStoredTheme();
 }
 
-export function setTheme(next: Theme): void {
+/** Thème appliqué : le choix, ou celui du système en « auto ». */
+export function getTheme(): Theme {
+  return resolveTheme(getStoredTheme(), systemPrefersDark());
+}
+
+export function setTheme(next: ThemeChoice): void {
   setStoredTheme(next);
-  applyTheme(next);
-  listeners.forEach((l) => l());
+  applyTheme(getTheme());
+  notify();
+}
+
+// Un seul écouteur du réglage système à la fois : initTheme peut être rappelé
+// (écran de connexion puis app, tests) sans en empiler.
+let detachSystem: (() => void) | null = null;
+
+/**
+ * Pose le thème avant le premier rendu et, en « auto », le fait suivre le
+ * système EN DIRECT : un iPhone qui passe en sombre le soir change l'app ouverte
+ * sans rechargement. Lecture seule : rien n'est enregistré sans choix.
+ */
+export function initTheme(): void {
+  applyTheme(getTheme());
+  detachSystem?.();
+  detachSystem = null;
+  let mql: MediaQueryList | undefined;
+  try { mql = window.matchMedia?.(DARK_QUERY); } catch { /* pas de matchMedia */ }
+  if (!mql?.addEventListener) return;
+  const onChange = () => {
+    if (getStoredTheme() !== "auto") return;
+    applyTheme(getTheme());
+    notify();
+  };
+  mql.addEventListener("change", onChange);
+  detachSystem = () => mql!.removeEventListener("change", onChange);
 }
 
 function subscribeTheme(listener: () => void): () => void {
@@ -55,8 +110,15 @@ function subscribeTheme(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** Shared theme state — every consumer re-renders when the theme changes anywhere. */
-export function useTheme(): [Theme, (t: Theme) => void] {
+/** Thème appliqué, partagé : chaque consommateur se met à jour quand il change
+ *  (choix de l'utilisateur ou, en « auto », bascule du système). */
+export function useTheme(): [Theme, (t: ThemeChoice) => void] {
   const theme = useSyncExternalStore(subscribeTheme, getTheme, getTheme);
   return [theme, setTheme];
+}
+
+/** Choix de l'utilisateur (Clair / Sombre / Auto), pour les contrôles de thème. */
+export function useThemeChoice(): [ThemeChoice, (t: ThemeChoice) => void] {
+  const choice = useSyncExternalStore(subscribeTheme, getThemeChoice, getThemeChoice);
+  return [choice, setTheme];
 }

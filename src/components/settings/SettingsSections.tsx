@@ -7,7 +7,7 @@ import { isTauri } from "../../platform";
 import { IS_DEMO } from "../../demo/mode";
 import { getPeer } from "../../utils/peer";
 import { useOffline } from "../../utils/offline";
-import { useTheme, type Theme } from "../../utils/theme";
+import { useThemeChoice, type ThemeChoice } from "../../utils/theme";
 import { applyScale, getStoredScale, setStoredScale, SCALE_LABELS, type UiScale } from "../../utils/appearance";
 import { fmtNumber } from "../../utils/format";
 import { BENCHMARKS, useBenchmark } from "../../utils/benchmark";
@@ -24,7 +24,7 @@ const SCALE_ORDER: UiScale[] = ["compact", "normal", "grand"];
 
 /** Thème et taille du texte : propres à cet appareil. */
 export function AppearanceSettings() {
-  const [theme, setTheme] = useTheme();
+  const [theme, setTheme] = useThemeChoice();
   const [scale, setScale] = useState<UiScale>(() => getStoredScale());
   const onScale = (s: UiScale) => {
     setScale(s);
@@ -35,7 +35,7 @@ export function AppearanceSettings() {
     <Card>
       <CardHeader title="Apparence" />
       <SettingRow label="Thème">
-        <Segmented<Theme>
+        <Segmented<ThemeChoice>
           variant="ui"
           block
           label="Thème"
@@ -44,6 +44,7 @@ export function AppearanceSettings() {
           options={[
             { value: "halo", label: "Clair" },
             { value: "geek", label: "Sombre" },
+            { value: "auto", label: "Auto" },
           ]}
         />
       </SettingRow>
