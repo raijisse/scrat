@@ -43,8 +43,32 @@ export function patrimoinePath(f: Partial<PatrimoineFilters> = {}): string {
 // (/patrimoine/camille:pea plutôt que camille%3Apea).
 const seg = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ":");
 
+/** Onglet de la fiche compte au téléphone (?onglet=). Aperçu = pas de paramètre. */
+export type AccountTab = "apercu" | "positions" | "operations";
+
+/** État d'ouverture de la fiche compte. `position` (id de la ligne) et
+ *  `action` ouvrent une feuille, puis la fiche les retire de l'adresse. */
+export interface AccountLink {
+  onglet?: AccountTab;
+  position?: string;
+  action?: "operation";
+}
+
+/** Lit ?onglet= ; une valeur inconnue retombe sur l'Aperçu. */
+export function readAccountTab(params: URLSearchParams): AccountTab {
+  const t = params.get("onglet");
+  return t === "positions" || t === "operations" ? t : "apercu";
+}
+
 /** Fiche compte. En foyer, l'id est préfixé par le profil (camille:pea). */
-export const accountPath = (accountId: string) => `/patrimoine/${seg(accountId)}`;
+export function accountPath(accountId: string, link: AccountLink = {}): string {
+  const q = new URLSearchParams();
+  if (link.onglet && link.onglet !== "apercu") q.set("onglet", link.onglet);
+  if (link.position) q.set("position", link.position);
+  if (link.action) q.set("action", link.action);
+  const s = q.toString().replace(/%3A/gi, ":");
+  return s ? `/patrimoine/${seg(accountId)}?${s}` : `/patrimoine/${seg(accountId)}`;
+}
 export const propertyPath = (propertyId: string) => `/patrimoine/biens/${seg(propertyId)}`;
 
 /** Cartes qu'un lien vise (#ancre) : la page leur donne cet id, le shell

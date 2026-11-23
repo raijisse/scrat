@@ -89,11 +89,11 @@ describe("SearchPalette", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("une position ouvre la fiche de son compte (ux-d17)", () => {
+  it("une position ouvre la fiche de son compte, sur la feuille de la ligne (ux-d17)", () => {
     renderPalette();
     type("cw8");
     fireEvent.click(screen.getByText(/CW8\.PA/));
-    expect(navigate).toHaveBeenCalledWith("/patrimoine/pea");
+    expect(navigate).toHaveBeenCalledWith("/patrimoine/pea?position=p1");
   });
 
   it("un bien ouvre sa fiche", () => {
