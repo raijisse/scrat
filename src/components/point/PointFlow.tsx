@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { useScope, useWriteProfile } from "../../ScopeContext";
 import type { ValuationTarget } from "../../types";
@@ -9,6 +9,7 @@ import { localIsoDate } from "../../utils/dates";
 import { decompose } from "../../utils/growth";
 import { annualObjectives } from "../../utils/objectives";
 import { Button, Callout, enterToNextField, Sheet, useToast } from "../ui";
+import { unwindLayers } from "../ui/historyLayers";
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
@@ -45,6 +46,7 @@ interface Version {
  * Chaque étape s'écrit à sa validation (rien n'est perdu si l'on quitte en
  * route ; le prochain passage ne propose que ce qui reste). En foyer, les
  * comptes des deux profils s'enchaînent, chacun écrit chez son propriétaire.
+ * Quitter (✕, « Plus tard », Échap, la fin) ramène d'où l'on vient.
  */
 export function PointFlow() {
   const data = useAppData();
@@ -54,6 +56,9 @@ export function PointFlow() {
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
   const offline = reason === "offline" || reason === "lecture";
   const navigate = useNavigate();
+  // Arrivé par l'appli (une page derrière) ; « default » : le point est la première page.
+  const location = useLocation();
+  const fromApp = location.key !== "default";
   const toast = useToast();
 
   const now = useMemo(() => new Date(), []);
@@ -88,8 +93,9 @@ export function PointFlow() {
   const writing = useRef(false);
   const [undoing, setUndoing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Où mène « Quitter » une fois confirmé ; null : pas de confirmation ouverte.
-  const [quitTo, setQuitTo] = useState<string | null>(null);
+  // « Quitter » à confirmer, et où il mène (`to` absent : d'où l'on vient) ;
+  // null : pas de confirmation ouverte.
+  const [quitTo, setQuitTo] = useState<{ to?: string } | null>(null);
   const startedAt = useRef(0);
   const [elapsed, setElapsed] = useState(0);
   const before = useRef<Before | null>(null);
@@ -144,25 +150,36 @@ export function PointFlow() {
     setPhase("step");
   };
 
+  /**
+   * Quitte le point : retire ses entrées d'historique (feuille ouverte), puis
+   * va à `to`, ou revient d'où l'on vient (l'accueil, à la place du point,
+   * s'il n'y a rien derrière).
+   */
+  const leaving = useRef(false);
   const leave = useCallback(
-    (to = "/") => {
+    async (to?: string) => {
+      if (leaving.current) return;
+      leaving.current = true;
       if (Object.values(versions.current).some((v) => v.length > 0)) void reload();
-      navigate(to);
+      await unwindLayers();
+      if (to) navigate(to);
+      else if (fromApp) navigate(-1);
+      else navigate("/", { replace: true });
     },
-    [reload, navigate],
+    [reload, navigate, fromApp],
   );
 
   const finish = useCallback(async () => {
     setElapsed(Date.now() - startedAt.current);
     if (!Object.values(versions.current).some((v) => v.length > 0)) {
-      navigate("/");
+      void leave();
       return;
     }
     setPhase("saving");
     await reload();
     setVersion((v) => v + 1);
     setPhase("recap");
-  }, [reload, navigate]);
+  }, [reload, leave]);
 
   const advance = useCallback(
     (key: string, state: "done" | "skipped") => {
@@ -254,20 +271,20 @@ export function PointFlow() {
   };
 
   const dirty = phase === "step" && step && draft ? isDirty(step, draft) && !states[step.key] : false;
-  const quit = useCallback((to = "/") => (dirty ? setQuitTo(to) : leave(to)), [dirty, leave]);
+  const quit = useCallback((to?: string) => (dirty ? setQuitTo({ to }) : void leave(to)), [dirty, leave]);
 
-  // Échap = quitter (confirmation si la saisie en cours n'est pas enregistrée).
+  // Échap = quitter (confirmation si la saisie en cours n'est pas enregistrée) ; l'intro aussi.
   useEffect(() => {
-    if (phase !== "step" || quitTo != null) return;
+    if ((phase !== "step" && phase !== "intro") || quitTo != null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        quit();
-      }
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      if (phase === "intro") void leave();
+      else quit();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, quit, quitTo]);
+  }, [phase, quit, quitTo, leave]);
 
   // Récap : objectifs par personne (foyer : chaque membre relu pour son objectif long terme).
   const memberData = useMemberData(phase === "recap" && isFoyer ? memberOrder : [], version);
@@ -278,7 +295,7 @@ export function PointFlow() {
   if (!everLoaded || !steps) {
     return (
       <PointFrame label="Faire le point">
-        <PointTop title="Faire le point" onClose={() => navigate("/")} />
+        <PointTop title="Faire le point" onClose={() => void leave()} />
         <div className="pt-body">
           <p className="pt-lead" role="status">Chargement…</p>
         </div>
@@ -299,7 +316,7 @@ export function PointFlow() {
           offline={offline}
           reader={reason === "lecture"}
           onStart={start}
-          onLeave={() => leave()}
+          onLeave={() => void leave()}
           onRedoAll={() => {
             setAll(true);
             setSteps(null);
@@ -312,7 +329,7 @@ export function PointFlow() {
   if (phase === "saving") {
     return (
       <PointFrame label="Faire le point">
-        <PointTop title="Récapitulatif" onClose={() => navigate("/")} />
+        <PointTop title="Récapitulatif" onClose={() => void leave()} />
         <div className="pt-body">
           <p className="pt-lead" role="status">Mise à jour du patrimoine…</p>
         </div>
@@ -376,7 +393,7 @@ export function PointFlow() {
           annual={annual}
           hasPer={accounts.some((a) => a.envelope_type === "per")}
           nextMonth={nextMonth}
-          onHome={() => navigate("/")}
+          onHome={() => void leave()}
         />
       </PointFrame>
     );
@@ -476,7 +493,7 @@ export function PointFlow() {
             <Button variant="secondary" onClick={() => setQuitTo(null)}>
               Continuer
             </Button>
-            <Button variant="danger" onClick={() => leave(quitTo ?? "/")}>
+            <Button variant="danger" onClick={() => void leave(quitTo?.to)}>
               Quitter
             </Button>
           </>

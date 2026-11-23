@@ -101,7 +101,7 @@ describe("Faire le point", () => {
     });
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(await screen.findByText(/Fait en/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retour à l'accueil" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Terminer" })).toBeInTheDocument();
   });
 
   it("Passer n'écrit rien ; Retour revient à l'étape précédente", () => {
