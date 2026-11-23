@@ -25,10 +25,7 @@
   text-decoration: none;
 }
 .alloc-row:hover {
-  background: var(--bg-soft);
-}
-[data-theme="geek"] .alloc-row:hover {
-  background: var(--bg-row-hover);
+  background: var(--hover-row);
 }
 .alloc-row:focus-visible {
   outline-offset: -2px;

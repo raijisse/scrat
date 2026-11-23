@@ -107,14 +107,12 @@
   padding: 10px 12px;
   margin-left: 12px;
   border-radius: var(--r-control);
+  border: 1px solid var(--surface-edge);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-float);
   pointer-events: none;
   font-size: var(--fs-2);
   color: var(--text-secondary);
-}
-[data-theme="geek"] .apc-tip {
-  border: 1px solid var(--border);
 }
 .apc-tip--left {
   margin-left: 0;

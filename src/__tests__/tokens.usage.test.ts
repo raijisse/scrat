@@ -80,6 +80,49 @@ describe("tokens — aucune var() orpheline", () => {
     expect(offenders).toEqual([]);
   });
 
+  // Un thème = un bloc de tokens dans styles.css. 37 règles [data-theme] étaient
+  // éparpillées dans les composants (« fond élevé en sombre » ×9, « filet en
+  // sombre » ×7…) : un troisième thème aurait dû les retrouver une à une. Le
+  // composant lit un rôle (--surface-edge, --surface-control, --hover-row…).
+  it("aucun composant ne redéclare le thème : [data-theme] vit dans styles.css", () => {
+    const ALLOWED: Record<string, string> = {
+      // Champs : unifiés par ailleurs (.fld-input / .pat-input / .form-input) ;
+      // --surface-control est le fond prévu pour eux.
+      "components/settings/field.css": "champ en cours d'unification",
+      // « Faire le point » violet plein : repris avec la règle « un violet
+      // plein par écran ».
+      "components/Sidebar.css": "bouton Faire le point",
+    };
+    const offenders = cssFiles
+      .map((f) => relative(SRC, f))
+      .filter((f) => f !== "styles.css" && !(f in ALLOWED))
+      .filter((f) => /\[data-theme/.test(stripComments(readFileSync(join(SRC, f), "utf8"))));
+    expect(offenders).toEqual([]);
+  });
+
+  // L'audit de la v0.3.0 a trouvé 35 tokens jamais lus sur 157, dont une couche
+  // de rôles entière et un --gold violet en clair, doré en sombre. Un token de
+  // thème ou de rôle sans lecteur est supprimé, pas gardé « au cas où ».
+  it("chaque token des thèmes et de la couche de rôles est lu quelque part", () => {
+    const styles = stripComments(readFileSync(join(SRC, "styles.css"), "utf8"));
+    const block = (selector: string) => {
+      const start = styles.indexOf(selector);
+      expect(start, selector).toBeGreaterThanOrEqual(0);
+      const open = styles.indexOf("{", start);
+      return styles.slice(open + 1, styles.indexOf("}", open));
+    };
+    const declared = new Set<string>();
+    for (const sel of [':root,\n[data-theme="halo"]', '[data-theme="geek"]', ":root,\n[data-theme] {"]) {
+      for (const m of block(sel).matchAll(/(--[\w-]+)\s*:/g)) declared.add(m[1]);
+    }
+    const read = new Set(usages([...cssFiles, ...codeFiles], stripComments).map((u) => u.name));
+    // Familles lues par gabarit : `var(--seq-${i})`.
+    const families = [...codeFiles.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/var\((--[\w-]+-)\$\{/g)].map((m) => m[1]))];
+    const unread = [...declared].filter((t) => !read.has(t) && !families.some((p) => new RegExp(`^${p}\\d+$`).test(t)));
+    expect(declared.size).toBeGreaterThan(60);
+    expect(unread).toEqual([]);
+  });
+
   it("le test voit bien les fichiers (garde contre un chemin cassé)", () => {
     expect(cssFiles.length).toBeGreaterThan(30);
     expect(defined.has("--bg-primary")).toBe(true);

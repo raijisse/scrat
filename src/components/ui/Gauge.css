@@ -1,15 +1,12 @@
-/* Piste en --bg-row-hover (clair) / --bg-elevated (sombre) : la plus visible
-   des surfaces sans devenir un trait. Le remplissage n'anime pas sa largeur
-   (propriété de layout, cf. système de motion). */
+/* Piste en --bg-row-hover (qui vaut --bg-elevated en sombre) : la plus
+   visible des surfaces sans devenir un trait. Le remplissage n'anime pas sa
+   largeur (propriété de layout, cf. système de motion). */
 .ui-gauge {
   position: relative;
   overflow: hidden;
   height: 8px;
   border-radius: var(--r-pill);
   background: var(--bg-row-hover);
-}
-[data-theme="geek"] .ui-gauge {
-  background: var(--bg-elevated);
 }
 .ui-gauge--4 { height: 4px; }
 .ui-gauge--6 { height: 6px; }

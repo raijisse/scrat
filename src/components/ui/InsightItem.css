@@ -23,10 +23,7 @@
   border-radius: var(--r-control);
 }
 .ui-insight--link:hover {
-  background: var(--bg-soft);
-}
-[data-theme="geek"] .ui-insight--link:hover {
-  background: var(--bg-row-hover);
+  background: var(--hover-row);
 }
 .ui-insight--link:focus-visible {
   outline-offset: -2px;

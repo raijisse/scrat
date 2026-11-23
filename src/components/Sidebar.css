@@ -158,8 +158,7 @@
   cursor: pointer;
   transition: var(--t-interactive);
 }
-.sb-theme-on { background: var(--bg-card); color: var(--text-bright); box-shadow: var(--shadow-card); }
-[data-theme="geek"] .sb-theme-on { background: var(--bg-elevated); }
+.sb-theme-on { background: var(--surface-control); color: var(--text-bright); box-shadow: var(--shadow-card); }
 
 /* Écran bas : la sidebar défile plutôt que de tasser son pied sur la nav. */
 @media (max-height: 560px) {

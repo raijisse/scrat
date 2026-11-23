@@ -1,22 +1,5 @@
-/* ─── Tokens du shell ───────────────────────────────────────────────────────
-   À remonter dans styles.css (tokens Premium, spec §2). Posés en :where()
-   (spécificité nulle) : dès que styles.css les définit, ses valeurs gagnent. */
-:where(:root) {
-  --sidebar-w: 256px;
-  --tap: 44px;
-  --cta-bg: linear-gradient(135deg, #7C3AED 0%, #6D28D9 55%, #5B21B6 100%);
-  --cta-on: #FFFFFF;
-}
-:where(:root[data-theme="geek"]) {
-  --cta-bg: linear-gradient(135deg, #C4B2FF 0%, #A78BFA 55%, #8B6CF2 100%);
-  --cta-on: #15101F;
-}
-
-/* Contrôles natifs (cases, listes, sélecteur de date) au thème de l'app et
-   non à celui du système (ux-m18). À remonter dans styles.css. */
-:root,
-:root[data-theme="halo"] { color-scheme: light; }
-:root[data-theme="geek"] { color-scheme: dark; }
+/* Tokens du shell (--sidebar-w, --tap, --cta-*) et color-scheme par thème :
+   dans styles.css. */
 
 /* Le DOCUMENT défile : styles.css pose `body { overflow: hidden }` (héritage
    du shell à 100dvh), ce qui figerait la page. :has() limite la levée aux

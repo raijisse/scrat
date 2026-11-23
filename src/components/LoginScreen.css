@@ -82,13 +82,10 @@
   white-space: nowrap;
   padding: 0 4px;
   border-radius: var(--r-xs);
-  background: var(--bg-soft);
+  background: var(--surface-inset);
   font-family: var(--font-num);
   font-size: 0.95em;
   color: var(--text-primary);
-}
-[data-theme="geek"] .login-help code {
-  background: var(--bg-elevated);
 }
 
 .login-sheet-form {

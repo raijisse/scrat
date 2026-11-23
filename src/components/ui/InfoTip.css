@@ -39,6 +39,6 @@
   color: var(--text-secondary);
   white-space: normal;
 }
-[data-theme="geek"] .ui-info-tip {
-  border: 1px solid var(--border);
+.ui-info-tip {
+  border: 1px solid var(--surface-edge);
 }

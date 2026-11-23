@@ -48,9 +48,6 @@
   background: var(--text-bright);
   opacity: 0.9;
 }
-[data-theme="geek"] .gb-bar--total {
-  opacity: 0.85;
-}
 .gb-val {
   text-align: right;
   font-size: var(--fs-3);
