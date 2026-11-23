@@ -7,7 +7,7 @@ import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
 import { fmtDate } from "../../utils/format";
 import { operationError } from "../../utils/operations";
-import { AmountInput, Button, Money, Segmented, Sheet } from "../ui";
+import { AmountInput, Button, enterToNextField, Money, Segmented, Sheet } from "../ui";
 import {
   emptyInsuranceDraft, emptyLoanDraft, insuranceDraftOf, loanDraftOf, readInsuranceDraft, readLoanDraft,
   type InsuranceDraft, type LoanDraft,
@@ -165,7 +165,7 @@ export function LoanFormSheet({
       size="lg"
       footer={<Foot form="loan-form" busy={busy} disabled={invalid} label={loan ? "Enregistrer" : "Ajouter"} onClose={onClose} />}
     >
-      <form id="loan-form" className="pat-form" onSubmit={submit} noValidate>
+      <form id="loan-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
           <span>Nom du prêt</span>
           <input className="pat-input" type="text" autoComplete="off" value={draft.label} onChange={(e) => set({ label: e.target.value })} />
@@ -270,7 +270,7 @@ export function AdjustmentSheet({ profileId, loan, currency, onClose, onSaved }:
       dismissible={!busy}
       footer={<Foot form="loan-adjust" busy={busy} disabled={invalid} label="Enregistrer" onClose={onClose} />}
     >
-      <form id="loan-adjust" className="pat-form" onSubmit={submit} noValidate>
+      <form id="loan-adjust" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <div className="pat-row2">
           <label className="pat-field">
             <span>Date du relevé de la banque</span>
@@ -323,7 +323,7 @@ export function InsuranceSheet({ profileId, loan, period, currency, onClose, onS
       dismissible={!busy}
       footer={<Foot form="loan-insurance" busy={busy} disabled={invalid} label="Enregistrer" onClose={onClose} />}
     >
-      <form id="loan-insurance" className="pat-form" onSubmit={submit} noValidate>
+      <form id="loan-insurance" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <InsuranceFieldset draft={draft} onDraft={setDraft} withDate />
         {premium != null && (
           <p className="pat-field-hint">

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { Account, AssetClass, PortfolioLine } from "../../types";
-import { AmountInput, Button, Callout, Chip, KeyValueList, Money, RichText, Sheet, useToast } from "../ui";
+import { AmountInput, Button, Callout, Chip, enterToNextField, KeyValueList, Money, RichText, Sheet, useToast } from "../ui";
 import { CLASS_LABELS } from "../../utils";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
@@ -91,7 +91,7 @@ export function UpdateBalanceSheet({
       dismissible={!busy}
       footer={<Foot form="update-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={onClose} />}
     >
-      <form id="update-form" className="pat-form" onSubmit={submit} noValidate>
+      <form id="update-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
           <span>{securities ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
           <AmountInput className="pat-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
@@ -107,7 +107,7 @@ export function UpdateBalanceSheet({
         )}
         <label className="pat-field">
           <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate)}` : "le dernier relevé"}</span>
-          <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
+          <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} enterKeyHint="next" placeholder="0,00" />
           <span className="pat-field-hint">Retrait en négatif.</span>
         </label>
         {isPer && v > 0 && (
