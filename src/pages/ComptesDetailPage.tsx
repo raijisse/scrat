@@ -97,6 +97,8 @@ export function ComptesDetailPage() {
   const securities = holdsSecurities(account);
   const portfolio = app.portfolios[id] ?? null;
   const lines = portfolio?.lines ?? [];
+  // Lignes détenues (une ligne vendue reste pour son historique) : comme le point.
+  const heldLines = lines.some((l) => l.position.shares > 0);
   const cash = lastCash(id, app.entries, app.accounts);
   const balance = currentBalanceOf(account, app.projection?.per_account ?? []);
   const versed = versedNet(account, app.entries);
@@ -454,11 +456,11 @@ export function ComptesDetailPage() {
         />
       )}
       {panel?.kind === "update" && (
-        <UpdateBalanceSheet account={account} cash={cash} lastDate={anchor} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} />
+        <UpdateBalanceSheet account={account} cash={cash} lastDate={anchor} entries={app.entries} hasLines={heldLines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} />
       )}
       {editing && (
         editing.record.kind === "releve" ? (
-          <UpdateBalanceSheet account={account} cash={cash} lastDate={editBound} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
+          <UpdateBalanceSheet account={account} cash={cash} lastDate={editBound} hasLines={heldLines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
         ) : (
           <OperationSheet account={account} cash={cash} lastDate={editBound} lines={lines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
         )
