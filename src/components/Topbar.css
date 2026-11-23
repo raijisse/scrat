@@ -33,4 +33,5 @@
 }
 .topbar-ib:hover { background: var(--bg-row-hover); color: var(--text-bright); }
 .topbar-ib:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
-.topbar-ib[aria-pressed="true"] { color: var(--violet); }
+.topbar-ib[aria-pressed="true"],
+.topbar-ib[aria-current="page"] { color: var(--violet); }
