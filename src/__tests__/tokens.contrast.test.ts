@@ -230,6 +230,17 @@ describe.each(THEMES)("charte premium — thème %s", (_theme, T) => {
   });
 });
 
+// En clair, sur une carte, le secondaire (7.08:1) et le tertiaire (5.69:1) se
+// lisaient comme un seul gris : le secondaire descend vers 9:1.
+describe("charte — rampe de texte du thème clair", () => {
+  it("le secondaire tient 9:1 sur la carte, nettement au-dessus du tertiaire", () => {
+    const sec = ratio(HALO["text-secondary"], HALO["bg-card"]);
+    const ter = ratio(HALO["text-tertiary"], HALO["bg-card"]);
+    expect(sec).toBeGreaterThanOrEqual(9);
+    expect(sec / ter).toBeGreaterThanOrEqual(1.5);
+  });
+});
+
 describe("charte — cohérence entre les deux thèmes", () => {
   it("les deux thèmes déclarent exactement les mêmes tokens", () => {
     expect(Object.keys(GEEK).sort()).toEqual(Object.keys(HALO).sort());

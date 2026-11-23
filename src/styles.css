@@ -227,10 +227,12 @@
   --border-highlight: #C9B6F5;
 
   /* Rampe de texte — chaque niveau tient 4.5:1 sur --bg-row-hover #EFEDF6, le
-     fond le plus exigeant du thème. primary 15.74:1 · secondary 6.11:1 ·
-     tertiary 4.90:1. Mesuré, pas estimé. */
+     fond le plus exigeant du thème. primary 15.74:1 · secondary 7.85:1 ·
+     tertiary 4.90:1. Mesuré, pas estimé. Sur la carte, secondaire 9.11:1 et
+     tertiaire 5.69:1 : deux gris qu'on distingue (à 7.08:1, l'ancien
+     secondaire #5B5474 se confondait avec le tertiaire). */
   --text-primary: #171226;
-  --text-secondary: #5B5474;
+  --text-secondary: #4B4463;
   --text-tertiary: #6A6284;
   --text-bright: #171226;
 
@@ -460,6 +462,11 @@
   /* Survol d'une ligne cliquable (tableau, liste, menu). Cinq composants
      prenaient --bg-soft en clair : 1.04:1 sur la carte, sous le seuil testé. */
   --hover-row: var(--bg-row-hover);
+  /* Libellé d'une ligne de liste (enveloppe, compte, contribution, alerte).
+     Les uns lisaient --text-primary, les autres --text-bright : identiques en
+     clair, mais en sombre « Immobilier » sur l'accueil était plus pâle que le
+     nom du compte sur Patrimoine. */
+  --text-label: var(--text-bright);
 }
 
 /* Contrôles natifs (cases, listes, sélecteur de date) au thème de l'app et

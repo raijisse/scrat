@@ -39,6 +39,7 @@
 /* Va à la ligne plutôt que « Épargne réglem… » sur les petits téléphones (360 px). */
 .alloc-label {
   min-width: 0;
+  color: var(--text-label);
   line-height: 1.3;
   overflow-wrap: anywhere;
 }

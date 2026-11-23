@@ -222,7 +222,7 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
   font-weight: var(--fw-strong);
-  color: var(--text-bright);
+  color: var(--text-label);
 }
 /* Le sous-titre va à la ligne plutôt que d'être coupé : « Camille · Livret de
    développem… » ou « estimé le 1… » perdaient justement l'information utile
