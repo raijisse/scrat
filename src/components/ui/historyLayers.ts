@@ -134,6 +134,8 @@ function flushWaiting() {
 function onPopState() {
   if (travelling > 0) travelling--;
   const m = here();
+  // Lu avant les fermetures : une couche fermée peut faire quitter la page (le point).
+  const orphan = !!m && !(ours(m) && stack.some((e) => e.placed && e.id === m.id));
   // Les couches au-dessus de l'entrée atteinte se ferment, celle du dessus d'abord.
   const above = stack.filter((e) => e.placed && (!ours(m) || e.id > m.id));
   stack = stack.filter((e) => !above.includes(e));
@@ -141,7 +143,7 @@ function onPopState() {
     e.placed = false;
     e.onPop();
   }
-  if (m && !(ours(m) && stack.some((e) => e.placed && e.id === m.id))) {
+  if (orphan) {
     travel(-1);
     return;
   }

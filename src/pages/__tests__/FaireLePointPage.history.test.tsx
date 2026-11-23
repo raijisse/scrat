@@ -5,7 +5,9 @@ import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "re
 /**
  * Le point et l'historique, sur le vrai routeur (BrowserRouter sur l'historique
  * de jsdom) :
- * - N2 : quitter (✕, « Plus tard », Échap, la fin) ramène d'où l'on vient.
+ * - N2 : quitter (✕, « Plus tard », Échap, la fin) ramène d'où l'on vient ;
+ * - F4 bis : une entrée par étape, Retour = l'étape d'avant ; depuis la
+ *   première, Retour demande de quitter si la saisie n'est pas enregistrée.
  */
 
 const invokeMock = vi.fn();
@@ -88,6 +90,8 @@ function renderFromPatrimoine() {
 const page = () => screen.getByLabelText("page").textContent;
 const back = () => act(async () => window.history.back());
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 30)));
+const heading = (name: string) => screen.getByRole("heading", { name });
+const balance = () => screen.getByLabelText(/Solde au 12 nov/) as HTMLInputElement;
 const start = () => fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
 
 describe("N2 — quitter le point ramène d'où l'on vient", () => {
@@ -143,5 +147,110 @@ describe("N2 — quitter le point ramène d'où l'on vient", () => {
     await waitFor(() => expect(page()).toBe("/patrimoine"));
     await back();
     await waitFor(() => expect(page()).toBe("/"));
+  });
+
+  it("Retour depuis le récap quitte le point", async () => {
+    renderFromPatrimoine();
+    start();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Enregistrer" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Enregistrer" })));
+    await waitFor(() => expect(screen.getByText(/Fait en/)).toBeInTheDocument());
+    await back();
+    await waitFor(() => expect(page()).toBe("/patrimoine"));
+  });
+});
+
+describe("F4 bis — Retour pendant le point", () => {
+  it("Retour revient à l'étape précédente ; la saisie de l'étape quittée est gardée", async () => {
+    renderFromPatrimoine();
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Passer" }));
+    expect(heading("LDDS")).toBeInTheDocument();
+    fireEvent.change(balance(), { target: { value: "450" } });
+
+    await back();
+    await waitFor(() => expect(heading("Livret A")).toBeInTheDocument());
+    expect(page()).toBe("/point");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Passer" }));
+    expect(heading("LDDS")).toBeInTheDocument();
+    expect(balance().value).toBe("450");
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("depuis la 1re étape avec une saisie : Retour demande de quitter ; Continuer garde la saisie, Quitter ramène à Patrimoine", async () => {
+    renderFromPatrimoine();
+    start();
+    fireEvent.change(balance(), { target: { value: "1 300" } });
+
+    await back();
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Quitter le point ?" })).toBeInTheDocument());
+    expect(page()).toBe("/point");
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(balance().value).toBe("1 300");
+
+    // Retour de nouveau : la confirmation revient (l'étape a gardé son entrée).
+    await settle();
+    await back();
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Quitter le point ?" })).toBeInTheDocument());
+    // Retour sur la confirmation = Continuer.
+    await back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(balance().value).toBe("1 300");
+
+    await back();
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Quitter le point ?" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Quitter" }));
+    await waitFor(() => expect(page()).toBe("/patrimoine"));
+    await back();
+    await waitFor(() => expect(page()).toBe("/"));
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("depuis la 1re étape sans saisie : Retour quitte le point, vers Patrimoine", async () => {
+    renderFromPatrimoine();
+    start();
+    await back();
+    await waitFor(() => expect(page()).toBe("/patrimoine"));
+  });
+
+  it("le bouton Retour de l'écran et Retour du navigateur suivent la même pile", async () => {
+    renderFromPatrimoine();
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Passer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(heading("Livret A")).toBeInTheDocument();
+    await settle();
+    // L'entrée de l'étape quittée est partie : Retour quitte depuis la 1re étape.
+    await back();
+    await waitFor(() => expect(page()).toBe("/patrimoine"));
+  });
+
+  it("la barre latérale avec une saisie en cours : confirmation, puis la page visée", async () => {
+    renderFromPatrimoine();
+    start();
+    fireEvent.change(balance(), { target: { value: "1 300" } });
+    fireEvent.click(screen.getByRole("link", { name: "Fiscalité" }));
+    expect(screen.getByRole("dialog", { name: "Quitter le point ?" })).toBeInTheDocument();
+    expect(page()).toBe("/point");
+    fireEvent.click(screen.getByRole("button", { name: "Quitter" }));
+    await waitFor(() => expect(page()).toBe("/fiscalite"));
+    // Plus d'étape du point dans l'historique : Retour rouvre le point à l'intro, puis Patrimoine.
+    await back();
+    await waitFor(() => expect(page()).toBe("/point"));
+    expect(await screen.findByRole("button", { name: /Commencer/ })).toBeInTheDocument();
+    await back();
+    await waitFor(() => expect(page()).toBe("/patrimoine"));
+  });
+
+  it("le lien du point lui-même ne fait rien pendant le point", () => {
+    renderFromPatrimoine();
+    start();
+    fireEvent.change(balance(), { target: { value: "1 300" } });
+    fireEvent.click(screen.getByRole("link", { name: "Point" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(balance().value).toBe("1 300");
   });
 });

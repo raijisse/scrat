@@ -9,7 +9,7 @@ import { localIsoDate } from "../../utils/dates";
 import { decompose } from "../../utils/growth";
 import { annualObjectives } from "../../utils/objectives";
 import { Button, Callout, enterToNextField, Sheet, useToast } from "../ui";
-import { unwindLayers } from "../ui/historyLayers";
+import { openLayer, unwindLayers, type HistoryLayer } from "../ui/historyLayers";
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
@@ -46,7 +46,11 @@ interface Version {
  * Chaque étape s'écrit à sa validation (rien n'est perdu si l'on quitte en
  * route ; le prochain passage ne propose que ce qui reste). En foyer, les
  * comptes des deux profils s'enchaînent, chacun écrit chez son propriétaire.
- * Quitter (✕, « Plus tard », Échap, la fin) ramène d'où l'on vient.
+ *
+ * Historique : chaque étape montrée a son entrée (historyLayers). Retour
+ * ramène à l'étape d'avant ; depuis la première, il demande de quitter
+ * (confirmation si la saisie n'est pas enregistrée) ; depuis le récap, il
+ * quitte. Quitter ramène d'où l'on vient, sans laisser d'entrée du point.
  */
 export function PointFlow() {
   const data = useAppData();
@@ -59,6 +63,7 @@ export function PointFlow() {
   // Arrivé par l'appli (une page derrière) ; « default » : le point est la première page.
   const location = useLocation();
   const fromApp = location.key !== "default";
+  const here = location.pathname;
   const toast = useToast();
 
   const now = useMemo(() => new Date(), []);
@@ -138,6 +143,22 @@ export function PointFlow() {
     [accounts, entries, data.accountHistory, projection, now],
   );
 
+  // Une entrée d'historique par étape montrée, de la première à la courante.
+  const trail = useRef<{ layer: HistoryLayer; index: number }[]>([]);
+  const onStepPop = useRef<(id: number) => void>(() => {});
+  const pushStep = (i: number) => {
+    const layer: HistoryLayer = openLayer(() => onStepPop.current(layer.id));
+    trail.current = [...trail.current, { layer, index: i }];
+  };
+  /** Ferme (sans naviguer) les entrées d'étapes au-dessus de `keep`. */
+  const dropSteps = (keep: number) => {
+    const gone = trail.current.slice(keep);
+    trail.current = trail.current.slice(0, keep);
+    for (const t of gone.reverse()) t.layer.close();
+  };
+  // Quitter la page autrement (palette, changement de périmètre) : les entrées partent avec elle.
+  useEffect(() => () => dropSteps(0), []);
+
   const start = (i = 0) => {
     startedAt.current = startedAt.current || Date.now();
     before.current ??= {
@@ -148,12 +169,23 @@ export function PointFlow() {
     setIndex(i);
     setError(null);
     setPhase("step");
+    pushStep(i);
+  };
+
+  /** Montre l'étape `i` : revient à son entrée si elle est dans la pile, sinon en pose une. */
+  const showStep = (i: number) => {
+    setIndex(i);
+    setError(null);
+    setPhase("step");
+    const at = trail.current.map((t) => t.index).lastIndexOf(i);
+    if (at >= 0) dropSteps(at + 1);
+    else pushStep(i);
   };
 
   /**
-   * Quitte le point : retire ses entrées d'historique (feuille ouverte), puis
-   * va à `to`, ou revient d'où l'on vient (l'accueil, à la place du point,
-   * s'il n'y a rien derrière).
+   * Quitte le point : retire ses entrées d'historique, puis va à `to`, ou
+   * revient d'où l'on vient (l'accueil, à la place du point, s'il n'y a rien
+   * derrière).
    */
   const leaving = useRef(false);
   const leave = useCallback(
@@ -161,6 +193,7 @@ export function PointFlow() {
       if (leaving.current) return;
       leaving.current = true;
       if (Object.values(versions.current).some((v) => v.length > 0)) void reload();
+      trail.current = [];
       await unwindLayers();
       if (to) navigate(to);
       else if (fromApp) navigate(-1);
@@ -181,15 +214,23 @@ export function PointFlow() {
     setPhase("recap");
   }, [reload, leave]);
 
-  const advance = useCallback(
-    (key: string, state: "done" | "skipped") => {
-      setStates((s) => ({ ...s, [key]: state }));
-      setError(null);
-      if (index + 1 < list.length) setIndex(index + 1);
-      else void finish();
-    },
-    [index, list.length, finish],
-  );
+  const advance = (key: string, state: "done" | "skipped") => {
+    setStates((s) => ({ ...s, [key]: state }));
+    setError(null);
+    if (index + 1 < list.length) {
+      setIndex(index + 1);
+      pushStep(index + 1);
+    } else void finish();
+  };
+
+  /** « Retour » de l'écran : comme celui du navigateur, l'étape d'avant (ou l'intro). */
+  const stepBack = () => {
+    dropSteps(Math.max(0, trail.current.length - 1));
+    const below = trail.current[trail.current.length - 1];
+    setError(null);
+    if (below) setIndex(below.index);
+    else setPhase("intro");
+  };
 
   /**
    * Défait la dernière écriture de l'étape `key` (`res`). Refaite après un
@@ -219,11 +260,7 @@ export function PointFlow() {
   /** Annuler (toast) : défait l'écriture ; plus rien d'enregistré, on revient à l'étape. */
   const undoFromToast = async (key: string, res: SavedStep): Promise<string> => {
     const said = await undoVersion(key, res);
-    if (!latest(key)) {
-      setIndex(Math.max(0, list.findIndex((s) => s.key === key)));
-      setError(null);
-      setPhase("step");
-    }
+    if (!latest(key)) showStep(Math.max(0, list.findIndex((s) => s.key === key)));
     return said;
   };
 
@@ -273,6 +310,26 @@ export function PointFlow() {
   const dirty = phase === "step" && step && draft ? isDirty(step, draft) && !states[step.key] : false;
   const quit = useCallback((to?: string) => (dirty ? setQuitTo({ to }) : void leave(to)), [dirty, leave]);
 
+  // Retour a dépilé l'entrée d'une étape (relu à chaque rendu : phase et saisie du moment).
+  onStepPop.current = (id) => {
+    const at = trail.current.findIndex((t) => t.layer.id === id);
+    if (at < 0 || leaving.current) return;
+    trail.current = trail.current.slice(0, at);
+    if (phase !== "step") {
+      void leave();
+      return;
+    }
+    const below = trail.current[trail.current.length - 1];
+    if (below) {
+      setIndex(below.index);
+      setError(null);
+    } else if (dirty) {
+      // Première étape, saisie non enregistrée : on reste, l'étape garde une entrée, on demande.
+      pushStep(index);
+      setQuitTo({});
+    } else void leave();
+  };
+
   // Échap = quitter (confirmation si la saisie en cours n'est pas enregistrée) ; l'intro aussi.
   useEffect(() => {
     if ((phase !== "step" && phase !== "intro") || quitTo != null) return;
@@ -285,6 +342,25 @@ export function PointFlow() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, quit, quitTo, leave]);
+
+  // Pendant le point, un lien hors du point (barre latérale) passe par « Quitter » :
+  // confirmation si la saisie n'est pas enregistrée, et pas d'entrée d'étape laissée derrière.
+  useEffect(() => {
+    if (phase === "intro") return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!(a instanceof HTMLAnchorElement) || a.closest(".pt-root") || (a.target && a.target !== "_self")) return;
+      // Routes du navigateur (« /x ») ou du mode démo (« #/x »).
+      const to = (a.getAttribute("href") ?? "").replace(/^#/, "");
+      if (!to.startsWith("/")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (to.split(/[?#]/)[0] !== here) quit(to);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [phase, quit, here]);
 
   // Récap : objectifs par personne (foyer : chaque membre relu pour son objectif long terme).
   const memberData = useMemberData(phase === "recap" && isFoyer ? memberOrder : [], version);
@@ -444,7 +520,7 @@ export function PointFlow() {
             {index + 1} / {list.length}
           </span>
           <span className="pt-stepnav-links">
-            <button type="button" className="pt-link pt-link--muted" onClick={() => (index > 0 ? setIndex(index - 1) : setPhase("intro"))}>
+            <button type="button" className="pt-link pt-link--muted" onClick={stepBack}>
               Retour
             </button>
           </span>
