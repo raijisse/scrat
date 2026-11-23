@@ -124,6 +124,7 @@ export function createWebApiInvoke(
       ),
     get_portfolio: (args) => api.getPortfolio(_currentProfile, args.accountId),
     search_ticker: (args) => api.searchTicker(args.query),
+    get_isin: (args) => api.getIsin(args.ticker),
     set_currency: (args) => api.setCurrency(_currentProfile, args.currency),
     apply_operation: (args) =>
       api.applyOperation(args.profileId || _currentProfile, args.ops, args.replaces ?? [], args.expectedCash ?? null),

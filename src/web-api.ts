@@ -411,6 +411,10 @@ export function searchTicker(query: string): Promise<SearchResult[]> {
   return get(`/api/search-ticker?q=${encodeURIComponent(query)}`);
 }
 
+export function getIsin(ticker: string): Promise<string | null> {
+  return get(`/api/isin?ticker=${encodeURIComponent(ticker)}`);
+}
+
 /** Une copie du bien chez chaque propriétaire (le profil en fait partie) ; rend la sienne. */
 export function addProperty(profile: string, label: string, purchasePrice: number, owners: PropertyOwner[]): Promise<Property> {
   return postJson(`/api/property/${profile}`, { label, purchase_price: purchasePrice, owners });

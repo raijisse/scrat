@@ -30,6 +30,12 @@ import { ownersError } from "../utils/propertyOwners";
 type InvokeFn = (cmd: string, args?: Record<string, any>) => Promise<any>;
 
 /** Une fonction par commande du front : en oublier une ne compile pas. */
+/** ISIN des lignes de démo (réponse de `get_isin`, sans réseau). */
+const DEMO_ISINS: Record<string, string> = {
+  "CW8.PA": "LU1681043599", "PAEEM.PA": "FR0013412020", "AI.PA": "FR0000120073",
+  "VWCE.DE": "IE00BK5BQT80", "MC.PA": "FR0000121014",
+};
+
 type Handlers = { [C in WebCommand]: (args: CommandMap[C]) => unknown };
 
 export interface DemoSeed {
@@ -1282,6 +1288,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
     get_portfolio: ({ accountId }) => clone(cur().portfolios[accountId] ?? emptyPortfolio()),
+    // Hors ligne : les ISIN des lignes de démo, sinon celui que porte le ticker.
+    get_isin: ({ ticker }) => DEMO_ISINS[ticker] ?? (/^[A-Z]{2}[A-Z0-9]{9}[0-9]\./.test(ticker) ? ticker.split(".")[0] : null),
     search_ticker: ({ query }) => {
       const q = fold(query.trim());
       const seen = new Map<string, SearchResult>();

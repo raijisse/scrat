@@ -170,6 +170,11 @@ struct SearchQuery {
 }
 
 #[derive(Deserialize)]
+struct IsinQuery {
+    ticker: String,
+}
+
+#[derive(Deserialize)]
 struct SetHouseholdPayload {
     household: storage::Household,
 }
@@ -206,7 +211,7 @@ impl Perimeter {
 /// des autres profils (la liste des profils est filtrée par get_profiles).
 /// Tout le reste sans {profile} lui est refusé (cours de tous les profils,
 /// partages, export…).
-const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker"];
+const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker", "/api/isin"];
 
 #[derive(Deserialize)]
 struct TokenQuery {
@@ -1052,6 +1057,11 @@ async fn search_ticker_handler(
     Ok(Json(results))
 }
 
+/// `GET /api/isin?ticker=CW8.PA` : l'ISIN de la ligne, ou null.
+async fn isin_handler(Query(query): Query<IsinQuery>) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    Ok(Json(crate::isin::isin_of(&query.ticker).await))
+}
+
 async fn get_quotes_handler(
     AxumState(ctx): AxumState<AppCtx>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
@@ -1309,6 +1319,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
         .route("/api/search-ticker", get(search_ticker_handler))
+        .route("/api/isin", get(isin_handler))
         .route("/api/quotes", get(get_quotes_handler))
         .route("/api/shares", post(post_shares).get(get_shares))
         .route("/api/shares/{id}", axum::routing::delete(delete_share))
@@ -1588,6 +1599,10 @@ mod tests {
             let resp = router.clone().oneshot(get_as(uri, &share.token)).await.unwrap();
             assert_ne!(resp.status(), StatusCode::FORBIDDEN, "{uri} doit rester lisible");
         }
+        // ISIN d'une ligne (porté par le ticker : sans réseau), lisible par le lien.
+        let resp = router.clone().oneshot(get_as("/api/isin?ticker=IE000BI8OT95.SG", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(body_text(resp).await, r#""IE000BI8OT95""#);
         // Hors périmètre : 403, profil connu ou non (rien à énumérer).
         for uri in [
             "/api/all/regis", "/api/accounts/bianca", "/api/portfolio/regis/acc", "/api/net-worth/regis",

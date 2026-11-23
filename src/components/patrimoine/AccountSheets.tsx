@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { Account, AssetClass, PortfolioLine } from "../../types";
 import { AmountInput, Button, Callout, Chip, KeyValueList, Money, RichText, Sheet, useToast } from "../ui";
@@ -153,6 +153,15 @@ export function PositionSheet({
   const c = parseAmount(pru);
   const invalid = busy || !(n > 0) || !(c >= 0);
   const value = line.market_value ?? p.shares * p.avg_cost;
+  // ISIN cherché par le serveur à l'ouverture (undefined = en cours).
+  const [isin, setIsin] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    invoke<string | null>("get_isin", { ticker: p.ticker })
+      .then((found) => live && setIsin(found ?? null))
+      .catch(() => live && setIsin(null));
+    return () => { live = false; };
+  }, [p.ticker]);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -194,6 +203,7 @@ export function PositionSheet({
                   : "—",
               },
               { label: "Classe d'actifs", value: CLASS_LABELS[p.asset_class ?? "stocks"] },
+              { label: "ISIN", value: isin === undefined ? "…" : isin ? <span className="pat-isin">{isin}</span> : "—" },
             ]}
           />
           {canWrite ? (

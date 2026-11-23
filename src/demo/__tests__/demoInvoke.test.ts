@@ -460,6 +460,7 @@ describe("démo : couverture des commandes", () => {
       delete_position: { positionId: pos.id },
       get_portfolio: { accountId: "pea" },
       search_ticker: { query: "a" },
+      get_isin: { ticker: "CW8.PA" },
       apply_operation: { profileId: "camille", ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 10 }] },
       update_operation: { operationId: existing.id, op: { kind: "deposit", account_id: "ldds", date: TODAY, amount: 7 } },
       delete_operation: { operationId: existing.id },
