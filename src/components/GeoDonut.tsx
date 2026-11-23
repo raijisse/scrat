@@ -19,10 +19,27 @@ export interface GeoDisplaySlice {
   color: string;
 }
 
-export function geoDisplaySlices(byZone: GeoSlice[]): GeoDisplaySlice[] {
+/** Zones classées, de la plus lourde à la plus légère : les tranches propres
+ *  (head) et la traîne repliée dans « Autres » (tail). */
+function rankZones(byZone: GeoSlice[]): { head: GeoSlice[]; tail: GeoSlice[] } {
   const classified = byZone.filter((s) => s.zone !== UNCLASSIFIED).sort((a, b) => b.value - a.value);
   const head = classified.length > MAX_SLICES ? classified.slice(0, MAX_SLICES - 1) : classified;
-  const tail = classified.slice(head.length);
+  return { head, tail: classified.slice(head.length) };
+}
+
+/** Couleur de chaque zone, celle de sa tranche dans le donut : la carte voisine
+ *  dit le même poids avec le même violet. Une zone repliée dans « Autres » en
+ *  prend la couleur ; « Non classé » n'est pas un lieu et n'y figure pas. */
+export function geoZoneColors(byZone: GeoSlice[]): Map<GeoSlice["zone"], string> {
+  const { head, tail } = rankZones(byZone);
+  const colors = new Map<GeoSlice["zone"], string>();
+  head.forEach((s, i) => colors.set(s.zone, SEQ[i]));
+  tail.forEach((s) => colors.set(s.zone, SEQ[MAX_SLICES - 1]));
+  return colors;
+}
+
+export function geoDisplaySlices(byZone: GeoSlice[]): GeoDisplaySlice[] {
+  const { head, tail } = rankZones(byZone);
   const out: GeoDisplaySlice[] = head.map((s, i) => ({ key: s.zone, label: s.zone, value: s.value, pct: s.pct, color: SEQ[i] }));
   if (tail.length > 0) {
     out.push({

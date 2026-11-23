@@ -1,11 +1,12 @@
 // src/components/GeoMap.tsx
 import { useEffect, useMemo, useState } from "react";
-import { geoNaturalEarth1, geoPath } from "d3-geo";
-import type { FeatureCollection } from "geojson";
+import { geoArea, geoNaturalEarth1, geoPath } from "d3-geo";
+import type { Feature, FeatureCollection, Position } from "geojson";
 import type { GeoBreakdown } from "../utils/geo";
 import type { Zone } from "../utils/tickerGeo";
 import { ZONE_TO_COUNTRIES } from "../utils/tickerGeo";
 import { fmtPct } from "../utils/format";
+import { geoZoneColors } from "./GeoDonut";
 
 // Relatif à la base du build : la démo est servie depuis un sous-dossier.
 const GEO_URL = `${import.meta.env.BASE_URL}world-countries.json`;
@@ -18,6 +19,20 @@ function buildCountryZone(): Record<string, Zone> {
     codes.forEach((c) => (map[c] = zone));
   });
   return map;
+}
+
+/**
+ * d3-geo veut des anneaux extérieurs dans le sens horaire ; un anneau à
+ * l'envers désigne son complément, c'est-à-dire tout le globe (les Bermudes
+ * du fichier). On le retourne : plus d'un hémisphère n'est jamais un pays.
+ */
+export function rewound<F extends Feature>(f: F): F {
+  if (!f.geometry || geoArea(f) <= 2 * Math.PI) return f;
+  const g = f.geometry;
+  const flip = (poly: Position[][]) => poly.map((ring) => [...ring].reverse());
+  if (g.type === "Polygon") return { ...f, geometry: { ...g, coordinates: flip(g.coordinates) } };
+  if (g.type === "MultiPolygon") return { ...f, geometry: { ...g, coordinates: g.coordinates.map(flip) } };
+  return f;
 }
 
 interface Props {
@@ -43,22 +58,23 @@ export function GeoMap({ breakdown }: Props) {
     breakdown.byZone.forEach((s) => m.set(s.zone, s.pct));
     return m;
   }, [breakdown]);
+  const zoneColors = useMemo(() => geoZoneColors(breakdown.byZone), [breakdown]);
 
   const paths = useMemo(() => {
     if (!geo) return [];
     const projection = geoNaturalEarth1().fitSize([WIDTH, HEIGHT], geo);
     const pathGen = geoPath(projection);
-    return geo.features.map((f, i) => {
+    return geo.features.map(rewound).map((f, i) => {
       const id = String(f.id ?? i);
       const zone = countryZone[id] ?? null;
       const pct = zone ? pctByZone.get(zone) ?? 0 : 0;
-      const opacity = pct > 0 ? Math.min(0.15 + (pct / 100) * 0.85, 1) : 1;
-      // Teinte du plus lourd de l'échelle géo (comme le donut), modulée en
-      // opacité : un violet en dur restait terne sur le fond sombre.
-      const fill = pct > 0 ? "var(--seq-1)" : "var(--bg-soft)";
-      return { key: id + "-" + i, d: pathGen(f) ?? "", fill, opacity, zone, pct };
+      // La couleur de la tranche du donut, pas une opacité : un seul violet de
+      // 0,15 à 1 peignait 8,3 % à 22 %. Les autres terres en neutre : en
+      // --bg-soft, elles tombaient à 1,04:1 du fond en sombre (invisibles).
+      const fill = (pct > 0 && zone && zoneColors.get(zone)) || "var(--data-muted)";
+      return { key: id + "-" + i, d: pathGen(f) ?? "", fill, zone, pct };
     });
-  }, [geo, countryZone, pctByZone]);
+  }, [geo, countryZone, pctByZone, zoneColors]);
 
   if (!geo) return <div className="geo-map geo-map-loading">Carte…</div>;
 
@@ -70,7 +86,6 @@ export function GeoMap({ breakdown }: Props) {
             key={p.key}
             d={p.d}
             fill={p.fill}
-            fillOpacity={p.opacity}
             stroke="var(--border)"
             strokeWidth={0.4}
             onMouseEnter={() => p.zone && setHover(`${p.zone} — ${fmtPct(p.pct)}`)}
