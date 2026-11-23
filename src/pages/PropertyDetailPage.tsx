@@ -203,7 +203,7 @@ export function PropertyDetailPage() {
   return (
     <div className="pat-page">
       <PageHeader
-        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: "Immobilier", href: patrimoinePath({ groupe: "immo" }) }, { label: property.label }]}
+        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: "Immobilier", href: patrimoinePath({ groupe: "immo" }) }]}
         leading={<span className="acct-tile" aria-hidden="true"><Glyph name="house" size={26} /></span>}
         title={property.label}
         chips={

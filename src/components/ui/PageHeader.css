@@ -58,12 +58,12 @@
 .ui-crumbs a:hover {
   color: var(--violet);
 }
-.ui-crumbs li[aria-current="page"] {
-  font-weight: var(--fw-medium);
-  color: var(--text-secondary);
-}
 .ui-crumbs-sep {
   display: inline-flex;
+}
+/* « ‹ » du parent direct : téléphone seulement. */
+.ui-crumbs-back {
+  display: none;
 }
 
 @media (max-width: 599px) {
@@ -78,6 +78,19 @@
   }
   .ui-ph-actions {
     justify-content: flex-start;
+  }
+  /* « ‹ Bourse » : le parent direct seul. */
+  .ui-crumbs li:not(.ui-crumbs-parent) {
+    display: none;
+  }
+  .ui-crumbs-parent a {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .ui-crumbs-back {
+    display: inline;
+    margin-left: -3px;
   }
 }
 @media (pointer: coarse) {

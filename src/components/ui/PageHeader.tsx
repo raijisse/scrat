@@ -7,6 +7,9 @@ import "./PageHeader.css";
  * En-tête de page : fil d'Ariane OU micro-label de contexte (date, foyer,
  * nombre de comptes), titre h1 en --fs-6, pastilles, actions à droite alignées
  * sur la ligne de base du titre. Un seul h1 par page.
+ *
+ * Le fil ne liste que les pages parentes : le titre, juste dessous, dit la
+ * page courante. Au téléphone, seul le parent direct reste (« ‹ Bourse »).
  */
 export interface Crumb {
   label: ReactNode;
@@ -17,6 +20,7 @@ interface Props {
   title: ReactNode;
   /** « MARDI 11 NOVEMBRE 2026 », « FOYER CAMILLE & SAM · 10 COMPTES ». */
   eyebrow?: ReactNode;
+  /** Pages parentes, de la plus haute à la plus proche. */
   crumbs?: Crumb[];
   /** Pastilles sous le titre (titulaire, type, « Ouvert le … »). */
   chips?: ReactNode;
@@ -37,21 +41,23 @@ export function PageHeader({ title, eyebrow, crumbs, chips, actions, leading }: 
             <nav className="ui-crumbs" aria-label="Fil d'Ariane">
               <ol>
                 {crumbs.map((c, i) => {
-                  const last = i === crumbs.length - 1;
+                  const parent = i === crumbs.length - 1;
+                  // « ‹ » dans le lien du parent : une seule cible au doigt.
+                  const label = parent ? <><Glyph name="left" size={16} className="ui-crumbs-back" />{c.label}</> : c.label;
                   return (
                     <Fragment key={i}>
-                      <li aria-current={last ? "page" : undefined}>
-                        {c.href && !last ? (
-                          inRouter ? <Link to={c.href}>{c.label}</Link> : <a href={c.href}>{c.label}</a>
-                        ) : (
-                          <span>{c.label}</span>
-                        )}
-                      </li>
-                      {!last && (
+                      {i > 0 && (
                         <li className="ui-crumbs-sep" aria-hidden="true">
                           <Glyph name="right" size={14} />
                         </li>
                       )}
+                      <li className={parent ? "ui-crumbs-parent" : undefined}>
+                        {c.href ? (
+                          inRouter ? <Link to={c.href}>{label}</Link> : <a href={c.href}>{label}</a>
+                        ) : (
+                          <span>{label}</span>
+                        )}
+                      </li>
                     </Fragment>
                   );
                 })}

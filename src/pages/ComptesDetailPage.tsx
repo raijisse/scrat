@@ -429,7 +429,7 @@ export function ComptesDetailPage() {
   return (
     <div className="pat-page">
       <PageHeader
-        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: GROUP_META[group].label, href: patrimoinePath({ groupe: group }) }, { label: account.label }]}
+        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: GROUP_META[group].label, href: patrimoinePath({ groupe: group }) }]}
         leading={<span className="acct-tile" aria-hidden="true"><Glyph name={GROUP_META[group].glyph} size={26} /></span>}
         title={account.label}
         chips={chips}
