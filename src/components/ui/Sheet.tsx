@@ -25,6 +25,8 @@ interface Props {
   dismissible?: boolean;
 }
 
+const TOUCH_QUERY = "(pointer: coarse)";
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -45,7 +47,10 @@ export function Sheet({ open, onClose, title, description, children, footer, siz
     const first =
       node.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ??
       node.querySelector(".ui-sheet-body")?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? node).focus();
+    // Au doigt, jamais une liste déroulante : iOS n'ouvre pas la liste d'un
+    // <select> focalisé par programme, le premier tap ne faisait rien.
+    const pickerFirst = first instanceof HTMLSelectElement && !!window.matchMedia?.(TOUCH_QUERY).matches;
+    (pickerFirst ? node : first ?? node).focus();
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
