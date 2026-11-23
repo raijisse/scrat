@@ -1,8 +1,7 @@
 import { useId, useState } from "react";
 import { clearPeer, getPeer, setPeer } from "../utils/peer";
 import { AccessCodeHelp, AuthFrame } from "./LoginScreen";
-import { Field } from "./settings/Field";
-import { Button, Sheet } from "./ui";
+import { Button, Field, Sheet } from "./ui";
 
 interface Props {
   /** Boot-gate mode: called after a successful save (main.tsx reloads). */
@@ -47,7 +46,7 @@ export function ServerSetup({ onSaved, asModal, onClose }: Props) {
       >
         <input
           id={`${uid}-url`}
-          className="fld-input"
+          className="ui-input"
           type="url"
           inputMode="url"
           autoCapitalize="none"
@@ -60,7 +59,7 @@ export function ServerSetup({ onSaved, asModal, onClose }: Props) {
       <Field label="Code d'accès" htmlFor={`${uid}-token`}>
         <input
           id={`${uid}-token`}
-          className="fld-input"
+          className="ui-input"
           type={showToken ? "text" : "password"}
           autoComplete="off"
           autoCapitalize="none"

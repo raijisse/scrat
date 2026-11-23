@@ -11,6 +11,7 @@ export { Badge, Chip, DeltaChip, type BadgeVariant, type ChipVariant } from "./C
 export { Cell2, DataTable, type Column } from "./DataTable";
 export { EmptyState } from "./EmptyState";
 export { enterToNextField } from "./enterToNextField";
+export { Check, Field } from "./Field";
 export { Gauge } from "./Gauge";
 export { InfoTip, WithInfo } from "./InfoTip";
 export { Glyph, type GlyphName } from "./Glyph";

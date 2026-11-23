@@ -2,8 +2,7 @@ import { useId, useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { Account, EnvelopeType } from "../../types";
 import { parseAmount } from "../../utils/parseAmount";
-import { AmountInput, Button } from "../ui";
-import { Field } from "../settings/Field";
+import { AmountInput, Button, Field } from "../ui";
 
 /** Types proposés au premier lancement, groupés comme dans Patrimoine. */
 const KINDS: { group: string; items: { value: string; label: string }[] }[] = [
@@ -89,7 +88,7 @@ export function QuickAccountForm({ onAdded, disabled }: { onAdded: (account: Acc
     >
       <div className="ob-quick-grid">
         <Field label="Type" htmlFor={`${uid}-kind`}>
-          <select id={`${uid}-kind`} className="fld-input" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select id={`${uid}-kind`} className="ui-input" value={kind} onChange={(e) => setKind(e.target.value)}>
             {KINDS.map((g) => (
               <optgroup key={g.group} label={g.group}>
                 {g.items.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}
@@ -100,7 +99,7 @@ export function QuickAccountForm({ onAdded, disabled }: { onAdded: (account: Acc
         <Field label="Nom" htmlFor={`${uid}-label`}>
           <input
             id={`${uid}-label`}
-            className="fld-input"
+            className="ui-input"
             maxLength={60}
             placeholder={DEFAULT_LABEL[kind] || "Ex. Compte courant"}
             value={label}
@@ -109,17 +108,17 @@ export function QuickAccountForm({ onAdded, disabled }: { onAdded: (account: Acc
         </Field>
         <Field label="Valeur aujourd'hui" htmlFor={`${uid}-value`}>
           <span className="hh-amount">
-            <AmountInput id={`${uid}-value`} className="fld-input" placeholder="0" enterKeyHint="done" value={value} onChange={(raw) => setValue(raw)} />
+            <AmountInput id={`${uid}-value`} className="ui-input" placeholder="0" enterKeyHint="done" value={value} onChange={(raw) => setValue(raw)} />
             <span className="hh-cur" aria-hidden="true">€</span>
           </span>
         </Field>
         {DATED.has(kind) && (
           <Field label="Date d'ouverture" htmlFor={`${uid}-open`} hint={kind === "assurance_vie" ? "8 ans après : fiscalité allégée." : kind === "per" ? "Bloqué jusqu'à la retraite." : "5 ans après : fiscalité allégée."}>
-            <input id={`${uid}-open`} className="fld-input" type="date" value={opening} onChange={(e) => setOpening(e.target.value)} />
+            <input id={`${uid}-open`} className="ui-input" type="date" value={opening} onChange={(e) => setOpening(e.target.value)} />
           </Field>
         )}
       </div>
-      {error && <p className="fld-error" role="alert">{error}</p>}
+      {error && <p className="ui-field-error" role="alert">{error}</p>}
       <Button type="submit" variant="secondary" icon="plus" disabled={disabled || busy || !valid}>
         Ajouter ce compte
       </Button>

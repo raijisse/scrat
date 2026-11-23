@@ -20,7 +20,7 @@ export function PropertyOwnersEditor({ rows, total, onChange }: { rows: OwnerRow
             <span className="prop-owner-pct">
               {/* Pas un AmountInput : une part n'est pas un montant, le mode confidentialité ne la masque pas. */}
               <input
-                className="pat-input amount-input"
+                className="ui-input amount-input"
                 type="text"
                 inputMode="decimal"
                 enterKeyHint="done"

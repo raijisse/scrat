@@ -4,7 +4,7 @@
 }
 
 /* Au doigt : 16 px, en dessous Safari iOS zoome la page au focus ; 44 px de
-   haut, la cible tactile minimale. `input.` pour l'emporter sur .form-input. */
+   haut, la cible tactile minimale. */
 @media (pointer: coarse) {
   input.amount-input {
     font-size: 16px;

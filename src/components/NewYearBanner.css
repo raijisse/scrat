@@ -26,6 +26,6 @@
   font-size: var(--fs-2);
   color: var(--text-tertiary);
 }
-.ny-input {
+input.ny-input {
   text-align: right;
 }

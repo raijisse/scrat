@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { migrateLegacyTheme, type Theme } from "../utils/theme";
 import { ScratMark } from "./shell/ShellIcon";
-import { Field } from "./settings/Field";
-import { Button } from "./ui";
+import { Button, Field } from "./ui";
 import "./LoginScreen.css";
 
 /**
@@ -82,7 +81,7 @@ export function LoginScreen({ error, onSubmit }: Props) {
           id="login-token"
           name="token"
           type="password"
-          className="fld-input"
+          className="ui-input"
           autoComplete="current-password"
           autoCapitalize="none"
           spellCheck={false}

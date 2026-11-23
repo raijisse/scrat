@@ -34,7 +34,7 @@ function TargetEditor({ row, onDone, onCancel }: { row: AnnualRow; onDone: () =>
   return (
     <form className="ao-edit" onSubmit={save}>
       <AmountInput
-        className="form-input ao-edit-input"
+        className="ui-input ao-edit-input"
         aria-label={`Objectif ${row.label}`}
         value={draft}
         onChange={(raw) => setDraft(raw)}

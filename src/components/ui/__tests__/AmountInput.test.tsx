@@ -68,9 +68,9 @@ describe("AmountInput", () => {
   });
 
   it("laisse passer className, enterKeyHint et les autres attributs", () => {
-    render(<AmountInput aria-label="Montant" value="" onChange={() => {}} className="form-input" enterKeyHint="next" placeholder="0,00" />);
+    render(<AmountInput aria-label="Montant" value="" onChange={() => {}} className="ui-input" enterKeyHint="next" placeholder="0,00" />);
     const input = screen.getByLabelText("Montant");
-    expect(input).toHaveClass("amount-input", "form-input");
+    expect(input).toHaveClass("amount-input", "ui-input");
     expect(input).toHaveAttribute("enterkeyhint", "next");
     expect(input).toHaveAttribute("placeholder", "0,00");
   });

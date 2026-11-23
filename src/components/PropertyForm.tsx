@@ -79,17 +79,17 @@ export function PropertyUpdateSheet({
       <form id="property-update" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField}>
         <label className="pat-field">
           <span>Date de l'estimation</span>
-          <input className="pat-input" type="date" value={date} max={todayLocalIso()} onChange={(e) => setDate(e.target.value)} enterKeyHint="next" />
+          <input className="ui-input" type="date" value={date} max={todayLocalIso()} onChange={(e) => setDate(e.target.value)} enterKeyHint="next" />
         </label>
         <div className="pat-row2">
           <label className="pat-field">
             <span>Valeur estimée du bien</span>
-            <AmountInput className="pat-input" value={value} onChange={(raw) => setValue(raw)} enterKeyHint={loanCrd == null ? "next" : "done"} data-autofocus />
+            <AmountInput className="ui-input" value={value} onChange={(raw) => setValue(raw)} enterKeyHint={loanCrd == null ? "next" : "done"} data-autofocus />
           </label>
           {loanCrd == null && (
             <label className="pat-field">
               <span>Capital restant dû</span>
-              <AmountInput className="pat-input" value={crd} onChange={(raw) => setCrd(raw)} enterKeyHint="done" />
+              <AmountInput className="ui-input" value={crd} onChange={(raw) => setCrd(raw)} enterKeyHint="done" />
             </label>
           )}
         </div>

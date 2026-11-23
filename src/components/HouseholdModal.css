@@ -33,7 +33,7 @@
   border-color: var(--violet-soft-border);
   background: var(--violet-soft-bg);
 }
-.hh-person .fld-check-label {
+.hh-person .ui-check-label {
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
@@ -50,7 +50,7 @@
   position: relative;
   display: block;
 }
-.hh-amount .fld-input {
+.hh-amount .ui-input {
   padding-right: 30px;
 }
 .hh-cur {
@@ -62,10 +62,10 @@
   pointer-events: none;
 }
 .hh-amount + .hh-amount,
-.fld > .hh-amount {
+.ui-field > .hh-amount {
   margin-top: 6px;
 }
-.fld > .hh-amount:first-of-type {
+.ui-field > .hh-amount:first-of-type {
   margin-top: 0;
 }
 
