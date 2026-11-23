@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useHistoryLayer } from "../ui/historyLayers";
 import "./BottomSheet.css";
 
 interface Props {
@@ -13,9 +14,11 @@ interface Props {
 /** Feuille montant du bas (iOS) : fond assombri (tap = fermer), poignée,
  *  et glissé vers le bas (drag) au-delà d'un seuil = fermer. framer-motion.
  *  Rendue via un portail sur document.body pour que le `position: fixed`
- *  s'ancre toujours à l'écran (immunisé contre un ancêtre transformé/filtré). */
+ *  s'ancre toujours à l'écran (immunisé contre un ancêtre transformé/filtré).
+ *  Ouverte, elle pose une entrée d'historique : Retour la ferme (historyLayers). */
 export function BottomSheet({ open, onClose, children, label }: Props) {
   const reduce = useReducedMotion();
+  useHistoryLayer(open, onClose);
   return createPortal(
     <AnimatePresence>
       {open && (

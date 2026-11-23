@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconButton } from "./Button";
+import { useHistoryLayer } from "./historyLayers";
 import "./Sheet.css";
 
 /**
@@ -9,6 +10,8 @@ import "./Sheet.css";
  * Échap ferme, focus rendu à l'élément d'origine, défilement du fond bloqué,
  * marge de la zone sûre iOS, et le pied remonte au-dessus du clavier virtuel
  * (visualViewport) pour que « Suivant » reste visible pendant la saisie.
+ * Ouverte, elle pose une entrée d'historique : Retour (navigateur, glissé,
+ * geste du Mac) la ferme comme ✕ au lieu de quitter la page (historyLayers).
  */
 interface Props {
   open: boolean;
@@ -36,6 +39,7 @@ export function Sheet({ open, onClose, title, description, children, footer, siz
   const descId = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  useHistoryLayer(open, onClose);
 
   // Focus initial, piège, Échap, restitution, verrou de défilement.
   useEffect(() => {
