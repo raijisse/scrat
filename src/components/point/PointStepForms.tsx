@@ -371,7 +371,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
         ))}
       </Card>
       <Card className="pt-total">
-        <span className="u-muted">Valeur du plan</span>
+        <span className="u-muted">Valeur</span>
         {readable ? <Money value={portfolioValue(cash, step.positions, shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
       </Card>
     </>

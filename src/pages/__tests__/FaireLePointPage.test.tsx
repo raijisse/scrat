@@ -56,7 +56,7 @@ const renderPage = () => render(<MemoryRouter><FaireLePointPage /></MemoryRouter
 describe("Faire le point", () => {
   it("intro : ne propose que les comptes périmés, même quand un autre est à jour (calc07)", () => {
     renderPage();
-    expect(screen.getByRole("heading", { name: "2 soldes à mettre à jour" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "2 relevés à faire" })).toBeInTheDocument();
     expect(screen.getByText("Livret A")).toBeInTheDocument();
     expect(screen.getByText("PER")).toBeInTheDocument();
     expect(screen.queryByText("LDDS")).toBeNull();
@@ -146,7 +146,10 @@ describe("Faire le point", () => {
     (mockData.entries as { date: string }[]).forEach((e) => (e.date = "2026-11-03"));
     renderPage();
     expect(screen.getByRole("heading", { name: "Tout est à jour" })).toBeInTheDocument();
+    // Quitter le point ramène d'où l'on vient, pas forcément à l'accueil.
+    expect(screen.getByRole("button", { name: "Fermer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retour à l'accueil" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Refaire le point" }));
-    expect(screen.getByRole("heading", { name: "3 soldes à mettre à jour" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "3 relevés à faire" })).toBeInTheDocument();
   });
 });

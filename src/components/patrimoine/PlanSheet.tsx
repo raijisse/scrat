@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Account, FeeModel, PlanFields, PlanKind, PortfolioLine, RecurringPlan } from "../../types";
-import { AmountInput, Button, Money, Segmented, Sheet } from "../ui";
-import { feeFor, presetById, presetsFor, savePlan } from "../../utils/plans";
-import { inputValue, operationError } from "../../utils/operations";
+import { AmountInput, Button, enterToNextField, Money, Segmented, Sheet, useToast } from "../ui";
+import { deletePlan, feeFor, presetById, presetsFor, savePlan } from "../../utils/plans";
+import { inputValue, operationError, settle, writtenToast } from "../../utils/operations";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
 
@@ -50,6 +50,7 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
   const [preset, setPreset] = useState(plan?.kind === "buy" ? plan.fees.preset ?? CUSTOM : options[0]?.id ?? CUSTOM);
   const [fixed, setFixed] = useState(plan?.kind === "buy" && !plan.fees.preset ? inputValue(plan.fees.fixed, 2) : "");
   const [pct, setPct] = useState(plan?.kind === "buy" && !plan.fees.preset ? inputValue(plan.fees.pct * 100, 4) : "");
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,8 +78,14 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
       label: plan?.label ?? "",
     };
     try {
-      await savePlan(fields, { profileId, planId: plan?.id });
-      await onSaved();
+      const saved = await savePlan(fields, { profileId, planId: plan?.id });
+      // Confirmé, et défait d'un geste : supprimé, ou rétabli tel qu'il était.
+      toast.show(
+        plan
+          ? writtenToast("Programme modifié", () => savePlan(fieldsOf(plan), { profileId, planId: plan.id }), onSaved)
+          : writtenToast("Programme enregistré", () => deletePlan(saved.id, { profileId }), onSaved),
+      );
+      await settle(onSaved);
       onClose();
     } catch (err) {
       setError(operationError(err, "Le plan n'a pas été enregistré. Réessaie."));
@@ -108,7 +115,7 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
         </div>
       }
     >
-      <form id="plan-form" className="pat-form" onSubmit={submit} noValidate>
+      <form id="plan-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         {canBuy && (
           <Segmented<PlanKind>
             label="Type"
@@ -120,7 +127,7 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
           />
         )}
         <div className="pat-row2">
-          {field("Montant par mois", <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} data-autofocus placeholder="0,00" />)}
+          {field("Montant par mois", <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />)}
           {field("Jour", (
             <select className="pat-input" value={day} onChange={(e) => setDay(+e.target.value)}>
               {DAYS.map((d) => <option key={d} value={d}>{d === 0 ? "Dernier jour" : d}</option>)}
@@ -144,7 +151,7 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
             )}
             {preset === CUSTOM && (
               <div className="pat-row2">
-                {field("Fixe par ordre", <AmountInput className="pat-input" value={fixed} onChange={(raw) => setFixed(raw)} placeholder="0,00" />)}
+                {field("Fixe par ordre", <AmountInput className="pat-input" value={fixed} onChange={(raw) => setFixed(raw)} enterKeyHint="next" placeholder="0,00" />)}
                 {field("% de l'ordre", <AmountInput className="pat-input" value={pct} onChange={(raw) => setPct(raw)} placeholder="0" aria-invalid={feesInvalid || undefined} />)}
               </div>
             )}

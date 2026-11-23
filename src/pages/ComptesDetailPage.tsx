@@ -21,7 +21,7 @@ import { PlansCard } from "../components/patrimoine/PlansCard";
 import { PlanSheet } from "../components/patrimoine/PlanSheet";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
-import { lastAnchorDate } from "../utils/operations";
+import { lastAnchorDate, writtenToast } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
@@ -130,6 +130,8 @@ export function ComptesDetailPage() {
       else next.set("onglet", t);
       return next;
     }, { replace: true });
+  // Lignes détenues (une ligne vendue reste pour son historique) : comme le point.
+  const heldLines = lines.some((l) => l.position.shares > 0);
   const cash = lastCash(id, app.entries, app.accounts);
   const balance = currentBalanceOf(account, app.projection?.per_account ?? []);
   const versed = versedNet(account, app.entries);
@@ -333,15 +335,29 @@ export function ComptesDetailPage() {
   // appareil avant (reprises par useLegacyZoneMigration), puis la table.
   const legacy = loadOverrides();
   const migrated = loadMigrated();
-  const resolve = (t: string): ZoneWeight[] => {
+  /** Zones propres au titulaire (null : la table par défaut). */
+  const ownZones = (t: string): ZoneWeight[] | null => {
     const own = t in savingZones ? savingZones[t] : app.tickerZones[tickerZoneKey(isFoyer, ownerId, t)] ?? legacyZones(legacy, migrated, ownerId, t);
-    return resolveZones(t, own?.length ? { [t]: own } : {});
+    return own?.length ? own : null;
+  };
+  const resolve = (t: string): ZoneWeight[] => {
+    const own = ownZones(t);
+    return resolveZones(t, own ? { [t]: own } : {});
   };
   const saveZones = async (t: string, zones: ZoneWeight[] | null) => {
+    // « Annuler » réécrit les zones d'avant (celles de l'appareil comprises) ou la table.
+    const before = ownZones(t) ?? [];
     setSavingZones((m) => ({ ...m, [t]: zones }));
     try {
       await invoke("set_ticker_zones", { profileId: ownerId, ticker: t, zones: zones ?? [] });
       markMigrated([legacyPair(ownerId, t)]);
+      toast.show(
+        writtenToast(
+          zones ? `Zones de ${t} enregistrées` : `Zones de ${t} réinitialisées`,
+          () => invoke("set_ticker_zones", { profileId: ownerId, ticker: t, zones: before }),
+          app.reload,
+        ),
+      );
       await app.reload();
     } catch (e) {
       toast.show({ message: `Zones de ${t} non enregistrées : ${e instanceof Error ? e.message : String(e)}` });
@@ -380,6 +396,7 @@ export function ComptesDetailPage() {
           key={editingTicker}
           ticker={editingTicker}
           current={resolve(editingTicker)}
+          canReset={ownZones(editingTicker) != null}
           onSave={(t: string, w: ZoneWeight[]) => void saveZones(t, w)}
           onReset={(t: string) => void saveZones(t, null)}
           onClose={() => setEditingTicker(null)}
@@ -487,11 +504,11 @@ export function ComptesDetailPage() {
         />
       )}
       {panel?.kind === "update" && (
-        <UpdateBalanceSheet account={account} cash={cash} lastDate={anchor} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} />
+        <UpdateBalanceSheet account={account} cash={cash} lastDate={anchor} entries={app.entries} hasLines={heldLines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} />
       )}
       {editing && (
         editing.record.kind === "releve" ? (
-          <UpdateBalanceSheet account={account} cash={cash} lastDate={editBound} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
+          <UpdateBalanceSheet account={account} cash={cash} lastDate={editBound} hasLines={heldLines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
         ) : (
           <OperationSheet account={account} cash={cash} lastDate={editBound} lines={lines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
         )
