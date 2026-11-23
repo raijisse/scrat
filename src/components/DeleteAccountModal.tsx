@@ -1,36 +1,48 @@
-import { useEffect, useRef, useState } from "react";
-import "./EntryFormModal.css";
-import "./DeleteAccountModal.css";
-import { Icon } from "./icons/Icon";
+import { useState, type FormEvent } from "react";
+import { Button, Field, Sheet } from "./ui";
+import "./patrimoine/patrimoine.css";
 
-interface Props { accountLabel: string; onConfirm: () => void; onClose: () => void; }
+interface Props {
+  accountLabel: string;
+  onConfirm: () => void | Promise<void>;
+  onClose: () => void;
+}
 
+/** Supprimer un compte : il faut taper « supprimer ». */
 export function DeleteAccountModal({ accountLabel, onConfirm, onClose }: Props) {
   const [text, setText] = useState("");
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-  const canDelete = text.trim().toLowerCase() === "supprimer";
+  const [busy, setBusy] = useState(false);
+  const canDelete = text.trim().toLowerCase() === "supprimer" && !busy;
+  const confirm = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!canDelete) return;
+    const pending = onConfirm();
+    if (pending) {
+      setBusy(true);
+      void pending.finally(() => setBusy(false));
+    }
+  };
   return (
-    <>
-      <div className="modal-backdrop" data-testid="modal-backdrop" onClick={onClose} aria-hidden="true" />
-      <div className="modal-panel" role="dialog" aria-modal="true" aria-label="Supprimer le compte">
-        <div className="modal-header"><button className="modal-close" aria-label="Fermer" onClick={onClose}><Icon name="close" /></button></div>
-        <div className="modal-body">
-          <h2 className="envelope-modal-title">Supprimer {accountLabel} ?</h2>
-          <p className="delete-modal-warn">Cette action est irréversible et efface tout l'historique du compte (opérations, positions).</p>
-          <label className="envelope-modal-label" htmlFor="delete-confirm-input">Tape « supprimer » pour confirmer</label>
-          <input id="delete-confirm-input" className="form-input" type="text" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
-          <div className="delete-modal-actions">
-            <button className="form-submit form-submit-danger" disabled={!canDelete} onClick={() => canDelete && onConfirm()}>Supprimer</button>
-            <button className="form-cancel" onClick={onClose}>Annuler</button>
-          </div>
+    <Sheet
+      open
+      onClose={onClose}
+      title={`Supprimer ${accountLabel} ?`}
+      description="Irréversible : opérations et positions comprises."
+      dismissible={!busy}
+      footer={
+        <div className="pat-sheet-foot">
+          <Button variant="ghost" onClick={onClose}>Annuler</Button>
+          <Button variant="danger" type="submit" form="account-delete-form" disabled={!canDelete}>
+            {busy ? "…" : "Supprimer"}
+          </Button>
         </div>
-      </div>
-    </>
+      }
+    >
+      <form id="account-delete-form" className="pat-form" onSubmit={confirm} noValidate>
+        <Field label="Tape « supprimer » pour confirmer">
+          <input className="ui-input" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+      </form>
+    </Sheet>
   );
 }

@@ -31,7 +31,7 @@
   justify-content: flex-end;
   gap: 6px;
 }
-.ao-edit-input {
+input.ao-edit-input {
   width: 110px;
   text-align: right;
 }

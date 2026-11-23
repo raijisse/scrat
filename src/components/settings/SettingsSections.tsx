@@ -114,7 +114,7 @@ export function CurrencySettings() {
         ) : (
           <select
             id="settings-currency"
-            className="fld-input set-select"
+            className="ui-input set-select"
             value={currency}
             disabled={!write.canWrite}
             onChange={(e) => void onCurrency(e.target.value)}
@@ -131,7 +131,7 @@ export function CurrencySettings() {
         <p className="set-note">En foyer, tous les profils partagent la même devise.</p>
       )}
       {error && (
-        <p className="fld-error" role="alert">
+        <p className="ui-field-error" role="alert">
           {error}
         </p>
       )}

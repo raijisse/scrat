@@ -113,7 +113,7 @@ export function CsvImportWizard() {
               <label key={name}>
                 <span>« {name} » →</span>
                 <select
-                  className="fld-input" aria-label={`Compte pour « ${name} »`}
+                  className="ui-input" aria-label={`Compte pour « ${name} »`}
                   value={mapping[name] ?? ""}
                   onChange={(e) => setMapping((m) => ({ ...m, [name]: e.target.value }))}
                 >

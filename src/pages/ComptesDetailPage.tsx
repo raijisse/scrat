@@ -21,7 +21,7 @@ import { PlansCard } from "../components/patrimoine/PlansCard";
 import { PlanSheet } from "../components/patrimoine/PlanSheet";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
-import { lastAnchorDate, writtenToast } from "../utils/operations";
+import { lastAnchorDate, localId, writtenToast } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
@@ -61,7 +61,7 @@ const PERIOD_PERF = { "1M": "m1", "3M": "m3", "1A": "y1" } as const;
  * Fiche compte (/patrimoine/:id) : valeur, versé net et plus-value, impôt de
  * sortie estimé quand il se calcule, courbe valeur / versé net, positions,
  * fiscalité du plan, objectif, dividendes et journal typé. En vue foyer (ids
- * préfixés), la fiche se lit ; une écriture demande d'ouvrir le profil.
+ * préfixés), les écritures visent le titulaire du compte, sans quitter le foyer.
  */
 export function ComptesDetailPage() {
   const { accountId = "" } = useParams();
@@ -183,8 +183,9 @@ export function ComptesDetailPage() {
   const writeBlock = write.reason === "foyer"
     ? chooseBtn
     : <span className="pat-field-hint">{write.reason === "lecture" ? "Lecture seule." : "Hors ligne : lecture seule."}</span>;
-  // En foyer, le titulaire est connu (id préfixé) : les opérations visent son
-  // profil directement, sans quitter la vue.
+  // En foyer, le titulaire est connu (id préfixé) : les écritures (opérations,
+  // programmes, modifier ou supprimer le compte) visent son profil directement,
+  // sans quitter la vue.
   const writeTo = write.reason === "foyer" && ownerId ? ownerId : undefined;
   const canOperate = write.canWrite || !!writeTo;
   const open = (p: Panel) => setPanel(p);
@@ -416,7 +417,7 @@ export function ComptesDetailPage() {
     />
   );
   const taxCard = (
-    <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} title={taxCardTitle(account)} onFix={write.canWrite ? () => open({ kind: "edit" }) : undefined} />
+    <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} title={taxCardTitle(account)} onFix={canOperate ? () => open({ kind: "edit" }) : undefined} />
   );
   const goalCard = (
     <GoalCard
@@ -542,26 +543,18 @@ export function ComptesDetailPage() {
       {panel?.kind === "goal" && <GoalSheet account={account} onClose={close} onDone={done} />}
       {panel?.kind === "menu" && (
         <Sheet open onClose={close} title="Gérer le compte" description={account.label}>
-          {write.canWrite ? (
-            <div className="pat-form">
-              <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>
-              <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
-              <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
-            </div>
-          ) : (
-            <div className="pat-form">
-              {writeTo && <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>}
-              <p className="pat-field-hint">Modifier ou supprimer le compte se fait depuis le profil de {owner.name}.</p>
-              {chooseBtn}
-            </div>
-          )}
+          <div className="pat-form">
+            <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>
+            <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
+            <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
+          </div>
         </Sheet>
       )}
       {panel?.kind === "plan" && (
         <PlanSheet account={account} lines={lines} currency={app.currency} profileId={writeTo} onClose={close} onSaved={done} />
       )}
       {panel?.kind === "edit" && (
-        <AccountEditModal account={account} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
+        <AccountEditModal account={account} profileId={writeTo} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
       )}
       {panel?.kind === "delete" && (
         <DeleteAccountModal
@@ -569,7 +562,7 @@ export function ComptesDetailPage() {
           onClose={close}
           onConfirm={async () => {
             try {
-              await invoke("delete_account", { accountId: id });
+              await invoke("delete_account", { ...(writeTo ? { profileId: writeTo } : {}), accountId: localId(id, writeTo) });
               // Quitter la fiche avant le rechargement : le compte disparu
               // redirigerait sinon vers la page Patrimoine sans son filtre.
               navigate(patrimoinePath({ groupe: group }));

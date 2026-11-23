@@ -5,8 +5,7 @@ import { parseAmount } from "../utils/parseAmount";
 import { useOffline } from "../utils/offline";
 import { joinNames } from "../ScopeContext";
 import { fmtNumber } from "../utils/format";
-import { AmountInput, Button, InfoTip, Segmented, Sheet } from "./ui";
-import { Check, Field } from "./settings/Field";
+import { AmountInput, Button, Check, Field, InfoTip, Segmented, Sheet } from "./ui";
 import "./HouseholdModal.css";
 
 const CEILING_OPTIONS: { value: CeilingMode; label: string }[] = [
@@ -145,11 +144,11 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
       }}
     >
       <Field label="Nom du foyer" htmlFor={`${uid}-label`}>
-        <input id={`${uid}-label`} className="fld-input" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
+        <input id={`${uid}-label`} className="ui-input" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
       </Field>
 
       <fieldset className="hh-decl">
-        <legend className="fld-label">Déclarants</legend>
+        <legend className="ui-field-label">Déclarants</legend>
         {profiles.map((p) => (
           <div key={p.id} className={picked[p.id] ? "hh-person hh-person--on" : "hh-person"}>
             <Check checked={!!picked[p.id]} onChange={(v) => setPicked({ ...picked, [p.id]: v })}>
@@ -161,7 +160,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                   <span className="hh-amount">
                     <AmountInput
                       id={`${uid}-inc-${p.id}`}
-                      className="fld-input"
+                      className="ui-input"
                       aria-label={`Revenu imposable de ${p.name}`}
                       placeholder="0"
                       value={income[p.id] ?? ""}
@@ -170,9 +169,9 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                     <span className="hh-cur" aria-hidden="true">€</span>
                   </span>
                 </Field>
-                <div className="fld">
-                  <span className="fld-label-row">
-                    <span className="fld-label" id={`${uid}-ceil-${p.id}`}>Plafond PER</span>
+                <div className="ui-field">
+                  <span className="ui-field-label-row">
+                    <span className="ui-field-label" id={`${uid}-ceil-${p.id}`}>Plafond PER</span>
                     <InfoTip label="Plafond PER" text={CEILING_INFO} />
                   </span>
                   <Segmented
@@ -186,7 +185,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                   {modeOf(p.id) === "exact" && (
                     <span className="hh-amount">
                       <AmountInput
-                        className="fld-input"
+                        className="ui-input"
                         aria-label={`Plafond disponible de ${p.name}`}
                         placeholder="Plafond épargne retraite"
                         value={ceilingAmount[p.id] ?? ""}
@@ -206,7 +205,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         <Field label="Enfants à charge" htmlFor={`${uid}-children`}>
           <input
             id={`${uid}-children`}
-            className="fld-input"
+            className="ui-input"
             type="number"
             inputMode="numeric"
             min="0"
@@ -218,7 +217,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`} info={PARTS_INFO}>
           <input
             id={`${uid}-parts`}
-            className="fld-input"
+            className="ui-input"
             type="number"
             inputMode="decimal"
             min="0.5"
@@ -240,9 +239,9 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
       )}
 
 
-      {offline && <p className="fld-hint">Hors ligne : lecture seule.</p>}
+      {offline && <p className="ui-field-hint">Hors ligne : lecture seule.</p>}
       {error && (
-        <p className="fld-error" role="alert">
+        <p className="ui-field-error" role="alert">
           {error}
         </p>
       )}
@@ -251,7 +250,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         <div className="hh-delete">
           {confirmDelete ? (
             <>
-              <span className="fld-hint">Le foyer disparaît ; les profils et leurs comptes restent.</span>
+              <span className="ui-field-hint">Le foyer disparaît ; les profils et leurs comptes restent.</span>
               <Button variant="danger" onClick={remove} disabled={offline}>
                 Confirmer la suppression
               </Button>

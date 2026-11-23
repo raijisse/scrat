@@ -84,6 +84,7 @@ function Field({
   onChange,
   inputRef,
   last = false,
+  signed = false,
   children,
 }: {
   id: string;
@@ -95,6 +96,8 @@ function Field({
   inputRef?: React.Ref<HTMLInputElement>;
   /** Dernier champ de l'étape : seul lui enregistre sur Entrée (enterToNextField). */
   last?: boolean;
+  /** Un retrait se saisit en négatif : bouton ± (AmountInput). */
+  signed?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -107,6 +110,7 @@ function Field({
         <AmountInput
           ref={inputRef}
           id={id}
+          signed={signed}
           value={value}
           onChange={(raw) => onChange(raw)}
           enterKeyHint={last ? "done" : "next"}
@@ -199,6 +203,7 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
       </Field>
       <Field
         id={`pt-${step.key}-contrib`}
+        signed
         label={sinceLabel(step.lastDate)}
         value={shown}
         onChange={(raw) => onDraft({ ...draft, contribution: raw, touched: true })}
@@ -327,6 +332,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
       {draft.open && (
         <Field
           id={`pt-${step.key}-contrib`}
+          signed
           label={sinceLabel(step.lastDate)}
           aside="un dividende n'en est pas"
           value={shown}

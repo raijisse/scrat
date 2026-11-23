@@ -648,36 +648,7 @@
   font-size: var(--fs-2);
   color: var(--red);
 }
-.pat-input {
-  width: 100%;
-  height: var(--control-h);
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-control);
-  background: var(--bg-card);
-  font-family: var(--font-family);
-  font-size: var(--fs-4);
-  color: var(--text-bright);
-}
-.pat-input:focus {
-  border-color: var(--violet);
-  outline: 2px solid var(--violet-soft-border);
-  outline-offset: 0;
-}
-.pat-input::placeholder {
-  color: var(--text-tertiary);
-}
-.pat-input[aria-invalid="true"] {
-  border-color: var(--red);
-}
-select.pat-input {
-  appearance: none;
-  padding-right: 32px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-tertiary) 50%), linear-gradient(135deg, var(--text-tertiary) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
+/* Champs des feuilles : `.ui-input` (ui/Field.css). */
 .pat-row2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -859,10 +830,6 @@ select.pat-input {
 }
 
 @media (pointer: coarse) {
-  .pat-input {
-    height: var(--tap);
-    font-size: 16px;
-  }
   /* Au doigt, 44 px : filtres Tous / Camille / Sam et légende cliquable de la
      répartition (18 px de haut). La légende gagne une zone élargie plutôt que
      des rangées de 44 px qui étireraient la carte. */

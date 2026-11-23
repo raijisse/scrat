@@ -155,6 +155,23 @@ describe("createWebApiInvoke", () => {
     expect(api.updateAccount).toHaveBeenCalledWith("alice", "a1", "PER", "per", null, 3750, 3905);
   });
 
+  it("modifier / supprimer un compte : le titulaire cité (foyer), sinon le courant", async () => {
+    const api = fakeApi();
+    api.updateAccount = vi.fn().mockResolvedValue(true);
+    api.deleteAccount = vi.fn().mockResolvedValue(true);
+    api.setAccountAssetClass = vi.fn().mockResolvedValue(true);
+    const { invoke, currentProfile } = createWebApiInvoke(api, memoryStore("alice"));
+    await invoke("update_account", { profileId: "sam", accountId: "cto", label: "CTO", envelopeType: "cto", initialBalance: 0 });
+    expect(api.updateAccount).toHaveBeenCalledWith("sam", "cto", "CTO", "cto", null, 0, null);
+    await invoke("set_account_asset_class", { profileId: "sam", accountId: "cto", assetClass: "crypto" });
+    expect(api.setAccountAssetClass).toHaveBeenCalledWith("sam", "cto", "crypto");
+    await invoke("delete_account", { profileId: "sam", accountId: "cto" });
+    expect(api.deleteAccount).toHaveBeenCalledWith("sam", "cto");
+    await invoke("delete_account", { accountId: "pea" });
+    expect(api.deleteAccount).toHaveBeenLastCalledWith("alice", "pea");
+    expect(currentProfile()).toBe("alice");
+  });
+
   it("opérations : le profil cité (foyer), sinon le courant ; jamais de bascule du profil courant", async () => {
     const api = fakeApi();
     api.applyOperation = vi.fn().mockResolvedValue([]);

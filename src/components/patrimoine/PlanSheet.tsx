@@ -127,9 +127,9 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
           />
         )}
         <div className="pat-row2">
-          {field("Montant par mois", <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />)}
+          {field("Montant par mois", <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />)}
           {field("Jour", (
-            <select className="pat-input" value={day} onChange={(e) => setDay(+e.target.value)}>
+            <select className="ui-input" value={day} onChange={(e) => setDay(+e.target.value)}>
               {DAYS.map((d) => <option key={d} value={d}>{d === 0 ? "Dernier jour" : d}</option>)}
             </select>
           ))}
@@ -137,13 +137,13 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
         {kind === "buy" && (
           <>
             {field("Ligne", (
-              <select className="pat-input" value={positionId} onChange={(e) => setPositionId(e.target.value)}>
+              <select className="ui-input" value={positionId} onChange={(e) => setPositionId(e.target.value)}>
                 {lines.map((l) => <option key={l.position.id} value={l.position.id}>{l.position.ticker} — {l.position.label}</option>)}
               </select>
             ))}
             {field(
               "Frais",
-              <select className="pat-input" value={preset} onChange={(e) => setPreset(e.target.value)}>
+              <select className="ui-input" value={preset} onChange={(e) => setPreset(e.target.value)}>
                 {options.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                 <option value={CUSTOM}>Saisie libre</option>
               </select>,
@@ -151,8 +151,8 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
             )}
             {preset === CUSTOM && (
               <div className="pat-row2">
-                {field("Fixe par ordre", <AmountInput className="pat-input" value={fixed} onChange={(raw) => setFixed(raw)} enterKeyHint="next" placeholder="0,00" />)}
-                {field("% de l'ordre", <AmountInput className="pat-input" value={pct} onChange={(raw) => setPct(raw)} placeholder="0" aria-invalid={feesInvalid || undefined} />)}
+                {field("Fixe par ordre", <AmountInput className="ui-input" value={fixed} onChange={(raw) => setFixed(raw)} enterKeyHint="next" placeholder="0,00" />)}
+                {field("% de l'ordre", <AmountInput className="ui-input" value={pct} onChange={(raw) => setPct(raw)} placeholder="0" aria-invalid={feesInvalid || undefined} />)}
               </div>
             )}
           </>

@@ -116,7 +116,7 @@ export function UpdateBalanceSheet({
       <form id="update-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
           <span>{hasLines ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
-          <AmountInput className="pat-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
+          <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
           <span className="pat-field-hint">
             {lastDate ? <>Au {frenchDay(lastDate)} : </> : <>Actuel : </>}
             <Money value={cash} currency={currency} decimals={2} />
@@ -130,7 +130,8 @@ export function UpdateBalanceSheet({
         <label className="pat-field">
           <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate)}` : "le dernier relevé"}</span>
           <AmountInput
-            className="pat-input"
+            className="ui-input"
+            signed
             value={shownVersed}
             onChange={(raw) => {
               setVersed(raw);
@@ -139,7 +140,6 @@ export function UpdateBalanceSheet({
             enterKeyHint="next"
             placeholder="0,00"
           />
-          <span className="pat-field-hint">Retrait en négatif.</span>
         </label>
         {isPer && v > 0 && (
           <label className="pat-check">
@@ -149,7 +149,7 @@ export function UpdateBalanceSheet({
         )}
         <label className="pat-field">
           <span>Date du relevé</span>
-          <input className="pat-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />
+          <input className="ui-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />
         </label>
         {error && <p className="pat-field-error" role="alert">{error}</p>}
       </form>
@@ -251,12 +251,12 @@ export function PositionSheet({
         <form id="position-form" className="pat-form" onSubmit={save} noValidate>
           <Callout>Sans mouvement d'espèces. Pour un achat ou une vente : « Opération ».</Callout>
           <div className="pat-row2">
-            <label className="pat-field"><span>Parts</span><AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} data-autofocus /></label>
-            <label className="pat-field"><span>Prix de revient (PRU)</span><AmountInput className="pat-input" value={pru} onChange={(raw) => setPru(raw)} /></label>
+            <label className="pat-field"><span>Parts</span><AmountInput className="ui-input" value={shares} onChange={(raw) => setShares(raw)} data-autofocus /></label>
+            <label className="pat-field"><span>Prix de revient (PRU)</span><AmountInput className="ui-input" value={pru} onChange={(raw) => setPru(raw)} /></label>
           </div>
           <label className="pat-field">
             <span>Classe d'actifs</span>
-            <select className="pat-input" value={cls} onChange={(e) => setCls(e.target.value as AssetClass | "")}>
+            <select className="ui-input" value={cls} onChange={(e) => setCls(e.target.value as AssetClass | "")}>
               <option value="">Automatique (Actions)</option>
               {(Object.keys(CLASS_LABELS) as AssetClass[]).map((k) => <option key={k} value={k}>{CLASS_LABELS[k]}</option>)}
             </select>
@@ -389,7 +389,7 @@ export function GoalSheet({ account, onClose, onDone }: { account: Account; onCl
       <form id="goal-form" className="pat-form" onSubmit={(e) => { e.preventDefault(); if (!invalid) void save(v); }} noValidate>
         <label className="pat-field">
           <span>Solde à atteindre</span>
-          <AmountInput className="pat-input" value={value} onChange={(raw) => setValue(raw)} data-autofocus placeholder="ex. 40 000" />
+          <AmountInput className="ui-input" value={value} onChange={(raw) => setValue(raw)} data-autofocus placeholder="ex. 40 000" />
         </label>
         {account.target > 0 && (
           <div>

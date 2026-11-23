@@ -94,14 +94,14 @@ export function createWebApiInvoke(
     set_position_asset_class: (args) =>
       api.setPositionAssetClass(_currentProfile, args.positionId, args.assetClass ?? null),
     set_account_asset_class: (args) =>
-      api.setAccountAssetClass(_currentProfile, args.accountId, args.assetClass ?? null),
+      api.setAccountAssetClass(args.profileId || _currentProfile, args.accountId, args.assetClass ?? null),
     set_yearly_targets: (args) => api.setYearlyTargets(_currentProfile, args.archiveYear, args.targets),
     add_position: (args) =>
       api.addPosition(_currentProfile, args.accountId, args.ticker, args.label, args.shares, args.avgCost),
     update_position: (args) => api.updatePosition(_currentProfile, args.positionId, args.shares, args.avgCost),
     delete_position: (args) => api.deletePosition(_currentProfile, args.positionId),
     delete_entry: (args) => api.deleteEntry(_currentProfile, args.entryId),
-    delete_account: (args) => api.deleteAccount(_currentProfile, args.accountId),
+    delete_account: (args) => api.deleteAccount(args.profileId || _currentProfile, args.accountId),
     add_account: (args) =>
       api.addAccount(
         _currentProfile,
@@ -114,7 +114,7 @@ export function createWebApiInvoke(
       ),
     update_account: (args) =>
       api.updateAccount(
-        _currentProfile,
+        args.profileId || _currentProfile,
         args.accountId,
         args.label,
         args.envelopeType,

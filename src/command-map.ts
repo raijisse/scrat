@@ -51,7 +51,8 @@ export interface CommandMap {
     deductible?: boolean;
   };
   delete_entry: { entryId: string };
-  delete_account: { accountId: string };
+  /** `profileId` : le titulaire en vue foyer ; le profil courant sinon. */
+  delete_account: { profileId?: string; accountId: string };
   add_account: {
     label: string;
     envelopeType: EnvelopeType;
@@ -61,6 +62,7 @@ export interface CommandMap {
     totalDeposits?: number | null;
   };
   update_account: {
+    profileId?: string;
     accountId: string;
     label: string;
     envelopeType: EnvelopeType;
@@ -83,7 +85,7 @@ export interface CommandMap {
     envelopeType: EnvelopeType;
     openingDate?: string | null;
   };
-  set_account_asset_class: { accountId: string; assetClass?: AssetClass | null };
+  set_account_asset_class: { profileId?: string; accountId: string; assetClass?: AssetClass | null };
 
   // properties : un bien commun = une copie par propriétaire, reliées par le
   // libellé normalisé ; le serveur tient toutes les copies en une écriture.

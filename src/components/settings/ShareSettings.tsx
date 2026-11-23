@@ -5,8 +5,7 @@ import { isTauri } from "../../platform";
 import { getPeer } from "../../utils/peer";
 import { useOffline } from "../../utils/offline";
 import type { ShareLink } from "../../types";
-import { Button, Card, CardHeader, Chip } from "../ui";
-import { Field } from "./Field";
+import { Button, Card, CardHeader, Chip, Field } from "../ui";
 import {
   EXPIRY_CHOICES, expiryIso, expiryLabel, isExpired, isLegacy, parseTarget, shareTargets, shareUrl, sortShares, targetLabel,
   type ExpiryChoice,
@@ -113,17 +112,17 @@ export function ShareSettings() {
         <form className="set-panel" onSubmit={(e) => { e.preventDefault(); if (label.trim()) void create(); }}>
           <Field label="Nom" htmlFor="share-label">
             <input
-              id="share-label" className="fld-input" type="text" maxLength={60} placeholder="Parents, conseiller…"
+              id="share-label" className="ui-input" type="text" maxLength={60} placeholder="Parents, conseiller…"
               value={label} onChange={(e) => setLabel(e.target.value)} autoFocus
             />
           </Field>
           <Field label="Accès" htmlFor="share-target">
-            <select id="share-target" className="fld-input" value={target || targets[0]?.value} onChange={(e) => setTarget(e.target.value)}>
+            <select id="share-target" className="ui-input" value={target || targets[0]?.value} onChange={(e) => setTarget(e.target.value)}>
               {targets.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
           </Field>
           <Field label="Expire" htmlFor="share-expiry">
-            <select id="share-expiry" className="fld-input" value={expiry} onChange={(e) => setExpiry(e.target.value as ExpiryChoice)}>
+            <select id="share-expiry" className="ui-input" value={expiry} onChange={(e) => setExpiry(e.target.value as ExpiryChoice)}>
               {EXPIRY_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
           </Field>

@@ -49,9 +49,11 @@ describe("AccountForm", () => {
     expect(screen.getByRole("option", { name: "PEA" })).toBeInTheDocument();
   });
 
-  it("Créer is disabled until a label is entered", () => {
+  it("Créer is disabled while the label is empty", () => {
+    // S5 : le libellé part prérempli du type ; le vider bloque toujours la création.
     render(<AccountForm section="livrets" onClose={vi.fn()} />);
     const btn = screen.getByRole("button", { name: /^Créer$/i }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "" } });
     expect(btn.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Libellé"), { target: { value: "X" } });
     expect(btn.disabled).toBe(false);
@@ -64,8 +66,49 @@ describe("AccountForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: "new-id" })));
     expect(navigate).not.toHaveBeenCalled();
-    // form reset so the user can add another
-    expect((screen.getByLabelText("Libellé") as HTMLInputElement).value).toBe("");
+    // form reset so the user can add another (S5 : libellé reprérempli du type)
+    expect((screen.getByLabelText("Libellé") as HTMLInputElement).value).toBe("Livret A");
+  });
+
+  describe("S5 : le type d'abord", () => {
+    it("le type précède le libellé, prérempli du type tant qu'on n'y touche pas", () => {
+      render(<AccountForm onClose={vi.fn()} />);
+      const type = screen.getByLabelText("Type") as HTMLSelectElement;
+      const label = screen.getByLabelText("Libellé") as HTMLInputElement;
+      expect(type.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(label.value).toBe("Livret A");
+      expect(label.placeholder).toBe("");
+      fireEvent.change(type, { target: { value: "pea" } });
+      expect(label.value).toBe("PEA");
+      fireEvent.change(label, { target: { value: "PEA Fortuneo" } });
+      fireEvent.change(type, { target: { value: "cto" } });
+      expect(label.value).toBe("PEA Fortuneo");
+    });
+
+    it.each(["assurance_vie", "per", "pee"])("%s : « Solde actuel » à la création", async (t) => {
+      render(<AccountForm section="investissements" onClose={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText("Type"), { target: { value: t } });
+      fireEvent.change(screen.getByLabelText("Solde actuel"), { target: { value: "12 500,50" } });
+      fireEvent.click(screen.getByRole("button", { name: /^Créer$/i }));
+      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ envelopeType: t, initialBalance: 12500.5 })));
+    });
+
+    it("PEA, CTO, crypto : des lignes, pas de solde", () => {
+      render(<AccountForm onClose={vi.fn()} />);
+      for (const t of ["pea", "pea_pme", "cto", "crypto"]) {
+        fireEvent.change(screen.getByLabelText("Type"), { target: { value: t } });
+        expect(screen.queryByLabelText("Solde actuel")).toBeNull();
+      }
+    });
+
+    it("Entrée dans le libellé passe au champ suivant, sans créer", () => {
+      render(<AccountForm section="livrets" onClose={vi.fn()} />);
+      const label = screen.getByLabelText("Libellé");
+      label.focus();
+      fireEvent.keyDown(label, { key: "Enter" });
+      expect(invokeMock).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Solde actuel")).toHaveFocus();
+    });
   });
 
   it("sans section : tous les types, rangés comme la page Patrimoine (dont Crypto)", async () => {

@@ -44,7 +44,7 @@
 .set-row-control .ui-seg--block {
   min-width: 240px;
 }
-.set-select {
+select.set-select {
   width: 120px;
 }
 .set-mono {
@@ -121,7 +121,7 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
-.set-panel .fld {
+.set-panel .ui-field {
   max-width: 320px;
 }
 
@@ -168,7 +168,7 @@
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
-.profiles-add .fld {
+.profiles-add .ui-field {
   flex: 1;
   max-width: 280px;
 }
@@ -222,7 +222,7 @@
   gap: 8px 16px;
   font-size: var(--fs-3);
 }
-.data-mapping .fld-input {
+.data-mapping .ui-input {
   width: 240px;
 }
 .data-summary {
@@ -293,7 +293,7 @@
   .set-row-control .ui-seg-opt {
     min-height: var(--tap);
   }
-  .set-select {
+  select.set-select {
     width: 100%;
   }
   /* Actions sous le nom, alignées sur lui, pour toutes les lignes. */
@@ -309,10 +309,10 @@
     flex-direction: column;
     align-items: stretch;
   }
-  .profiles-add .fld {
+  .profiles-add .ui-field {
     max-width: none;
   }
-  .data-mapping .fld-input {
+  .data-mapping .ui-input {
     width: 100%;
   }
 }

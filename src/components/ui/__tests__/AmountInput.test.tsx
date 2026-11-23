@@ -68,10 +68,75 @@ describe("AmountInput", () => {
   });
 
   it("laisse passer className, enterKeyHint et les autres attributs", () => {
-    render(<AmountInput aria-label="Montant" value="" onChange={() => {}} className="form-input" enterKeyHint="next" placeholder="0,00" />);
+    render(<AmountInput aria-label="Montant" value="" onChange={() => {}} className="ui-input" enterKeyHint="next" placeholder="0,00" />);
     const input = screen.getByLabelText("Montant");
-    expect(input).toHaveClass("amount-input", "form-input");
+    expect(input).toHaveClass("amount-input", "ui-input");
     expect(input).toHaveAttribute("enterkeyhint", "next");
     expect(input).toHaveAttribute("placeholder", "0,00");
+  });
+
+  describe("signed : un retrait se tape sur iPhone (clavier décimal sans touche moins)", () => {
+    function Signed({ initial = "", onChange }: { initial?: string; onChange?: (raw: string, n: number) => void }) {
+      const [v, setV] = useState(initial);
+      return (
+        <label>
+          Dont versé
+          <AmountInput signed value={v} onChange={(raw, n) => { setV(raw); onChange?.(raw, n); }} />
+        </label>
+      );
+    }
+
+    it("sans signed : pas de bouton ±", () => {
+      render(<AmountInput aria-label="Montant" value="" onChange={() => {}} />);
+      expect(screen.queryByRole("button", { name: "Montant négatif" })).toBeNull();
+    });
+
+    it("le bouton ± passe le montant en négatif, puis le rend positif", () => {
+      const spy = vi.fn();
+      render(<Signed initial="250" onChange={spy} />);
+      const sign = screen.getByRole("button", { name: "Montant négatif" });
+      expect(sign).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(sign);
+      expect(spy).toHaveBeenLastCalledWith("-250", -250);
+      expect(sign).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(sign);
+      expect(spy).toHaveBeenLastCalledWith("250", 250);
+      expect(sign).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("champ vide : le signe attend les chiffres, sans marquer le champ invalide", () => {
+      render(<Signed />);
+      fireEvent.click(screen.getByRole("button", { name: "Montant négatif" }));
+      const input = screen.getByLabelText(/Dont versé/);
+      expect(input).toHaveValue("-");
+      expect(input).not.toHaveAttribute("aria-invalid");
+      expect(input).toHaveFocus();
+    });
+
+    it("zéro pré-rempli : ± laisse le signe seul, les chiffres suivent", () => {
+      const spy = vi.fn();
+      render(<Signed initial="0,00" onChange={spy} />);
+      const sign = screen.getByRole("button", { name: "Montant négatif" });
+      fireEvent.click(sign);
+      expect(screen.getByLabelText(/Dont versé/)).toHaveValue("-");
+      fireEvent.click(sign);
+      expect(screen.getByLabelText(/Dont versé/)).toHaveValue("");
+    });
+
+    it("le libellé englobant vise le champ, pas le bouton", () => {
+      render(<Signed initial="12" />);
+      expect(screen.getByLabelText(/Dont versé/).tagName).toBe("INPUT");
+    });
+
+    it("garde le focus dans le champ (le clavier iOS reste ouvert)", () => {
+      render(<Signed initial="12" />);
+      const input = screen.getByLabelText(/Dont versé/);
+      input.focus();
+      const sign = screen.getByRole("button", { name: "Montant négatif" });
+      const down = fireEvent.pointerDown(sign);
+      expect(down).toBe(false); // preventDefault : le bouton ne prend pas le focus
+      fireEvent.click(sign);
+      expect(input).toHaveFocus();
+    });
   });
 });

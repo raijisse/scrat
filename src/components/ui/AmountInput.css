@@ -4,12 +4,61 @@
 }
 
 /* Au doigt : 16 px, en dessous Safari iOS zoome la page au focus ; 44 px de
-   haut, la cible tactile minimale. `input.` pour l'emporter sur .form-input. */
+   haut, la cible tactile minimale. */
 @media (pointer: coarse) {
   input.amount-input {
     font-size: 16px;
     min-height: 44px;
   }
+}
+
+/* Montant signé : le bouton ± tient dans le champ, à gauche, sur toute sa
+   hauteur (44 px au doigt). Sélecteur renforcé : il l'emporte sur le padding
+   des champs qui l'accueillent (.ui-input, champ du point). */
+.amount-signed {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.amount-signed > input.amount-input--signed.amount-input--signed {
+  width: 100%;
+  padding-left: 46px;
+}
+.amount-sign {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control) 0 0 var(--r-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-num);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.amount-sign::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  right: 0;
+  bottom: 25%;
+  width: 1px;
+  background: var(--border);
+}
+.amount-sign:hover:not(:disabled),
+.amount-sign[aria-pressed="true"] {
+  color: var(--violet);
+}
+.amount-sign:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
 }
 
 /* Mode confidentialité : montant pré-rempli masqué tant qu'on ne le retape pas

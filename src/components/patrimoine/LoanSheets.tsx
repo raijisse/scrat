@@ -78,12 +78,12 @@ function InsuranceFieldset({ draft, onDraft, withDate, optional }: { draft: Insu
       <div className="pat-row2">
         <label className="pat-field">
           <span>{optional ? "Assureur (facultatif)" : "Assureur"}</span>
-          <input className="pat-input" type="text" autoComplete="off" placeholder="ex. Contrat de la banque" value={draft.label} onChange={(e) => onDraft({ ...draft, label: e.target.value })} />
+          <input className="ui-input" type="text" autoComplete="off" placeholder="ex. Contrat de la banque" value={draft.label} onChange={(e) => onDraft({ ...draft, label: e.target.value })} />
         </label>
         {withDate && (
           <label className="pat-field">
             <span>Date d'effet</span>
-            <input className="pat-input" type="date" value={draft.start} onChange={(e) => onDraft({ ...draft, start: e.target.value })} />
+            <input className="ui-input" type="date" value={draft.start} onChange={(e) => onDraft({ ...draft, start: e.target.value })} />
           </label>
         )}
       </div>
@@ -97,7 +97,7 @@ function InsuranceFieldset({ draft, onDraft, withDate, optional }: { draft: Insu
       />
       <label className="pat-field">
         <span>{draft.mode === "fixed" ? "Montant par mois (€)" : "Taux annuel (%)"}</span>
-        <AmountInput className="pat-input" value={draft.amount} onChange={(raw) => onDraft({ ...draft, amount: raw })} placeholder={draft.mode === "fixed" ? "ex. 35" : "ex. 0,10"} />
+        <AmountInput className="ui-input" value={draft.amount} onChange={(raw) => onDraft({ ...draft, amount: raw })} placeholder={draft.mode === "fixed" ? "ex. 35" : "ex. 0,10"} />
       </label>
     </>
   );
@@ -194,7 +194,7 @@ export function LoanFormSheet({
       <form id="loan-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
           <span>Nom du prêt</span>
-          <input className="pat-input" type="text" autoComplete="off" value={draft.label} onChange={(e) => set({ label: e.target.value })} />
+          <input className="ui-input" type="text" autoComplete="off" value={draft.label} onChange={(e) => set({ label: e.target.value })} />
         </label>
         <Segmented<"amortissable" | "in_fine">
           label="Type de prêt"
@@ -207,17 +207,17 @@ export function LoanFormSheet({
         <div className="pat-row2">
           <label className="pat-field">
             <span>Montant emprunté</span>
-            <AmountInput className="pat-input" value={draft.principal} onChange={(raw) => set({ principal: raw })} placeholder="ex. 200 000" data-autofocus />
+            <AmountInput className="ui-input" value={draft.principal} onChange={(raw) => set({ principal: raw })} placeholder="ex. 200 000" data-autofocus />
           </label>
           <label className="pat-field">
             <span>Taux annuel (%)</span>
-            <AmountInput className="pat-input" value={draft.rate} onChange={(raw) => set({ rate: raw })} placeholder="ex. 3,5 · 0 pour un PTZ" />
+            <AmountInput className="ui-input" value={draft.rate} onChange={(raw) => set({ rate: raw })} placeholder="ex. 3,5 · 0 pour un PTZ" />
           </label>
         </div>
         <div className="pat-row2 loan-row-keep">
           <label className="pat-field">
             <span>Durée</span>
-            <AmountInput className="pat-input" value={draft.duration} onChange={(raw) => set({ duration: raw })} />
+            <AmountInput className="ui-input" value={draft.duration} onChange={(raw) => set({ duration: raw })} />
           </label>
           <div className="pat-field">
             <span>Unité</span>
@@ -234,17 +234,17 @@ export function LoanFormSheet({
         <div className="pat-row2">
           <label className="pat-field">
             <span>Déblocage des fonds</span>
-            <input className="pat-input" type="date" value={draft.start} onChange={(e) => set({ start: e.target.value })} />
+            <input className="ui-input" type="date" value={draft.start} onChange={(e) => set({ start: e.target.value })} />
           </label>
           <label className="pat-field">
             <span>Première échéance</span>
-            <input className="pat-input" type="date" value={draft.first} min={draft.start} onChange={(e) => set({ first: e.target.value, firstTouched: true })} />
+            <input className="ui-input" type="date" value={draft.first} min={draft.start} onChange={(e) => set({ first: e.target.value, firstTouched: true })} />
           </label>
         </div>
         <div className="pat-row2">
           <label className="pat-field">
             <span>Différé (mois)</span>
-            <AmountInput className="pat-input" value={draft.deferral} onChange={(raw) => set({ deferral: raw })} />
+            <AmountInput className="ui-input" value={draft.deferral} onChange={(raw) => set({ deferral: raw })} />
           </label>
           {parseAmount(draft.deferral) > 0 && (
             <div className="pat-field">
@@ -304,11 +304,11 @@ export function AdjustmentSheet({ profileId, loan, currency, onClose, onSaved }:
         <div className="pat-row2">
           <label className="pat-field">
             <span>Date du relevé de la banque</span>
-            <input className="pat-input" type="date" value={date} min={loan.loan.start_date} max={today} onChange={(e) => setDate(e.target.value)} />
+            <input className="ui-input" type="date" value={date} min={loan.loan.start_date} max={today} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label className="pat-field">
             <span>Restant dû</span>
-            <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} data-autofocus />
+            <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} data-autofocus />
           </label>
         </div>
         {date && date >= loan.loan.start_date && (

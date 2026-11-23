@@ -35,7 +35,7 @@ const shown = (r: Row) => r.raw ?? String(Math.round(r.weight * 100));
  */
 function ZoneSelect({ value, onChange, ...rest }: { value: Zone; onChange: (z: Zone) => void; "aria-label"?: string }) {
   return (
-    <select className="pat-input" value={value} onChange={(e) => onChange(e.target.value as Zone)} {...rest}>
+    <select className="ui-input" value={value} onChange={(e) => onChange(e.target.value as Zone)} {...rest}>
       {value === UNCLASSIFIED && <option value={UNCLASSIFIED} disabled>{UNCLASSIFIED}</option>}
       {EDITABLE_ZONES.map((z) => (
         <option key={z} value={z}>{z}</option>
@@ -110,7 +110,7 @@ export function GeoZoneEditor({ ticker, current, onSave, onReset, onClose, canRe
               <div key={i} className="geo-editor-row">
                 <ZoneSelect aria-label={`Zone ${i + 1}`} value={r.zone} onChange={(zone) => setRow(i, { zone })} />
                 <input
-                  className="pat-input geo-editor-pct"
+                  className="ui-input geo-editor-pct"
                   type="number"
                   inputMode="numeric"
                   min={0}

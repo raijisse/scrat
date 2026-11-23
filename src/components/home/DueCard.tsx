@@ -234,15 +234,15 @@ export function DueCard({ due, accounts, positions, plans, currency, isFoyer, di
                 <div className="due-edit">
                   <label className="pat-field">
                     <span>Cours</span>
-                    <AmountInput className="pat-input" value={shown("price", 4)} onChange={(raw) => type(k, "price", raw)} data-autofocus />
+                    <AmountInput className="ui-input" value={shown("price", 4)} onChange={(raw) => type(k, "price", raw)} data-autofocus />
                   </label>
                   <label className="pat-field">
                     <span>Parts</span>
-                    <AmountInput className="pat-input" value={shown("shares", 6)} onChange={(raw) => type(k, "shares", raw)} />
+                    <AmountInput className="ui-input" value={shown("shares", 6)} onChange={(raw) => type(k, "shares", raw)} />
                   </label>
                   <label className="pat-field">
                     <span>Frais</span>
-                    <AmountInput className="pat-input" value={shown("fees", 2)} onChange={(raw) => type(k, "fees", raw)} />
+                    <AmountInput className="ui-input" value={shown("fees", 2)} onChange={(raw) => type(k, "fees", raw)} />
                   </label>
                 </div>
               )}

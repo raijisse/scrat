@@ -313,19 +313,19 @@ export function OperationSheet({
   const dateField = field(
     "Date",
     <input
-      className="pat-input" type="date" value={opDate} min={minDate ?? undefined} max={today}
+      className="ui-input" type="date" value={opDate} min={minDate ?? undefined} max={today}
       onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} disabled={sharesOnlyToday}
     />,
     dateHint,
   );
   const amountField = (label: string) =>
-    field(label, <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />);
+    field(label, <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />);
   const after = (balance: number) => (
     <div className="pat-sum"><span>{cashBeside ? "Liquidités après" : "Solde après"}</span><Money value={balance} currency={currency} decimals={2} /></div>
   );
   const lineSelect = (withNew: boolean) => (
     field("Ligne", (
-      <select className="pat-input" value={positionId} onChange={(e) => setPositionId(e.target.value)} disabled={!!record}>
+      <select className="ui-input" value={positionId} onChange={(e) => setPositionId(e.target.value)} disabled={!!record}>
         {lines.map((l) => <option key={l.position.id} value={l.position.id}>{l.position.ticker} — {l.position.label}</option>)}
         {withNew && <option value={NEW_LINE}>Nouvelle ligne…</option>}
       </select>
@@ -401,7 +401,7 @@ export function OperationSheet({
           <>
             {field(
               cashBeside ? "Liquidités réelles" : "Nouveau solde",
-              <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus onFocus={(e) => e.currentTarget.select()} />,
+              <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus onFocus={(e) => e.currentTarget.select()} />,
               <>{record ? "Avant : " : "Aujourd'hui : "}<Money value={cash} currency={currency} decimals={2} /> · l'écart compte comme gain ou perte.</>,
             )}
             {dateField}
@@ -423,7 +423,7 @@ export function OperationSheet({
             {divMode === "reinvest" ? (
               <>
                 {lineSelect(false)}
-                {field("Cours de réinvestissement", <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} enterKeyHint="next" />)}
+                {field("Cours de réinvestissement", <AmountInput className="ui-input" value={price} onChange={(raw) => setPrice(raw)} enterKeyHint="next" />)}
                 {dateField}
               </>
             ) : (
@@ -445,7 +445,7 @@ export function OperationSheet({
                   </Callout>
                 )}
                 {field("Titre", (
-                  <input className="pat-input" type="text" autoComplete="off" enterKeyHint="next" placeholder="Nom, ISIN ou ticker" value={query} onChange={(e) => search(e.target.value)} data-autofocus />
+                  <input className="ui-input" type="text" autoComplete="off" enterKeyHint="next" placeholder="Nom, ISIN ou ticker" value={query} onChange={(e) => search(e.target.value)} data-autofocus />
                 ), pick ? `${pick.symbol} · ${pick.name}` : undefined)}
                 {!pick && results.length > 0 && (
                   <ul className="pat-results" role="listbox" aria-label="Résultats">
@@ -465,8 +465,8 @@ export function OperationSheet({
               </>
             )}
             <div className="pat-row2">
-              {field("Parts", <AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} enterKeyHint="next" data-autofocus={!isNew || undefined} placeholder="ex. 12,5" />)}
-              {field(!paid ? "Prix de revient (PRU)" : "Cours d'achat", <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} enterKeyHint="next" placeholder="ex. 450,00" />)}
+              {field("Parts", <AmountInput className="ui-input" value={shares} onChange={(raw) => setShares(raw)} enterKeyHint="next" data-autofocus={!isNew || undefined} placeholder="ex. 12,5" />)}
+              {field(!paid ? "Prix de revient (PRU)" : "Cours d'achat", <AmountInput className="ui-input" value={price} onChange={(raw) => setPrice(raw)} enterKeyHint="next" placeholder="ex. 450,00" />)}
             </div>
             {dateField}
             {funding.cost > 0 && (
@@ -474,7 +474,7 @@ export function OperationSheet({
             )}
             {needsDeposit && field(
               "Versement préalable",
-              <AmountInput className="pat-input" value={depositValue} onChange={(raw) => setDeposit(raw)} />,
+              <AmountInput className="ui-input" value={depositValue} onChange={(raw) => setDeposit(raw)} />,
               <>Liquidités insuffisantes (<Money value={cash} currency={currency} decimals={2} />) : au moins <Money value={funding.shortfall} currency={currency} decimals={2} /> à verser, le surplus reste en espèces.</>,
             )}
           </>
@@ -483,8 +483,8 @@ export function OperationSheet({
           <>
             {lineSelect(false)}
             <div className="pat-row2">
-              {field("Parts vendues", <AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} enterKeyHint="next" data-autofocus />, pos ? `Détenues : ${fmtNumber(heldShares, { maxDecimals: 6 })}` : undefined)}
-              {field("Cours de vente", <AmountInput className="pat-input" value={price} onChange={(raw) => setPrice(raw)} enterKeyHint="next" />)}
+              {field("Parts vendues", <AmountInput className="ui-input" value={shares} onChange={(raw) => setShares(raw)} enterKeyHint="next" data-autofocus />, pos ? `Détenues : ${fmtNumber(heldShares, { maxDecimals: 6 })}` : undefined)}
+              {field("Cours de vente", <AmountInput className="ui-input" value={price} onChange={(raw) => setPrice(raw)} enterKeyHint="next" />)}
             </div>
             {dateField}
             {oversell && <p className="pat-field-error">Tu ne détiens que {fmtNumber(heldShares, { maxDecimals: 6 })} parts.</p>}
