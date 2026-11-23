@@ -21,6 +21,9 @@ import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft
 import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
+import { duesOfStep, rebaseDraft, refreshedStep } from "./pointDues";
+import { DueCard } from "../home/DueCard";
+import { useIsPhone } from "../../platform";
 import { STEP_GUARD_MS, stepClock } from "./stepGuard";
 import { fmtDate, fmtPct } from "../../utils/format";
 import { operationError, writtenToast } from "../../utils/operations";
@@ -55,6 +58,9 @@ interface Version {
 export function PointFlow() {
   const data = useAppData();
   const { accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, currency, everLoaded, profiles, currentProfile, reload } = data;
+  const plans = data.plans ?? [];
+  const dueOccurrences = data.dueOccurrences ?? [];
+  const isPhone = useIsPhone();
   const { isFoyer, members, scope, summaries } = useScope();
   const { reason } = useWriteProfile();
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
@@ -90,6 +96,24 @@ export function PointFlow() {
   const [phase, setPhase] = useState<Phase>("intro");
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, StepDraft>>({});
+
+  // Échéance confirmée (ou annulée) à une étape : cette étape seule repart des
+  // données relues (pointDues), sa saisie garde ce qui a été tapé.
+  const [refreshing, setRefreshing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!refreshing || !steps) return;
+    setRefreshing(null);
+    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
+    const found = buildPointSteps(input, ctx, now, true).find((s) => s.key === refreshing);
+    const old = steps.find((s) => s.key === refreshing);
+    if (!found || !old) return;
+    const fresh = refreshedStep(found, now);
+    setSteps(steps.map((s) => (s.key === refreshing ? fresh : s)));
+    setDrafts(({ [refreshing]: draft, ...rest }) => {
+      const next = rebaseDraft(old, fresh, draft);
+      return next ? { ...rest, [refreshing]: next } : rest;
+    });
+  }, [refreshing, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now]);
   const [states, setStates] = useState<Record<string, "done" | "skipped">>({});
   // Ce que chaque étape a écrit, version par version (ref : relu juste après
   // l'écriture, avant le rendu). La dernière fait foi.
@@ -532,6 +556,26 @@ export function PointFlow() {
             {sub && <div className="pt-acct-sub">{sub}</div>}
           </div>
         </div>
+        {/* Échéances programmées du compte, avant les champs : même écriture que
+            l'accueil ; l'étape repart ensuite des données relues. Pas sur une
+            étape enregistrée : son relevé contient déjà l'échéance. */}
+        {states[step.key] !== "done" && (
+          <DueCard
+            due={duesOfStep(step, dueOccurrences)}
+            accounts={accounts}
+            positions={allPositions}
+            plans={plans}
+            currency={currency}
+            isFoyer={isFoyer}
+            disabled={offline}
+            onDone={async () => {
+              await reload();
+              setRefreshing(step.key);
+            }}
+            phone={isPhone}
+            className="pt-due"
+          />
+        )}
         {step.kind === "cash" && draft.kind === "cash" && (
           <CashForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} />
         )}
