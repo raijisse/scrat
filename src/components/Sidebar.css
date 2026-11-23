@@ -49,6 +49,11 @@
 }
 .sb-search:hover { background: var(--bg-row-hover); color: var(--text-bright); }
 
+/* « Faire le point » : un contrôle à filet, pas un aplat. En violet plein en
+   permanence, il se lisait comme la page courante (qui n'a qu'un fond pâle)
+   et doublait le seul violet plein de l'écran (bouton primaire, bloc
+   d'action). Le signal, c'est le badge : le nombre de soldes à mettre à jour.
+   Page courante : le fond pâle des autres liens actifs. */
 .sb-point {
   position: relative;
   display: flex;
@@ -57,16 +62,18 @@
   height: 44px;
   margin: 4px 0;
   padding: 0 12px;
+  border: 1px solid var(--violet-soft-border);
   border-radius: 12px;
-  background: var(--violet);
-  color: var(--violet-on);
+  background: transparent;
+  color: var(--text-bright);
   font-weight: var(--fw-strong);
   text-decoration: none;
   transition: var(--t-interactive);
 }
-.sb-point:hover { background: var(--violet-deep); }
-[data-theme="geek"] .sb-point:hover { background: var(--violet-lift); }
-.sb-point-on { box-shadow: 0 0 0 3px var(--violet-soft-border); }
+.sb-point .shell-ic { color: var(--violet); flex: none; }
+.sb-point:hover { background: var(--violet-soft-bg); }
+.sb-point-on,
+.sb-point-on:hover { background: var(--violet-soft-bg); color: var(--violet); }
 .sb-badge {
   margin-left: auto;
   min-width: 24px;
@@ -75,11 +82,11 @@
   display: grid;
   place-items: center;
   border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--violet);
+  color: var(--violet-on);
   font-family: var(--font-num);
   font-size: 11px;
 }
-[data-theme="geek"] .sb-badge { background: rgba(21, 16, 31, 0.18); }
 
 .sb-nav { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 
@@ -192,12 +199,9 @@
     min-width: 20px;
     height: 20px;
     padding: 0 5px;
-    background: var(--bg-card);
-    color: var(--violet);
     font-size: 10px;
-    box-shadow: 0 0 0 1.5px var(--violet-soft-border);
+    box-shadow: 0 0 0 2px var(--bg-sidebar);
   }
-  [data-theme="geek"] .sb-badge { background: var(--bg-card); }
   .sb-link { position: relative; justify-content: center; padding: 0; }
   .sb-count {
     position: absolute;

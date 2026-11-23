@@ -89,9 +89,6 @@ describe("tokens — aucune var() orpheline", () => {
       // Champs : unifiés par ailleurs (.fld-input / .pat-input / .form-input) ;
       // --surface-control est le fond prévu pour eux.
       "components/settings/field.css": "champ en cours d'unification",
-      // « Faire le point » violet plein : repris avec la règle « un violet
-      // plein par écran ».
-      "components/Sidebar.css": "bouton Faire le point",
     };
     const offenders = cssFiles
       .map((f) => relative(SRC, f))
