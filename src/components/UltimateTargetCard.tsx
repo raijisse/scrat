@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../invoke-adapter";
 import type { DashboardLoan, UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
-import { AmountInput, Button, Card, CardHeader, EmptyState, Gauge, Glyph, IconButton, InfoTip, Money } from "./ui";
+import { AmountInput, Button, Card, CardHeader, EmptyState, Gauge, Glyph, IconButton, InfoTip, Money, withPct } from "./ui";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
@@ -62,7 +62,7 @@ export function GoalLine({ model, rate, now }: { model: GoalModel; rate: number 
   return (
     <p className={`goal-line goal-line--${s.tone}`}>
       <Glyph name={s.tone === "late" || s.tone === "none" ? "alert" : s.tone === "reached" ? "checkc" : "clock"} size={16} />
-      <span>{s.text}</span>
+      <span>{rate ? withPct(s.text, rate, { ratio: true }) : s.text}</span>
     </p>
   );
 }

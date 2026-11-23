@@ -1,7 +1,6 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import type { GeoBreakdown, GeoSlice } from "../utils/geo";
-import { useMoney } from "../utils/money";
-import { fmtPct } from "../utils/format";
+import { Money, Pct } from "./ui";
 
 // Échelle séquentielle d'une seule teinte (--seq-*, celle de la répartition) :
 // la couleur dit le POIDS, la légende dit la zone. Sept violets fixes par zone
@@ -61,7 +60,6 @@ interface Props {
 }
 
 export function GeoDonut({ breakdown, currency }: Props) {
-  const money = useMoney();
   if (breakdown.total === 0) {
     return <div className="geo-empty">Aucune donnée géographique</div>;
   }
@@ -80,8 +78,8 @@ export function GeoDonut({ breakdown, currency }: Props) {
                   <div className="geo-donut-tooltip">
                     <span className="geo-donut-tooltip-swatch" style={{ background: slice.color }} />
                     <strong>{slice.label}</strong>
-                    <span>{money(slice.value, currency)}</span>
-                    <span className="geo-donut-tooltip-pct">{fmtPct(slice.pct)}</span>
+                    <Money value={slice.value} currency={currency} />
+                    <Pct value={slice.pct} className="geo-donut-tooltip-pct" />
                   </div>
                 );
               }}
@@ -99,14 +97,14 @@ export function GeoDonut({ breakdown, currency }: Props) {
             <li key={s.key} className="geo-legend-row">
               <span className="geo-legend-swatch" style={{ background: s.color }} />
               <span className="geo-legend-zone">{s.label}</span>
-              <span className="geo-legend-pct">{fmtPct(s.pct)}</span>
-              <span className="geo-legend-amount">{money(s.value, currency)}</span>
+              <Pct value={s.pct} className="geo-legend-pct" />
+              <Money value={s.value} currency={currency} className="geo-legend-amount" />
             </li>
           ))}
       </ul>
       {breakdown.unclassified > 0 && (
         <p className="geo-hint">
-          {money(breakdown.unclassified, currency)} non classé — assigne une zone à ces actifs ci-dessous.
+          <Money value={breakdown.unclassified} currency={currency} /> non classé — assigne une zone à ces actifs ci-dessous.
         </p>
       )}
     </div>

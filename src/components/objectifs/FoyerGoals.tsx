@@ -4,9 +4,9 @@ import { goalModel } from "../../utils/objectives";
 import { livretStreams } from "../../utils/livrets";
 import { withPlans } from "../../utils/plans";
 import { localIsoDate } from "../../utils/dates";
-import { fmtDate, fmtPct } from "../../utils/format";
+import { fmtDate } from "../../utils/format";
 import { GoalCheckpoints, GoalLine } from "../UltimateTargetCard";
-import { Avatar, Button, Callout, Card, CardHeader, Gauge, Money } from "../ui";
+import { Avatar, Button, Callout, Card, CardHeader, Gauge, Money, Pct } from "../ui";
 import "./FoyerGoals.css";
 
 interface Props {
@@ -72,7 +72,7 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
                 value={model.pct}
                 size={8}
                 label={`Objectif long terme de ${m.name}`}
-                start={<>{fmtPct(model.pct)}{t.target_date ? ` · échéance ${fmtDate(t.target_date, "long")}` : ""}</>}
+                start={<><Pct value={model.pct} />{t.target_date ? ` · échéance ${fmtDate(t.target_date, "long")}` : ""}</>}
               />
               <GoalLine model={model} rate={rate} now={now} />
               <GoalCheckpoints model={model} currency={currency} max={4} />
@@ -83,7 +83,7 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
       {withGoal.length > 1 && (
         <Callout icon="users">
           Ensemble : <Money value={sumCurrent} currency={currency} /> sur <Money value={sumTarget} currency={currency} /> ·{" "}
-          {fmtPct(sumTarget > 0 ? (sumCurrent / sumTarget) * 100 : 0, { decimals: 0 })}
+          <Pct value={sumTarget > 0 ? (sumCurrent / sumTarget) * 100 : 0} decimals={0} />
         </Callout>
       )}
       <div className="fg-foot">

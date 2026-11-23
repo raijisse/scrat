@@ -10,7 +10,7 @@ import type { FiscalPlan } from "./fiscal";
 import type { CeilingView, PerfView } from "../../utils/accountRows";
 import { OPERATION_LABEL, sharesLabel, type Operation, type OperationKind } from "../../utils/accountHistory";
 import type { ApportsPoint } from "../../utils/growth";
-import { RichText } from "../ui";
+import { Pct, RichText } from "../ui";
 import { fmtDate, fmtNumber, fmtPct, fmtPrice } from "../../utils/format";
 import { useIsPhone } from "../../platform";
 import "./geo.css";
@@ -345,7 +345,7 @@ export function TaxCard({
               value={ceiling.pct}
               size={8}
               label={`Plafond — ${label}`}
-              start={fmtPct(ceiling.pct, { decimals: 0 })}
+              start={<Pct value={ceiling.pct} decimals={0} />}
               end={<>reste <Money value={ceiling.remaining} currency={currency} /></>}
             />
           )}
@@ -383,7 +383,7 @@ export function GoalCard({
         <Money value={current} currency={currency} />
         <small>sur <Money value={account.target} currency={currency} /></small>
       </div>
-      <Gauge value={pct} size={8} label="Progression vers l'objectif" start={fmtPct(pct, { decimals: 0 })} end={pace} />
+      <Gauge value={pct} size={8} label="Progression vers l'objectif" start={<Pct value={pct} decimals={0} />} end={pace} />
     </Card>
   );
 }

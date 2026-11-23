@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { DashboardData, UltimateTarget } from "../../types";
 import { fmtPct } from "../../utils/format";
-import { Avatar, Callout, Card, CardHeader, EmptyState, Gauge, Money } from "../ui";
+import { Avatar, Callout, Card, CardHeader, EmptyState, Gauge, Money, Pct } from "../ui";
 import { goalDateLabel } from "./homeModel";
 import { SeeAllLink } from "./WatchCard";
 import "./GoalsCard.css";
@@ -89,7 +89,7 @@ export function GoalsCard({ rows, currency, isFoyer, phone, className }: Props) 
         <div className="goals-sum">
           <Callout>
             Ensemble : <b><Money value={current} currency={currency} /></b> sur <b><Money value={target} currency={currency} /></b> ·{" "}
-            {fmtPct((current / target) * 100, { decimals: 0 })}
+            <Pct value={(current / target) * 100} decimals={0} />
           </Callout>
         </div>
       )}

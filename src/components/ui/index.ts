@@ -19,6 +19,7 @@ export { KeyValueList, type KeyValueRow } from "./KeyValueList";
 export { KpiStrip, KpiTile, type Kpi } from "./KpiTile";
 export { PageHeader, type Crumb } from "./PageHeader";
 export { PerfStat } from "./PerfStat";
+export { Pct, withPct } from "./Pct";
 export { ReadingDate } from "./ReadingDate";
 export { Narrative, RichText } from "./RichText";
 export { Segmented, type SegmentedOption } from "./Segmented";

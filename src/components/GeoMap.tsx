@@ -5,8 +5,8 @@ import type { Feature, FeatureCollection, Position } from "geojson";
 import type { GeoBreakdown } from "../utils/geo";
 import type { Zone } from "../utils/tickerGeo";
 import { ZONE_TO_COUNTRIES } from "../utils/tickerGeo";
-import { fmtPct } from "../utils/format";
 import { geoZoneColors } from "./GeoDonut";
+import { Pct } from "./ui";
 
 // Relatif à la base du build : la démo est servie depuis un sous-dossier.
 const GEO_URL = `${import.meta.env.BASE_URL}world-countries.json`;
@@ -41,7 +41,7 @@ interface Props {
 
 export function GeoMap({ breakdown }: Props) {
   const [geo, setGeo] = useState<FeatureCollection | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ zone: Zone; pct: number } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -88,12 +88,12 @@ export function GeoMap({ breakdown }: Props) {
             fill={p.fill}
             stroke="var(--border)"
             strokeWidth={0.4}
-            onMouseEnter={() => p.zone && setHover(`${p.zone} — ${fmtPct(p.pct)}`)}
+            onMouseEnter={() => p.zone && setHover({ zone: p.zone, pct: p.pct })}
             onMouseLeave={() => setHover(null)}
           />
         ))}
       </svg>
-      {hover && <div className="geo-map-tooltip">{hover}</div>}
+      {hover && <div className="geo-map-tooltip">{hover.zone} — <Pct value={hover.pct} /></div>}
     </div>
   );
 }

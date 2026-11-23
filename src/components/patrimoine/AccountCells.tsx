@@ -1,4 +1,4 @@
-import { Avatar, AvatarStack, Chip, Gauge, Glyph, Money, PerfStat, RichText } from "../ui";
+import { Avatar, AvatarStack, Chip, Gauge, Glyph, Money, Pct, PerfStat, RichText } from "../ui";
 import { useAppData } from "../../AppDataContext";
 import { useScope } from "../../ScopeContext";
 import type { CeilingView, PerfView } from "../../utils/accountRows";
@@ -102,7 +102,7 @@ export function CeilingGauge({ ceiling, label, size = 6, currency, withAmount = 
   }
   const start = ceiling.basis === "deposits"
     ? <>Versements <Money value={ceiling.used} currency={currency} /> / <Money value={ceiling.ceiling} currency={currency} /></>
-    : <>{fmtPct(ceiling.pct, { decimals: 0 })} · reste <Money value={ceiling.remaining} currency={currency} /></>;
+    : <><Pct value={ceiling.pct} decimals={0} /> · reste <Money value={ceiling.remaining} currency={currency} /></>;
   return (
     <div className="pat-ceiling">
       <Gauge value={ceiling.pct} size={size} label={label} />

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Card, Cell2, DataTable, Glyph, Money, ReadingDate, type Column, type GlyphName } from "../ui";
+import { Card, Cell2, DataTable, Glyph, Money, Pct, ReadingDate, type Column, type GlyphName } from "../ui";
 import { accountPath, propertyPath } from "../shell/routes";
 import { useIsPhone } from "../../platform";
 import { useMoney } from "../../utils/money";
@@ -104,7 +104,7 @@ export function EnvelopeGroupCard({
           {group.lines.map((l) => {
             const p = l.kind === "account" ? perfShort(l.perf) : { text: "", hint: "", tone: "" as const };
             const hint = l.kind === "account" && l.ceiling
-              ? l.ceiling.full ? "Plafond atteint" : `${fmtPct(l.ceiling.pct, { decimals: 0 })} du plafond`
+              ? l.ceiling.full ? "Plafond atteint" : <><Pct value={l.ceiling.pct} decimals={0} /> du plafond</>
               : l.kind === "account" ? "" : holdingLabel(l);
             return (
               <li key={l.id}>
