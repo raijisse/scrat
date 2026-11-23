@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Account, FeeModel, PlanFields, PlanKind, PortfolioLine, RecurringPlan } from "../../types";
-import { AmountInput, Button, enterToNextField, Money, Segmented, Sheet } from "../ui";
-import { feeFor, presetById, presetsFor, savePlan } from "../../utils/plans";
-import { inputValue, operationError } from "../../utils/operations";
+import { AmountInput, Button, enterToNextField, Money, Segmented, Sheet, useToast } from "../ui";
+import { deletePlan, feeFor, presetById, presetsFor, savePlan } from "../../utils/plans";
+import { inputValue, operationError, settle, writtenToast } from "../../utils/operations";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
 
@@ -50,6 +50,7 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
   const [preset, setPreset] = useState(plan?.kind === "buy" ? plan.fees.preset ?? CUSTOM : options[0]?.id ?? CUSTOM);
   const [fixed, setFixed] = useState(plan?.kind === "buy" && !plan.fees.preset ? inputValue(plan.fees.fixed, 2) : "");
   const [pct, setPct] = useState(plan?.kind === "buy" && !plan.fees.preset ? inputValue(plan.fees.pct * 100, 4) : "");
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,8 +78,14 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
       label: plan?.label ?? "",
     };
     try {
-      await savePlan(fields, { profileId, planId: plan?.id });
-      await onSaved();
+      const saved = await savePlan(fields, { profileId, planId: plan?.id });
+      // Confirmé, et défait d'un geste : supprimé, ou rétabli tel qu'il était.
+      toast.show(
+        plan
+          ? writtenToast("Programme modifié", () => savePlan(fieldsOf(plan), { profileId, planId: plan.id }), onSaved)
+          : writtenToast("Programme enregistré", () => deletePlan(saved.id, { profileId }), onSaved),
+      );
+      await settle(onSaved);
       onClose();
     } catch (err) {
       setError(operationError(err, "Le plan n'a pas été enregistré. Réessaie."));

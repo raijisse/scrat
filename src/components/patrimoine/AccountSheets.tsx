@@ -360,11 +360,16 @@ export function GoalSheet({ account, onClose, onDone }: { account: Account; onCl
   const [error, setError] = useState<string | null>(null);
   const v = parseAmount(value);
   const invalid = busy || !(v >= 0);
+  const toast = useToast();
   const save = async (target: number) => {
     setBusy(true);
     setError(null);
+    const before = account.target;
     try {
       await invoke("set_account_target", { accountId: account.id, target });
+      toast.show(
+        writtenToast(target > 0 ? "Objectif enregistré" : "Objectif retiré", () => invoke("set_account_target", { accountId: account.id, target: before }), onDone),
+      );
       await settle(onDone);
       onClose();
     } catch {

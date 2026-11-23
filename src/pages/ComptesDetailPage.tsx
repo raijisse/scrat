@@ -21,7 +21,7 @@ import { PlansCard } from "../components/patrimoine/PlansCard";
 import { PlanSheet } from "../components/patrimoine/PlanSheet";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
-import { lastAnchorDate } from "../utils/operations";
+import { lastAnchorDate, writtenToast } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
@@ -312,10 +312,19 @@ export function ComptesDetailPage() {
     return resolveZones(t, own ? { [t]: own } : {});
   };
   const saveZones = async (t: string, zones: ZoneWeight[] | null) => {
+    // « Annuler » réécrit les zones d'avant (celles de l'appareil comprises) ou la table.
+    const before = ownZones(t) ?? [];
     setSavingZones((m) => ({ ...m, [t]: zones }));
     try {
       await invoke("set_ticker_zones", { profileId: ownerId, ticker: t, zones: zones ?? [] });
       markMigrated([legacyPair(ownerId, t)]);
+      toast.show(
+        writtenToast(
+          zones ? `Zones de ${t} enregistrées` : `Zones de ${t} réinitialisées`,
+          () => invoke("set_ticker_zones", { profileId: ownerId, ticker: t, zones: before }),
+          app.reload,
+        ),
+      );
       await app.reload();
     } catch (e) {
       toast.show({ message: `Zones de ${t} non enregistrées : ${e instanceof Error ? e.message : String(e)}` });

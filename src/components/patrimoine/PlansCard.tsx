@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { Account, PortfolioLine, RecurringPlan } from "../../types";
-import { Button, Card, CardHeader, Chip, Glyph, Money } from "../ui";
+import { Button, Card, CardHeader, Chip, Glyph, Money, useToast } from "../ui";
 import { ConfirmSheet } from "./LoanSheets";
 import { dayLabel, fieldsOf, PlanSheet } from "./PlanSheet";
 import { deletePlan, feeFor, isActive, savePlan } from "../../utils/plans";
-import { operationError } from "../../utils/operations";
+import { operationError, settle, writtenToast } from "../../utils/operations";
 import { todayLocalIso } from "../../utils/dates";
 import "./plans.css";
 
@@ -30,6 +30,7 @@ interface Props {
 
 export function PlansCard({ account, plans, lines, currency, canWrite, profileId, onSaved }: Props) {
   const [open, setOpen] = useState<Open | null>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const today = todayLocalIso();
@@ -46,7 +47,10 @@ export function PlansCard({ account, plans, lines, currency, canWrite, profileId
     setError(null);
     try {
       await savePlan({ ...fieldsOf(plan), paused: !plan.paused }, { profileId, planId: plan.id });
-      await onSaved();
+      toast.show(
+        writtenToast(plan.paused ? "Programme repris" : "Programme mis en pause", () => savePlan(fieldsOf(plan), { profileId, planId: plan.id }), onSaved),
+      );
+      await settle(onSaved);
       close();
     } catch (err) {
       setError(operationError(err, "Rien n'a été enregistré. Réessaie."));
