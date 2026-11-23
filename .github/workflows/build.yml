@@ -5,6 +5,12 @@ on:
     tags:
       - 'v*'
 
+# tauri-action crée la release du tag et y dépose les installeurs : sans ce
+# droit, le jeton de la CI est en lecture seule (« Resource not accessible by
+# integration », release v0.3.0).
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
