@@ -50,6 +50,8 @@ describe("SettingsPage", () => {
     for (const title of ["Profils", "Foyer fiscal", "Partage", "Données", "Apparence", "Comparaison", "Devise", "Serveur", "Aide"]) {
       expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
     }
+    // Cible de « Importer un CSV » (accueil).
+    expect(screen.getByRole("heading", { name: "Données" }).closest("#donnees")).not.toBeNull();
     // Plus de doublon de l'œil : le masquage est dans l'en-tête.
     expect(screen.queryByRole("switch", { name: /masquer les montants/i })).toBeNull();
   });

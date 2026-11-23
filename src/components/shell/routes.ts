@@ -47,6 +47,15 @@ const seg = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ":");
 export const accountPath = (accountId: string) => `/patrimoine/${seg(accountId)}`;
 export const propertyPath = (propertyId: string) => `/patrimoine/biens/${seg(propertyId)}`;
 
+/** Cartes qu'un lien vise (#ancre) : la page leur donne cet id, le shell
+ *  défile jusqu'à elles (AppShell). */
+export const FISCALITE_CARD = { surveiller: "surveiller", sortie: "sortie" } as const;
+export const REGLAGES_CARD = { donnees: "donnees" } as const;
+export type FiscaliteCard = keyof typeof FISCALITE_CARD;
+export type ReglagesCard = keyof typeof REGLAGES_CARD;
+export const fiscalitePath = (card?: FiscaliteCard) => (card ? `/fiscalite#${card}` : "/fiscalite");
+export const reglagesPath = (card?: ReglagesCard) => (card ? `/reglages#${card}` : "/reglages");
+
 /** Anciennes sections → groupe de /patrimoine. « Actions & Fonds » devient la
  *  Bourse : AV et retraite ont désormais leurs propres groupes. */
 export const LEGACY_SECTION_GROUP: Record<string, PatrimoineGroup> = {

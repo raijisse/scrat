@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useScope, useWriteProfile } from "../../ScopeContext";
 import { Avatar, Glyph, Sheet, type GlyphName } from "../ui";
+import { reglagesPath } from "../shell/routes";
 import "./AddAccountSheet.css";
 
 export type AddSection = "investissements" | "livrets" | "crypto";
@@ -71,7 +72,7 @@ export function AddAccountSheet({ open, onClose, onPick }: { open: boolean; onCl
             className="aas-item"
             onClick={() => {
               onClose();
-              navigate("/reglages");
+              navigate(reglagesPath("donnees"));
             }}
           >
             <span className="aas-ic" aria-hidden="true">

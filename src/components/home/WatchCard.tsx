@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
 import type { Insight } from "../../utils/alerts";
 import { Card, CardHeader, Glyph, InsightList } from "../ui";
+import { fiscalitePath } from "../shell/routes";
 
-/** « Tout voir › » vers la page Fiscalité & foyer, qui liste tout. */
+/** « Tout voir › » vers une page qui liste tout (Fiscalité & foyer, Objectifs). */
 export function SeeAllLink({ to, children }: { to: string; children: string }) {
   return (
     <Link to={to} className="ui-link">
@@ -25,7 +26,7 @@ export function WatchCard({ items, currency, phone, className }: { items: Insigh
     // Pas de `stretch` (height: 100 %) : dans la pile de droite, la carte
     // grandit par flex sous le bloc du point.
     <Card className={className ? `home-watch ${className}` : "home-watch"}>
-      <CardHeader title="À surveiller" action={<SeeAllLink to="/fiscalite">Tout voir</SeeAllLink>} />
+      <CardHeader title="À surveiller" action={<SeeAllLink to={fiscalitePath("surveiller")}>Tout voir</SeeAllLink>} />
       {list}
     </Card>
   );
