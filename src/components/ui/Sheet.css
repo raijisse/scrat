@@ -23,7 +23,7 @@
   flex-direction: column;
   width: 100%;
   max-width: 560px;
-  max-height: min(85vh, 760px);
+  max-height: min(calc(85vh / var(--ui-zoom)), 760px);
   border: 1px solid var(--border);
   border-radius: var(--r-float);
   background: var(--bg-elevated);
@@ -95,8 +95,10 @@
   }
   .ui-sheet {
     max-width: none;
-    max-height: calc(92vh - var(--sheet-kb, 0px));
-    margin-bottom: var(--sheet-kb, 0px);
+    /* Mesures d'écran (vh, clavier en px d'écran) ramenées sous le zoom de la
+       taille d'interface (--ui-zoom, cf. styles.css). */
+    max-height: calc((92vh - var(--sheet-kb, 0px)) / var(--ui-zoom));
+    margin-bottom: calc(var(--sheet-kb, 0px) / var(--ui-zoom));
     border-width: 1px 0 0;
     border-radius: var(--r-sheet) var(--r-sheet) 0 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);

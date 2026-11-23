@@ -7,7 +7,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw / var(--ui-zoom) - 32px);
   padding: 10px 18px 10px 12px;
   border-radius: var(--r-pill);
   background: var(--bg-elevated);

@@ -6,7 +6,7 @@
   background: var(--bg-elevated);
   border-radius: 28px 28px 0 0;
   padding: 10px 16px max(24px, env(safe-area-inset-bottom));
-  max-height: 85vh; overflow-y: auto;
+  max-height: calc(85vh / var(--ui-zoom)); overflow-y: auto;
   box-shadow: var(--shadow-float);
   overscroll-behavior: contain;
 }

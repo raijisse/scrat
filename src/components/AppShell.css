@@ -30,8 +30,8 @@ body:has(.shell) { overflow: visible; }
   --shell-side-w: var(--sidebar-w);
   display: grid;
   grid-template-columns: var(--shell-side-w) minmax(0, 1fr);
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: calc(100vh / var(--ui-zoom));
+  min-height: calc(100dvh / var(--ui-zoom));
   background: linear-gradient(
     to right,
     var(--bg-sidebar) 0 calc(var(--shell-side-w) - 1px),

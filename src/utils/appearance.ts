@@ -20,7 +20,25 @@ export function getStoredScale(): UiScale {
 export function setStoredScale(scale: UiScale): void {
   localStorage.setItem(SCALE_KEY, scale);
 }
+/**
+ * Taille de l'interface : un zoom sur <body>, et non sur #root. Feuilles,
+ * bulles d'info et bottom-sheets sont portées dans <body> : sous #root, elles
+ * restaient à 100 % (en « Grand », bouton de page 44 px, champ de feuille 40).
+ *
+ * Le facteur est aussi exposé en --ui-zoom sur <html> : sous un zoom, 100dvh et
+ * 100vw sont zoomés eux aussi (110 % de l'écran en « Grand », Chrome comme
+ * WebKit). Une hauteur d'écran s'écrit donc calc(100dvh / var(--ui-zoom)).
+ */
 export function applyScale(scale: UiScale): void {
-  const root = document.getElementById("root");
-  if (root) root.style.setProperty("zoom", String(SCALE_VALUES[scale]));
+  const z = String(SCALE_VALUES[scale]);
+  document.getElementById("root")?.style.removeProperty("zoom");
+  document.body.style.setProperty("zoom", z);
+  document.documentElement.style.setProperty("--ui-zoom", z);
+}
+
+/** Zoom d'interface appliqué. Divise une mesure d'écran (getBoundingClientRect,
+ *  innerHeight) pour obtenir des px CSS d'un élément posé sous <body>. */
+export function uiZoom(): number {
+  const z = parseFloat(document.documentElement.style.getPropertyValue("--ui-zoom"));
+  return z > 0 ? z : 1;
 }

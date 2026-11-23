@@ -26,7 +26,7 @@
   position: fixed;
   z-index: var(--z-popover);
   width: max-content;
-  max-width: min(280px, calc(100vw - 32px));
+  max-width: min(280px, calc(100vw / var(--ui-zoom) - 32px));
   padding: 8px 12px;
   border-radius: var(--r-control);
   background: var(--bg-elevated);

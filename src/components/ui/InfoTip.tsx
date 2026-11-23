@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
+import { uiZoom } from "../../utils/appearance";
 import { Glyph } from "./Glyph";
 import "./InfoTip.css";
 
@@ -54,13 +55,16 @@ export function InfoTip({ text, label, className }: Props) {
     const b = btn.current?.getBoundingClientRect();
     const t = tip.current;
     if (!b || !t) return;
+    // Calcul en px d'écran, puis converti en px CSS de la bulle : sous la
+    // taille d'interface (zoom de <body>), left: 100px s'affiche à 110 px.
+    const z = uiZoom();
     const vw = document.documentElement.clientWidth || window.innerWidth;
-    const w = t.offsetWidth;
-    const h = t.offsetHeight;
+    const w = t.offsetWidth * z;
+    const h = t.offsetHeight * z;
     const left = Math.max(GUTTER, Math.min(b.left + b.width / 2 - w / 2, vw - GUTTER - w));
     const below = b.bottom + GAP;
     const top = below + h > window.innerHeight - GUTTER && b.top - GAP - h > GUTTER ? b.top - GAP - h : below;
-    setPos({ top, left });
+    setPos({ top: top / z, left: left / z });
   }, [open]);
 
   useEffect(() => {

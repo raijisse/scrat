@@ -145,6 +145,12 @@
   --control-h: 40px;
   --tap: 44px;        /* cible tactile minimale (pointer: coarse)              */
 
+  /* Taille de l'interface (Réglages) : zoom posé sur <body> par applyScale,
+     qui redéclare ce facteur en ligne sur <html>. Sous un zoom, 100dvh et
+     100vw sont zoomés eux aussi (110 % de l'écran en « Grand ») : une mesure
+     d'écran s'écrit calc(100dvh / var(--ui-zoom)). */
+  --ui-zoom: 1;
+
   /* ─── Empilement ─────────────────────────────────────────────────────────
      Sept couches nommées au lieu de 14 z-index posés au hasard (1 à 2000). */
   --z-sticky: 10;

@@ -6,8 +6,10 @@
   top: 0;
   z-index: 20;
   align-self: start;
-  height: 100vh;
-  height: 100dvh;
+  /* Hauteur d'écran, corrigée de la taille d'interface : en « Grand », 100dvh
+     zoomé dépassait l'écran de 10 % et cachait le sélecteur de périmètre. */
+  height: calc(100vh / var(--ui-zoom));
+  height: calc(100dvh / var(--ui-zoom));
   width: var(--sidebar-w);
   display: flex;
   flex-direction: column;
