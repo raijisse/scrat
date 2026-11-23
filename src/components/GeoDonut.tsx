@@ -3,11 +3,11 @@ import type { GeoBreakdown, GeoSlice } from "../utils/geo";
 import { useMoney } from "../utils/money";
 import { fmtPct } from "../utils/format";
 
-// Échelle séquentielle d'une seule teinte (tokens --data-seq-*) : la couleur dit
-// le POIDS, la légende dit la zone. Sept violets fixes par zone étaient
-// indiscernables (Chine/Japon à 1,11:1). Au-delà de 5 tranches, la traîne se
-// replie dans « Autres » ; « Non classé » garde un neutre.
-const SEQ = [1, 2, 3, 4, 5].map((i) => `var(--data-seq-${i})`);
+// Échelle séquentielle d'une seule teinte (--seq-*, celle de la répartition) :
+// la couleur dit le POIDS, la légende dit la zone. Sept violets fixes par zone
+// étaient indiscernables (Chine/Japon à 1,11:1). Au-delà de 5 tranches, la
+// traîne se replie dans « Autres » ; « Non classé » garde un neutre.
+const SEQ = [1, 2, 3, 4, 5].map((i) => `var(--seq-${i})`);
 const MAX_SLICES = SEQ.length;
 const UNCLASSIFIED: GeoSlice["zone"] = "Non classé";
 

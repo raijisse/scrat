@@ -665,7 +665,7 @@
   .pt-root {
     position: fixed;
     inset: 0;
-    z-index: var(--z-nav);
+    z-index: var(--z-screen);
     display: block;
     overflow-y: auto;
     overscroll-behavior: contain;

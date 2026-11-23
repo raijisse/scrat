@@ -4,7 +4,8 @@
 .login {
   position: fixed;
   inset: 0;
-  z-index: 150;
+  /* Aussi ouvert PAR-DESSUS l'app (menu macOS « Serveur… ») : une modale. */
+  z-index: var(--z-modal);
   overflow-y: auto;
   display: flex;
   padding: var(--sp-6) var(--sp-4);

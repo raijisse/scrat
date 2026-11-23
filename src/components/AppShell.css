@@ -78,7 +78,7 @@ body:has(.shell) { overflow: visible; }
   left: 0;
   right: 0;
   height: 36px;
-  z-index: 40;
+  z-index: var(--z-screen);
 }
 
 /* On pousse la colonne sous la bande de 36 px, sans quoi elle volerait les

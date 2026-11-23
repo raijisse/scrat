@@ -104,24 +104,20 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
   // Graphiques (WCAG 1.4.11) : chaque couleur de donnée se détache de la carte.
   // Les anciens hex en dur (#00d4ff, #ffb300) tombaient à 1.8:1 sur blanc.
   const dataTokens = Object.keys(T).filter((k) => k.startsWith("data-"));
-  // Seuls les tokens LUS restent : 2 catégorielles (dividendes, intérêts),
-  // 5 séquentielles (géographie), 1 neutre. Les 6 autres catégorielles et la
-  // couche --data-<classe> n'avaient aucun lecteur.
+  // Seuls les tokens LUS restent : 2 catégorielles (dividendes, intérêts) et
+  // 1 neutre. Les 6 autres catégorielles et la couche --data-<classe>
+  // n'avaient aucun lecteur ; le poids géographique prend --seq-*.
   it("la palette de données ne garde que ce qui est lu", () => {
-    expect(dataTokens.sort()).toEqual([
-      "data-1", "data-2", "data-muted",
-      "data-seq-1", "data-seq-2", "data-seq-3", "data-seq-4", "data-seq-5",
-    ]);
+    expect(dataTokens.sort()).toEqual(["data-1", "data-2", "data-muted"]);
   });
   it.each(dataTokens)("--%s tient 3:1 sur --bg-card", (token) => {
     expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(3);
   });
 
-  it("--data-seq-* descend en luminosité du plus lourd au plus léger, à pas visible", () => {
-    const seq = [1, 2, 3, 4, 5].map((i) => T[`data-seq-${i}`]);
-    for (let i = 0; i + 1 < seq.length; i++) expect(ratio(seq[i], seq[i + 1])).toBeGreaterThanOrEqual(1.2);
-    // Plus lourd = plus contrasté avec la carte, dans les deux thèmes.
-    expect(ratio(seq[0], T["bg-card"])).toBeGreaterThan(ratio(seq[4], T["bg-card"]));
+  it("une seule échelle séquentielle : --seq-*", () => {
+    expect(Object.keys(T).filter((k) => /seq-\d$/.test(k)).sort()).toEqual(
+      ["seq-1", "seq-2", "seq-3", "seq-4", "seq-5", "seq-6"],
+    );
   });
 
   it("--violet-on est lisible sur un aplat --violet", () => {

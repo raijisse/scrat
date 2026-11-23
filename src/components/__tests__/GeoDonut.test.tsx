@@ -39,13 +39,13 @@ describe("geoDisplaySlices", () => {
     expect(slices[4].value).toBe(90); // 60 + 20 + 10
     expect(slices[4].pct).toBe(9);
     expect(slices.map((s) => s.color)).toEqual([
-      "var(--data-seq-1)", "var(--data-seq-2)", "var(--data-seq-3)", "var(--data-seq-4)", "var(--data-seq-5)", "var(--data-muted)",
+      "var(--seq-1)", "var(--seq-2)", "var(--seq-3)", "var(--seq-4)", "var(--seq-5)", "var(--data-muted)",
     ]);
   });
 
   it("cinq zones tiennent sans « Autres »", () => {
     const slices = geoDisplaySlices([z("Europe", 500), z("Amérique du Nord", 200), z("Chine", 100), z("Japon", 100), z("Reste du monde", 100)]);
     expect(slices.map((s) => s.label)).toEqual(["Europe", "Amérique du Nord", "Chine", "Japon", "Reste du monde"]);
-    expect(slices[4].color).toBe("var(--data-seq-5)");
+    expect(slices[4].color).toBe("var(--seq-5)");
   });
 });

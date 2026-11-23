@@ -3,7 +3,9 @@
 .ob-overlay {
   position: fixed;
   inset: 0;
-  z-index: 150;
+  /* Au niveau des feuilles : une bulle d'info ou une feuille ouverte depuis
+     l'assistant passe au-dessus (elle restait dessous à 150). */
+  z-index: var(--z-modal);
   display: flex;
   overflow-y: auto;
   padding: var(--sp-6) var(--sp-4);

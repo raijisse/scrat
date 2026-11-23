@@ -123,6 +123,31 @@ describe("tokens — aucune var() orpheline", () => {
     expect(unread).toEqual([]);
   });
 
+  // 13 z-index étaient restés en dur (9 à 2000) malgré l'échelle --z-* : la
+  // bottom-sheet (300) passait au-dessus des toasts (200). Toute couche globale
+  // est une couche nommée ; 0 à 2 ordonnent l'intérieur d'un composant.
+  it("chaque z-index est une couche --z-* (ou 0 à 2, local à un composant)", () => {
+    const ALLOWED = new Set(["components/EntryFormModal.css"]); // modale supprimée par ailleurs
+    const offenders: string[] = [];
+    for (const f of cssFiles) {
+      const rel = relative(SRC, f);
+      if (ALLOWED.has(rel)) continue;
+      for (const m of stripComments(readFileSync(f, "utf8")).matchAll(/z-index:\s*([^;]+);/g)) {
+        const v = m[1].trim();
+        if (!/^var\(--z-[a-z]+\)$/.test(v) && !/^[0-2]$/.test(v)) offenders.push(`${rel}: ${v}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("les toasts passent au-dessus des feuilles et de la palette", () => {
+    const z = (name: string) => Number(new RegExp(`--z-${name}:\\s*(\\d+)`).exec(readFileSync(join(SRC, "styles.css"), "utf8"))![1]);
+    expect(z("toast")).toBeGreaterThan(z("modal"));
+    expect(z("toast")).toBeGreaterThan(z("popover"));
+    expect(z("modal")).toBeGreaterThan(z("scrim"));
+    expect(z("screen")).toBeGreaterThan(z("nav"));
+  });
+
   it("le test voit bien les fichiers (garde contre un chemin cassé)", () => {
     expect(cssFiles.length).toBeGreaterThan(30);
     expect(defined.has("--bg-primary")).toBe(true);

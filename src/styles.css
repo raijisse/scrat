@@ -152,13 +152,18 @@
   --ui-zoom: 1;
 
   /* ─── Empilement ─────────────────────────────────────────────────────────
-     Sept couches nommées au lieu de 14 z-index posés au hasard (1 à 2000). */
-  --z-sticky: 10;
-  --z-nav: 40;
-  --z-scrim: 100;
-  --z-modal: 110;
-  --z-popover: 120;
-  --z-toast: 200;
+     Huit couches nommées : tout z-index de l'app en est une (test), sauf 0 à 2
+     pour l'ordre interne d'un composant. La bottom-sheet était à 300, au-dessus
+     des toasts (200) qui confirment l'écriture qu'elle vient de faire. */
+  --z-sticky: 10;      /* collant dans la page : bandeaux d'état              */
+  --z-nav: 40;         /* barres du shell : sidebar, en-tête, onglets         */
+  --z-screen: 50;      /* ce qui couvre le shell : Point plein écran, bande   */
+                       /* de déplacement de la fenêtre macOS                  */
+  --z-scrim: 100;      /* voile sous une feuille                              */
+  --z-modal: 110;      /* feuille, bottom-sheet, palette ⌘K, premier        */
+                       /* lancement, serveur (modale de l'app Mac)            */
+  --z-popover: 120;    /* bulle d'info, visite guidée, popover du périmètre   */
+  --z-toast: 200;      /* confirmation : au-dessus des feuilles               */
   --z-celebration: 300;
 }
 
@@ -280,9 +285,12 @@
   /* Libellé d'un bouton --cta-on posé sur le bloc (« Commencer »). */
   --cta-ink: var(--violet-deep);
 
-  /* Séquentielle des enveloppes (répartition, tuiles de groupe) : une seule
-     teinte, du plus lourd au plus léger. La catégorie se lit au libellé direct ;
-     --seq-on-n est l'icône posée sur la tuile --seq-n. */
+  /* LA séquentielle de l'app — répartition, tuiles de groupe, donut et carte
+     géographiques : une seule teinte, du plus lourd au plus léger. La
+     catégorie se lit au libellé direct ; --seq-on-n est l'icône posée sur la
+     tuile --seq-n. Une seconde échelle (--data-seq-*) doublait celle-ci, mêmes
+     crans 1 à 3, crans 4 et 5 différents : le même poids changeait de violet
+     d'une carte à l'autre. */
   --seq-1: #2E1270;
   --seq-2: #4A1FA8;
   --seq-3: #6633D6;
@@ -321,16 +329,10 @@
 
   /* ─── Données ────────────────────────────────────────────────────────────
      Catégorielle (identité d'une série : dividendes, intérêts), validée au
-     simulateur de daltonisme et à 3:1 sur la carte (test). Séquentielle
-     (poids : géographie) en une seule teinte, du plus lourd (seq-1) au plus
-     léger. */
+     simulateur de daltonisme et à 3:1 sur la carte (test). Le poids (géographie)
+     prend la séquentielle --seq-*. */
   --data-1: #2A78D6;
   --data-2: #D4561F;
-  --data-seq-1: #2E1270;
-  --data-seq-2: #4A1FA8;
-  --data-seq-3: #6633D6;
-  --data-seq-4: #7D55E8;
-  --data-seq-5: #8F6CEB;
   --data-muted: #8A83A0;  /* « Non classé », « À classer » */
 }
 
@@ -426,15 +428,9 @@
   --scrim: rgba(5, 3, 10, 0.6);
 
   /* Données — mêmes teintes, chaque pas recalé et revalidé pour le fond
-     sombre (cf. le thème halo pour la règle). La séquentielle s'inverse : le
-     plus lourd est le plus clair. */
+     sombre (cf. le thème halo pour la règle). */
   --data-1: #3987E5;
   --data-2: #D95926;
-  --data-seq-1: #EAE3FF;
-  --data-seq-2: #C9B8FD;
-  --data-seq-3: #A78BFA;
-  --data-seq-4: #8A68F0;
-  --data-seq-5: #7152D6;
   --data-muted: #756D8C;
 }
 

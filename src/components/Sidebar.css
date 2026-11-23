@@ -4,7 +4,7 @@
 .sb {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-nav);
   align-self: start;
   /* Hauteur d'écran, corrigée de la taille d'interface : en « Grand », 100dvh
      zoomé dépassait l'écran de 10 % et cachait le sélecteur de périmètre. */
