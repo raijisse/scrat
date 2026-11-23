@@ -122,6 +122,8 @@ export interface CommandMap {
   delete_position: { positionId: string };
   get_portfolio: { accountId: string };
   search_ticker: { query: string };
+  /** ISIN d'une ligne (porté par le ticker, sinon Euronext) ; null si inconnu. */
+  get_isin: { ticker: string };
 
   // opérations atomiques : un geste = une requête, soldes calculés par le
   // serveur. `profileId` : le titulaire (vue foyer) ; profil courant sinon.
@@ -219,6 +221,7 @@ export const WEB_COMMANDS = [
   "delete_position",
   "get_portfolio",
   "search_ticker",
+  "get_isin",
   "apply_operation",
   "update_operation",
   "delete_operation",

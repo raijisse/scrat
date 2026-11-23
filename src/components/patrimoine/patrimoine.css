@@ -745,6 +745,11 @@ select.pat-input {
 .pat-results small {
   color: var(--text-tertiary);
 }
+/* ISIN d'une ligne : chiffres tabulaires, copié d'un tap. */
+.pat-isin {
+  font-family: var(--font-num);
+  user-select: all;
+}
 .pat-sheet-foot {
   display: flex;
   justify-content: flex-end;

@@ -8,6 +8,7 @@ pub mod ctx;
 pub mod envelopes;
 pub mod exit_tax;
 pub mod history;
+pub mod isin;
 pub mod loans;
 pub mod plans;
 pub mod property_equity;

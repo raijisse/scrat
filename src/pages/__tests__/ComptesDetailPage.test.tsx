@@ -210,6 +210,21 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     expect((within(op).getByLabelText("Cours d'achat") as HTMLInputElement).value).toMatch(/^\d+(,\d{1,4})?$/);
   });
 
+  it("la fiche d'une ligne montre son ISIN, cherché par le serveur", async () => {
+    invokeMock.mockImplementation((cmd: string, args: { ticker?: string }) =>
+      Promise.resolve(cmd === "get_isin" && args.ticker === "CW8.PA" ? "LU1681043599" : null));
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("row", { name: /CW8\.PA : détail et actions/ }));
+    const sheet = screen.getByRole("dialog", { name: "CW8.PA" });
+    expect(await within(sheet).findByText("LU1681043599")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("get_isin", { ticker: "CW8.PA" });
+    cleanup();
+    renderAt("pea");
+    fireEvent.click(screen.getByRole("row", { name: /AI\.PA : détail et actions/ }));
+    const other = screen.getByRole("dialog", { name: "AI.PA" });
+    await waitFor(() => expect(flat(within(other).getByText("ISIN").parentElement?.textContent)).toBe("ISIN—"));
+  });
+
   it("Mettre à jour : un relevé = nouveau solde + part versée, en une requête", async () => {
     renderAt("pea");
     fireEvent.click(screen.getByRole("button", { name: "Mettre à jour" }));
@@ -474,6 +489,9 @@ describe("Fiche compte — un geste = une requête", () => {
     renderAt("pea");
     fireEvent.click(screen.getByRole("row", { name: /CW8\.PA : détail et actions/ }));
     const sheet = screen.getByRole("dialog", { name: "CW8.PA" });
+    // L'ouverture lit l'ISIN de la ligne : une lecture, pas le geste mesuré.
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("get_isin", { ticker: "CW8.PA" }));
+    invokeMock.mockClear();
     fireEvent.click(within(sheet).getByRole("button", { name: "Corriger" }));
     fireEvent.change(within(sheet).getByLabelText("Parts"), { target: { value: "26" } });
     fireEvent.change(within(sheet).getByLabelText("Classe d'actifs"), { target: { value: "bonds" } });

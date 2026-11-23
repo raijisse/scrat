@@ -210,6 +210,36 @@ describe("Sheet — dialogue, focus piégé, Échap, restitution", () => {
     expect(document.body.style.overflow).toBe("hidden");
   });
 
+  // iOS (WebKit) n'ouvre pas la liste d'un <select> focalisé par programme :
+  // au premier tap rien ne se passait (zones d'un actif sur l'iPhone).
+  it("au doigt, une liste déroulante en tête ne prend pas le focus : le panneau le prend", () => {
+    const original = window.matchMedia;
+    const stub = (coarse: boolean) => {
+      window.matchMedia = ((query: string) => ({
+        matches: coarse && query === "(pointer: coarse)", media: query, onchange: null,
+        addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia;
+    };
+    const ZoneSheet = () => (
+      <Sheet open onClose={() => {}} title="Zones">
+        <select aria-label="Zone"><option>Europe</option></select>
+      </Sheet>
+    );
+    try {
+      stub(true);
+      const { unmount } = render(<ZoneSheet />);
+      expect(screen.getByLabelText("Zone")).not.toHaveFocus();
+      expect(screen.getByRole("dialog", { name: "Zones" })).toHaveFocus();
+      unmount();
+      stub(false);
+      render(<ZoneSheet />);
+      expect(screen.getByLabelText("Zone")).toHaveFocus();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it("Tab boucle dans le panneau", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Ouvrir" }));
