@@ -392,14 +392,37 @@ describe("Fiche compte — vue foyer", () => {
     return scope({ scope: { kind: "foyer", householdId: "foyer-demo" }, isFoyer: true, members: profiles });
   };
 
-  it("se lit en foyer ; modifier ou supprimer le compte propose d'ouvrir le profil du titulaire", () => {
+  it("modifier le compte en foyer : écrit chez le titulaire (id local), sans quitter le foyer", async () => {
+    // N6 : plus de « Profil de Sam » qui basculait l'appareil sur Sam.
     const s = foyer();
     renderAt("sam:cto", s);
     expect(screen.getByRole("heading", { level: 1, name: "CTO Trade Republic" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
-    // Le bouton bascule directement sur le profil du titulaire : il le nomme.
-    fireEvent.click(screen.getByRole("button", { name: "Profil de Sam" }));
-    expect(s.setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
+    expect(screen.queryByRole("button", { name: "Profil de Sam" })).toBeNull();
+    expect(screen.queryByText(/se fait depuis le profil/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Modifier le compte" }));
+    const sheet = screen.getByRole("dialog", { name: "Modifier le compte" });
+    fireEvent.change(within(sheet).getByLabelText("Libellé"), { target: { value: "CTO de Sam" } });
+    fireEvent.change(within(sheet).getByLabelText("Classe d'actif (part cash)"), { target: { value: "bonds" } });
+    await act(async () => { fireEvent.submit(sheet.querySelector("form")!); });
+    expect(invokeMock.mock.calls).toEqual([
+      ["update_account", expect.objectContaining({ profileId: "sam", accountId: "cto", label: "CTO de Sam" })],
+      ["set_account_asset_class", { profileId: "sam", accountId: "cto", assetClass: "bonds" }],
+    ]);
+    expect(s.setScope).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("supprimer le compte en foyer : chez le titulaire, puis retour au patrimoine, toujours en foyer", async () => {
+    const s = foyer();
+    renderAt("sam:cto", s);
+    fireEvent.click(screen.getByRole("button", { name: "Gérer le compte" }));
+    fireEvent.click(screen.getByRole("button", { name: "Supprimer le compte" }));
+    fireEvent.change(screen.getByLabelText(/supprimer/), { target: { value: "supprimer" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Supprimer" })); });
+    expect(invokeMock).toHaveBeenCalledWith("delete_account", { profileId: "sam", accountId: "cto" });
+    expect(s.setScope).not.toHaveBeenCalled();
+    expect(screen.getByText("page patrimoine")).toBeInTheDocument();
   });
 
   it("« Mettre à jour » écrit chez le titulaire (id local) en une requête, sans quitter le foyer", async () => {

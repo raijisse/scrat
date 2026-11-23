@@ -122,7 +122,8 @@ export function PropertyDetailPage() {
     );
   });
 
-  // Modifier le bien (nom, prix, propriétaires) : aussi en foyer, depuis la copie affichée.
+  // Modifier ou mettre à jour le bien : aussi en foyer, chez le titulaire de la
+  // copie affichée, sans quitter le foyer.
   const editTarget = isFoyer ? splitScopedId(property.id) : me ? { profileId: me, localId: property.id } : null;
   const canEdit = !!editTarget && !write.blocked;
   const editButton = canEdit ? (
@@ -156,17 +157,8 @@ export function PropertyDetailPage() {
     if (!mine && isFoyer && kept[0]) navigate(propertyPath(`${kept[0].profile_id}:${kept[0].property_id}`), { replace: true });
   };
 
-  // En foyer, le bouton bascule directement sur le profil de la copie affichée : il le nomme.
-  const copyOwner = splitScopedId(property.id)?.profileId;
-  const chooseProfile = write.reason === "foyer" ? (
-    <Button variant="primary" icon="users" onClick={() => write.chooseProfile(copyOwner)}>
-      {copyOwner ? `Profil de ${owners(copyOwner).name}` : write.chooseLabel}
-    </Button>
-  ) : undefined;
-  const action = write.canWrite && writeId ? (
-    <Button variant="primary" icon="pencil" onClick={() => setUpdating(true)}>Mettre à jour</Button>
-  ) : chooseProfile ?? (
-    <Button variant="primary" icon="pencil" disabled>Mettre à jour</Button>
+  const action = (
+    <Button variant="primary" icon="pencil" disabled={!canEdit} onClick={() => setUpdating(true)}>Mettre à jour</Button>
   );
 
   // Ces montants valent pour tout le bien, la part nette pour sa quote-part.
@@ -293,15 +285,15 @@ export function PropertyDetailPage() {
         </>
       )}
 
-      {updating && writeId && (
+      {updating && editTarget && (
         <PropertyUpdateSheet
-          profileId={ownerOf(writeId)}
-          propertyId={writeId}
+          profileId={editTarget.profileId}
+          propertyId={editTarget.localId}
           label={property.label}
           last={last}
           statementDates={updates.map((u) => u.date)}
           loanCrd={loans.length ? crd : null}
-          coOwnerIds={coOwnerIds}
+          coOwnerIds={isFoyer ? coDeclarantIds(app.households ?? [], app.profiles ?? [], editTarget.profileId) : coOwnerIds}
           currency={app.currency}
           onClose={() => setUpdating(false)}
           onSaved={() => void app.reload()}

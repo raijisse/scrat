@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { invoke } from "../invoke-adapter";
 import type { Account, AssetClass, EnvelopeType } from "../types";
 import { CLASS_LABELS, ENVELOPE_LABELS, sidebarSection } from "../utils";
-import { operationError } from "../utils/operations";
+import { localId, operationError } from "../utils/operations";
 import { parseAmount } from "../utils/parseAmount";
 import { AmountInput, Button, Field, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
@@ -15,11 +15,13 @@ interface Props {
   onSaved: () => void | Promise<void>;
   /** Ouvre l'opération « Correction » : c'est elle qui change le solde actuel. */
   onCorrectBalance?: () => void;
+  /** Titulaire du compte en vue foyer (id préfixé) ; profil courant sinon. */
+  profileId?: string;
 }
 
 /** « Modifier le compte » (⋯ d'une fiche compte) : libellé, enveloppe, classe
  *  d'actif, date d'ouverture, et le solde de départ ou le total versé. */
-export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance }: Props) {
+export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, profileId }: Props) {
   const [label, setLabel] = useState(account.label);
   const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(account.envelope_type);
   const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
@@ -33,6 +35,9 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance }
   const dated = DATED_TYPES.includes(envelopeType);
   const labelInvalid = label.trim() === "";
   const deposits = totalDeposits.trim() ? parseAmount(totalDeposits) : null;
+  // En foyer : chez le titulaire, avec l'id qu'il connaît.
+  const target = profileId ? { profileId } : {};
+  const accountId = localId(account.id, profileId);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -41,7 +46,8 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance }
     setError(null);
     try {
       await invoke("update_account", {
-        accountId: account.id,
+        ...target,
+        accountId,
         label: label.trim(),
         envelopeType,
         openingDate: dated && openingDate ? openingDate : null,
@@ -51,7 +57,8 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance }
       });
       if ((account.asset_class ?? "") !== assetClass) {
         await invoke("set_account_asset_class", {
-          accountId: account.id,
+          ...target,
+          accountId,
           assetClass: assetClass || null,
         });
       }
