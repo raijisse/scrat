@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Account, PortfolioLine } from "../../../types";
 
 // « Opération » (données FICTIVES) : libellés et onglets (audit du 23/11/2026).
@@ -37,5 +37,35 @@ describe("« Opération » : « Liquidités » seulement quand le compte a des l
     fireEvent.click(screen.getByRole("tab", { name: "Versement" }));
     fireEvent.change(screen.getByLabelText("Montant versé"), { target: { value: "10" } });
     expect(screen.getByText("Liquidités après")).toBeInTheDocument();
+  });
+});
+
+describe("« Opération » : les onglets au téléphone (S6)", () => {
+  it("un onglet choisi met le focus sur son montant, plus sur l'onglet", () => {
+    sheet([line]);
+    fireEvent.click(screen.getByRole("tab", { name: "Vente" }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/^Parts vendues/));
+    fireEvent.click(screen.getByRole("tab", { name: "Dividende" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Montant du dividende"));
+    fireEvent.click(screen.getByRole("tab", { name: "Correction" }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/^Liquidités réelles/));
+  });
+
+  it("au clavier, les flèches restent dans les onglets", () => {
+    sheet([line]);
+    const first = screen.getByRole("tab", { name: "Versement" });
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Retrait" }));
+  });
+
+  it("six onglets se rangent en grille (3 × 2 sous 600 px) ; quatre restent sur une ligne", () => {
+    sheet([line]);
+    expect(screen.getByRole("tablist")).toHaveClass("pat-op-tabs--grid");
+    expect(screen.getAllByRole("tab")).toHaveLength(6);
+    cleanup();
+    sheet([]);
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getByRole("tablist")).not.toHaveClass("pat-op-tabs--grid");
   });
 });

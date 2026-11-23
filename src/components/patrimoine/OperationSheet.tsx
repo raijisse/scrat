@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { Account, Op, OperationRecord, PortfolioLine, Position, SearchResult } from "../../types";
 import { AmountInput, Button, Callout, Chip, enterToNextField, Money, Sheet, Tabs, useToast } from "../ui";
@@ -11,6 +11,7 @@ import {
   applyOps, buyOp, cashOp, coverageStart, deleteCreated, fundingOf, inputValue, operationError, reinvestOp, round2, sellOp, settle, updateOp,
   writtenToast,
 } from "../../utils/operations";
+import "./OperationSheet.css";
 
 /**
  * « Opération » : une feuille à onglets, un seul formulaire par geste
@@ -168,6 +169,18 @@ export function OperationSheet({
   }, [tab, positionId]);
 
   useEffect(() => () => { if (debounce.current) clearTimeout(debounce.current); }, []);
+
+  // Onglet choisi : le focus va à son champ principal (audit S6 ; il restait
+  // sur l'onglet). En effet de mise en page, dans le geste : le clavier s'ouvre.
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusMain = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusMain.current) return;
+    focusMain.current = false;
+    const el = formRef.current?.querySelector<HTMLElement>("[data-autofocus]");
+    el?.focus();
+    if (el instanceof HTMLInputElement) el.select();
+  }, [tab]);
 
   const x = parseAmount(amount);
   const n = parseAmount(shares);
@@ -335,15 +348,25 @@ export function OperationSheet({
       }
     >
       {!record && (
-        <Tabs<OpTab>
-          className="pat-tabs"
-          label="Type d'opération"
-          value={tab}
-          onChange={(t) => { setTab(t); setError(null); setNotice(null); if (t !== "correction") setAmount(""); }}
-          items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))}
-        />
+        // Un onglet cliqué (ou activé par Entrée) passe la main à son montant ;
+        // les flèches, elles, restent dans les onglets.
+        <div className="pat-op-tabs" onClickCapture={() => { focusMain.current = true; }}>
+          <Tabs<OpTab>
+            className={tabs.length > 4 ? "pat-tabs pat-op-tabs--grid" : "pat-tabs"}
+            label="Type d'opération"
+            value={tab}
+            onChange={(t) => {
+              setTab(t);
+              setError(null);
+              setNotice(null);
+              // La correction part des espèces actuelles, déjà là quand le focus y arrive.
+              setAmount(t === "correction" ? inputValue(cash, 2) : "");
+            }}
+            items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))}
+          />
+        </div>
       )}
-      <form id="op-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
+      <form id="op-form" ref={formRef} className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         {notice && <Callout icon="checkc">{notice}</Callout>}
 
         {tab === "versement" && (
