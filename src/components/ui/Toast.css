@@ -74,9 +74,17 @@
   opacity: 0.6;
   cursor: progress;
 }
+/* Au doigt, la pilule garde ses 36 px ; sa zone de tap couvre toute la hauteur
+   du toast (50 px) et déborde un peu sur les côtés : 44 px au moins. */
 @media (pointer: coarse) {
   .ui-toast-action {
+    position: relative;
     min-height: 36px;
+  }
+  .ui-toast-action::before {
+    content: "";
+    position: absolute;
+    inset: -7px -6px;
   }
 }
 @keyframes ui-toast-in {
