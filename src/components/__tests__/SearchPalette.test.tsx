@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ScopeContext, type ScopeValue } from "../../ScopeContext";
 import { PrivacyProvider } from "../../PrivacyContext";
 import { setAppliedScope } from "../../utils/scopeStore";
+import { OWNER_ACCESS, setAccess } from "../../utils/access";
 
 const navigate = vi.fn();
 vi.mock("react-router-dom", async () => {
@@ -159,6 +160,34 @@ describe("SearchPalette", () => {
     expect(s.setScope).toHaveBeenCalledWith({ kind: "foyer", householdId: "f" });
   });
 
+  it("un compte trouvé propose aussi « Opération · <compte> », qui ouvre la feuille d'opération", () => {
+    renderPalette();
+    type("pea");
+    const labels = screen.getAllByRole("option").map((o) => o.querySelector(".palette-label")?.textContent);
+    expect(labels.slice(0, 2)).toEqual(["PEA", "Opération · PEA"]);
+    fireEvent.click(screen.getByText("Opération · PEA"));
+    expect(navigate).toHaveBeenCalledWith("/patrimoine/pea?action=operation");
+  });
+
+  it("« opération » liste l'opération de chaque compte", () => {
+    renderPalette();
+    type("operation");
+    expect(screen.getByText("Opération · PEA")).toBeInTheDocument();
+    expect(screen.getByText("Opération · Épargne logement")).toBeInTheDocument();
+  });
+
+  it("lien de partage (lecture seule) : pas d'entrée « Opération »", () => {
+    setAccess({ owner: false, profileIds: ["camille"], householdId: null });
+    try {
+      renderPalette();
+      type("pea");
+      expect(screen.getByText("PEA")).toBeInTheDocument();
+      expect(screen.queryByText("Opération · PEA")).toBeNull();
+    } finally {
+      setAccess(OWNER_ACCESS);
+    }
+  });
+
   it("flèche bas puis Entrée", () => {
     renderPalette();
     const input = screen.getByRole("combobox");
@@ -196,12 +225,17 @@ describe("SearchPalette", () => {
       expect(r).toContainEqual(["CTO Trade Republic", "compte · Sam"]);
       expect(r).toContainEqual(["Appartement", "bien · Sam"]);
       expect(r.some(([, k]) => k?.endsWith("Camille"))).toBe(false);
+      // Le prénom seul ne liste pas une opération par compte.
+      expect(r.some(([l]) => l?.startsWith("Opération"))).toBe(false);
     });
 
-    it("« livret sam » : le livret de Sam seulement", () => {
+    it("« livret sam » : le livret de Sam seulement, et son opération", () => {
       renderPalette({ scope: foyer() });
       type("livret sam");
-      expect(rows()).toEqual([["Livret A", "compte · Sam"]]);
+      // Le libellé dit déjà l'action : le type ne porte que le titulaire.
+      expect(rows()).toEqual([["Livret A", "compte · Sam"], ["Opération · Livret A", "Sam"]]);
+      fireEvent.click(screen.getByText("Opération · Livret A"));
+      expect(navigate).toHaveBeenCalledWith("/patrimoine/sam:livret-a?action=operation");
     });
 
     it("une position dit aussi son titulaire et ouvre sa feuille", () => {

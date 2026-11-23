@@ -32,6 +32,11 @@ interface PaletteItem {
   pinned?: boolean;
   /** En foyer : prénom du titulaire, affiché après le type et cherché. */
   owner?: string;
+  /** Le prénom seul ne suffit pas à le trouver (« Opération · … » : sinon
+   *  « sam » listerait une opération par compte de Sam). */
+  needsLabel?: boolean;
+  /** Texte de la colonne de type, s'il diffère de « type · titulaire ». */
+  tag?: string;
 }
 
 const PAGES: PaletteItem[] = [
@@ -65,7 +70,9 @@ function matchOf(item: PaletteItem, words: string[]): "label" | "owner" | null {
   const label = fold(item.label);
   if (words.every((w) => label.includes(w))) return "label";
   const owner = item.owner ? fold(item.owner) : "";
-  return words.every((w) => label.includes(w) || owner.includes(w)) ? "owner" : null;
+  if (!words.every((w) => label.includes(w) || owner.includes(w))) return null;
+  if (item.needsLabel && !words.some((w) => label.includes(w))) return null;
+  return "owner";
 }
 
 /**
@@ -120,6 +127,10 @@ export function SearchPalette({ open, onClose, onAddAccount }: Props) {
     ];
   }, [write, onAddAccount, theme, setTheme, hidden, togglePrivacy, openChooser, foyers, profiles, setScope]);
 
+  // Saisir une opération : en foyer, la fiche vise le titulaire (writeTo) ;
+  // en lecture seule ou hors ligne, rien à proposer.
+  const canOperate = write.canWrite || write.reason === "foyer";
+
   const items = useMemo<PaletteItem[]>(() => {
     const words = fold(query).split(/\s+/).filter(Boolean);
     if (words.length === 0) return [...PAGES, ...actions].filter((i) => i.pinned);
@@ -130,9 +141,17 @@ export function SearchPalette({ open, onClose, onAddAccount }: Props) {
       return pid ? profiles.find((p) => p.id === pid)?.name ?? pid : undefined;
     };
     const all: PaletteItem[] = [
-      ...accounts.map((a): PaletteItem => ({
-        id: `compte-${a.id}`, icon: "layers", label: a.label, kind: "compte", owner: ownerOf(a.id), to: accountPath(a.id),
-      })),
+      ...accounts.flatMap((a): PaletteItem[] => {
+        const owner = ownerOf(a.id);
+        const account: PaletteItem = { id: `compte-${a.id}`, icon: "layers", label: a.label, kind: "compte", owner, to: accountPath(a.id) };
+        if (!canOperate) return [account];
+        return [account, {
+          // Le libellé dit déjà l'action : au téléphone, le titulaire seul laisse
+          // la place au nom du compte.
+          id: `operation-${a.id}`, icon: "plus", label: `Opération · ${a.label}`, kind: "action", owner, tag: owner, needsLabel: true,
+          to: accountPath(a.id, { action: "operation" }),
+        }];
+      }),
       // Une position ouvre la fiche du compte qui la porte (ux-d17), sur la
       // feuille de la ligne.
       ...allPositions.filter((p) => p.shares > 0).map((p): PaletteItem => ({
@@ -153,7 +172,7 @@ export function SearchPalette({ open, onClose, onAddAccount }: Props) {
       ...matched.filter((m) => m.match === "label"),
       ...matched.filter((m) => m.match === "owner"),
     ].map((m) => m.item).slice(0, MAX_RESULTS);
-  }, [query, accounts, allPositions, properties, actions, isFoyer, profiles]);
+  }, [query, accounts, allPositions, properties, actions, isFoyer, profiles, canOperate]);
 
   // Fix #1+#2: derive clamped index synchronously to avoid stale-index frame.
   const clampedSelected = items.length === 0 ? 0 : Math.min(selected, items.length - 1);
@@ -247,7 +266,7 @@ export function SearchPalette({ open, onClose, onAddAccount }: Props) {
             >
               <span className="palette-icon"><ShellIcon name={item.icon} size={16} /></span>
               <span className="palette-label">{item.label}</span>
-              <span className="palette-kind">{item.owner ? `${item.kind} · ${item.owner}` : item.kind}</span>
+              <span className="palette-kind">{item.tag ?? (item.owner ? `${item.kind} · ${item.owner}` : item.kind)}</span>
             </button>
           ))}
         </div>
