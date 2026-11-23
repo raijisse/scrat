@@ -5,7 +5,7 @@ import { useIsReader } from "../../utils/access";
 import "./PointCta.css";
 
 /**
- * Le rituel mensuel : combien de soldes mettre à jour, et le bouton pour
+ * Le rituel mensuel : combien de relevés faire, et le bouton pour
  * commencer. Remplace l'ancien bandeau « Tu n'as pas fait le
  * point depuis… » ; même compte que le badge de la sidebar (countPointItems).
  */
@@ -38,8 +38,8 @@ export function PointCta({ summary: s, names, today }: Props) {
     );
   }
 
-  const soldes = `${s.total} solde${s.total > 1 ? "s" : ""}`;
-  const text = `${soldes} à mettre à jour`;
+  // « relevés » : un bien en fait partie, ce n'est pas un solde (audit S2).
+  const text = `${s.total} relevé${s.total > 1 ? "s" : ""} à faire`;
 
   return (
     <Card variant="cta" className="pcta">

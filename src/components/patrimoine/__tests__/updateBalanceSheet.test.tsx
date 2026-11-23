@@ -99,3 +99,17 @@ describe("« Mettre à jour » : « Dont versé » proposé comme dans le point"
     expect(versed()).toBe("50");
   });
 });
+
+describe("« Mettre à jour » : le même chiffre porte le même nom que dans le point (audit S2)", () => {
+  it("assurance-vie sans ligne : « Solde », comme le point", () => {
+    render(<UpdateBalanceSheet account={av} cash={19960} lastDate="2026-10-03" currency="EUR" onClose={() => {}} onDone={() => {}} />);
+    expect(screen.getByRole("dialog", { name: "Mettre à jour le solde" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Solde au/)).toBeInTheDocument();
+  });
+
+  it("compte à lignes : « Liquidités »", () => {
+    render(<UpdateBalanceSheet account={pea} cash={500} lastDate="2026-10-03" hasLines currency="EUR" onClose={() => {}} onDone={() => {}} />);
+    expect(screen.getByRole("dialog", { name: "Mettre à jour les liquidités" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Liquidités au/)).toBeInTheDocument();
+  });
+});

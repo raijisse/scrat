@@ -8,7 +8,6 @@ import { todayLocalIso } from "../../utils/dates";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { frenchDay, valuationKind } from "../../utils/growth";
 import { OPERATION_LABEL, sharesLabel, type Operation } from "../../utils/accountHistory";
-import { holdsSecurities } from "../../utils/accountRows";
 import {
   applyOps, deleteCreated, deleteOp, inputValue, operationError, positionFixOp, releveOp, round2, settle, updateOp, writtenToast,
 } from "../../utils/operations";
@@ -80,7 +79,6 @@ export function UpdateBalanceSheet({
   const dateInvalid = !date || date > today || (lastDate != null && date < lastDate);
   const invalid = busy || !Number.isFinite(b) || b < 0 || !Number.isFinite(v) || dateInvalid;
   const gap = Number.isFinite(b) ? round2(b - cash) : 0;
-  const securities = holdsSecurities(account);
   const isPer = account.envelope_type === "per";
 
   const submit = async (e: FormEvent) => {
@@ -110,14 +108,14 @@ export function UpdateBalanceSheet({
     <Sheet
       open
       onClose={onClose}
-      title={editing ? "Modifier le relevé" : securities ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
+      title={editing ? "Modifier le relevé" : hasLines ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
       description={account.label}
       dismissible={!busy}
       footer={<Foot form="update-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={onClose} />}
     >
       <form id="update-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
-          <span>{securities ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
+          <span>{hasLines ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
           <AmountInput className="pat-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
           <span className="pat-field-hint">
             {lastDate ? <>Au {frenchDay(lastDate)} : </> : <>Actuel : </>}

@@ -200,10 +200,10 @@ describe("Accueil — cartes", () => {
     expect(card.querySelector(".gb-foot")).toBeNull();
   });
 
-  it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
+  it("le bloc du point compte les relevés à faire et mène à /point", () => {
     renderHome();
     expect(screen.getByRole("heading", { name: "Point de novembre 2026" })).toBeInTheDocument();
-    expect(screen.getByText("11 soldes à mettre à jour")).toBeInTheDocument();
+    expect(screen.getByText("11 relevés à faire")).toBeInTheDocument();
     expect(screen.queryByText("10 comptes · 1 bien")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/point");

@@ -174,6 +174,8 @@ export function OperationSheet({
   const p = parseAmount(price);
   const dep = parseAmount(deposit);
   const isPer = account.envelope_type === "per";
+  // « Liquidités » seulement à côté de lignes détenues ; sinon « Solde », comme le point (audit S2).
+  const cashBeside = lines.some((l) => l.position.shares > 0);
 
   // Titres (achat, vente, réinvestissement) : datés à partir du début de
   // l'historique des parts ; avant le dernier relevé, les parts seules bougent.
@@ -306,7 +308,7 @@ export function OperationSheet({
   const amountField = (label: string) =>
     field(label, <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />);
   const after = (balance: number) => (
-    <div className="pat-sum"><span>{holdsSecurities(account) ? "Liquidités après" : "Solde après"}</span><Money value={balance} currency={currency} decimals={2} /></div>
+    <div className="pat-sum"><span>{cashBeside ? "Liquidités après" : "Solde après"}</span><Money value={balance} currency={currency} decimals={2} /></div>
   );
   const lineSelect = (withNew: boolean) => (
     field("Ligne", (
@@ -375,7 +377,7 @@ export function OperationSheet({
         {tab === "correction" && (
           <>
             {field(
-              holdsSecurities(account) ? "Liquidités réelles" : "Nouveau solde",
+              cashBeside ? "Liquidités réelles" : "Nouveau solde",
               <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus onFocus={(e) => e.currentTarget.select()} />,
               <>{record ? "Avant : " : "Aujourd'hui : "}<Money value={cash} currency={currency} decimals={2} /> · l'écart compte comme gain ou perte.</>,
             )}
