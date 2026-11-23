@@ -39,4 +39,4 @@
 /* Component-internal geo classes (were never styled, even in PortfolioPage.css) */
 .geo-donut { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .geo-donut-chart { width: 100%; min-height: 180px; }
-.geo-legend-zone { color: var(--text-primary); font-size: 0.85rem; }
+.geo-legend-zone { color: var(--text-label); font-size: 0.85rem; }

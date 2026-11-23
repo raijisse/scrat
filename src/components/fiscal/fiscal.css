@@ -91,12 +91,9 @@
   gap: 6px 12px;
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--bg-soft);
+  background: var(--surface-inset);
   font-size: var(--fs-2);
   color: var(--text-secondary);
-}
-[data-theme="geek"] .fisc-per-missing {
-  background: var(--bg-elevated);
 }
 .fisc-per-missing .num {
   font-size: var(--fs-2);
@@ -225,9 +222,6 @@
 .fisc-tl-axis {
   right: 0;
   background: var(--bg-row-hover);
-}
-[data-theme="geek"] .fisc-tl-axis {
-  background: var(--bg-elevated);
 }
 .fisc-tl-past {
   background: var(--violet-soft-border);

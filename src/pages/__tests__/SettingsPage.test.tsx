@@ -97,6 +97,16 @@ describe("SettingsPage", () => {
     expect(localStorage.getItem("scrat-ui-scale")).toBe("grand");
   });
 
+  it("thème « Auto » : proposé, coché sans choix enregistré, et retenu", () => {
+    renderPage();
+    const seg = screen.getByRole("tablist", { name: "Thème" });
+    expect(within(seg).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Clair", "Sombre", "Auto"]);
+    expect(within(seg).getByRole("tab", { name: "Auto" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(within(seg).getByRole("tab", { name: "Sombre" }));
+    fireEvent.click(within(seg).getByRole("tab", { name: "Auto" }));
+    expect(localStorage.getItem("scrat-theme")).toBe("auto");
+  });
+
   it("changer la devise appelle set_currency puis recharge ; le texte dit ce qui est converti", async () => {
     renderPage();
     expect(screen.queryByText(/Affichage seul/)).toBeNull();

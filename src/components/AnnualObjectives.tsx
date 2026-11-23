@@ -5,7 +5,7 @@ import { splitScopedId, type WriteProfile } from "../ScopeContext";
 import { progressLabel, type AnnualRow, type AnnualSummary } from "../utils/objectives";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
-import { AmountInput, Avatar, Button, Card, CardHeader, Cell2, DataTable, Gauge, IconButton, Money, type Column } from "./ui";
+import { AmountInput, Avatar, Button, Card, CardHeader, Cell2, DataTable, Gauge, IconButton, Money, withPct, type Column } from "./ui";
 import "./AnnualObjectives.css";
 
 interface Props {
@@ -20,6 +20,9 @@ interface Props {
 }
 
 const pct = (n: number) => fmtPct(n, { decimals: 0 });
+/** progressLabel, le pourcentage en chiffres (<Pct>). */
+const progress = (p: number | null, reached: boolean) =>
+  p == null ? progressLabel(p, reached, pct) : withPct(progressLabel(p, reached, pct), p, { decimals: 0 });
 
 function TargetEditor({ row, onDone, onCancel }: { row: AnnualRow; onDone: () => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(String(row.target || ""));
@@ -118,10 +121,10 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
             </>
           )
         }
-        end={r.pct != null ? progressLabel(r.pct, r.reached, pct) : undefined}
+        end={r.pct != null ? progress(r.pct, r.reached) : undefined}
       />
     );
-  const totalPct = summary.total && <span className="num">{progressLabel(summary.total.pct, summary.total.reached, pct)}</span>;
+  const totalPct = summary.total && <span>{progress(summary.total.pct, summary.total.reached)}</span>;
 
   const columns: Column<AnnualRow>[] = [
     { key: "compte", header: "Compte", width: "27%", render: accountCell },

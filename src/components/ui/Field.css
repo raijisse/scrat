@@ -71,8 +71,8 @@ select.ui-input {
   background-repeat: no-repeat;
   cursor: pointer;
 }
-[data-theme="geek"] .ui-input::-webkit-calendar-picker-indicator {
-  filter: invert(0.8);
+.ui-input::-webkit-calendar-picker-indicator {
+  filter: var(--picker-icon-filter);
 }
 
 /* Case à cocher : libellé sur une ou plusieurs lignes, indice dessous. */

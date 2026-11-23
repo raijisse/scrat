@@ -30,6 +30,13 @@ function themeBlock(selector: string): Record<string, string> {
   const body = css.slice(open + 1, i);
   const out: Record<string, string> = {};
   for (const m of body.matchAll(/--([\w-]+):\s*([^;]+);/g)) out[m[1]] = m[2].trim();
+  // Un rôle posé sur un autre token du thème (--violet-ink: var(--violet-deep))
+  // est mesuré sur sa valeur : on suit l'alias jusqu'à la couleur.
+  for (const k of Object.keys(out)) {
+    let v = out[k];
+    for (let hop = 0, m; hop < 5 && (m = /^var\(--([\w-]+)\)$/.exec(v)); hop++) v = out[m[1]] ?? v;
+    out[k] = v;
+  }
   return out;
 }
 
@@ -87,22 +94,6 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
     },
   );
 
-  // Objets graphiques porteurs de sens (WCAG 1.4.11) : 3:1.
-  it.each(["section-invest", "section-livrets", "section-immo", "section-crypto"])(
-    "--%s tient 3:1 sur --bg-card (pastille, segment, donut)",
-    (token) => {
-      expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(3);
-    },
-  );
-
-  // Les mêmes couleurs quand elles portent du texte : 4.5:1.
-  it.each(["section-invest-ink", "section-livrets-ink", "section-immo-ink", "section-crypto-ink"])(
-    "--%s tient 4.5:1 sur --bg-card (la couleur porte du texte)",
-    (token) => {
-      expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
-    },
-  );
-
   // Performance et alertes : du texte, donc 4.5:1 — et pas seulement sur la
   // carte : les positions et l'indice géographique se posent sur le fond de
   // page, où le rouge tombait à 4.17:1.
@@ -113,18 +104,20 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
   // Graphiques (WCAG 1.4.11) : chaque couleur de donnée se détache de la carte.
   // Les anciens hex en dur (#00d4ff, #ffb300) tombaient à 1.8:1 sur blanc.
   const dataTokens = Object.keys(T).filter((k) => k.startsWith("data-"));
-  it("la palette de données est complète (8 catégorielles, 5 séquentielles, 1 neutre)", () => {
-    expect(dataTokens.length).toBe(14);
+  // Seuls les tokens LUS restent : 2 catégorielles (dividendes, intérêts) et
+  // 1 neutre. Les 6 autres catégorielles et la couche --data-<classe>
+  // n'avaient aucun lecteur ; le poids géographique prend --seq-*.
+  it("la palette de données ne garde que ce qui est lu", () => {
+    expect(dataTokens.sort()).toEqual(["data-1", "data-2", "data-muted"]);
   });
   it.each(dataTokens)("--%s tient 3:1 sur --bg-card", (token) => {
     expect(ratio(T[token], T["bg-card"])).toBeGreaterThanOrEqual(3);
   });
 
-  it("--data-seq-* descend en luminosité du plus lourd au plus léger, à pas visible", () => {
-    const seq = [1, 2, 3, 4, 5].map((i) => T[`data-seq-${i}`]);
-    for (let i = 0; i + 1 < seq.length; i++) expect(ratio(seq[i], seq[i + 1])).toBeGreaterThanOrEqual(1.2);
-    // Plus lourd = plus contrasté avec la carte, dans les deux thèmes.
-    expect(ratio(seq[0], T["bg-card"])).toBeGreaterThan(ratio(seq[4], T["bg-card"]));
+  it("une seule échelle séquentielle : --seq-*", () => {
+    expect(Object.keys(T).filter((k) => /seq-\d$/.test(k)).sort()).toEqual(
+      ["seq-1", "seq-2", "seq-3", "seq-4", "seq-5", "seq-6"],
+    );
   });
 
   it("--violet-on est lisible sur un aplat --violet", () => {
@@ -134,6 +127,24 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
   // Le libellé d'un bouton primaire au survol (aplat --violet-lift).
   it("--violet-on reste lisible sur --violet-lift (survol du bouton primaire)", () => {
     expect(ratio(T["violet-on"], T["violet-lift"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Violet en texte sur son fond pâle (chip, avatar), posé sur la carte ou sur
+  // l'élévation ; et le violet de survol d'un lien, sur la carte.
+  it("--violet-ink tient 4.5:1 sur --violet-soft-bg", () => {
+    for (const surface of [T["bg-card"], T["bg-elevated"]]) {
+      expect(ratio(T["violet-ink"], over(T["violet-soft-bg"], surface))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("--violet-strong (survol d'un lien violet) tient 4.5:1 sur la carte", () => {
+    expect(ratio(T["violet-strong"], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Pastille et bouton survolé du bandeau « à classer » : #0a0a0f en dur sur
+  // l'ambre du clair tombait à 3.41:1, en 10 px gras.
+  it("--amber-on est lisible sur un aplat --amber (bandeau à classer)", () => {
+    expect(ratio(T["amber-on"], T["amber"])).toBeGreaterThanOrEqual(4.5);
   });
 
   it("--red-on est lisible sur un aplat --red (bouton Supprimer)", () => {
@@ -199,6 +210,10 @@ describe.each(THEMES)("charte premium — thème %s", (_theme, T) => {
     }
   });
 
+  it("--cta-ink se lit sur un bouton --cta-on (« Commencer » du bloc d'action)", () => {
+    expect(ratio(T["cta-ink"], T["cta-on"])).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("--cta-on reste lisible sur tout le dégradé (icône du bouton Point mobile)", () => {
     for (const s of stops(T["cta-bg"])) expect(ratio(T["cta-on"], s)).toBeGreaterThanOrEqual(4.5);
   });
@@ -218,6 +233,17 @@ describe.each(THEMES)("charte premium — thème %s", (_theme, T) => {
   // surplombe, sinon la courbe disparaît dans son propre fond.
   it("--violet tient 3:1 sur l'aire --violet-tint (ligne de valeur du graphe)", () => {
     expect(ratio(T["violet"], over(T["violet-tint"], T["bg-card"]))).toBeGreaterThanOrEqual(3);
+  });
+});
+
+// En clair, sur une carte, le secondaire (7.08:1) et le tertiaire (5.69:1) se
+// lisaient comme un seul gris : le secondaire descend vers 9:1.
+describe("charte — rampe de texte du thème clair", () => {
+  it("le secondaire tient 9:1 sur la carte, nettement au-dessus du tertiaire", () => {
+    const sec = ratio(HALO["text-secondary"], HALO["bg-card"]);
+    const ter = ratio(HALO["text-tertiary"], HALO["bg-card"]);
+    expect(sec).toBeGreaterThanOrEqual(9);
+    expect(sec / ter).toBeGreaterThanOrEqual(1.5);
   });
 });
 

@@ -1,10 +1,11 @@
 /* Écrans d'avant l'app (connexion web, serveur) : uniquement des jetons, donc
-   clair ou sombre comme le reste (cf. loginTheme). Le body est en
+   clair ou sombre comme le reste (cf. initTheme). Le body est en
    overflow: hidden hors du shell : l'écran défile dans son propre cadre. */
 .login {
   position: fixed;
   inset: 0;
-  z-index: 150;
+  /* Aussi ouvert PAR-DESSUS l'app (menu macOS « Serveur… ») : une modale. */
+  z-index: var(--z-modal);
   overflow-y: auto;
   display: flex;
   padding: var(--sp-6) var(--sp-4);
@@ -82,13 +83,10 @@
   white-space: nowrap;
   padding: 0 4px;
   border-radius: var(--r-xs);
-  background: var(--bg-soft);
+  background: var(--surface-inset);
   font-family: var(--font-num);
   font-size: 0.95em;
   color: var(--text-primary);
-}
-[data-theme="geek"] .login-help code {
-  background: var(--bg-elevated);
 }
 
 .login-sheet-form {

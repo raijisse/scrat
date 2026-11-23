@@ -11,13 +11,11 @@
   max-width: 560px;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--surface-edge);
   border-radius: var(--r-surface);
   background: var(--bg-card);
   box-shadow: var(--shadow-card);
   overflow: hidden;
-}
-[data-theme="geek"] .pt-panel {
-  border: 1px solid var(--border);
 }
 
 /* ─── Barre du haut et progression ────────────────────────────────────────── */
@@ -667,7 +665,7 @@
   .pt-root {
     position: fixed;
     inset: 0;
-    z-index: var(--z-nav);
+    z-index: var(--z-screen);
     display: block;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -681,8 +679,6 @@
     background: transparent;
     box-shadow: none;
     overflow: visible;
-  }
-  [data-theme="geek"] .pt-panel {
     border: 0;
   }
   .pt-top {

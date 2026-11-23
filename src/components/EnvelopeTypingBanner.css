@@ -15,7 +15,7 @@
 
 .envelope-typing-badge {
   background: var(--amber);
-  color: #0a0a0f;
+  color: var(--amber-on);
   font-size: 10px;
   font-weight: 700;
   padding: 2px 8px;
@@ -53,7 +53,7 @@
 
 .envelope-typing-btn:hover {
   background: var(--amber);
-  color: #0a0a0f;
+  color: var(--amber-on);
 }
 
 .envelope-banner-hint {

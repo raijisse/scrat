@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
 import type { DashboardLoan, LoanAdjustment, LoanInsurancePeriod } from "../../types";
-import { fmtDate, fmtPct } from "../../utils/format";
+import { fmtDate } from "../../utils/format";
 import { fmtSince } from "../../utils/perfDisplay";
-import { Button, Card, CardHeader, Chip, DataTable, IconButton, Money, WithInfo, type Column } from "../ui";
+import { Button, Card, CardHeader, Chip, DataTable, IconButton, Money, Pct, WithInfo, type Column } from "../ui";
 import { AdjustmentSheet, ConfirmSheet, InsuranceSheet, LoanFormSheet } from "./LoanSheets";
 import { durationLabel, scheduleByYear, type ScheduleRow } from "./loanModel";
 import "./loans.css";
@@ -140,7 +140,7 @@ function dayBefore(iso: string): string {
 function premiumLabel(p: LoanInsurancePeriod, currency: string): ReactNode {
   return p.mode === "fixed"
     ? <><Money value={p.monthly ?? 0} currency={currency} decimals={2} />/mois</>
-    : <>{fmtPct(p.annual_rate ?? 0, { ratio: true, decimals: 2 })}/an du restant dû</>;
+    : <><Pct value={p.annual_rate ?? 0} ratio decimals={2} />/an du restant dû</>;
 }
 
 function LoanCard({ l, currency, today, canWrite, onOpen, withTotals }: {
@@ -164,7 +164,7 @@ function LoanCard({ l, currency, today, canWrite, onOpen, withTotals }: {
         title={l.loan.label}
         sub={
           <>
-            <Money value={l.loan.principal} currency={currency} /> à {fmtPct(l.loan.annual_rate, { ratio: true, decimals: 2 })} sur{" "}
+            <Money value={l.loan.principal} currency={currency} /> à <Pct value={l.loan.annual_rate} ratio decimals={2} /> sur{" "}
             {durationLabel(l.loan.duration_months)} · depuis {monthYear(l.loan.start_date)}
           </>
         }

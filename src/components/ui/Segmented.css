@@ -44,15 +44,11 @@
   background: var(--bg-row-hover);
 }
 .ui-seg-opt.on {
-  background: var(--bg-card);
+  background: var(--surface-control);
   color: var(--text-bright);
   font-weight: var(--fw-strong);
-  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
+  box-shadow: var(--shadow-control);
   cursor: default;
-}
-[data-theme="geek"] .ui-seg-opt.on {
-  background: var(--bg-elevated);
-  box-shadow: 0 0 0 1px var(--border-strong);
 }
 .ui-seg-opt:disabled {
   color: var(--text-tertiary);

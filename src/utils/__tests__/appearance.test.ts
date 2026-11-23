@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import * as appearance from "../appearance";
 import {
-  getStoredScale, setStoredScale, applyScale, SCALE_KEY, SCALE_VALUES, type UiScale,
+  getStoredScale, setStoredScale, applyScale, uiZoom, SCALE_KEY, SCALE_VALUES, type UiScale,
 } from "../appearance";
 
 // La police est fixée par la charte (Instrument Sans + Martian Mono, cf. styles.css).
@@ -29,10 +29,28 @@ describe("ui scale preference", () => {
     expect(getStoredScale()).toBe<UiScale>("grand");
   });
 
-  it("applyScale sets zoom on #root", () => {
-    const root = document.getElementById("root")!;
-    const spy = vi.spyOn(root.style, "setProperty");
+  // Sur <body> et non sur #root : les feuilles, bulles et bottom-sheets sont
+  // portées dans <body>, hors de #root — en « Grand », un bouton de page
+  // faisait 44 px et un champ de feuille 40 px.
+  it("applyScale sets zoom on body, so portals scale with the page", () => {
+    const spy = vi.spyOn(document.body.style, "setProperty");
     applyScale("compact");
     expect(spy).toHaveBeenCalledWith("zoom", String(SCALE_VALUES["compact"]));
+    expect(document.getElementById("root")!.style.getPropertyValue("zoom")).toBe("");
+    spy.mockRestore();
+  });
+
+  it("applyScale exposes the factor as --ui-zoom on <html> (viewport units)", () => {
+    applyScale("grand");
+    expect(document.documentElement.style.getPropertyValue("--ui-zoom")).toBe(String(SCALE_VALUES.grand));
+    applyScale("normal");
+    expect(document.documentElement.style.getPropertyValue("--ui-zoom")).toBe("1");
+  });
+
+  it("uiZoom returns the applied factor (1 when nothing applied)", () => {
+    document.documentElement.style.removeProperty("--ui-zoom");
+    expect(uiZoom()).toBe(1);
+    applyScale("grand");
+    expect(uiZoom()).toBe(SCALE_VALUES.grand);
   });
 });

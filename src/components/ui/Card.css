@@ -1,15 +1,14 @@
 /* Surface : la carte se détache par son fond et une ombre à deux couches en
-   clair ; en sombre l'ombre ne se voit plus, un filet --border la remplace. */
+   clair ; en sombre l'ombre ne se voit plus, un filet la remplace
+   (--surface-edge, transparent en clair : même géométrie dans les deux thèmes). */
 .ui-card {
   position: relative;
   min-width: 0;
   padding: var(--card-pad);
+  border: 1px solid var(--surface-edge);
   border-radius: var(--r-surface);
   background: var(--bg-card);
   box-shadow: var(--shadow-card);
-}
-[data-theme="geek"] .ui-card {
-  border: 1px solid var(--border);
 }
 
 .ui-card--flush {
@@ -33,9 +32,6 @@
   background: var(--cta-bg);
   color: var(--cta-on);
   box-shadow: var(--shadow-card-hover);
-}
-[data-theme="geek"] .ui-card--cta {
-  border: 0;
 }
 .ui-card--cta::after {
   content: "";

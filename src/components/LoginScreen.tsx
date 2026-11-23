@@ -1,18 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { migrateLegacyTheme, type Theme } from "../utils/theme";
 import { ScratMark } from "./shell/ShellIcon";
 import { Button, Field } from "./ui";
 import "./LoginScreen.css";
 
-/**
- * Thème de l'écran de connexion : celui déjà choisi dans l'app s'il existe,
- * sinon celui du système. C'est le premier écran d'une installation neuve, il
- * n'a encore aucun réglage à lire.
- */
-export function loginTheme(stored: string | null, prefersDark: boolean): Theme {
-  if (stored) return migrateLegacyTheme(stored);
-  return prefersDark ? "geek" : "halo";
-}
+// Thème de l'écran de connexion : celui de l'app (initTheme, main.tsx) — le
+// choix enregistré s'il existe, sinon le système en direct (« auto »).
 
 /** Cadre commun des écrans d'avant l'app (connexion web, serveur de l'app) :
  *  fond à halo, carte flottante, marque Scrat. */

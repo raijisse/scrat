@@ -59,19 +59,6 @@ export function sidebarSection(
   }
 }
 
-/** Map account colors to CSS custom properties that adapt per theme */
-const COLOR_VAR_MAP: Record<string, string> = {
-  "#00ff9f": "var(--c-00ff9f)",
-  "#20b2aa": "var(--c-20b2aa)",
-  "#00d4ff": "var(--c-00d4ff)",
-  "#ffb300": "var(--c-ffb300)",
-  "#b388ff": "var(--c-b388ff)",
-};
-
-export function themeColor(color: string): string {
-  return COLOR_VAR_MAP[color.toLowerCase()] ?? color;
-}
-
 export function computeStreak(snapshots: { month: string; total_contributions: number }[]): number {
   const monthSet = new Set(snapshots.map((s) => s.month));
   const months = Array.from(monthSet).sort().reverse();

@@ -1,7 +1,7 @@
 .status-banners {
   position: sticky;
   top: 0;
-  z-index: 9; /* sous les barres mobiles (z-index 10) */
+  z-index: var(--z-sticky); /* sous les barres du shell (--z-nav) */
 }
 
 /* Lien de partage : même bandeau sobre que le hors-ligne, en violet (signal). */

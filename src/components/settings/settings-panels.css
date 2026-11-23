@@ -107,10 +107,7 @@ select.set-select {
   margin: 0 0 14px;
   padding: 16px;
   border-radius: 14px;
-  background: var(--bg-soft);
-}
-[data-theme="geek"] .set-panel {
-  background: var(--bg-elevated);
+  background: var(--surface-inset);
 }
 .set-panel--danger {
   background: var(--red-soft-bg);

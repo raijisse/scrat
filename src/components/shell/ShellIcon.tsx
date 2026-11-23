@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 export type ShellIconName =
   | "home" | "layers" | "point" | "fiscal" | "target" | "settings"
   | "search" | "eye" | "eye-off" | "chevron-down" | "check" | "users"
-  | "plus" | "sun" | "moon" | "close";
+  | "plus" | "sun" | "moon" | "auto" | "close";
 
 const PATHS: Record<ShellIconName, ReactNode> = {
   home: <><path d="M3.5 11 L12 4 L20.5 11" /><path d="M6 10 V20 H18 V10" /><path d="M10.5 20 V15 H13.5 V20" /></>,
@@ -48,6 +48,8 @@ const PATHS: Record<ShellIconName, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
   sun: <><circle cx="12" cy="12" r="3.8" /><path d="M12 2.8v2.2M12 19v2.2M2.8 12h2.2M19 12h2.2M5.5 5.5l1.5 1.5M17 17l1.5 1.5M5.5 18.5L7 17M17 7l1.5-1.5" /></>,
   moon: <path d="M19.5 14.5A7.8 7.8 0 1 1 9.5 4.5a6.3 6.3 0 0 0 10 10z" />,
+  // Thème « Auto » : un disque mi-plein, le pictogramme d'usage du réglage système.
+  auto: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
 };
 

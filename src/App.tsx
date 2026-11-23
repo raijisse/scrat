@@ -18,7 +18,7 @@ import { LEGACY_SECTION_GROUP, accountPath, patrimoinePath } from "./components/
 import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
-import { applyTheme, migrateLegacyTheme, STORAGE_KEY as THEME_KEY } from "./utils/theme";
+import { initTheme } from "./utils/theme";
 import { applyScale, getStoredScale } from "./utils/appearance";
 import { PrivacyProvider } from "./PrivacyContext";
 import { PerfUnitProvider } from "./PerfUnitContext";
@@ -32,13 +32,10 @@ import { IS_DEMO } from "./demo/mode";
 // renvoi des adresses profondes vers index.html : routes dans le fragment.
 const Router = IS_DEMO ? HashRouter : BrowserRouter;
 
-// Apply theme + appearance before first paint.
-// Lecture seule, pas getStoredTheme() : celui-ci ENREGISTRE « halo » par défaut,
-// et ce module est évalué avant l'écran de connexion web, qui doit pouvoir
-// suivre le thème du système tant que rien n'a été choisi.
-let storedTheme: string | null = null;
-try { storedTheme = localStorage.getItem(THEME_KEY); } catch { /* stockage indisponible */ }
-applyTheme(migrateLegacyTheme(storedTheme));
+// Apply theme + appearance before first paint. Sans choix enregistré, le thème
+// est « auto » : il suit le système, en direct, comme l'écran de connexion qui
+// le précède — un iPhone en sombre ne repasse plus en clair une fois connecté.
+initTheme();
 applyScale(getStoredScale());
 
 function AppOverlays() {
