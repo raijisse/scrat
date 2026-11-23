@@ -107,8 +107,7 @@ export function UpdateBalanceSheet({
         )}
         <label className="pat-field">
           <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate)}` : "le dernier relevé"}</span>
-          <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
-          <span className="pat-field-hint">Retrait en négatif.</span>
+          <AmountInput className="pat-input" signed value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
         </label>
         {isPer && v > 0 && (
           <label className="pat-check">
