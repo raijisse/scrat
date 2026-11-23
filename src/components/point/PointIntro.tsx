@@ -44,8 +44,9 @@ export function PointIntro({
           <Button variant="secondary" size="lg" onClick={onRedoAll} disabled={offline}>
             Refaire le point
           </Button>
+          {/* Quitter ramène d'où l'on vient, pas forcément à l'accueil. */}
           <Button variant="primary" size="lg" onClick={onLeave}>
-            Retour à l'accueil
+            Fermer
           </Button>
         </PointActions>
       </>

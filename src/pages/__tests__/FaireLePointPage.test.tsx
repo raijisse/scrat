@@ -146,6 +146,9 @@ describe("Faire le point", () => {
     (mockData.entries as { date: string }[]).forEach((e) => (e.date = "2026-11-03"));
     renderPage();
     expect(screen.getByRole("heading", { name: "Tout est à jour" })).toBeInTheDocument();
+    // Quitter le point ramène d'où l'on vient, pas forcément à l'accueil.
+    expect(screen.getByRole("button", { name: "Fermer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retour à l'accueil" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Refaire le point" }));
     expect(screen.getByRole("heading", { name: "3 relevés à faire" })).toBeInTheDocument();
   });
