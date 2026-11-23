@@ -6,13 +6,15 @@ import { useScope, useWriteProfile } from "../ScopeContext";
 import type { Account, EnvelopeType } from "../types";
 import { ENVELOPE_LABELS } from "../utils";
 import { parseAmount } from "../utils/parseAmount";
-import { AmountInput, Button, Callout, Sheet } from "./ui";
+import { AmountInput, Button, Callout, enterToNextField, Field, Sheet } from "./ui";
 import { accountPath } from "./shell/routes";
 import "./patrimoine/patrimoine.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 const INVEST_TYPES: EnvelopeType[] = ["pea", "pea_pme", "cto", "per", "pee", "assurance_vie"];
 const LIVRET_TYPES: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "other"];
+/** Comptes faits de lignes cotées : leur valeur vient des lignes, pas d'un solde. */
+const LINE_TYPES: EnvelopeType[] = ["pea", "pea_pme", "cto"];
 
 /** Choix proposés, rangés comme la page Patrimoine. « crypto » = compte
  *  « autre » marqué crypto (add_account n'a pas de classe d'actifs). */
@@ -48,8 +50,12 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
         ? [{ label: "Placements", types: INVEST_TYPES as Choice[] }]
         : ALL_GROUPS;
 
-  const [label, setLabel] = useState("");
-  const [choice, setChoice] = useState<Choice>(groups[0].types[0]);
+  const first = groups[0].types[0];
+  // Le libellé part du type (« Livret A », « PEA ») et le suit tant qu'on n'y touche pas.
+  const defaultLabel = (c: Choice) => (section === "crypto" ? "Crypto" : choiceLabel(c));
+  const [choice, setChoice] = useState<Choice>(first);
+  const [label, setLabel] = useState(() => defaultLabel(first));
+  const [labelTouched, setLabelTouched] = useState(false);
   const [target, setTarget] = useState("");
   const [openingDate, setOpeningDate] = useState("");
   const [balance, setBalance] = useState("");
@@ -59,9 +65,18 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
 
   const isCrypto = section === "crypto" || choice === "crypto";
   const envelopeType: EnvelopeType = choice === "crypto" ? "other" : choice;
-  const holdsBalance = !isCrypto && LIVRET_TYPES.includes(envelopeType);
+  // Un compte sans lignes (livret, assurance-vie, PER, PEE) se crée avec son solde.
+  const holdsBalance = !isCrypto && !LINE_TYPES.includes(envelopeType);
+  const showDeposits = isCrypto || INVEST_TYPES.includes(envelopeType);
   const dated = DATED_TYPES.includes(envelopeType);
   const labelInvalid = label.trim() === "";
+  const pick = (c: Choice) => {
+    setChoice(c);
+    if (!labelTouched || label.trim() === "") {
+      setLabel(defaultLabel(c));
+      setLabelTouched(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -84,7 +99,8 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
       await reload();
       if (onCreated) {
         onCreated(created);
-        setLabel(""); setBalance(""); setTarget(""); setOpeningDate(""); setTotalDeposits("");
+        setLabel(defaultLabel(choice)); setLabelTouched(false);
+        setBalance(""); setTarget(""); setOpeningDate(""); setTotalDeposits("");
         setBusy(false);
         return;
       }
@@ -112,6 +128,10 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
     );
   }
 
+  // Entrée passe au champ suivant ; seul le dernier crée le compte.
+  const last = dated ? "date" : showDeposits ? "deposits" : "target";
+  const hint = (field: string) => (field === last ? "done" : "next");
+
   return (
     <Sheet
       open
@@ -127,14 +147,9 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
         </div>
       }
     >
-      <form id="account-form" className="pat-form" onSubmit={submit}>
-        <label className="pat-field">
-          <span>Libellé</span>
-          <input className="ui-input" type="text" autoComplete="off" placeholder="PEA Bourse Direct" value={label} onChange={(e) => setLabel(e.target.value)} />
-        </label>
-        <label className="pat-field">
-          <span>Type</span>
-          <select className="ui-input" value={choice} onChange={(e) => setChoice(e.target.value as Choice)}>
+      <form id="account-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
+        <Field label="Type">
+          <select className="ui-input" value={choice} onChange={(e) => pick(e.target.value as Choice)}>
             {groups.map((g) =>
               groups.length === 1 ? (
                 g.types.map((t) => <option key={t} value={t}>{choiceLabel(t)}</option>)
@@ -145,33 +160,44 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
               ),
             )}
           </select>
-        </label>
+        </Field>
+        <Field label="Libellé">
+          <input
+            className="ui-input"
+            type="text"
+            autoComplete="off"
+            enterKeyHint="next"
+            value={label}
+            aria-invalid={labelInvalid || undefined}
+            // Prérempli : taper remplace, tant qu'on n'y a pas touché.
+            onFocus={(e) => !labelTouched && e.currentTarget.select()}
+            onChange={(e) => {
+              setLabelTouched(true);
+              setLabel(e.target.value);
+            }}
+          />
+        </Field>
         {holdsBalance && (
-          <label className="pat-field">
-            <span>Solde actuel</span>
-            <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} placeholder="0" />
-          </label>
+          <Field label="Solde actuel">
+            <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} placeholder="0" enterKeyHint="next" />
+          </Field>
         )}
         <div className="pat-row2">
-          <label className="pat-field">
-            <span>Objectif (optionnel)</span>
-            <AmountInput className="ui-input" value={target} onChange={(raw) => setTarget(raw)} placeholder="0" />
-          </label>
-          {!holdsBalance && (
-            <label className="pat-field">
-              <span>Total versé (optionnel)</span>
-              <AmountInput className="ui-input" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} placeholder="Versements cumulés" />
-            </label>
+          <Field label="Objectif (optionnel)">
+            <AmountInput className="ui-input" value={target} onChange={(raw) => setTarget(raw)} placeholder="0" enterKeyHint={hint("target")} />
+          </Field>
+          {showDeposits && (
+            <Field label="Total versé (optionnel)">
+              <AmountInput className="ui-input" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} placeholder="Versements cumulés" enterKeyHint={hint("deposits")} />
+            </Field>
           )}
         </div>
         {dated && (
-          <label className="pat-field">
-            <span>{envelopeType === "pee" ? "Date d'adhésion" : "Date d'ouverture"}</span>
-            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
-            <span className="pat-field-hint">Elle fixe l'échéance fiscale ({envelopeType === "assurance_vie" ? "8 ans" : "5 ans"}).</span>
-          </label>
+          <Field label={envelopeType === "pee" ? "Date d'adhésion" : "Date d'ouverture"}>
+            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} enterKeyHint="done" />
+          </Field>
         )}
-        {error && <p className="pat-field-error" role="alert">{error}</p>}
+        {error && <p className="ui-field-error" role="alert">{error}</p>}
       </form>
     </Sheet>
   );
