@@ -9,8 +9,6 @@ import { parseAmount } from "../utils/parseAmount";
 import { AmountInput, Button, Callout, Sheet } from "./ui";
 import { accountPath } from "./shell/routes";
 import "./patrimoine/patrimoine.css";
-// Styles de champ partagés (.form-input…) d'écrans encore historiques.
-import "./form-fields.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
 const INVEST_TYPES: EnvelopeType[] = ["pea", "pea_pme", "cto", "per", "pee", "assurance_vie"];
@@ -132,11 +130,11 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
       <form id="account-form" className="pat-form" onSubmit={submit}>
         <label className="pat-field">
           <span>Libellé</span>
-          <input className="pat-input" type="text" autoComplete="off" placeholder="PEA Bourse Direct" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <input className="ui-input" type="text" autoComplete="off" placeholder="PEA Bourse Direct" value={label} onChange={(e) => setLabel(e.target.value)} />
         </label>
         <label className="pat-field">
           <span>Type</span>
-          <select className="pat-input" value={choice} onChange={(e) => setChoice(e.target.value as Choice)}>
+          <select className="ui-input" value={choice} onChange={(e) => setChoice(e.target.value as Choice)}>
             {groups.map((g) =>
               groups.length === 1 ? (
                 g.types.map((t) => <option key={t} value={t}>{choiceLabel(t)}</option>)
@@ -151,25 +149,25 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
         {holdsBalance && (
           <label className="pat-field">
             <span>Solde actuel</span>
-            <AmountInput className="pat-input" value={balance} onChange={(raw) => setBalance(raw)} placeholder="0" />
+            <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} placeholder="0" />
           </label>
         )}
         <div className="pat-row2">
           <label className="pat-field">
             <span>Objectif (optionnel)</span>
-            <AmountInput className="pat-input" value={target} onChange={(raw) => setTarget(raw)} placeholder="0" />
+            <AmountInput className="ui-input" value={target} onChange={(raw) => setTarget(raw)} placeholder="0" />
           </label>
           {!holdsBalance && (
             <label className="pat-field">
               <span>Total versé (optionnel)</span>
-              <AmountInput className="pat-input" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} placeholder="Versements cumulés" />
+              <AmountInput className="ui-input" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} placeholder="Versements cumulés" />
             </label>
           )}
         </div>
         {dated && (
           <label className="pat-field">
             <span>{envelopeType === "pee" ? "Date d'adhésion" : "Date d'ouverture"}</span>
-            <input className="pat-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
+            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
             <span className="pat-field-hint">Elle fixe l'échéance fiscale ({envelopeType === "assurance_vie" ? "8 ans" : "5 ans"}).</span>
           </label>
         )}
