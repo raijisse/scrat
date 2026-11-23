@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Card, Money, StackedBar, type BarKind } from "../ui";
 import { useMoney } from "../../utils/money";
 import { fmtPct } from "../../utils/format";
+import { fiscalitePath } from "../shell/routes";
 
 /**
  * Patrimoine (filtré), net de sortie après l'impôt latent estimé, et la
@@ -30,7 +31,7 @@ export function PatrimoineSummary({
           <Money value={total} currency={currency} className="pat-summary-net" />
         </div>
         {exitTax >= 0.5 && (
-          <Link to="/fiscalite" className="pat-summary-exit" title="Détail de l'impôt latent dans Fiscalité & foyer">
+          <Link to={fiscalitePath("sortie")} className="pat-summary-exit" title="Détail de l'impôt latent dans Fiscalité & foyer">
             <span className="label-micro">Net de sortie</span>
             <Money value={total - exitTax} currency={currency} />
             <small>après {money(exitTax, currency, { text: true })} d'impôt</small>

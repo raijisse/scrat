@@ -87,6 +87,8 @@ describe("FiscalitePage — vue foyer", () => {
   it("impôt latent par compte : PEA de plus de 5 ans aux prélèvements sociaux, CTO à la flat tax", () => {
     renderPage();
     const table = screen.getByRole("table", { name: /Impôt latent et valeur nette de sortie/ });
+    // Cible des liens « Net de sortie › » (accueil, patrimoine).
+    expect(table.closest("#sortie")).not.toBeNull();
     expect(within(table).getByText("PEA Bourse Direct")).toBeInTheDocument();
     expect(within(table).getByText(/PS · 18,6/)).toBeInTheDocument();
     expect(within(table).getByText(/Flat tax · 31,4/)).toBeInTheDocument();
@@ -140,6 +142,8 @@ describe("FiscalitePage — vue foyer", () => {
   it("« À surveiller » complet et échéances", () => {
     renderPage();
     expect(screen.getByText("À surveiller")).toBeInTheDocument();
+    // Cible de « À surveiller › Tout voir » (accueil).
+    expect(screen.getByText("À surveiller").closest("#surveiller")).not.toBeNull();
     expect(screen.getByText("PEA de Camille · 5 ans")).toBeInTheDocument();
   });
 

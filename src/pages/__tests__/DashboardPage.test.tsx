@@ -83,8 +83,8 @@ function scopeValue(kind: "foyer" | "camille"): ScopeValue {
 }
 
 function Where() {
-  const { pathname } = useLocation();
-  return <p data-testid="where">{pathname}</p>;
+  const { pathname, hash } = useLocation();
+  return <p data-testid="where">{pathname + hash}</p>;
 }
 
 function renderHome(kind: "foyer" | "camille" = "foyer") {
@@ -170,7 +170,8 @@ describe("Accueil — héros", () => {
     expect(norm(link.textContent)).toMatch(/Net de sortie 247 342 € · après 3 798 € d'impôt/);
     expect(link.textContent).not.toMatch(/latent|estimé/);
     fireEvent.click(link);
-    expect(screen.getByTestId("where")).toHaveTextContent("/fiscalite");
+    // La carte de l'impôt latent, pas le haut de la page.
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/fiscalite#sortie$/);
   });
 
   it("sans impôt latent, pas de lien de net de sortie", () => {
@@ -214,7 +215,7 @@ describe("Accueil — cartes", () => {
     const card = document.querySelector(".home-watch") as HTMLElement;
     expect(card.querySelectorAll(".ui-insights > li").length).toBeLessThanOrEqual(4);
     expect(within(card).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite");
+    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite#surveiller");
   });
 
   it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {
@@ -335,7 +336,7 @@ describe("Accueil — états vides et téléphone", () => {
     expect(screen.queryByText("Patrimoine", { selector: ".label-micro" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Tout" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Importer un CSV" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/reglages");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/reglages#donnees$/);
   });
 
   it("historique trop court : la courbe laisse place à une invitation", () => {

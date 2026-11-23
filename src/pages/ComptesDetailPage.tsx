@@ -1,12 +1,12 @@
-import { useMemo, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { invoke } from "../invoke-adapter";
 import {
   Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, useToast, type Kpi,
 } from "../components/ui";
-import { patrimoinePath } from "../components/shell/routes";
+import { patrimoinePath, readAccountTab, type AccountTab } from "../components/shell/routes";
 import { AccountEditModal } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { GeoDonut } from "../components/GeoDonut";
@@ -55,8 +55,6 @@ type Panel =
   | { kind: "edit" }
   | { kind: "delete" };
 
-type PhoneTab = "apercu" | "positions" | "operations";
-
 const PERIOD_PERF = { "1M": "m1", "3M": "m3", "1A": "y1" } as const;
 
 /**
@@ -75,7 +73,7 @@ export function ComptesDetailPage() {
   const phone = useIsPhone();
   const [period, setPeriod] = useState<EvoPeriod>("Tout");
   const [panel, setPanel] = useState<Panel>(null);
-  const [phoneTab, setPhoneTab] = useState<PhoneTab>("apercu");
+  const [params, setParams] = useSearchParams();
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
   // Zones en cours d'enregistrement, montrées aussitôt (null = retour à la table par défaut).
   const [savingZones, setSavingZones] = useState<Record<string, ZoneWeight[] | null>>({});
@@ -88,6 +86,30 @@ export function ComptesDetailPage() {
     [account, app.entries, app.allPositions, app.dividendsReceived, app.operations],
   );
   const operations = app.operations ?? [];
+
+  // Ouverture par l'adresse (recherche) : ?position= ouvre la feuille de la
+  // ligne, ?action=operation la feuille d'opération. Le paramètre est retiré
+  // en replace AVANT que la feuille s'ouvre : la feuille pose elle-même son
+  // entrée d'historique, la page n'en ajoute aucune.
+  const askedPosition = params.get("position");
+  const askedAction = params.get("action");
+  useEffect(() => {
+    if (!account || (askedPosition == null && askedAction == null)) return;
+    const line = askedPosition ? app.portfolios[account.id]?.lines.find((l) => l.position.id === askedPosition) : undefined;
+    // En foyer, l'opération vise le titulaire (writeTo, plus bas).
+    const canOperateNow = write.canWrite || (write.reason === "foyer" && !!splitScopedId(account.id));
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("position");
+      next.delete("action");
+      // Fermer la feuille laisse sur la liste qui porte la ligne.
+      if (line && phone) next.set("onglet", "positions");
+      return next;
+    }, { replace: true });
+    if (line) setPanel({ kind: "position", line });
+    else if (askedAction === "operation" && canOperateNow) setPanel({ kind: "op" });
+  }, [account, askedPosition, askedAction, app.portfolios, write.canWrite, write.reason, phone, setParams]);
+
   if (!account) return <Navigate to={patrimoinePath()} replace />;
 
   const id = account.id;
@@ -97,6 +119,17 @@ export function ComptesDetailPage() {
   const securities = holdsSecurities(account);
   const portfolio = app.portfolios[id] ?? null;
   const lines = portfolio?.lines ?? [];
+  // Onglet du téléphone dans l'adresse : revenir sur la fiche rouvre le même.
+  // Réécrit en replace, sans entrée d'historique.
+  const asked = readAccountTab(params);
+  const phoneTab: AccountTab = asked === "positions" && !securities ? "apercu" : asked;
+  const setPhoneTab = (t: AccountTab) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (t === "apercu") next.delete("onglet");
+      else next.set("onglet", t);
+      return next;
+    }, { replace: true });
   const cash = lastCash(id, app.entries, app.accounts);
   const balance = currentBalanceOf(account, app.projection?.per_account ?? []);
   const versed = versedNet(account, app.entries);
@@ -396,7 +429,7 @@ export function ComptesDetailPage() {
   return (
     <div className="pat-page">
       <PageHeader
-        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: GROUP_META[group].label, href: patrimoinePath({ groupe: group }) }, { label: account.label }]}
+        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: GROUP_META[group].label, href: patrimoinePath({ groupe: group }) }]}
         leading={<span className="acct-tile" aria-hidden="true"><Glyph name={GROUP_META[group].glyph} size={26} /></span>}
         title={account.label}
         chips={chips}
@@ -406,7 +439,7 @@ export function ComptesDetailPage() {
 
       {phone ? (
         <>
-          <Tabs<PhoneTab>
+          <Tabs<AccountTab>
             label="Sections du compte"
             value={phoneTab}
             onChange={setPhoneTab}

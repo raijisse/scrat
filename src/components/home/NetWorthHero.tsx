@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { PerfStat as PerfStatData } from "../../types";
 import type { GrowthPeriod, SplitParts } from "../../utils/growth";
 import { BenchmarkLine, Card, DeltaChip, Glyph, GrowthSplit, Money, PerfStat, Segmented, type SegmentedOption } from "../ui";
+import { fiscalitePath } from "../shell/routes";
 import { HOME_PERIODS } from "./homeModel";
 import "./NetWorthHero.css";
 
@@ -48,7 +49,7 @@ export function NetWorthHero(p: Props) {
   const hasSplit = p.parts !== null && (p.parts.delta !== 0 || p.parts.epargne !== 0 || p.parts.ajoutes !== 0 || p.parts.valorisation !== 0);
 
   const netLink = p.netExit && (
-    <Link to="/fiscalite" className="nwh-net">
+    <Link to={fiscalitePath("sortie")} className="nwh-net">
       Net de sortie <Money value={p.netExit.value} currency={p.currency} />
       <span aria-hidden="true"> · </span>
       après <Money value={p.netExit.tax} currency={p.currency} />{" "}

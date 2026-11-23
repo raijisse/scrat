@@ -76,6 +76,8 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
   it("en-tête : titre, titulaire, enveloppe, ouverture, plus de 5 ans", () => {
     renderAt("pea");
     expect(screen.getByRole("heading", { level: 1, name: "PEA Bourse Direct" })).toBeInTheDocument();
+    // Fil d'Ariane : les pages parentes seules, le titre n'y est pas répété.
+    expect(flat(screen.getByRole("navigation", { name: "Fil d'Ariane" }).textContent)).toBe("PatrimoineBourse");
     for (const t of ["Plan d'épargne en actions", "Ouvert le 15 mars 2021", "Plus de 5 ans"]) expect(screen.getByText(t)).toBeInTheDocument();
   });
 

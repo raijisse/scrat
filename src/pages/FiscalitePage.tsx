@@ -21,6 +21,7 @@ import {
   ceilingRows, deadlines, exitTax, exitTaxByType, householdShares, notOpened,
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
+import { FISCALITE_CARD } from "../components/shell/routes";
 import "../components/fiscal/fiscal.css";
 
 const EMPTY_PROJECTION: DashboardData["projection"] = { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null };
@@ -147,7 +148,7 @@ export function FiscalitePage() {
       <DeadlinesCard items={items} model={tl} />
 
       <div className="ui-grid ui-grid--eqh ui-grid--split">
-        <ExitTaxCard className="ui-span-7" summary={exit} members={members} foyer={isFoyer} currency={currency} />
+        <ExitTaxCard id={FISCALITE_CARD.sortie} className="ui-span-7" summary={exit} members={members} foyer={isFoyer} currency={currency} />
         {isFoyer && members.length > 1 ? (
           <HouseholdSharesCard
             className="ui-span-5"
@@ -169,7 +170,7 @@ export function FiscalitePage() {
         )}
       </div>
 
-      <Card>
+      <Card id={FISCALITE_CARD.surveiller}>
         <CardHeader title="À surveiller" />
         <InsightList items={insights} currency={currency} empty="Rien à signaler." />
       </Card>

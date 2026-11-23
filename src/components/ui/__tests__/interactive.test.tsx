@@ -273,11 +273,11 @@ describe("Sheet — dialogue, focus piégé, Échap, restitution", () => {
 });
 
 describe("PageHeader", () => {
-  it("un h1, le fil d'Ariane (dernier élément = page courante), les actions", () => {
+  it("un h1, le fil d'Ariane des pages parentes (le titre dit la page courante), les actions", () => {
     render(
       <MemoryRouter>
         <PageHeader
-          crumbs={[{ label: "Patrimoine", href: "/patrimoine" }, { label: "PEA Bourse Direct" }]}
+          crumbs={[{ label: "Patrimoine", href: "/patrimoine" }, { label: "Bourse", href: "/patrimoine?groupe=bourse" }]}
           title="PEA Bourse Direct"
           chips={<span>Camille</span>}
           actions={<button>Mettre à jour</button>}
@@ -286,8 +286,15 @@ describe("PageHeader", () => {
     );
     expect(screen.getByRole("heading", { level: 1, name: "PEA Bourse Direct" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Fil d'Ariane" });
-    expect(nav.querySelector("a")).toHaveAttribute("href", "/patrimoine");
-    expect(nav.querySelector("[aria-current='page']")?.textContent).toBe("PEA Bourse Direct");
+    expect([...nav.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Patrimoine", "/patrimoine"],
+      ["Bourse", "/patrimoine?groupe=bourse"],
+    ]);
+    // Le titre n'est pas répété dans le fil.
+    expect(nav.textContent).not.toContain("PEA Bourse Direct");
+    // Au téléphone (CSS), seul le parent direct reste, précédé de « ‹ ».
+    expect(nav.querySelector(".ui-crumbs-back")).not.toBeNull();
+    expect(nav.querySelector(".ui-crumbs-parent")?.textContent).toBe("Bourse");
     expect(screen.getByRole("button", { name: "Mettre à jour" })).toBeInTheDocument();
   });
 

@@ -16,6 +16,7 @@ import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
 import { DueCard } from "../components/home/DueCard";
+import { fiscalitePath, reglagesPath } from "../components/shell/routes";
 import { useIsReader } from "../utils/access";
 import {
   addedEvents,
@@ -197,7 +198,7 @@ export function DashboardPage() {
                 <Button variant="primary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked}>
                   Ajouter un compte
                 </Button>
-                <Button variant="secondary" icon="upload" onClick={() => navigate("/reglages")}>
+                <Button variant="secondary" icon="upload" onClick={() => navigate(reglagesPath("donnees"))}>
                   Importer un CSV
                 </Button>
               </div>
@@ -281,7 +282,7 @@ export function DashboardPage() {
         {dueCard}
         <PointCta summary={point} names={memberNames} today={today} />
         <h2 className="ui-section-title">
-          À surveiller <SeeAllLink to="/fiscalite">Tout voir</SeeAllLink>
+          À surveiller <SeeAllLink to={fiscalitePath("surveiller")}>Tout voir</SeeAllLink>
         </h2>
         <WatchCard items={insights} currency={currency} phone />
         {envelopes.length > 0 && <h2 className="ui-section-title">Répartition</h2>}

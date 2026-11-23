@@ -92,6 +92,8 @@
 }
 
 .palette-kind {
+  flex: none;
+  white-space: nowrap;
   font-family: var(--font-num);
   font-size: var(--fs-1);
   letter-spacing: 0.09em;
