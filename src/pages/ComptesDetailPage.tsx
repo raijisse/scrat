@@ -302,9 +302,14 @@ export function ComptesDetailPage() {
   // appareil avant (reprises par useLegacyZoneMigration), puis la table.
   const legacy = loadOverrides();
   const migrated = loadMigrated();
-  const resolve = (t: string): ZoneWeight[] => {
+  /** Zones propres au titulaire (null : la table par défaut). */
+  const ownZones = (t: string): ZoneWeight[] | null => {
     const own = t in savingZones ? savingZones[t] : app.tickerZones[tickerZoneKey(isFoyer, ownerId, t)] ?? legacyZones(legacy, migrated, ownerId, t);
-    return resolveZones(t, own?.length ? { [t]: own } : {});
+    return own?.length ? own : null;
+  };
+  const resolve = (t: string): ZoneWeight[] => {
+    const own = ownZones(t);
+    return resolveZones(t, own ? { [t]: own } : {});
   };
   const saveZones = async (t: string, zones: ZoneWeight[] | null) => {
     setSavingZones((m) => ({ ...m, [t]: zones }));
@@ -349,6 +354,7 @@ export function ComptesDetailPage() {
           key={editingTicker}
           ticker={editingTicker}
           current={resolve(editingTicker)}
+          canReset={ownZones(editingTicker) != null}
           onSave={(t: string, w: ZoneWeight[]) => void saveZones(t, w)}
           onReset={(t: string) => void saveZones(t, null)}
           onClose={() => setEditingTicker(null)}
