@@ -141,6 +141,12 @@ describe.each(THEMES)("charte — thème %s", (_theme, T) => {
     expect(ratio(T["violet-strong"], T["bg-card"])).toBeGreaterThanOrEqual(4.5);
   });
 
+  // Pastille et bouton survolé du bandeau « à classer » : #0a0a0f en dur sur
+  // l'ambre du clair tombait à 3.41:1, en 10 px gras.
+  it("--amber-on est lisible sur un aplat --amber (bandeau à classer)", () => {
+    expect(ratio(T["amber-on"], T["amber"])).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("--red-on est lisible sur un aplat --red (bouton Supprimer)", () => {
     expect(ratio(T["red-on"], T["red"])).toBeGreaterThanOrEqual(4.5);
   });

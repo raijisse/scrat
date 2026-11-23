@@ -258,6 +258,9 @@
   --red: #CF2222;
   /* Ce qui se pose SUR un aplat --red (bouton Supprimer) : 5.38:1. */
   --red-on: #FFFFFF;
+  /* … SUR un aplat --amber (pastille du bandeau à classer) : 5.78:1. Le
+     #0a0a0f en dur qu'il remplace tombait à 3.41:1 sur cet ambre. */
+  --amber-on: #FFFFFF;
   --cyan: #0E7490;
 
   /* Fond d'alerte (bandeau à traiter) : --amber y garde 5.27:1. */
@@ -382,6 +385,8 @@
   --red: #F87171;
   /* Sombre et non blanc : 6.74:1, contre 2.77:1 pour du blanc. */
   --red-on: #15101F;
+  /* Sur l'ambre clair du sombre : 11.17:1. */
+  --amber-on: #15101F;
   --cyan: #22D3EE;
 
   --amber-soft-bg: rgba(251, 191, 36, 0.10);
