@@ -63,6 +63,7 @@ let phone = false;
 vi.mock("../../platform", async (orig) => ({ ...(await orig<typeof import("../../platform")>()), useIsPhone: () => phone }));
 
 import { DashboardPage } from "../DashboardPage";
+import { resetSeenInsights } from "../../utils/seenInsights";
 
 const setScope = vi.fn().mockResolvedValue(undefined);
 function scopeValue(kind: "foyer" | "camille"): ScopeValue {
@@ -102,6 +103,9 @@ function renderHome(kind: "foyer" | "camille" = "foyer") {
   );
 }
 
+/** Appels hors lecture des alertes vues (relue à chaque arrivée sur l'accueil). */
+const dataCalls = () => invokeMock.mock.calls.filter(([cmd]) => cmd !== "get_seen_insights");
+
 // <Money> isole le « € » dans son propre span : on remet l'espace pour lire le texte.
 const norm = (s: string | null | undefined) => (s ?? "").replace(/[\u202f\u00a0]/g, " ").replace(/(\d)€/g, "$1 €");
 
@@ -109,6 +113,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-11T12:00:00"));
   localStorage.clear();
+  resetSeenInsights();
   reload.mockClear();
   setScope.mockClear();
   invokeMock.mockReset();
@@ -218,6 +223,22 @@ describe("Accueil — cartes", () => {
     expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite#surveiller");
   });
 
+  it("« À surveiller » : une alerte déjà ouverte quitte l'accueil, la suivante prend sa place ; en ouvrir une la note vue", async () => {
+    invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string; add?: string[] }) => {
+      if (cmd === "get_seen_insights") return { seen: { "ceiling-full:sam:lep": "2026-11-01" } };
+      if (cmd === "mark_insights_seen") return { seen: { "ceiling-full:sam:lep": "2026-11-01", [args!.add![0]]: "2026-11-11" } };
+      return cmd === "get_all_data" ? (args?.profileId === "sam" ? sam : camille) : null;
+    });
+    renderHome();
+    const card = document.querySelector(".home-watch") as HTMLElement;
+    await waitFor(() => expect(within(card).queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
+    // L'action attendue reste ; la 5e alerte remonte.
+    expect(within(card).getByText(/soldes datent de plus de 2 mois/)).toBeInTheDocument();
+    expect(within(card).getByText(/Livret A de Camille rempli à/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByText(/Livret A de Camille rempli à/));
+    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["ceiling-near:camille:livret-a"], remove: [] });
+  });
+
   it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {
     renderHome();
     const card = document.querySelector(".alloc") as HTMLElement;
@@ -260,7 +281,7 @@ describe("Accueil — périmètre profil", () => {
     const card = document.querySelector(".goals") as HTMLElement;
     expect(within(card).getByText("Ton objectif")).toBeInTheDocument();
     expect(card.querySelector(".ui-callout")).toBeNull();
-    expect(invokeMock).not.toHaveBeenCalled();
+    expect(dataCalls()).toEqual([]);
   });
 
   it("classe un avoir sans classe directement", async () => {
@@ -299,7 +320,7 @@ describe("Accueil — à confirmer", () => {
     const card = screen.getByRole("heading", { name: /À confirmer/ }).closest("section")!;
     fireEvent.click(within(card).getByRole("button", { name: "Confirmer" }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
-    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(dataCalls()).toHaveLength(1);
     expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "dca", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } });
   });
 });

@@ -645,6 +645,7 @@ mod tests {
         let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(written["schema_version"], SCHEMA_VERSION);
         assert_eq!(written["ticker_zones"], serde_json::json!({}));
+        assert_eq!(written["seen_insights"], serde_json::json!({}));
         assert_eq!(written["plans"], serde_json::json!([]));
         assert_eq!(written["plan_occurrences"], serde_json::json!([]));
         let mut again = s.load_data("eva").unwrap();

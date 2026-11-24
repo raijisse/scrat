@@ -89,6 +89,8 @@ export function createWebApiInvoke(
     set_projection_interest: (args) => api.setProjectionInterest(_currentProfile, args.enabled, args.rate),
     set_pace_override: (args) => api.setPaceOverride(_currentProfile, args.accountId, args.month, args.included),
     set_ticker_zones: (args) => api.setTickerZones(args.profileId || _currentProfile, args.ticker, args.zones),
+    get_seen_insights: (args) => api.getSeenInsights(args.profileId),
+    mark_insights_seen: (args) => api.markInsightsSeen(args.profileId, args.add ?? [], args.remove ?? []),
     set_account_envelope: (args) =>
       api.setAccountEnvelope(_currentProfile, args.accountId, args.envelopeType, args.openingDate ?? null),
     set_position_asset_class: (args) =>

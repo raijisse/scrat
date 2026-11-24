@@ -406,7 +406,8 @@ pub struct Operation {
 /// d'un relevé facultatif.
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
-pub const SCHEMA_VERSION: u32 = 5;
+/// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
+pub const SCHEMA_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -461,6 +462,10 @@ pub struct AppData {
     /// la table par défaut du front.
     #[serde(default)]
     pub ticker_zones: BTreeMap<String, Vec<ZoneWeight>>,
+    /// Alertes « À surveiller » déjà ouvertes par cette personne (v6) : clé
+    /// stable de l'alerte → date de première ouverture (`AAAA-MM-JJ`).
+    #[serde(default)]
+    pub seen_insights: BTreeMap<String, String>,
 }
 
 fn default_property_share() -> f64 {
@@ -510,6 +515,7 @@ impl AppData {
             plans: vec![],
             plan_occurrences: vec![],
             ticker_zones: BTreeMap::new(),
+            seen_insights: BTreeMap::new(),
         }
     }
 
@@ -546,6 +552,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 2 → 3: no loan yet, and every stored `crd` is a number (Some).
     // 3 → 4: no recurring plan yet (serde defaults).
     // 4 → 5: no zone entered yet (serde defaults).
+    // 5 → 6: no alert seen yet (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1134,8 +1141,17 @@ mod tests {
         let v4 = r#"{"schema_version":4,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","plans":[]}"#;
         let mut d: AppData = serde_json::from_str(v4).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 5);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.ticker_zones.is_empty());
+    }
+
+    #[test]
+    fn a_v5_data_file_reads_as_v6_without_seen_insights() {
+        let v5 = r#"{"schema_version":5,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","ticker_zones":{}}"#;
+        let mut d: AppData = serde_json::from_str(v5).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 6);
+        assert!(d.seen_insights.is_empty());
     }
 
     #[test]

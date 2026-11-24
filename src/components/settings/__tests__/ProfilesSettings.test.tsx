@@ -30,6 +30,17 @@ beforeEach(() => {
 const row = (name: string) => screen.getByTestId(`profile-row-${name}`);
 
 describe("ProfilesSettings", () => {
+  it("« Cet appareil » : la personne de l'appareil, qui ne suit pas le profil ouvert", () => {
+    localStorage.setItem("scrat:deviceOwner", "bob");
+    render(<ProfilesSettings />);
+    const select = screen.getByLabelText("Cet appareil") as HTMLSelectElement;
+    expect(select.value).toBe("bob");
+    fireEvent.change(select, { target: { value: "alice" } });
+    expect(localStorage.getItem("scrat:deviceOwner")).toBe("alice");
+    expect(select.value).toBe("alice");
+    localStorage.clear();
+  });
+
   it("liste les profils et signale celui qui est ouvert", () => {
     render(<ProfilesSettings />);
     expect(within(row("alice")).getByText("Alice")).toBeInTheDocument();

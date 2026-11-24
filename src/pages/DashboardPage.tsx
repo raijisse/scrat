@@ -29,7 +29,8 @@ import {
   periodComplement,
   pointSummary,
 } from "../components/home/homeModel";
-import { buildInsights } from "../utils/alerts";
+import { buildInsights, unseenInsights } from "../utils/alerts";
+import { useForgetEndedInsights, useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
 import {
   apportsSeries,
@@ -105,16 +106,24 @@ export function DashboardPage() {
     [accounts, entries, properties, propertyUpdates, today],
   );
   const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
-  const insights = useMemo(
+  // Toutes les alertes (pour oublier les « vu » d'une situation finie), puis
+  // l'accueil sans celles que la personne de l'appareil a déjà ouvertes.
+  const allInsights = useMemo(
     () =>
       buildInsights(
         {
           accounts, entries, positions: allPositions, envelope_summaries: envelopeSummaries, maturities,
           ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION, plans,
         },
-        { today, profiles, limit: isPhone ? 3 : 4, profileId: currentProfile },
+        { today, profiles, profileId: currentProfile },
       ),
-    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, isPhone, currentProfile],
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile],
+  );
+  const seenInsights = useSeenInsights();
+  useForgetEndedInsights(allInsights, seenInsights);
+  const insights = useMemo(
+    () => unseenInsights(allInsights, seenInsights.seen).slice(0, isPhone ? 3 : 4),
+    [allInsights, seenInsights.seen, isPhone],
   );
   const envelopes = useMemo(
     () => envelopeRows(accounts, projection?.per_account ?? [], netWorth?.total_equity ?? 0),
@@ -284,7 +293,7 @@ export function DashboardPage() {
         <h2 className="ui-section-title">
           À surveiller <SeeAllLink to={fiscalitePath("surveiller")}>Tout voir</SeeAllLink>
         </h2>
-        <WatchCard items={insights} currency={currency} phone />
+        <WatchCard items={insights} currency={currency} phone onOpen={seenInsights.markSeen} />
         {envelopes.length > 0 && <h2 className="ui-section-title">Répartition</h2>}
         {allocationCard()}
         <h2 className="ui-section-title">
@@ -315,7 +324,7 @@ export function DashboardPage() {
         {b && <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} className="ui-span-7" />}
         <div className={`ui-stack home-side ${b ? "ui-span-5" : "ui-span-12"}`}>
           <PointCta summary={point} names={memberNames} today={today} />
-          <WatchCard items={insights} currency={currency} />
+          <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} />
         </div>
       </div>
       <div className="ui-grid ui-grid--split ui-grid--eqh">

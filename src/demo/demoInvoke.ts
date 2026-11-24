@@ -256,6 +256,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   const data: Record<string, DashboardData> = clone(seed.data);
   let households: Household[] = clone(Object.values(seed.data)[0]?.households ?? []);
   let shares: ShareLink[] = [];
+  const seenInsights: Record<string, Record<string, string>> = {};
   let current = profiles[0]?.id ?? "";
   let seq = 0;
   const newId = () => `demo-${Date.now().toString(36)}-${++seq}`;
@@ -1670,6 +1671,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       return true;
     },
 
+    // Alertes vues, par personne : en mémoire, comme le reste de la démo.
+    get_seen_insights: ({ profileId }) => ({ seen: { ...(seenInsights[profileId] ?? {}) } }),
+    mark_insights_seen: ({ profileId, add = [], remove = [] }) => {
+      const next = { ...(seenInsights[profileId] ?? {}) };
+      for (const k of remove) delete next[k];
+      for (const k of add) next[k] ??= today();
+      seenInsights[profileId] = next;
+      return { seen: { ...next } };
+    },
     set_ticker_zones: ({ profileId, ticker, zones }) => {
       const d = profileData(profileId || current);
       const next = { ...(d.ticker_zones ?? {}) };

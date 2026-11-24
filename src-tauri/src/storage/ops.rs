@@ -13,7 +13,7 @@ use super::model::{
 };
 use super::store::{write_with, Store};
 use chrono::{NaiveDate, Utc};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 // --- Fiscal households ---
@@ -600,6 +600,43 @@ pub fn set_ticker_zones(store: &dyn Store, profile: &str, ticker: &str, zones: V
         }
         data.modified_at = Utc::now();
         Ok(())
+    })
+}
+
+/// Alertes « À surveiller » vues (ou plus vues) par cette personne, en une
+/// écriture : retire `remove`, puis ajoute `add` à la date `today` sauf si
+/// déjà vue (la première date est gardée). Une clé à la fois ajoutée et
+/// retirée reste vue. Rien n'est écrit si rien ne change. Rend les alertes
+/// vues après l'écriture.
+pub fn mark_insights(
+    store: &dyn Store,
+    profile: &str,
+    add: Vec<String>,
+    remove: Vec<String>,
+    today: NaiveDate,
+) -> Result<BTreeMap<String, String>, StorageError> {
+    for keys in [&add, &remove] {
+        if keys.len() > 200 {
+            return Err(StorageError::Invalid("Trop d'alertes en un appel".into()));
+        }
+        if keys.iter().any(|k| k.is_empty() || k.len() > 200 || k.chars().any(char::is_control)) {
+            return Err(StorageError::Invalid("Clé d'alerte vide, trop longue ou illisible".into()));
+        }
+    }
+    write_with(store, |uow| {
+        let mut seen = uow.data(profile)?.seen_insights.clone();
+        for key in &remove {
+            seen.remove(key);
+        }
+        for key in add {
+            seen.entry(key).or_insert_with(|| today.to_string());
+        }
+        if seen != uow.data(profile)?.seen_insights {
+            let data = uow.data_mut(profile)?;
+            data.seen_insights = seen.clone();
+            data.modified_at = Utc::now();
+        }
+        Ok(seen)
     })
 }
 

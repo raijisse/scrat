@@ -28,6 +28,10 @@ export interface Insight {
   body: RichText;
   /** Route cible : /fiscalite, /patrimoine/:id, /point. */
   href: string;
+  /** Alerte de situation (plafond, échéance) : clé de son « vu », titulaire
+   *  nommé (« ceiling-full:eva:livret-a »). Absente pour une action attendue
+   *  (PER, relevés) : elle reste jusqu'à ce que l'action soit faite. */
+  seenKey?: string;
 }
 
 export interface InsightOptions {
@@ -131,6 +135,12 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   const profiles = opts.profiles ?? [];
   const byId = new Map(data.accounts.map((a) => [a.id, a]));
   const name = (id: string, fallback: string) => accountName(byId.get(id) ?? { id, label: fallback }, profiles);
+  const self = opts.profileId ?? "";
+  // Clé du « vu » : le titulaire toujours nommé, en vue perso comme en foyer.
+  const seen = (kind: string, subject: string) => {
+    const q = ownerOf(subject) ? subject : self ? `${self}:${subject}` : "";
+    return q ? { seenKey: `${kind}:${q}` } : {};
+  };
   const out: Ranked[] = [];
 
   // 1 · Plafonds réglementés atteints, et l'enveloppe du même titulaire qui a
@@ -152,6 +162,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body,
       href: acctHref(e.account_id),
       rank: 10,
+      ...seen("ceiling-full", e.account_id),
     });
   }
 
@@ -240,6 +251,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const pct = (used / PEA_PME_COMBINED_CEILING) * 100;
     if (pct < NEAR_FULL_PCT) continue;
     const who = owner ? profiles.find((p) => p.id === owner)?.name : undefined;
+    const holder = owner || self;
     out.push({
       id: `pea-pme:${owner || "self"}`,
       tone: pct >= 100 ? "warn" : "info",
@@ -249,6 +261,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: [{ money: used }, " versés sur ", { money: PEA_PME_COMBINED_CEILING }],
       href: "/fiscalite",
       rank: 35,
+      // Le niveau dans la clé : vu à 92 %, l'alerte revient une fois plein.
+      ...(holder ? { seenKey: `pea-pme:${holder}#${pct >= 100 ? "full" : "near"}` } : {}),
     });
   }
 
@@ -274,6 +288,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
           : pea ? ["Puis gains exonérés d'impôt sur le revenu"] : [],
         href: acctHref(m.account_id),
         rank: 50,
+        ...seen("maturity-soon", m.account_id),
       });
     } else if (m.matured && daysBetween(m.maturity_date, today) <= RECENT_MATURITY_DAYS && m.maturity_date <= today) {
       out.push({
@@ -286,6 +301,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
           : pea ? ["Gains exonérés d'impôt sur le revenu"] : [],
         href: acctHref(m.account_id),
         rank: 70,
+        ...seen("maturity-done", m.account_id),
       });
     }
   }
@@ -309,11 +325,34 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body,
       href: acctHref(e.account_id),
       rank: 60,
+      ...seen("ceiling-near", e.account_id),
     });
   }
 
   const sorted = out.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone] || a.rank - b.rank);
   return (opts.limit ? sorted.slice(0, opts.limit) : sorted).map(({ rank: _rank, ...i }) => i);
+}
+
+/** Profil titulaire d'une clé de « vu » (« ceiling-full:eva:livret-a » → « eva »). */
+export function seenKeyOwner(key: string): string {
+  return key.slice(key.indexOf(":") + 1).split(/[:#]/)[0];
+}
+
+/** Sans les alertes de situation déjà vues ; les actions attendues restent. */
+export function unseenInsights(items: Insight[], seen: ReadonlySet<string>): Insight[] {
+  return seen.size === 0 ? items : items.filter((i) => !i.seenKey || !seen.has(i.seenKey));
+}
+
+/**
+ * Clés vues dont la situation a pris fin : leur titulaire est chargé et
+ * l'alerte n'est plus calculée (livret vidé, échéance passée). À oublier :
+ * si la situation revient, l'alerte se signale à nouveau. `items` = la liste
+ * complète, sans limite.
+ */
+export function endedSeenKeys(seen: Iterable<string>, items: Insight[], loadedProfiles: readonly string[]): string[] {
+  const live = new Set(items.map((i) => i.seenKey).filter(Boolean));
+  const loaded = new Set(loadedProfiles);
+  return [...seen].filter((k) => !live.has(k) && loaded.has(seenKeyOwner(k)));
 }
 
 /** Les plafonds d'un compte, pour une jauge (helper partagé avec les pages). */

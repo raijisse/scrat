@@ -81,6 +81,14 @@ struct SetTickerZonesPayload {
 }
 
 #[derive(Deserialize)]
+struct MarkInsightsPayload {
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    remove: Vec<String>,
+}
+
+#[derive(Deserialize)]
 struct SetProjectionInterestPayload {
     enabled: bool,
     rate: f64,
@@ -640,6 +648,29 @@ async fn post_ticker_zones(
     require_owner(scope)?;
     storage::ops::set_ticker_zones(&*ctx.store, &profile, &payload.ticker, payload.zones).map_err(storage_err)?;
     Ok(Json(true))
+}
+
+/// Alertes « À surveiller » déjà ouvertes par cette personne (clé → date).
+async fn get_seen_insights(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let data = ctx.store.load_data(&profile).map_err(storage_err)?;
+    Ok(Json(serde_json::json!({ "seen": data.seen_insights })))
+}
+
+async fn post_seen_insights(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(payload): Json<MarkInsightsPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let seen = storage::ops::mark_insights(&*ctx.store, &profile, payload.add, payload.remove, today).map_err(storage_err)?;
+    Ok(Json(serde_json::json!({ "seen": seen })))
 }
 
 async fn post_projection_interest(
@@ -1286,6 +1317,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/pace-override/{profile}", post(post_pace_override))
         .route("/api/ticker-zones/{profile}", post(post_ticker_zones))
+        .route("/api/seen-insights/{profile}", get(get_seen_insights).post(post_seen_insights))
         .route("/api/projection-interest/{profile}", post(post_projection_interest))
         .route("/api/account-envelope/{profile}", post(post_account_envelope))
         .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
@@ -2266,6 +2298,61 @@ mod tests {
         let (status, _) = call(owner_req("POST", "/api/ticker-zones/regis", r#"{"ticker":"DCAM.PA","zones":[]}"#)).await;
         assert_eq!(status, StatusCode::OK);
         assert!(t.store().load_data("regis").unwrap().ticker_zones.is_empty(), "liste vide : zones effacées");
+    }
+
+    #[tokio::test]
+    async fn seen_insights_routes_read_and_mark_for_the_owner_only() {
+        let t = TestServer::new("seen-insights-http");
+        known_profile(&t, "regis");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                let text = body_text(resp).await;
+                (status, serde_json::from_str::<serde_json::Value>(&text).unwrap_or(serde_json::Value::String(text)))
+            }
+        };
+        let uri = "/api/seen-insights/regis";
+        let today = Local::now().date_naive().to_string();
+
+        let (status, body) = call(owner_req("GET", uri, "")).await;
+        assert_eq!((status, &body), (StatusCode::OK, &serde_json::json!({ "seen": {} })), "rien de vu");
+
+        let (status, body) = call(owner_req("POST", uri, r#"{"add":["pace:pea","plafond:livret-a"]}"#)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let both = serde_json::json!({ "seen": { "pace:pea": today, "plafond:livret-a": today } });
+        assert_eq!(body, both, "rend l'état après écriture");
+        assert_eq!(call(owner_req("GET", uri, "")).await.1, both, "vu sur un autre appareil");
+
+        let (status, body) = call(owner_req("POST", uri, r#"{"remove":["plafond:livret-a"]}"#)).await;
+        assert_eq!((status, &body), (StatusCode::OK, &serde_json::json!({ "seen": { "pace:pea": today } })));
+        let (status, body) = call(owner_req("POST", uri, "{}")).await;
+        assert_eq!((status, &body), (StatusCode::OK, &serde_json::json!({ "seen": { "pace:pea": today } })), "corps vide");
+
+        let before = t.store().load_data("regis").unwrap().seen_insights;
+        let long = format!(r#"{{"add":["{}"]}}"#, "x".repeat(201));
+        for bad in [r#"{"add":[""]}"#, r#"{"remove":["a\u0000b"]}"#, long.as_str()] {
+            assert_eq!(call(owner_req("POST", uri, bad)).await.0, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        assert_eq!(call(owner_req("POST", uri, r#"{"add":"pace"}"#)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Lien de partage : ni lecture ni écriture (propriétaire seulement).
+        assert_eq!(call(get_as(uri, &share.token)).await.0, StatusCode::FORBIDDEN, "lecture réservée");
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::from(r#"{"add":["x"]}"#))
+            .unwrap();
+        assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "lien en lecture seule");
+        assert_eq!(t.store().load_data("regis").unwrap().seen_insights, before, "refus : rien d'écrit");
+
+        assert_eq!(call(owner_req("GET", "/api/seen-insights/inconnu", "")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(owner_req("POST", "/api/seen-insights/inconnu", r#"{"add":["x"]}"#)).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

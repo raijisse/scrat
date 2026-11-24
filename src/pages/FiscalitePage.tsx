@@ -3,6 +3,7 @@ import { useAppData } from "../AppDataContext";
 import { joinNames, useScope } from "../ScopeContext";
 import { useIsPhone } from "../platform";
 import { buildInsights } from "../utils/alerts";
+import { useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
 import { fmtNumber, fmtPct } from "../utils/format";
 import { useMoney } from "../utils/money";
@@ -77,6 +78,8 @@ export function FiscalitePage() {
   const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
   const tl = timeline(items, today, hasPer);
   const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles, profileId: profileId || undefined });
+  // « Tout voir » garde tout ; ouvrir une alerte ici la retire aussi de l'accueil.
+  const { markSeen } = useSeenInsights();
   // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
   const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
 
@@ -172,7 +175,7 @@ export function FiscalitePage() {
 
       <Card id={FISCALITE_CARD.surveiller}>
         <CardHeader title="À surveiller" />
-        <InsightList items={insights} currency={currency} empty="Rien à signaler." />
+        <InsightList items={insights} currency={currency} empty="Rien à signaler." onOpen={markSeen} />
       </Card>
 
       {editing && (

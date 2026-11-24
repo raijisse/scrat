@@ -17,9 +17,11 @@ export function SeeAllLink({ to, children }: { to: string; children: string }) {
  * « À surveiller » : quelques alertes déterministes (buildInsights), ambre
  * quand une action est attendue. Au plus 4 sur bureau, 3 au téléphone.
  */
-export function WatchCard({ items, currency, phone, className }: { items: Insight[]; currency: string; phone?: boolean; className?: string }) {
+export function WatchCard({
+  items, currency, phone, className, onOpen,
+}: { items: Insight[]; currency: string; phone?: boolean; className?: string; onOpen?: (item: Insight) => void }) {
   const list = (
-    <InsightList items={items} currency={currency} empty="Rien à signaler." />
+    <InsightList items={items} currency={currency} empty="Rien à signaler." onOpen={onOpen} />
   );
   if (phone) return <Card className={className ? `home-watch ${className}` : "home-watch"}>{list}</Card>;
   return (

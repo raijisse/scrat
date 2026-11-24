@@ -2,7 +2,9 @@ import { useState } from "react";
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import { useOffline } from "../../utils/offline";
+import { useDeviceOwner } from "../../utils/seenInsights";
 import { Avatar, Button, Card, CardHeader, Chip, Field } from "../ui";
+import { SettingRow } from "./SettingRow";
 import "./settings-panels.css";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -15,6 +17,7 @@ export function ProfilesSettings() {
   // Defaults: tolerate partial contexts (tests, future shells).
   const { profiles = [], currentProfile = "", households = [], refreshProfiles, createProfile } = useAppData();
   const offline = useOffline();
+  const { owner, setOwner } = useDeviceOwner();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -149,6 +152,18 @@ export function ProfilesSettings() {
         </Field>
         <Button type="submit" variant="secondary" icon="plus" disabled={locked || !addName.trim()}>Ajouter</Button>
       </form>
+      {profiles.length > 1 && owner && (
+        // La personne de l'appareil : ses alertes ouvertes ne quittent que son accueil.
+        <SettingRow label="Cet appareil" htmlFor="device-owner" info="Une alerte ouverte ici disparaît seulement pour cette personne.">
+          <select id="device-owner" className="ui-input" value={owner} onChange={(e) => setOwner(e.target.value)}>
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+      )}
       {offline && <p className="set-note">Hors ligne : les profils ne peuvent pas être modifiés pour l'instant.</p>}
       {error && <p className="set-error" role="alert">{error}</p>}
       {notice && <p className="set-ok" role="status">{notice}</p>}

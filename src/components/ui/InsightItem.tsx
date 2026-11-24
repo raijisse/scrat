@@ -19,9 +19,11 @@ interface Props {
   /** Contrôle en pied (« Renseigner »). Ignoré si `href` (lien imbriqué). */
   action?: ReactNode;
   href?: string;
+  /** Ouverture de l'élément (lien suivi) : sert à noter l'alerte comme vue. */
+  onOpen?: () => void;
 }
 
-export function InsightItem({ tone, icon, title, body, action, href }: Props) {
+export function InsightItem({ tone, icon, title, body, action, href, onOpen }: Props) {
   const inRouter = useInRouterContext();
   const content = (
     <>
@@ -38,11 +40,11 @@ export function InsightItem({ tone, icon, title, body, action, href }: Props) {
   );
   if (href) {
     return inRouter ? (
-      <Link to={href} className="ui-insight ui-insight--link">
+      <Link to={href} className="ui-insight ui-insight--link" onClick={onOpen}>
         {content}
       </Link>
     ) : (
-      <a href={href} className="ui-insight ui-insight--link">
+      <a href={href} className="ui-insight ui-insight--link" onClick={onOpen}>
         {content}
       </a>
     );
@@ -65,10 +67,13 @@ export function InsightList({
   items,
   empty,
   currency,
+  onOpen,
 }: {
   items: Insight[];
   empty?: ReactNode;
   currency?: string;
+  /** Élément ouvert (voir useSeenInsights). */
+  onOpen?: (item: Insight) => void;
 }) {
   if (items.length === 0) return empty ? <div className="ui-insight-empty">{empty}</div> : null;
   return (
@@ -81,6 +86,7 @@ export function InsightList({
             title={<RichText parts={i.title} currency={currency} />}
             body={i.body.length > 0 ? <RichText parts={i.body} currency={currency} /> : undefined}
             href={i.href}
+            onOpen={onOpen ? () => onOpen(i) : undefined}
           />
         </li>
       ))}

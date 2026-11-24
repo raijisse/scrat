@@ -75,6 +75,10 @@ export interface CommandMap {
   set_pace_override: { accountId: string; month: string; included: boolean };
   /** Zones d'un ticker pour le profil ; `zones: []` les efface (table par défaut). */
   set_ticker_zones: { profileId?: string; ticker: string; zones: ZoneWeight[] };
+  /** Alertes « À surveiller » déjà ouvertes par une personne : clé → date. */
+  get_seen_insights: { profileId: string };
+  /** Ajoute ou retire des alertes vues ; rend la liste à jour. */
+  mark_insights_seen: { profileId: string; add?: string[]; remove?: string[] };
   set_yearly_targets: {
     archiveYear: number;
     targets: { account_id: string; target: number }[];
@@ -205,6 +209,8 @@ export const WEB_COMMANDS = [
   "set_projection_interest",
   "set_pace_override",
   "set_ticker_zones",
+  "get_seen_insights",
+  "mark_insights_seen",
   "set_yearly_targets",
   "set_currency",
   "set_account_envelope",
