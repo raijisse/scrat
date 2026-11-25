@@ -27,7 +27,19 @@ Scrat suit ton épargne **en saisie manuelle** : un solde de temps en temps, et 
 
 Interface en français, sur ordinateur comme sur téléphone (page web à ajouter à l'écran d'accueil).
 
-> Captures d'écran : à venir.
+<p align="center">
+  <img src="docs/captures/accueil.png" alt="Accueil : patrimoine du foyer, d'où vient la hausse, courbe de l'année">
+</p>
+<p align="center">
+  <img src="docs/captures/fiscalite.png" alt="Fiscalité et foyer : impôt latent, plafonds de versement, PER">
+</p>
+<p align="center">
+  <img src="docs/captures/telephone-accueil.png" width="260" alt="Accueil sur téléphone, thème sombre">
+  <img src="docs/captures/telephone-point.png" width="260" alt="Faire le point : les relevés du mois">
+  <img src="docs/captures/telephone-bilan.png" width="260" alt="Bilan de l'année">
+</p>
+
+<p align="center"><sub>Données fictives de la démo (Camille et Sam).</sub></p>
 
 ## Installation (Docker, 3 commandes)
 
