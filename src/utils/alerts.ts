@@ -7,6 +7,7 @@ import { todayLocalIso } from "./dates";
 import { withPlans } from "./plans";
 import { avAllowanceOf, exitTaxes, versedUnknown } from "./exitTax";
 import { ctoLatentLosses, realizedByAccount } from "./realized";
+import { taxGroups } from "./foyerFiscal";
 import { taxFreeWithdrawal } from "./avAllowance";
 import { accountPath, foyerFieldPath } from "../components/shell/routes";
 
@@ -273,8 +274,10 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
 
   // 2 ter (lot B) · En décembre : les moins-values latentes des comptes-titres,
   //     imputables sur les plus-values de l'année (ou reportées dix ans).
-  const lossInsight = ctoLossInsight(data, today);
-  if (lossInsight) out.push({ ...lossInsight, rank: 26, ...seen(`cto-latent-loss-${year}`, lossInsight.accountId) });
+  // Une moins-value s'impute dans son foyer fiscal : en couple, chacun le sien.
+  for (const lossInsight of ctoLossInsights(data, today, profiles)) {
+    out.push({ ...lossInsight, rank: 26, ...seen(`cto-latent-loss-${year}`, lossInsight.accountId) });
+  }
 
   // 3 · Comptes saisis à la main sans relevé depuis plus de deux mois. Les
   //     comptes à positions cotées se valorisent seuls : exclus.
@@ -470,28 +473,37 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   return (opts.limit ? sorted.slice(0, opts.limit) : sorted).map(({ rank: _rank, ...i }) => i);
 }
 
-/** Décembre : « −X € latents imputables » sur les CTO, et le réalisé de l'année. */
-function ctoLossInsight(data: Data, today: string): (Omit<Ranked, "rank"> & { accountId: string }) | null {
-  if (today.slice(5, 7) !== "12" || !data.portfolios) return null;
-  const latent = ctoLatentLosses(data.accounts, data.portfolios);
-  if (latent < 1) return null;
+/** Décembre : « −X € latents imputables » sur les CTO, et le réalisé de
+ *  l'année, par foyer fiscal (un seul, sauf un couple en couple en vue foyer :
+ *  la personne est alors nommée). */
+function ctoLossInsights(
+  data: Data, today: string, profiles: Pick<Profile, "id" | "name">[],
+): (Omit<Ranked, "rank"> & { accountId: string })[] {
+  if (today.slice(5, 7) !== "12" || !data.portfolios) return [];
   const year = today.slice(0, 4);
-  const realized = [...realizedByAccount(data.accounts, data.operations ?? [], year, data.positions).values()];
-  const net = realized.reduce((t, r) => t + r.gains - r.losses, 0);
-  // Le CTO le plus en perte : la cible du lien.
-  const worst = data.accounts
-    .filter((a) => a.envelope_type === "cto")
-    .map((a) => ({ id: a.id, loss: ctoLatentLosses([a], data.portfolios!) }))
-    .sort((a, b) => b.loss - a.loss)[0];
-  return {
-    id: `cto-latent-loss:${year}`,
-    tone: "info",
-    icon: "fisc",
-    title: [{ money: -latent, signed: true }, " latents imputables"],
-    body: [`Réalisé ${year} : `, { money: net, signed: true }],
-    href: acctHref(worst.id),
-    accountId: worst.id,
-  };
+  const groups = taxGroups(data.accounts.filter((a) => a.envelope_type === "cto"), data.households);
+  const out: (Omit<Ranked, "rank"> & { accountId: string })[] = [];
+  for (const g of groups) {
+    const latent = ctoLatentLosses(g.accounts, data.portfolios);
+    if (latent < 1) continue;
+    const realized = [...realizedByAccount(g.accounts, data.operations ?? [], year, data.positions).values()];
+    const net = realized.reduce((t, r) => t + r.gains - r.losses, 0);
+    // Le CTO le plus en perte : la cible du lien.
+    const worst = g.accounts
+      .map((a) => ({ id: a.id, loss: ctoLatentLosses([a], data.portfolios!) }))
+      .sort((a, b) => b.loss - a.loss)[0];
+    const who = groups.length > 1 ? profiles.find((p) => p.id === g.profileIds[0])?.name : undefined;
+    out.push({
+      id: groups.length > 1 ? `cto-latent-loss:${year}:${g.id}` : `cto-latent-loss:${year}`,
+      tone: "info",
+      icon: "fisc",
+      title: [...(who ? [`${who} : `] : []), { money: -latent, signed: true }, " latents imputables"],
+      body: [`Réalisé ${year} : `, { money: net, signed: true }],
+      href: acctHref(worst.id),
+      accountId: worst.id,
+    });
+  }
+  return out;
 }
 
 /** Profil titulaire d'une clé de « vu » (« ceiling-full:eva:livret-a » → « eva »). */

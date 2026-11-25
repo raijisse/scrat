@@ -28,6 +28,7 @@ import {
 } from "../utils/accountRows";
 import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts, versedUnknown } from "../utils/exitTax";
 import { lossCarryForward, realizedByAccount } from "../utils/realized";
+import { taxGroups } from "../utils/foyerFiscal";
 import { taxFreeWithdrawal } from "../utils/avAllowance";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
@@ -339,7 +340,9 @@ export function ComptesDetailPage() {
   // Compte-titres : ventes et dividendes de l'année (journal), moins-values en report du foyer.
   if (account.envelope_type === "cto") {
     const r = realizedByAccount([account], app.operations ?? [], year, app.allPositions).get(id);
-    const carry = lossCarryForward(app.accounts, app.operations ?? [], +year, app.allPositions);
+    // Le report vit dans le foyer fiscal du titulaire : en couple, le sien seul.
+    const sameTaxHousehold = taxGroups(app.accounts, app.households).find((g) => g.accounts.some((a) => a.id === id))?.accounts ?? app.accounts;
+    const carry = lossCarryForward(sameTaxHousehold, app.operations ?? [], +year, app.allPositions);
     if (r || carry > 0) {
       const subs = [
         r && r.dividends > 0 && <span key="d">dividendes <Money value={r.dividends} currency={app.currency} /></span>,

@@ -29,6 +29,27 @@ describe("À surveiller — moins-values latentes imputables (décembre)", () =>
     expect(item!.href).toBe("/patrimoine/cto");
     expect(item!.seenKey).toBe("cto-latent-loss-2026:camille:cto");
   });
+  it("vue foyer d'un couple en couple : une ligne par foyer fiscal, la personne nommée", () => {
+    const own = (who: string) => ({ ...cto, id: `${who}:cto` });
+    const declarants = [{ profile_id: "camille", taxable_income: 40000 }, { profile_id: "sam", taxable_income: 30000 }];
+    const foyer = (status?: "cohabiting") => ({
+      ...data,
+      accounts: [own("camille"), own("sam")],
+      portfolios: {
+        "camille:cto": { lines: [line(-1200)] } as unknown as Portfolio,
+        "sam:cto": { lines: [line(-300)] } as unknown as Portfolio,
+      },
+      operations: [],
+      households: [{ id: "f", label: "Foyer", parts: 2, declarants, status }],
+    });
+    const profiles = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }];
+    const lines = (d: ReturnType<typeof foyer>) =>
+      buildInsights(d, { today: "2026-12-05", profiles }).filter((i) => i.id.startsWith("cto-latent-loss")).map((i) => richToText(i.title, money));
+    expect(lines(foyer("cohabiting"))).toEqual(["Camille : -1200 € latents imputables", "Sam : -300 € latents imputables"]);
+    // Mariés ou pacsés : un seul foyer fiscal, les moins-values se cumulent.
+    expect(lines(foyer())).toEqual(["-1500 € latents imputables"]);
+  });
+
   it("hors décembre, ou sans ligne en perte : rien", () => {
     expect(buildInsights(data, { today: "2026-11-25" }).some((i) => i.id.startsWith("cto-latent-loss"))).toBe(false);
     const gains = { ...data, portfolios: { cto: { lines: [line(800)] } as unknown as Portfolio } };

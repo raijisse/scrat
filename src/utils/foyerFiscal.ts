@@ -58,6 +58,28 @@ export function householdOf(households: Household[] | undefined, profileId: stri
   return (households ?? []).find((h) => h.declarants.some((d) => d.profile_id === profileId)) ?? null;
 }
 
+/**
+ * Les comptes affichés, regroupés par foyer fiscal (moins-values des CTO,
+ * qui s'imputent dans le foyer fiscal) : un seul groupe en vue profil ou pour
+ * un couple marié ; un par personne en vue foyer d'un couple en couple. Ids de
+ * compte « profil:id » en vue foyer.
+ */
+export function taxGroups<A extends { id: string }>(
+  accounts: A[], households: Household[] | undefined,
+): { id: string; profileIds: string[]; accounts: A[] }[] {
+  const groups = new Map<string, { id: string; profileIds: string[]; accounts: A[] }>();
+  for (const a of accounts) {
+    const i = a.id.indexOf(":");
+    const owner = i > 0 ? a.id.slice(0, i) : "";
+    const unit = owner ? unitOf(households, owner) : null;
+    const key = unit && isSeparate(householdOf(households, owner)!) ? unit.id : "";
+    const g = groups.get(key) ?? { id: key, profileIds: unit && key ? unit.declarants.map((d) => d.profile_id) : [], accounts: [] };
+    g.accounts.push(a);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
 /** Le foyer fiscal d'un profil : son foyer marié, ou lui seul en couple. */
 export function unitOf(households: Household[] | undefined, profileId: string): Household | null {
   const h = householdOf(households, profileId);
