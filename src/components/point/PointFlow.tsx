@@ -141,7 +141,10 @@ export function PointFlow() {
   useEffect(() => {
     if (!refreshing || !steps) return;
     setRefreshing(null);
-    const found = buildPointSteps(pointInput(), ctx, now, true).find((s) => s.key === refreshing);
+    // Relue, l'étape a pu rejoindre « Sans mouvement » (plus d'échéance) : on la reprend telle quelle.
+    const found = buildPointSteps(pointInput(), ctx, now, true)
+      .flatMap((s) => (s.kind === "quiet" ? s.lines : [s]))
+      .find((s) => s.key === refreshing);
     const old = steps.find((s) => s.key === refreshing);
     if (!found || !old) return;
     setSteps(steps.map((s) => (s.key === refreshing ? found : s)));
