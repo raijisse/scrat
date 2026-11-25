@@ -2452,8 +2452,19 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant le lot B (format ≤ 6) : biens sans date
+    /// d'achat ni usage.
+    fn pre_lot_b(mut d: AppData) -> AppData {
+        for p in &mut d.properties {
+            p.purchase_date = None;
+            p.usage = None;
+        }
+        d
+    }
+
     /// Données représentables avant les alertes vues (format ≤ 5).
-    fn pre_seen(mut d: AppData) -> AppData {
+    fn pre_seen(d: AppData) -> AppData {
+        let mut d = pre_lot_b(d);
         d.seen_insights.clear();
         d
     }
@@ -2569,12 +2580,12 @@ mod tests {
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         assert!(s.config().unwrap().is_some());
 
         // Copie d'avant la mise à niveau : la base v1 intacte, pour l'ancien binaire.
@@ -2643,12 +2654,12 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2684,11 +2695,11 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v3-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2716,11 +2727,11 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v4-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2736,6 +2747,31 @@ mod tests {
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
+    /// La base de la prod (DDL v6) : tout est gardé à l'identique, les biens
+    /// gagnent date d'achat et usage, vides (impôt de plus-value non estimé),
+    /// puis le format 7 s'écrit avec eux.
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_properties_without_date_nor_usage() {
+        let dir = TempDir::new("sqlite-upgrade-v6");
+        let mut expected = old_base(dir.path(), 6, |s| ops::replace_data(s, "eva", pre_lot_b(rich_data())).unwrap());
+        assert_eq!(expected.properties.len(), 2);
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format 7");
+        assert!(read.properties.iter().all(|p| p.purchase_date.is_none() && p.usage.is_none()));
+        s.integrity_check().unwrap();
+        drop(s);
+        // Le format 7 complet s'écrit ensuite (date d'achat et usage compris).
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        ops::replace_data(&reopened, "eva", rich_data()).unwrap();
+        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 7 relu");
+    }
+
     /// La base de la prod d'avant les alertes vues (DDL v5) : tout est gardé à
     /// l'identique, zones comprises, la table des alertes vues s'ajoute, puis
     /// le format 6 s'écrit.
@@ -2749,11 +2785,11 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v5-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
