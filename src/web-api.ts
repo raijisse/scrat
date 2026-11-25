@@ -1,4 +1,4 @@
-import type { Account, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -238,12 +238,19 @@ export function setPaceOverride(
   accountId: string,
   month: string,
   included: boolean,
+  rule?: PaceRule,
 ): Promise<boolean> {
   return postJson(`/api/pace-override/${profile}`, {
     account_id: accountId,
     month,
     included,
+    ...(rule ? { rule } : {}),
   });
+}
+
+/** Allocation cible du profil (lot D) ; une liste vide l'efface. */
+export function setAllocationTargets(profile: string, targets: AllocationTarget[]): Promise<boolean> {
+  return postJson(`/api/allocation-targets/${profile}`, { targets });
 }
 
 export function setTickerZones(profile: string, ticker: string, zones: ZoneWeight[]): Promise<boolean> {

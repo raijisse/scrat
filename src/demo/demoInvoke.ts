@@ -13,6 +13,8 @@ import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/pla
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { ownersError } from "../utils/propertyOwners";
+import { choosePace, respot } from "./demoPace";
+import { demoRebalance } from "./demoRebalance";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
@@ -254,6 +256,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   const today = opts.today ?? todayLocalIso;
   const profiles: Profile[] = clone(seed.profiles);
   const data: Record<string, DashboardData> = clone(seed.data);
+  // Règle des mois hors rythme (lot D) : recalculée sur la fenêtre des fixtures.
+  for (const d of Object.values(data)) {
+    for (const p of d.projection?.per_account ?? []) respot(p, d.entries ?? []);
+  }
   let households: Household[] = clone(Object.values(seed.data)[0]?.households ?? []);
   let shares: ShareLink[] = [];
   const seenInsights: Record<string, Record<string, string>> = {};
@@ -1434,16 +1440,17 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       retarget(d);
       return true;
     },
-    set_pace_override: ({ accountId, month, included }) => {
-      const proj = cur().projection.per_account.find((p) => p.account_id === accountId);
-      const months = proj?.pace_months ?? [];
-      const m = months.find((x) => x.month === month);
-      if (!proj || !m) return true;
-      m.excluded = !included;
-      m.auto = false;
-      if (months.every((x) => x.excluded)) months.forEach((x) => { x.excluded = false; });
-      const kept = months.filter((x) => !x.excluded);
-      proj.monthly_avg_contribution = kept.length ? kept.reduce((t, x) => t + x.contribution, 0) / kept.length : 0;
+    set_pace_override: ({ profileId, accountId, month, included, rule }) => {
+      const proj = profileData(profileId || current).projection.per_account.find((p) => p.account_id === accountId);
+      if (proj) choosePace(proj, month, rule ?? (included ? "monthly" : "once"));
+      return true;
+    },
+    set_allocation_targets: ({ profileId, targets }) => {
+      const total = targets.reduce((t, x) => t + x.pct, 0);
+      if (targets.length > 0 && Math.abs(total - 100) > 0.05) throw invalid(`La cible doit faire 100 % (ici ${total.toFixed(1)} %)`);
+      const d = profileData(profileId || current);
+      const kept = targets.filter((t) => t.pct > 0);
+      d.allocation = { ...(d.allocation ?? { slices: [], unclassified: [], total: 0 }), rebalance: demoRebalance(d, kept) };
       return true;
     },
     set_account_envelope: ({ accountId, envelopeType, openingDate }) => {
@@ -1464,8 +1471,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       cur().currency = currency;
       return currency;
     },
-    set_projection_interest: ({ enabled, rate }) => {
-      const d = cur();
+    set_projection_interest: ({ profileId, enabled, rate }) => {
+      const d = profileData(profileId || current);
       d.projection_interest_enabled = enabled;
       d.projection_interest_rate = rate;
       return true;

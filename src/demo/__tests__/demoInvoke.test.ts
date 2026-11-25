@@ -440,6 +440,7 @@ describe("démo : couverture des commandes", () => {
       set_account_target: { accountId: "ldds", target: 1 },
       set_projection_interest: { enabled: true, rate: 0.03 },
       set_pace_override: { accountId: "ldds", month: "2026-10", included: false },
+      set_allocation_targets: { targets: [{ asset_class: "stocks", pct: 60 }, { asset_class: "money_market", pct: 40 }] },
       set_ticker_zones: { ticker: "CW8.PA", zones: [{ zone: "Europe", weight: 1 }] },
       get_seen_insights: { profileId: "camille" },
       mark_insights_seen: { profileId: "camille", add: ["ceiling-full:sam:lep"] },

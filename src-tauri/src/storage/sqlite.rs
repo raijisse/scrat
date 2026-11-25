@@ -20,7 +20,7 @@
 //!   `0.0`, égal numériquement).
 
 use super::model::{
-    migrate_envelope_types, migrate_schema, validate_profile_id, Account, AppData, BadgeUnlock, Declarant, Entry,
+    migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
     StorageError, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
@@ -43,8 +43,9 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
-/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues.
-pub const DDL_VERSION: u32 = 6;
+/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
+/// v7 = périmètre 0.4 (lots A à F, réunis à la fusion).
+pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -452,6 +453,22 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
+/// DDL du lot D (périmètre 0.4, v7) : la règle choisie à la main pour un mois
+/// repéré du rythme (NULL = `included`, comme avant), et l'allocation cible
+/// d'un profil, une ligne par classe d'actifs.
+const DDL_LOT_D: &str = r#"
+ALTER TABLE pace_overrides ADD COLUMN rule TEXT CHECK (rule IN ('monthly', 'yearly', 'once'));
+
+CREATE TABLE allocation_targets (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord         INTEGER NOT NULL,
+    asset_class TEXT NOT NULL,
+    pct         REAL NOT NULL CHECK (pct >= 0 AND pct <= 100),
+    PRIMARY KEY (profile_id, asset_class)
+) STRICT;
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -461,11 +478,13 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
+    (7, "v7 : lot D", DDL_LOT_D),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 18] = [
+const PROFILE_TABLES: [&str; 19] = [
+    "allocation_targets",
     "seen_insights",
     "ticker_zones",
     "plan_occurrences",
@@ -1389,8 +1408,15 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .collect::<rusqlite::Result<HashMap<_, _>>>()?;
 
     data.pace_overrides = c
-        .prepare_cached("SELECT account_id, month, included FROM pace_overrides WHERE profile_id = ?1 ORDER BY ord")?
-        .query_map([profile], |r| Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)? }))?
+        .prepare_cached("SELECT account_id, month, included, rule FROM pace_overrides WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| {
+            Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)?, rule: col_opt(r, 3)? })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.allocation_targets = c
+        .prepare_cached("SELECT asset_class, pct FROM allocation_targets WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| Ok(AllocationTarget { asset_class: col(r, 0)?, pct: r.get(1)? }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut zones = c.prepare_cached("SELECT ticker, zone, weight FROM ticker_zones WHERE profile_id = ?1 ORDER BY ticker, ord")?;
@@ -1762,10 +1788,16 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
             snapshot.execute(params![profile, key, value])?;
         }
         let mut pace = tx.prepare_cached(
-            "INSERT INTO pace_overrides (profile_id, ord, account_id, month, included) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO pace_overrides (profile_id, ord, account_id, month, included, rule) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         for (ord, o) in d.pace_overrides.iter().enumerate() {
-            pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included])?;
+            pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included, opt_text(&o.rule)?])?;
+        }
+        let mut target = tx.prepare_cached(
+            "INSERT INTO allocation_targets (profile_id, ord, asset_class, pct) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (ord, t) in d.allocation_targets.iter().enumerate() {
+            target.execute(params![profile, ord as i64, text(&t.asset_class)?, t.pct])?;
         }
         let mut zone = tx.prepare_cached(
             "INSERT INTO ticker_zones (profile_id, ticker, ord, zone, weight) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -2073,6 +2105,7 @@ mod tests {
         let conn = h.raw();
         let expected: &[(&str, &str)] = &[
             ("account_targets", "profile_id account_id year target"),
+            ("allocation_targets", "profile_id ord asset_class pct"),
             (
                 "accounts",
                 "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
@@ -2092,7 +2125,7 @@ mod tests {
             ),
             ("meta", "key value"),
             ("operations", "profile_id id ord kind date account_id request effects created_at modified_at"),
-            ("pace_overrides", "profile_id ord account_id month included"),
+            ("pace_overrides", "profile_id ord account_id month included rule"),
             ("plan_occurrences", "profile_id ord plan_id date status operation_id"),
             (
                 "plans",

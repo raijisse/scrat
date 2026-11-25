@@ -79,11 +79,23 @@ export interface MonthlySnapshot {
   progress_pct: number;
 }
 
+/** Ce que vaut un mois repéré du rythme (projection.rs, lot D) : versé chaque
+ *  mois, chaque année (son excédent ÷ 12) ou une seule fois (hors rythme). */
+export type PaceRule = "monthly" | "yearly" | "once";
+
 export interface PaceMonth {
   month: string; // "2026-05"
   contribution: number;
+  /** Hors moyenne mensuelle (règle ≠ chaque mois). */
   excluded: boolean;
+  /** Repéré par la détection seule (pic ou retrait hors norme). */
   auto: boolean;
+  /** Règle effective ; absente d'un serveur d'avant (excluded → une fois). */
+  rule?: PaceRule;
+  /** Règle devinée (chaque année si un pic semblable 11 à 13 mois plus tôt). */
+  guess?: PaceRule;
+  /** Choisie à la main (stockée). */
+  manual?: boolean;
 }
 
 export interface AccountProjection {
@@ -332,6 +344,34 @@ export interface Allocation {
   slices: AllocationSlice[];
   unclassified: UnclassifiedItem[];
   total: number;
+  /** Écart à l'allocation cible (allocation.rs, lot D) ; null sans cible. */
+  rebalance?: Rebalance | null;
+}
+
+/** Part visée d'une classe, en % du patrimoine financier classé. */
+export interface AllocationTarget {
+  asset_class: AssetClass;
+  pct: number;
+}
+
+export interface RebalanceRow {
+  asset_class: AssetClass;
+  amount: number;
+  /** Part actuelle de la base, en %. */
+  pct: number;
+  /** Part visée, en % (0 : détenue sans cible). */
+  target_pct: number;
+  /** Montant − cible : négatif sous la cible. */
+  gap: number;
+  /** Impôt d'une vente de l'excédent, au moins cher (PFU sur les plus-values de CTO et crypto). */
+  sale_tax: number;
+}
+
+export interface Rebalance {
+  /** Patrimoine financier classé : hors immobilier et hors « à classer ». */
+  base: number;
+  rows: RebalanceRow[];
+  sale_tax: number;
 }
 
 export interface SearchResult {
