@@ -85,7 +85,7 @@ export function createWebApiInvoke(
     unlock_badge: () => Promise.resolve(false),
     set_ultimate_target: (args) => api.setUltimateTarget(_currentProfile, args.amount, args.targetDate ?? null),
     clear_ultimate_target: () => api.clearUltimateTarget(_currentProfile),
-    set_account_target: (args) => api.setAccountTarget(_currentProfile, args.accountId, args.target),
+    set_account_target: (args) => api.setAccountTarget(args.profileId || _currentProfile, args.accountId, args.target),
     set_projection_interest: (args) => api.setProjectionInterest(_currentProfile, args.enabled, args.rate),
     set_pace_override: (args) => api.setPaceOverride(_currentProfile, args.accountId, args.month, args.included),
     set_ticker_zones: (args) => api.setTickerZones(args.profileId || _currentProfile, args.ticker, args.zones),
@@ -106,7 +106,7 @@ export function createWebApiInvoke(
     delete_account: (args) => api.deleteAccount(args.profileId || _currentProfile, args.accountId),
     add_account: (args) =>
       api.addAccount(
-        _currentProfile,
+        args.profileId || _currentProfile,
         args.label,
         args.envelopeType,
         args.initialBalance,

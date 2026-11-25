@@ -6,7 +6,8 @@ import { useScope, useWriteProfile } from "../ScopeContext";
 import type { Account, EnvelopeType } from "../types";
 import { ENVELOPE_LABELS } from "../utils";
 import { parseAmount } from "../utils/parseAmount";
-import { AmountInput, Button, Callout, enterToNextField, Field, Sheet } from "./ui";
+import { useDeviceOwner } from "../utils/seenInsights";
+import { AmountInput, Button, enterToNextField, Field, Segmented, Sheet } from "./ui";
 import { accountPath } from "./shell/routes";
 import "./patrimoine/patrimoine.css";
 
@@ -41,7 +42,15 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
   const navigate = useNavigate();
   const { reload } = useAppData();
   const write = useWriteProfile();
-  const { members } = useScope();
+  const { members, forgetSummaries } = useScope();
+  // Vue foyer : le compte se crée chez son titulaire, sans quitter le foyer ;
+  // par défaut, la personne de cet appareil.
+  const foyer = write.reason === "foyer";
+  const { owner: deviceOwner } = useDeviceOwner();
+  const [holder, setHolder] = useState(deviceOwner);
+  const holderId = members.some((m) => m.id === holder) ? holder : members[0]?.id ?? "";
+  const canCreate = write.canWrite || (foyer && !!holderId);
+  const at = foyer ? { profileId: holderId } : {};
   const groups = section === "crypto"
     ? [{ label: "Crypto", types: ["other"] as Choice[] }]
     : section === "livrets"
@@ -80,11 +89,12 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || labelInvalid || !write.canWrite) return;
+    if (busy || labelInvalid || !canCreate) return;
     setBusy(true);
     setError(null);
     try {
       const created = await invoke<Account>("add_account", {
+        ...at,
         label: label.trim(),
         envelopeType,
         initialBalance: holdsBalance ? (parseAmount(balance) || 0) : 0,
@@ -94,8 +104,9 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
       });
       if (isCrypto) {
         // Le compte rejoint le groupe Crypto par sa classe d'actifs.
-        await invoke("set_account_asset_class", { accountId: created.id, assetClass: "crypto" });
+        await invoke("set_account_asset_class", { ...at, accountId: created.id, assetClass: "crypto" });
       }
+      if (foyer) forgetSummaries([holderId]);
       await reload();
       if (onCreated) {
         onCreated(created);
@@ -105,28 +116,13 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
         return;
       }
       onClose();
-      navigate(accountPath(created.id));
+      navigate(accountPath(foyer ? `${holderId}:${created.id}` : created.id));
     } catch (err) {
       console.error("[scrat] add_account failed", err);
       setError("Le compte n'a pas été créé. Réessaie.");
       setBusy(false);
     }
   };
-
-  if (write.reason === "foyer") {
-    return (
-      <Sheet open onClose={onClose} title="Nouveau compte">
-        <div className="pat-form">
-          <Callout>Choisis le profil qui détient ce compte.</Callout>
-          <div className="pat-sheet-foot">
-            {members.map((m) => (
-              <Button key={m.id} variant="secondary" onClick={() => write.chooseProfile(m.id)}>Profil de {m.name}</Button>
-            ))}
-          </div>
-        </div>
-      </Sheet>
-    );
-  }
 
   // Entrée passe au champ suivant ; seul le dernier crée le compte.
   const last = dated ? "date" : showDeposits ? "deposits" : "target";
@@ -141,13 +137,25 @@ export function AccountForm({ section, onClose, onCreated }: Props) {
       footer={
         <div className="pat-sheet-foot">
           <Button variant="ghost" onClick={onClose}>Annuler</Button>
-          <Button variant="primary" type="submit" form="account-form" disabled={busy || labelInvalid || !write.canWrite}>
+          <Button variant="primary" type="submit" form="account-form" disabled={busy || labelInvalid || !canCreate}>
             {busy ? "…" : "Créer"}
           </Button>
         </div>
       }
     >
       <form id="account-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
+        {foyer && (
+          <Field label="Titulaire" htmlFor="account-holder">
+            <Segmented
+              variant="ui"
+              block
+              label="Titulaire"
+              value={holderId}
+              onChange={setHolder}
+              options={members.map((m) => ({ value: m.id, label: m.name }))}
+            />
+          </Field>
+        )}
         <Field label="Type">
           <select className="ui-input" value={choice} onChange={(e) => pick(e.target.value as Choice)}>
             {groups.map((g) =>

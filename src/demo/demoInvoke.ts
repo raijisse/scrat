@@ -1357,8 +1357,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       shiftAccount(d, removed.account_id, removed.date, cashOf(d, removed.account_id) - before);
       return true;
     },
-    add_account: ({ label, envelopeType, initialBalance, target, openingDate, totalDeposits }) => {
-      const d = cur();
+    add_account: ({ profileId, label, envelopeType, initialBalance, target, openingDate, totalDeposits }) => {
+      const d = profileData(profileId || current);
       const account: Account = {
         id: newId(), label, initial_balance: initialBalance, target,
         color: ["pea", "pea_pme", "cto", "per", "pee", "assurance_vie"].includes(envelopeType) ? "#b388ff" : "#7c6fd8",
@@ -1416,8 +1416,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       retarget(d);
       return true;
     },
-    set_account_target: ({ accountId, target }) => {
-      const d = cur();
+    set_account_target: ({ profileId, accountId, target }) => {
+      const d = profileData(profileId || current);
       const a = d.accounts.find((x) => x.id === accountId);
       if (!a) return false;
       a.target = target;

@@ -111,6 +111,12 @@ export function PropertyDetailPage() {
   const writeId = isFoyer ? null : property.id;
   const me = writeId ? ownerOf(writeId) : "";
   const coOwnerIds = me ? coDeclarantIds(app.households ?? [], app.profiles ?? [], me) : [];
+  // Prêts : ceux de la copie de référence, écrits chez son titulaire, aussi en foyer.
+  const loanRef = isFoyer ? splitScopedId(refId) : null;
+  const loanWrite = loanRef && !write.blocked
+    ? { profileId: loanRef.profileId, propertyId: loanRef.localId }
+    : write.canWrite && writeId ? { profileId: me, propertyId: writeId } : null;
+  const loanCoOwners = loanWrite ? coDeclarantIds(app.households ?? [], app.profiles ?? [], loanWrite.profileId) : [];
 
   const holderChips = holders.map((h) => {
     const o = owners(h.profileId);
@@ -177,16 +183,16 @@ export function PropertyDetailPage() {
     <LoansSection
       loans={loans}
       currency={app.currency}
-      write={write.canWrite && writeId ? { profileId: me, propertyId: writeId } : null}
+      write={loanWrite}
       propertyLabel={property.label}
       crd={crd}
       totalsShown={!!last}
-      coOwnerIds={coOwnerIds}
+      coOwnerIds={loanCoOwners}
       today={today}
       openAdd={askLoan}
       onSaved={async () => {
         // Un prêt commun est copié chez chaque co-propriétaire.
-        forgetSummaries([me, ...coOwnerIds]);
+        if (loanWrite) forgetSummaries([loanWrite.profileId, ...loanCoOwners]);
         await app.reload();
       }}
     />

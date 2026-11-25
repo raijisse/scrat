@@ -54,6 +54,8 @@ export interface CommandMap {
   /** `profileId` : le titulaire en vue foyer ; le profil courant sinon. */
   delete_account: { profileId?: string; accountId: string };
   add_account: {
+    /** Le titulaire (vue foyer) ; sinon le profil ouvert. */
+    profileId?: string;
     label: string;
     envelopeType: EnvelopeType;
     initialBalance: number;
@@ -70,7 +72,8 @@ export interface CommandMap {
     initialBalance: number;
     totalDeposits?: number | null;
   };
-  set_account_target: { accountId: string; target: number };
+  /** profileId : le titulaire (vue foyer) ; sinon le profil ouvert. */
+  set_account_target: { profileId?: string; accountId: string; target: number };
   set_projection_interest: { enabled: boolean; rate: number };
   set_pace_override: { accountId: string; month: string; included: boolean };
   /** Zones d'un ticker pour le profil ; `zones: []` les efface (table par défaut). */

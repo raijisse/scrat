@@ -326,13 +326,13 @@ describe("Accueil — à confirmer", () => {
 });
 
 describe("Accueil — ajouter un compte", () => {
-  it("en foyer, demande d'abord le profil titulaire", () => {
+  it("en foyer, propose les types sans changer de profil", () => {
     renderHome();
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/À qui est-il/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: /Sam/ }));
-    expect(setScope).toHaveBeenCalledWith({ kind: "profile", id: "sam" });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Livret ou épargne réglementée/ }));
+    expect(setScope).not.toHaveBeenCalled();
+    expect(within(screen.getByRole("dialog", { name: "Nouveau compte" })).getByRole("tab", { name: "Sam" })).toBeInTheDocument();
   });
 
   it("en profil, propose les types de compte", () => {

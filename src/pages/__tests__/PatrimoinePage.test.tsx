@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import type { DashboardData, Profile } from "../../types";
 import camilleJson from "../../utils/__tests__/fixtures/camille.all.json";
 import samJson from "../../utils/__tests__/fixtures/sam.all.json";
 import { mergeProfiles } from "../../utils/mergeProfiles";
 import { ScopeContext, type ScopeValue } from "../../ScopeContext";
+import { invoke } from "../../invoke-adapter";
 
 // Foyer FICTIF de démo (Camille & Sam) : les chiffres de la maquette 4-patrimoine.
 const camille = camilleJson as unknown as DashboardData;
@@ -143,11 +144,21 @@ describe("Patrimoine — vue foyer", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Immobilier" })).toBeInTheDocument();
   });
 
-  it("« Ajouter un compte » en foyer : choisir d'abord le profil", () => {
-    renderAt("/patrimoine");
+  it("« Ajouter un compte » en foyer : créé chez le titulaire choisi, sans quitter le foyer", async () => {
+    vi.mocked(invoke).mockResolvedValue({ id: "acc-new" });
+    const s = foyer();
+    renderAt("/patrimoine", s);
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte" }));
     const sheet = screen.getByRole("dialog", { name: "Nouveau compte" });
-    expect(within(sheet).getByRole("button", { name: "Profil de Camille" })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("tab", { name: "Sam" }));
+    fireEvent.change(within(sheet).getByLabelText("Libellé"), { target: { value: "Livret de Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Créer" }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("add_account", expect.objectContaining({ profileId: "sam", label: "Livret de Sam" })),
+    );
+    expect(s.setScope).not.toHaveBeenCalled();
+    expect(s.forgetSummaries).toHaveBeenCalledWith(["sam"]);
+    await waitFor(() => expect(loc()).toBe("/patrimoine/sam:acc-new"));
   });
 });
 
