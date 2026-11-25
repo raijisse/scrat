@@ -4,10 +4,15 @@ import type { Account, AssetClass, EnvelopeType } from "../types";
 import { CLASS_LABELS, ENVELOPE_LABELS, sidebarSection } from "../utils";
 import { localId, operationError } from "../utils/operations";
 import { parseAmount } from "../utils/parseAmount";
-import { AmountInput, Button, Field, Sheet } from "./ui";
+import { AmountInput, Button, Check, Field, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
+/** Livrets et PEL n'existent qu'en France : pas de « Hors de France ». */
+const FRENCH_ONLY: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel"];
+
+/** Champ à ouvrir directement (lien d'une alerte « À compléter »). */
+export type AccountEditFocus = "ouverture" | "verse";
 
 interface Props {
   account: Account;
@@ -17,17 +22,20 @@ interface Props {
   onCorrectBalance?: () => void;
   /** Titulaire du compte en vue foyer (id préfixé) ; profil courant sinon. */
   profileId?: string;
+  /** Champ qui prend le focus à l'ouverture. */
+  focus?: AccountEditFocus;
 }
 
 /** « Modifier le compte » (⋯ d'une fiche compte) : libellé, enveloppe, classe
  *  d'actif, date d'ouverture, et le solde de départ ou le total versé. */
-export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, profileId }: Props) {
+export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, profileId, focus }: Props) {
   const [label, setLabel] = useState(account.label);
   const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(account.envelope_type);
   const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
   const [balance, setBalance] = useState(String(account.initial_balance));
   const [totalDeposits, setTotalDeposits] = useState(account.total_deposits != null ? String(account.total_deposits) : "");
   const [assetClass, setAssetClass] = useState<AssetClass | "">(account.asset_class ?? "");
+  const [abroad, setAbroad] = useState(!!account.abroad);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +62,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         // Livrets edit their balance; investments keep theirs (cash via CashEditor).
         initialBalance: isLivret ? (parseAmount(balance) || 0) : account.initial_balance,
         totalDeposits: deposits != null && Number.isFinite(deposits) ? deposits : null,
+        abroad: abroad && !FRENCH_ONLY.includes(envelopeType),
       });
       if ((account.asset_class ?? "") !== assetClass) {
         await invoke("set_account_asset_class", {
@@ -108,7 +117,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         </div>
         {dated && (
           <Field label={envelopeType === "pee" ? "Date d'adhésion" : "Date d'ouverture"}>
-            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
+            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} data-autofocus={focus === "ouverture" || undefined} />
           </Field>
         )}
         {isLivret && (
@@ -134,8 +143,11 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         )}
         {!isLivret && (
           <Field label="Total versé (optionnel)">
-            <AmountInput className="ui-input" placeholder="Versements cumulés, hors gains" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} />
+            <AmountInput className="ui-input" placeholder="Versements cumulés, hors gains" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} data-autofocus={focus === "verse" || undefined} />
           </Field>
+        )}
+        {!FRENCH_ONLY.includes(envelopeType) && (
+          <Check checked={abroad} onChange={setAbroad}>Hors de France</Check>
         )}
         {error && <p className="ui-field-error" role="alert">{error}</p>}
       </form>

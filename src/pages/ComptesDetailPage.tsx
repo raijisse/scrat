@@ -7,7 +7,7 @@ import {
   Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, useToast, type Kpi,
 } from "../components/ui";
 import { patrimoinePath, readAccountTab, type AccountTab } from "../components/shell/routes";
-import { AccountEditModal } from "../components/AccountEditModal";
+import { AccountEditModal, type AccountEditFocus } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { GeoDonut } from "../components/GeoDonut";
 import { GeoMap } from "../components/GeoMap";
@@ -52,7 +52,7 @@ type Panel =
   | { kind: "goal" }
   | { kind: "menu" }
   | { kind: "plan" }
-  | { kind: "edit" }
+  | { kind: "edit"; focus?: AccountEditFocus }
   | { kind: "delete" };
 
 const PERIOD_PERF = { "1M": "m1", "3M": "m3", "1A": "y1" } as const;
@@ -88,11 +88,13 @@ export function ComptesDetailPage() {
   const operations = app.operations ?? [];
 
   // Ouverture par l'adresse (recherche) : ?position= ouvre la feuille de la
-  // ligne, ?action=operation la feuille d'opération. Le paramètre est retiré
-  // en replace AVANT que la feuille s'ouvre : la feuille pose elle-même son
-  // entrée d'historique, la page n'en ajoute aucune.
+  // ligne, ?action=operation la feuille d'opération, ?action=modifier&champ=
+  // « Modifier le compte » sur le champ à remplir (alerte « À compléter »). Le
+  // paramètre est retiré en replace AVANT que la feuille s'ouvre : la feuille
+  // pose elle-même son entrée d'historique, la page n'en ajoute aucune.
   const askedPosition = params.get("position");
   const askedAction = params.get("action");
+  const askedField = params.get("champ");
   useEffect(() => {
     if (!account || (askedPosition == null && askedAction == null)) return;
     const line = askedPosition ? app.portfolios[account.id]?.lines.find((l) => l.position.id === askedPosition) : undefined;
@@ -102,13 +104,17 @@ export function ComptesDetailPage() {
       const next = new URLSearchParams(prev);
       next.delete("position");
       next.delete("action");
+      next.delete("champ");
       // Fermer la feuille laisse sur la liste qui porte la ligne.
       if (line && phone) next.set("onglet", "positions");
       return next;
     }, { replace: true });
     if (line) setPanel({ kind: "position", line });
     else if (askedAction === "operation" && canOperateNow) setPanel({ kind: "op" });
-  }, [account, askedPosition, askedAction, app.portfolios, write.canWrite, write.reason, phone, setParams]);
+    else if (askedAction === "modifier" && canOperateNow) {
+      setPanel({ kind: "edit", focus: askedField === "ouverture" || askedField === "verse" ? askedField : undefined });
+    }
+  }, [account, askedPosition, askedAction, askedField, app.portfolios, write.canWrite, write.reason, phone, setParams]);
 
   if (!account) return <Navigate to={patrimoinePath()} replace />;
 
@@ -554,7 +560,7 @@ export function ComptesDetailPage() {
         <PlanSheet account={account} lines={lines} currency={app.currency} profileId={writeTo} onClose={close} onSaved={done} />
       )}
       {panel?.kind === "edit" && (
-        <AccountEditModal account={account} profileId={writeTo} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
+        <AccountEditModal account={account} profileId={writeTo} focus={panel.focus} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
       )}
       {panel?.kind === "delete" && (
         <DeleteAccountModal

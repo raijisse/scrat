@@ -47,11 +47,13 @@ const seg = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ":");
 export type AccountTab = "apercu" | "positions" | "operations";
 
 /** État d'ouverture de la fiche compte. `position` (id de la ligne) et
- *  `action` ouvrent une feuille, puis la fiche les retire de l'adresse. */
+ *  `action` ouvrent une feuille, puis la fiche les retire de l'adresse ;
+ *  `champ` : le champ de « Modifier le compte » à remplir (alerte « À compléter »). */
 export interface AccountLink {
   onglet?: AccountTab;
   position?: string;
-  action?: "operation";
+  action?: "operation" | "modifier";
+  champ?: "ouverture" | "verse";
 }
 
 /** Lit ?onglet= ; une valeur inconnue retombe sur l'Aperçu. */
@@ -66,6 +68,7 @@ export function accountPath(accountId: string, link: AccountLink = {}): string {
   if (link.onglet && link.onglet !== "apercu") q.set("onglet", link.onglet);
   if (link.position) q.set("position", link.position);
   if (link.action) q.set("action", link.action);
+  if (link.champ) q.set("champ", link.champ);
   const s = q.toString().replace(/%3A/gi, ":");
   return s ? `/patrimoine/${seg(accountId)}?${s}` : `/patrimoine/${seg(accountId)}`;
 }
@@ -78,6 +81,22 @@ export const REGLAGES_CARD = { donnees: "donnees" } as const;
 export type FiscaliteCard = keyof typeof FISCALITE_CARD;
 export type ReglagesCard = keyof typeof REGLAGES_CARD;
 export const fiscalitePath = (card?: FiscaliteCard) => (card ? `/fiscalite#${card}` : "/fiscalite");
+
+/** Champ du foyer fiscal à remplir : revenus, ou plafond PER d'un déclarant. */
+export type FoyerField = "revenus" | "plafond";
+
+/** /fiscalite qui ouvre la feuille du foyer sur un champ (?foyer=, ?qui=). */
+export function foyerFieldPath(field: FoyerField, profileId?: string): string {
+  const q = new URLSearchParams({ foyer: field });
+  if (profileId) q.set("qui", profileId);
+  return `/fiscalite?${q.toString()}`;
+}
+
+/** Lit ?foyer= ?qui= ; null si la page ne doit rien ouvrir. */
+export function readFoyerField(params: URLSearchParams): { field: FoyerField; profileId: string | null } | null {
+  const f = params.get("foyer");
+  return f === "revenus" || f === "plafond" ? { field: f, profileId: params.get("qui") } : null;
+}
 export const reglagesPath = (card?: ReglagesCard) => (card ? `/reglages#${card}` : "/reglages");
 
 /** Anciennes sections → groupe de /patrimoine. « Actions & Fonds » devient la
