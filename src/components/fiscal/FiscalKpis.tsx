@@ -51,6 +51,8 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
   // la carte PER ne le redit pas.
   let room: { value: ReactNode; sub: ReactNode; info?: string };
   if (!per) room = { value: DASH, sub: "plafond lié au foyer fiscal" };
+  // LF 2026 : plus de déduction à 70 ans.
+  else if (per.allClosed) room = { value: DASH, sub: "70 ans et plus" };
   else if (per.remaining == null)
     room = {
       value: DASH,

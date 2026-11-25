@@ -454,6 +454,8 @@ export interface PerDeclarant {
   estimated: boolean;
   used: number;
   remaining: number | null;
+  /** 70 ans ou plus cette année : ses versements ne se déduisent plus. */
+  closed: boolean;
 }
 
 export interface PerModel {
@@ -471,6 +473,8 @@ export interface PerModel {
   pool: number | null;
   remaining: number | null;
   declarants: PerDeclarant[];
+  /** Tous les déclarants ont 70 ans ou plus : plus rien n'est déductible. */
+  allClosed: boolean;
 }
 
 /** Statuts de plafond du foyer : en foyer chaque membre apporte le même, on dédoublonne. */
@@ -489,7 +493,10 @@ export function perModel(
   const declarants: PerDeclarant[] = household.declarants.map((d) => {
     const c = cs?.per_declarant.find((x) => x.profile_id === d.profile_id);
     const used = c?.used ?? saving?.per_declarant.find((x) => x.profile_id === d.profile_id)?.deductible ?? 0;
-    return { id: d.profile_id, name: name(d.profile_id), ceiling: c?.ceiling ?? null, estimated: !!c?.estimated, used, remaining: c?.remaining ?? null };
+    return {
+      id: d.profile_id, name: name(d.profile_id), ceiling: c?.ceiling ?? null, estimated: !!c?.estimated, used,
+      remaining: c?.remaining ?? null, closed: !!c?.closed,
+    };
   });
   const known = declarants.filter((d) => d.ceiling != null);
   const mutualized = !!cs?.mutualized;
@@ -509,6 +516,7 @@ export function perModel(
     pool,
     remaining,
     declarants,
+    allClosed: declarants.length > 0 && declarants.every((d) => d.closed),
   };
 }
 

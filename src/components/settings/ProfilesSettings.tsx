@@ -9,18 +9,21 @@ import "./settings-panels.css";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Réglages › Profils : renommer (nom affiché, jamais l'id), supprimer (le
- *  serveur déplace le dossier dans une corbeille datée, refuse le dernier
- *  profil) et ajouter. Les profils sont communs à l'instance : ces actions
- *  marchent aussi en vue foyer. */
+/** Réglages › Profils : renommer (nom affiché, jamais l'id), année de
+ *  naissance (PER : plus de déduction à 70 ans), supprimer (le serveur déplace
+ *  le dossier dans une corbeille datée, refuse le dernier profil) et ajouter.
+ *  Les profils sont communs à l'instance : ces actions marchent aussi en vue
+ *  foyer, chacune chez le profil de sa ligne. */
 export function ProfilesSettings() {
   // Defaults: tolerate partial contexts (tests, future shells).
-  const { profiles = [], currentProfile = "", households = [], refreshProfiles, createProfile } = useAppData();
+  const { profiles = [], currentProfile = "", households = [], refreshProfiles, createProfile, reload } = useAppData();
   const offline = useOffline();
   const { owner, setOwner } = useDeviceOwner();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [dating, setDating] = useState<string | null>(null);
+  const [birthYear, setBirthYear] = useState("");
   const [confirmText, setConfirmText] = useState("");
   const [addName, setAddName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,6 +48,17 @@ export function ProfilesSettings() {
     await invoke("rename_profile", { profileId: id, name: newName.trim() });
     setRenaming(null);
     await refreshProfiles();
+  });
+
+  const thisYear = new Date().getFullYear();
+  const parsedYear = /^\d{4}$/.test(birthYear.trim()) ? +birthYear.trim() : NaN;
+  const yearValid = parsedYear >= 1900 && parsedYear <= thisYear;
+  // L'âge change ce que le PER déduit : tout le calcul fiscal se relit.
+  const saveBirthYear = (id: string, year: number | null) => run(async () => {
+    await invoke("set_birth_year", { profileId: id, birthYear: year });
+    setDating(null);
+    await refreshProfiles();
+    await reload?.();
   });
 
   const confirmDelete = (id: string, name: string) => run(async () => {
@@ -79,6 +93,11 @@ export function ProfilesSettings() {
                 <span className="profiles-name">
                   <Avatar name={p.name} size={28} variant={i === 0 ? "solid" : "soft"} />
                   <span>{p.name}</span>
+                  {p.birth_year != null && (
+                    <span className="profiles-year num" aria-label={`né en ${p.birth_year}`}>
+                      {p.birth_year}
+                    </span>
+                  )}
                   {p.id === currentProfile && (
                     <Chip variant="violet" size="sm">
                       ouvert
@@ -89,16 +108,23 @@ export function ProfilesSettings() {
                   <Button
                     variant="ghost"
                     disabled={locked}
-                    onClick={() => { setRenaming(p.id); setNewName(p.name); setDeleting(null); }}
+                    onClick={() => { setRenaming(p.id); setNewName(p.name); setDeleting(null); setDating(null); }}
                   >
                     Renommer
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={locked}
+                    onClick={() => { setDating(p.id); setBirthYear(p.birth_year != null ? String(p.birth_year) : ""); setRenaming(null); setDeleting(null); }}
+                  >
+                    Naissance
                   </Button>
                   <Button
                     variant="ghost"
                     className="profiles-danger"
                     disabled={locked || !deletable}
                     title={deletable ? undefined : "Impossible de supprimer le dernier profil"}
-                    onClick={() => { setDeleting(p.id); setConfirmText(""); setRenaming(null); }}
+                    onClick={() => { setDeleting(p.id); setConfirmText(""); setRenaming(null); setDating(null); }}
                   >
                     Supprimer
                   </Button>
@@ -113,6 +139,26 @@ export function ProfilesSettings() {
                   <span className="set-actions">
                     <Button type="submit" variant="primary" disabled={locked || !newName.trim()}>Enregistrer</Button>
                     <Button variant="ghost" onClick={() => setRenaming(null)}>Annuler</Button>
+                  </span>
+                </form>
+              )}
+
+              {dating === p.id && (
+                <form className="set-panel" onSubmit={(e) => { e.preventDefault(); if (yearValid) saveBirthYear(p.id, parsedYear); }}>
+                  <Field label="Année de naissance" htmlFor={`birth-${p.id}`}>
+                    <input
+                      id={`birth-${p.id}`} className="ui-input num profiles-year-input" type="text" inputMode="numeric"
+                      maxLength={4} placeholder={String(thisYear - 40)} value={birthYear}
+                      onChange={(e) => setBirthYear(e.target.value.replace(/\D/g, ""))} autoFocus
+                      aria-invalid={birthYear.length === 4 && !yearValid ? true : undefined}
+                    />
+                  </Field>
+                  <span className="set-actions">
+                    <Button type="submit" variant="primary" disabled={locked || !yearValid}>Enregistrer</Button>
+                    {p.birth_year != null && (
+                      <Button variant="ghost" disabled={locked} onClick={() => saveBirthYear(p.id, null)}>Effacer</Button>
+                    )}
+                    <Button variant="ghost" onClick={() => setDating(null)}>Annuler</Button>
                   </span>
                 </form>
               )}
