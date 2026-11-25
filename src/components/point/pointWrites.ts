@@ -1,6 +1,6 @@
 import type { ConfirmItem, Op, ValuationTarget } from "../../types";
 import { applyOps, deleteOp, releveOp, valuationOp } from "../../utils/operations";
-import { nextAvgCost, type PointStep } from "./pointModel";
+import { nextAvgCost, sameShares, type PointStep } from "./pointModel";
 
 /**
  * Écritures du point : une étape = une requête au profil qui détient le
@@ -85,7 +85,7 @@ function plan(step: PointStep, values: StepValues, ctx: Ctx): Write[] {
     // Seules les lignes recomptées autrement ; PRU au cours du jour pour des parts en plus.
     const positions = step.positions.flatMap((p, i) => {
       const shares = values.shares[i] ?? p.shares;
-      return Math.abs(shares - p.shares) < 1e-9 ? [] : [{ positionId: p.localId, shares, avgCost: nextAvgCost(p, shares) }];
+      return sameShares(shares, p.shares) ? [] : [{ positionId: p.localId, shares, avgCost: nextAvgCost(p, shares) }];
     });
     const { before, confirms } = extras(values);
     return [{

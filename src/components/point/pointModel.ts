@@ -442,10 +442,24 @@ export function nextAvgCost(p: PointPosition, shares: number): number {
   return (p.shares * p.avgCost + (shares - p.shares) * p.price) / shares;
 }
 
+/** Décimales d'une quantité de parts à la saisie (le champ en montre 8 au plus). */
+const SHARE_DECIMALS = 8;
+
+/** Une quantité à la précision de saisie : 0,023999999999999997 stocké se lit 0,024. */
+export function inputShares(shares: number): number {
+  return Math.round(shares * 10 ** SHARE_DECIMALS) / 10 ** SHARE_DECIMALS;
+}
+
+/** Deux quantités égales à la précision de saisie (le relu contre le stocké, D6b). */
+export function sameShares(a: number, b: number): boolean {
+  return inputShares(a) === inputShares(b);
+}
+
 /** Pas du stepper : 1 part pour un titre entier, sinon la décimale saisie (0,001 BTC). */
 export function shareStep(shares: number): number {
-  if (Number.isInteger(shares)) return 1;
-  const decimals = Math.min(8, (String(shares).split(".")[1] ?? "").length);
+  const n = inputShares(shares);
+  if (Number.isInteger(n)) return 1;
+  const decimals = Math.min(SHARE_DECIMALS, (String(n).split(".")[1] ?? "").length);
   return 10 ** -decimals;
 }
 

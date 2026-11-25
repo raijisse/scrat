@@ -5,7 +5,7 @@ import { propertyPath } from "../shell/routes";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import {
-  ceilingOverflow, habitualSuggestion, portfolioValue, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  ceilingOverflow, habitualSuggestion, portfolioValue, sameShares, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type PointStep, type PortfolioStep, type PropertyStep,
 } from "./pointModel";
 import type { StepValues } from "./pointWrites";
@@ -294,7 +294,8 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
   const readable = Number.isFinite(cash) && shares.every(Number.isFinite);
   const estimate = readable ? suggestPortfolioContribution(step, cash, shares) : 0;
   const shown = draft.touched ? draft.contribution : amount(estimate);
-  const changed = draft.shares.some((s, i) => num(s) !== step.positions[i].shares);
+  // À la précision de saisie : la quantité relue (0,024) n'est pas « changée » face au stocké (0,023999…).
+  const changed = draft.shares.some((s, i) => !Number.isFinite(num(s)) || !sameShares(num(s), step.positions[i].shares));
   return (
     <>
       <Field
