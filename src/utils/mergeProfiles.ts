@@ -70,6 +70,8 @@ function prefixOperation(o: OperationRecord, p: (id: string) => string): Operati
       case "entry": return { ...e, entry_id: p(e.entry_id) };
       case "total_deposits": return { ...e, account_id: p(e.account_id) };
       case "property_update": return { ...e, update_id: px(e.profile_id, e.update_id) };
+      // Un cours saisi vise un ticker, pas un id : rien à préfixer.
+      case "manual_quote": return e;
       default: return { ...e, position_id: p(e.position_id) };
     }
   };

@@ -12,7 +12,7 @@ import { nextAvgCost, type PointStep } from "./pointModel";
 /** Saisie d'une étape, déjà lue (nombres). */
 export type StepValues =
   | { kind: "cash"; balance: number; contribution: number }
-  | { kind: "portfolio"; cash: number; contribution: number; shares: number[] }
+  | { kind: "portfolio"; cash: number; contribution: number; shares: number[]; prices?: (number | undefined)[] }
   /** `crd` null : le bien a un prêt, son échéancier fait foi (rien n'est envoyé). */
   | { kind: "property"; value: number; crd: number | null };
 
@@ -60,7 +60,10 @@ function plan(step: PointStep, values: StepValues, ctx: Ctx): { profileId: strin
     // Seules les lignes recomptées autrement ; PRU au cours du jour pour des parts en plus.
     const positions = step.positions.flatMap((p, i) => {
       const shares = values.shares[i] ?? p.shares;
-      return Math.abs(shares - p.shares) < 1e-9 ? [] : [{ positionId: p.localId, shares, avgCost: nextAvgCost(p, shares) }];
+      const price = values.prices?.[i];
+      const moved = Math.abs(shares - p.shares) >= 1e-9;
+      if (!moved && price == null) return [];
+      return [{ positionId: p.localId, shares, ...(moved ? { avgCost: nextAvgCost(p, shares) } : {}), ...(price != null ? { price } : {}) }];
     });
     return {
       profileId: step.profileId,

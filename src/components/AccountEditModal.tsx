@@ -4,6 +4,8 @@ import type { Account, AssetClass, EnvelopeType } from "../types";
 import { CLASS_LABELS, ENVELOPE_LABELS, sidebarSection } from "../utils";
 import { localId, operationError } from "../utils/operations";
 import { parseAmount } from "../utils/parseAmount";
+import { hasEuroFund } from "../utils/cash";
+import { fmtNumber } from "../utils/format";
 import { AmountInput, Button, Field, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
 
@@ -28,11 +30,17 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
   const [balance, setBalance] = useState(String(account.initial_balance));
   const [totalDeposits, setTotalDeposits] = useState(account.total_deposits != null ? String(account.total_deposits) : "");
   const [assetClass, setAssetClass] = useState<AssetClass | "">(account.asset_class ?? "");
+  // Taux du fonds euros, saisi en pourcents (« 2,5 »), gardé en décimal.
+  const savedRate = account.euro_fund_rate ?? null;
+  const [euroRate, setEuroRate] = useState(savedRate != null ? fmtNumber(savedRate * 100, { maxDecimals: 2 }) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isLivret = sidebarSection({ envelope_type: envelopeType, asset_class: assetClass || null }) === "livrets";
   const dated = DATED_TYPES.includes(envelopeType);
+  const euroFund = hasEuroFund(envelopeType);
+  const ratePct = euroRate.trim() ? parseAmount(euroRate) : null;
+  const rateInvalid = euroFund && ratePct != null && !(Number.isFinite(ratePct) && ratePct >= 0 && ratePct <= 20);
   const labelInvalid = label.trim() === "";
   const deposits = totalDeposits.trim() ? parseAmount(totalDeposits) : null;
   // En foyer : chez le titulaire, avec l'id qu'il connaît.
@@ -41,7 +49,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || labelInvalid) return;
+    if (busy || labelInvalid || rateInvalid) return;
     setBusy(true);
     setError(null);
     try {
@@ -55,6 +63,10 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         initialBalance: isLivret ? (parseAmount(balance) || 0) : account.initial_balance,
         totalDeposits: deposits != null && Number.isFinite(deposits) ? deposits : null,
       });
+      const rate = euroFund && ratePct != null ? Math.round(ratePct * 100) / 10_000 : null;
+      if (euroFund && rate !== savedRate) {
+        await invoke("set_account_euro_rate", { ...target, accountId, rate });
+      }
       if ((account.asset_class ?? "") !== assetClass) {
         await invoke("set_account_asset_class", {
           ...target,
@@ -81,7 +93,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
       footer={
         <div className="pat-sheet-foot">
           <Button variant="ghost" onClick={onClose}>Annuler</Button>
-          <Button variant="primary" type="submit" form="account-edit-form" disabled={busy || labelInvalid}>
+          <Button variant="primary" type="submit" form="account-edit-form" disabled={busy || labelInvalid || rateInvalid}>
             {busy ? "…" : "Enregistrer"}
           </Button>
         </div>
@@ -130,6 +142,18 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
             }
           >
             <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} />
+          </Field>
+        )}
+        {euroFund && (
+          <Field label="Taux du fonds euros, % par an (optionnel)" error={rateInvalid ? "Entre 0 et 20 %" : undefined}>
+            <input
+              className="ui-input"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="2,5"
+              value={euroRate}
+              onChange={(e) => setEuroRate(e.target.value)}
+            />
           </Field>
         )}
         {!isLivret && (

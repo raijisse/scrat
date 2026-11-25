@@ -72,8 +72,10 @@ export function EvolutionCard({
 type PosRow = { kind: "line"; line: PortfolioLine } | { kind: "cash"; value: number };
 
 export function PositionsCard({
-  lines, cash, total, currency, actions, onOpen, onCash, empty,
+  lines, cash, total, currency, actions, onOpen, onCash, empty, cashName = "Liquidités",
 }: {
+  /** « Liquidités », ou « Fonds euros » sur une assurance-vie ou un PER (cashLabel). */
+  cashName?: string;
   lines: PortfolioLine[];
   cash: number;
   total: number;
@@ -93,7 +95,7 @@ export function PositionsCard({
       header: "Ligne",
       width: showDay ? "19%" : "22%",
       render: (r) => r.kind === "cash"
-        ? <span className="pos-line"><b>Liquidités</b></span>
+        ? <span className="pos-line"><b>{cashName}</b></span>
         : <span className="pos-line"><b>{r.line.position.ticker}</b><small>{r.line.position.label}</small></span>,
     },
     { key: "parts", header: "Parts", numeric: true, width: showDay ? "8%" : "9%", hideBelow: "sm", render: (r) => (r.kind === "cash" ? "" : fmtNumber(r.line.position.shares, { maxDecimals: 4 })) },
@@ -158,7 +160,7 @@ export function PositionsCard({
             rows={rows}
             rowKey={(r) => (r.kind === "cash" ? "cash" : r.line.position.id)}
             onRowClick={(r) => (r.kind === "cash" ? onCash() : onOpen(r.line))}
-            rowLabel={(r) => (r.kind === "cash" ? "Liquidités : mettre à jour" : `${r.line.position.ticker} : détail et actions`)}
+            rowLabel={(r) => (r.kind === "cash" ? `${cashName} : mettre à jour` : `${r.line.position.ticker} : détail et actions`)}
             caption="Positions du compte"
           />
         </>

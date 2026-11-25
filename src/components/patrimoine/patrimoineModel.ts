@@ -3,6 +3,7 @@ import type { PatrimoineGroup } from "../shell/routes";
 import type { GlyphName } from "../ui";
 import { CLASS_LABELS } from "../../utils";
 import { decompose } from "../../utils/growth";
+import { cashLabel } from "../../utils/cash";
 import { currentOf, netOf, propertyCurve } from "../../utils/propertyEquity";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import {
@@ -286,7 +287,7 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
     const cash = l.balance - titles;
     push(cashClass(a) ?? "unclassified", {
       kind: "piece", id: `${a.id}#cash`, targetId: a.id, target: "account", label: a.label,
-      sub: lines.length > 0 ? "Liquidités" : "Solde", ownerId: l.ownerId, balance: cash,
+      sub: lines.length > 0 ? cashLabel(a.envelope_type) : "Solde", ownerId: l.ownerId, balance: cash,
     });
   }
   for (const p of props) {

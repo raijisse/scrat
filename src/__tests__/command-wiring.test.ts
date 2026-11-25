@@ -53,6 +53,7 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   set_currency: { currency: "EUR" },
   set_account_envelope: { accountId: "acc", envelopeType: "pea", openingDate: "2020-01-01" },
   set_account_asset_class: { accountId: "acc", assetClass: null },
+  set_account_euro_rate: { profileId: "alice", accountId: "av", rate: 0.025 },
   add_property: { label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "alice", share: 0.5 }] },
   get_property_owners: { propertyId: "p1" },
   update_property: {

@@ -28,10 +28,10 @@ import {
 } from "../utils/accountRows";
 import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts } from "../utils/exitTax";
 import { buildOperations, type Operation } from "../utils/accountHistory";
-import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
+import { euroFundRate, incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
 import { computePeriodPerf } from "../utils/householdPerf";
-import { lastCash } from "../utils/cash";
+import { cashLabel, lastCash } from "../utils/cash";
 import { todayLocalIso } from "../utils/dates";
 import { withPlans } from "../utils/plans";
 import { fmtDate, fmtPct } from "../utils/format";
@@ -315,6 +315,7 @@ export function ComptesDetailPage() {
   const positionsCard = securities && (
     <PositionsCard
       lines={lines}
+      cashName={cashLabel(account.envelope_type)}
       cash={cash}
       total={balance}
       currency={app.currency}
@@ -429,7 +430,7 @@ export function ComptesDetailPage() {
     />
   );
   const incomeCard = (
-    <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} />
+    <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} interestLabel={euroFundRate(account) != null ? "Intérêts du fonds euros" : undefined} />
   );
   const opsCard = <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} />;
   const plansCard = (

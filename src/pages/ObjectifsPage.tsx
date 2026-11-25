@@ -10,6 +10,7 @@ import { useMemberData } from "../components/point/useMemberData";
 import { PageHeader } from "../components/ui";
 import { annualObjectives } from "../utils/objectives";
 import { livretStreams } from "../utils/livrets";
+import { lastCash } from "../utils/cash";
 import { todayLocalIso } from "../utils/dates";
 import { withPlans } from "../utils/plans";
 import "./ObjectifsPage.css";
@@ -41,8 +42,8 @@ export function ObjectifsPage() {
   // Les plans actifs d'un compte remplacent son rythme moyen dans toutes les projections de la page.
   const planned = useMemo(() => withPlans(projection, plans, todayLocalIso(), allPositions), [projection, plans, allPositions]);
   const livrets = useMemo(
-    () => livretStreams(accounts, planned.projection, envelopeSummaries, todayLocalIso()),
-    [accounts, planned, envelopeSummaries],
+    () => livretStreams(accounts, planned.projection, envelopeSummaries, todayLocalIso(), (id) => lastCash(id, entries, accounts)),
+    [accounts, planned, envelopeSummaries, entries],
   );
   const order = members.map((m) => m.id);
   const owner = isFoyer

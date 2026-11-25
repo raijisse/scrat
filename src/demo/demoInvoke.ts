@@ -13,6 +13,7 @@ import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/pla
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { ownersError } from "../utils/propertyOwners";
+import { asIsin } from "../utils/isin";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
@@ -35,6 +36,26 @@ const DEMO_ISINS: Record<string, string> = {
   "CW8.PA": "LU1681043599", "PAEEM.PA": "FR0013412020", "AI.PA": "FR0000120073",
   "VWCE.DE": "IE00BK5BQT80", "MC.PA": "FR0000121014",
 };
+
+/** Fonds d'assurance-vie que la recherche de la démo connaît (lot F), avec le
+ *  ticker que Yahoo leur donne et un cours figé : un vrai ISIN d'UC courante
+ *  se cherche, se choisit et se valorise seul. Carmignac Investissement A
+ *  (FR0010148981), lui, n'est pas trouvé par son ISIN chez Yahoo : il devient
+ *  une ligne sans cotation, au cours saisi. */
+const DEMO_FUNDS: (SearchResult & { isin: string; price: number })[] = [
+  { symbol: "Y9U6.F", name: "Carmignac Patrimoine A EUR Acc", exchange: "FRA", quote_type: "MUTUALFUND", isin: "FR0010135103", price: 820.4 },
+  { symbol: "0P0000TO0A.F", name: "Comgest Monde I", exchange: "FRA", quote_type: "MUTUALFUND", isin: "FR0011007251", price: 38.04 },
+];
+
+/** Cours saisis des lignes sans cotation, gardés avec les données du profil
+ *  (copiés et restaurés avec elles, comme manual_quotes côté serveur). */
+type TypedQuotes = Record<string, Record<string, number>>;
+const typedOf = (d: DashboardData): TypedQuotes => ((d as DashboardData & { typed_quotes?: TypedQuotes }).typed_quotes ??= {});
+function lastTyped(d: DashboardData, ticker: string): { date: string; price: number } | null {
+  const book = typedOf(d)[ticker];
+  const date = book ? Object.keys(book).sort().pop() : undefined;
+  return date ? { date, price: book![date] } : null;
+}
 
 type Handlers = { [C in WebCommand]: (args: CommandMap[C]) => unknown };
 
@@ -148,7 +169,8 @@ function emptyPortfolio(): Portfolio {
 
 function recomputePortfolio(pf: Portfolio): void {
   pf.total_cost = pf.lines.reduce((t, l) => t + l.position.shares * l.position.avg_cost, 0);
-  pf.total_value = pf.lines.reduce((t, l) => t + (l.market_value ?? 0), 0);
+  // Sans cours : au prix de revient, comme le serveur.
+  pf.total_value = pf.lines.reduce((t, l) => t + (l.market_value ?? l.position.shares * l.position.avg_cost), 0);
   pf.total_gain = pf.total_value - pf.total_cost;
   pf.total_gain_pct = pf.total_cost > 0 ? (pf.total_gain / pf.total_cost) * 100 : 0;
 }
@@ -286,11 +308,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   function knownPrice(ticker: string): { price: number; change: number | null } | null {
     for (const d of Object.values(data)) {
       for (const pf of Object.values(d.portfolios ?? {})) {
-        const l = pf.lines.find((x) => x.position.ticker === ticker && x.current_price != null);
+        // Un cours saisi n'est pas une cotation.
+        const l = pf.lines.find((x) => x.position.ticker === ticker && x.current_price != null && !x.manual_price_date);
         if (l) return { price: l.current_price!, change: l.change_pct };
       }
     }
-    return null;
+    const fund = DEMO_FUNDS.find((f) => f.symbol === ticker);
+    return fund ? { price: fund.price, change: 0 } : null;
   }
 
   function addEntry(d: DashboardData, e: Omit<Entry, "id" | "modified_at">): Entry {
@@ -313,8 +337,17 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     if (remove) {
       if (idx >= 0) pf.lines.splice(idx, 1);
     } else {
-      const known = old?.current_price != null ? { price: old.current_price, change: old.change_pct } : knownPrice(position.ticker);
-      const line = priceLine(position, known?.price ?? position.avg_cost, known?.change ?? null);
+      const typed = lastTyped(d, position.ticker);
+      const quoted = old?.current_price != null && !old.manual_price_date ? { price: old.current_price, change: old.change_pct } : knownPrice(position.ticker);
+      // Ligne sans cotation (un ISIN que rien ne cote) : son dernier cours
+      // saisi, sinon aucun cours (valorisée au PRU), comme le serveur.
+      const line = quoted
+        ? priceLine(position, quoted.price, quoted.change)
+        : typed
+          ? { ...priceLine(position, typed.price, null), manual_price_date: typed.date }
+          : asIsin(position.ticker) === position.ticker
+            ? { position, current_price: null, change_pct: null, market_value: null, unrealized_gain: null, unrealized_gain_pct: null }
+            : priceLine(position, position.avg_cost, null);
       if (idx >= 0) pf.lines[idx] = line;
       else pf.lines.push(line);
     }
@@ -523,6 +556,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           const delta = line.shares - sharesBase(p, op.date);
           if (Math.abs(delta) > 1e-9) effects.push(changeShares(d, p, op.date, delta));
           if (line.avg_cost != null && line.avg_cost !== p.avg_cost) effects.push(setAvg(p, line.avg_cost));
+          if (line.price != null) {
+            const price = positive(line.price, "Cours");
+            const book = (typedOf(d)[p.ticker] ??= {});
+            const before = book[op.date];
+            book[op.date] = round6(price);
+            effects.push({ type: "manual_quote", ticker: p.ticker, date: op.date, price: round6(price), ...(before != null ? { before } : {}) });
+          }
           repricePosition(d, p);
         }
         break;
@@ -631,6 +671,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         case "property_update":
           if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id, e.replaced);
           break;
+        case "manual_quote": {
+          const book = typedOf(d)[e.ticker];
+          if (book && book[e.date] === e.price) {
+            if (e.before != null) book[e.date] = e.before;
+            else delete book[e.date];
+          }
+          for (const p of d.positions.filter((x) => x.ticker === e.ticker)) repricePosition(d, p);
+          break;
+        }
         default:
           break;
       }
@@ -1294,6 +1343,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     search_ticker: ({ query }) => {
       const q = fold(query.trim());
       const seen = new Map<string, SearchResult>();
+      // Fonds connus (par ISIN ou par nom), comme la recherche de Yahoo.
+      const isin = asIsin(query);
+      for (const f of DEMO_FUNDS) {
+        if (isin ? f.isin === isin : fold(f.name).includes(q) || fold(f.symbol).includes(q)) {
+          seen.set(f.symbol, { symbol: f.symbol, name: f.name, exchange: f.exchange, quote_type: f.quote_type });
+        }
+      }
       for (const d of Object.values(data)) {
         for (const p of d.positions) {
           if (seen.has(p.ticker) || !(fold(p.ticker).includes(q) || fold(p.label).includes(q))) continue;
@@ -1452,6 +1508,14 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       a.envelope_type = envelopeType;
       a.opening_date = openingDate ?? null;
       a.needs_typing = false;
+      return true;
+    },
+    set_account_euro_rate: ({ profileId, accountId, rate }) => {
+      const a = profileData(profileId || current).accounts.find((x) => x.id === accountId);
+      if (!a) return false;
+      if (a.envelope_type !== "assurance_vie" && a.envelope_type !== "per") throw new ApiError(400, "Un taux de fonds euros ne vaut que pour une assurance-vie ou un PER");
+      if (rate != null && !(rate >= 0 && rate <= 0.2)) throw new ApiError(400, "Taux du fonds euros hors bornes (0 à 20 %)");
+      a.euro_fund_rate = rate;
       return true;
     },
     set_account_asset_class: ({ profileId, accountId, assetClass }) => {

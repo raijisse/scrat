@@ -447,6 +447,7 @@ describe("démo : couverture des commandes", () => {
       set_currency: { currency: "EUR" },
       set_account_envelope: { accountId: "ldds", envelopeType: "ldds" },
       set_account_asset_class: { accountId: "ldds", assetClass: "cash" },
+      set_account_euro_rate: { accountId: "per", rate: 0.025 },
       add_property: { label: "Studio", purchasePrice: 100000, owners: [{ profile_id: "camille", share: 1 }] },
       get_property_owners: { propertyId: DEMO_APARTMENT },
       update_property: {

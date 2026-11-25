@@ -12,7 +12,15 @@ import "./IncomeCard.css";
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const monthLabel = (ym: string) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 
-export function IncomeCard({ rows, currency, className }: { rows: MonthIncome[]; currency: string; className?: string }) {
+export function IncomeCard({
+  rows, currency, className, interestLabel = "Intérêts des livrets",
+}: {
+  rows: MonthIncome[];
+  currency: string;
+  className?: string;
+  /** « Intérêts » quand un fonds euros s'y ajoute aux livrets. */
+  interestLabel?: string;
+}) {
   const money = useMoney();
   const dividends = rows.reduce((t, r) => t + r.dividends, 0);
   const interest = rows.reduce((t, r) => t + r.interest, 0);
@@ -30,7 +38,7 @@ export function IncomeCard({ rows, currency, className }: { rows: MonthIncome[];
     <Card className={className ? `inc-card ${className}` : "inc-card"}>
       <CardHeader
         title="Revenus"
-        info="Brut, estimé. Les intérêts des livrets courent chaque mois et sont versés le 31/12."
+        info="Brut, estimé. Les intérêts courent chaque mois et sont versés le 31/12."
         sub="12 derniers mois"
         action={<Money value={total} currency={currency} size="md" />}
       />
@@ -57,7 +65,7 @@ export function IncomeCard({ rows, currency, className }: { rows: MonthIncome[];
             {interest >= 0.5 && (
               <li className="ui-legend-item">
                 <i className="inc-swatch inc-seg--int" aria-hidden="true" />
-                Intérêts des livrets <Money value={interest} currency={currency} />
+                {interestLabel} <Money value={interest} currency={currency} />
               </li>
             )}
           </ul>
