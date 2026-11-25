@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   migrateLegacyTheme, getStoredTheme, setStoredTheme, resolveTheme, initTheme,
-  setTheme, getTheme, getThemeChoice, STORAGE_KEY, type Theme, type ThemeChoice,
+  setTheme, getTheme, getThemeChoice, STORAGE_KEY, AUTO_RESET_KEY, type Theme, type ThemeChoice,
 } from "../theme";
 
 /** matchMedia contrôlable : `dark` bascule le réglage du système et prévient
@@ -174,9 +174,23 @@ describe("theme store", () => {
   });
 
   it("initTheme : un choix enregistré reste respecté, quel que soit le système", () => {
+    localStorage.setItem(AUTO_RESET_KEY, "1");
     localStorage.setItem(STORAGE_KEY, "halo");
     sys.set(true);
     initTheme();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("halo");
+  });
+
+  it("initTheme : le thème enregistré d'office avant « Auto » est oublié, une seule fois", () => {
+    localStorage.setItem(STORAGE_KEY, "ink");
+    sys.set(true);
+    initTheme();
+    expect(getThemeChoice()).toBe("auto");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("geek");
+    // Choisi ensuite : il tient, même après un nouveau lancement.
+    setTheme("halo");
+    initTheme();
+    expect(getThemeChoice()).toBe("halo");
     expect(document.documentElement.getAttribute("data-theme")).toBe("halo");
   });
 

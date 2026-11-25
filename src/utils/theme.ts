@@ -80,6 +80,22 @@ export function setTheme(next: ThemeChoice): void {
   notify();
 }
 
+/** Posé quand l'appareil a quitté le thème hérité d'avant « Auto ». */
+export const AUTO_RESET_KEY = "scrat-theme-auto";
+
+/**
+ * Avant « Auto », chaque appareil enregistrait d'office un thème : ce n'était
+ * pas un choix. Une seule fois par appareil, on l'oublie, et l'app suit le
+ * système. Un thème choisi ensuite est respecté.
+ */
+function forgetInheritedTheme(): void {
+  try {
+    if (localStorage.getItem(AUTO_RESET_KEY)) return;
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.setItem(AUTO_RESET_KEY, "1");
+  } catch { /* stockage indisponible */ }
+}
+
 // Un seul écouteur du réglage système à la fois : initTheme peut être rappelé
 // (écran de connexion puis app, tests) sans en empiler.
 let detachSystem: (() => void) | null = null;
@@ -90,6 +106,7 @@ let detachSystem: (() => void) | null = null;
  * sans rechargement. Lecture seule : rien n'est enregistré sans choix.
  */
 export function initTheme(): void {
+  forgetInheritedTheme();
   applyTheme(getTheme());
   detachSystem?.();
   detachSystem = null;
