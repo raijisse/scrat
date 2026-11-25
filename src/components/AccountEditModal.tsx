@@ -8,8 +8,8 @@ import { AmountInput, Button, Check, Field, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
-/** Livrets et PEL n'existent qu'en France : pas de « Hors de France ». */
-const FRENCH_ONLY: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel"];
+/** Livrets, PEL et épargne salariale (PEE) ne se tiennent qu'en France : pas de « Hors de France ». */
+const FRENCH_ONLY: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "pee"];
 
 /** Champ à ouvrir directement (lien d'une alerte « À compléter »). */
 export type AccountEditFocus = "ouverture" | "verse";

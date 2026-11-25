@@ -522,6 +522,9 @@
   min-width: 0;
 }
 .fisc-decl-box {
+  /* « 3916 » et « 6NS » de même largeur : les noms s'alignent. */
+  flex: none;
+  min-width: 4ch;
   font-family: var(--font-num);
   font-size: var(--fs-2);
   letter-spacing: var(--ls-num);
