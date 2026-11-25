@@ -2,6 +2,7 @@ import type { Account, AccountProjection, Entry, EnvelopeType, Household, Maturi
 import { lastCash } from "./cash";
 import { versedIncomplete, versedNet } from "./accountRows";
 import { fmtPct } from "./format";
+import { isSeparate, unitOf } from "./foyerFiscal";
 
 /**
  * Impôt si tout était retiré aujourd'hui, compte par compte. Miroir de
@@ -27,9 +28,12 @@ export const AV_ALLOWANCE = 4_600;
 export const AV_ALLOWANCE_COUPLE = 9_200;
 
 /** L'abattement AV qu'on annonce à un titulaire : celui de son foyer fiscal.
- *  Un foyer à deux déclarants est imposé en commun (mariage, Pacs). */
-export function avAllowanceOf(households: Pick<Household, "declarants">[] | undefined, profileId: string | undefined): number {
-  const couple = !!profileId && (households ?? []).some((h) => h.declarants.length >= 2 && h.declarants.some((d) => d.profile_id === profileId));
+ *  Un couple marié ou pacsé est imposé en commun ; « en couple », chacun a le
+ *  sien (src-tauri/src/foyer_fiscal.rs). */
+export function avAllowanceOf(households: Pick<Household, "declarants" | "status">[] | undefined, profileId: string | undefined): number {
+  const couple = !!profileId && (households ?? []).some(
+    (h) => h.declarants.length >= 2 && !isSeparate(h) && h.declarants.some((d) => d.profile_id === profileId),
+  );
   return couple ? AV_ALLOWANCE_COUPLE : AV_ALLOWANCE;
 }
 
@@ -77,12 +81,15 @@ export function isExitTaxed(a: Pick<Account, "envelope_type" | "asset_class">): 
   return WRAPPERS.includes(a.envelope_type) || isCryptoAccount(a);
 }
 
-/** TMI du foyer du titulaire, null si ses revenus ne sont pas renseignés. */
+/** TMI du foyer fiscal du titulaire, null si ses revenus ne sont pas renseignés. */
 function tmiOf(owner: string, data: Pick<ExitData, "households" | "tax_savings">): number | null {
-  const h = data.households.find((x) => x.declarants.some((d) => d.profile_id === owner)) ?? (owner === "" ? data.households[0] : undefined);
-  const s = h && data.tax_savings.find((x) => x.household_id === h.id);
+  const unit = owner === "" ? data.households[0] ?? null : unitOf(data.households, owner);
+  // Titulaire inconnu d'un couple en couple : aucun foyer fiscal à lui attribuer.
+  const id = unit && (owner !== "" || !isSeparate(unit) ? unit.id : null);
+  const s = id != null ? data.tax_savings.find((x) => x.household_id === id) : undefined;
   return s?.complete ? s.marginal_rate : null;
 }
+
 
 /** IR d'un rachat d'AV de plus de 8 ans ; l'abattement s'impute d'abord sur la part à 7,5 %. */
 function avMatureIr(gain: number, allowance: number, lowShare: number): number {
@@ -224,7 +231,7 @@ export function exitTexts(e: Extract<ExitEstimate, { estimated: true }>, type: E
       return {
         regime: `AV 8 ans · ${pct(e.gain > 0 ? e.tax / e.gain : 0)}`,
         rule: `abattement, ${pct(AV_MATURE_IR_RATE)} + PS ${AV_PS}`,
-        why: `Plus de 8 ans : 4\u00a0600\u00a0€ de gains sans impôt (9\u00a0200\u00a0€ en couple, à moitié chacun), puis ${pct(AV_MATURE_IR_RATE)} (${pct(AV_IR_RATE)} au-delà de 150\u00a0000\u00a0€ versés). ${AV_PS} de prélèvements sociaux sur tout le gain.`,
+        why: `Plus de 8 ans : 4\u00a0600\u00a0€ de gains sans impôt (9\u00a0200\u00a0€ mariés ou pacsés, à moitié chacun), puis ${pct(AV_MATURE_IR_RATE)} (${pct(AV_IR_RATE)} au-delà de 150\u00a0000\u00a0€ versés). ${AV_PS} de prélèvements sociaux sur tout le gain.`,
       };
     case "per":
       return e.tmi != null

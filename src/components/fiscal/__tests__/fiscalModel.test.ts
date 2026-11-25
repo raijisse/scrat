@@ -277,6 +277,25 @@ describe("PER", () => {
     expect(m.remaining).toBe(8820);
   });
 
+  it("en couple (vue foyer) : la somme des foyers fiscaux, la TMI de chacun, jamais mutualisés", () => {
+    const d = foyer();
+    const couple: Household = { ...HH, status: "cohabiting", declarants: [{ ...HH.declarants[0], children: 1 }, { ...HH.declarants[1], taxable_income: 25000 }] };
+    d.tax_savings = [
+      { household_id: "foyer/camille", total_deductible: 600, total_saving: 180, marginal_rate: 0.3, complete: true, per_declarant: [{ profile_id: "camille", deductible: 600, saving: 180 }] },
+      { household_id: "foyer/sam", total_deductible: 0, total_saving: 0, marginal_rate: 0.11, complete: true, per_declarant: [{ profile_id: "sam", deductible: 0, saving: 0 }] },
+    ];
+    d.ceiling_status = [
+      { household_id: "foyer/camille", mutualized: false, pool_ceiling: null, pool_remaining: null, per_declarant: [{ profile_id: "camille", mode: "exact", ceiling: 5000, used: 600, remaining: 4400, estimated: false }] },
+      { household_id: "foyer/sam", mutualized: false, pool_ceiling: null, pool_remaining: null, per_declarant: [{ profile_id: "sam", mode: "exact", ceiling: 4000, used: 0, remaining: 4000, estimated: false }] },
+    ];
+    const m = perModel(d, couple, MEMBERS);
+    expect(m.units.map((u) => [u.id, u.name, u.tmi, u.remaining])).toEqual([["foyer/camille", "Camille", 0.3, 4400], ["foyer/sam", "Sam", 0.11, 4000]]);
+    expect([m.taxSaved, m.deductible, m.pool, m.remaining, m.mutualized, m.tmi]).toEqual([180, 600, 9000, 8400, false, null]);
+    // Vue profil : le foyer fiscal de la personne seule.
+    const sam = perModel(d, { id: "foyer/sam", label: "Foyer", parts: 1, declarants: [couple.declarants[1]] }, MEMBERS);
+    expect([sam.tmi, sam.remaining, sam.units.length]).toEqual([0.11, 4000, 1]);
+  });
+
   it("foyer incomplet : pas d'économie affichée", () => {
     const d = foyer();
     d.tax_savings = [{ ...d.tax_savings[0], complete: false, total_saving: 0 }];

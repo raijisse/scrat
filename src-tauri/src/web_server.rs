@@ -555,7 +555,8 @@ async fn get_simulate_per(
     // so the profile path segment is accepted for URL consistency but unused.
     // Un lien limité ne simule que pour le foyer qu'il partage (le résultat
     // dépend des revenus de chaque déclarant).
-    if perimeter.is_limited() && perimeter.household.as_deref() != Some(q.household_id.as_str()) {
+    // Foyer fiscal d'un couple « en couple » : « <foyer>/<profil> », dans le foyer partagé.
+    if perimeter.is_limited() && perimeter.household.as_deref() != Some(crate::foyer_fiscal::household_of(&q.household_id)) {
         return Err((StatusCode::FORBIDDEN, "hors du périmètre de ce lien".into()));
     }
     let sim = crate::commands::tax::simulate_per(&*ctx.store, &q.household_id, q.extra)
@@ -1604,7 +1605,7 @@ mod tests {
     }
 
     fn decl(p: &str) -> storage::Declarant {
-        storage::Declarant { profile_id: p.into(), taxable_income: 42_000.0, ceiling_mode: Default::default(), ceiling_amount: None }
+        storage::Declarant { profile_id: p.into(), taxable_income: 42_000.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() }
     }
 
     /// Trois profils ; eva et regis forment le foyer « f ».
@@ -1690,6 +1691,16 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
         let resp = router.clone().oneshot(get_as("/api/simulate-per/eva?household_id=other&extra=1", &share.token)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN, "simulation d'un autre foyer");
+        let resp = router.clone().oneshot(get_as("/api/simulate-per/eva?household_id=other%2Feva&extra=1", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "foyer fiscal d'un autre foyer");
+        // En couple : le foyer fiscal de chacun (« f/eva ») est dans le foyer partagé.
+        let mut f = t.store().households().unwrap().households.remove(0);
+        f.status = storage::CoupleStatus::Cohabiting;
+        ops::set_household(t.store(), f).unwrap();
+        let resp = router.clone().oneshot(get_as("/api/simulate-per/eva?household_id=f%2Feva&extra=1000", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "foyer fiscal d'un déclarant du foyer partagé");
+        let sim: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(sim["marginal_rate"], 0.30, "42 000 € sur une part");
 
         let resp = router.oneshot(get_as("/api/profiles", &share.token)).await.unwrap();
         let profiles: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
@@ -2156,6 +2167,7 @@ mod tests {
             taxable_income: 0.0,
             ceiling_mode: storage::CeilingMode::Disabled,
             ceiling_amount: None,
+            ..Default::default()
         };
         ops::set_household(
             t.store(),

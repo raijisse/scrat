@@ -231,6 +231,10 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
   const sum = (pick: (d: DashboardData) => number) => ds.reduce((t, d) => t + pick(d), 0);
   const merge = <T>(pick: (d: DashboardData) => Record<string, T>) =>
     Object.assign({}, ...ds.map(pick)) as Record<string, T>;
+  // Un foyer fiscal par id : celui d'un couple marié vient de chaque membre ;
+  // en couple, chacun apporte le sien (src-tauri/src/foyer_fiscal.rs).
+  const byHousehold = <T extends { household_id: string }>(pick: (d: DashboardData) => T[]) =>
+    [...new Map(cat(pick).map((x) => [x.household_id, x] as const)).values()];
 
   const accounts = cat((d) => d.accounts);
   const entries = cat((d) => d.entries);
@@ -246,11 +250,11 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       // non fusionnés : pris du profil courant
       ultimate_target: ref.ultimate_target,
       households: ref.households,
-      tax_savings: ref.tax_savings,
+      tax_savings: byHousehold((d) => d.tax_savings),
       badges: ref.badges,
       projection_interest_enabled: ref.projection_interest_enabled,
       projection_interest_rate: ref.projection_interest_rate,
-      ceiling_status: cat((d) => d.ceiling_status),
+      ceiling_status: byHousehold((d) => d.ceiling_status),
       currency: base,
 
       accounts,

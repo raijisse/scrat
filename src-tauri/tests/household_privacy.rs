@@ -20,6 +20,7 @@ fn household(id: &str, members: &[(&str, f64)]) -> Household {
                 taxable_income: *income,
                 ceiling_mode: CeilingMode::Estimated,
                 ceiling_amount: None,
+                ..Default::default()
             })
             .collect(),
         mutualize_ceilings: false,

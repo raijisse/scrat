@@ -23,6 +23,7 @@ import {
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
 import { FISCALITE_CARD } from "../components/shell/routes";
+import { householdOf, isSeparate, partsLabel, unitOf } from "../utils/foyerFiscal";
 import "../components/fiscal/fiscal.css";
 
 const EMPTY_PROJECTION: DashboardData["projection"] = { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null };
@@ -50,9 +51,11 @@ export function FiscalitePage() {
     const p = profiles.find((x) => x.id === profileId);
     return p ? [{ id: p.id, name: p.name }] : [];
   }, [isFoyer, scopeMembers, profiles, profileId]);
-  const household: Household | null = isFoyer
-    ? scopeHousehold
-    : households.find((h) => h.declarants.some((d) => d.profile_id === profileId)) ?? null;
+  // Le foyer (déclarants, vue Foyer) et le foyer fiscal affiché : le foyer
+  // lui-même, sauf en vue profil d'un couple en couple (le sien seul).
+  const foyer: Household | null = isFoyer ? scopeHousehold : householdOf(households, profileId);
+  const household: Household | null = isFoyer ? foyer : unitOf(households, profileId);
+  const separate = !!foyer && isSeparate(foyer);
   const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
 
   const data: FiscalData = {
@@ -86,14 +89,23 @@ export function FiscalitePage() {
   const income = household?.declarants.reduce((t, d) => t + d.taxable_income, 0) ?? 0;
   // Espaces insécables dans chaque morceau : la ligne ne se coupe qu'aux « · ».
   const keep = (s: string) => s.replace(/ /g, " ");
+  const tmiText = (t: number) => fmtPct(t, { ratio: true, decimals: 0 });
   const eyebrow = (isFoyer && household
     ? [
         `Foyer ${joinNames(members.map((m) => m.name))}`,
-        `${fmtNumber(household.parts)} parts`,
+        separate ? "en couple" : partsLabel(household.parts, fmtNumber),
         income > 0 && `revenus ${money(income, currency, { text: true })}`,
-        per?.tmi != null && `TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}`,
+        // En couple : la TMI de chacun ; sinon celle du foyer.
+        separate
+          ? per?.units.filter((u) => u.tmi != null).map((u) => `${u.name} TMI ${tmiText(u.tmi!)}`).join(" · ")
+          : per?.tmi != null && `TMI ${tmiText(per.tmi)}`,
       ]
-    : [members[0]?.name, household ? household.label : "aucun foyer fiscal", household && `${fmtNumber(household.parts)} parts`]
+    : [
+        members[0]?.name,
+        foyer ? foyer.label : "aucun foyer fiscal",
+        separate && "en couple",
+        household && partsLabel(household.parts, fmtNumber),
+      ]
   )
     .filter((s): s is string => !!s)
     .map(keep)
@@ -155,7 +167,7 @@ export function FiscalitePage() {
         {isFoyer && members.length > 1 ? (
           <HouseholdSharesCard
             className="ui-span-5"
-            rows={householdShares(data, members, household, year)}
+            rows={householdShares(data, members, foyer, year)}
             propertyLabel={propertyRowLabel(data)}
             year={year}
             currency={currency}
@@ -163,7 +175,8 @@ export function FiscalitePage() {
         ) : (
           <FoyerSummaryCard
             className="ui-span-5"
-            household={household}
+            household={foyer}
+            unit={household}
             per={per}
             names={name}
             currency={currency}
@@ -181,7 +194,7 @@ export function FiscalitePage() {
       {editing && (
         <HouseholdModal
           profiles={profiles}
-          household={household}
+          household={foyer}
           preselect={members.map((m) => m.id)}
           onClose={() => setEditing(false)}
           onSaved={() => void reload()}

@@ -583,7 +583,7 @@ pub enum CeilingMode {
     Estimated,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Declarant {
     pub profile_id: String,
     pub taxable_income: f64,
@@ -591,6 +591,29 @@ pub struct Declarant {
     pub ceiling_mode: CeilingMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ceiling_amount: Option<f64>,
+    /// Couple « en couple » : enfants rattachés à ce déclarant, qui fixent les
+    /// parts de son foyer fiscal. Absent : aucun (ou couple marié, dont les
+    /// enfants sont ceux du foyer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children: Option<u32>,
+}
+
+/// Statut d'un couple de déclarants. Mariés ou pacsés : imposition commune,
+/// un seul foyer fiscal (le calcul est le même pour les deux, d'où un seul
+/// choix). En couple (concubinage) : chacun est son propre foyer fiscal ; la
+/// vue Foyer et les biens communs restent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CoupleStatus {
+    #[default]
+    Married,
+    Cohabiting,
+}
+
+impl CoupleStatus {
+    pub fn is_married(&self) -> bool {
+        *self == CoupleStatus::Married
+    }
 }
 
 /// Default : les littéraux (tests surtout) ne nomment que ce qu'ils fixent.
@@ -608,6 +631,9 @@ pub struct Household {
     /// format 7) ; les parts, elles, sont toujours enregistrées.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<u32>,
+    /// Absent : mariés ou pacsés (tous les foyers d'avant le format 7).
+    #[serde(default, skip_serializing_if = "CoupleStatus::is_married")]
+    pub status: CoupleStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1367,9 +1393,9 @@ mod tests {
                 parts: 2.0,
                 declarants: vec![
                     Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
-                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() },
                     Declarant { profile_id: "eva".into(), taxable_income: 38000.0,
-                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() },
                 ],
                 mutualize_ceilings: false,
                 modified_at: epoch(),
@@ -1584,7 +1610,7 @@ mod tests {
             id: "a".into(), token: "t".into(), label: "x".into(), created_at: now, expires_at: None,
             profile_id: None, household_id: None,
         };
-        let decl = |p: &str| Declarant { profile_id: p.into(), taxable_income: 0.0, ceiling_mode: Default::default(), ceiling_amount: None };
+        let decl = |p: &str| Declarant { profile_id: p.into(), taxable_income: 0.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() };
         let foyer = Household {
             id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
             mutualize_ceilings: false, modified_at: now,

@@ -13,6 +13,7 @@ import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/pla
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { ownersError } from "../utils/propertyOwners";
+import { demoSimulate, demoTaxes } from "./demoTax";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
@@ -1284,7 +1285,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     get_all_data: (args) => {
       const pid = args?.profileId ?? current;
       const d = profileData(pid);
-      return clone({ ...d, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
+      // Fiscalité recalculée depuis les foyers : le statut du couple se voit (demoTax.ts).
+      const taxes = demoTaxes(households, pid, data, today().slice(0, 4));
+      return clone({ ...d, ...taxes, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
     },
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
@@ -1750,10 +1753,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       households = households.filter((h) => h.id !== householdId);
       return true;
     },
-    simulate_per_contribution: ({ householdId, extra }): SimResult => {
-      const rate = cur().tax_savings?.find((t) => t.household_id === householdId)?.marginal_rate ?? 0.3;
-      return { saving: Math.round(extra * rate), marginal_rate: rate, deductible_capped: false };
-    },
+    simulate_per_contribution: ({ householdId, extra }): SimResult =>
+      demoSimulate(households, householdId, extra, data, today().slice(0, 4)),
     // --- partage : la démo est l'instance du propriétaire ; les liens vivent en mémoire.
     whoami: () => ({ owner: true, profile_ids: null, household_id: null }),
     list_shares: () => clone(shares),

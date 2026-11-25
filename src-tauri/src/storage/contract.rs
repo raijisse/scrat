@@ -538,15 +538,27 @@ pub(crate) fn households_fixture() -> Households {
                 label: "Foyer".into(),
                 parts: 2.5,
                 declarants: vec![
-                    Declarant { profile_id: "regis".into(), taxable_income: 52_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_399.0) },
-                    Declarant { profile_id: "eva".into(), taxable_income: 0.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
-                    Declarant { profile_id: "ghost".into(), taxable_income: -0.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: Some(0.1 + 0.2) },
+                    Declarant { profile_id: "regis".into(), taxable_income: 52_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_399.0), ..Default::default() },
+                    Declarant { profile_id: "eva".into(), taxable_income: 0.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() },
+                    Declarant { profile_id: "ghost".into(), taxable_income: -0.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: Some(0.1 + 0.2), ..Default::default() },
                 ],
                 mutualize_ceilings: true,
                 modified_at: ts("2026-06-22T21:44:00.123Z"),
                 children: Some(1),
+                status: CoupleStatus::Married,
             },
             Household { id: "a-vide".into(), label: "Vide".into(), parts: 1.0, declarants: vec![], mutualize_ceilings: false, modified_at: epoch(), ..Default::default() },
+            Household {
+                id: "concubins".into(),
+                label: "En couple".into(),
+                parts: 3.5,
+                declarants: vec![
+                    Declarant { profile_id: "regis".into(), taxable_income: 30_000.0, children: Some(2), ..Default::default() },
+                    Declarant { profile_id: "eva".into(), taxable_income: 25_000.0, children: Some(0), ..Default::default() },
+                ],
+                status: CoupleStatus::Cohabiting,
+                ..Default::default()
+            },
         ],
         tombstones: vec![Tombstone { id: "ancien".into(), deleted_at: ts("2026-05-01T00:00:00Z") }],
     }
@@ -1054,10 +1066,14 @@ fn households_and_shares_persist(h: &dyn Harness) {
         ops::set_household(s, hh.clone()).unwrap();
     }
     let loaded = s.households().unwrap();
-    assert_eq!(loaded.households.len(), 2);
+    assert_eq!(loaded.households.len(), 3);
     assert_same(&loaded.households[0].declarants, &fixture.households[0].declarants, "déclarants");
     let children: Vec<_> = loaded.households.iter().map(|h| h.children).collect();
-    assert_eq!(children, [Some(1), None], "enfants à charge relus");
+    assert_eq!(children, [Some(1), None, None], "enfants à charge relus");
+    // Couple en couple : son statut et les enfants rattachés à chacun.
+    let statuses: Vec<_> = loaded.households.iter().map(|h| h.status).collect();
+    assert_eq!(statuses, [CoupleStatus::Married, CoupleStatus::Married, CoupleStatus::Cohabiting]);
+    assert_same(&loaded.households[2].declarants, &fixture.households[2].declarants, "déclarants en couple");
     // Mise à jour en place (ordre gardé), puis suppression.
     let mut changed = fixture.households[0].clone();
     changed.parts = 3.0;
@@ -1067,7 +1083,7 @@ fn households_and_shares_persist(h: &dyn Harness) {
     assert_eq!((loaded.households[0].id.as_str(), loaded.households[0].parts), ("foyer", 3.0));
     assert_eq!(loaded.households[0].declarants.len(), 2);
     ops::delete_household(s, "a-vide").unwrap();
-    assert_eq!(s.households().unwrap().households.len(), 1);
+    assert_eq!(s.households().unwrap().households.len(), 2);
 
     let now = Utc::now();
     let eva = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();

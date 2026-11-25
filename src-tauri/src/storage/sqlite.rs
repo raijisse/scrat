@@ -453,10 +453,14 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
-/// DDL v7, lot E (couple et foyer) : enfants à charge du foyer. NULL = foyer
-/// d'avant, jamais saisi (ses parts restent celles enregistrées).
+/// DDL v7, lot E (couple et foyer) : enfants à charge du foyer (NULL = foyer
+/// d'avant, jamais saisi : ses parts restent celles enregistrées), statut du
+/// couple (« married » par défaut : mariés ou pacsés, comme avant), enfants
+/// rattachés à chaque déclarant d'un couple « en couple ».
 const DDL_LOT_E: &str = r#"
 ALTER TABLE households ADD COLUMN children INTEGER CHECK (children >= 0);
+ALTER TABLE households ADD COLUMN status TEXT NOT NULL DEFAULT 'married' CHECK (status IN ('married', 'cohabiting'));
+ALTER TABLE household_declarants ADD COLUMN children INTEGER CHECK (children >= 0);
 "#;
 
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
@@ -1427,7 +1431,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
     let mut declarants: HashMap<String, Vec<Declarant>> = HashMap::new();
     {
         let mut stmt = c.prepare_cached(
-            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount
+            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount, children
              FROM household_declarants ORDER BY household_id, ord",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -1438,6 +1442,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
                     taxable_income: r.get(2)?,
                     ceiling_mode: col(r, 3)?,
                     ceiling_amount: r.get(4)?,
+                    children: r.get(5)?,
                 },
             ))
         })?;
@@ -1447,7 +1452,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
         }
     }
     let households = c
-        .prepare_cached("SELECT id, label, parts, mutualize_ceilings, modified_at, children FROM households ORDER BY ord")?
+        .prepare_cached("SELECT id, label, parts, mutualize_ceilings, modified_at, children, status FROM households ORDER BY ord")?
         .query_map([], |r| {
             Ok(Household {
                 id: r.get(0)?,
@@ -1457,6 +1462,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
                 mutualize_ceilings: r.get(3)?,
                 modified_at: col(r, 4)?,
                 children: r.get(5)?,
+                status: col(r, 6)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -1803,15 +1809,24 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
     tx.prepare_cached("DELETE FROM households")?.execute([])?;
     tx.prepare_cached("DELETE FROM tombstones WHERE scope = 'households'")?.execute([])?;
     let mut household = tx.prepare_cached(
-        "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at, children)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at, children, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )?;
     let mut declarant = tx.prepare_cached(
-        "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount, children)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     for (ord, h) in hh.households.iter().enumerate() {
-        household.execute(params![h.id, ord as i64, h.label, h.parts, h.mutualize_ceilings, text(&h.modified_at)?, h.children])?;
+        household.execute(params![
+            h.id,
+            ord as i64,
+            h.label,
+            h.parts,
+            h.mutualize_ceilings,
+            text(&h.modified_at)?,
+            h.children,
+            text(&h.status)?,
+        ])?;
         for (i, d) in h.declarants.iter().enumerate() {
             declarant.execute(params![
                 h.id,
@@ -1820,6 +1835,7 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
                 d.taxable_income,
                 text(&d.ceiling_mode)?,
                 d.ceiling_amount,
+                d.children,
             ])?;
         }
     }
@@ -2049,7 +2065,7 @@ mod tests {
     use crate::storage::contract::{
         assert_same, db_dump, households_fixture, rich_data, small_data, Harness as _, SqliteHarness,
     };
-    use crate::storage::{ops, write_with};
+    use crate::storage::{ops, write_with, CoupleStatus};
     use crate::testutil::TempDir;
     use std::time::Instant;
 
@@ -2091,8 +2107,8 @@ mod tests {
             ("badges", "profile_id badge_id unlocked_at"),
             ("config", "id web_token port"),
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
-            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount"),
-            ("households", "id ord label parts mutualize_ceilings modified_at children"),
+            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount children"),
+            ("households", "id ord label parts mutualize_ceilings modified_at children status"),
             ("loan_adjustments", "profile_id id ord loan_id date outstanding modified_at"),
             ("loan_insurance_periods", "profile_id id ord loan_id start_date label mode monthly annual_rate modified_at"),
             (
@@ -2780,8 +2796,11 @@ mod tests {
         assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
         let loaded = s.households().unwrap();
         let h = &loaded.households[0];
-        // Les parts restent celles enregistrées ; les enfants, jamais saisis, sont inconnus.
+        // Les parts restent celles enregistrées ; les enfants, jamais saisis, sont inconnus ;
+        // le couple reste imposé en commun.
         assert_eq!((h.id.as_str(), h.parts, h.mutualize_ceilings, h.children), ("foyer", 2.5, true, None));
+        assert_eq!(h.status, CoupleStatus::Married);
+        assert!(h.declarants.iter().all(|d| d.children.is_none()));
         let fixture = households_fixture().households[0].clone();
         let incomes = |d: &[Declarant]| d.iter().map(|x| (x.profile_id.clone(), x.taxable_income.abs(), x.ceiling_mode, x.ceiling_amount)).collect::<Vec<_>>();
         assert_eq!(incomes(&h.declarants), incomes(&fixture.declarants));

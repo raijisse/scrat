@@ -1415,7 +1415,7 @@ mod tests {
         }
         let listed: Vec<(&str, bool)> = report.profiles.iter().map(|p| (p.id.as_str(), p.listed)).collect();
         assert_eq!(listed, [("eva", true), ("regis", true), ("bianca", true), ("ancien", false), ("legacy", false)]);
-        assert_eq!((report.households, report.shares), (2, 1));
+        assert_eq!((report.households, report.shares), (3, 1));
 
         let db = SqliteStore::open(dir.path()).unwrap();
         assert_same_instance(&json, &Instance::read(&db).unwrap());

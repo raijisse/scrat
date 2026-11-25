@@ -155,6 +155,53 @@ describe("HouseholdModal", () => {
     expect(screen.getByLabelText(/Mutualiser les plafonds/i)).toBeChecked();
   });
 
+  it("statut du couple : mariés ou pacsés par défaut, proposé à deux déclarants seulement", () => {
+    renderModal();
+    fireEvent.click(screen.getByLabelText("Régis"));
+    expect(screen.queryByRole("tablist", { name: "Couple" })).toBeNull();
+    fireEvent.click(screen.getByLabelText("Eva"));
+    const status = screen.getByRole("tablist", { name: "Couple" });
+    expect(within(status).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Mariés ou pacsés", "En couple"]);
+    expect(within(status).getByRole("tab", { name: "Mariés ou pacsés" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("en couple : chacun ses enfants et ses parts, pas de mutualisation (6QR)", async () => {
+    const calls: unknown[] = [];
+    setInvokeImpl((cmd: string, args?: unknown) => { calls.push([cmd, args]); return Promise.resolve(true); });
+    const household: Household = {
+      id: "f", label: "Foyer", parts: 2.5, children: 1, mutualize_ceilings: true,
+      declarants: [{ profile_id: "regis", taxable_income: 60000 }, { profile_id: "eva", taxable_income: 20000 }],
+    };
+    renderModal({ household, onSaved: () => {} });
+    fireEvent.click(screen.getByRole("tab", { name: "En couple" }));
+    // L'enfant du foyer passe au premier déclarant ; parts, mutualisation du foyer : plus là.
+    expect((screen.getByLabelText("Enfants à charge de Régis") as HTMLInputElement).value).toBe("1");
+    expect((screen.getByLabelText("Parts de Régis") as HTMLInputElement).value).toBe("1,5");
+    expect((screen.getByLabelText("Parts de Eva") as HTMLInputElement).value).toBe("1");
+    expect(screen.queryByLabelText("Parts (quotient familial)")).toBeNull();
+    expect(screen.queryByLabelText(/Mutualiser les plafonds/i)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Enfants à charge de Eva"), { target: { value: "2" } });
+    expect((screen.getByLabelText("Parts de Eva") as HTMLInputElement).value).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    const [, args] = calls[0] as [string, { household: Household }];
+    expect(args.household).toMatchObject({ status: "cohabiting", mutualize_ceilings: false, children: null, parts: 3.5 });
+    expect(args.household.declarants.map((d) => [d.profile_id, d.children])).toEqual([["regis", 1], ["eva", 2]]);
+  });
+
+  it("relit un couple en couple ; revenir à « mariés ou pacsés » rend les enfants au foyer", () => {
+    const household: Household = {
+      id: "f", label: "Foyer", parts: 3.5, status: "cohabiting",
+      declarants: [{ profile_id: "regis", taxable_income: 60000, children: 1 }, { profile_id: "eva", taxable_income: 20000, children: 2 }],
+    };
+    renderModal({ household });
+    expect(screen.getByRole("tab", { name: "En couple" })).toHaveAttribute("aria-selected", "true");
+    expect((screen.getByLabelText("Enfants à charge de Eva") as HTMLInputElement).value).toBe("2");
+    fireEvent.click(screen.getByRole("tab", { name: "Mariés ou pacsés" }));
+    expect((screen.getByLabelText(/Enfants à charge/i) as HTMLInputElement).value).toBe("3");
+    expect((screen.getByLabelText("Parts (quotient familial)") as HTMLInputElement).value).toBe("4");
+  });
+
   it("un foyer existant peut être supprimé, après confirmation", async () => {
     const calls: unknown[] = [];
     setInvokeImpl((cmd: string, args?: unknown) => { calls.push([cmd, args]); return Promise.resolve(true); });

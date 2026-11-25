@@ -8,6 +8,7 @@ import { avAllowanceOf, exitTaxes, exitTexts, isCryptoAccount, type ExitRegime }
 import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
 import { PER_EARLY_RELEASE } from "../patrimoine/fiscal";
+import { isSeparate, taxUnits } from "../../utils/foyerFiscal";
 
 /**
  * Calculs de la page Fiscalité & foyer, purs et testés. Ils lisent les données
@@ -456,8 +457,22 @@ export interface PerDeclarant {
   remaining: number | null;
 }
 
+/** Un foyer fiscal du modèle : le foyer marié, ou une personne en couple. */
+export interface PerUnit {
+  /** Id du foyer fiscal (simulate_per_contribution). */
+  id: string;
+  profileIds: string[];
+  /** Prénom(s) de ses déclarants. */
+  name: string;
+  tmi: number | null;
+  remaining: number | null;
+  complete: boolean;
+}
+
 export interface PerModel {
   household: Household;
+  /** Foyers fiscaux réunis : un (mariés, ou vue profil), ou un par personne en couple. */
+  units: PerUnit[];
   saving: TaxSaving | null;
   /** Revenu et parts renseignés : l'économie d'impôt est calculable. */
   complete: boolean;
@@ -478,7 +493,42 @@ export function ceilingFor(list: CeilingStatus[], householdId: string): CeilingS
   return list.find((c) => c.household_id === householdId);
 }
 
+/**
+ * Le PER du foyer : un foyer fiscal (couple marié, profil seul, ou le foyer
+ * fiscal d'une personne en couple), ou, en vue foyer d'un couple en couple,
+ * la somme des foyers fiscaux de chacun — chacun sa TMI, son plafond, jamais
+ * mutualisés.
+ */
 export function perModel(
+  data: Pick<FiscalData, "tax_savings" | "ceiling_status">,
+  household: Household,
+  profiles: Pick<Profile, "id" | "name">[],
+): PerModel {
+  if (!isSeparate(household)) return unitModel(data, household, profiles);
+  const ms = taxUnits(household).map((u) => unitModel(data, u, profiles));
+  const declarants = ms.flatMap((m) => m.declarants);
+  const known = declarants.filter((d) => d.ceiling != null);
+  const sumOf = (pick: (m: PerModel) => number | null) =>
+    ms.some((m) => pick(m) != null) ? ms.reduce((t, m) => t + (pick(m) ?? 0), 0) : null;
+  const tmis = [...new Set(ms.filter((m) => m.complete).map((m) => m.tmi))];
+  return {
+    household,
+    units: ms.flatMap((m) => m.units),
+    saving: null,
+    complete: ms.some((m) => m.complete),
+    deductible: ms.reduce((t, m) => t + m.deductible, 0),
+    taxSaved: ms.reduce((t, m) => t + m.taxSaved, 0),
+    // Une seule TMI si tous la partagent ; sinon celle de chacun (units).
+    tmi: tmis.length === 1 && ms.every((m) => m.complete) ? tmis[0] : null,
+    mutualized: false,
+    ceilingState: known.length === 0 ? "missing" : known.some((d) => d.estimated) ? "estimated" : "known",
+    pool: sumOf((m) => m.pool),
+    remaining: sumOf((m) => m.remaining),
+    declarants,
+  };
+}
+
+function unitModel(
   data: Pick<FiscalData, "tax_savings" | "ceiling_status">,
   household: Household,
   profiles: Pick<Profile, "id" | "name">[],
@@ -497,13 +547,22 @@ export function perModel(
   const remaining = mutualized && cs?.pool_remaining != null
     ? cs.pool_remaining
     : known.length ? known.reduce((t, d) => t + (d.remaining ?? 0), 0) : null;
+  const tmi = saving?.complete ? saving.marginal_rate : null;
   return {
     household,
+    units: [{
+      id: household.id,
+      profileIds: household.declarants.map((d) => d.profile_id),
+      name: declarants.map((d) => d.name).join(" & "),
+      tmi,
+      remaining: mutualized && cs?.pool_remaining != null ? cs.pool_remaining : known.length ? known.reduce((t, d) => t + (d.remaining ?? 0), 0) : null,
+      complete: !!saving?.complete,
+    }],
     saving,
     complete: !!saving?.complete,
     deductible: saving?.total_deductible ?? declarants.reduce((t, d) => t + d.used, 0),
     taxSaved: saving?.complete ? saving.total_saving : 0,
-    tmi: saving?.complete ? saving.marginal_rate : null,
+    tmi,
     mutualized: household.mutualize_ceilings ?? mutualized,
     ceilingState: known.length === 0 ? "missing" : known.some((d) => d.estimated) ? "estimated" : "known",
     pool,

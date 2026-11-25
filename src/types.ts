@@ -376,7 +376,13 @@ export interface Declarant {
   taxable_income: number;
   ceiling_mode?: CeilingMode;
   ceiling_amount?: number | null;
+  /** Couple « en couple » : enfants rattachés à ce déclarant (ses parts). */
+  children?: number | null;
 }
+
+/** Mariés ou pacsés : imposition commune. En couple : un foyer fiscal chacun
+ *  (src-tauri/src/foyer_fiscal.rs). */
+export type CoupleStatus = "married" | "cohabiting";
 
 export interface Household {
   id: string;
@@ -386,6 +392,8 @@ export interface Household {
   mutualize_ceilings?: boolean;
   /** Enfants à charge ; absent = jamais saisi (foyer d'avant : se déduit des parts). */
   children?: number | null;
+  /** Absent : mariés ou pacsés. */
+  status?: CoupleStatus;
 }
 
 export interface DeclarantSaving {

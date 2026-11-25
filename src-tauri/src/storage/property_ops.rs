@@ -613,7 +613,7 @@ mod tests {
     }
 
     fn declarant(p: &str) -> Declarant {
-        Declarant { profile_id: p.into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }
+        Declarant { profile_id: p.into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() }
     }
 
     /// Régis et Eva (un foyer) ; Zoé hors foyer. Régis a la maison à 100 %

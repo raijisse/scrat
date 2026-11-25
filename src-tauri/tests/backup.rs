@@ -23,8 +23,8 @@ fn seed_instance(t: &common::TestEnv) {
     storage::ops::set_household(t.store(), Household {
         id: "foyer".into(), label: "Foyer".into(), parts: 2.0,
         declarants: vec![
-            Declarant { profile_id: "camille".into(), taxable_income: 40000.0, ceiling_mode: Default::default(), ceiling_amount: None },
-            Declarant { profile_id: "sam".into(), taxable_income: 30000.0, ceiling_mode: Default::default(), ceiling_amount: None },
+            Declarant { profile_id: "camille".into(), taxable_income: 40000.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() },
+            Declarant { profile_id: "sam".into(), taxable_income: 30000.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() },
         ],
         mutualize_ceilings: false, modified_at: chrono::Utc::now(),
         ..Default::default()

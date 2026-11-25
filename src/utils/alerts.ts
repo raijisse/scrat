@@ -168,7 +168,10 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
 
   // 2 · PER : le rappel de verser avant le 31 décembre, et l'impôt en jeu au
   //     taux marginal du foyer (la TMI elle-même est dans Fiscalité).
-  const tmi = data.tax_savings[0]?.marginal_rate ?? null;
+  // TMI du foyer fiscal de chaque statut de plafond (en couple, un par personne).
+  const tmiOf = (householdId: string) => data.tax_savings.find((s) => s.household_id === householdId && s.complete)?.marginal_rate ?? null;
+  const rates = [...new Set(data.tax_savings.filter((s) => s.complete).map((s) => s.marginal_rate))];
+  const commonTmi = rates.length === 1 ? rates[0] : null;
   const hasPer = data.accounts.some((a) => a.envelope_type === "per");
   const year = today.slice(0, 4);
   const deadline = `31 déc. ${year}`;
@@ -184,6 +187,11 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       : cs.per_declarant.reduce<number | null>((t, d) => (d.remaining == null ? t : (t ?? 0) + d.remaining), null);
     if (remaining == null || remaining <= 0) continue;
     const estimated = cs.per_declarant.some((d) => d.estimated);
+    const tmi = tmiOf(cs.household_id);
+    // Vue foyer d'un couple en couple : un plafond par personne, nommée.
+    const who = households.length > 1 && cs.per_declarant.length === 1
+      ? profiles.find((p) => p.id === cs.per_declarant[0].profile_id)?.name
+      : undefined;
     perShown = true;
     // Plafond plein à la TMI : une borne haute (une grosse déduction peut faire
     // changer de tranche), d'où « jusqu'à ». Un plafond estimé reste dit : un
@@ -194,7 +202,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       // Une échéance fiscale à trois mois : ambre ; plus tôt dans l'année, info.
       tone: yearEndSoon ? "warn" : "info",
       icon: "fisc",
-      title: ["PER : ", { money: remaining }, ` déductibles avant le ${deadline}`],
+      title: [who ? `PER ${ofName(who)} : ` : "PER : ", { money: remaining }, ` déductibles avant le ${deadline}`],
       body: estimated ? [...atStake, " · plafond estimé"] : atStake,
       href: "/fiscalite",
       rank: 20,
@@ -207,7 +215,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       tone: "info",
       icon: "fisc",
       title: [`PER : verser avant le ${deadline}`],
-      body: tmi ? [{ money: 1000 * tmi }, " d'impôt en moins pour ", { money: 1000 }, " versés"] : deductible,
+      body: commonTmi ? [{ money: 1000 * commonTmi }, " d'impôt en moins pour ", { money: 1000 }, " versés"] : deductible,
       href: "/fiscalite",
       rank: 20,
     });

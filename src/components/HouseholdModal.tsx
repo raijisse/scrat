@@ -1,15 +1,21 @@
 import { useId, useRef, useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { CeilingMode, Household, Profile } from "../types";
+import type { CeilingMode, CoupleStatus, Household, Profile } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { useOffline } from "../utils/offline";
 import { joinNames } from "../ScopeContext";
 import { fmtNumber } from "../utils/format";
-import { childrenFromParts, derivedParts } from "../utils/foyerFiscal";
+import { childrenFromParts, derivedParts, isSeparate } from "../utils/foyerFiscal";
 import { AmountInput, Button, Check, Field, InfoTip, Segmented, Sheet } from "./ui";
 import "./HouseholdModal.css";
 
 export { derivedParts };
+
+/** Mariés et pacsés : même calcul dans Scrat (imposition commune), un seul choix. */
+const STATUS_OPTIONS: { value: CoupleStatus; label: string }[] = [
+  { value: "married", label: "Mariés ou pacsés" },
+  { value: "cohabiting", label: "En couple" },
+];
 
 const CEILING_OPTIONS: { value: CeilingMode; label: string }[] = [
   { value: "disabled", label: "Non suivi" },
@@ -68,16 +74,27 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
   // Un couple qui se déclare ensemble mutualise par défaut ; null = pas encore choisi.
   const [mutualizeChoice, setMutualize] = useState<boolean | null>(household ? !!household.mutualize_ceilings : null);
   const mutualize = mutualizeChoice ?? true;
-  // Enfants enregistrés ; un foyer d'avant ne les a pas : on les lit dans ses parts.
-  const [children, setChildren] = useState(() =>
-    String(household ? household.children ?? childrenFromParts(household.parts, decl.length) : 0),
-  );
+  // Enfants enregistrés ; un foyer d'avant ne les a pas : on les lit dans ses
+  // parts. En couple, ce sont ceux de chacun (leur somme, si l'on repasse à
+  // « mariés ou pacsés »).
+  const wasSeparate = !!household && isSeparate(household);
+  const initialChildren = !household
+    ? 0
+    : wasSeparate
+      ? decl.reduce((t, d) => t + (d.children ?? 0), 0)
+      : household.children ?? childrenFromParts(household.parts, decl.length);
+  const [children, setChildren] = useState(String(initialChildren));
   // Correction des parts au-delà du calcul (parent isolé, invalidité…) : elle
   // reste en plus quand les enfants ou les déclarants changent.
   const [partsDelta, setPartsDelta] = useState(() =>
-    household ? household.parts - derivedParts(decl.length, household.children ?? childrenFromParts(household.parts, decl.length)) : 0,
+    household && !wasSeparate ? household.parts - derivedParts(decl.length, initialChildren) : 0,
   );
   const [partsText, setPartsText] = useState<string | null>(null);
+  const [status, setStatus] = useState<CoupleStatus>(household?.status ?? "married");
+  // En couple : les enfants rattachés à chacun, qui font ses parts.
+  const [kids, setKids] = useState<Record<string, string>>(
+    Object.fromEntries(decl.filter((d) => d.children != null).map((d) => [d.profile_id, String(d.children)])),
+  );
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const busy = useRef(false);
@@ -86,7 +103,19 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
   const pickedIds = profiles.filter((p) => picked[p.id]).map((p) => p.id);
   const childCount = Math.max(0, parseInt(children, 10) || 0);
   const autoParts = derivedParts(pickedIds.length, childCount);
-  const parts = autoParts + partsDelta;
+  const separate = status === "cohabiting" && pickedIds.length >= 2;
+  const kidsOf = (id: string) => Math.max(0, parseInt(kids[id] ?? "", 10) || 0);
+  const parts = separate ? pickedIds.reduce((t, id) => t + derivedParts(1, kidsOf(id)), 0) : autoParts + partsDelta;
+  const chooseStatus = (next: CoupleStatus) => {
+    if (next === status) return;
+    // Les enfants passent du foyer au premier déclarant, et reviennent au foyer.
+    if (next === "cohabiting" && pickedIds.every((id) => !kidsOf(id))) setKids(pickedIds.length ? { [pickedIds[0]]: String(childCount) } : {});
+    if (next === "married") {
+      setChildren(String(pickedIds.reduce((t, id) => t + kidsOf(id), 0)));
+      setPartsText(null);
+    }
+    setStatus(next);
+  };
   // Nouveau déclarant : l'estimation (10 % des revenus) vaut mieux que rien.
   const modeOf = (id: string): CeilingMode => ceilingMode[id] ?? (household ? "disabled" : "estimated");
 
@@ -109,9 +138,12 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         taxable_income: num(income[id] ?? ""),
         ceiling_mode: modeOf(id),
         ceiling_amount: modeOf(id) === "exact" && ceilingAmount[id]?.trim() ? num(ceilingAmount[id]) : null,
+        ...(separate && { children: kidsOf(id) }),
       })),
-      mutualize_ceilings: pickedIds.length >= 2 && mutualize,
-      children: childCount,
+      // En couple : pas de mutualisation (case 6QR), chacun ses parts.
+      mutualize_ceilings: pickedIds.length >= 2 && !separate && mutualize,
+      children: separate ? null : childCount,
+      status: separate ? "cohabiting" : "married",
     };
     busy.current = true;
     setError(null);
@@ -200,56 +232,87 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                     </span>
                   )}
                 </div>
+                {separate && (
+                  <div className="hh-row">
+                    <Field label="Enfants à charge" htmlFor={`${uid}-kids-${p.id}`}>
+                      <input
+                        id={`${uid}-kids-${p.id}`}
+                        className="ui-input"
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        max="12"
+                        aria-label={`Enfants à charge de ${p.name}`}
+                        value={kids[p.id] ?? "0"}
+                        onChange={(e) => setKids({ ...kids, [p.id]: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Parts" htmlFor={`${uid}-parts-${p.id}`}>
+                      <input
+                        id={`${uid}-parts-${p.id}`}
+                        className="ui-input"
+                        aria-label={`Parts de ${p.name}`}
+                        readOnly
+                        value={fmtNumber(derivedParts(1, kidsOf(p.id)))}
+                      />
+                    </Field>
+                  </div>
+                )}
               </div>
             )}
           </div>
         ))}
       </fieldset>
 
-      <div className="hh-row">
-        <Field label="Enfants à charge" htmlFor={`${uid}-children`}>
-          <input
-            id={`${uid}-children`}
-            className="ui-input"
-            type="number"
-            inputMode="numeric"
-            min="0"
-            max="12"
-            value={children}
-            onChange={(e) => {
-              setChildren(e.target.value);
-              setPartsText(null);
-            }}
-          />
-        </Field>
-        <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`} info={PARTS_INFO}>
-          <input
-            id={`${uid}-parts`}
-            className="ui-input"
-            type="number"
-            inputMode="decimal"
-            min="0.5"
-            step="0.5"
-            value={partsText ?? String(parts)}
-            onChange={(e) => {
-              setPartsText(e.target.value);
-              const v = parseFloat(e.target.value.replace(",", "."));
-              setPartsDelta(Number.isFinite(v) ? v - autoParts : Number.NaN);
-            }}
-            onBlur={() => {
-              setPartsText(null);
-              if (!Number.isFinite(partsDelta)) setPartsDelta(0);
-            }}
-          />
-        </Field>
-      </div>
-
       {pickedIds.length >= 2 && (
-        <Check
-          checked={mutualize}
-          onChange={setMutualize}
-          hint="Couple marié ou pacsé."
-        >
+        <div className="ui-field">
+          <span className="ui-field-label">Couple</span>
+          <Segmented variant="ui" block label="Couple" options={STATUS_OPTIONS} value={separate ? "cohabiting" : "married"} onChange={chooseStatus} />
+        </div>
+      )}
+
+      {!separate && (
+        <div className="hh-row">
+          <Field label="Enfants à charge" htmlFor={`${uid}-children`}>
+            <input
+              id={`${uid}-children`}
+              className="ui-input"
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max="12"
+              value={children}
+              onChange={(e) => {
+                setChildren(e.target.value);
+                setPartsText(null);
+              }}
+            />
+          </Field>
+          <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`} info={PARTS_INFO}>
+            <input
+              id={`${uid}-parts`}
+              className="ui-input"
+              type="number"
+              inputMode="decimal"
+              min="0.5"
+              step="0.5"
+              value={partsText ?? String(parts)}
+              onChange={(e) => {
+                setPartsText(e.target.value);
+                const v = parseFloat(e.target.value.replace(",", "."));
+                setPartsDelta(Number.isFinite(v) ? v - autoParts : Number.NaN);
+              }}
+              onBlur={() => {
+                setPartsText(null);
+                if (!Number.isFinite(partsDelta)) setPartsDelta(0);
+              }}
+            />
+          </Field>
+        </div>
+      )}
+
+      {pickedIds.length >= 2 && !separate && (
+        <Check checked={mutualize} onChange={setMutualize}>
           Mutualiser les plafonds PER
         </Check>
       )}

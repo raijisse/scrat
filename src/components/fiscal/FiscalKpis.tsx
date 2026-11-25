@@ -43,7 +43,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
           <Money value={per.deductible} currency={currency} /> versés sur le PER
         </>
       ),
-      info: `Versements déductibles × TMI ${fmtPct(per.tmi ?? 0, { ratio: true, decimals: 0 })}, hors décote, plafonnement du quotient familial et contribution sur les hauts revenus.`,
+      info: `Versements déductibles × ${per.tmi != null ? `TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}` : "TMI de chacun"}, hors décote, plafonnement du quotient familial et contribution sur les hauts revenus.`,
     };
 
   // Le rappel « plafond non renseigné » ne vit qu'ici, en haut de la page ;

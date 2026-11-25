@@ -183,6 +183,21 @@ describe("démo : écritures simulées en mémoire", () => {
     expect((await all(invoke, "sam")).households).toEqual([]);
   });
 
+  it("en couple : chaque profil reçoit son foyer fiscal, sa TMI, sans mutualisation", async () => {
+    const invoke = demo();
+    const hh = (await all(invoke)).households[0];
+    expect((await all(invoke)).tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo", 0.3]]);
+    const declarants = hh.declarants.map((d) => (d.profile_id === "sam" ? { ...d, taxable_income: 25_000 } : { ...d, children: 1 }));
+    await invoke("set_household", { household: { ...hh, status: "cohabiting", declarants } });
+    const camille = await all(invoke, "camille");
+    const sam = await all(invoke, "sam");
+    expect(camille.tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo/camille", 0.3]]);
+    expect(sam.tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo/sam", 0.11]]);
+    expect([...camille.ceiling_status, ...sam.ceiling_status].map((c) => c.mutualized)).toEqual([false, false]);
+    const sim = await invoke("simulate_per_contribution", { householdId: "foyer-demo/sam", extra: 1000 });
+    expect(sim).toEqual({ saving: 110, marginal_rate: 0.11, deductible_capped: false });
+  });
+
   it("simulation PER : économie = versement × taux marginal du foyer", async () => {
     const invoke = demo();
     const res = await invoke("simulate_per_contribution", { householdId: "foyer-demo", extra: 1000 });
