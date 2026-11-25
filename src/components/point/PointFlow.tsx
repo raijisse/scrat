@@ -19,6 +19,7 @@ import { saveStep, undoStep, type SavedStep, type StepValues } from "./pointWrit
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
 import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, type StepDraft } from "./PointStepForms";
 import { PointIntro } from "./PointIntro";
+import { BilanInvite } from "../bilan/BilanInvite";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
 import { duesOfStep, rebaseDraft, refreshedStep } from "./pointDues";
@@ -406,6 +407,7 @@ export function PointFlow() {
   if (phase === "intro") {
     return (
       <PointFrame label="Faire le point">
+        <BilanInvite />
         <PointIntro
           steps={list}
           eyebrow={eyebrow}
