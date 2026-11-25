@@ -30,7 +30,8 @@ interface Props {
   /** Contexte d'un gain sans taux (foyer) : « en 2026 ». */
   perfPeriodLabel: string;
   asOf: string;
-  netExit: { value: number; tax: number } | null;
+  /** null : rien à montrer ; « unknown » : un versé inconnu, net de sortie « — ». */
+  netExit: { value: number; tax: number } | "unknown" | null;
   /** La courbe, ou son état vide. */
   chart: ReactNode;
   /** Téléphone : héros sur le fond, courbe dans sa propre carte. */
@@ -48,7 +49,14 @@ export function NetWorthHero(p: Props) {
   const eyebrow = p.isFoyer ? "Patrimoine du foyer" : "Patrimoine";
   const hasSplit = p.parts !== null && (p.parts.delta !== 0 || p.parts.epargne !== 0 || p.parts.ajoutes !== 0 || p.parts.valorisation !== 0);
 
-  const netLink = p.netExit && (
+  const netLink = p.netExit === "unknown" ? (
+    <Link to={fiscalitePath("sortie")} className="nwh-net">
+      Net de sortie <span className="u-faint">—</span>
+      <span className="nwh-net-end">
+        <Glyph name="right" size={14} />
+      </span>
+    </Link>
+  ) : p.netExit && (
     <Link to={fiscalitePath("sortie")} className="nwh-net">
       Net de sortie <Money value={p.netExit.value} currency={p.currency} />
       <span aria-hidden="true"> · </span>

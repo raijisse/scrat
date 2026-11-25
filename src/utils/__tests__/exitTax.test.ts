@@ -6,7 +6,7 @@ import camilleJson from "./fixtures/camille.all.json";
 import samJson from "./fixtures/sam.all.json";
 import {
   AV_ALLOWANCE, AV_IR_RATE, AV_MATURE_IR_RATE, AV_PRIMES_THRESHOLD, AV_SOCIAL_RATE, IR_FLAT_RATE, PFU_RATE, SOCIAL_RATE,
-  exitTaxes, totalExitTax, type ExitData, type ExitEstimate,
+  anyVersedUnknown, exitTaxes, hasVersedUnknown, totalExitTax, versedUnknown, type ExitData, type ExitEstimate,
 } from "../exitTax";
 
 const acc = (id: string, envelope_type: Account["envelope_type"], over: Partial<Account> = {}): Account => ({
@@ -155,6 +155,48 @@ describe("PEE, crypto, comptes non concernés", () => {
   it("versé inconnu (solde repris d'ailleurs) : non estimé", () => {
     const m = exitTaxes(data({ accounts: [acc("av", "assurance_vie")], entries: [e("av", "2026-01-01", 0, 5000)], projection: value({ av: 5000 }) }), me);
     expect(m.get("av")).toEqual({ estimated: false, reason: "versed" });
+  });
+});
+
+describe("versé inconnu (accueil, alerte « À compléter »)", () => {
+  it("enveloppe fiscale de valeur > 0 sans aucun versé enregistré", () => {
+    // L'accueil : solde du jour saisi comme relevé, versé laissé vide.
+    const pea = acc("pea", "pea");
+    const releve = [e("pea", "2026-11-25", 0, 20_000)];
+    expect(versedUnknown(pea, releve, 20_000)).toBe(true);
+    // Lignes seules, ni relevé ni versement.
+    expect(versedUnknown(acc("cto", "cto"), [], 5_000)).toBe(true);
+    expect(versedUnknown(acc("btc", "other", { asset_class: "crypto" }), [], 900)).toBe(true);
+  });
+  it("un versé déclaré, un solde d'ouverture ou un versement suffit", () => {
+    expect(versedUnknown(acc("pea", "pea", { total_deposits: 15_000 }), [e("pea", "2026-11-25", 0, 20_000)], 20_000)).toBe(false);
+    expect(versedUnknown(acc("av", "assurance_vie", { initial_balance: 9_000 }), [], 10_000)).toBe(false);
+    expect(versedUnknown(acc("per", "per"), [e("per", "2026-03-01", 1_000, 1_000)], 1_100)).toBe(false);
+  });
+  it("valeur nulle, livret, compte « autre » : jamais", () => {
+    expect(versedUnknown(acc("pea", "pea"), [], 0)).toBe(false);
+    expect(versedUnknown(acc("la", "livret_a"), [e("la", "2026-11-25", 0, 5_000)], 5_000)).toBe(false);
+    expect(versedUnknown(acc("x", "other"), [e("x", "2026-11-25", 0, 5_000)], 5_000)).toBe(false);
+  });
+  it("l'impôt se dit « versé inconnu », pas 0 € ; un CTO sans ligne aussi", () => {
+    const d = data({
+      accounts: [acc("pea", "pea", { opening_date: "2019-03-01" }), acc("av", "assurance_vie"), acc("cto", "cto")],
+      entries: [e("pea", "2026-11-25", 0, 20_000), e("av", "2026-11-25", 0, 30_000), e("cto", "2026-11-25", 0, 8_000)],
+      projection: value({ pea: 20_000, av: 30_000, cto: 8_000 }),
+    });
+    const m = exitTaxes(d, me);
+    for (const id of ["pea", "av", "cto"]) expect(m.get(id)).toEqual({ estimated: false, reason: "versed" });
+    expect(hasVersedUnknown(m)).toBe(true);
+    expect(anyVersedUnknown(d.accounts, d.entries, d.projection!.per_account)).toBe(true);
+  });
+  it("CTO sans ligne au versé connu : valeur − versé", () => {
+    const d = data({
+      accounts: [acc("cto", "cto", { total_deposits: 6_000 })],
+      entries: [e("cto", "2026-11-25", 0, 8_000)],
+      projection: value({ cto: 8_000 }),
+    });
+    expect(est(exitTaxes(d, me), "cto").tax).toBeCloseTo(2_000 * PFU_RATE);
+    expect(hasVersedUnknown(exitTaxes(d, me))).toBe(false);
   });
 });
 

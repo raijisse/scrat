@@ -4,7 +4,7 @@ import type {
 import { ENVELOPE_LABELS } from "../../utils";
 import { lastCash } from "../../utils/cash";
 import { currentOf, netOf } from "../../utils/propertyEquity";
-import { avAllowanceOf, exitTaxes, exitTexts, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
+import { avAllowanceOf, exitTaxes, exitTexts, hasVersedUnknown, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
 import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
 import { PER_EARLY_RELEASE } from "../patrimoine/fiscal";
@@ -116,6 +116,8 @@ export interface ExitTaxSummary {
   /** PEL, autres comptes, et ce qui ne s'estime pas (versé inconnu, PER sans TMI). */
   others: { count: number; value: number; kinds: string[] };
   totalTax: number;
+  /** Un compte au versé inconnu : le total se dit « — », jamais 0 €. */
+  unknown: boolean;
 }
 
 /** Nom court d'un compte dans un total : « AV », « Crypto », « PEA ». */
@@ -164,7 +166,7 @@ export function exitTax(data: FiscalData, members: Member[]): ExitTaxSummary {
       if (!others.kinds.includes(kind)) others.kinds.push(kind);
     }
   }
-  return { lines, exempt, others, totalTax: lines.reduce((s, l) => s + l.tax, 0) };
+  return { lines, exempt, others, totalTax: lines.reduce((s, l) => s + l.tax, 0), unknown: hasVersedUnknown(estimates) };
 }
 
 /** « PER 1 571 € · PEA 1 103 € · CTO 749 € » : l'impôt latent par enveloppe,

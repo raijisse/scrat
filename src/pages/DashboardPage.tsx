@@ -30,6 +30,7 @@ import {
   pointSummary,
 } from "../components/home/homeModel";
 import { buildInsights, unseenInsights } from "../utils/alerts";
+import { anyVersedUnknown } from "../utils/exitTax";
 import { useForgetEndedInsights, useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
 import {
@@ -142,6 +143,8 @@ export function DashboardPage() {
 
   const total = netWorth?.total ?? projection?.total_current ?? 0;
   const tax = netWorth?.latent_exit_tax ?? 0;
+  // Versé inconnu sur un compte : l'impôt latent se dit « — », jamais 0 €.
+  const exitUnknown = anyVersedUnknown(accounts, entries, projection?.per_account ?? []);
   const perf = periodPerf?.[PERF_KEY[period]] ?? null;
   const hasPlacements = accounts.some((a) => valuationKind(a) === "placements");
   const greeting = memberNames.length ? `Bonjour ${joinNames(memberNames)}` : "Bonjour";
@@ -249,7 +252,7 @@ export function DashboardPage() {
       showPerf={hasPlacements}
       perfPeriodLabel={period === "YTD" ? `en ${today.slice(0, 4)}` : periodComplement(period, from, to)}
       asOf={today}
-      netExit={tax > 0 ? { value: total - tax, tax } : null}
+      netExit={exitUnknown ? "unknown" : tax > 0 ? { value: total - tax, tax } : null}
       chart={chart}
       phone={isPhone}
       onSplitOpen={isPhone && b ? () => setCascadeOpen(true) : undefined}

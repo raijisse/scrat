@@ -98,7 +98,8 @@ fn is_plan(t: EnvelopeType) -> bool {
 }
 
 /// Base imposable estimée par compte, en cas de sortie totale.
-/// - CTO : plus-value latente des lignes (`line_gain_by_account`).
+/// - CTO : plus-value latente des lignes (`line_gain_by_account`), sinon
+///   valeur − versé (compte suivi au solde, saisi à l'accueil).
 /// - PEA, PEA-PME, AV, PER, PEE : valeur totale (cash + lignes) − versements. Le
 ///   fisc taxe le gain global : plus-values réalisées et dividendes restés en
 ///   cash comptent, ce que la seule plus-value latente des lignes ignore.
@@ -112,21 +113,19 @@ pub fn taxable_gain_by_account(
     line_gain_by_account: &HashMap<String, f64>,
 ) -> HashMap<String, f64> {
     let plan_gain = |a: &Account| -> Option<f64> {
-        if versed_unknown(data, a) {
+        let value = storage::latest_balance(data, a) + portfolio_values.get(&a.id).copied().unwrap_or(0.0);
+        if versed_unknown(data, a, value) {
             return None;
         }
-        let value = storage::latest_balance(data, a) + portfolio_values.get(&a.id).copied().unwrap_or(0.0);
         Some(value - versed(data, a))
     };
     data.accounts
         .iter()
         .filter_map(|a| {
             let line = line_gain_by_account.get(&a.id).copied();
-            let gain = if a.envelope_type == EnvelopeType::Cto {
-                line.unwrap_or(0.0)
-            } else if is_plan(a.envelope_type) {
+            let gain = if is_plan(a.envelope_type) {
                 plan_gain(a)?
-            } else if is_crypto(a) {
+            } else if a.envelope_type == EnvelopeType::Cto || is_crypto(a) {
                 match line {
                     Some(g) => g,
                     None => plan_gain(a)?,
@@ -151,18 +150,29 @@ fn versed(data: &AppData, account: &Account) -> f64 {
     })
 }
 
-/// Versé inconnu : premier relevé sans versement sur un compte parti de 0 (solde
-/// repris d'ailleurs) et sans total versé déclaré. « Valeur − versé » serait
-/// alors faux. Même règle que la fiche compte (accountRows.ts::versedIncomplete).
-pub fn versed_unknown(data: &AppData, account: &Account) -> bool {
-    if account.total_deposits.is_some() || account.initial_balance != 0.0 {
+/// Versé inconnu : compte d'une enveloppe fiscale (PEA, PEA-PME, AV, PER, PEE,
+/// CTO, crypto), de valeur `value` > 0, sans aucun versé enregistré — ni total
+/// versé déclaré, ni solde d'ouverture, ni versement —, ou dont le premier
+/// relevé reprend un solde d'ailleurs (sans versement, sur un compte parti de
+/// 0). « Valeur − versé » serait alors faux : impôt « — », jamais 0 €.
+/// Miroir : src/utils/exitTax.ts::versedUnknown.
+pub fn versed_unknown(data: &AppData, account: &Account, value: f64) -> bool {
+    let wrapper = matches!(
+        account.envelope_type,
+        EnvelopeType::Cto
+            | EnvelopeType::Pea
+            | EnvelopeType::PeaPme
+            | EnvelopeType::AssuranceVie
+            | EnvelopeType::Per
+            | EnvelopeType::Pee
+    ) || is_crypto(account);
+    if !wrapper || value <= 0.5 || account.total_deposits.is_some() || account.initial_balance != 0.0 {
         return false;
     }
-    data.entries
-        .iter()
-        .filter(|e| e.account_id == account.id)
-        .min_by_key(|e| e.date)
-        .is_some_and(|e| e.balance - e.contribution > 0.5)
+    let own = || data.entries.iter().filter(|e| e.account_id == account.id);
+    let no_contribution = own().all(|e| e.contribution == 0.0);
+    let imported = own().min_by_key(|e| e.date).is_some_and(|e| e.balance - e.contribution > 0.5);
+    no_contribution || imported
 }
 
 /// Versements d'un PER réputés déduits : tout le versé, sauf les versements
@@ -618,6 +628,58 @@ mod tests {
         let base = taxable_gain_by_account(&d, &HashMap::new(), &HashMap::new());
         assert!(!base.contains_key("av"));
         assert!(base.contains_key("pea"));
+    }
+
+    #[test]
+    fn onboarding_without_versed_is_not_estimated() {
+        // Accueil : solde du jour saisi comme relevé, versé laissé vide. Un PEA
+        // de 2019, une AV de 2015 et un CTO sans ligne : impôt « — », pas 0 €.
+        let mut pea = acc("pea", EnvelopeType::Pea);
+        pea.opening_date = chrono::NaiveDate::from_ymd_opt(2019, 3, 1);
+        let d = data(vec![pea, acc("av", EnvelopeType::AssuranceVie), acc("cto", EnvelopeType::Cto)], vec![
+            entry("pea", 25, 0.0, 20_000.0),
+            entry("av", 25, 0.0, 30_000.0),
+            entry("cto", 25, 0.0, 8_000.0),
+        ]);
+        let base = taxable_gain_by_account(&d, &HashMap::new(), &HashMap::new());
+        assert!(base.is_empty(), "{base:?}");
+    }
+
+    #[test]
+    fn lines_without_any_versed_are_unknown_for_plans_only() {
+        // Lignes saisies, aucun versé : le PEA est inconnu ; le CTO garde la
+        // plus-value de ses lignes.
+        let d = data(vec![acc("pea", EnvelopeType::Pea), acc("cto", EnvelopeType::Cto)], vec![]);
+        let base = taxable_gain_by_account(
+            &d,
+            &gains(&[("pea", 5_000.0), ("cto", 5_000.0)]),
+            &gains(&[("pea", 400.0), ("cto", 400.0)]),
+        );
+        assert!(!base.contains_key("pea"));
+        assert!((base["cto"] - 400.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cto_without_lines_uses_value_minus_versed() {
+        let mut cto = acc("cto", EnvelopeType::Cto);
+        cto.total_deposits = Some(6_000.0);
+        let d = data(vec![cto], vec![entry("cto", 25, 0.0, 8_000.0)]);
+        let base = taxable_gain_by_account(&d, &HashMap::new(), &HashMap::new());
+        assert!((base["cto"] - 2_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn versed_unknown_rule() {
+        let d = data(vec![], vec![entry("pea", 1, 0.0, 1_000.0), entry("la", 1, 0.0, 1_000.0)]);
+        assert!(versed_unknown(&d, &acc("pea", EnvelopeType::Pea), 1_000.0));
+        assert!(!versed_unknown(&d, &acc("pea", EnvelopeType::Pea), 0.0), "valeur nulle");
+        assert!(!versed_unknown(&d, &acc("la", EnvelopeType::LivretA), 1_000.0), "livret");
+        let mut opened = acc("pea", EnvelopeType::Pea);
+        opened.initial_balance = 900.0;
+        assert!(!versed_unknown(&d, &opened, 1_000.0), "solde d'ouverture = versé");
+        let mut declared = acc("pea", EnvelopeType::Pea);
+        declared.total_deposits = Some(800.0);
+        assert!(!versed_unknown(&d, &declared, 1_000.0), "total versé déclaré");
     }
 
     #[test]

@@ -8,7 +8,8 @@ interface Props {
   year: string;
   currency: string;
   gross: number;
-  latentTax: number;
+  /** null : un versé inconnu, « — ». */
+  latentTax: number | null;
   /** « PEA 1 103 € · CTO 749 € ». */
   taxByType: RichParts;
   per: PerModel | null;
@@ -70,7 +71,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
       <KpiTile
         className="ui-span-3"
         label="Valeur nette de sortie"
-        value={<Money value={gross - latentTax} currency={currency} />}
+        value={latentTax == null ? DASH : <Money value={gross - latentTax} currency={currency} />}
         info="Ce qui resterait si tout était retiré aujourd'hui, impôt latent déduit."
         sub={
           <>
@@ -81,8 +82,8 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
       <KpiTile
         className="ui-span-3"
         label="Impôt latent"
-        value={<Money value={latentTax} currency={currency} />}
-        sub={taxByType.length ? <RichText parts={taxByType} currency={currency} /> : "aucun gain imposable"}
+        value={latentTax == null ? DASH : <Money value={latentTax} currency={currency} />}
+        sub={latentTax == null ? "versé inconnu" : taxByType.length ? <RichText parts={taxByType} currency={currency} /> : "aucun gain imposable"}
       />
       <KpiTile className="ui-span-3" label={`Impôt évité en ${year}`} value={saved.value} sub={saved.sub} info={saved.info} />
       <KpiTile className="ui-span-3" label="PER déductible restant" value={room.value} sub={room.sub} info={room.info} />

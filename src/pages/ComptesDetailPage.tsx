@@ -24,9 +24,9 @@ import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } fr
 import { lastAnchorDate, localId, writtenToast } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
-  maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
+  maturityOf, perfViewOf, versedNet, type PerfView,
 } from "../utils/accountRows";
-import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts } from "../utils/exitTax";
+import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts, versedUnknown } from "../utils/exitTax";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
@@ -143,9 +143,9 @@ export function ComptesDetailPage() {
   const ceiling = ceilingOf(app.envelopeSummaries.find((e) => e.account_id === id));
   const stat = app.accountReturns[id];
   const ownEntries = app.entries.filter((e) => e.account_id === id);
-  // Versé inconnu : premier relevé sans versement sur un compte parti de 0
-  // (solde repris d'ailleurs). La plus-value « valeur − versé » serait fausse.
-  const unknownVersed = versedIncomplete(account, app.entries);
+  // Versé inconnu : aucun versé enregistré, ou solde repris d'ailleurs. La
+  // plus-value « valeur − versé » serait fausse (exitTax.ts::versedUnknown).
+  const unknownVersed = versedUnknown(account, app.entries, balance);
   // Sur tous les comptes : l'abattement AV se répartit entre les contrats du titulaire.
   const exitTax = exitTaxes(
     {
@@ -249,7 +249,7 @@ export function ComptesDetailPage() {
     },
     {
       label: securities ? "Plus-value latente" : livret ? "Intérêts" : "Intérêts et gains",
-      value: <Money value={gain} currency={app.currency} size="lg" signed tone={unknownVersed ? undefined : "auto"} />,
+      value: unknownVersed ? <span className="u-faint">—</span> : <Money value={gain} currency={app.currency} size="lg" signed tone="auto" />,
       info: "Valeur actuelle moins versé net.",
       // Livret : le taux réglementé dit déjà le rendement, pas de % en plus.
       sub: unknownVersed
@@ -281,6 +281,11 @@ export function ComptesDetailPage() {
           ? `Ce que ${owner.name} toucherait en clôturant, impôt déduit. Dès le ${atMaturity.date}, à valeur égale.`
           : `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`,
       },
+    );
+  } else if (exitTax?.reason === "versed") {
+    kpis.push(
+      { label: taxLabel, value: <span className="u-faint">—</span>, sub: "versé inconnu" },
+      { label: "Valeur nette de sortie", value: <span className="u-faint">—</span> },
     );
   } else if (exitTax?.reason === "tmi") {
     kpis.push({

@@ -20,7 +20,9 @@ vi.mock("../../AppDataContext", () => ({ useAppData: () => appData }));
 import { OnboardingWizard } from "../OnboardingWizard";
 import { TourProvider } from "../tour/TourProvider";
 import { TourPanel } from "../tour/TourPanel";
-import { accountPayload } from "../onboarding/QuickAccountForm";
+import { accountPayload, releveOf } from "../onboarding/QuickAccountForm";
+import { todayLocalIso } from "../../utils/dates";
+import { versedUnknown } from "../../utils/exitTax";
 
 function renderWizard(onDone = vi.fn(), needsProfile = false) {
   return render(<MemoryRouter><OnboardingWizard onDone={onDone} needsProfile={needsProfile} /></MemoryRouter>);
@@ -110,18 +112,49 @@ describe("OnboardingWizard", () => {
     expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
   });
 
-  it("ajoute un PEA avec sa valeur actuelle et sa date d'ouverture", async () => {
+  it("ajoute un PEA : date d'ouverture, versé, et sa valeur en relevé du jour", async () => {
     invokeMock.mockResolvedValue({ id: "new", label: "PEA" });
     renderWizard();
     start();
     fireEvent.change(screen.getByLabelText("Type"), { target: { value: "pea" } });
     fireEvent.change(screen.getByLabelText("Valeur aujourd'hui"), { target: { value: "23 602,38" } });
     fireEvent.change(screen.getByLabelText("Date d'ouverture"), { target: { value: "2021-03-15" } });
+    fireEvent.change(screen.getByLabelText("Versé depuis l'ouverture"), { target: { value: "18 000" } });
     fireEvent.click(screen.getByRole("button", { name: "Ajouter ce compte" }));
+    // La valeur n'est pas un versé : solde d'ouverture 0, versé déclaré à part.
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", {
-      label: "PEA", envelopeType: "pea", initialBalance: 23602.38, target: 0, openingDate: "2021-03-15", totalDeposits: null,
+      label: "PEA", envelopeType: "pea", initialBalance: 0, target: 0, openingDate: "2021-03-15", totalDeposits: 18000,
+    }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", {
+      accountId: "new", date: todayLocalIso(), contribution: 0, balance: 23602.38, deductible: false,
     }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
+  it("versé laissé vide : aucun versé enregistré (impôt « — », jamais 0 €)", async () => {
+    invokeMock.mockResolvedValue({ id: "av1", label: "Assurance-vie" });
+    renderWizard();
+    start();
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "assurance_vie" } });
+    fireEvent.change(screen.getByLabelText("Valeur aujourd'hui"), { target: { value: "30000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter ce compte" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ initialBalance: 0, totalDeposits: null })));
+    const payload = accountPayload("assurance_vie", "", 30000, "");
+    expect(payload.totalDeposits).toBeNull();
+    const account = { id: "av1", envelope_type: "assurance_vie" as const, initial_balance: payload.initialBalance };
+    const entry = { ...releveOf("av1", 30000), account_id: "av1" };
+    expect(versedUnknown(account, [entry], 30000)).toBe(true);
+  });
+
+  it("un livret garde sa valeur en solde d'ouverture, sans champ versé, et son relevé du jour", async () => {
+    invokeMock.mockResolvedValue({ id: "la", label: "Livret A" });
+    renderWizard();
+    start();
+    expect(screen.queryByLabelText("Versé depuis l'ouverture")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Valeur aujourd'hui"), { target: { value: "12000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter ce compte" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_account", expect.objectContaining({ envelopeType: "livret_a", initialBalance: 12000, totalDeposits: null })));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_entry", expect.objectContaining({ accountId: "la", balance: 12000, contribution: 0 })));
   });
 
   it("une crypto devient un compte « autre » classé crypto", async () => {

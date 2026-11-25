@@ -77,6 +77,36 @@ export function isExitTaxed(a: Pick<Account, "envelope_type" | "asset_class">): 
   return WRAPPERS.includes(a.envelope_type) || isCryptoAccount(a);
 }
 
+/**
+ * Versé inconnu : compte d'une enveloppe fiscale (PEA, PEA-PME, AV, PER, PEE,
+ * CTO, crypto), de valeur > 0, sans aucun versé enregistré — ni total versé
+ * déclaré, ni solde d'ouverture, ni versement —, ou dont le premier relevé
+ * reprend un solde d'ailleurs (versedIncomplete). « Valeur − versé » serait
+ * faux : l'impôt latent et la valeur nette de sortie s'affichent « — », jamais
+ * 0 €. Règle partagée avec l'alerte « À compléter » ; miroir serveur :
+ * exit_tax.rs::versed_unknown. `value` : valeur actuelle (cash + lignes).
+ */
+export function versedUnknown(
+  account: Pick<Account, "id" | "envelope_type" | "asset_class" | "initial_balance" | "total_deposits">,
+  entries: Pick<Entry, "account_id" | "date" | "contribution" | "balance">[],
+  value: number,
+): boolean {
+  if (!isExitTaxed(account) || !(value > 0.5)) return false;
+  if (account.total_deposits != null || account.initial_balance !== 0) return false;
+  const own = entries.filter((e) => e.account_id === account.id);
+  return !own.some((e) => e.contribution !== 0) || versedIncomplete(account, own as Entry[]);
+}
+
+/** Un des comptes affichés a un versé inconnu : les totaux d'impôt latent et
+ *  de valeur nette de sortie se disent « — ». */
+export function anyVersedUnknown(
+  accounts: Pick<Account, "id" | "envelope_type" | "asset_class" | "initial_balance" | "total_deposits">[],
+  entries: Pick<Entry, "account_id" | "date" | "contribution" | "balance">[],
+  perAccount: Pick<AccountProjection, "account_id" | "current_balance">[],
+): boolean {
+  return accounts.some((a) => versedUnknown(a, entries, perAccount.find((p) => p.account_id === a.id)?.current_balance ?? a.initial_balance));
+}
+
 /** TMI du foyer du titulaire, null si ses revenus ne sont pas renseignés. */
 function tmiOf(owner: string, data: Pick<ExitData, "households" | "tax_savings">): number | null {
   const h = data.households.find((x) => x.declarants.some((d) => d.profile_id === owner)) ?? (owner === "" ? data.households[0] : undefined);
@@ -104,13 +134,17 @@ export function exitTaxes(data: ExitData, ownerOf: (accountId: string) => string
     lastCash(a.id, data.entries, data.accounts) + (data.portfolios[a.id]?.total_value ?? 0);
   const matured = new Set(data.maturities.filter((m) => m.matured).map((m) => m.account_id));
 
-  // Base imposable : null = versé inconnu.
+  // Base imposable : null = versé inconnu. CTO et crypto : plus-value des
+  // lignes ; sans ligne, valeur − versé, comme un plan.
   const bases = new Map<string, number | null>();
   for (const a of data.accounts) {
     if (!isExitTaxed(a)) continue;
     const line = data.portfolios[a.id]?.total_gain;
-    const planGain = () => (versedIncomplete(a, data.entries) ? null : valueOf(a) - versedNet(a, data.entries));
-    bases.set(a.id, a.envelope_type === "cto" ? line ?? 0 : PLANS.includes(a.envelope_type) ? planGain() : line ?? planGain());
+    const planGain = () => {
+      const value = valueOf(a);
+      return versedUnknown(a, data.entries, value) ? null : value - versedNet(a, data.entries);
+    };
+    bases.set(a.id, PLANS.includes(a.envelope_type) ? planGain() : line ?? planGain());
   }
 
   // Assurance-vie, par titulaire : primes (seuil de 150 000 €) et gains des contrats de plus de 8 ans.
@@ -235,6 +269,15 @@ export function exitTexts(e: Extract<ExitEstimate, { estimated: true }>, type: E
           }
         : { regime: `Flat tax · ${PFU}`, rule: `flat tax ${PFU}`, why: "Versements non déduits : seuls les gains sont imposés." };
   }
+}
+
+/** Un compte au versé inconnu parmi ces estimations. */
+export function hasVersedUnknown(map: Map<string, ExitEstimate>, ids?: Iterable<string>): boolean {
+  const keys = ids ? [...ids] : [...map.keys()];
+  return keys.some((id) => {
+    const e = map.get(id);
+    return !!e && !e.estimated && e.reason === "versed";
+  });
 }
 
 /** Somme des impôts estimés. */

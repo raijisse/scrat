@@ -102,7 +102,7 @@ export function ExitTaxCard({
       numeric: true,
       width: "16%",
       render: (r) => (r.kind === "other" ? DASH : <Money value={r.kind === "line" ? r.tax : 0} currency={currency} />),
-      total: <Money value={summary.totalTax} currency={currency} />,
+      total: summary.unknown ? DASH : <Money value={summary.totalTax} currency={currency} />,
     },
     {
       key: "net",

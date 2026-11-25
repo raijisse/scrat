@@ -132,8 +132,8 @@ export interface PatrimoineView {
   groups: Group[];
   /** Répartition par classe d'actifs (même périmètre, même total). */
   classes: ClassGroup[];
-  /** Impôt latent estimé des lignes affichées. */
-  exitTax: number;
+  /** Impôt latent estimé des lignes affichées ; null : un versé inconnu (« — »). */
+  exitTax: number | null;
 }
 
 interface Options {
@@ -315,6 +315,8 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
     propertyCount: props.length,
     groups,
     classes,
-    exitTax: accountLines.reduce((t, l) => t + (l.exitTax?.estimated ? l.exitTax.tax : 0), 0),
+    exitTax: accountLines.some((l) => l.exitTax && !l.exitTax.estimated && l.exitTax.reason === "versed")
+      ? null
+      : accountLines.reduce((t, l) => t + (l.exitTax?.estimated ? l.exitTax.tax : 0), 0),
   };
 }

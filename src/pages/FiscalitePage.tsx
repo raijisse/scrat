@@ -81,7 +81,8 @@ export function FiscalitePage() {
   // « Tout voir » garde tout ; ouvrir une alerte ici la retire aussi de l'accueil.
   const { markSeen } = useSeenInsights();
   // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
-  const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
+  // Versé inconnu sur un compte : « — », jamais un total partiel.
+  const latentTax = exit.unknown ? null : netWorth?.latent_exit_tax ?? exit.totalTax;
 
   const income = household?.declarants.reduce((t, d) => t + d.taxable_income, 0) ?? 0;
   // Espaces insécables dans chaque morceau : la ligne ne se coupe qu'aux « · ».
