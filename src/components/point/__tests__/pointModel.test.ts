@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import type { Account, Entry, Position, Property, PropertyUpdate } from "../../../types";
 import { countPointItems } from "../../shell/pointItems";
 import { currentOf } from "../../../utils/propertyEquity";
+import camille from "../../../demo/fixtures/camille.json";
+import sam from "../../../demo/fixtures/sam.json";
 import {
-  buildPointSteps, ceilingOverflow, formatElapsed, habitualSuggestion, nextAvgCost, personFirst, pointTitle, stepsByPerson,
+  buildPointSteps, ceilingOverflow, formatElapsed, habitualSuggestion, nextAvgCost, personFirst, pointTitle, recurringDeposit, stepsByPerson,
   portfolioValue, quasiStable, recapRows, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
@@ -51,6 +53,30 @@ function foyerInput(): PointInput {
 }
 
 const FOYER: OwnerCtx = { isFoyer: true, profileId: "camille", memberOrder: ["camille", "sam"] };
+
+describe("S1 — ce qui revient, tous les 1, 2, 3, 6 ou 12 mois", () => {
+  const demo = (p: unknown) => (p as { entries: Entry[] }).entries;
+
+  it("la démo : 300 € chaque mois sur le Livret A de Sam, 200 € chaque trimestre sur le PER de Camille", () => {
+    expect(recurringDeposit(demo(sam), "livret-a", "2026-11-25")).toEqual({ amount: 300, every: 1, day: 3, next: "2026-12-03" });
+    expect(recurringDeposit(demo(camille), "per", "2026-11-25")).toEqual({ amount: 200, every: 3, day: 3, next: "2026-12-03" });
+    expect(recurringDeposit(demo(camille), "livret-a", "2026-11-25")).toEqual({ amount: 250, every: 2, day: 3, next: "2026-12-03" });
+    // Le LEP et le LDDS, sans versement : rien.
+    expect(recurringDeposit(demo(sam), "lep", "2026-11-25")).toBeNull();
+  });
+
+  it("une prime annuelle ; des montants qui changent, un versement en retard : rien", () => {
+    const pee = [entry("pee", "2025-04-03", 9000, 1800), entry("pee", "2026-04-03", 11429, 1800)];
+    expect(recurringDeposit(pee, "pee", "2026-11-25")).toEqual({ amount: 1800, every: 12, day: 3, next: "2027-04-03" });
+    const varied = [entry("a", "2026-08-03", 0, 300), entry("a", "2026-09-03", 0, 320), entry("a", "2026-10-03", 0, 300)];
+    expect(recurringDeposit(varied, "a", "2026-11-25")).toBeNull();
+    const stale = [entry("a", "2026-03-03", 0, 300), entry("a", "2026-04-03", 0, 300), entry("a", "2026-05-03", 0, 300)];
+    expect(recurringDeposit(stale, "a", "2026-11-25")).toBeNull();
+    // Le 31 : le dernier jour du mois.
+    const endOfMonth = [entry("a", "2026-08-31", 0, 50), entry("a", "2026-09-30", 0, 50), entry("a", "2026-10-31", 0, 50)];
+    expect(recurringDeposit(endOfMonth, "a", "2026-11-25")).toMatchObject({ every: 1, day: 0, next: "2026-11-30" });
+  });
+});
 
 describe("C2 — le point à deux : mes comptes d'abord", () => {
   it("sur le téléphone de Sam, ses comptes ouvrent le point ; le bien commun reste à la fin, Sam en tête", () => {

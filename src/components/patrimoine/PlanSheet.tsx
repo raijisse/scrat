@@ -1,15 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Account, FeeModel, PlanFields, PlanKind, PortfolioLine, RecurringPlan } from "../../types";
 import { AmountInput, Button, enterToNextField, Money, Segmented, Sheet, useToast } from "../ui";
-import { deletePlan, feeFor, presetById, presetsFor, savePlan } from "../../utils/plans";
+import { CADENCES, cadenceLabel, deletePlan, feeFor, nextPlanDate, presetById, presetsFor, savePlan } from "../../utils/plans";
 import { inputValue, operationError, settle, writtenToast } from "../../utils/operations";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
 
 /**
- * Programmer un versement ou un achat mensuel, ou le modifier : montant,
- * jour, ligne (achat) et frais (préréglage du courtier ou saisie libre). Une
- * requête par geste ; mettre en pause ou supprimer part de la fiche du plan.
+ * Programmer un versement ou un achat, ou le modifier : montant, cadence
+ * (tous les 1, 2, 3, 6 ou 12 mois), jour, ligne (achat) et frais (préréglage
+ * du courtier ou saisie libre). Une requête par geste ; mettre en pause ou
+ * supprimer part de la fiche du plan.
  */
 
 const CUSTOM = "";
@@ -17,13 +18,19 @@ const DAYS = [...Array.from({ length: 28 }, (_, i) => i + 1), 0];
 
 export const dayLabel = (day: number) => (day === 0 ? "Fin de mois" : `Le ${day === 1 ? "1er" : day} du mois`);
 
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /** Ce que l'on renvoie d'un plan enregistré (pause, reprise). */
 export function fieldsOf(p: RecurringPlan): PlanFields {
   return {
-    account_id: p.account_id, kind: p.kind, amount: p.amount, day_of_month: p.day_of_month, start_date: p.start_date,
+    account_id: p.account_id, kind: p.kind, amount: p.amount, day_of_month: p.day_of_month,
+    ...((p.every_months ?? 1) !== 1 ? { every_months: p.every_months } : {}), start_date: p.start_date,
     end_date: p.end_date ?? null, paused: p.paused, position_id: p.position_id ?? null, fees: p.fees, label: p.label,
   };
 }
+
+/** Un programme proposé (« 300 € chaque mois · Programmer », S1) : ses champs pré-remplis. */
+export type PlanDraft = Partial<Pick<PlanFields, "kind" | "amount" | "day_of_month" | "every_months" | "start_date">>;
 
 interface Props {
   account: Account;
@@ -36,13 +43,16 @@ interface Props {
   onSaved: () => void | Promise<void>;
   /** Actions du plan enregistré (pause, suppression), sous le formulaire. */
   extra?: ReactNode;
+  /** Nouveau programme pré-rempli (versement régulier repéré). */
+  initial?: PlanDraft;
 }
 
-export function PlanSheet({ account, lines, plan, currency, profileId, onClose, onSaved, extra }: Props) {
+export function PlanSheet({ account, lines, plan, currency, profileId, onClose, onSaved, extra, initial }: Props) {
   const canBuy = lines.length > 0;
-  const [kind, setKind] = useState<PlanKind>(plan?.kind ?? (canBuy ? "buy" : "deposit"));
-  const [amount, setAmount] = useState(inputValue(plan?.amount, 2));
-  const [day, setDay] = useState(plan?.day_of_month ?? Math.min(+todayLocalIso().slice(8, 10), 28));
+  const [kind, setKind] = useState<PlanKind>(plan?.kind ?? initial?.kind ?? (canBuy ? "buy" : "deposit"));
+  const [amount, setAmount] = useState(inputValue(plan?.amount ?? initial?.amount, 2));
+  const [day, setDay] = useState(plan?.day_of_month ?? initial?.day_of_month ?? Math.min(+todayLocalIso().slice(8, 10), 28));
+  const [every, setEvery] = useState(plan?.every_months ?? initial?.every_months ?? 1);
   const [positionId, setPositionId] = useState(plan?.position_id ?? lines[0]?.position.id ?? "");
   const presets = presetsFor(account, "buy");
   const kept = plan?.fees.preset && !presets.some((p) => p.id === plan.fees.preset) ? presetById(plan.fees.preset) : undefined;
@@ -72,8 +82,10 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
     if (invalid) return;
     setBusy(true);
     setError(null);
+    // Nouveau programme : à partir de la prochaine date (ou de celle repérée) ; une cadence part de ce mois-là.
+    const start = plan?.start_date ?? initial?.start_date ?? (every === 1 ? todayLocalIso() : nextPlanDate(day, todayLocalIso()));
     const fields: PlanFields = {
-      account_id: account.id, kind, amount: x, day_of_month: day, start_date: plan?.start_date ?? todayLocalIso(),
+      account_id: account.id, kind, amount: x, day_of_month: day, ...(every !== 1 ? { every_months: every } : {}), start_date: start,
       end_date: plan?.end_date ?? null, paused: plan?.paused ?? false, position_id: kind === "buy" ? positionId : null, fees,
       label: plan?.label ?? "",
     };
@@ -126,8 +138,16 @@ export function PlanSheet({ account, lines, plan, currency, profileId, onClose, 
             options={[{ value: "buy", label: "Achat" }, { value: "deposit", label: "Versement" }]}
           />
         )}
+        {field(
+          every === 1 ? "Montant par mois" : "Montant par échéance",
+          <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />,
+        )}
         <div className="pat-row2">
-          {field("Montant par mois", <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />)}
+          {field("Fréquence", (
+            <select className="ui-input" value={every} onChange={(e) => setEvery(+e.target.value)}>
+              {CADENCES.map((c) => <option key={c} value={c}>{capitalize(cadenceLabel(c))}</option>)}
+            </select>
+          ))}
           {field("Jour", (
             <select className="ui-input" value={day} onChange={(e) => setDay(+e.target.value)}>
               {DAYS.map((d) => <option key={d} value={d}>{d === 0 ? "Dernier jour" : d}</option>)}

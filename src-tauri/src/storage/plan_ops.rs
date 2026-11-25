@@ -7,7 +7,7 @@ use super::model::{validate_profile_id, AppData, EnvelopeType, Operation, Storag
 use super::operations::{apply_batch, apply_batch_with, apply_in_write, Batch, Op};
 use super::store::{write_with, Store, Uow};
 use crate::plans::{
-    close_for, covered_by, due_dates, month_recorded, preset, propose, CoveredKind, FeeModel, OccurrenceStatus,
+    close_for, covered_by, due_dates, month_recorded, preset, propose, CoveredKind, FeeModel, OccurrenceStatus, CADENCES,
     Overrides, PlanKind, PlanOccurrence, RecurringPlan,
 };
 use crate::price_history::PriceHistory;
@@ -22,6 +22,9 @@ pub struct PlanFields {
     pub kind: PlanKind,
     pub amount: f64,
     pub day_of_month: u32,
+    /// 1, 2, 3, 6 ou 12 mois entre deux échéances ; absent : chaque mois.
+    #[serde(default = "crate::plans::every_month")]
+    pub every_months: u32,
     pub start_date: NaiveDate,
     #[serde(default)]
     pub end_date: Option<NaiveDate>,
@@ -98,6 +101,9 @@ fn plan_from(data: &AppData, fields: &PlanFields, id: &str) -> Result<RecurringP
     if fields.day_of_month > 28 {
         return Err(invalid("Jour du mois : de 1 à 28, ou le dernier jour"));
     }
+    if !CADENCES.contains(&fields.every_months) {
+        return Err(invalid("Cadence : tous les 1, 2, 3, 6 ou 12 mois"));
+    }
     if fields.end_date.is_some_and(|end| end < fields.start_date) {
         return Err(invalid("La fin précède le début"));
     }
@@ -138,6 +144,7 @@ fn plan_from(data: &AppData, fields: &PlanFields, id: &str) -> Result<RecurringP
         kind: fields.kind,
         amount: round2(fields.amount),
         day_of_month: fields.day_of_month,
+        every_months: fields.every_months,
         start_date: fields.start_date,
         end_date: fields.end_date,
         paused: fields.paused,
@@ -531,6 +538,7 @@ mod tests {
             kind,
             amount: 500.0,
             day_of_month: 5,
+            every_months: 1,
             start_date: d("2026-09-01"),
             end_date: None,
             paused: false,
@@ -1109,6 +1117,8 @@ mod tests {
             PlanFields { amount: 0.0, ..base() },
             PlanFields { amount: f64::NAN, ..base() },
             PlanFields { day_of_month: 29, ..base() },
+            PlanFields { every_months: 4, ..base() },
+            PlanFields { every_months: 0, ..base() },
             PlanFields { end_date: Some(d("2026-08-31")), ..base() },
             PlanFields { position_id: None, ..base() },
             PlanFields { position_id: Some("fonds".into()), ..base() },
@@ -1135,6 +1145,9 @@ mod tests {
         // Un versement ne garde pas de ligne.
         let dep = add_plan(s, "regis", fields("per", PlanKind::Deposit, Some("cw8"))).unwrap();
         assert_eq!(dep.position_id, None);
+        // S1 : un versement trimestriel, relu tel quel.
+        let quarterly = add_plan(s, "regis", PlanFields { every_months: 3, ..fields("per", PlanKind::Deposit, None) }).unwrap();
+        assert_eq!(regis(s).plans.iter().find(|p| p.id == quarterly.id).map(|p| p.every_months), Some(3));
     }
 
     fn confirming_all_is_one_write_across_profiles_and_all_or_nothing(h: &dyn Harness) {

@@ -880,6 +880,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     if (!account) throw invalid(`Compte inconnu : « ${f.account_id} »`);
     if (!(round2(f.amount) > 0)) throw invalid("Le montant doit être positif");
     if (!(Number.isInteger(f.day_of_month) && f.day_of_month >= 0 && f.day_of_month <= 28)) throw invalid("Jour du mois : de 1 à 28, ou le dernier jour");
+    const every = f.every_months ?? 1;
+    if (![1, 2, 3, 6, 12].includes(every)) throw invalid("Cadence : tous les 1, 2, 3, 6 ou 12 mois");
     if (f.end_date && f.end_date < f.start_date) throw invalid("La fin précède le début");
     let positionId: string | undefined;
     if (f.kind === "buy") {
@@ -900,7 +902,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     }
     if (f.kind === "deposit" && (fees.fixed > 0 || fees.pct > 0 || fees.min > 0)) throw invalid("Un versement programmé n'a pas de frais");
     return {
-      id, account_id: f.account_id, kind: f.kind, amount: round2(f.amount), day_of_month: f.day_of_month, start_date: f.start_date,
+      id, account_id: f.account_id, kind: f.kind, amount: round2(f.amount), day_of_month: f.day_of_month, every_months: every, start_date: f.start_date,
       ...(f.end_date ? { end_date: f.end_date } : {}), paused: !!f.paused, ...(positionId ? { position_id: positionId } : {}),
       fees, label: (f.label ?? "").trim(), modified_at: stamp(),
     };

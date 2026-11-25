@@ -11,6 +11,7 @@ import {
 import type { StepValues } from "./pointWrites";
 import type { Op } from "../../types";
 import { cashOp, round2 } from "../../utils/operations";
+import { cadenceLabel } from "../../utils/plans";
 
 // ─── Brouillons ──────────────────────────────────────────────────────────────
 
@@ -230,7 +231,12 @@ function cashHint(step: CashStep, ecart: number, contribution: number): ReactNod
   );
 }
 
-export function CashForm({ step, draft, onDraft, today, currency, choices = {}, onChoices }: FormProps<CashStep, Extract<StepDraft, { kind: "cash" }>>) {
+export function CashForm({
+  step, draft, onDraft, today, currency, choices = {}, onChoices, onProgram,
+}: FormProps<CashStep, Extract<StepDraft, { kind: "cash" }>> & {
+  /** Un versement revient et rien n'est programmé sur le compte : le programmer (S1). */
+  onProgram?: () => void;
+}) {
   const ref = useAutofocus(step.key);
   const balance = num(draft.balance);
   const sugg = Number.isFinite(balance) ? suggestCashContribution(step, balance, today) : { ecart: 0, contribution: 0 };
@@ -262,6 +268,17 @@ export function CashForm({ step, draft, onDraft, today, currency, choices = {}, 
               </Chip>
             )}
             {Number.isFinite(contribution) && cashHint(step, sugg.ecart, contribution)}
+          </div>
+        )}
+        {step.recurring && onProgram && (
+          <div className="pt-hint">
+            <span className="pt-recurring">
+              <Money value={step.recurring.amount} currency={currency} /> {cadenceLabel(step.recurring.every)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <button type="button" className="pt-link" onClick={onProgram}>
+              Programmer
+            </button>
           </div>
         )}
       </Field>

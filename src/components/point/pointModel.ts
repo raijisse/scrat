@@ -132,6 +132,8 @@ export interface CashStep extends StepBase, Awaited {
   /** Versement mensuel régulier lu sur les saisies (regularMonthly) : seul
    *  lui pré-remplit « dont versé » d'un compte ambigu ; 0 sinon. */
   regularMonthly: number;
+  /** Versement qui revient (même montant, cadence fixe) : « Programmer ? » (S1). */
+  recurring?: Recurring | null;
   /** Versement mensuel moyen (projection) : proposé d'un geste, jamais pré-rempli. */
   habitualMonthly: number;
   /** % du plafond réglementaire, s'il y en a un. */
@@ -272,6 +274,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       value: cash,
       ambiguous: cashGapAmbiguous(valuation, last, today),
       regularMonthly: regularMonthly(input.entries, a.id, now),
+      recurring: recurringDeposit(input.entries, a.id, today),
       habitualMonthly: input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
       ceilingPct: ceiling ? ceiling.pct : null,
       ceiling: ceiling?.plafond != null
@@ -480,6 +483,60 @@ export interface CashSuggestion {
   ecart: number;
   /** « Dont versé » proposé. */
   contribution: number;
+}
+
+/** Un versement qui revient : son montant, sa cadence (mois), son jour, sa prochaine date. */
+export interface Recurring {
+  amount: number;
+  /** 1, 2, 3, 6 ou 12 mois entre deux versements. */
+  every: number;
+  /** Jour du mois (1–28, 0 = le dernier), celui du dernier versement. */
+  day: number;
+  /** Prochaine date attendue, aujourd'hui ou après (AAAA-MM-JJ). */
+  next: string;
+}
+
+const RECURRING_CADENCES = [1, 2, 3, 6, 12];
+const monthIndex = (iso: string) => +iso.slice(0, 4) * 12 + (+iso.slice(5, 7) - 1);
+const isoOfMonth = (k: number, day: number) => {
+  const y = Math.floor(k / 12);
+  const m = (k % 12) + 1;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, "0")}-${String(day === 0 ? last : Math.min(day, last)).padStart(2, "0")}`;
+};
+
+/**
+ * Un versement qui revient (S1) : les derniers versements du compte, du même
+ * montant (à 50 centimes près), espacés d'une même cadence de 1, 2, 3, 6 ou
+ * 12 mois — trois de suite (deux pour 6 et 12 mois), le dernier pas en
+ * retard de plus d'une cadence. La plus courte cadence qui convient ; null
+ * sinon. Un relevé qui regroupe deux mois de versements ne passe pas pour
+ * un versement double : il casse la série, rien n'est proposé.
+ */
+export function recurringDeposit(entries: Pick<Entry, "account_id" | "date" | "contribution">[], accountId: string, today: string): Recurring | null {
+  const byMonth = new Map<number, { amount: number; date: string }>();
+  for (const e of entries) {
+    if (e.account_id !== accountId || !(e.contribution > 0)) continue;
+    const k = monthIndex(e.date);
+    const was = byMonth.get(k);
+    byMonth.set(k, { amount: (was?.amount ?? 0) + e.contribution, date: was && was.date > e.date ? was.date : e.date });
+  }
+  const paid = [...byMonth].sort((a, b) => a[0] - b[0]);
+  const now = monthIndex(today);
+  for (const every of RECURRING_CADENCES) {
+    const need = every >= 6 ? 2 : 3;
+    const last = paid.slice(-need);
+    if (last.length < need) continue;
+    const [lastMonth, { amount, date }] = last[last.length - 1];
+    const steady = last.every(([k, p], i) => i === 0 || (k - last[i - 1][0] === every && Math.abs(p.amount - last[i - 1][1].amount) < 0.5));
+    if (!steady || now - lastMonth > every + 1) continue;
+    const dayOf = +date.slice(8, 10);
+    const day = dayOf > 28 ? 0 : dayOf;
+    let k = lastMonth + every;
+    while (isoOfMonth(k, day) < today) k += every;
+    return { amount: Math.round(amount * 100) / 100, every, day, next: isoOfMonth(k, day) };
+  }
+  return null;
 }
 
 /** Mois pleins à regarder pour juger un versement régulier, et combien doivent en avoir un. */

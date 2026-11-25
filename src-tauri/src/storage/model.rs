@@ -407,7 +407,8 @@ pub struct Operation {
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
-pub const SCHEMA_VERSION: u32 = 6;
+/// v7 : périmètre 0.4 (lot C : `RecurringPlan.every_months`, 1 par défaut).
+pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -553,6 +554,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 3 → 4: no recurring plan yet (serde defaults).
     // 4 → 5: no zone entered yet (serde defaults).
     // 5 → 6: no alert seen yet (serde defaults).
+    // 6 → 7: every recurring plan is monthly (serde default `every_months` = 1).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1150,8 +1152,18 @@ mod tests {
         let v5 = r#"{"schema_version":5,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","ticker_zones":{}}"#;
         let mut d: AppData = serde_json::from_str(v5).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 6);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.seen_insights.is_empty());
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_with_monthly_plans() {
+        let v6 = r#"{"schema_version":6,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "plans":[{"id":"p","account_id":"per","kind":"deposit","amount":200.0,"day_of_month":3,"start_date":"2026-01-03"}]}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 7);
+        assert_eq!(d.plans[0].every_months, 1, "un plan d'avant la cadence : chaque mois");
     }
 
     #[test]

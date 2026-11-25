@@ -3,7 +3,7 @@ import type { Account, PortfolioLine, RecurringPlan } from "../../types";
 import { Button, Card, CardHeader, Chip, Glyph, Money, useToast } from "../ui";
 import { ConfirmSheet } from "./LoanSheets";
 import { dayLabel, fieldsOf, PlanSheet } from "./PlanSheet";
-import { deletePlan, feeFor, isActive, savePlan } from "../../utils/plans";
+import { cadenceLabel, deletePlan, feeFor, isActive, savePlan } from "../../utils/plans";
 import { operationError, settle, writtenToast } from "../../utils/operations";
 import { todayLocalIso } from "../../utils/dates";
 import "./plans.css";
@@ -76,6 +76,7 @@ export function PlansCard({ account, plans, lines, currency, canWrite, profileId
                   <span className="plans-title">{p.kind === "buy" ? ticker(p) : "Versement"}</span>
                   <span className="plans-sub">
                     {dayLabel(p.day_of_month)}
+                    {(p.every_months ?? 1) !== 1 && <> · {cadenceLabel(p.every_months)}</>}
                     {fee > 0 && <> · frais <Money value={fee} currency={currency} decimals={2} /></>}
                   </span>
                 </span>

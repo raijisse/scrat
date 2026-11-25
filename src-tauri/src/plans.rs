@@ -46,6 +46,10 @@ pub struct RecurringPlan {
     pub amount: f64,
     /// 1–28, ou 0 = dernier jour du mois.
     pub day_of_month: u32,
+    /// Une échéance tous les `every_months` mois : 1, 2, 3, 6 ou 12 (S1), à
+    /// partir du mois de `start_date`. 1 pour un plan d'avant (chaque mois).
+    #[serde(default = "every_month")]
+    pub every_months: u32,
     pub start_date: NaiveDate,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_date: Option<NaiveDate>,
@@ -82,6 +86,15 @@ pub struct PlanOccurrence {
 fn epoch() -> DateTime<Utc> {
     DateTime::<Utc>::from_timestamp(0, 0).expect("epoch")
 }
+
+/// Cadence d'un plan sans cadence enregistrée : chaque mois.
+pub fn every_month() -> u32 {
+    1
+}
+
+/// Les cadences proposées : chaque mois, tous les 2 mois, chaque trimestre,
+/// chaque semestre, chaque année.
+pub const CADENCES: [u32; 5] = [1, 2, 3, 6, 12];
 
 // ---------------------------------------------------------------------------
 // Préréglages de frais (src/rules/broker_fees.json)
@@ -187,8 +200,9 @@ pub fn plan_date(day_of_month: u32, year: i32, month: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).expect("jour borné au mois")
 }
 
-/// Échéances dues au jour `today`, dans l'ordre : une par mois, de `start_date`
-/// à aujourd'hui (et `end_date`), sauf dans un mois qui a déjà une échéance
+/// Échéances dues au jour `today`, dans l'ordre : une tous les `every_months`
+/// mois à partir du mois de `start_date`, jusqu'à aujourd'hui (et `end_date`),
+/// sauf dans un mois qui a déjà une échéance
 /// enregistrée (confirmée ou passée) — supprimer l'opération confirmée remet
 /// donc la sienne en proposition, et changer le jour du plan ne redemande pas
 /// un mois réglé. Un plan en pause ne propose rien.
@@ -209,7 +223,8 @@ pub fn due_dates(plan: &RecurringPlan, occurrences: &[PlanOccurrence], today: Na
         if date >= plan.start_date && !covered.contains(&(year, month)) {
             out.push(date);
         }
-        (year, month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+        let next = month + plan.every_months.max(1);
+        (year, month) = (year + (next as i32 - 1) / 12, (next - 1) % 12 + 1);
     }
     out
 }
@@ -509,6 +524,7 @@ mod tests {
             kind: PlanKind::Buy,
             amount: 200.0,
             day_of_month: day,
+            every_months: 1,
             start_date: d(start),
             end_date: None,
             paused: false,
@@ -564,6 +580,30 @@ mod tests {
         assert_eq!(due_dates(&ended, &[], d("2026-11-12")), [d("2026-08-05"), d("2026-09-05")]);
         let ends_on_due = RecurringPlan { end_date: Some(d("2026-09-05")), ..p };
         assert_eq!(due_dates(&ends_on_due, &[], d("2026-11-12")), [d("2026-08-05"), d("2026-09-05")]);
+    }
+
+    /// S1 : le PER trimestriel de Camille, une prime annuelle.
+    #[test]
+    fn a_cadence_of_two_three_six_or_twelve_months_from_the_start_month() {
+        let quarterly = RecurringPlan { every_months: 3, ..plan(3, "2025-12-01") };
+        assert_eq!(
+            due_dates(&quarterly, &[], d("2026-11-25")),
+            [d("2025-12-03"), d("2026-03-03"), d("2026-06-03"), d("2026-09-03")]
+        );
+        // Un trimestre réglé ne revient pas ; les autres restent dus.
+        assert_eq!(due_dates(&quarterly, &[occ("2026-03-03", OccurrenceStatus::Confirmed)], d("2026-06-30")).len(), 2);
+        let yearly = RecurringPlan { every_months: 12, ..plan(0, "2025-04-01") };
+        assert_eq!(due_dates(&yearly, &[], d("2027-04-29")), [d("2025-04-30"), d("2026-04-30")]);
+        let bimonthly = RecurringPlan { every_months: 2, ..plan(15, "2026-11-20") };
+        assert_eq!(due_dates(&bimonthly, &[], d("2027-03-16")), [d("2027-01-15"), d("2027-03-15")], "le 15 novembre précède le début");
+        let semester = RecurringPlan { every_months: 6, ..plan(1, "2026-08-01") };
+        assert_eq!(due_dates(&semester, &[], d("2027-08-01")), [d("2026-08-01"), d("2027-02-01"), d("2027-08-01")]);
+        // Un plan d'avant la cadence se relit mensuel.
+        let old: RecurringPlan = serde_json::from_str(
+            r#"{"id":"p","account_id":"pea","kind":"deposit","amount":100.0,"day_of_month":5,"start_date":"2026-01-01"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.every_months, 1);
     }
 
     #[test]

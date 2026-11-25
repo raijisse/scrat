@@ -43,8 +43,9 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
-/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues.
-pub const DDL_VERSION: u32 = 6;
+/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
+/// v7 = périmètre 0.4 (lot C : cadence des versements programmés).
+pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -440,6 +441,13 @@ CREATE TABLE ticker_zones (
 ) STRICT;
 "#;
 
+/// DDL lot C (v7, à réunir avec les autres lots) : la cadence d'un versement
+/// programmé, tous les 1, 2, 3, 6 ou 12 mois (S1). Un plan existant garde
+/// une échéance par mois (DEFAULT 1).
+const DDL_LOT_C: &str = r#"
+ALTER TABLE plans ADD COLUMN every_months INTEGER NOT NULL DEFAULT 1 CHECK (every_months IN (1, 2, 3, 6, 12));
+"#;
+
 /// DDL v6 : alertes « À surveiller » déjà ouvertes (`AppData.seen_insights`),
 /// une ligne par clé d'alerte, avec la date de première ouverture.
 const DDL_V6: &str = r#"
@@ -461,6 +469,7 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
+    (7, "v7 : lot C", DDL_LOT_C),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
@@ -1348,7 +1357,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     data.plans = c
         .prepare_cached(
             "SELECT id, account_id, kind, amount, day_of_month, start_date, end_date, paused, position_id,
-                    fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at
+                    fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at, every_months
              FROM plans WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1358,6 +1367,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 kind: col(r, 2)?,
                 amount: r.get(3)?,
                 day_of_month: r.get(4)?,
+                every_months: r.get(15)?,
                 start_date: col(r, 5)?,
                 end_date: col_opt(r, 6)?,
                 paused: r.get(7)?,
@@ -1717,8 +1727,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     {
         let mut plan = tx.prepare_cached(
             "INSERT INTO plans (profile_id, id, ord, account_id, kind, amount, day_of_month, start_date, end_date,
-                 paused, position_id, fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                 paused, position_id, fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at, every_months)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         )?;
         for (ord, p) in d.plans.iter().enumerate() {
             plan.execute(params![
@@ -1739,6 +1749,7 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 p.fees.min,
                 p.label,
                 text(&p.modified_at)?,
+                p.every_months,
             ])?;
         }
         let mut occurrence = tx.prepare_cached(
@@ -2097,7 +2108,7 @@ mod tests {
             (
                 "plans",
                 "profile_id id ord account_id kind amount day_of_month start_date end_date paused position_id \
-                 fee_preset fee_fixed fee_pct fee_min label modified_at",
+                 fee_preset fee_fixed fee_pct fee_min label modified_at every_months",
             ),
             ("portfolio_snapshots", "profile_id key value"),
             ("position_shares", "profile_id position_id ord date shares"),
@@ -2430,8 +2441,17 @@ mod tests {
     }
 
     /// Données représentables avant les alertes vues (format ≤ 5).
-    fn pre_seen(mut d: AppData) -> AppData {
+    fn pre_seen(d: AppData) -> AppData {
+        let mut d = pre_cadence(d);
         d.seen_insights.clear();
+        d
+    }
+
+    /// Données représentables avant la cadence des plans (format ≤ 6) : chaque mois.
+    fn pre_cadence(mut d: AppData) -> AppData {
+        for p in &mut d.plans {
+            p.every_months = 1;
+        }
         d
     }
 
@@ -2546,8 +2566,8 @@ mod tests {
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
@@ -2620,8 +2640,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
@@ -2661,8 +2681,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v3-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2693,8 +2713,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v4-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2726,8 +2746,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v5-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2745,6 +2765,42 @@ mod tests {
         let reopened = SqliteStore::open(dir.path()).unwrap();
         assert_eq!(reopened.load_data("eva").unwrap().seen_insights["pace:pea:2026-11"], "2026-11-24");
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
+    /// La base de la prod (format 6) : tout est gardé à l'identique, chaque
+    /// plan reste mensuel (DEFAULT 1) ; une cadence s'écrit ensuite (S1).
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_plans_monthly() {
+        let dir = TempDir::new("sqlite-upgrade-v6");
+        let mut expected = old_base(dir.path(), 6, |s| ops::replace_data(s, "eva", pre_cadence(rich_data())).unwrap());
+        assert!(!expected.plans.is_empty() && !expected.seen_insights.is_empty());
+        let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format 7");
+        assert!(read.plans.iter().all(|p| p.every_months == 1));
+        s.integrity_check().unwrap();
+        let copies = upgrade_copies(dir.path());
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let old = Connection::open_with_flags(copies[0].join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(db_dump(&old), before, "la copie est la base v6 telle quelle");
+        drop(old);
+
+        let mut data = read;
+        data.plans[0].every_months = 3;
+        ops::replace_data(&s, "eva", data).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.load_data("eva").unwrap().plans[0].every_months, 3);
+        // La contrainte refuse une cadence hors liste.
+        let raw = Connection::open(dir.path().join(DB_FILE)).unwrap();
+        assert!(raw.execute("UPDATE plans SET every_months = 4", []).is_err());
     }
 
     /// Relecture C–D : la prod en json avec une scrat.db migrée par l'image

@@ -526,6 +526,8 @@ export interface RecurringPlan {
   amount: number;
   /** 1–28, ou 0 = dernier jour du mois. */
   day_of_month: number;
+  /** Une échéance tous les 1, 2, 3, 6 ou 12 mois (absent : chaque mois). */
+  every_months?: number;
   start_date: string;
   end_date?: string;
   paused: boolean;
@@ -580,6 +582,8 @@ export interface PlanFields {
   kind: PlanKind;
   amount: number;
   day_of_month: number;
+  /** 1, 2, 3, 6 ou 12 ; absent : chaque mois. */
+  every_months?: number;
   start_date: string;
   end_date?: string | null;
   paused?: boolean;

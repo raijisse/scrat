@@ -13,7 +13,7 @@ import { openLayer, unwindLayers, type HistoryLayer } from "../ui/historyLayers"
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
-  buildPointSteps, monthName, personFirst, pointTitle, stepLabels, withDues, withIncome, type OwnerCtx, type PointStep,
+  buildPointSteps, monthName, personFirst, pointTitle, stepLabels, withDues, withIncome, type CashStep, type OwnerCtx, type PointStep,
 } from "./pointModel";
 import { saveStep, undoStep, type SavedPart, type SavedStep, type StepValues } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
@@ -21,6 +21,8 @@ import {
   CashForm, incomeOps, incomeViews, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, type IncomeChoices, type StepDraft,
 } from "./PointStepForms";
 import { interestDues } from "../../utils/interestDues";
+import { isActive } from "../../utils/plans";
+import { PlanSheet } from "../patrimoine/PlanSheet";
 import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
@@ -121,6 +123,9 @@ export function PointFlow() {
   const [dueEdits, setDueEdits] = useState<Record<string, DueEdit>>({});
   const dueCtx = { accounts, positions: allPositions, plans, isFoyer };
   /** L'étape telle que la saisie la voit : ses échéances comptées, corrections comprises (D1). */
+  // « Programmer » un versement qui revient (S1) : l'étape dont la feuille est ouverte.
+  const [programming, setProgramming] = useState<CashStep | null>(null);
+  const accountOf = (id: string) => accounts.find((a) => a.id === id);
   // Revenus attendus (intérêts, dividendes) : décochés ou montant corrigé, par revenu.
   const [incomeChoices, setIncomeChoices] = useState<IncomeChoices>({});
   const shownOf = (s: PointStep, edits = dueEdits, choices = incomeChoices): PointStep =>
@@ -651,7 +656,16 @@ export function PointFlow() {
           />
         )}
         {step.kind === "cash" && draft.kind === "cash" && (
-          <CashForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} choices={incomeChoices} onChoices={chooseIncome} />
+          <CashForm
+            step={step}
+            draft={draft}
+            onDraft={setDraft}
+            today={today}
+            currency={currency}
+            choices={incomeChoices}
+            onChoices={chooseIncome}
+            onProgram={!offline && step.recurring && !plans.some((p) => p.account_id === step.accountId && isActive(p, today)) ? () => setProgramming(step) : undefined}
+          />
         )}
         {step.kind === "portfolio" && draft.kind === "portfolio" && (
           <PortfolioForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} choices={incomeChoices} onChoices={chooseIncome} />
@@ -677,6 +691,23 @@ export function PointFlow() {
           {busy ? "Enregistrement…" : "Enregistrer"}
         </Button>
       </PointActions>
+      {/* « 300 € chaque mois · Programmer » : le programme pré-rempli (S1). */}
+      {programming?.recurring && accountOf(programming.accountId) && (
+        <PlanSheet
+          account={accountOf(programming.accountId)!}
+          lines={[]}
+          currency={currency}
+          profileId={programming.profileId}
+          initial={{
+            kind: "deposit", amount: programming.recurring.amount, day_of_month: programming.recurring.day,
+            every_months: programming.recurring.every, start_date: programming.recurring.next,
+          }}
+          onClose={() => setProgramming(null)}
+          onSaved={async () => {
+            await reload();
+          }}
+        />
+      )}
       <Sheet
         open={quitTo != null}
         onClose={() => setQuitTo(null)}
