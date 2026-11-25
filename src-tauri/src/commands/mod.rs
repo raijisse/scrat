@@ -432,7 +432,9 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
 
     // TMI du foyer fiscal du profil (PER : versements déduits imposés au barème à la sortie).
     let tmi = tax_savings.first().filter(|s| s.complete).map(|s| s.marginal_rate);
-    net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data, &gain_by_account, &matured, tmi);
+    // Comptes, puis plus-value des biens (résidence secondaire, locatif).
+    net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data, &gain_by_account, &matured, tmi)
+        + crate::exit_tax::property_exit_tax(&data, today).values().sum::<f64>();
 
     DashboardData {
         accounts: data.accounts.clone(),

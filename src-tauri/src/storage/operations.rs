@@ -1519,7 +1519,7 @@ mod tests {
     }
 
     fn property(id: &str) -> Property {
-        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch() }
+        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch(), purchase_date: None, usage: None }
     }
 
     fn update(id: &str, property_id: &str) -> PropertyUpdate {
@@ -2320,7 +2320,7 @@ mod tests {
             operation_id: None,
         };
         let mut data = regis(s);
-        data.properties.push(Property { id: "studio".into(), label: "Studio".into(), purchase_price: 90_000.0, share: 1.0, modified_at: epoch() });
+        data.properties.push(Property { id: "studio".into(), label: "Studio".into(), purchase_price: 90_000.0, share: 1.0, modified_at: epoch(), purchase_date: None, usage: None });
         data.property_updates = vec![
             at("oct", "maison", "2026-10-28", 262_034.49),
             at("faux", "maison", TODAY, 261_526.0),

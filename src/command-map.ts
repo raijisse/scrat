@@ -1,6 +1,6 @@
 import type {
   AllocationTarget, AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields,
-  PaceRule, PlanOverrides, PropertyOwner, PropertySeen,
+  PaceRule, PlanOverrides, PropertyFacts, PropertyOwner, PropertySeen,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -104,7 +104,7 @@ export interface CommandMap {
 
   // properties : un bien commun = une copie par propriétaire, reliées par le
   // libellé normalisé ; le serveur tient toutes les copies en une écriture.
-  add_property: { label: string; purchasePrice: number; owners: PropertyOwner[] };
+  add_property: { label: string; purchasePrice: number; owners: PropertyOwner[] } & PropertyFacts;
   /** Copies du bien (quote-parts) et profils qui peuvent en être propriétaires. */
   get_property_owners: { profileId?: string; propertyId: string };
   /** Libellé et prix dans chaque copie s'ils changent ; un propriétaire ajouté reçoit une copie
@@ -112,7 +112,7 @@ export interface CommandMap {
    *  `detach` : « ce n'est pas le même bien », seule la copie du profil est renommée. */
   update_property: {
     profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[]; seen: PropertySeen; detach?: boolean;
-  };
+  } & PropertyFacts;
   add_property_update: {
     propertyId: string;
     date: string;

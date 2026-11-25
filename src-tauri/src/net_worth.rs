@@ -165,6 +165,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 1.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         let nw = compute_net_worth(&data, &HashMap::new(), today());
         assert_eq!(nw.properties.len(), 1);
@@ -182,6 +184,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 1.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         data.property_updates.push(PropertyUpdate {
             id: "u1".into(),
@@ -217,6 +221,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 0.55,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         data.property_updates.push(PropertyUpdate {
             id: "u1".into(),
@@ -277,6 +283,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 0.55,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         data.property_updates.push(PropertyUpdate {
             id: "u1".into(),

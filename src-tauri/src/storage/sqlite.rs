@@ -461,6 +461,10 @@ CREATE TABLE seen_insights (
 ///   `ceiling_amount` ; un plafond déjà saisi prend 2026, l'année où il l'a été ;
 /// - `profiles.birth_year` : année de naissance, facultative (PER après 70 ans).
 ///
+/// Lot B (patrimoine et accueil) :
+/// - `properties.purchase_date`, `properties.usage` : date d'achat et usage
+///   d'un bien (plus-value immobilière, IFI) ; NULL = inconnu, impôt non estimé.
+///
 /// Lot D (décider et projeter) :
 /// - `pace_overrides.rule` : règle choisie à la main pour un mois repéré du
 ///   rythme (NULL = `included`, comme avant) ;
@@ -478,6 +482,8 @@ ALTER TABLE accounts ADD COLUMN abroad INTEGER NOT NULL DEFAULT 0 CHECK (abroad 
 ALTER TABLE household_declarants ADD COLUMN ceiling_year INTEGER;
 UPDATE household_declarants SET ceiling_year = 2026 WHERE ceiling_amount IS NOT NULL;
 ALTER TABLE profiles ADD COLUMN birth_year INTEGER;
+ALTER TABLE properties ADD COLUMN purchase_date TEXT;
+ALTER TABLE properties ADD COLUMN usage TEXT;
 
 ALTER TABLE pace_overrides ADD COLUMN rule TEXT CHECK (rule IN ('monthly', 'yearly', 'once'));
 
@@ -504,7 +510,7 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
-    (7, "v7 : périmètre 0.4 (lots A, D, E)", DDL_V7),
+    (7, "v7 : périmètre 0.4 (lots A, B, D, E)", DDL_V7),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
@@ -1283,7 +1289,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
 
     data.properties = c
         .prepare_cached(
-            "SELECT id, label, purchase_price, share, modified_at FROM properties WHERE profile_id = ?1 ORDER BY ord",
+            "SELECT id, label, purchase_price, share, modified_at, purchase_date, usage FROM properties
+             WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
             Ok(Property {
@@ -1292,6 +1299,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 purchase_price: r.get(2)?,
                 share: r.get(3)?,
                 modified_at: col(r, 4)?,
+                purchase_date: col_opt(r, 5)?,
+                usage: col_opt(r, 6)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1686,11 +1695,21 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
 
     {
         let mut property = tx.prepare_cached(
-            "INSERT INTO properties (profile_id, id, ord, label, purchase_price, share, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO properties (profile_id, id, ord, label, purchase_price, share, modified_at, purchase_date, usage)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?;
         for (ord, p) in d.properties.iter().enumerate() {
-            property.execute(params![profile, p.id, ord as i64, p.label, p.purchase_price, p.share, text(&p.modified_at)?])?;
+            property.execute(params![
+                profile,
+                p.id,
+                ord as i64,
+                p.label,
+                p.purchase_price,
+                p.share,
+                text(&p.modified_at)?,
+                opt_text(&p.purchase_date)?,
+                opt_text(&p.usage)?,
+            ])?;
         }
         let mut update = tx.prepare_cached(
             "INSERT INTO property_updates (profile_id, id, ord, property_id, date, estimated_value, crd, modified_at,
@@ -2187,7 +2206,7 @@ mod tests {
                  projection_interest_enabled projection_interest_rate modified_at",
             ),
             ("profiles", "id name color ord listed birth_year"),
-            ("properties", "profile_id id ord label purchase_price share modified_at"),
+            ("properties", "profile_id id ord label purchase_price share modified_at purchase_date usage"),
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
             ("seen_insights", "profile_id key seen_on"),
@@ -2509,11 +2528,15 @@ mod tests {
     }
 
     /// Données représentables avant la v7 (format ≤ 6) : aucun compte hors de
-    /// France (lot A) ; ni règle choisie sur un mois du rythme, ni allocation
-    /// cible (lot D).
+    /// France (lot A) ; biens sans date d'achat ni usage (lot B) ; ni règle
+    /// choisie sur un mois du rythme, ni allocation cible (lot D).
     fn pre_v7(mut d: AppData) -> AppData {
         for a in &mut d.accounts {
             a.abroad = false;
+        }
+        for p in &mut d.properties {
+            p.purchase_date = None;
+            p.usage = None;
         }
         for o in &mut d.pace_overrides {
             o.rule = None;
@@ -2645,7 +2668,7 @@ mod tests {
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         assert!(s.config().unwrap().is_some());
 
         // Copie d'avant la mise à niveau : la base v1 intacte, pour l'ancien binaire.
@@ -2719,7 +2742,7 @@ mod tests {
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2759,7 +2782,7 @@ mod tests {
         assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2791,7 +2814,7 @@ mod tests {
         assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2805,6 +2828,31 @@ mod tests {
         let reopened = SqliteStore::open(dir.path()).unwrap();
         assert_eq!(reopened.load_data("eva").unwrap().ticker_zones["CW8.PA"][0].zone, "Europe");
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
+    /// La base de la prod (DDL v6) : tout est gardé à l'identique, les biens
+    /// gagnent date d'achat et usage, vides (impôt de plus-value non estimé),
+    /// puis le format 7 s'écrit avec eux.
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_properties_without_date_nor_usage() {
+        let dir = TempDir::new("sqlite-upgrade-v6-lot-b");
+        let mut expected = old_base(dir.path(), 6, |s| ops::replace_data(s, "eva", pre_v7(rich_data())).unwrap());
+        assert_eq!(expected.properties.len(), 2);
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-lot-b-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format 7");
+        assert!(read.properties.iter().all(|p| p.purchase_date.is_none() && p.usage.is_none()));
+        s.integrity_check().unwrap();
+        drop(s);
+        // Le format 7 complet s'écrit ensuite (date d'achat et usage compris).
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        ops::replace_data(&reopened, "eva", rich_data()).unwrap();
+        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 7 relu");
     }
 
     /// La base de la prod d'avant les alertes vues (DDL v5) : tout est gardé à
@@ -2824,7 +2872,7 @@ mod tests {
         assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");

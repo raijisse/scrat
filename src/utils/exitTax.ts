@@ -1,4 +1,4 @@
-import type { Account, AccountProjection, Entry, EnvelopeType, Household, MaturityStatus, Portfolio, TaxSaving } from "../types";
+import type { Account, AccountProjection, Entry, EnvelopeType, Household, MaturityStatus, Portfolio, Property, TaxSaving } from "../types";
 import { lastCash } from "./cash";
 import { versedIncomplete, versedNet } from "./accountRows";
 import { fmtPct } from "./format";
@@ -81,6 +81,36 @@ export function isExitTaxed(a: Pick<Account, "envelope_type" | "asset_class">): 
   return WRAPPERS.includes(a.envelope_type) || isCryptoAccount(a);
 }
 
+/**
+ * Versé inconnu : compte d'une enveloppe fiscale (PEA, PEA-PME, AV, PER, PEE,
+ * CTO, crypto), de valeur > 0, sans aucun versé enregistré — ni total versé
+ * déclaré, ni solde d'ouverture, ni versement —, ou dont le premier relevé
+ * reprend un solde d'ailleurs (versedIncomplete). « Valeur − versé » serait
+ * faux : l'impôt latent et la valeur nette de sortie s'affichent « — », jamais
+ * 0 €. Règle partagée avec l'alerte « À compléter » ; miroir serveur :
+ * exit_tax.rs::versed_unknown. `value` : valeur actuelle (cash + lignes).
+ */
+export function versedUnknown(
+  account: Pick<Account, "id" | "envelope_type" | "asset_class" | "initial_balance" | "total_deposits">,
+  entries: Pick<Entry, "account_id" | "date" | "contribution" | "balance">[],
+  value: number,
+): boolean {
+  if (!isExitTaxed(account) || !(value > 0.5)) return false;
+  if (account.total_deposits != null || account.initial_balance !== 0) return false;
+  const own = entries.filter((e) => e.account_id === account.id);
+  return !own.some((e) => e.contribution !== 0) || versedIncomplete(account, own as Entry[]);
+}
+
+/** Un des comptes affichés a un versé inconnu : les totaux d'impôt latent et
+ *  de valeur nette de sortie se disent « — ». */
+export function anyVersedUnknown(
+  accounts: Pick<Account, "id" | "envelope_type" | "asset_class" | "initial_balance" | "total_deposits">[],
+  entries: Pick<Entry, "account_id" | "date" | "contribution" | "balance">[],
+  perAccount: Pick<AccountProjection, "account_id" | "current_balance">[],
+): boolean {
+  return accounts.some((a) => versedUnknown(a, entries, perAccount.find((p) => p.account_id === a.id)?.current_balance ?? a.initial_balance));
+}
+
 /** TMI du foyer fiscal du titulaire, null si ses revenus ne sont pas renseignés. */
 function tmiOf(owner: string, data: Pick<ExitData, "households" | "tax_savings">): number | null {
   const unit = owner === "" ? data.households[0] ?? null : unitOf(data.households, owner);
@@ -111,13 +141,17 @@ export function exitTaxes(data: ExitData, ownerOf: (accountId: string) => string
     lastCash(a.id, data.entries, data.accounts) + (data.portfolios[a.id]?.total_value ?? 0);
   const matured = new Set(data.maturities.filter((m) => m.matured).map((m) => m.account_id));
 
-  // Base imposable : null = versé inconnu.
+  // Base imposable : null = versé inconnu. CTO et crypto : plus-value des
+  // lignes ; sans ligne, valeur − versé, comme un plan.
   const bases = new Map<string, number | null>();
   for (const a of data.accounts) {
     if (!isExitTaxed(a)) continue;
     const line = data.portfolios[a.id]?.total_gain;
-    const planGain = () => (versedIncomplete(a, data.entries) ? null : valueOf(a) - versedNet(a, data.entries));
-    bases.set(a.id, a.envelope_type === "cto" ? line ?? 0 : PLANS.includes(a.envelope_type) ? planGain() : line ?? planGain());
+    const planGain = () => {
+      const value = valueOf(a);
+      return versedUnknown(a, data.entries, value) ? null : value - versedNet(a, data.entries);
+    };
+    bases.set(a.id, PLANS.includes(a.envelope_type) ? planGain() : line ?? planGain());
   }
 
   // Assurance-vie, par titulaire : primes (seuil de 150 000 €) et gains des contrats de plus de 8 ans.
@@ -242,6 +276,92 @@ export function exitTexts(e: Extract<ExitEstimate, { estimated: true }>, type: E
           }
         : { regime: `Flat tax · ${PFU}`, rule: `flat tax ${PFU}`, why: "Versements non déduits : seuls les gains sont imposés." };
   }
+}
+
+// ─── Plus-value immobilière ──────────────────────────────────────────────────
+// Miroir de exit_tax.rs::property_gain_tax (règles et sources là-bas) :
+// résidence secondaire ou locatif vendu aujourd'hui ; résidence principale exonérée.
+
+export const PROPERTY_IR_RATE = 0.19;
+/** Plus-values immobilières : hors hausse de CSG 2026. */
+export const PROPERTY_SOCIAL_RATE = 0.172;
+export const PROPERTY_ACQUISITION_FLAT = 0.075;
+export const PROPERTY_WORKS_FLAT = 0.15;
+
+/** Années pleines de détention (AAAA-MM-JJ). */
+export function holdingYears(purchase: string, sale: string): number {
+  if (sale <= purchase) return 0;
+  const years = +sale.slice(0, 4) - +purchase.slice(0, 4);
+  return Math.max(0, sale.slice(5) < purchase.slice(5) ? years - 1 : years);
+}
+
+export function propertyIrAllowance(years: number): number {
+  return years <= 5 ? 0 : years <= 21 ? (years - 5) * 0.06 : 1;
+}
+
+export function propertySocialAllowance(years: number): number {
+  if (years <= 5) return 0;
+  if (years <= 21) return (years - 5) * 0.0165;
+  if (years <= 29) return 16 * 0.0165 + 0.016 + (years - 22) * 0.09;
+  return 1;
+}
+
+/** Surtaxe des plus-values élevées, sur la plus-value imposable à l'IR d'un cédant. */
+export function highGainSurtax(pv: number): number {
+  const smooth = (rate: number, top: number, k: number) => rate * pv - (top - pv) * k;
+  if (pv <= 50_000) return 0;
+  if (pv <= 60_000) return smooth(0.02, 60_000, 1 / 20);
+  if (pv <= 100_000) return 0.02 * pv;
+  if (pv <= 110_000) return smooth(0.03, 110_000, 1 / 10);
+  if (pv <= 150_000) return 0.03 * pv;
+  if (pv <= 160_000) return smooth(0.04, 160_000, 0.15);
+  if (pv <= 200_000) return 0.04 * pv;
+  if (pv <= 210_000) return smooth(0.05, 210_000, 0.2);
+  if (pv <= 250_000) return 0.05 * pv;
+  if (pv <= 260_000) return smooth(0.06, 260_000, 0.25);
+  return 0.06 * pv;
+}
+
+/** Ajoute `months` mois à une date AAAA-MM-JJ (fin de mois bornée). */
+function plusMonths(iso: string, months: number): string {
+  const y = +iso.slice(0, 4);
+  const m = +iso.slice(5, 7) - 1 + months;
+  const yy = y + Math.floor(m / 12);
+  const mm = ((m % 12) + 12) % 12;
+  const last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+  const dd = Math.min(+iso.slice(8, 10), last);
+  return `${yy}-${String(mm + 1).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+}
+
+/** Plus-value de la quote-part `share` d'un bien vendu `today` : gain brut et impôt. */
+export function propertyGainTax(purchasePrice: number, purchaseDate: string, value: number, share: number, today: string): { gain: number; tax: number; years: number } {
+  const years = holdingYears(purchaseDate, today);
+  const works = today > plusMonths(purchaseDate, 60) ? PROPERTY_WORKS_FLAT : 0;
+  const gain = share * (value - purchasePrice * (1 + PROPERTY_ACQUISITION_FLAT + works));
+  if (gain <= 0) return { gain, tax: 0, years };
+  const ir = gain * (1 - propertyIrAllowance(years));
+  const ps = gain * (1 - propertySocialAllowance(years));
+  return { gain, tax: ir * PROPERTY_IR_RATE + highGainSurtax(ir) + ps * PROPERTY_SOCIAL_RATE, years };
+}
+
+/** Impôt de plus-value d'une copie de bien (sa quote-part) ; null : résidence
+ *  principale (exonérée), usage ou date d'achat inconnus. */
+export function propertyExitTax(
+  p: Pick<Property, "purchase_price" | "purchase_date" | "usage" | "share">,
+  value: number,
+  today: string,
+): { gain: number; tax: number; years: number } | null {
+  if ((p.usage !== "secondaire" && p.usage !== "locatif") || !p.purchase_date) return null;
+  return propertyGainTax(p.purchase_price, p.purchase_date, value, p.share, today);
+}
+
+/** Un compte au versé inconnu parmi ces estimations. */
+export function hasVersedUnknown(map: Map<string, ExitEstimate>, ids?: Iterable<string>): boolean {
+  const keys = ids ? [...ids] : [...map.keys()];
+  return keys.some((id) => {
+    const e = map.get(id);
+    return !!e && !e.estimated && e.reason === "versed";
+  });
 }
 
 /** Somme des impôts estimés. */

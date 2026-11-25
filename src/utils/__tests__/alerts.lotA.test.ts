@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Account, CeilingStatus, Entry, Household, MaturityStatus, TaxSaving } from "../../types";
-import { buildInsights, perDeductionClosed, versedUnknown, type Insight } from "../alerts";
+import { buildInsights, perDeductionClosed, type Insight } from "../alerts";
+import { versedUnknown } from "../exitTax";
 import { taxFreeWithdrawal, type AvData } from "../avAllowance";
 import { richToText } from "../richText";
 

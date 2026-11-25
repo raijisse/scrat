@@ -191,6 +191,43 @@ pub struct Property {
     pub share: f64,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Date d'achat : durée de détention de la plus-value immobilière
+    /// (exit_tax.rs). None : inconnue (format ≤ 6), impôt non estimé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase_date: Option<NaiveDate>,
+    /// Usage du bien ; None : non renseigné, impôt de plus-value non estimé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<PropertyUsage>,
+}
+
+/// Usage d'un bien : la résidence principale est exonérée de plus-value et
+/// abattue de 30 % à l'IFI ; une résidence secondaire ou un bien locatif paie
+/// la plus-value immobilière des particuliers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyUsage {
+    Principale,
+    Secondaire,
+    Locatif,
+}
+
+impl PropertyUsage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PropertyUsage::Principale => "principale",
+            PropertyUsage::Secondaire => "secondaire",
+            PropertyUsage::Locatif => "locatif",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "principale" => Some(PropertyUsage::Principale),
+            "secondaire" => Some(PropertyUsage::Secondaire),
+            "locatif" => Some(PropertyUsage::Locatif),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -441,9 +478,10 @@ pub struct Operation {
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
 /// v7 : périmètre 0.4. Lot A, fiscalité : compte hors de France (`abroad`),
 /// année du plafond PER (`ceiling_year`), année de naissance d'un profil
-/// (`birth_year`). Lot D, projection : règle d'un mois repéré du rythme
-/// (`pace_overrides.rule`), allocation cible (`allocation_targets`). Lot E,
-/// foyer : enfants à charge, statut du couple, enfants de chaque déclarant.
+/// (`birth_year`). Lot B, patrimoine : date d'achat et usage des biens
+/// (`Property.purchase_date`, `usage`). Lot D, projection : règle d'un mois
+/// repéré du rythme (`pace_overrides.rule`), allocation cible (`allocation_targets`).
+/// Lot E, foyer : enfants à charge, statut du couple, enfants de chaque déclarant.
 pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -596,8 +634,9 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 5 → 6: no alert seen yet (serde defaults).
     // 6 → 7: no account abroad (serde default) ; the PER ceiling, the birth
     //        year, the children and the couple status live in households.json
-    //        / profiles.json (read as 2026 / none / none / married) ; pace
-    //        overrides keep `included` (rule None), no allocation target.
+    //        / profiles.json (read as 2026 / none / none / married) ;
+    //        no purchase date nor usage on any property ;
+    //        pace overrides keep `included` (rule None), no allocation target.
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1169,6 +1208,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 0.55,
             modified_at: epoch(),
+            purchase_date: None,
+            usage: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let parsed: Property = serde_json::from_str(&json).unwrap();
@@ -1240,6 +1281,18 @@ mod tests {
         migrate_schema(&mut d).unwrap();
         assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.seen_insights.is_empty());
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_with_properties_left_unknown() {
+        let v6 = r#"{"schema_version":6,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "properties":[{"id":"m","label":"Maison","purchase_price":300000.0,"share":1.0}]}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 7);
+        assert_eq!((d.properties[0].purchase_date, d.properties[0].usage), (None, None));
+        let json = serde_json::to_string(&d.properties[0]).unwrap();
+        assert!(!json.contains("purchase_date") && !json.contains("usage"), "{json}");
     }
 
     #[test]

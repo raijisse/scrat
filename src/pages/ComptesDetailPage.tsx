@@ -24,9 +24,10 @@ import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } fr
 import { lastAnchorDate, localId, writtenToast } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
-  maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
+  maturityOf, perfViewOf, versedNet, type PerfView,
 } from "../utils/accountRows";
-import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts } from "../utils/exitTax";
+import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts, versedUnknown } from "../utils/exitTax";
+import { lossCarryForward, realizedByAccount } from "../utils/realized";
 import { taxFreeWithdrawal } from "../utils/avAllowance";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
@@ -150,9 +151,9 @@ export function ComptesDetailPage() {
   const ceiling = ceilingOf(app.envelopeSummaries.find((e) => e.account_id === id));
   const stat = app.accountReturns[id];
   const ownEntries = app.entries.filter((e) => e.account_id === id);
-  // Versé inconnu : premier relevé sans versement sur un compte parti de 0
-  // (solde repris d'ailleurs). La plus-value « valeur − versé » serait fausse.
-  const unknownVersed = versedIncomplete(account, app.entries);
+  // Versé inconnu : aucun versé enregistré, ou solde repris d'ailleurs. La
+  // plus-value « valeur − versé » serait fausse (exitTax.ts::versedUnknown).
+  const unknownVersed = versedUnknown(account, app.entries, balance);
   // Sur tous les comptes : l'abattement AV se répartit entre les contrats du titulaire.
   const exitTax = exitTaxes(
     {
@@ -256,7 +257,7 @@ export function ComptesDetailPage() {
     },
     {
       label: securities ? "Plus-value latente" : livret ? "Intérêts" : "Intérêts et gains",
-      value: <Money value={gain} currency={app.currency} size="lg" signed tone={unknownVersed ? undefined : "auto"} />,
+      value: unknownVersed ? <span className="u-faint">—</span> : <Money value={gain} currency={app.currency} size="lg" signed tone="auto" />,
       info: "Valeur actuelle moins versé net.",
       // Livret : le taux réglementé dit déjà le rendement, pas de % en plus.
       sub: unknownVersed
@@ -288,6 +289,11 @@ export function ComptesDetailPage() {
           ? `Ce que ${owner.name} toucherait en clôturant, impôt déduit. Dès le ${atMaturity.date}, à valeur égale.`
           : `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`,
       },
+    );
+  } else if (exitTax?.reason === "versed") {
+    kpis.push(
+      { label: taxLabel, value: <span className="u-faint">—</span>, sub: "versé inconnu" },
+      { label: "Valeur nette de sortie", value: <span className="u-faint">—</span> },
     );
   } else if (exitTax?.reason === "tmi") {
     kpis.push({
@@ -328,6 +334,29 @@ export function ComptesDetailPage() {
       sub: `crédités le 31 déc. ${year}`,
       info: "Règle des quinzaines, sur les soldes saisis et le taux en vigueur.",
     });
+  }
+
+  // Compte-titres : ventes et dividendes de l'année (journal), moins-values en report du foyer.
+  if (account.envelope_type === "cto") {
+    const r = realizedByAccount([account], app.operations ?? [], year, app.allPositions).get(id);
+    const carry = lossCarryForward(app.accounts, app.operations ?? [], +year, app.allPositions);
+    if (r || carry > 0) {
+      const subs = [
+        r && r.dividends > 0 && <span key="d">dividendes <Money value={r.dividends} currency={app.currency} /></span>,
+        carry >= 0.5 && <span key="c">report <Money value={-carry} currency={app.currency} signed /></span>,
+      ].filter(Boolean);
+      kpis.push({
+        label: `Réalisé ${year}`,
+        value: (
+          <span className="acct-realized">
+            <Money value={r?.gains ?? 0} currency={app.currency} size="lg" signed />
+            <span aria-hidden="true"> / </span>
+            <Money value={-(r?.losses ?? 0)} currency={app.currency} size="lg" signed />
+          </span>
+        ),
+        sub: subs.length ? <>{subs.flatMap((s, i) => (i ? [" · ", s] : [s]))}</> : undefined,
+      });
+    }
   }
 
   // ── Cartes ──

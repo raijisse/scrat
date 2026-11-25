@@ -4,7 +4,9 @@ import type {
 import { ENVELOPE_LABELS } from "../../utils";
 import { lastCash } from "../../utils/cash";
 import { currentOf, netOf } from "../../utils/propertyEquity";
-import { avAllowanceOf, exitTaxes, exitTexts, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
+import { avAllowanceOf, exitTaxes, exitTexts, hasVersedUnknown, isCryptoAccount, propertyExitTax, type ExitRegime } from "../../utils/exitTax";
+import { normalizeLabel } from "../../utils/mergeProfiles";
+import { todayLocalIso } from "../../utils/dates";
 import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
 import { PER_EARLY_RELEASE } from "../patrimoine/fiscal";
@@ -93,6 +95,18 @@ export function longDate(iso: string): string {
 
 // ─── Impôt latent et valeur nette de sortie ─────────────────────────────────
 
+/** Un bien vendu aujourd'hui : plus-value et impôt des quote-parts affichées. */
+export interface ExitTaxPropertyLine {
+  propertyId: string;
+  label: string;
+  usage: "secondaire" | "locatif";
+  gain: number;
+  tax: number;
+  /** Part nette (valeur − restant dû) et ce qu'il en reste après impôt. */
+  value: number;
+  net: number;
+}
+
 export interface ExitTaxLine {
   accountId: string;
   label: string;
@@ -116,7 +130,11 @@ export interface ExitTaxSummary {
   exempt: { count: number; value: number };
   /** PEL, autres comptes, et ce qui ne s'estime pas (versé inconnu, PER sans TMI). */
   others: { count: number; value: number; kinds: string[] };
+  /** Biens imposables à la plus-value (résidence secondaire, locatif), un par bien. */
+  properties: ExitTaxPropertyLine[];
   totalTax: number;
+  /** Un compte au versé inconnu : le total se dit « — », jamais 0 €. */
+  unknown: boolean;
 }
 
 /** Nom court d'un compte dans un total : « AV », « Crypto », « PEA ». */
@@ -140,7 +158,28 @@ function lineSub(regime: ExitRegime, type: EnvelopeType, crypto: boolean): strin
  * Impôt si tout était retiré aujourd'hui, compte par compte (utils/exitTax.ts,
  * miroir de src-tauri/src/exit_tax.rs). Une moins-value ne crée pas d'impôt négatif.
  */
-export function exitTax(data: FiscalData, members: Member[]): ExitTaxSummary {
+/** Plus-values des biens (exitTax.ts::propertyExitTax), un bien commun = une ligne. */
+function propertyLines(data: FiscalData, today: string): ExitTaxPropertyLine[] {
+  const groups = new Map<string, FiscalData["properties"]>();
+  for (const p of data.properties) groups.set(normalizeLabel(p.label), [...(groups.get(normalizeLabel(p.label)) ?? []), p]);
+  const out: ExitTaxPropertyLine[] = [];
+  for (const copies of groups.values()) {
+    const ref = data.net_worth.properties.find((s) => copies.some((c) => c.id === s.property_id))?.property_id ?? copies[0].id;
+    const { value, crd } = currentOf(data, ref, today);
+    const taxes = copies.map((c) => propertyExitTax(c, value, today)).filter((t) => t != null);
+    const usage = copies[0].usage;
+    if (!taxes.length || (usage !== "secondaire" && usage !== "locatif")) continue;
+    const share = copies.reduce((t, c) => t + c.share, 0);
+    const tax = taxes.reduce((t, x) => t + x.tax, 0);
+    out.push({
+      propertyId: ref, label: copies[0].label, usage,
+      gain: taxes.reduce((t, x) => t + x.gain, 0), tax, value: share * (value - crd), net: share * (value - crd) - tax,
+    });
+  }
+  return out;
+}
+
+export function exitTax(data: FiscalData, members: Member[], today = todayLocalIso()): ExitTaxSummary {
   const estimates = exitTaxes(data, (id) => ownerOf(id, members));
   const lines: ExitTaxLine[] = [];
   const exempt = { count: 0, value: 0 };
@@ -165,7 +204,12 @@ export function exitTax(data: FiscalData, members: Member[]): ExitTaxSummary {
       if (!others.kinds.includes(kind)) others.kinds.push(kind);
     }
   }
-  return { lines, exempt, others, totalTax: lines.reduce((s, l) => s + l.tax, 0) };
+  const properties = propertyLines(data, today);
+  return {
+    lines, exempt, others, properties,
+    totalTax: lines.reduce((s, l) => s + l.tax, 0) + properties.reduce((s, p) => s + p.tax, 0),
+    unknown: hasVersedUnknown(estimates),
+  };
 }
 
 /** « PER 1 571 € · PEA 1 103 € · CTO 749 € » : l'impôt latent par enveloppe,
