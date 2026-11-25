@@ -32,6 +32,9 @@ export interface PointInput {
   /** Échéances des versements programmés (serveur) : celles du compte, pas
    *  déjà dans un relevé, sont comptées dans son étape (D1). */
   dues?: DueOccurrence[];
+  /** Comptes qui ont un programme actif : ses échéances disent quand il est
+   *  versé, le rythme moyen ne se propose pas en plus (S1, lot D). */
+  programmed?: Set<string>;
   /** Intérêts de l'année passée des livrets, à confirmer dès janvier (S2). */
   interest?: InterestDue[];
   /** Dividendes estimés par le serveur (brut, ligne × date de détachement) (S4). */
@@ -326,7 +329,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       ambiguous: cashGapAmbiguous(valuation, last, today),
       regularMonthly: regularMonthly(input.entries, a.id, now),
       recurring: recurringDeposit(input.entries, a.id, today),
-      habitualMonthly: input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
+      habitualMonthly: input.programmed?.has(a.id) ? 0 : input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
       ceilingPct: ceiling ? ceiling.pct : null,
       ceiling: ceiling?.plafond != null
         ? { plafond: ceiling.plafond, basis: ceiling.basis === "deposits" ? "deposits" : "balance", amount: ceiling.basis_amount }

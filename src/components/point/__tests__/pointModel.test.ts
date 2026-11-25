@@ -66,6 +66,13 @@ describe("S1 — ce qui revient, tous les 1, 2, 3, 6 ou 12 mois", () => {
     expect(recurringDeposit(demo(sam), "lep", "2026-11-25")).toBeNull();
   });
 
+  it("un compte programmé ne propose pas son versement habituel : ses échéances disent quand il est versé", () => {
+    const av = (programmed?: Set<string>) =>
+      buildPointSteps({ ...foyerInput(), programmed }, FOYER, NOW).find((s) => s.key === "camille:av") as CashStep;
+    expect(av().habitualMonthly).toBe(150);
+    expect(av(new Set(["camille:av"])).habitualMonthly).toBe(0);
+  });
+
   it("une prime annuelle ; des montants qui changent, un versement en retard : rien", () => {
     const pee = [entry("pee", "2025-04-03", 9000, 1800), entry("pee", "2026-04-03", 11429, 1800)];
     expect(recurringDeposit(pee, "pee", "2026-11-25")).toEqual({ amount: 1800, every: 12, day: 3, next: "2027-04-03" });

@@ -107,11 +107,12 @@ export function PointFlow() {
     () => ({
       accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection,
       dues: dueOccurrences,
+      programmed: new Set(plans.filter((p) => isActive(p, localIsoDate(now))).map((p) => p.account_id)),
       // Ce qui est arrivé depuis le dernier relevé sans être saisi : intérêts du 31/12 (S2), dividendes (S4).
       interest: interestDues({ accounts, entries, operations }, localIsoDate(now)),
       dividends, operations,
     }),
-    [accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, dueOccurrences, operations, dividends, now],
+    [accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, dueOccurrences, plans, operations, dividends, now],
   );
   useEffect(() => {
     if (!everLoaded || steps) return;
