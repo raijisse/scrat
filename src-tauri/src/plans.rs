@@ -752,6 +752,7 @@ mod tests {
             needs_typing: false,
             legacy_category: None,
             asset_class: None,
+            abroad: false,
             modified_at: epoch(),
         });
         data.positions.push(crate::storage::model::Position {

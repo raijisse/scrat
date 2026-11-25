@@ -493,6 +493,7 @@ mod tests {
             declarants: incomes.iter().enumerate().map(|(i, r)| Declarant {
                 profile_id: format!("p{i}"), taxable_income: *r,
                 ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None,
             }).collect(),
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
@@ -588,14 +589,16 @@ mod tests {
     #[test]
     fn test_resolve_ceiling_disabled_is_none() {
         let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
-            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None };
+            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+            ceiling_year: None, };
         assert!(resolve_ceiling(&d).is_none());
     }
 
     #[test]
     fn test_resolve_ceiling_exact_returns_amount() {
         let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
-            ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(8000.0) };
+            ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(8000.0),
+            ceiling_year: None, };
         assert_eq!(resolve_ceiling(&d), Some(8000.0));
     }
 
@@ -603,13 +606,16 @@ mod tests {
     fn test_resolve_ceiling_estimated_clamps() {
         let p = pass();
         let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
-            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None };
+            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None,
+            ceiling_year: None, };
         assert!((resolve_ceiling(&d).unwrap() - 5000.0).abs() < 0.01);
         let low = Declarant { profile_id: "p".into(), taxable_income: 1000.0,
-            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None };
+            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None,
+            ceiling_year: None, };
         assert!((resolve_ceiling(&low).unwrap() - 0.10 * p).abs() < 0.01);
         let high = Declarant { profile_id: "p".into(), taxable_income: 5_000_000.0,
-            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None };
+            ceiling_mode: CeilingMode::Estimated, ceiling_amount: None,
+            ceiling_year: None, };
         assert!((resolve_ceiling(&high).unwrap() - 0.10 * 8.0 * p).abs() < 0.01);
     }
 
@@ -628,6 +634,7 @@ mod tests {
             legacy_category: None,
             asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            abroad: false,
         }
     }
 
@@ -651,7 +658,8 @@ mod tests {
             label: "F".into(),
             parts: 1.0,
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 31_000.0,
-                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None, }],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
@@ -676,9 +684,11 @@ mod tests {
             parts: 2.0,
             declarants: vec![
                 Declarant { profile_id: "a".into(), taxable_income: 50_000.0,
-                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                    ceiling_year: None, },
                 Declarant { profile_id: "b".into(), taxable_income: 40_000.0,
-                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                    ceiling_year: None, },
             ],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
@@ -706,7 +716,8 @@ mod tests {
             label: "F".into(),
             parts: 1.0,
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
-                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None, }],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
@@ -730,7 +741,8 @@ mod tests {
             label: "F".into(),
             parts: 1.0,
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 0.0,
-                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None, }],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
@@ -747,7 +759,8 @@ mod tests {
             label: "F".into(),
             parts: 1.0,
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
-                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None, }],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
@@ -766,7 +779,8 @@ mod tests {
             label: "F".into(),
             parts: 1.0,
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
-                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None, }],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
@@ -786,7 +800,8 @@ mod tests {
             label: "F".into(),
             parts: 1.0,
             declarants: vec![Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
-                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None, }],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
@@ -810,9 +825,11 @@ mod tests {
             parts: 2.0,
             declarants: vec![
                 Declarant { profile_id: "work".into(), taxable_income: 50_000.0,
-                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                    ceiling_year: None, },
                 Declarant { profile_id: "home".into(), taxable_income: 0.0,
-                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                    ceiling_year: None, },
             ],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
@@ -837,9 +854,11 @@ mod tests {
             parts: 2.0,
             declarants: vec![
                 Declarant { profile_id: "a".into(), taxable_income: 0.0,
-                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                    ceiling_year: None, },
                 Declarant { profile_id: "b".into(), taxable_income: 0.0,
-                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                    ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                    ceiling_year: None, },
             ],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
@@ -857,7 +876,8 @@ mod tests {
             label: "F".into(),
             parts: 2.0,
             declarants: vec![Declarant { profile_id: "a".into(), taxable_income: 0.0,
-                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+                ceiling_year: None, }],
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         };
@@ -871,7 +891,7 @@ mod tests {
 
     fn declarant(profile: &str, income: f64, mode: CeilingMode, amount: Option<f64>) -> Declarant {
         Declarant { profile_id: profile.into(), taxable_income: income,
-            ceiling_mode: mode, ceiling_amount: amount }
+            ceiling_mode: mode, ceiling_amount: amount, ceiling_year: None }
     }
 
     #[test]

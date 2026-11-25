@@ -103,7 +103,7 @@ async fn limited_share_is_refused_on_every_route_outside_its_profile() {
     let t = common::TestEnv::new("sec-limited-share");
     let dir = t.data_dir();
     for id in ["eva", "regis"] {
-        storage::ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+        storage::ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
     }
     let share = storage::ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
     let before = files_under(&dir);
@@ -179,7 +179,7 @@ async fn readonly_get_of_known_profile_without_data_writes_nothing() {
     // renvoie des données vides sans les écrire.
     let t = common::TestEnv::new("sec-ro-known");
     let dir = t.data_dir();
-    storage::ops::add_profile(t.store(), storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+    storage::ops::add_profile(t.store(), storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
     let share = common::legacy_share(&t, "Marie");
     let before = files_under(&dir);
     let (status, body) = send(&t, request("GET", "/api/all/regis", &share.token)).await;
@@ -193,7 +193,7 @@ async fn owner_write_to_known_profile_still_creates_its_data() {
     let t = common::TestEnv::new("sec-owner-write");
     let dir = t.data_dir();
     // Profil créé par l'onboarding (aucun profil implicite au premier lancement).
-    storage::ops::add_profile(t.store(), storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+    storage::ops::add_profile(t.store(), storage::Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
     // Première écriture réelle de l'onboarding : un compte (une saisie sur un
     // compte inconnu est refusée).
     let body = r#"{"label":"Livret A","envelope_type":"livret_a","initial_balance":100.0,"target":0.0,"opening_date":null,"total_deposits":null}"#;

@@ -613,14 +613,14 @@ mod tests {
     }
 
     fn declarant(p: &str) -> Declarant {
-        Declarant { profile_id: p.into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }
+        Declarant { profile_id: p.into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ceiling_year: None }
     }
 
     /// Régis et Eva (un foyer) ; Zoé hors foyer. Régis a la maison à 100 %
     /// (deux relevés) et un garage ; Eva un studio.
     fn setup(s: &dyn Store) {
         for (id, name) in [("regis", "Régis"), ("eva", "Eva"), ("zoe", "Zoé")] {
-            ops::add_profile(s, Profile { id: id.into(), name: name.into(), color: "#000".into() }).unwrap();
+            ops::add_profile(s, Profile { id: id.into(), name: name.into(), color: "#000".into(), birth_year: None }).unwrap();
         }
         ops::set_household(
             s,

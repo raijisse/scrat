@@ -1328,7 +1328,7 @@ mod tests {
     use chrono::NaiveDate;
 
     fn profile(id: &str) -> Profile {
-        Profile { id: id.into(), name: id.to_uppercase(), color: "#7c6fd8".into() }
+        Profile { id: id.into(), name: id.to_uppercase(), color: "#7c6fd8".into(), birth_year: None }
     }
 
     /// Un dossier JSON réaliste : trois profils listés (dont un sans données),

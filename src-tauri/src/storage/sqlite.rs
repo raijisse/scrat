@@ -2,7 +2,7 @@
 //! `scrat.db` dans le dossier de données, schéma relationnel à parité exacte
 //! avec le JSON (DDL v1, plan 2026-11-12 §2 ; v2 opérations §4, v3 prêts §5 ;
 //! v4 versements programmés, plan lot 5 §1 ; v5 zones géographiques ; v6
-//! alertes vues).
+//! alertes vues ; v7 lot A, fiscalité).
 //!
 //! - Connexions : un rédacteur (`Mutex`) qui sérialise les écritures, et une
 //!   réserve de lecteurs ouverts en lecture seule. En WAL, une lecture ne
@@ -43,8 +43,9 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
-/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues.
-pub const DDL_VERSION: u32 = 6;
+/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
+/// v7 = lot A (compte hors de France, année du plafond PER, année de naissance).
+pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -452,6 +453,18 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
+/// DDL v7, lot A (fiscalité et déclaration) :
+/// - `accounts.abroad` : compte tenu hors de France (formulaire 3916) ; 0 partout avant ;
+/// - `household_declarants.ceiling_year` : année des versements que plafonne
+///   `ceiling_amount` ; un plafond déjà saisi prend 2026, l'année où il l'a été ;
+/// - `profiles.birth_year` : année de naissance, facultative (PER après 70 ans).
+const DDL_LOT_A: &str = r#"
+ALTER TABLE accounts ADD COLUMN abroad INTEGER NOT NULL DEFAULT 0 CHECK (abroad IN (0, 1));
+ALTER TABLE household_declarants ADD COLUMN ceiling_year INTEGER;
+UPDATE household_declarants SET ceiling_year = 2026 WHERE ceiling_amount IS NOT NULL;
+ALTER TABLE profiles ADD COLUMN birth_year INTEGER;
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -461,6 +474,7 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
+    (7, "v7 : lot A", DDL_LOT_A),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
@@ -1153,7 +1167,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     data.accounts = c
         .prepare_cached(
             "SELECT id, label, initial_balance, target, color, total_deposits, envelope_type, opening_date,
-                    needs_typing, legacy_category, asset_class, modified_at
+                    needs_typing, legacy_category, asset_class, modified_at, abroad
              FROM accounts WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1171,6 +1185,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 legacy_category: r.get(9)?,
                 asset_class: col_opt(r, 10)?,
                 modified_at: col(r, 11)?,
+                abroad: r.get(12)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1419,7 +1434,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
     let mut declarants: HashMap<String, Vec<Declarant>> = HashMap::new();
     {
         let mut stmt = c.prepare_cached(
-            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount
+            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount, ceiling_year
              FROM household_declarants ORDER BY household_id, ord",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -1430,6 +1445,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
                     taxable_income: r.get(2)?,
                     ceiling_mode: col(r, 3)?,
                     ceiling_amount: r.get(4)?,
+                    ceiling_year: r.get(5)?,
                 },
             ))
         })?;
@@ -1527,8 +1543,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     {
         let mut account = tx.prepare_cached(
             "INSERT INTO accounts (profile_id, id, ord, label, initial_balance, target, color, total_deposits,
-                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at, abroad)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         )?;
         let mut target = tx.prepare_cached(
             "INSERT INTO account_targets (profile_id, account_id, year, target) VALUES (?1, ?2, ?3, ?4)",
@@ -1549,6 +1565,7 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 a.legacy_category,
                 opt_text(&a.asset_class)?,
                 text(&a.modified_at)?,
+                a.abroad,
             ])?;
             for (year, value) in &a.target_history {
                 target.execute(params![profile, a.id, year, value])?;
@@ -1797,8 +1814,9 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
         "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let mut declarant = tx.prepare_cached(
-        "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount,
+             ceiling_year)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     for (ord, h) in hh.households.iter().enumerate() {
         household.execute(params![h.id, ord as i64, h.label, h.parts, h.mutualize_ceilings, text(&h.modified_at)?])?;
@@ -1810,6 +1828,7 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
                 d.taxable_income,
                 text(&d.ceiling_mode)?,
                 d.ceiling_amount,
+                d.ceiling_year,
             ])?;
         }
     }
@@ -1856,11 +1875,12 @@ fn write_profiles(tx: &Connection, profiles: &[Profile]) -> Result<(), StorageEr
     }
     tx.prepare_cached("UPDATE profiles SET listed = 0 WHERE listed = 1")?.execute([])?;
     let mut upsert = tx.prepare_cached(
-        "INSERT INTO profiles (id, name, color, ord, listed) VALUES (?1, ?2, ?3, ?4, 1)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, ord = excluded.ord, listed = 1",
+        "INSERT INTO profiles (id, name, color, ord, listed, birth_year) VALUES (?1, ?2, ?3, ?4, 1, ?5)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, ord = excluded.ord, listed = 1,
+             birth_year = excluded.birth_year",
     )?;
     for (ord, p) in profiles.iter().enumerate() {
-        upsert.execute(params![p.id, p.name, p.color, ord as i64])?;
+        upsert.execute(params![p.id, p.name, p.color, ord as i64, p.birth_year])?;
     }
     tx.prepare_cached(
         "DELETE FROM profiles WHERE listed = 0
@@ -1928,8 +1948,8 @@ impl Store for SqliteStore {
 
     fn profiles(&self) -> Result<Vec<Profile>, StorageError> {
         self.read(|c| {
-            Ok(c.prepare_cached("SELECT id, name, color FROM profiles WHERE listed = 1 ORDER BY ord")?
-                .query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)? }))?
+            Ok(c.prepare_cached("SELECT id, name, color, birth_year FROM profiles WHERE listed = 1 ORDER BY ord")?
+                .query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, birth_year: r.get(3)? }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
@@ -2076,12 +2096,12 @@ mod tests {
             (
                 "accounts",
                 "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
-                 needs_typing legacy_category asset_class modified_at",
+                 needs_typing legacy_category asset_class modified_at abroad",
             ),
             ("badges", "profile_id badge_id unlocked_at"),
             ("config", "id web_token port"),
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
-            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount"),
+            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount ceiling_year"),
             ("households", "id ord label parts mutualize_ceilings modified_at"),
             ("loan_adjustments", "profile_id id ord loan_id date outstanding modified_at"),
             ("loan_insurance_periods", "profile_id id ord loan_id start_date label mode monthly annual_rate modified_at"),
@@ -2107,7 +2127,7 @@ mod tests {
                 "profile_id schema_version objective_deadline currency ultimate_target_amount ultimate_target_date \
                  projection_interest_enabled projection_interest_rate modified_at",
             ),
-            ("profiles", "id name color ord listed"),
+            ("profiles", "id name color ord listed birth_year"),
             ("properties", "profile_id id ord label purchase_price share modified_at"),
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
@@ -2174,8 +2194,8 @@ mod tests {
     fn orphans_and_duplicates_are_refused_and_nothing_is_written() {
         let h = SqliteHarness::new("sqlite-orphans");
         let s = h.store();
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         let before = h.fingerprint();
 
@@ -2209,7 +2229,7 @@ mod tests {
         let mut orphan = small_data();
         orphan.positions[0].account_id = "absent".into();
         let err = write_with(s, |uow| {
-            uow.trash_profile("eva", Some(Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }));
+            uow.trash_profile("eva", Some(Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }));
             uow.profiles_mut()?.retain(|p| p.id != "eva");
             uow.put_data("regis", orphan.clone());
             Ok(())
@@ -2238,8 +2258,8 @@ mod tests {
         };
         ops::replace_data(s, "legacy", small_data()).unwrap();
         assert_eq!(rows(), [("legacy".to_string(), 0, 0)], "écrire pour un profil non listé : listed = 0");
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(s, Profile { id: "legacy".into(), name: "Ancien".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(s, Profile { id: "legacy".into(), name: "Ancien".into(), color: "#111".into(), birth_year: None }).unwrap();
         assert_eq!(rows(), [("legacy".to_string(), 1, 1), ("regis".to_string(), 0, 1)]);
         ops::delete_profile(s, "legacy").unwrap();
         assert_eq!(rows(), [("regis".to_string(), 0, 1)], "profil supprimé : ligne et données effacées");
@@ -2299,7 +2319,7 @@ mod tests {
     fn snapshot_is_a_consistent_copy_of_the_running_base() {
         let h = SqliteHarness::new("sqlite-snapshot");
         let s = h.store();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         write_with(s, |uow| {
             uow.put_households(households_fixture());
@@ -2332,7 +2352,7 @@ mod tests {
         }
 
         // Corbeille : data.json et profile.json écrits, sans fichier temporaire.
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::delete_profile(s, "eva").unwrap();
         let trash = std::fs::read_dir(s.data_dir().join(crate::storage::TRASH_DIR)).unwrap().flatten().next().unwrap().path();
         let mut names: Vec<String> =
@@ -2345,7 +2365,7 @@ mod tests {
     fn a_restore_first_copies_the_base_and_an_export_of_the_previous_state() {
         let h = SqliteHarness::new("sqlite-restore-copy");
         let s = h.store();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         let previous = crate::backup::export_bundle(s).unwrap();
         let mut bundle = previous.clone();
@@ -2367,7 +2387,7 @@ mod tests {
     fn backup_to_writes_a_checked_private_copy_and_never_overwrites() {
         let h = SqliteHarness::new("sqlite-backup-to");
         let s = h.sqlite();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         let out = TempDir::new("sqlite-backup-to-out");
         let file = out.path().join("sous-dossier").join("scrat-copie.db");
@@ -2392,7 +2412,7 @@ mod tests {
     fn daily_copies_once_a_day_before_the_first_write_keeping_seven() {
         let dir = TempDir::new("sqlite-daily");
         let s = SqliteStore::open(dir.path()).unwrap().with_daily_copies(DAILY_KEEP);
-        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         let daily = dir.path().join(DAILY_DIR);
         let today = daily.join(format!("scrat-{}.db", chrono::Local::now().format("%Y-%m-%d")));
         assert!(today.is_file(), "copie faite avant la première écriture du jour");
@@ -2425,12 +2445,21 @@ mod tests {
         // Sans copies quotidiennes (tests, outils), rien n'est créé.
         let plain = TempDir::new("sqlite-daily-off");
         let s = SqliteStore::open(plain.path()).unwrap();
-        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant le lot A (format ≤ 6) : aucun compte hors de France.
+    fn pre_lot_a(mut d: AppData) -> AppData {
+        for a in &mut d.accounts {
+            a.abroad = false;
+        }
+        d
+    }
+
     /// Données représentables avant les alertes vues (format ≤ 5).
-    fn pre_seen(mut d: AppData) -> AppData {
+    fn pre_seen(d: AppData) -> AppData {
+        let mut d = pre_lot_a(d);
         d.seen_insights.clear();
         d
     }
@@ -2469,7 +2498,7 @@ mod tests {
         let modern = TempDir::new("sqlite-old-source");
         let data = {
             let s = SqliteStore::open(modern.path()).unwrap();
-            ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+            ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
             fill(&s);
             s.config_or_init().unwrap();
             s.load_data("eva").unwrap()
@@ -2546,8 +2575,8 @@ mod tests {
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
@@ -2620,8 +2649,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
@@ -2661,8 +2690,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v3-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2693,8 +2722,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v4-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2726,8 +2755,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v5-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2747,6 +2776,32 @@ mod tests {
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
+    /// Une base v6 (format 6, la prod du 25/11) passe en v7 sans rien perdre :
+    /// le plafond PER déjà saisi prend 2026, aucun compte n'est hors de France,
+    /// aucune année de naissance.
+    #[test]
+    fn a_v6_base_is_upgraded_to_lot_a_with_safe_defaults() {
+        let dir = TempDir::new("sqlite-upgrade-v6");
+        let mut expected = old_base(dir.path(), 6, |s| {
+            ops::replace_data(s, "eva", pre_lot_a(rich_data())).unwrap();
+            for hh in crate::storage::contract::households_fixture().households {
+                ops::set_household(s, hh).unwrap();
+            }
+        });
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        expected.schema_version = SCHEMA_VERSION;
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
+        assert!(s.load_data("eva").unwrap().accounts.iter().all(|a| !a.abroad));
+        let years: Vec<_> = s.households().unwrap().households[0].declarants.iter().map(|d| d.ceiling_year).collect();
+        // regis (plafond saisi) : 2026 ; eva (aucun) : rien ; ghost (estimé, montant gardé) : 2026.
+        assert_eq!(years, [Some(2026), None, Some(2026)]);
+        assert_eq!(s.profiles().unwrap()[0].birth_year, None);
+        assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
     /// Relecture C–D : la prod en json avec une scrat.db migrée par l'image
     /// d'avant (DDL v1, pas encore basculée). Démarrer en json ou vérifier
     /// la lit sans la mettre à niveau : l'image d'avant la relit ensuite.
@@ -2757,7 +2812,7 @@ mod tests {
         let data = pre_loans(rich_data());
         v1_base(dir.path(), &data);
         let json = crate::storage::JsonStore::new(dir.path());
-        ops::add_profile(&json, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(&json, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(&json, "eva", data).unwrap();
         let fp = migrate::json_fingerprint(dir.path()).unwrap();
         let raw = || Connection::open(dir.path().join(DB_FILE)).unwrap();
@@ -2898,7 +2953,7 @@ mod tests {
         assert_eq!(h.fingerprint(), before);
         let (config, _) = s.config_or_init().unwrap();
         assert_eq!(s.config().unwrap().unwrap().web_token, config.web_token);
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "zoe", small_data()).unwrap();
         ops::replace_data(s, "eva", small_data()).unwrap();
         assert_eq!(s.data_profiles().unwrap(), ["eva", "zoe"], "profils avec données, triés (regis n'en a pas)");

@@ -20,6 +20,7 @@ fn household(id: &str, members: &[(&str, f64)]) -> Household {
                 taxable_income: *income,
                 ceiling_mode: CeilingMode::Estimated,
                 ceiling_amount: None,
+                ceiling_year: None,
             })
             .collect(),
         mutualize_ceilings: false,
@@ -57,7 +58,7 @@ fn household_ids(v: &serde_json::Value, key: &str, id_field: &str) -> Vec<String
 async fn all_data_only_carries_the_profiles_own_households() {
     let t = common::TestEnv::new("household-privacy");
     for (id, name) in [("eva", "Eva"), ("bianca", "Bianca")] {
-        storage::ops::add_profile(t.store(), Profile { id: id.into(), name: name.into(), color: "#000".into() }).unwrap();
+        storage::ops::add_profile(t.store(), Profile { id: id.into(), name: name.into(), color: "#000".into(), birth_year: None }).unwrap();
     }
     storage::ops::set_household(t.store(), household("couple", &[("regis", 59_651.0), ("eva", 33_083.0)])).unwrap();
     storage::ops::set_household(t.store(), household("solo", &[("bianca", 41_000.0)])).unwrap();
