@@ -4,7 +4,8 @@ import camilleJson from "./fixtures/camille.all.json";
 import samJson from "./fixtures/sam.all.json";
 import { mergeProfiles } from "../mergeProfiles";
 import { decompose, splitParts, valueAt } from "../growth";
-import { bilanWindow, bilanYears, computeBilan, januaryBilanYear, monthTitle } from "../bilan";
+import { bilanWindow, bilanYears, computeBilan, januaryBilanYear, monthTitle, perTaxSaving } from "../bilan";
+import type { Household, TaxSaving } from "../../types";
 
 // Foyer FICTIF de démo (Camille & Sam) : historique du 3 janvier 2025 au 11 novembre 2026.
 const camille = camilleJson as unknown as DashboardData;
@@ -63,7 +64,7 @@ describe("computeBilan — profil", () => {
 
   it("la variation se décompose comme partout ailleurs (decompose + splitParts)", () => {
     expect(b.parts).toEqual(splitParts(decompose(camille, "2025-01-03", "2025-12-31", TODAY)));
-    expect(b.parts.epargne + b.parts.ajoutes + b.parts.valorisation).toBe(b.parts.delta);
+    expect(b.parts.epargne + b.parts.pret + b.parts.ajoutes + b.parts.valorisation).toBe(b.parts.delta);
     expect(b.parts.delta).toBe(Math.round(b.end - b.start));
   });
 
@@ -79,7 +80,14 @@ describe("computeBilan — profil", () => {
     const feb = b.months.find((m) => m.month === "2025-02")!;
     expect(feb.ajoutes).toBeGreaterThan(15_000);
     expect(b.bestMonth!.month).not.toBe("2025-02");
-    for (const m of b.months) expect(m.progress).toBe(m.epargne + m.valorisation);
+    for (const m of b.months) expect(m.progress).toBe(m.epargne + m.pret + m.valorisation);
+  });
+
+  it("« Épargne versée » : les versements seuls ; le capital remboursé est à part (lot E)", () => {
+    const whole = decompose(camille, "2025-01-03", "2025-12-31", TODAY);
+    expect(whole.capitalRembourse).toBeGreaterThan(0); // l'appartement de Lyon, prêt amorti
+    expect(Math.abs(b.parts.epargne - whole.versements)).toBeLessThanOrEqual(1);
+    expect(Math.abs(b.parts.pret - whole.capitalRembourse)).toBeLessThanOrEqual(1);
   });
 
   it("le compte qui a le plus porté : le plus gros gain hors versements", () => {
@@ -145,6 +153,36 @@ describe("computeBilan — foyer", () => {
   it("le compte qui a le plus porté garde son id préfixé (le titulaire)", () => {
     const f = computeBilan(foyer, 2025, TODAY)!;
     expect(f.topAccount!.account.id).toMatch(/^(camille|sam):/);
+  });
+});
+
+describe("perTaxSaving — l'impôt en moins des versements PER, à la TMI de chacun", () => {
+  const household = (status?: "married" | "cohabiting"): Household => ({
+    id: "f", label: "Foyer", parts: 2,
+    declarants: [{ profile_id: "camille", taxable_income: 46_000 }, { profile_id: "sam", taxable_income: 38_500 }],
+    ...(status ? { status } : {}),
+  });
+  const saving = (id: string, rate: number, complete = true): TaxSaving =>
+    ({ household_id: id, total_deductible: 0, total_saving: 0, per_declarant: [], marginal_rate: rate, complete });
+  const accounts = [
+    { id: "camille:per", label: "PER", initial_balance: 0, target: 0, color: "", target_history: {}, envelope_type: "per" as const },
+    { id: "sam:per", label: "PER", initial_balance: 0, target: 0, color: "", target_history: {}, envelope_type: "per" as const },
+  ];
+  const b = { perByAccount: { "camille:per": 1000, "sam:per": 500 } };
+
+  it("mariés ou pacsés : un foyer fiscal, une TMI", () => {
+    expect(perTaxSaving(b, accounts, [household()], [saving("f", 0.3)], null)).toBe(450);
+  });
+  it("en couple : chacun à la sienne", () => {
+    const savings = [saving("f/camille", 0.3), saving("f/sam", 0.11)];
+    expect(perTaxSaving(b, accounts, [household("cohabiting")], savings, null)).toBe(355); // 300 + 55
+  });
+  it("vue profil : la TMI du foyer fiscal du profil vu", () => {
+    const own = [{ ...accounts[0], id: "per" }];
+    expect(perTaxSaving({ perByAccount: { per: 1000 } }, own, [household("cohabiting")], [saving("f/camille", 0.3), saving("f/sam", 0.11)], "camille")).toBe(300);
+  });
+  it("TMI inconnue (revenus non renseignés) : rien", () => {
+    expect(perTaxSaving(b, accounts, [household()], [saving("f", 0.3, false)], null)).toBeNull();
   });
 });
 

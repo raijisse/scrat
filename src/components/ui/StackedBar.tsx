@@ -82,14 +82,15 @@ export function Legend({ items, className, currency }: { items: LegendItem[]; cl
 }
 
 /**
- * La décomposition du héros : épargne versée · comptes ajoutés · valorisation,
- * à partir de splitParts() (arrondis qui somment au delta affiché). Une part
- * nulle disparaît de la barre ET de la légende.
+ * La décomposition du héros : épargne versée · prêt remboursé · comptes
+ * ajoutés · valorisation, à partir de splitParts() (arrondis qui somment au
+ * delta affiché). Une part nulle disparaît de la barre ET de la légende.
  */
 export function GrowthSplit({ parts, currency, className }: { parts: SplitParts; currency?: string; className?: string }) {
   const valoKind: BarKind = parts.valorisation < 0 ? "loss" : "gain";
   const segs: BarSegment[] = [
     { value: parts.epargne, kind: "savings", label: "Épargne versée" },
+    { value: parts.pret, kind: "savings2", label: "Prêt remboursé" },
     { value: parts.ajoutes, kind: "added", label: "Comptes ajoutés au suivi" },
     { value: parts.valorisation, kind: valoKind, label: "Valorisation" },
   ];
@@ -100,6 +101,7 @@ export function GrowthSplit({ parts, currency, className }: { parts: SplitParts;
     .join(", ");
   const legend: LegendItem[] = [];
   if (parts.epargne !== 0) legend.push({ kind: "savings", label: "Épargne versée", amount: parts.epargne });
+  if (parts.pret !== 0) legend.push({ kind: "savings2", label: "Prêt remboursé", amount: parts.pret });
   if (parts.ajoutes !== 0) legend.push({ kind: "added", label: "Comptes ajoutés", amount: parts.ajoutes });
   if (parts.valorisation !== 0) {
     legend.push({ kind: valoKind, label: "Valorisation", amount: parts.valorisation, signed: true, tone: parts.valorisation < 0 ? "neg" : "pos" });

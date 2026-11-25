@@ -1,12 +1,14 @@
-use crate::storage::{AppData, CeilingMode, Household, StorageError, Store};
-use crate::tax::{ceiling_status, compute_tax_saving, simulate, CeilingStatus, SimResult, TaxSaving};
+use crate::foyer_fiscal::{find_unit, tax_units};
+use crate::storage::{CeilingMode, Household, StorageError, Store};
+use crate::tax::{ceiling_status, compute_tax_saving, simulate, CeilingStatus, Declarants, SimResult, TaxSaving};
 use chrono::{Datelike, Local};
 use std::collections::HashMap;
 
 fn se(e: StorageError) -> String { e.to_string() }
 
-/// Load each declarant's AppData once, keyed by profile_id (deduplicated across households).
-pub fn load_declarant_data(store: &dyn Store, households: &[Household]) -> HashMap<String, AppData> {
+/// Load each declarant's AppData once, keyed by profile_id (deduplicated across
+/// households), with the birth years entered in Réglages › Profils.
+pub fn load_declarant_data(store: &dyn Store, households: &[Household]) -> Declarants {
     let mut map = HashMap::new();
     for h in households {
         for d in &h.declarants {
@@ -18,15 +20,26 @@ pub fn load_declarant_data(store: &dyn Store, households: &[Household]) -> HashM
             }
         }
     }
-    map
+    let birth_years = match store.profiles() {
+        Ok(profiles) => profiles
+            .into_iter()
+            .filter(|p| map.contains_key(&p.id))
+            .filter_map(|p| p.birth_year.map(|y| (p.id, y)))
+            .collect(),
+        Err(e) => {
+            eprintln!("[scrat] tax: failed to read profiles: {e} — ages unknown");
+            HashMap::new()
+        }
+    };
+    Declarants { data: map, birth_years }
 }
 
-/// Compute savings for all households.
+/// Compute savings for all tax households (one per couple « en couple » member).
 pub fn compute_all_savings(store: &dyn Store) -> Result<Vec<TaxSaving>, StorageError> {
     let households = store.households()?.households;
     let data = load_declarant_data(store, &households);
     let year = Local::now().year();
-    Ok(households.iter().map(|h| compute_tax_saving(h, &data, year)).collect())
+    Ok(households.iter().flat_map(tax_units).map(|u| compute_tax_saving(&u, &data, year)).collect())
 }
 
 /// Validate a household before persistence. Enforces the spec error rule:
@@ -55,21 +68,21 @@ pub fn validate_household(h: &Household) -> Result<(), String> {
     Ok(())
 }
 
-/// PER simulation for one household (`GET /api/simulate-per`). Households are
-/// global (not profile-scoped).
+/// PER simulation for one tax household (`GET /api/simulate-per`): a married
+/// household's id, or `"<foyer>/<profil>"` for a member of a couple « en
+/// couple » (foyer_fiscal.rs). Households are global (not profile-scoped).
 pub fn simulate_per(store: &dyn Store, household_id: &str, extra: f64) -> Result<SimResult, String> {
     let households = store.households().map_err(se)?.households;
-    let h = households.iter().find(|h| h.id == household_id)
-        .ok_or_else(|| "household not found".to_string())?;
-    let data = load_declarant_data(store, std::slice::from_ref(h));
+    let unit = find_unit(&households, household_id).ok_or_else(|| "household not found".to_string())?;
+    let data = load_declarant_data(store, std::slice::from_ref(&unit));
     let year = Local::now().year();
-    Ok(simulate(h, &data, year, extra))
+    Ok(simulate(&unit, &data, year, extra))
 }
 
-/// Compute ceiling status for all households.
+/// Compute ceiling status for all tax households.
 pub fn compute_all_ceilings(store: &dyn Store) -> Result<Vec<CeilingStatus>, StorageError> {
     let households = store.households()?.households;
     let data = load_declarant_data(store, &households);
     let year = Local::now().year();
-    Ok(households.iter().map(|h| ceiling_status(h, &data, year)).collect())
+    Ok(households.iter().flat_map(tax_units).map(|u| ceiling_status(&u, &data, year)).collect())
 }

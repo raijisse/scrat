@@ -5,7 +5,7 @@ import { splitScopedId } from "../../ScopeContext";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { localIsoDate } from "../../utils/dates";
 import { lastCash } from "../../utils/cash";
-import { roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
+import { roundParts, splitParts, valuationKind, type PeriodBreakdown, type SplitInput, type ValuationKind } from "../../utils/growth";
 import { crdAt, hasLoans, netOf, propertyCurve, repaidBetween, statementCrd, type EquityData } from "../../utils/propertyEquity";
 
 /**
@@ -400,7 +400,7 @@ export function suggestCrd(step: PropertyStep): number {
 // ─── Récapitulatif ───────────────────────────────────────────────────────────
 
 export interface RecapTile {
-  key: "epargne" | "marche" | "ajoutes";
+  key: "epargne" | "pret" | "marche" | "ajoutes";
   value: number;
 }
 
@@ -413,14 +413,13 @@ export function stepLabels(steps: { label: string; owners: string[] }[], isFoyer
   });
 }
 
-/** Les tuiles de l'équation : épargne + effet marché (+ comptes ajoutés),
- *  mêmes arrondis que la phrase récit (splitParts). */
-export function recapTiles(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): RecapTile[] {
+/** Les tuiles de l'équation : épargne versée (+ prêt remboursé) + effet
+ *  marché (+ comptes ajoutés), mêmes arrondis que la phrase récit (splitParts). */
+export function recapTiles(b: SplitInput): RecapTile[] {
   const p = splitParts(b);
-  const tiles: RecapTile[] = [
-    { key: "epargne", value: p.epargne },
-    { key: "marche", value: p.valorisation },
-  ];
+  const tiles: RecapTile[] = [{ key: "epargne", value: p.epargne }];
+  if (p.pret !== 0) tiles.push({ key: "pret", value: p.pret });
+  tiles.push({ key: "marche", value: p.valorisation });
   if (p.ajoutes !== 0) tiles.push({ key: "ajoutes", value: p.ajoutes });
   return tiles;
 }
@@ -434,9 +433,9 @@ export const QUASI_STABLE = 0.001;
  * dont les largeurs suivent les seules parts, dessinerait sinon −9 € sur
  * 251 k€ comme une barre rouge pleine.
  */
-export function quasiStable(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta" | "start">): boolean {
+export function quasiStable(b: SplitInput & Pick<PeriodBreakdown, "start">): boolean {
   const p = splitParts(b);
-  const moved = Math.abs(p.epargne) + Math.abs(p.ajoutes) + Math.abs(p.valorisation);
+  const moved = Math.abs(p.epargne) + Math.abs(p.pret) + Math.abs(p.ajoutes) + Math.abs(p.valorisation);
   return moved <= QUASI_STABLE * Math.abs(b.start);
 }
 

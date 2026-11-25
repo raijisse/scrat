@@ -33,8 +33,8 @@ export interface BilanCardsInput {
   people: BilanPerson[];
   currency: string;
   names: (profileId: string) => string;
-  /** Taux marginal du foyer fiscal (économie PER estimée) ; null : inconnu. */
-  marginalRate: number | null;
+  /** Impôt en moins estimé des versements PER (perTaxSaving) ; null : TMI inconnue. */
+  perSaving: number | null;
   /** Autres années relisibles. */
   years: number[];
   onReplay: () => void;
@@ -175,7 +175,7 @@ function YearCurve({ curve }: { curve: { date: string; total: number }[] }) {
 
 interface Part {
   key: string;
-  kind: "savings" | "added" | "gain" | "loss";
+  kind: "savings" | "savings2" | "added" | "gain" | "loss";
   label: string;
   value: number;
   signed?: boolean;
@@ -185,6 +185,8 @@ interface Part {
 function partsOf(p: Bilan["parts"]): Part[] {
   const out: Part[] = [];
   if (p.epargne !== 0) out.push({ key: "epargne", kind: "savings", label: p.epargne < 0 ? "Retiré" : "Épargne versée", value: p.epargne });
+  // Le capital des prêts remboursé : à part de l'épargne versée (lot E), violet atténué.
+  if (p.pret !== 0) out.push({ key: "pret", kind: "savings2", label: "Prêt remboursé", value: p.pret });
   if (p.valorisation !== 0) {
     const neg = p.valorisation < 0;
     out.push({ key: "valo", kind: neg ? "loss" : "gain", label: "Valorisation", value: p.valorisation, signed: true, tone: neg ? "neg" : "pos" });
@@ -508,6 +510,12 @@ export function bilanCards(a: BilanCardsInput): StoryCard[] {
                 Épargne <Money value={m.epargne} currency={currency} size="sm" />
               </span>
             )}
+            {m.pret !== 0 && (
+              <span className="bl-pair">
+                <i className="bl-swatch ui-bar-seg--savings2" aria-hidden="true" />
+                Prêt <Money value={m.pret} currency={currency} size="sm" />
+              </span>
+            )}
             {m.valorisation !== 0 && (
               <span className="bl-pair">
                 <i className={`bl-swatch ui-bar-seg--${m.valorisation < 0 ? "loss" : "gain"}`} aria-hidden="true" />
@@ -600,7 +608,7 @@ export function bilanCards(a: BilanCardsInput): StoryCard[] {
   // 8. PER déductible.
   if (b.hasPer && b.perDeductible >= 1) {
     const rows = people.filter((p) => (p.bilan?.perDeductible ?? 0) >= 1);
-    const saving = a.marginalRate && a.marginalRate > 0 ? Math.round(b.perDeductible * a.marginalRate) : null;
+    const saving = a.perSaving != null && a.perSaving >= 1 ? a.perSaving : null;
     const cols = b.perMonths.map((v) => (v > 0 ? { values: [v] } : null));
     cards.push({
       key: "per",
@@ -732,6 +740,7 @@ export function bilanCards(a: BilanCardsInput): StoryCard[] {
             {[
               { k: "Patrimoine", v: <Money value={b.end} currency={currency} size="md" /> },
               { k: b.parts.epargne < 0 ? "Retiré" : "Épargne versée", v: <Money value={b.parts.epargne} currency={currency} size="md" /> },
+              ...(b.parts.pret !== 0 ? [{ k: "Prêt remboursé", v: <Money value={b.parts.pret} currency={currency} size="md" /> }] : []),
               { k: "Valorisation", v: <Money value={b.parts.valorisation} currency={currency} size="md" signed tone={b.parts.valorisation < 0 ? "neg" : "pos"} /> },
               ...(income >= 1 ? [{ k: "Revenus", v: <Money value={income} currency={currency} size="md" /> }] : []),
             ].map((row, i) => (

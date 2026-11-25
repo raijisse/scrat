@@ -19,7 +19,7 @@ const foyer = (() => {
 
 const input = (bilan: Bilan, over: Partial<BilanCardsInput> = {}): BilanCardsInput => ({
   year: 2025, bilan, scopeName: "Camille", people: [], currency: "EUR",
-  names: (id) => ({ camille: "Camille", sam: "Sam" })[id] ?? id, marginalRate: 0.3,
+  names: (id) => ({ camille: "Camille", sam: "Sam" })[id] ?? id, perSaving: 240,
   years: [2026], onReplay: vi.fn(), onClose: vi.fn(), onYear: vi.fn(),
   ...over,
 });
@@ -65,11 +65,20 @@ describe("bilanCards — ce que l'année raconte", () => {
     expect(container.querySelector(".bl-hero .money-pos")).toBeNull();
   });
 
-  it("PER : l'impôt en moins s'estime au taux marginal du foyer", () => {
+  it("PER : l'impôt en moins estimé (perTaxSaving) se montre", () => {
     const b = computeBilan(camille, 2025, TODAY)!;
     const card = bilanCards(input(b)).find((c) => c.key === "per")!;
     render(<>{card.render({ next: () => {} })}</>);
     expect(screen.getByText("Impôt en moins, estimé")).toBeInTheDocument();
     expect(screen.getByText("240")).toBeInTheDocument(); // 800 € × 30 %
+  });
+
+  it("le prêt remboursé est une part à part, jamais dans « Épargne versée » (lot E)", () => {
+    const b = computeBilan(camille, 2025, TODAY)!;
+    const withLoan = { ...b, parts: { ...b.parts, pret: 1200, epargne: b.parts.epargne - 1200 } };
+    const card = bilanCards(input(withLoan)).find((c) => c.key === "variation")!;
+    render(<>{card.render({ next: () => {} })}</>);
+    expect(screen.getByText("Prêt remboursé")).toBeInTheDocument();
+    expect(screen.getByText("Épargne versée")).toBeInTheDocument();
   });
 });

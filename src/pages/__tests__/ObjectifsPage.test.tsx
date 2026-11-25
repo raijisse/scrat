@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const invokeMock = vi.fn();
@@ -67,6 +67,9 @@ describe("ObjectifsPage", () => {
     mockData = { ...baseData, projection: { ...baseData.projection, per_account: [pace] as never[] } };
     const { unmount } = renderPage();
     const card = () => screen.getByRole("heading", { name: "Projection du patrimoine" }).closest("section")!;
+    // La source des apports est dans les hypothèses, repliées sous la courbe (lot D, P4).
+    const openHypotheses = () => fireEvent.click(within(card()).getByRole("button", { name: /^Hypothèses/ }));
+    openHypotheses();
     expect(card()).toHaveTextContent("Apports : rythme moyen");
     const monthly = (re: RegExp) => Number(re.exec((card().textContent ?? "").replace(/[\s\u202f\u00a0]/g, ""))![1].replace("−", "-"));
     const trend = monthly(/12derniersmois\(([+\-−]?\d+)€\/mois/);
@@ -78,6 +81,7 @@ describe("ObjectifsPage", () => {
     };
     mockData = { ...mockData, plans: [plan], allPositions: [{ id: "cw8" }] } as typeof mockData;
     renderPage();
+    openHypotheses();
     expect(card()).toHaveTextContent("Apports : programmés");
     // La pente des 12 derniers mois, avec les 700 € du plan à la place des 200 € moyens du PEA.
     expect(monthly(/à([+\-−]?\d+)€\/mois\./)).toBe(trend + 500);

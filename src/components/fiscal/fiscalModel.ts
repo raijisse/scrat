@@ -4,10 +4,13 @@ import type {
 import { ENVELOPE_LABELS } from "../../utils";
 import { lastCash } from "../../utils/cash";
 import { currentOf, netOf } from "../../utils/propertyEquity";
-import { avAllowanceOf, exitTaxes, exitTexts, isCryptoAccount, type ExitRegime } from "../../utils/exitTax";
+import { avAllowanceOf, exitTaxes, exitTexts, hasVersedUnknown, isCryptoAccount, propertyExitTax, type ExitRegime } from "../../utils/exitTax";
+import { normalizeLabel } from "../../utils/mergeProfiles";
+import { todayLocalIso } from "../../utils/dates";
 import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
 import { PER_EARLY_RELEASE } from "../patrimoine/fiscal";
+import { isSeparate, taxUnits } from "../../utils/foyerFiscal";
 
 /**
  * Calculs de la page Fiscalité & foyer, purs et testés. Ils lisent les données
@@ -92,6 +95,18 @@ export function longDate(iso: string): string {
 
 // ─── Impôt latent et valeur nette de sortie ─────────────────────────────────
 
+/** Un bien vendu aujourd'hui : plus-value et impôt des quote-parts affichées. */
+export interface ExitTaxPropertyLine {
+  propertyId: string;
+  label: string;
+  usage: "secondaire" | "locatif";
+  gain: number;
+  tax: number;
+  /** Part nette (valeur − restant dû) et ce qu'il en reste après impôt. */
+  value: number;
+  net: number;
+}
+
 export interface ExitTaxLine {
   accountId: string;
   label: string;
@@ -115,7 +130,11 @@ export interface ExitTaxSummary {
   exempt: { count: number; value: number };
   /** PEL, autres comptes, et ce qui ne s'estime pas (versé inconnu, PER sans TMI). */
   others: { count: number; value: number; kinds: string[] };
+  /** Biens imposables à la plus-value (résidence secondaire, locatif), un par bien. */
+  properties: ExitTaxPropertyLine[];
   totalTax: number;
+  /** Un compte au versé inconnu : le total se dit « — », jamais 0 €. */
+  unknown: boolean;
 }
 
 /** Nom court d'un compte dans un total : « AV », « Crypto », « PEA ». */
@@ -139,7 +158,28 @@ function lineSub(regime: ExitRegime, type: EnvelopeType, crypto: boolean): strin
  * Impôt si tout était retiré aujourd'hui, compte par compte (utils/exitTax.ts,
  * miroir de src-tauri/src/exit_tax.rs). Une moins-value ne crée pas d'impôt négatif.
  */
-export function exitTax(data: FiscalData, members: Member[]): ExitTaxSummary {
+/** Plus-values des biens (exitTax.ts::propertyExitTax), un bien commun = une ligne. */
+function propertyLines(data: FiscalData, today: string): ExitTaxPropertyLine[] {
+  const groups = new Map<string, FiscalData["properties"]>();
+  for (const p of data.properties) groups.set(normalizeLabel(p.label), [...(groups.get(normalizeLabel(p.label)) ?? []), p]);
+  const out: ExitTaxPropertyLine[] = [];
+  for (const copies of groups.values()) {
+    const ref = data.net_worth.properties.find((s) => copies.some((c) => c.id === s.property_id))?.property_id ?? copies[0].id;
+    const { value, crd } = currentOf(data, ref, today);
+    const taxes = copies.map((c) => propertyExitTax(c, value, today)).filter((t) => t != null);
+    const usage = copies[0].usage;
+    if (!taxes.length || (usage !== "secondaire" && usage !== "locatif")) continue;
+    const share = copies.reduce((t, c) => t + c.share, 0);
+    const tax = taxes.reduce((t, x) => t + x.tax, 0);
+    out.push({
+      propertyId: ref, label: copies[0].label, usage,
+      gain: taxes.reduce((t, x) => t + x.gain, 0), tax, value: share * (value - crd), net: share * (value - crd) - tax,
+    });
+  }
+  return out;
+}
+
+export function exitTax(data: FiscalData, members: Member[], today = todayLocalIso()): ExitTaxSummary {
   const estimates = exitTaxes(data, (id) => ownerOf(id, members));
   const lines: ExitTaxLine[] = [];
   const exempt = { count: 0, value: 0 };
@@ -164,7 +204,12 @@ export function exitTax(data: FiscalData, members: Member[]): ExitTaxSummary {
       if (!others.kinds.includes(kind)) others.kinds.push(kind);
     }
   }
-  return { lines, exempt, others, totalTax: lines.reduce((s, l) => s + l.tax, 0) };
+  const properties = propertyLines(data, today);
+  return {
+    lines, exempt, others, properties,
+    totalTax: lines.reduce((s, l) => s + l.tax, 0) + properties.reduce((s, p) => s + p.tax, 0),
+    unknown: hasVersedUnknown(estimates),
+  };
 }
 
 /** « PER 1 571 € · PEA 1 103 € · CTO 749 € » : l'impôt latent par enveloppe,
@@ -454,10 +499,26 @@ export interface PerDeclarant {
   estimated: boolean;
   used: number;
   remaining: number | null;
+  /** 70 ans ou plus cette année : ses versements ne se déduisent plus. */
+  closed: boolean;
+}
+
+/** Un foyer fiscal du modèle : le foyer marié, ou une personne en couple. */
+export interface PerUnit {
+  /** Id du foyer fiscal (simulate_per_contribution). */
+  id: string;
+  profileIds: string[];
+  /** Prénom(s) de ses déclarants. */
+  name: string;
+  tmi: number | null;
+  remaining: number | null;
+  complete: boolean;
 }
 
 export interface PerModel {
   household: Household;
+  /** Foyers fiscaux réunis : un (mariés, ou vue profil), ou un par personne en couple. */
+  units: PerUnit[];
   saving: TaxSaving | null;
   /** Revenu et parts renseignés : l'économie d'impôt est calculable. */
   complete: boolean;
@@ -471,6 +532,8 @@ export interface PerModel {
   pool: number | null;
   remaining: number | null;
   declarants: PerDeclarant[];
+  /** Tous les déclarants ont 70 ans ou plus : plus rien n'est déductible. */
+  allClosed: boolean;
 }
 
 /** Statuts de plafond du foyer : en foyer chaque membre apporte le même, on dédoublonne. */
@@ -478,7 +541,43 @@ export function ceilingFor(list: CeilingStatus[], householdId: string): CeilingS
   return list.find((c) => c.household_id === householdId);
 }
 
+/**
+ * Le PER du foyer : un foyer fiscal (couple marié, profil seul, ou le foyer
+ * fiscal d'une personne en couple), ou, en vue foyer d'un couple en couple,
+ * la somme des foyers fiscaux de chacun — chacun sa TMI, son plafond, jamais
+ * mutualisés.
+ */
 export function perModel(
+  data: Pick<FiscalData, "tax_savings" | "ceiling_status">,
+  household: Household,
+  profiles: Pick<Profile, "id" | "name">[],
+): PerModel {
+  if (!isSeparate(household)) return unitModel(data, household, profiles);
+  const ms = taxUnits(household).map((u) => unitModel(data, u, profiles));
+  const declarants = ms.flatMap((m) => m.declarants);
+  const known = declarants.filter((d) => d.ceiling != null);
+  const sumOf = (pick: (m: PerModel) => number | null) =>
+    ms.some((m) => pick(m) != null) ? ms.reduce((t, m) => t + (pick(m) ?? 0), 0) : null;
+  const tmis = [...new Set(ms.filter((m) => m.complete).map((m) => m.tmi))];
+  return {
+    household,
+    units: ms.flatMap((m) => m.units),
+    saving: null,
+    complete: ms.some((m) => m.complete),
+    deductible: ms.reduce((t, m) => t + m.deductible, 0),
+    taxSaved: ms.reduce((t, m) => t + m.taxSaved, 0),
+    // Une seule TMI si tous la partagent ; sinon celle de chacun (units).
+    tmi: tmis.length === 1 && ms.every((m) => m.complete) ? tmis[0] : null,
+    mutualized: false,
+    ceilingState: known.length === 0 ? "missing" : known.some((d) => d.estimated) ? "estimated" : "known",
+    pool: sumOf((m) => m.pool),
+    remaining: sumOf((m) => m.remaining),
+    declarants,
+    allClosed: declarants.length > 0 && declarants.every((d) => d.closed),
+  };
+}
+
+function unitModel(
   data: Pick<FiscalData, "tax_savings" | "ceiling_status">,
   household: Household,
   profiles: Pick<Profile, "id" | "name">[],
@@ -489,7 +588,10 @@ export function perModel(
   const declarants: PerDeclarant[] = household.declarants.map((d) => {
     const c = cs?.per_declarant.find((x) => x.profile_id === d.profile_id);
     const used = c?.used ?? saving?.per_declarant.find((x) => x.profile_id === d.profile_id)?.deductible ?? 0;
-    return { id: d.profile_id, name: name(d.profile_id), ceiling: c?.ceiling ?? null, estimated: !!c?.estimated, used, remaining: c?.remaining ?? null };
+    return {
+      id: d.profile_id, name: name(d.profile_id), ceiling: c?.ceiling ?? null, estimated: !!c?.estimated, used,
+      remaining: c?.remaining ?? null, closed: !!c?.closed,
+    };
   });
   const known = declarants.filter((d) => d.ceiling != null);
   const mutualized = !!cs?.mutualized;
@@ -497,19 +599,96 @@ export function perModel(
   const remaining = mutualized && cs?.pool_remaining != null
     ? cs.pool_remaining
     : known.length ? known.reduce((t, d) => t + (d.remaining ?? 0), 0) : null;
+  const tmi = saving?.complete ? saving.marginal_rate : null;
   return {
     household,
+    units: [{
+      id: household.id,
+      profileIds: household.declarants.map((d) => d.profile_id),
+      name: declarants.map((d) => d.name).join(" & "),
+      tmi,
+      remaining: mutualized && cs?.pool_remaining != null ? cs.pool_remaining : known.length ? known.reduce((t, d) => t + (d.remaining ?? 0), 0) : null,
+      complete: !!saving?.complete,
+    }],
     saving,
     complete: !!saving?.complete,
     deductible: saving?.total_deductible ?? declarants.reduce((t, d) => t + d.used, 0),
     taxSaved: saving?.complete ? saving.total_saving : 0,
-    tmi: saving?.complete ? saving.marginal_rate : null,
+    tmi,
     mutualized: household.mutualize_ceilings ?? mutualized,
     ceilingState: known.length === 0 ? "missing" : known.some((d) => d.estimated) ? "estimated" : "known",
     pool,
     remaining,
     declarants,
+    allClosed: declarants.length > 0 && declarants.every((d) => d.closed),
   };
+}
+
+// ─── Déclaration de printemps ───────────────────────────────────────────────
+
+export interface DeclarationLine {
+  /** Case ou formulaire : « 6NS », « 6QR », « 3916 ». */
+  box: string;
+  /** Déclarant (case PER) ou compte (3916) ; vide pour une case à cocher. */
+  who: string;
+  /** Montant à reporter (cases PER). */
+  amount?: number;
+  /** Ce qu'il y a à faire, sans montant : « à cocher ». */
+  text?: string;
+}
+
+export interface DeclarationModel {
+  /** Année de la déclaration (printemps) et des revenus déclarés. */
+  year: number;
+  incomeYear: number;
+  lines: DeclarationLine[];
+}
+
+/** Cases des versements PER par déclarant, dans l'ordre du foyer (formulaire
+ *  2042, campagne 2026 ; le formulaire 2027 n'est pas publié au 25/11/2026). */
+const PER_BOXES = ["6NS", "6NT", "6NU"];
+
+/** La carte paraît du 1er avril (ouverture de la déclaration en ligne, le
+ *  9 avril en 2026) jusqu'à la mi-juin (dernière date limite, le 4 juin en 2026). */
+export function declarationOpen(today: string): boolean {
+  const y = today.slice(0, 4);
+  return today >= `${y}-04-01` && today <= `${y}-06-15`;
+}
+
+/**
+ * Déclaration de printemps, revenus de l'an passé : les versements PER à
+ * reporter (6NS, 6NT, 6NU), la mutualisation (6QR) quand elle sert, et les
+ * comptes tenus hors de France (3916 : 1 500 € d'amende par compte oublié,
+ * CGI art. 1736). null hors saison ou quand il n'y a rien à reporter.
+ * `today` injectable : la saison se teste à n'importe quelle date.
+ */
+export function declarationModel(
+  data: Pick<FiscalData, "tax_savings" | "accounts">,
+  household: Household | null,
+  members: Member[],
+  profiles: Pick<Profile, "id" | "name">[],
+  today: string,
+): DeclarationModel | null {
+  if (!declarationOpen(today)) return null;
+  const year = +today.slice(0, 4);
+  const lines: DeclarationLine[] = [];
+  const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
+  const hasPer = data.accounts.some((a) => a.envelope_type === "per");
+  // Une déclaration par foyer fiscal : en couple, chacun la sienne (sa case
+  // 6NS, jamais de 6QR) ; mariés ou pacsés, une seule (6NS, 6NT…).
+  for (const unit of household ? taxUnits(household) : []) {
+    const decl = data.tax_savings.find((s) => s.household_id === unit.id)?.declaration;
+    if (!decl || decl.income_year !== year - 1 || !(hasPer || decl.per_declarant.some((d) => d.deductible > 0))) continue;
+    decl.per_declarant.slice(0, PER_BOXES.length).forEach((d, i) => {
+      lines.push({ box: PER_BOXES[i], who: name(d.profile_id), amount: d.deductible });
+    });
+    if (decl.mutualize) lines.push({ box: "6QR", who: "", text: "à cocher" });
+  }
+  for (const a of data.accounts.filter((x) => x.abroad)) {
+    const owner = memberName(ownerOf(a.id, members), members);
+    lines.push({ box: "3916", who: a.id.includes(":") && owner ? `${a.label} ${ofName(owner)}` : a.label });
+  }
+  return lines.length ? { year, incomeYear: year - 1, lines } : null;
 }
 
 // ─── Parts du foyer ─────────────────────────────────────────────────────────

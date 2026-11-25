@@ -39,6 +39,8 @@ export interface Profile {
   id: string;
   name: string;
   color: string;
+  /** Année de naissance, facultative (PER : plus de déduction à 70 ans). */
+  birth_year?: number | null;
 }
 
 export interface Account {
@@ -55,6 +57,8 @@ export interface Account {
   asset_class?: AssetClass | null;
   /** Taux annuel du fonds euros (AV, PER), en décimal (0,025 = 2,5 %) ; absent : aucun. */
   euro_fund_rate?: number | null;
+  /** Compte tenu hors de France : à déclarer au printemps (3916). */
+  abroad?: boolean;
 }
 
 export interface Entry {
@@ -81,11 +85,23 @@ export interface MonthlySnapshot {
   progress_pct: number;
 }
 
+/** Ce que vaut un mois repéré du rythme (projection.rs, lot D) : versé chaque
+ *  mois, chaque année (son excédent ÷ 12) ou une seule fois (hors rythme). */
+export type PaceRule = "monthly" | "yearly" | "once";
+
 export interface PaceMonth {
   month: string; // "2026-05"
   contribution: number;
+  /** Hors moyenne mensuelle (règle ≠ chaque mois). */
   excluded: boolean;
+  /** Repéré par la détection seule (pic ou retrait hors norme). */
   auto: boolean;
+  /** Règle effective ; absente d'un serveur d'avant (excluded → une fois). */
+  rule?: PaceRule;
+  /** Règle devinée (chaque année si un pic semblable 11 à 13 mois plus tôt). */
+  guess?: PaceRule;
+  /** Choisie à la main (stockée). */
+  manual?: boolean;
 }
 
 export interface AccountProjection {
@@ -113,6 +129,19 @@ export interface Property {
   share: number;
   /** Horodatage serveur : le contrôle des fiches périmées (PropertyOwners.modified_at). */
   modified_at?: string;
+  /** Date d'achat (durée de détention de la plus-value) ; absente : inconnue. */
+  purchase_date?: string | null;
+  /** Absent : non renseigné, plus-value non estimée. */
+  usage?: PropertyUsage | null;
+}
+
+/** Résidence principale (exonérée de plus-value, −30 % à l'IFI), secondaire ou locatif. */
+export type PropertyUsage = "principale" | "secondaire" | "locatif";
+
+/** Date d'achat et usage, communs aux copies d'un bien. Absent : inchangé ; null : effacé. */
+export interface PropertyFacts {
+  purchaseDate?: string | null;
+  usage?: PropertyUsage | null;
 }
 
 /** Un propriétaire et sa quote-part (fraction : 0,55 = 55 %). */
@@ -133,6 +162,8 @@ export interface PropertyOwnerCopy extends PropertyOwner {
 export interface PropertyOwners {
   label: string;
   purchase_price: number;
+  purchase_date?: string | null;
+  usage?: PropertyUsage | null;
   owners: PropertyOwnerCopy[];
   members: string[];
   modified_at: string;
@@ -336,6 +367,34 @@ export interface Allocation {
   slices: AllocationSlice[];
   unclassified: UnclassifiedItem[];
   total: number;
+  /** Écart à l'allocation cible (allocation.rs, lot D) ; null sans cible. */
+  rebalance?: Rebalance | null;
+}
+
+/** Part visée d'une classe, en % du patrimoine financier classé. */
+export interface AllocationTarget {
+  asset_class: AssetClass;
+  pct: number;
+}
+
+export interface RebalanceRow {
+  asset_class: AssetClass;
+  amount: number;
+  /** Part actuelle de la base, en %. */
+  pct: number;
+  /** Part visée, en % (0 : détenue sans cible). */
+  target_pct: number;
+  /** Montant − cible : négatif sous la cible. */
+  gap: number;
+  /** Impôt d'une vente de l'excédent, au moins cher (PFU sur les plus-values de CTO et crypto). */
+  sale_tax: number;
+}
+
+export interface Rebalance {
+  /** Patrimoine financier classé : hors immobilier et hors « à classer ». */
+  base: number;
+  rows: RebalanceRow[];
+  sale_tax: number;
 }
 
 export interface SearchResult {
@@ -354,6 +413,8 @@ export interface DeclarantCeiling {
   used: number;
   remaining: number | null;
   estimated: boolean;
+  /** 70 ans ou plus cette année : versements non déductibles. Absent des serveurs d'avant. */
+  closed?: boolean;
 }
 
 export interface CeilingStatus {
@@ -380,7 +441,15 @@ export interface Declarant {
   taxable_income: number;
   ceiling_mode?: CeilingMode;
   ceiling_amount?: number | null;
+  /** Année des versements que plafonne `ceiling_amount` ; absente : 2026. */
+  ceiling_year?: number | null;
+  /** Couple « en couple » : enfants rattachés à ce déclarant (ses parts). */
+  children?: number | null;
 }
+
+/** Mariés ou pacsés : imposition commune. En couple : un foyer fiscal chacun
+ *  (src-tauri/src/foyer_fiscal.rs). */
+export type CoupleStatus = "married" | "cohabiting";
 
 export interface Household {
   id: string;
@@ -388,6 +457,10 @@ export interface Household {
   parts: number;
   declarants: Declarant[];
   mutualize_ceilings?: boolean;
+  /** Enfants à charge ; absent = jamais saisi (foyer d'avant : se déduit des parts). */
+  children?: number | null;
+  /** Absent : mariés ou pacsés. */
+  status?: CoupleStatus;
 }
 
 export interface DeclarantSaving {
@@ -403,6 +476,16 @@ export interface TaxSaving {
   per_declarant: DeclarantSaving[];
   marginal_rate: number;
   complete: boolean;
+  /** Cases PER de la déclaration de printemps (revenus de l'an passé). Absent des serveurs d'avant. */
+  declaration?: PerDeclaration;
+}
+
+/** Déclaration de printemps : versements PER déductibles de `income_year`,
+ *  dans l'ordre des déclarants (6NS, 6NT, 6NU), et 6QR quand elle sert. */
+export interface PerDeclaration {
+  income_year: number;
+  per_declarant: { profile_id: string; deductible: number }[];
+  mutualize: boolean;
 }
 
 export interface SimResult {

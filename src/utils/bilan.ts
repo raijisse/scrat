@@ -1,6 +1,7 @@
-import type { Account, DashboardData } from "../types";
+import type { Account, DashboardData, Household, TaxSaving } from "../types";
 import { decompose, splitParts, valueAt, type SplitParts } from "./growth";
 import { incomeByMonth } from "./livrets";
+import { taxGroups, unitOf } from "./foyerFiscal";
 
 /**
  * Le bilan d'une année (« Bilan 2026 », page façon Wrapped) : rien de stocké,
@@ -74,8 +75,11 @@ export interface BilanMonth {
   epargne: number;
   valorisation: number;
   ajoutes: number;
-  /** Épargne + valorisation : ce que le mois a fait gagner, hors comptes
-   *  ajoutés au suivi (ni épargne ni gain, règle d'honnêteté). */
+  /** Capital des prêts remboursé dans le mois (à part de l'épargne versée). */
+  pret: number;
+  /** Épargne versée + prêt remboursé + valorisation : ce que le mois a fait
+   *  gagner, hors comptes ajoutés au suivi (ni épargne ni gain, règle
+   *  d'honnêteté). */
   progress: number;
 }
 
@@ -102,7 +106,8 @@ export interface Bilan {
   window: BilanWindow;
   start: number;
   end: number;
-  /** Épargne, comptes ajoutés, valorisation : arrondis qui somment au delta. */
+  /** Épargne versée, prêt remboursé, comptes ajoutés, valorisation : arrondis
+   *  qui somment au delta (splitParts, « Épargne versée » sans le capital remboursé). */
   parts: SplitParts;
   /** Mois de la fenêtre, dans l'ordre. */
   months: BilanMonth[];
@@ -121,6 +126,8 @@ export interface Bilan {
   perDeductible: number;
   /** Les mêmes, mois par mois (douze mois). */
   perMonths: number[];
+  /** Les mêmes, par compte PER. */
+  perByAccount: Record<string, number>;
   hasPer: boolean;
   /** Enveloppes à plafond, la plus remplie d'abord. */
   ceilings: BilanCeiling[];
@@ -157,7 +164,7 @@ export function computeBilan(d: BilanData, year: number, today: string): Bilan |
 
   const months: BilanMonth[] = monthSpans(w).map(({ month, from, to }) => {
     const p = splitParts(decompose(d, from, to, today));
-    return { month, delta: p.delta, epargne: p.epargne, valorisation: p.valorisation, ajoutes: p.ajoutes, progress: p.epargne + p.valorisation };
+    return { month, delta: p.delta, epargne: p.epargne, valorisation: p.valorisation, ajoutes: p.ajoutes, pret: p.pret, progress: p.epargne + p.pret + p.valorisation };
   });
   const bestMonth = months.length < 2 ? null : months.reduce((best, m) => (m.progress > best.progress ? m : best));
 
@@ -184,8 +191,12 @@ export function computeBilan(d: BilanData, year: number, today: string): Bilan |
 
   const perIds = new Set(d.accounts.filter((a) => a.envelope_type === "per").map((a) => a.id));
   const perMonths = Array.from({ length: 12 }, () => 0);
+  const perByAccount: Record<string, number> = {};
   for (const e of d.entries) {
-    if (perIds.has(e.account_id) && e.deductible && e.date > w.from && e.date <= w.to) perMonths[+e.date.slice(5, 7) - 1] += e.contribution;
+    if (perIds.has(e.account_id) && e.deductible && e.date > w.from && e.date <= w.to) {
+      perMonths[+e.date.slice(5, 7) - 1] += e.contribution;
+      perByAccount[e.account_id] = (perByAccount[e.account_id] ?? 0) + e.contribution;
+    }
   }
   const perDeductible = perMonths.reduce((t, v) => t + v, 0);
 
@@ -220,11 +231,43 @@ export function computeBilan(d: BilanData, year: number, today: string): Bilan |
     incomeMonths,
     perDeductible,
     perMonths,
+    perByAccount,
     hasPer: perIds.size > 0,
     ceilings,
     pointMonths,
     curve,
   };
+}
+
+/**
+ * L'impôt en moins des versements PER déductibles : chaque foyer fiscal à sa
+ * TMI (taxGroups : un couple « en couple » déclare en deux foyers, chacun la
+ * sienne). Le titulaire d'un compte est le préfixe de son id en vue foyer, le
+ * profil vu (`viewer`) sinon. Un foyer dont la TMI est inconnue (revenus non
+ * renseignés) ne compte pas ; null si aucun ne la connaît. C'est une
+ * estimation : la TMI d'aujourd'hui, appliquée aux versements de l'année.
+ */
+export function perTaxSaving(
+  b: Pick<Bilan, "perByAccount">,
+  accounts: Account[],
+  households: Household[] | undefined,
+  taxSavings: Pick<TaxSaving, "household_id" | "marginal_rate" | "complete">[],
+  viewer: string | null,
+): number | null {
+  const per = accounts.filter((a) => (b.perByAccount[a.id] ?? 0) > 0);
+  let total = 0;
+  let known = false;
+  for (const g of taxGroups(per, households)) {
+    const first = g.accounts[0].id;
+    const i = first.indexOf(":");
+    const owner = i > 0 ? first.slice(0, i) : viewer;
+    const unitId = g.id || (owner ? unitOf(households, owner)?.id : undefined);
+    const s = unitId != null ? taxSavings.find((t) => t.household_id === unitId && t.complete) : undefined;
+    if (!s) continue;
+    known = true;
+    total += g.accounts.reduce((t, a) => t + (b.perByAccount[a.id] ?? 0), 0) * s.marginal_rate;
+  }
+  return known ? Math.round(total) : null;
 }
 
 /** Rien à raconter : ni patrimoine, ni mouvement. */

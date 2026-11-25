@@ -5,7 +5,7 @@ import { joinNames, useScope } from "../ScopeContext";
 import { invoke } from "../invoke-adapter";
 import type { DashboardData } from "../types";
 import { todayLocalIso } from "../utils/dates";
-import { bilanYears, computeBilan, isEmptyBilan, type BilanData } from "../utils/bilan";
+import { bilanYears, computeBilan, isEmptyBilan, perTaxSaving, type BilanData } from "../utils/bilan";
 import { BilanStories, type StoryCard } from "../components/bilan/BilanStories";
 import { bilanCards, type BilanPerson } from "../components/bilan/BilanCards";
 
@@ -76,7 +76,7 @@ export function BilanPage() {
     cards = bilanCards({
       year, bilan, scopeName, people, currency: app.currency,
       names: (id) => app.profiles.find((p) => p.id === id)?.name ?? id,
-      marginalRate: app.taxSavings.find((t) => t.marginal_rate > 0)?.marginal_rate ?? null,
+      perSaving: perTaxSaving(bilan, app.accounts, app.households, app.taxSavings, scope.kind === "profile" ? scope.id : null),
       years, onReplay: () => setReplay((n) => n + 1), onClose: close, onYear: toYear,
     });
   }

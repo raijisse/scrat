@@ -78,90 +78,18 @@
   color: var(--warn);
 }
 
-/* Hypothèse de rendement */
-.goal-rate {
+/* L'effort qui tient l'échéance, sous la phrase (lot D, P1). */
+.goal-lines {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3) var(--sp-5);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--border);
+  flex-direction: column;
+  gap: 4px;
 }
-/* L'icône d'info suit le libellé du toggle, sans l'écart des éléments de la rangée. */
-.goal-switch-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.goal-switch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: var(--tap);
-  font-size: var(--fs-3);
-  font-weight: var(--fw-medium);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-.goal-switch input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-.goal-switch-track {
-  position: relative;
-  width: 36px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--border-strong);
-  transition: background-color var(--d-fast) var(--ease);
-}
-.goal-switch-track::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--bg-card);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-  transition: transform var(--d-fast) var(--ease);
-}
-.goal-switch input:checked + .goal-switch-track {
-  background: var(--violet);
-}
-.goal-switch input:checked + .goal-switch-track::after {
-  transform: translateX(14px);
-}
-.goal-switch input:focus-visible + .goal-switch-track {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
-}
-.goal-switch input:disabled + .goal-switch-track {
-  opacity: 0.5;
-}
-.goal-slider {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1;
-  min-width: 180px;
-}
-.goal-slider input[type="range"] {
-  flex: 1;
-  accent-color: var(--violet);
-}
-.goal-slider-val {
-  min-width: 64px;
-  text-align: right;
-  font-size: var(--fs-3);
-  color: var(--text-bright);
-}
-.goal-note {
-  margin: -6px 0 0;
+.goal-effort {
+  margin: 0;
+  padding-left: 24px;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
 
 /* Jalons */
@@ -220,12 +148,5 @@
 @media (max-width: 599px) {
   .goal-form {
     grid-template-columns: 1fr;
-  }
-}
-
-/* Au doigt : le curseur de rendement a une piste de 44 px de haut. */
-@media (pointer: coarse) {
-  .goal-slider input[type="range"] {
-    height: var(--tap);
   }
 }

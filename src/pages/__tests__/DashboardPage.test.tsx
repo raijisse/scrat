@@ -137,7 +137,7 @@ describe("Accueil — héros", () => {
     expect(norm(hero.textContent)).toContain("251 141");
   });
 
-  it("la variation de l'année est neutre et décomposée en trois parts (règle n° 1)", () => {
+  it("la variation de l'année est neutre et décomposée par nature, le prêt remboursé à part (règle n° 1)", () => {
     renderHome();
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
     expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
@@ -145,7 +145,8 @@ describe("Accueil — héros", () => {
     expect(hero.querySelector(".ui-delta-chip .money-pos")).toBeNull();
     expect(within(hero).getByText("depuis le 1er janvier 2026")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
-    expect(legend).toContain("Épargne versée20 754 €");
+    expect(legend).toContain("Épargne versée14 544 €");
+    expect(legend).toContain("Prêt remboursé6 210 €");
     expect(legend).toContain("Comptes ajoutés16 853 €");
     expect(legend).toContain("Valorisation+11 319 €");
   });
@@ -232,11 +233,12 @@ describe("Accueil — cartes", () => {
     renderHome();
     const card = document.querySelector(".home-watch") as HTMLElement;
     await waitFor(() => expect(within(card).queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
-    // L'action attendue reste ; la 5e alerte remonte.
+    // L'action attendue reste ; la 5e alerte remonte (lot A : la date
+    // d'adhésion du PEE de Sam, « À compléter », passe devant).
     expect(within(card).getByText(/soldes datent de plus de 2 mois/)).toBeInTheDocument();
-    expect(within(card).getByText(/Livret A de Camille rempli à/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByText(/Livret A de Camille rempli à/));
-    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["ceiling-near:camille:livret-a"], remove: [] });
+    expect(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/));
+    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["maturity-soon:camille:av"], remove: [] });
   });
 
   it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {

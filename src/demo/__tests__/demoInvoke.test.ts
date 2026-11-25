@@ -7,6 +7,7 @@ import type {
   PropertySeen, RecurringPlan,
 } from "../../types";
 import { loanView } from "../../utils/loans";
+import { propertyExitTax } from "../../utils/exitTax";
 import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
 import sam from "../fixtures/sam.json";
@@ -181,6 +182,21 @@ describe("démo : écritures simulées en mémoire", () => {
     expect((await all(invoke, "sam")).households[0].parts).toBe(3);
     await invoke("delete_household", { householdId: hh.id });
     expect((await all(invoke, "sam")).households).toEqual([]);
+  });
+
+  it("en couple : chaque profil reçoit son foyer fiscal, sa TMI, sans mutualisation", async () => {
+    const invoke = demo();
+    const hh = (await all(invoke)).households[0];
+    expect((await all(invoke)).tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo", 0.3]]);
+    const declarants = hh.declarants.map((d) => (d.profile_id === "sam" ? { ...d, taxable_income: 25_000 } : { ...d, children: 1 }));
+    await invoke("set_household", { household: { ...hh, status: "cohabiting", declarants } });
+    const camille = await all(invoke, "camille");
+    const sam = await all(invoke, "sam");
+    expect(camille.tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo/camille", 0.3]]);
+    expect(sam.tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo/sam", 0.11]]);
+    expect([...camille.ceiling_status, ...sam.ceiling_status].map((c) => c.mutualized)).toEqual([false, false]);
+    const sim = await invoke("simulate_per_contribution", { householdId: "foyer-demo/sam", extra: 1000 });
+    expect(sim).toEqual({ saving: 110, marginal_rate: 0.11, deductible_capped: false });
   });
 
   it("simulation PER : économie = versement × taux marginal du foyer", async () => {
@@ -404,6 +420,23 @@ describe("démo : bien sans prêt relevé chaque mois (incident du 12/11/2026)",
     expect(last(d.history).total).toBeCloseTo(last(without.history).total + s.equity, 6);
     expect((await all(invoke, "sam")).properties.map((p) => p.id)).not.toContain(studio.id);
   });
+
+  it("loué depuis 2018 : sa plus-value s'ajoute à l'impôt latent ; en résidence principale, plus rien", async () => {
+    const invoke = createDemoInvoke({ ...seed(true), properties: DEMO_PROPERTIES }, { today: () => TODAY });
+    const d = await all(invoke);
+    const without = await all(demo(true));
+    const pv = propertyExitTax(d.properties.find((p) => p.id === studio.id)!, 187_000, TODAY)!;
+    expect(pv.tax).toBeGreaterThan(0);
+    expect(d.net_worth.latent_exit_tax).toBeCloseTo(without.net_worth.latent_exit_tax + pv.tax, 6);
+    const owners = (await invoke("get_property_owners", { propertyId: studio.id })) as PropertyOwners;
+    expect(owners).toMatchObject({ purchase_date: "2018-03-01", usage: "locatif" });
+    await invoke("update_property", {
+      propertyId: studio.id, label: studio.label, purchasePrice: studio.purchase_price, owners: [{ profile_id: "camille", share: 1 }],
+      seen: { copies: owners.owners.map((o) => ({ profile_id: o.profile_id, property_id: o.property_id })), modified_at: owners.modified_at },
+      usage: "principale",
+    });
+    expect((await all(invoke)).net_worth.latent_exit_tax).toBeCloseTo(without.net_worth.latent_exit_tax, 6);
+  });
 });
 
 describe("démo : couverture des commandes", () => {
@@ -429,6 +462,7 @@ describe("démo : couverture des commandes", () => {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
       rename_profile: { profileId: "zoe", name: "Zoë" },
+      set_birth_year: { profileId: "zoe", birthYear: 1956 },
       delete_profile: { profileId: "zoe" },
       get_all_data: { profileId: "camille" },
       import_entries: { entries: [] },
@@ -440,6 +474,7 @@ describe("démo : couverture des commandes", () => {
       set_account_target: { accountId: "ldds", target: 1 },
       set_projection_interest: { enabled: true, rate: 0.03 },
       set_pace_override: { accountId: "ldds", month: "2026-10", included: false },
+      set_allocation_targets: { targets: [{ asset_class: "stocks", pct: 60 }, { asset_class: "money_market", pct: 40 }] },
       set_ticker_zones: { ticker: "CW8.PA", zones: [{ zone: "Europe", weight: 1 }] },
       get_seen_insights: { profileId: "camille" },
       mark_insights_seen: { profileId: "camille", add: ["ceiling-full:sam:lep"] },

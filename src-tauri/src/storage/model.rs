@@ -163,6 +163,9 @@ pub struct Account {
     /// estimés au 31/12, comme un livret (v7, lot F).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub euro_fund_rate: Option<f64>,
+    /// Compte tenu hors de France : à déclarer chaque printemps (formulaire 3916).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub abroad: bool,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
 }
@@ -193,6 +196,43 @@ pub struct Property {
     pub share: f64,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Date d'achat : durée de détention de la plus-value immobilière
+    /// (exit_tax.rs). None : inconnue (format ≤ 6), impôt non estimé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase_date: Option<NaiveDate>,
+    /// Usage du bien ; None : non renseigné, impôt de plus-value non estimé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<PropertyUsage>,
+}
+
+/// Usage d'un bien : la résidence principale est exonérée de plus-value et
+/// abattue de 30 % à l'IFI ; une résidence secondaire ou un bien locatif paie
+/// la plus-value immobilière des particuliers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyUsage {
+    Principale,
+    Secondaire,
+    Locatif,
+}
+
+impl PropertyUsage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PropertyUsage::Principale => "principale",
+            PropertyUsage::Secondaire => "secondaire",
+            PropertyUsage::Locatif => "locatif",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "principale" => Some(PropertyUsage::Principale),
+            "secondaire" => Some(PropertyUsage::Secondaire),
+            "locatif" => Some(PropertyUsage::Locatif),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -281,11 +321,40 @@ pub struct UltimateTarget {
     pub target_date: Option<NaiveDate>,
 }
 
+/// Ce que vaut un mois repéré du rythme (lot D, P3) : versé chaque mois (il
+/// compte dans la moyenne), chaque année (son excédent sur la moyenne, ÷ 12)
+/// ou une seule fois (hors rythme).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaceRule {
+    Monthly,
+    Yearly,
+    Once,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaceOverride {
     pub account_id: String,
     pub month: String,   // "2026-05"
     pub included: bool,  // true = force-inclure un mois que l'auto-détection exclut
+    /// Règle choisie à la main (v7). Absente : `included` (vrai = chaque mois,
+    /// faux = une fois), comme avant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<PaceRule>,
+}
+
+impl PaceOverride {
+    pub fn effective_rule(&self) -> PaceRule {
+        self.rule.unwrap_or(if self.included { PaceRule::Monthly } else { PaceRule::Once })
+    }
+}
+
+/// Part visée d'une classe d'actifs dans le patrimoine financier classé (lot
+/// D, P5), en % ; les cibles d'un profil somment à 100.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AllocationTarget {
+    pub asset_class: AssetClass,
+    pub pct: f64,
 }
 
 /// Part d'une zone géographique dans un actif (v5). Les parts d'un ticker
@@ -421,8 +490,14 @@ pub struct Operation {
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
-/// v7 : lot F — taux du fonds euros d'un compte (`euro_fund_rate`), cours
-/// saisis des lignes sans cotation (`manual_quotes`).
+/// v7 : périmètre 0.4. Lot A, fiscalité : compte hors de France (`abroad`),
+/// année du plafond PER (`ceiling_year`), année de naissance d'un profil
+/// (`birth_year`). Lot B, patrimoine : date d'achat et usage des biens
+/// (`Property.purchase_date`, `usage`). Lot D, projection : règle d'un mois
+/// repéré du rythme (`pace_overrides.rule`), allocation cible (`allocation_targets`).
+/// Lot E, foyer : enfants à charge, statut du couple, enfants de chaque déclarant.
+/// Lot F, lignes : taux du fonds euros d'un compte (`euro_fund_rate`),
+/// cours saisis des lignes sans cotation (`manual_quotes`).
 pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -487,6 +562,9 @@ pub struct AppData {
     /// passe toujours devant.
     #[serde(default)]
     pub manual_quotes: BTreeMap<String, BTreeMap<NaiveDate, f64>>,
+    /// Allocation cible par classe d'actifs (v7, lot D) ; vide = pas de cible.
+    #[serde(default)]
+    pub allocation_targets: Vec<AllocationTarget>,
 }
 
 fn default_property_share() -> f64 {
@@ -538,6 +616,7 @@ impl AppData {
             ticker_zones: BTreeMap::new(),
             seen_insights: BTreeMap::new(),
             manual_quotes: BTreeMap::new(),
+            allocation_targets: vec![],
         }
     }
 
@@ -548,7 +627,7 @@ impl AppData {
         let acc = |id: &str, label: &str, initial: f64, target: f64, color: &str, envelope_type: EnvelopeType| Account {
             id: id.into(), label: label.into(), initial_balance: initial, target, color: color.into(),
             target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
-            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None, modified_at: epoch(),
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None, abroad: false, modified_at: epoch(),
         };
         AppData {
             accounts: vec![
@@ -575,7 +654,12 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 3 → 4: no recurring plan yet (serde defaults).
     // 4 → 5: no zone entered yet (serde defaults).
     // 5 → 6: no alert seen yet (serde defaults).
-    // 6 → 7: no euro-fund rate nor typed price yet (serde defaults).
+    // 6 → 7: no account abroad (serde default) ; the PER ceiling, the birth
+    //        year, the children and the couple status live in households.json
+    //        / profiles.json (read as 2026 / none / none / married) ;
+    //        no purchase date nor usage on any property ;
+    //        pace overrides keep `included` (rule None), no allocation target.
+    //        no euro-fund rate nor typed price (lot F).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -604,7 +688,7 @@ pub enum CeilingMode {
     Estimated,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Declarant {
     pub profile_id: String,
     pub taxable_income: f64,
@@ -612,9 +696,40 @@ pub struct Declarant {
     pub ceiling_mode: CeilingMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ceiling_amount: Option<f64>,
+    /// Année des versements que `ceiling_amount` plafonne (celle de l'avis qui
+    /// le donne). Absente sur un plafond saisi avant : 2026 (`LEGACY_CEILING_YEAR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ceiling_year: Option<i32>,
+    /// Couple « en couple » : enfants rattachés à ce déclarant, qui fixent les
+    /// parts de son foyer fiscal. Absent : aucun (ou couple marié, dont les
+    /// enfants sont ceux du foyer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Année prêtée à un plafond PER saisi avant que l'année soit enregistrée.
+pub const LEGACY_CEILING_YEAR: i32 = 2026;
+
+/// Statut d'un couple de déclarants. Mariés ou pacsés : imposition commune,
+/// un seul foyer fiscal (le calcul est le même pour les deux, d'où un seul
+/// choix). En couple (concubinage) : chacun est son propre foyer fiscal ; la
+/// vue Foyer et les biens communs restent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CoupleStatus {
+    #[default]
+    Married,
+    Cohabiting,
+}
+
+impl CoupleStatus {
+    pub fn is_married(&self) -> bool {
+        *self == CoupleStatus::Married
+    }
+}
+
+/// Default : les littéraux (tests surtout) ne nomment que ce qu'ils fixent.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Household {
     pub id: String,
     pub label: String,
@@ -624,6 +739,13 @@ pub struct Household {
     pub mutualize_ceilings: bool,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Enfants à charge du foyer. Absent : jamais saisi (foyer d'avant le
+    /// format 7) ; les parts, elles, sont toujours enregistrées.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children: Option<u32>,
+    /// Absent : mariés ou pacsés (tous les foyers d'avant le format 7).
+    #[serde(default, skip_serializing_if = "CoupleStatus::is_married")]
+    pub status: CoupleStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -641,6 +763,10 @@ pub struct Profile {
     pub id: String,
     pub name: String,
     pub color: String,
+    /// Année de naissance, facultative : un versement PER après 70 ans n'est
+    /// plus déductible (LF 2026).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_year: Option<i32>,
 }
 
 // --- Read-only profile sharing ---
@@ -939,6 +1065,7 @@ mod tests {
             color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
             envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
             legacy_category: Some(category.into()), asset_class: None, euro_fund_rate: None, modified_at: epoch(),
+            abroad: false,
         }
     }
 
@@ -1104,6 +1231,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 0.55,
             modified_at: epoch(),
+            purchase_date: None,
+            usage: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let parsed: Property = serde_json::from_str(&json).unwrap();
@@ -1185,6 +1314,48 @@ mod tests {
         assert_eq!(d.schema_version, 7);
         assert_eq!(d.accounts[0].euro_fund_rate, None);
         assert!(d.manual_quotes.is_empty());
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_with_properties_left_unknown() {
+        let v6 = r#"{"schema_version":6,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "properties":[{"id":"m","label":"Maison","purchase_price":300000.0,"share":1.0}]}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 7);
+        assert_eq!((d.properties[0].purchase_date, d.properties[0].usage), (None, None));
+        let json = serde_json::to_string(&d.properties[0]).unwrap();
+        assert!(!json.contains("purchase_date") && !json.contains("usage"), "{json}");
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_keeping_its_pace_overrides() {
+        // Lot D : un override d'avant la règle garde son sens (inclus = chaque mois).
+        let v6 = r#"{"schema_version":6,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "pace_overrides":[{"account_id":"pea","month":"2026-05","included":true},{"account_id":"pea","month":"2026-07","included":false}]}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
+        assert!(d.allocation_targets.is_empty());
+        let rules: Vec<PaceRule> = d.pace_overrides.iter().map(|o| o.effective_rule()).collect();
+        assert_eq!(rules, [PaceRule::Monthly, PaceRule::Once]);
+        assert!(serde_json::to_value(&d.pace_overrides[0]).unwrap().get("rule").is_none(), "rien d'écrit sans choix");
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_without_accounts_abroad() {
+        let v6 = r#"{"schema_version":6,"accounts":[{"id":"cto","label":"CTO","initial_balance":0,"target":0,"color":"","envelope_type":"cto"}],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 7);
+        assert!(!d.accounts[0].abroad);
+        // Faux n'est pas écrit : un fichier sans compte à l'étranger reste celui d'avant.
+        assert!(!serde_json::to_string(&d.accounts[0]).unwrap().contains("abroad"));
+        // Plafond PER d'avant (sans année) et profil sans année de naissance : relus.
+        let decl: Declarant = serde_json::from_str(r#"{"profile_id":"eva","taxable_income":1,"ceiling_mode":"exact","ceiling_amount":5000}"#).unwrap();
+        assert_eq!((decl.ceiling_amount, decl.ceiling_year), (Some(5000.0), None));
+        let p: Profile = serde_json::from_str(r##"{"id":"eva","name":"Eva","color":"#000"}"##).unwrap();
+        assert_eq!(p.birth_year, None);
     }
 
     #[test]
@@ -1344,6 +1515,7 @@ mod tests {
             total_deposits: None, envelope_type: EnvelopeType::Other,
             opening_date: None, needs_typing: false,
             legacy_category: Some("safe".into()), asset_class: None, euro_fund_rate: None, modified_at: epoch(),
+            abroad: false,
         };
 
         // Step 1: serialize as save_data would (intermediate save, no migration).
@@ -1393,12 +1565,13 @@ mod tests {
                 parts: 2.0,
                 declarants: vec![
                     Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
-                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() },
                     Declarant { profile_id: "eva".into(), taxable_income: 38000.0,
-                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
+                        ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() },
                 ],
                 mutualize_ceilings: false,
                 modified_at: epoch(),
+                ..Default::default()
             }],
             tombstones: vec![],
         };
@@ -1609,10 +1782,11 @@ mod tests {
             id: "a".into(), token: "t".into(), label: "x".into(), created_at: now, expires_at: None,
             profile_id: None, household_id: None,
         };
-        let decl = |p: &str| Declarant { profile_id: p.into(), taxable_income: 0.0, ceiling_mode: Default::default(), ceiling_amount: None };
+        let decl = |p: &str| Declarant { profile_id: p.into(), taxable_income: 0.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() };
         let foyer = Household {
             id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
             mutualize_ceilings: false, modified_at: now,
+            ..Default::default()
         };
         let one = ShareToken { profile_id: Some("eva".into()), ..base.clone() };
         assert_eq!(one.visible_profiles(&[foyer.clone()]), Some(vec!["eva".to_string()]));

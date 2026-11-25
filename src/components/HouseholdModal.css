@@ -96,3 +96,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Plafond d'un autre avis : ne vaut plus cette année. */
+.hh-stale {
+  color: var(--warn);
+}

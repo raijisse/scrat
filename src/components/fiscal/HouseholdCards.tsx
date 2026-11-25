@@ -1,4 +1,5 @@
 import type { Household } from "../../types";
+import { isSeparate } from "../../utils/foyerFiscal";
 import { fmtNumber, fmtPct } from "../../utils/format";
 import { joinNames } from "../../ScopeContext";
 import { Avatar, Button, Card, CardHeader, KeyValueList, Money, StackedBar, type BarKind } from "../ui";
@@ -83,9 +84,12 @@ export function HouseholdSharesCard({
   );
 }
 
-/** Vue profil : le foyer fiscal en clair, et le passage à la vue foyer. */
+/** Vue profil : le foyer fiscal en clair, et le passage à la vue foyer.
+ *  `household` : le foyer ; `unit` : le foyer fiscal du profil (le même,
+ *  sauf en couple, où chacun a le sien). */
 export function FoyerSummaryCard({
   household,
+  unit,
   per,
   names,
   currency,
@@ -94,6 +98,7 @@ export function FoyerSummaryCard({
   className,
 }: {
   household: Household | null;
+  unit?: Household | null;
   per: PerModel | null;
   names: (id: string) => string;
   currency: string;
@@ -113,20 +118,25 @@ export function FoyerSummaryCard({
       </Card>
     );
   }
-  const income = household.declarants.reduce((t, d) => t + d.taxable_income, 0);
+  const fiscal = unit ?? household;
+  const separate = isSeparate(household);
+  const income = fiscal.declarants.reduce((t, d) => t + d.taxable_income, 0);
   return (
     <Card stretch className={className}>
       <CardHeader title="Foyer fiscal" sub={household.label} />
       <KeyValueList
         rows={[
-          { label: "Déclarants", value: joinNames(household.declarants.map((d) => names(d.profile_id))) },
-          { label: "Parts", value: <span className="num">{fmtNumber(household.parts)}</span> },
+          ...(household.declarants.length > 1
+            ? [{ label: "Couple", value: separate ? "En couple" : "Mariés ou pacsés" }]
+            : []),
+          { label: separate ? "Déclarant" : "Déclarants", value: joinNames(fiscal.declarants.map((d) => names(d.profile_id))) },
+          { label: "Parts", value: <span className="num">{fmtNumber(fiscal.parts)}</span> },
           { label: "Revenus imposables", value: <Money value={income} currency={currency} /> },
           {
             label: "TMI",
             value: per?.tmi != null ? <span className="num">{fmtPct(per.tmi, { ratio: true, decimals: 0 })}</span> : "à calculer",
           },
-          ...(household.declarants.length > 1
+          ...(household.declarants.length > 1 && !separate
             ? [{ label: "Plafonds PER mutualisés", value: household.mutualize_ceilings ? "oui" : "non" }]
             : []),
         ]}

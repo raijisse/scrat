@@ -6,10 +6,15 @@ import { localId, operationError } from "../utils/operations";
 import { parseAmount } from "../utils/parseAmount";
 import { hasEuroFund } from "../utils/cash";
 import { fmtNumber } from "../utils/format";
-import { AmountInput, Button, Field, Sheet } from "./ui";
+import { AmountInput, Button, Check, Field, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
+/** Livrets, PEL et épargne salariale (PEE) ne se tiennent qu'en France : pas de « Hors de France ». */
+const FRENCH_ONLY: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "pee"];
+
+/** Champ à ouvrir directement (lien d'une alerte « À compléter »). */
+export type AccountEditFocus = "ouverture" | "verse";
 
 interface Props {
   account: Account;
@@ -19,11 +24,13 @@ interface Props {
   onCorrectBalance?: () => void;
   /** Titulaire du compte en vue foyer (id préfixé) ; profil courant sinon. */
   profileId?: string;
+  /** Champ qui prend le focus à l'ouverture. */
+  focus?: AccountEditFocus;
 }
 
 /** « Modifier le compte » (⋯ d'une fiche compte) : libellé, enveloppe, classe
  *  d'actif, date d'ouverture, et le solde de départ ou le total versé. */
-export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, profileId }: Props) {
+export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, profileId, focus }: Props) {
   const [label, setLabel] = useState(account.label);
   const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(account.envelope_type);
   const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
@@ -33,6 +40,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
   // Taux du fonds euros, saisi en pourcents (« 2,5 »), gardé en décimal.
   const savedRate = account.euro_fund_rate ?? null;
   const [euroRate, setEuroRate] = useState(savedRate != null ? fmtNumber(savedRate * 100, { maxDecimals: 2 }) : "");
+  const [abroad, setAbroad] = useState(!!account.abroad);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +70,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         // Livrets edit their balance; investments keep theirs (cash via CashEditor).
         initialBalance: isLivret ? (parseAmount(balance) || 0) : account.initial_balance,
         totalDeposits: deposits != null && Number.isFinite(deposits) ? deposits : null,
+        abroad: abroad && !FRENCH_ONLY.includes(envelopeType),
       });
       const rate = euroFund && ratePct != null ? Math.round(ratePct * 100) / 10_000 : null;
       if (euroFund && rate !== savedRate) {
@@ -120,7 +129,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         </div>
         {dated && (
           <Field label={envelopeType === "pee" ? "Date d'adhésion" : "Date d'ouverture"}>
-            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
+            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} data-autofocus={focus === "ouverture" || undefined} />
           </Field>
         )}
         {isLivret && (
@@ -158,8 +167,11 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         )}
         {!isLivret && (
           <Field label="Total versé (optionnel)">
-            <AmountInput className="ui-input" placeholder="Versements cumulés, hors gains" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} />
+            <AmountInput className="ui-input" placeholder="Versements cumulés, hors gains" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} data-autofocus={focus === "verse" || undefined} />
           </Field>
+        )}
+        {!FRENCH_ONLY.includes(envelopeType) && (
+          <Check checked={abroad} onChange={setAbroad}>Hors de France</Check>
         )}
         {error && <p className="ui-field-error" role="alert">{error}</p>}
       </form>

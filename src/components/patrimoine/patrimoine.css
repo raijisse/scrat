@@ -219,8 +219,20 @@
 }
 .pat-group-add {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-start;
+  gap: var(--sp-2);
   padding: 0 var(--card-pad) 18px;
+}
+/* Ligne IFI au pied du groupe Immobilier (au-delà du seuil seulement). */
+.pat-ifi {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
 }
 
 /* Compte : avatar + nom + sous-titre. */
@@ -378,6 +390,13 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
+}
+/* CTO : « +X € / −Y € » réalisés dans l'année, sur une ligne si la place le permet. */
+.acct-realized {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
 }
 .acct-value {
   font-size: var(--fs-7);
