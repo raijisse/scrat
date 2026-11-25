@@ -12,7 +12,7 @@ import { loanView, validateAdjustment, validateInsurance, validateLoan } from ".
 import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/plans";
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
-import { propertyExitTax } from "../utils/exitTax";
+import { exitTaxes, propertyExitTax, totalExitTax } from "../utils/exitTax";
 import { ownersError } from "../utils/propertyOwners";
 import { asIsin } from "../utils/isin";
 import { choosePace, respot } from "./demoPace";
@@ -1316,8 +1316,6 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
 
   for (const [pid, d] of Object.entries(data)) for (const u of d.property_updates) typedCrd.set(crdKey(pid, u.id), u.crd);
   for (const p of seed.properties ?? []) for (const pid of p.owners) seedProperty(pid, p);
-  /** Impôt latent des comptes, figé par le jeu de données (net_worth.latent_exit_tax). */
-  const accountsExitTax: Record<string, number> = Object.fromEntries(Object.entries(data).map(([pid, d]) => [pid, d.net_worth.latent_exit_tax]));
   /** Plus-value des biens du profil s'ils étaient vendus aujourd'hui (exit_tax.rs::property_exit_tax). */
   const propertiesExitTax = (d: DashboardData) =>
     d.properties.reduce((t, p) => t + (propertyExitTax(p, currentOf(d, p.id, today()).value, today())?.tax ?? 0), 0);
@@ -1378,8 +1376,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const d = profileData(pid);
       // Fiscalité recalculée depuis les foyers : le statut du couple se voit (demoTax.ts).
       const taxes = demoTaxes(households, pid, data, today().slice(0, 4));
-      // L'impôt des comptes reste celui du jeu de données ; la plus-value des biens suit leur usage et leur valeur.
-      const net_worth = { ...d.net_worth, latent_exit_tax: (accountsExitTax[pid] ?? d.net_worth.latent_exit_tax) + propertiesExitTax(d) };
+      // Comme le serveur : l'impôt latent se calcule sur les comptes du moment (exit_tax.rs),
+      // pas sur la valeur figée du jeu de données, plus la plus-value des biens.
+      const accountsTax = totalExitTax(exitTaxes({ ...d, ...taxes, households }, () => pid));
+      const net_worth = { ...d.net_worth, latent_exit_tax: accountsTax + propertiesExitTax(d) };
       // Comme le serveur : un dividende n'est connu qu'une fois sa date passée.
       const dividends_received = d.dividends_received.filter((x) => x.date <= today());
       return clone({ ...d, ...taxes, net_worth, dividends_received, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });

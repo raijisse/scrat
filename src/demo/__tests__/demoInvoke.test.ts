@@ -8,7 +8,7 @@ import type {
 } from "../../types";
 import { loanView } from "../../utils/loans";
 import { round2 } from "../../utils/operations";
-import { propertyExitTax } from "../../utils/exitTax";
+import { exitTaxes, propertyExitTax, totalExitTax } from "../../utils/exitTax";
 import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
 import sam from "../fixtures/sam.json";
@@ -437,6 +437,14 @@ describe("démo : bien sans prêt relevé chaque mois (incident du 12/11/2026)",
       usage: "principale",
     });
     expect((await all(invoke)).net_worth.latent_exit_tax).toBeCloseTo(without.net_worth.latent_exit_tax, 6);
+  });
+
+  it("l'impôt latent des comptes se calcule comme dans Patrimoine et Fiscalité, pas figé par le jeu de données", async () => {
+    const d = await all(demo(true));
+    const live = totalExitTax(exitTaxes(d, () => "camille"));
+    expect(d.net_worth.latent_exit_tax).toBeCloseTo(live, 6);
+    // Le jeu de données date d'avant le PER dans l'impôt latent.
+    expect(live).toBeGreaterThan((camille as unknown as DashboardData).net_worth.latent_exit_tax);
   });
 });
 
