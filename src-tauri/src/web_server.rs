@@ -1615,6 +1615,7 @@ mod tests {
         ops::set_household(t.store(), storage::Household {
             id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
             mutualize_ceilings: false, modified_at: chrono::Utc::now(),
+            ..Default::default()
         }).unwrap();
     }
 
@@ -2165,6 +2166,7 @@ mod tests {
                 declarants: vec![declarant("regis"), declarant("eva")],
                 mutualize_ceilings: false,
                 modified_at: chrono::Utc::now(),
+                ..Default::default()
             },
         )
         .unwrap();

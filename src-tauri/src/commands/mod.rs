@@ -495,6 +495,7 @@ mod tests {
                 .collect(),
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            ..Default::default()
         }
     }
 

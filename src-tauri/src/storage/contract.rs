@@ -544,8 +544,9 @@ pub(crate) fn households_fixture() -> Households {
                 ],
                 mutualize_ceilings: true,
                 modified_at: ts("2026-06-22T21:44:00.123Z"),
+                children: Some(1),
             },
-            Household { id: "a-vide".into(), label: "Vide".into(), parts: 1.0, declarants: vec![], mutualize_ceilings: false, modified_at: epoch() },
+            Household { id: "a-vide".into(), label: "Vide".into(), parts: 1.0, declarants: vec![], mutualize_ceilings: false, modified_at: epoch(), ..Default::default() },
         ],
         tombstones: vec![Tombstone { id: "ancien".into(), deleted_at: ts("2026-05-01T00:00:00Z") }],
     }
@@ -1055,6 +1056,8 @@ fn households_and_shares_persist(h: &dyn Harness) {
     let loaded = s.households().unwrap();
     assert_eq!(loaded.households.len(), 2);
     assert_same(&loaded.households[0].declarants, &fixture.households[0].declarants, "déclarants");
+    let children: Vec<_> = loaded.households.iter().map(|h| h.children).collect();
+    assert_eq!(children, [Some(1), None], "enfants à charge relus");
     // Mise à jour en place (ordre gardé), puis suppression.
     let mut changed = fixture.households[0].clone();
     changed.parts = 3.0;

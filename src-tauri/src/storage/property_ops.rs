@@ -631,6 +631,7 @@ mod tests {
                 declarants: vec![declarant("regis"), declarant("eva")],
                 mutualize_ceilings: false,
                 modified_at: epoch(),
+                ..Default::default()
             },
         )
         .unwrap();

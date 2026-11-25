@@ -384,6 +384,8 @@ export interface Household {
   parts: number;
   declarants: Declarant[];
   mutualize_ceilings?: boolean;
+  /** Enfants à charge ; absent = jamais saisi (foyer d'avant : se déduit des parts). */
+  children?: number | null;
 }
 
 export interface DeclarantSaving {

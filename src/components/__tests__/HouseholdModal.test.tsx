@@ -47,6 +47,50 @@ describe("HouseholdModal", () => {
     expect(parts).toHaveAttribute("min", "0.5");
   });
 
+  it("relit les enfants enregistrés ; les parts en découlent", () => {
+    const household: Household = {
+      id: "f", label: "Foyer", parts: 3, children: 2,
+      declarants: [{ profile_id: "regis", taxable_income: 40000 }, { profile_id: "eva", taxable_income: 30000 }],
+    };
+    renderModal({ household });
+    const children = screen.getByLabelText(/Enfants à charge/i) as HTMLInputElement;
+    const parts = screen.getByLabelText("Parts (quotient familial)") as HTMLInputElement;
+    expect(children.value).toBe("2");
+    expect(parts.value).toBe("3");
+    fireEvent.change(children, { target: { value: "3" } });
+    expect(parts.value).toBe("4");
+  });
+
+  it("foyer d'avant sans enfants enregistrés : les enfants se déduisent des parts", () => {
+    const household: Household = {
+      id: "f", label: "Foyer", parts: 2.5,
+      declarants: [{ profile_id: "regis", taxable_income: 40000 }, { profile_id: "eva", taxable_income: 30000 }],
+    };
+    renderModal({ household });
+    const children = screen.getByLabelText(/Enfants à charge/i) as HTMLInputElement;
+    const parts = screen.getByLabelText("Parts (quotient familial)") as HTMLInputElement;
+    expect(children.value).toBe("1");
+    expect(parts.value).toBe("2.5");
+    fireEvent.change(children, { target: { value: "2" } });
+    expect(parts.value).toBe("3");
+  });
+
+  it("une part corrigée à la main reste en plus quand les enfants changent", async () => {
+    const calls: unknown[] = [];
+    setInvokeImpl((cmd: string, args?: unknown) => { calls.push([cmd, args]); return Promise.resolve(true); });
+    // Parent isolé : 1 + ½ (enfant) + ½ (case T).
+    const household: Household = { id: "f", label: "Foyer", parts: 2, children: 1, declarants: [{ profile_id: "regis", taxable_income: 40000 }] };
+    renderModal({ household, onSaved: () => {} });
+    const parts = screen.getByLabelText("Parts (quotient familial)") as HTMLInputElement;
+    expect(parts.value).toBe("2");
+    fireEvent.change(screen.getByLabelText(/Enfants à charge/i), { target: { value: "2" } });
+    expect(parts.value).toBe("2.5");
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    const [, args] = calls[0] as [string, { household: Household }];
+    expect(args.household).toMatchObject({ parts: 2.5, children: 2 });
+  });
+
   it("enregistre le foyer (revenu saisi à la française) puis ferme", async () => {
     const calls: unknown[] = [];
     setInvokeImpl((cmd: string, args?: unknown) => { calls.push([cmd, args]); return Promise.resolve(true); });

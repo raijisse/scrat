@@ -43,8 +43,9 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
-/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues.
-pub const DDL_VERSION: u32 = 6;
+/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
+/// v7 = foyer (lot E : enfants, statut du couple).
+pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -452,6 +453,12 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
+/// DDL v7, lot E (couple et foyer) : enfants à charge du foyer. NULL = foyer
+/// d'avant, jamais saisi (ses parts restent celles enregistrées).
+const DDL_LOT_E: &str = r#"
+ALTER TABLE households ADD COLUMN children INTEGER CHECK (children >= 0);
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -461,6 +468,7 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
+    (7, "v7 : lot E", DDL_LOT_E),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
@@ -1439,7 +1447,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
         }
     }
     let households = c
-        .prepare_cached("SELECT id, label, parts, mutualize_ceilings, modified_at FROM households ORDER BY ord")?
+        .prepare_cached("SELECT id, label, parts, mutualize_ceilings, modified_at, children FROM households ORDER BY ord")?
         .query_map([], |r| {
             Ok(Household {
                 id: r.get(0)?,
@@ -1448,6 +1456,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
                 declarants: Vec::new(),
                 mutualize_ceilings: r.get(3)?,
                 modified_at: col(r, 4)?,
+                children: r.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -1794,14 +1803,15 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
     tx.prepare_cached("DELETE FROM households")?.execute([])?;
     tx.prepare_cached("DELETE FROM tombstones WHERE scope = 'households'")?.execute([])?;
     let mut household = tx.prepare_cached(
-        "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at, children)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     let mut declarant = tx.prepare_cached(
         "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (ord, h) in hh.households.iter().enumerate() {
-        household.execute(params![h.id, ord as i64, h.label, h.parts, h.mutualize_ceilings, text(&h.modified_at)?])?;
+        household.execute(params![h.id, ord as i64, h.label, h.parts, h.mutualize_ceilings, text(&h.modified_at)?, h.children])?;
         for (i, d) in h.declarants.iter().enumerate() {
             declarant.execute(params![
                 h.id,
@@ -2082,7 +2092,7 @@ mod tests {
             ("config", "id web_token port"),
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
             ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount"),
-            ("households", "id ord label parts mutualize_ceilings modified_at"),
+            ("households", "id ord label parts mutualize_ceilings modified_at children"),
             ("loan_adjustments", "profile_id id ord loan_id date outstanding modified_at"),
             ("loan_insurance_periods", "profile_id id ord loan_id start_date label mode monthly annual_rate modified_at"),
             (
@@ -2546,8 +2556,8 @@ mod tests {
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
@@ -2620,8 +2630,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
@@ -2661,8 +2671,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v3-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2693,8 +2703,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v4-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2726,8 +2736,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v5-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2745,6 +2755,45 @@ mod tests {
         let reopened = SqliteStore::open(dir.path()).unwrap();
         assert_eq!(reopened.load_data("eva").unwrap().seen_insights["pace:pea:2026-11"], "2026-11-24");
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
+    /// La base de la prod d'avant le lot E (DDL v6) : foyers gardés à
+    /// l'identique (parts, déclarants, plafonds), enfants inconnus (NULL) ; un
+    /// foyer enregistré ensuite garde ses enfants.
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_households() {
+        let dir = TempDir::new("sqlite-upgrade-v6");
+        old_base(dir.path(), 6, |s| {
+            ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#222".into() }).unwrap();
+            let mut hh = households_fixture().households[0].clone();
+            hh.children = None;
+            ops::set_household(s, hh).unwrap();
+        });
+        let before = Connection::open(dir.path().join(DB_FILE))
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM household_declarants", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        let loaded = s.households().unwrap();
+        let h = &loaded.households[0];
+        // Les parts restent celles enregistrées ; les enfants, jamais saisis, sont inconnus.
+        assert_eq!((h.id.as_str(), h.parts, h.mutualize_ceilings, h.children), ("foyer", 2.5, true, None));
+        let fixture = households_fixture().households[0].clone();
+        let incomes = |d: &[Declarant]| d.iter().map(|x| (x.profile_id.clone(), x.taxable_income.abs(), x.ceiling_mode, x.ceiling_amount)).collect::<Vec<_>>();
+        assert_eq!(incomes(&h.declarants), incomes(&fixture.declarants));
+        assert_eq!(h.declarants.len() as i64, before);
+        s.integrity_check().unwrap();
+
+        let mut with_children = h.clone();
+        with_children.children = Some(2);
+        ops::set_household(&s, with_children).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.households().unwrap().households[0].children, Some(2));
     }
 
     /// Relecture C–D : la prod en json avec une scrat.db migrée par l'image

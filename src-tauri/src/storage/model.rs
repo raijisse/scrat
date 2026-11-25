@@ -407,7 +407,8 @@ pub struct Operation {
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
-pub const SCHEMA_VERSION: u32 = 6;
+/// v7 : foyer (lot E) : enfants à charge, statut du couple.
+pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -553,6 +554,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 3 → 4: no recurring plan yet (serde defaults).
     // 4 → 5: no zone entered yet (serde defaults).
     // 5 → 6: no alert seen yet (serde defaults).
+    // 6 → 7: households.json only (children, couple status : serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -591,7 +593,8 @@ pub struct Declarant {
     pub ceiling_amount: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Default : les littéraux (tests surtout) ne nomment que ce qu'ils fixent.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Household {
     pub id: String,
     pub label: String,
@@ -601,6 +604,10 @@ pub struct Household {
     pub mutualize_ceilings: bool,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Enfants à charge du foyer. Absent : jamais saisi (foyer d'avant le
+    /// format 7) ; les parts, elles, sont toujours enregistrées.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1150,7 +1157,7 @@ mod tests {
         let v5 = r#"{"schema_version":5,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","ticker_zones":{}}"#;
         let mut d: AppData = serde_json::from_str(v5).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 6);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.seen_insights.is_empty());
     }
 
@@ -1366,6 +1373,7 @@ mod tests {
                 ],
                 mutualize_ceilings: false,
                 modified_at: epoch(),
+                ..Default::default()
             }],
             tombstones: vec![],
         };
@@ -1580,6 +1588,7 @@ mod tests {
         let foyer = Household {
             id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
             mutualize_ceilings: false, modified_at: now,
+            ..Default::default()
         };
         let one = ShareToken { profile_id: Some("eva".into()), ..base.clone() };
         assert_eq!(one.visible_profiles(&[foyer.clone()]), Some(vec!["eva".to_string()]));

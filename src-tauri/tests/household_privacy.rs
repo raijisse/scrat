@@ -24,6 +24,7 @@ fn household(id: &str, members: &[(&str, f64)]) -> Household {
             .collect(),
         mutualize_ceilings: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        ..Default::default()
     }
 }
 

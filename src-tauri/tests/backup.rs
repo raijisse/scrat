@@ -27,6 +27,7 @@ fn seed_instance(t: &common::TestEnv) {
             Declarant { profile_id: "sam".into(), taxable_income: 30000.0, ceiling_mode: Default::default(), ceiling_amount: None },
         ],
         mutualize_ceilings: false, modified_at: chrono::Utc::now(),
+        ..Default::default()
     }).unwrap();
     t.store().config_or_init().unwrap();
     storage::ops::add_share(t.store(), "Parent".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();

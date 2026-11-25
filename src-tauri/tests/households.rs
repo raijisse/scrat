@@ -25,6 +25,7 @@ fn test_save_then_load_households() {
             ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
         mutualize_ceilings: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        ..Default::default()
     }], tombstones: vec![]};
     write_with(t.store(), |uow| { uow.put_households(hh); Ok(()) }).unwrap();
     let loaded = t.store().households().unwrap();
@@ -41,6 +42,7 @@ fn valid_household() -> Household {
             ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
         mutualize_ceilings: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        ..Default::default()
     }
 }
 

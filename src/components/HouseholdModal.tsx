@@ -5,22 +5,17 @@ import { parseAmount } from "../utils/parseAmount";
 import { useOffline } from "../utils/offline";
 import { joinNames } from "../ScopeContext";
 import { fmtNumber } from "../utils/format";
+import { childrenFromParts, derivedParts } from "../utils/foyerFiscal";
 import { AmountInput, Button, Check, Field, InfoTip, Segmented, Sheet } from "./ui";
 import "./HouseholdModal.css";
+
+export { derivedParts };
 
 const CEILING_OPTIONS: { value: CeilingMode; label: string }[] = [
   { value: "disabled", label: "Non suivi" },
   { value: "estimated", label: "Estimé" },
   { value: "exact", label: "Avis d'impôt" },
 ];
-
-/** Parts du quotient familial : 1 par adulte, ½ pour chacun des deux premiers
- *  enfants, 1 à partir du troisième. */
-export function derivedParts(adults: number, children: number): number {
-  let parts = Math.max(1, adults);
-  for (let i = 0; i < children; i++) parts += i < 2 ? 0.5 : 1;
-  return parts;
-}
 
 const num = (s: string) => {
   const v = parseAmount(s);
@@ -73,16 +68,25 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
   // Un couple qui se déclare ensemble mutualise par défaut ; null = pas encore choisi.
   const [mutualizeChoice, setMutualize] = useState<boolean | null>(household ? !!household.mutualize_ceilings : null);
   const mutualize = mutualizeChoice ?? true;
-  const [children, setChildren] = useState("0");
-  const [partsOverride, setPartsOverride] = useState<string>(household ? String(household.parts) : "");
+  // Enfants enregistrés ; un foyer d'avant ne les a pas : on les lit dans ses parts.
+  const [children, setChildren] = useState(() =>
+    String(household ? household.children ?? childrenFromParts(household.parts, decl.length) : 0),
+  );
+  // Correction des parts au-delà du calcul (parent isolé, invalidité…) : elle
+  // reste en plus quand les enfants ou les déclarants changent.
+  const [partsDelta, setPartsDelta] = useState(() =>
+    household ? household.parts - derivedParts(decl.length, household.children ?? childrenFromParts(household.parts, decl.length)) : 0,
+  );
+  const [partsText, setPartsText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const busy = useRef(false);
   const uid = useId();
 
   const pickedIds = profiles.filter((p) => picked[p.id]).map((p) => p.id);
-  const autoParts = derivedParts(pickedIds.length, parseInt(children, 10) || 0);
-  const parts = partsOverride !== "" ? parseFloat(partsOverride.replace(",", ".")) : autoParts;
+  const childCount = Math.max(0, parseInt(children, 10) || 0);
+  const autoParts = derivedParts(pickedIds.length, childCount);
+  const parts = autoParts + partsDelta;
   // Nouveau déclarant : l'estimation (10 % des revenus) vaut mieux que rien.
   const modeOf = (id: string): CeilingMode => ceilingMode[id] ?? (household ? "disabled" : "estimated");
 
@@ -107,6 +111,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         ceiling_amount: modeOf(id) === "exact" && ceilingAmount[id]?.trim() ? num(ceilingAmount[id]) : null,
       })),
       mutualize_ceilings: pickedIds.length >= 2 && mutualize,
+      children: childCount,
     };
     busy.current = true;
     setError(null);
@@ -211,7 +216,10 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
             min="0"
             max="12"
             value={children}
-            onChange={(e) => setChildren(e.target.value)}
+            onChange={(e) => {
+              setChildren(e.target.value);
+              setPartsText(null);
+            }}
           />
         </Field>
         <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`} info={PARTS_INFO}>
@@ -222,8 +230,16 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
             inputMode="decimal"
             min="0.5"
             step="0.5"
-            value={partsOverride !== "" ? partsOverride : String(autoParts)}
-            onChange={(e) => setPartsOverride(e.target.value)}
+            value={partsText ?? String(parts)}
+            onChange={(e) => {
+              setPartsText(e.target.value);
+              const v = parseFloat(e.target.value.replace(",", "."));
+              setPartsDelta(Number.isFinite(v) ? v - autoParts : Number.NaN);
+            }}
+            onBlur={() => {
+              setPartsText(null);
+              if (!Number.isFinite(partsDelta)) setPartsDelta(0);
+            }}
           />
         </Field>
       </div>
