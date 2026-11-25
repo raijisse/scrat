@@ -12,7 +12,7 @@ use super::model::{
     Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget, ZoneWeight,
 };
 use super::store::{write_with, Store};
-use chrono::{NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate, Utc};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
@@ -507,6 +507,7 @@ pub fn add_account(
             legacy_category: None,
             asset_class: None,
             modified_at: Utc::now(),
+            abroad: false,
         };
         data.accounts.push(account.clone());
         Ok(account)
@@ -523,6 +524,7 @@ pub fn update_account(
     opening_date: Option<NaiveDate>,
     initial_balance: f64,
     total_deposits: Option<f64>,
+    abroad: Option<bool>,
 ) -> Result<bool, StorageError> {
     write_with(store, |uow| {
         if !uow.data(profile)?.accounts.iter().any(|a| a.id == account_id) {
@@ -534,6 +536,10 @@ pub fn update_account(
         account.opening_date = opening_date;
         account.initial_balance = initial_balance;
         account.total_deposits = total_deposits;
+        // Absent (client d'avant) : inchangé.
+        if let Some(abroad) = abroad {
+            account.abroad = abroad;
+        }
         account.needs_typing = false;
         account.modified_at = Utc::now();
         Ok(true)
@@ -754,6 +760,25 @@ pub fn rename_profile(store: &dyn Store, id: &str, name: &str) -> Result<Profile
     })
 }
 
+/// Années de naissance admises : un adulte né après 1900.
+fn valid_birth_year(year: i32) -> bool {
+    (1900..=chrono::Local::now().year()).contains(&year)
+}
+
+/// Année de naissance d'un profil (None l'efface). Elle ne sert qu'aux règles
+/// liées à l'âge : un versement PER après 70 ans n'est plus déductible.
+pub fn set_profile_birth_year(store: &dyn Store, id: &str, birth_year: Option<i32>) -> Result<Profile, StorageError> {
+    validate_profile_id(id)?;
+    if birth_year.is_some_and(|y| !valid_birth_year(y)) {
+        return Err(StorageError::Invalid("Année de naissance invalide".into()));
+    }
+    write_with(store, |uow| {
+        let profile = uow.profiles_mut()?.iter_mut().find(|p| p.id == id).ok_or_else(|| profile_not_found(id))?;
+        profile.birth_year = birth_year;
+        Ok(profile.clone())
+    })
+}
+
 /// Removes a profile from the instance. Nothing is erased: its folder moves to
 /// `_trash/<date>-<id>/` (with a `profile.json` keeping its name and color), so
 /// it can be restored by hand. The last profile cannot be deleted.
@@ -796,11 +821,11 @@ mod tests {
         let a = add_account(&s, "regis", "PER".into(), EnvelopeType::Per, 3750.0, 6000.0, None, Some(3405.0)).unwrap();
         assert_eq!(a.total_deposits, Some(3405.0));
 
-        update_account(&s, "regis", &a.id, "PER".into(), EnvelopeType::Per, None, 3750.0, Some(3905.0)).unwrap();
+        update_account(&s, "regis", &a.id, "PER".into(), EnvelopeType::Per, None, 3750.0, Some(3905.0), None).unwrap();
         let data = s.load_data("regis").unwrap();
         assert_eq!(data.accounts.iter().find(|x| x.id == a.id).unwrap().total_deposits, Some(3905.0));
 
-        update_account(&s, "regis", &a.id, "PER".into(), EnvelopeType::Per, None, 3750.0, None).unwrap();
+        update_account(&s, "regis", &a.id, "PER".into(), EnvelopeType::Per, None, 3750.0, None, None).unwrap();
         let data = s.load_data("regis").unwrap();
         assert_eq!(data.accounts.iter().find(|x| x.id == a.id).unwrap().total_deposits, None);
     }
@@ -833,7 +858,7 @@ mod tests {
 
         // Valeur saisie à la main plus basse que le versement : bornée à 0.
         let big = add_entry(&s, "regis", a.id.clone(), d, 5000.0, 6300.0, false).unwrap();
-        update_account(&s, "regis", &a.id, "PEA".into(), EnvelopeType::Pea, None, 0.0, Some(100.0)).unwrap();
+        update_account(&s, "regis", &a.id, "PEA".into(), EnvelopeType::Pea, None, 0.0, Some(100.0), None).unwrap();
         delete_entry(&s, "regis", &big.id).unwrap();
         assert_eq!(td(&a.id), Some(0.0));
 
@@ -918,7 +943,7 @@ mod tests {
     fn shares_persist_add_and_remove() {
         let (_dir, s) = store("ops-shares");
         assert!(s.shares().unwrap().tokens.is_empty());
-        add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+        add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
 
         let created = add_share(&s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
         assert_eq!(created.label, "Marie");
@@ -955,10 +980,10 @@ mod tests {
         // that refuses the second one rather than creating a duplicate entry.
         let (_dir, s) = store("ops-dup-profile");
         let before = s.profiles().unwrap().len();
-        add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#f472b6".into() }).unwrap();
+        add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#f472b6".into(), birth_year: None }).unwrap();
         assert_eq!(s.profiles().unwrap().len(), before + 1);
 
-        let err = add_profile(&s, Profile { id: "eva".into(), name: "Eva bis".into(), color: "#000".into() })
+        let err = add_profile(&s, Profile { id: "eva".into(), name: "Eva bis".into(), color: "#000".into(), birth_year: None })
             .expect_err("duplicate id must be rejected");
         assert_eq!(err.to_string(), "Un profil avec cet identifiant existe déjà");
 
@@ -970,7 +995,7 @@ mod tests {
     #[test]
     fn add_profile_rejects_unsafe_id() {
         let (_dir, s) = store("ops-unsafe-profile");
-        let err = add_profile(&s, Profile { id: "../x".into(), name: "X".into(), color: "#000".into() })
+        let err = add_profile(&s, Profile { id: "../x".into(), name: "X".into(), color: "#000".into(), birth_year: None })
             .expect_err("id dangereux refusé");
         assert!(matches!(err, StorageError::InvalidProfile(_)));
         assert!(!s.profiles().unwrap().iter().any(|p| p.id == "../x"));
@@ -981,7 +1006,7 @@ mod tests {
         // Tout ou rien : une écriture qui échoue après avoir modifié plusieurs
         // agrégats n'en applique aucun.
         let (dir, s) = store("ops-all-or-nothing");
-        add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+        add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
         let profiles_before = fs::read(dir.path().join("profiles.json")).unwrap();
         let err = write_with(&s, |uow| {
             uow.data_mut("eva")?.currency = "USD".into();
