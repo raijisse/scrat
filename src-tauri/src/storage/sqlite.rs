@@ -20,7 +20,7 @@
 //!   `0.0`, égal numériquement).
 
 use super::model::{
-    migrate_envelope_types, migrate_schema, validate_profile_id, Account, AppData, BadgeUnlock, Declarant, Entry,
+    migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
     StorageError, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
@@ -44,8 +44,7 @@ pub const DB_FILE: &str = "scrat.db";
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
 /// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
-/// v7 = périmètre 0.4 (lot A : compte hors de France, année du plafond PER,
-/// année de naissance ; lot B : date d'achat et usage des biens).
+/// v7 = périmètre 0.4 (une seule étape pour tous les lots, cf. `DDL_V7`).
 pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
@@ -454,16 +453,22 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
-/// DDL v7, périmètre 0.4 : une seule étape pour les lots qui ajoutent des
-/// colonnes. Aucune donnée existante perdue, valeurs par défaut sûres.
-/// - Lot A (fiscalité et déclaration) :
-///   - `accounts.abroad` : compte tenu hors de France (formulaire 3916) ; 0 partout avant ;
-///   - `household_declarants.ceiling_year` : année des versements que plafonne
-///     `ceiling_amount` ; un plafond déjà saisi prend 2026, l'année où il l'a été ;
-///   - `profiles.birth_year` : année de naissance, facultative (PER après 70 ans).
-/// - Lot B (patrimoine et accueil) :
-///   - `properties.purchase_date`, `properties.usage` : date d'achat et usage
-///     d'un bien (plus-value immobilière, IFI) ; NULL = inconnu, impôt non estimé.
+/// DDL v7, périmètre 0.4 : une seule étape, qui réunit les lots.
+///
+/// Lot A (fiscalité et déclaration) :
+/// - `accounts.abroad` : compte tenu hors de France (formulaire 3916) ; 0 partout avant ;
+/// - `household_declarants.ceiling_year` : année des versements que plafonne
+///   `ceiling_amount` ; un plafond déjà saisi prend 2026, l'année où il l'a été ;
+/// - `profiles.birth_year` : année de naissance, facultative (PER après 70 ans).
+///
+/// Lot B (patrimoine et accueil) :
+/// - `properties.purchase_date`, `properties.usage` : date d'achat et usage
+///   d'un bien (plus-value immobilière, IFI) ; NULL = inconnu, impôt non estimé.
+///
+/// Lot D (décider et projeter) :
+/// - `pace_overrides.rule` : règle choisie à la main pour un mois repéré du
+///   rythme (NULL = `included`, comme avant) ;
+/// - `allocation_targets` : allocation cible d'un profil, une ligne par classe d'actifs.
 const DDL_V7: &str = r#"
 ALTER TABLE accounts ADD COLUMN abroad INTEGER NOT NULL DEFAULT 0 CHECK (abroad IN (0, 1));
 ALTER TABLE household_declarants ADD COLUMN ceiling_year INTEGER;
@@ -471,6 +476,17 @@ UPDATE household_declarants SET ceiling_year = 2026 WHERE ceiling_amount IS NOT 
 ALTER TABLE profiles ADD COLUMN birth_year INTEGER;
 ALTER TABLE properties ADD COLUMN purchase_date TEXT;
 ALTER TABLE properties ADD COLUMN usage TEXT;
+
+ALTER TABLE pace_overrides ADD COLUMN rule TEXT CHECK (rule IN ('monthly', 'yearly', 'once'));
+
+CREATE TABLE allocation_targets (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord         INTEGER NOT NULL,
+    asset_class TEXT NOT NULL,
+    pct         REAL NOT NULL CHECK (pct >= 0 AND pct <= 100),
+    PRIMARY KEY (profile_id, asset_class)
+) STRICT;
 "#;
 
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
@@ -482,12 +498,13 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
-    (7, "v7 : périmètre 0.4 (lots A et B)", DDL_V7),
+    (7, "v7 : périmètre 0.4 (lots A, B, D)", DDL_V7),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 18] = [
+const PROFILE_TABLES: [&str; 19] = [
+    "allocation_targets",
     "seen_insights",
     "ticker_zones",
     "plan_occurrences",
@@ -1415,8 +1432,15 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .collect::<rusqlite::Result<HashMap<_, _>>>()?;
 
     data.pace_overrides = c
-        .prepare_cached("SELECT account_id, month, included FROM pace_overrides WHERE profile_id = ?1 ORDER BY ord")?
-        .query_map([profile], |r| Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)? }))?
+        .prepare_cached("SELECT account_id, month, included, rule FROM pace_overrides WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| {
+            Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)?, rule: col_opt(r, 3)? })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.allocation_targets = c
+        .prepare_cached("SELECT asset_class, pct FROM allocation_targets WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| Ok(AllocationTarget { asset_class: col(r, 0)?, pct: r.get(1)? }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut zones = c.prepare_cached("SELECT ticker, zone, weight FROM ticker_zones WHERE profile_id = ?1 ORDER BY ticker, ord")?;
@@ -1800,10 +1824,16 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
             snapshot.execute(params![profile, key, value])?;
         }
         let mut pace = tx.prepare_cached(
-            "INSERT INTO pace_overrides (profile_id, ord, account_id, month, included) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO pace_overrides (profile_id, ord, account_id, month, included, rule) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         for (ord, o) in d.pace_overrides.iter().enumerate() {
-            pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included])?;
+            pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included, opt_text(&o.rule)?])?;
+        }
+        let mut target = tx.prepare_cached(
+            "INSERT INTO allocation_targets (profile_id, ord, asset_class, pct) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (ord, t) in d.allocation_targets.iter().enumerate() {
+            target.execute(params![profile, ord as i64, text(&t.asset_class)?, t.pct])?;
         }
         let mut zone = tx.prepare_cached(
             "INSERT INTO ticker_zones (profile_id, ticker, ord, zone, weight) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -2119,6 +2149,7 @@ mod tests {
                 "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
                  needs_typing legacy_category asset_class modified_at abroad",
             ),
+            ("allocation_targets", "profile_id ord asset_class pct"),
             ("badges", "profile_id badge_id unlocked_at"),
             ("config", "id web_token port"),
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
@@ -2133,7 +2164,7 @@ mod tests {
             ),
             ("meta", "key value"),
             ("operations", "profile_id id ord kind date account_id request effects created_at modified_at"),
-            ("pace_overrides", "profile_id ord account_id month included"),
+            ("pace_overrides", "profile_id ord account_id month included rule"),
             ("plan_occurrences", "profile_id ord plan_id date status operation_id"),
             (
                 "plans",
@@ -2471,7 +2502,8 @@ mod tests {
     }
 
     /// Données représentables avant la v7 (format ≤ 6) : aucun compte hors de
-    /// France (lot A), biens sans date d'achat ni usage (lot B).
+    /// France (lot A) ; biens sans date d'achat ni usage (lot B) ; ni règle
+    /// choisie sur un mois du rythme, ni allocation cible (lot D).
     fn pre_v7(mut d: AppData) -> AppData {
         for a in &mut d.accounts {
             a.abroad = false;
@@ -2480,6 +2512,10 @@ mod tests {
             p.purchase_date = None;
             p.usage = None;
         }
+        for o in &mut d.pace_overrides {
+            o.rule = None;
+        }
+        d.allocation_targets.clear();
         d
     }
 
@@ -2829,9 +2865,10 @@ mod tests {
 
     /// Une base v6 (format 6, la prod du 25/11) passe en v7 sans rien perdre :
     /// le plafond PER déjà saisi prend 2026, aucun compte n'est hors de France,
-    /// aucune année de naissance.
+    /// aucune année de naissance (lot A) ; les mois écartés gardent leur sens
+    /// (`included`, sans règle), aucune allocation cible (lot D).
     #[test]
-    fn a_v6_base_is_upgraded_to_lot_a_with_safe_defaults() {
+    fn a_v6_base_is_upgraded_to_v7_with_safe_defaults() {
         let dir = TempDir::new("sqlite-upgrade-v6");
         let mut expected = old_base(dir.path(), 6, |s| {
             ops::replace_data(s, "eva", pre_v7(rich_data())).unwrap();
@@ -2850,6 +2887,9 @@ mod tests {
         // regis (plafond saisi) : 2026 ; eva (aucun) : rien ; ghost (estimé, montant gardé) : 2026.
         assert_eq!(years, [Some(2026), None, Some(2026)]);
         assert_eq!(s.profiles().unwrap()[0].birth_year, None);
+        let eva = s.load_data("eva").unwrap();
+        assert!(!eva.pace_overrides.is_empty() && eva.pace_overrides.iter().all(|o| o.rule.is_none()));
+        assert!(eva.allocation_targets.is_empty());
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 

@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
-import type { DashboardData, NetWorth, Projection } from "../../types";
+import type { DailyPoint } from "../../types";
 import { buildChartPoints, downsample, withProjection } from "../../utils/chartSeries";
 import { fmtPct } from "../../utils/format";
-import { computeMonthlyContributions, impliedReturn, projectCompound, projectLinear, trendHistory } from "../../utils/projections";
-import { monthlyRepayments } from "../../utils/propertyEquity";
+import { impliedReturn, projectLinear, trendHistory } from "../../utils/projections";
 import type { RichText as RichParts } from "../../utils/richText";
-import type { LivretStream } from "../../utils/livrets";
 import { NetWorthAreaChart } from "../NetWorthAreaChart";
-import { CONTRIBUTION_LABEL, type ContributionSource } from "../../utils/plans";
-import { Card, CardHeader, Chip, EmptyState, InfoTip, Pct, RichText, Segmented } from "../ui";
+import type { ContributionSource } from "../../utils/plans";
+import { Card, CardHeader, EmptyState, InfoTip, Pct, RichText, Segmented } from "../ui";
+import { Hypotheses, type RateSetting } from "./Hypotheses";
+import type { PaceRuleItem } from "./PaceRules";
+import { apportsOf, householdCurve, type ProjectionMember, type TrendData } from "./projectionModel";
 import "./ProjectionCard.css";
 
 type Horizon = "12" | "24" | "36" | "60" | "120";
@@ -20,6 +21,8 @@ const HORIZONS: { value: Horizon; label: string }[] = [
   { value: "120", label: "+10a" },
 ];
 const KEY = "scrat.objectifs.horizon";
+/** Euros d'aujourd'hui : un choix d'affichage, gardé sur l'appareil. */
+const REAL_KEY = "scrat.objectifs.reel";
 
 function readHorizon(): Horizon {
   try {
@@ -30,20 +33,32 @@ function readHorizon(): Horizon {
   }
 }
 
-type Data = Pick<DashboardData, "history" | "accounts" | "entries" | "account_history" | "properties" | "property_updates" | "loans">;
+function readReal(): boolean {
+  try {
+    return localStorage.getItem(REAL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Une personne dans la carte : sa projection et son hypothèse stockée. */
+export interface ProjectionCardMember extends ProjectionMember {
+  setting: RateSetting;
+  writable: boolean;
+}
 
 interface Props {
-  data: Data;
-  netWorth: NetWorth | null;
-  projection: Projection | null;
-  /** Hypothèse de l'objectif long terme (null = rythme des 12 derniers mois). */
-  rate: number | null;
-  /** Livrets réglementés : avec un taux supposé, ils gardent le leur. */
-  livrets?: LivretStream[];
+  /** Données du périmètre affiché (profil, ou foyer fusionné) : la courbe passée et l'effet marché. */
+  data: TrendData;
+  /** Une personne en profil, chacun en foyer (la projection est leur somme). */
+  members: ProjectionCardMember[];
+  isFoyer?: boolean;
   currency: string;
-  /** D'où viennent les apports (plans actifs ou rythme moyen) et l'écart
-   *  mensuel des plans sur le rythme moyen des comptes concernés. */
-  contributions?: { source: ContributionSource; delta: number };
+  /** Rendement d'une personne changé : `commit` à la fin du geste (à enregistrer). */
+  onRate: (id: string, setting: RateSetting, commit: boolean) => void;
+  /** Mois repérés du rythme (P3) et leur règle. */
+  paceItems?: PaceRuleItem[];
+  onPaceChange?: () => void;
 }
 
 /** Ce que l'effet marché exclut, derrière l'icône. */
@@ -52,15 +67,23 @@ const IMPLIED_INFO = "Gains et pertes de marché rapportés au patrimoine financ
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const monthYear = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 
+function sourceOf(members: ProjectionMember[]): ContributionSource {
+  const s = new Set(members.map((m) => m.source));
+  return s.size === 1 ? [...s][0] : "mixed";
+}
+
 /**
- * Projection du patrimoine (déplacée de l'accueil) : la tendance des 12
- * derniers mois — sans les marches des comptes ajoutés (calc01) — ou, si
- * l'objectif long terme suppose un rendement, les versements capitalisés à ce
- * taux (les livrets au leur, plafond compris), la bande verte étant la part
- * des intérêts composés.
+ * Projection du patrimoine : pour chaque personne, la tendance des 12 derniers
+ * mois (sans les marches des comptes ajoutés, calc01) ou, avec un rendement
+ * supposé, les versements capitalisés à ce taux (les livrets au leur, plafond
+ * compris), en fourchette ± 2 points. Le foyer est la somme de chacun (P2).
+ * Les hypothèses (P4) se règlent ici, repliées sous la courbe.
  */
-export function ProjectionCard({ data, netWorth, projection, rate, livrets, currency, contributions = { source: "pace", delta: 0 } }: Props) {
+export function ProjectionCard({ data, members, isFoyer = false, currency, onRate, paceItems = [], onPaceChange = () => {} }: Props) {
   const [horizon, setHorizonState] = useState<Horizon>(readHorizon);
+  const [real, setRealState] = useState(readReal);
+  const [apports, setApports] = useState<Record<string, number | undefined>>({});
+  const [now] = useState(() => new Date());
   const setHorizon = (h: Horizon) => {
     setHorizonState(h);
     try {
@@ -69,24 +92,23 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
       /* stockage indisponible */
     }
   };
+  const setReal = (v: boolean) => {
+    setRealState(v);
+    try {
+      localStorage.setItem(REAL_KEY, v ? "1" : "0");
+    } catch {
+      /* stockage indisponible */
+    }
+  };
   const months = Number(horizon);
   const trend = useMemo(() => trendHistory(data), [data]);
   const available = useMemo(() => projectLinear(trend, 12) !== null, [trend]);
 
-  const proj = useMemo(() => {
-    if (rate === null) {
-      const p = projectLinear(trend, months, new Date(), contributions.delta);
-      return p && { points: p.points, monthly: p.monthlyRate };
-    }
-    const p = projectCompound(data.history, months, {
-      realEstateStart: netWorth?.total_equity ?? 0,
-      realEstateMonthly: monthlyRepayments(data),
-      monthlyContribution: computeMonthlyContributions(projection),
-      annualRate: rate,
-      livrets,
-    });
-    return p && { points: p.points, monthly: p.monthlyContribution };
-  }, [rate, trend, months, data, netWorth, projection, livrets, contributions.delta]);
+  const start: DailyPoint | undefined = data.history[data.history.length - 1];
+  const curve = useMemo(
+    () => (start ? householdCurve(members, months, now, { start, apports, real }) : null),
+    [members, months, now, start, apports, real],
+  );
 
   const implied = useMemo(() => impliedReturn(data), [data]);
 
@@ -95,37 +117,45 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
     const last = data.history[data.history.length - 1]?.date;
     const from = last ? `${+last.slice(0, 4) - 2}${last.slice(4)}` : "";
     const past = downsample(buildChartPoints(data.history.filter((p) => p.date >= from)), 400);
-    return withProjection(past, proj?.points ?? null);
-  }, [data.history, proj]);
+    return withProjection(past, curve?.points ?? null);
+  }, [data.history, curve]);
 
-  const end = proj?.points[proj.points.length - 1];
-  const headline: RichParts | null = end
-    ? rate === null
-      ? contributions.source === "pace"
+  const source = sourceOf(members);
+  const end = curve?.points[curve.points.length - 1];
+  const ranged = !!end && end.high - end.low >= 1;
+  const headline: RichParts | null = !end || !curve
+    ? null
+    : ranged
+      ? [`Entre `, { money: end.low, compact: true }, ` et `, { money: end.high, compact: true }, ` en ${monthYear(end.date)}`]
+      : curve.noneRated && source === "pace"
         ? [
             `≈ `, { money: end.total }, ` en ${monthYear(end.date)} au rythme des 12 derniers mois (`,
-            { money: proj!.monthly, signed: true }, `/mois, comptes ajoutés exclus).`,
+            { money: curve.monthly, signed: true }, `/mois, comptes ajoutés exclus).`,
           ]
-        : [`≈ `, { money: end.total }, ` en ${monthYear(end.date)} à `, { money: proj!.monthly, signed: true }, `/mois.`]
-      : [
-          `≈ `, { money: end.total }, ` en ${monthYear(end.date)} avec ${fmtPct(rate, { ratio: true })}/an : versements `,
-          { money: proj!.monthly, signed: true }, `/mois, dont `,
-          { money: end.total - ((end as { contributed?: number }).contributed ?? end.total) },
-          ` de gains futurs.`,
-        ]
-    : null;
+        : [`≈ `, { money: end.total }, ` en ${monthYear(end.date)} à `, { money: curve.monthly, signed: true }, `/mois.`];
+
+  const rated = members.filter((m) => m.rate !== null);
+  const info = rated.length === 0
+    ? "Tendance des 12 derniers mois, prolongée."
+    : `Placements au rendement supposé, fourchette ± 2 points${members.some((m) => m.livrets.length) ? ", livrets à leur taux" : ""}${isFoyer ? " ; le foyer est la somme de chacun" : ""}.`;
+
+  const hypMembers = members.map((m) => ({
+    id: m.id,
+    name: m.name,
+    setting: m.setting,
+    apports: apports[m.id] ?? apportsOf(m),
+    computed: apportsOf(m),
+    source: m.source,
+    hasLivrets: m.livrets.length > 0,
+    writable: m.writable,
+  }));
+  const sharedRate = rated.length > 0 && rated.every((m) => m.rate === rated[0].rate) && rated.length === members.length ? rated[0].rate : null;
 
   return (
     <Card className="proj-card">
       <CardHeader
         title="Projection du patrimoine"
-        info={
-          rate === null
-            ? "Tendance des 12 derniers mois, prolongée."
-            : livrets?.length
-              ? `Placements à ${fmtPct(rate, { ratio: true })}/an (hypothèse de l'objectif long terme), livrets à leur taux.`
-              : `Versements capitalisés à ${fmtPct(rate, { ratio: true })}/an (hypothèse de l'objectif long terme).`
-        }
+        info={info}
         action={
           <Segmented
             label="Horizon de projection"
@@ -147,16 +177,24 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
           <ul className="proj-legend" aria-hidden="true">
             <li><i className="proj-sw proj-sw--past" />Patrimoine</li>
             <li><i className="proj-sw proj-sw--proj" />Projection</li>
-            {rate !== null && <li><i className="proj-sw proj-sw--band" />Gains futurs</li>}
+            {ranged && <li><i className="proj-sw proj-sw--band" />Fourchette</li>}
           </ul>
           {headline && (
             <p className="proj-headline">
               <RichText parts={headline} currency={currency} />
             </p>
           )}
-          <Chip size="sm" variant={contributions.source === "pace" ? "neutral" : "violet"} className="proj-source">
-            {CONTRIBUTION_LABEL[contributions.source]}
-          </Chip>
+          <Hypotheses
+            members={hypMembers}
+            isFoyer={isFoyer}
+            real={real}
+            onReal={setReal}
+            onRate={onRate}
+            onApports={(id, v) => setApports((a) => ({ ...a, [id]: v }))}
+            paceItems={paceItems}
+            onPaceChange={onPaceChange}
+            currency={currency}
+          />
         </>
       )}
       <p className="u-note proj-implied">
@@ -166,8 +204,8 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
           <>
             Effet marché sur 12 mois :{" "}
             <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span>
-            {rate !== null && <> · hypothèse <Pct value={rate} ratio />/an</>}
-            {"\u00a0"}
+            {sharedRate !== null && <> · hypothèse <Pct value={sharedRate} ratio />/an</>}
+            {" "}
             <InfoTip label="Effet marché sur 12 mois" text={IMPLIED_INFO} />
           </>
         )}

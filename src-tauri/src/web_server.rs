@@ -76,6 +76,14 @@ struct SetPaceOverridePayload {
     account_id: String,
     month: String,
     included: bool,
+    /// Règle choisie à la main (lot D, P3) : chaque mois, chaque année, une fois.
+    #[serde(default)]
+    rule: Option<storage::PaceRule>,
+}
+
+#[derive(Deserialize)]
+struct SetAllocationTargetsPayload {
+    targets: Vec<storage::AllocationTarget>,
 }
 
 #[derive(Deserialize)]
@@ -665,8 +673,23 @@ async fn post_pace_override(
     Path(profile): Path<String>,
     Json(payload): Json<SetPaceOverridePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::ops::set_pace_override(&*ctx.store, &profile, &payload.account_id, &payload.month, payload.included)
-        .map_err(storage_err)?;
+    match payload.rule {
+        Some(rule) => storage::ops::set_pace_rule(&*ctx.store, &profile, &payload.account_id, &payload.month, rule),
+        None => storage::ops::set_pace_override(&*ctx.store, &profile, &payload.account_id, &payload.month, payload.included),
+    }
+    .map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+/// Allocation cible du profil (lot D, P5), remplacée en entier.
+async fn post_allocation_targets(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(payload): Json<SetAllocationTargetsPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::ops::set_allocation_targets(&*ctx.store, &profile, payload.targets).map_err(storage_err)?;
     Ok(Json(true))
 }
 
@@ -1348,6 +1371,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/property/{profile}/{id}", get(get_property_owners).put(put_property))
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/pace-override/{profile}", post(post_pace_override))
+        .route("/api/allocation-targets/{profile}", post(post_allocation_targets))
         .route("/api/ticker-zones/{profile}", post(post_ticker_zones))
         .route("/api/seen-insights/{profile}", get(get_seen_insights).post(post_seen_insights))
         .route("/api/projection-interest/{profile}", post(post_projection_interest))
@@ -2331,6 +2355,48 @@ mod tests {
         let (status, _) = call(owner_req("POST", "/api/ticker-zones/regis", r#"{"ticker":"DCAM.PA","zones":[]}"#)).await;
         assert_eq!(status, StatusCode::OK);
         assert!(t.store().load_data("regis").unwrap().ticker_zones.is_empty(), "liste vide : zones effacées");
+    }
+
+    #[tokio::test]
+    async fn allocation_targets_and_pace_rules_are_written_by_the_owner_only() {
+        let t = TestServer::new("lot-d-http");
+        known_profile(&t, "regis");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let body = r#"{"targets":[{"asset_class":"stocks","pct":60},{"asset_class":"money_market","pct":40}]}"#;
+        let (status, text) = call(owner_req("POST", "/api/allocation-targets/regis", body)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let (status, text) = call(get_as("/api/all/regis", &share.token)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(all["allocation"]["rebalance"].is_object(), "l'écart à la cible arrive avec la répartition");
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/allocation-targets/regis")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "lien en lecture seule");
+        let bad = r#"{"targets":[{"asset_class":"stocks","pct":60}]}"#;
+        assert_eq!(call(owner_req("POST", "/api/allocation-targets/regis", bad)).await.0, StatusCode::BAD_REQUEST, "pas 100 %");
+        let (status, _) = call(owner_req("POST", "/api/allocation-targets/regis", r#"{"targets":[]}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(t.store().load_data("regis").unwrap().allocation_targets.is_empty(), "liste vide : cible effacée");
+
+        let rule = r#"{"account_id":"pee","month":"2026-04","included":false,"rule":"yearly"}"#;
+        assert_eq!(call(owner_req("POST", "/api/pace-override/regis", rule)).await.0, StatusCode::OK);
+        let o = t.store().load_data("regis").unwrap().pace_overrides;
+        assert_eq!(o.len(), 1);
+        assert_eq!(o[0].effective_rule(), storage::PaceRule::Yearly);
     }
 
     #[tokio::test]

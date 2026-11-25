@@ -20,6 +20,7 @@ export function RichText({ parts, currency }: { parts: RichParts; currency?: str
             signed={p.signed}
             decimals={p.decimals}
             tone={p.tone}
+            compact={p.compact}
             className="ui-rich-num"
           />
         ),

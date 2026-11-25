@@ -8,7 +8,7 @@
 
 use super::model::{
     clean_profile_name, entry_key, set_account_envelope_in_memory, set_yearly_targets_in_memory, take_same_day_statements,
-    validate_profile_id, Account, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride,
+    validate_profile_id, Account, AllocationTarget, AppData, AssetClass, BadgeUnlock, BatchReport, Effect, Entry, EnvelopeType, Household, NewEntry, PaceOverride, PaceRule,
     Position, Profile, Property, PropertyUpdate, ShareTarget, ShareToken, SharesAt, StorageError, UltimateTarget, ZoneWeight,
 };
 use super::store::{write_with, Store};
@@ -572,7 +572,62 @@ pub fn set_pace_override(
     write_with(store, |uow| {
         let data = uow.data_mut(profile)?;
         data.pace_overrides.retain(|o| !(o.account_id == account_id && o.month == month));
-        data.pace_overrides.push(PaceOverride { account_id: account_id.to_string(), month: month.to_string(), included });
+        data.pace_overrides.push(PaceOverride { account_id: account_id.to_string(), month: month.to_string(), included, rule: None });
+        data.modified_at = Utc::now();
+        Ok(())
+    })
+}
+
+/// Règle choisie à la main pour un mois repéré du rythme (chaque mois, chaque
+/// année, une fois) ; remplace l'override de la même paire (compte, mois).
+/// Seul un choix fait à la main est stocké : la règle devinée se recalcule.
+pub fn set_pace_rule(
+    store: &dyn Store,
+    profile: &str,
+    account_id: &str,
+    month: &str,
+    rule: PaceRule,
+) -> Result<(), StorageError> {
+    if NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").is_err() {
+        return Err(StorageError::Invalid(format!("Mois invalide : {month}")));
+    }
+    write_with(store, |uow| {
+        let data = uow.data_mut(profile)?;
+        data.pace_overrides.retain(|o| !(o.account_id == account_id && o.month == month));
+        data.pace_overrides.push(PaceOverride {
+            account_id: account_id.to_string(),
+            month: month.to_string(),
+            included: rule == PaceRule::Monthly,
+            rule: Some(rule),
+        });
+        data.modified_at = Utc::now();
+        Ok(())
+    })
+}
+
+/// Allocation cible d'un profil, remplacée en entier ; une liste vide l'efface.
+/// Une part par classe, entre 0 et 100, hors immobilier (on ne vend pas un
+/// bien pour rééquilibrer), et un total de 100 %.
+pub fn set_allocation_targets(store: &dyn Store, profile: &str, targets: Vec<AllocationTarget>) -> Result<(), StorageError> {
+    let mut seen = std::collections::HashSet::new();
+    for t in &targets {
+        if !t.pct.is_finite() || !(0.0..=100.0).contains(&t.pct) {
+            return Err(StorageError::Invalid(format!("Part cible invalide : {}", t.pct)));
+        }
+        if t.asset_class == AssetClass::RealEstate {
+            return Err(StorageError::Invalid("L'immobilier n'a pas de part cible".into()));
+        }
+        if !seen.insert(t.asset_class) {
+            return Err(StorageError::Invalid("Une classe en double dans la cible".into()));
+        }
+    }
+    let total: f64 = targets.iter().map(|t| t.pct).sum();
+    if !targets.is_empty() && (total - 100.0).abs() > 0.05 {
+        return Err(StorageError::Invalid(format!("La cible doit faire 100 % (ici {total:.1} %)")));
+    }
+    write_with(store, |uow| {
+        let data = uow.data_mut(profile)?;
+        data.allocation_targets = targets.into_iter().filter(|t| t.pct > 0.0).collect();
         data.modified_at = Utc::now();
         Ok(())
     })
