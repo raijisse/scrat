@@ -52,6 +52,9 @@
   text-align: right;
   font-size: var(--fs-3);
 }
+.gb-effort {
+  margin-top: -4px;
+}
 .gb-sep {
   grid-column: 1 / -1;
   height: 1px;

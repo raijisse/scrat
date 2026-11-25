@@ -272,9 +272,14 @@ describe("intro et récap", () => {
   });
 
   it("tuiles = parts de la phrase récit (même arrondi), comptes ajoutés seulement s'il y en a", () => {
-    const b = { epargne: 927.4, ajoutes: 0, valorisation: 173.8, residu: 0, delta: 1101.2 };
+    const b = { epargne: 927.4, capitalRembourse: 0, ajoutes: 0, valorisation: 173.8, residu: 0, delta: 1101.2 };
     expect(recapTiles(b)).toEqual([{ key: "epargne", value: 927 }, { key: "marche", value: 174 }]);
     expect(recapTiles({ ...b, ajoutes: 500, delta: 1601.2 }).map((t) => t.key)).toEqual(["epargne", "marche", "ajoutes"]);
+  });
+
+  it("le prêt remboursé a sa tuile, à part de l'épargne versée", () => {
+    const b = { epargne: 600, capitalRembourse: 953.4, ajoutes: 0, valorisation: 120, residu: 0, delta: 1673.4 };
+    expect(recapTiles(b)).toEqual([{ key: "epargne", value: 600 }, { key: "pret", value: 953 }, { key: "marche", value: 120 }]);
   });
 
   it("récap : aucun capital remboursé sans échéance dans la période (CRD tenu entre deux relevés)", () => {
@@ -316,7 +321,7 @@ describe("intro et récap", () => {
   });
 
   it("quasi stable : moins de 0,1 % du patrimoine en mouvement brut (pas de barre pleine rouge pour −9 €)", () => {
-    const b = { epargne: 0, ajoutes: 0, valorisation: -9.2, residu: 0, delta: -9.2, start: 251150 };
+    const b = { epargne: 0, capitalRembourse: 0, ajoutes: 0, valorisation: -9.2, residu: 0, delta: -9.2, start: 251150 };
     expect(quasiStable(b)).toBe(true);
     // Mouvement brut : +1 000 € versés et −990 € de marché, ce n'est pas « stable ».
     expect(quasiStable({ ...b, epargne: 1000, valorisation: -990, delta: 10 })).toBe(false);

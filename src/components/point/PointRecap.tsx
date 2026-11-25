@@ -92,6 +92,8 @@ function RecordedSub({ step, values, isFoyer, names, currency }: {
   );
 }
 
+const RECAP_TILE_LABEL = { epargne: "Épargne versée", pret: "Prêt remboursé", marche: "Effet marché", ajoutes: "Comptes ajoutés" } as const;
+
 /** Récapitulatif : la phrase récit, la décomposition, ce qui a été enregistré, les objectifs. */
 export function PointRecap(p: Props) {
   const { breakdown: b, currency } = p;
@@ -133,7 +135,8 @@ export function PointRecap(p: Props) {
                 height={10}
                 label="Décomposition de la variation"
                 segments={[
-                  { value: parts.epargne, kind: "savings", label: "Épargne" },
+                  { value: parts.epargne, kind: "savings", label: "Épargne versée" },
+                  { value: parts.pret, kind: "savings2", label: "Prêt remboursé" },
                   { value: parts.ajoutes, kind: "added", label: "Comptes ajoutés" },
                   { value: parts.valorisation, kind: parts.valorisation < 0 ? "loss" : "gain", label: "Effet marché" },
                 ]}
@@ -157,7 +160,7 @@ export function PointRecap(p: Props) {
                   )}
                   <Card className="pt-eq-box">
                     <span className="label-micro">
-                      {t.key === "epargne" ? "Épargne" : t.key === "marche" ? "Effet marché" : "Comptes ajoutés"}
+                      {RECAP_TILE_LABEL[t.key]}
                     </span>
                     <Money
                       value={t.value}
@@ -168,19 +171,8 @@ export function PointRecap(p: Props) {
                       className="pt-eq-num"
                     />
                     <span className="pt-eq-sub">
-                      {t.key === "epargne" && (
-                        <>
-                          {countSaving === 0
-                            ? "aucun versement"
-                            : `versée sur ${countSaving} ${countSaving > 1 ? "comptes" : "compte"}`}
-                          {immo.rembourse > 0 && (
-                            <>
-                              {" "}
-                              + <Money value={immo.rembourse} currency={currency} /> de capital remboursé
-                            </>
-                          )}
-                        </>
-                      )}
+                      {t.key === "epargne" &&
+                        (countSaving === 0 ? "aucun versement" : `sur ${countSaving} ${countSaving > 1 ? "comptes" : "compte"}`)}
                       {t.key === "marche" && (
                         <>
                           cours, intérêts

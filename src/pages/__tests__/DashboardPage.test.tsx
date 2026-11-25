@@ -137,7 +137,7 @@ describe("Accueil — héros", () => {
     expect(norm(hero.textContent)).toContain("251 141");
   });
 
-  it("la variation de l'année est neutre et décomposée en trois parts (règle n° 1)", () => {
+  it("la variation de l'année est neutre et décomposée par nature, le prêt remboursé à part (règle n° 1)", () => {
     renderHome();
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
     expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
@@ -145,7 +145,8 @@ describe("Accueil — héros", () => {
     expect(hero.querySelector(".ui-delta-chip .money-pos")).toBeNull();
     expect(within(hero).getByText("depuis le 1er janvier 2026")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
-    expect(legend).toContain("Épargne versée20 754 €");
+    expect(legend).toContain("Épargne versée14 544 €");
+    expect(legend).toContain("Prêt remboursé6 210 €");
     expect(legend).toContain("Comptes ajoutés16 853 €");
     expect(legend).toContain("Valorisation+11 319 €");
   });

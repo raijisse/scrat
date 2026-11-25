@@ -32,6 +32,7 @@ import {
 import { buildInsights, unseenInsights } from "../utils/alerts";
 import { useForgetEndedInsights, useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
+import { savingsEffort } from "../utils/effort";
 import {
   apportsSeries,
   decompose,
@@ -68,7 +69,7 @@ export function DashboardPage() {
     allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
     currentProfile, ultimateTarget, currency, everLoaded, loading, reload, plans = [], dueOccurrences = [],
   } = app;
-  const { isFoyer, members, summaries } = useScope();
+  const { isFoyer, members, summaries, household } = useScope();
   const write = useWriteProfile();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
@@ -96,6 +97,13 @@ export function DashboardPage() {
   const { from, to } = homeWindow(period, today, firstDate);
   const b = useMemo(() => (history.length ? decompose(data, from, to) : null), [data, from, to, history.length]);
   const series = useMemo(() => (history.length >= 2 ? apportsSeries(data, from, to) : []), [data, from, to, history.length]);
+  // Vue foyer : l'effort de chacun (versé + prêt remboursé), rapporté aux revenus
+  // déclarés sur une année (2026, 12 mois) seulement : ce sont des revenus annuels.
+  const effort = useMemo(() => {
+    if (!b || !isFoyer || members.length < 2) return null;
+    const incomeOf = (id: string) => household?.declarants.find((d) => d.profile_id === id)?.taxable_income ?? null;
+    return { rows: savingsEffort(b, members, incomeOf), showPct: period === "YTD" || period === "1A" };
+  }, [b, isFoyer, members, household, period]);
   const events = useMemo(
     () => (b ? addedEvents(b, accounts, accountHistory, properties, propertyUpdates, loans, firstDate) : []),
     [b, accounts, accountHistory, properties, propertyUpdates, loans, firstDate],
@@ -306,7 +314,7 @@ export function DashboardPage() {
             onClose={() => setCascadeOpen(false)}
             title={<RichText parts={breakdownTitle(b, period)} currency={currency} />}
           >
-            <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} embedded />
+            <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} effort={effort} embedded />
           </Sheet>
         )}
         {overlays}
@@ -321,7 +329,7 @@ export function DashboardPage() {
       {hero}
       {dueCard}
       <div className="ui-grid ui-grid--split ui-grid--eqh">
-        {b && <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} className="ui-span-7" />}
+        {b && <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} effort={effort} className="ui-span-7" />}
         <div className={`ui-stack home-side ${b ? "ui-span-5" : "ui-span-12"}`}>
           <PointCta summary={point} names={memberNames} today={today} />
           <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} />

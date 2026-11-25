@@ -11,6 +11,8 @@ import { PageHeader } from "../components/ui";
 import { annualObjectives } from "../utils/objectives";
 import { livretStreams } from "../utils/livrets";
 import { todayLocalIso } from "../utils/dates";
+import { decompose } from "../utils/growth";
+import { savingsEffort } from "../utils/effort";
 import { withPlans } from "../utils/plans";
 import "./ObjectifsPage.css";
 
@@ -24,7 +26,7 @@ export function ObjectifsPage() {
     ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, currency, projectionInterestEnabled,
     projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload, plans = [], allPositions = [],
   } = useAppData();
-  const { isFoyer, members } = useScope();
+  const { isFoyer, members, household } = useScope();
   const write = useWriteProfile();
   const year = new Date().getFullYear();
   const memberData = useMemberData(isFoyer ? members.map((m) => m.id) : []);
@@ -37,6 +39,13 @@ export function ObjectifsPage() {
     () => ({ history, accounts, entries, account_history: accountHistory, properties, property_updates: propertyUpdates, loans }),
     [history, accounts, entries, accountHistory, properties, propertyUpdates, loans],
   );
+  // Vue foyer : l'effort d'épargne de chacun depuis le 1er janvier (lot E).
+  const effort = useMemo(() => {
+    if (!isFoyer || members.length < 2 || history.length === 0) return null;
+    const b = decompose(trendData, `${year}-01-01`, todayLocalIso());
+    const incomeOf = (id: string) => household?.declarants.find((d) => d.profile_id === id)?.taxable_income ?? null;
+    return savingsEffort(b, members, incomeOf);
+  }, [isFoyer, members, history.length, trendData, year, household]);
   const rate = projectionInterestEnabled && projectionInterestRate > 0 ? projectionInterestRate : null;
   // Les plans actifs d'un compte remplacent son rythme moyen dans toutes les projections de la page.
   const planned = useMemo(() => withPlans(projection, plans, todayLocalIso(), allPositions), [projection, plans, allPositions]);
@@ -88,7 +97,7 @@ export function ObjectifsPage() {
           )}
         </div>
         <div className="ui-span-5">
-          <AnnualTargetCard total={summary.total} currency={currency} year={year} />
+          <AnnualTargetCard total={summary.total} currency={currency} year={year} effort={effort} />
         </div>
       </div>
       <ProjectionCard
