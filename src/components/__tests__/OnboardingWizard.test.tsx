@@ -104,10 +104,10 @@ describe("OnboardingWizard", () => {
 
   it("shows a step indicator and a Précédent button that goes back", () => {
     renderWizard();
-    expect(screen.getByText("1 / 4")).toBeInTheDocument();
+    expect(screen.getByText("1 / 5")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Précédent/i })).toBeNull();
     start();
-    expect(screen.getByText("2 / 4")).toBeInTheDocument();
+    expect(screen.getByText("2 / 5")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Précédent/i }));
     expect(screen.getByText(/Bienvenue/i)).toBeInTheDocument();
   });
@@ -179,7 +179,75 @@ describe("OnboardingWizard", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_household", expect.anything()));
     const hh = (invokeMock.mock.calls.find((c) => c[0] === "set_household")![1] as { household: Household }).household;
     expect(hh.declarants.map((d) => d.profile_id)).toEqual(["alice", "sam"]);
+    expect(await screen.findByRole("heading", { name: "Ton logement" })).toBeInTheDocument();
+  });
+
+  const toHome = () => {
+    start();
+    fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));      // accounts → foyer
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // foyer → logement
+  };
+
+  it("logement : « Passer » en un geste, sans rien écrire", () => {
+    renderWizard();
+    toHome();
+    expect(screen.getByRole("heading", { name: "Ton logement" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    expect(screen.getByRole("heading", { name: "Objectif long terme" })).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("add_property", expect.anything());
+  });
+
+  it("logement seul : le bien (résidence principale) et son estimation du jour, restant dû nul", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "add_property" ? { id: "home" } : []));
+    renderWizard();
+    toHome();
+    // Seul dans le foyer : pas de parts à saisir.
+    expect(screen.queryByLabelText(/Part de/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Valeur aujourd'hui"), { target: { value: "320 000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer le logement" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_property", {
+      label: "Résidence principale", purchasePrice: 320000, owners: [{ profile_id: "alice", share: 1 }], purchaseDate: null, usage: "principale",
+    }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("apply_operation", {
+      ops: [{ kind: "property_valuation", date: todayLocalIso(), estimated_value: 320000, crd: 0, targets: [{ profile_id: "alice", property_id: "home" }] }],
+    }));
+    expect(invokeMock).not.toHaveBeenCalledWith("add_loan", expect.anything());
     expect(await screen.findByRole("heading", { name: "Objectif long terme" })).toBeInTheDocument();
+  });
+
+  it("logement à deux avec un prêt : parts de chacun, prêt sur les deux copies, restant dû par l'échéancier", async () => {
+    appData = {
+      ...appData,
+      profiles: [ALICE, { id: "sam", name: "Sam", color: "#000" }],
+      households: [{ id: "f", label: "Foyer", parts: 2, declarants: [{ profile_id: "alice", taxable_income: 0 }, { profile_id: "sam", taxable_income: 0 }] }],
+    } as typeof appData;
+    invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string }) => {
+      if (cmd === "add_property") return { id: "home" };
+      if (cmd === "get_all_data" && args?.profileId === "sam") return { properties: [{ id: "home-sam", label: "Résidence principale", purchase_price: 300000, share: 0.5 }] };
+      if (cmd === "add_loan") return { id: "loan" };
+      return [];
+    });
+    renderWizard();
+    toHome();
+    fireEvent.change(screen.getByLabelText("Valeur aujourd'hui"), { target: { value: "320 000" } });
+    fireEvent.change(screen.getByLabelText("Prix d'achat"), { target: { value: "300 000" } });
+    fireEvent.change(screen.getByLabelText("Part de Alice (%)"), { target: { value: "50" } });
+    fireEvent.change(screen.getByLabelText("Part de Sam (%)"), { target: { value: "50" } });
+    fireEvent.change(screen.getByLabelText("Montant emprunté"), { target: { value: "250 000" } });
+    fireEvent.change(screen.getByLabelText("Taux annuel (%)"), { target: { value: "3,2" } });
+    fireEvent.change(screen.getByLabelText("Première échéance"), { target: { value: "2022-02-05" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer le logement" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_property", expect.objectContaining({
+      purchasePrice: 300000, owners: [{ profile_id: "alice", share: 0.5 }, { profile_id: "sam", share: 0.5 }],
+    })));
+    const targets = [{ profile_id: "alice", property_id: "home" }, { profile_id: "sam", property_id: "home-sam" }];
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("add_loan", {
+      loan: expect.objectContaining({ principal: 250000, annual_rate: 0.032, duration_months: 300, first_payment_date: "2022-02-05", start_date: "2022-01-05" }),
+      targets, insurance: [],
+    }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("apply_operation", {
+      ops: [{ kind: "property_valuation", date: todayLocalIso(), estimated_value: 320000, targets }],
+    }));
   });
 
   it("skipping through foyer and objective calls onDone", async () => {
@@ -187,7 +255,8 @@ describe("OnboardingWizard", () => {
     renderWizard(onDone);
     start();
     fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));      // accounts → foyer
-    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // foyer → objective
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // foyer → logement
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // logement → objective
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));        // objective → done
     await waitFor(() => expect(onDone).toHaveBeenCalled());
   });
@@ -198,7 +267,8 @@ describe("OnboardingWizard", () => {
     start();
     fireEvent.click(screen.getByRole("button", { name: /Continuer/i }));
     fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
-    fireEvent.change(screen.getByLabelText(/Montant/i), { target: { value: "500 000" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Passer$/i }));
+    fireEvent.change(screen.getByLabelText(/Montant visé/i), { target: { value: "500 000" } });
     fireEvent.click(screen.getByRole("button", { name: /Terminer/i }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_ultimate_target", expect.objectContaining({ amount: 500000 })));
     await waitFor(() => expect(onDone).toHaveBeenCalled());

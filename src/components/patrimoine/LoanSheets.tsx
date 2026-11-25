@@ -105,6 +105,61 @@ function InsuranceFieldset({ draft, onDraft, withDate, optional }: { draft: Insu
 
 // ─── Prêt ────────────────────────────────────────────────────────────────────
 
+/** Les conditions d'un prêt : montant, taux, durée, dates. `withStart` faux
+ *  (accueil) : seule la première échéance est demandée, le déblocage la
+ *  précède d'un mois. */
+export function LoanTermsFields({ draft, set, withStart = true }: { draft: LoanDraft; set: (patch: Partial<LoanDraft>) => void; withStart?: boolean }) {
+  const first = (
+    <label className="pat-field">
+      <span>Première échéance</span>
+      <input
+        className="ui-input" type="date" value={draft.first} min={withStart ? draft.start : undefined}
+        onChange={(e) => set(withStart ? { first: e.target.value, firstTouched: true } : { first: e.target.value, firstTouched: true, start: e.target.value && addMonths(e.target.value, -1) })}
+      />
+    </label>
+  );
+  return (
+    <>
+      <div className="pat-row2">
+        <label className="pat-field">
+          <span>Montant emprunté</span>
+          <AmountInput className="ui-input" value={draft.principal} onChange={(raw) => set({ principal: raw })} placeholder="ex. 200 000" data-autofocus={withStart || undefined} />
+        </label>
+        <label className="pat-field">
+          <span>Taux annuel (%)</span>
+          <AmountInput className="ui-input" value={draft.rate} onChange={(raw) => set({ rate: raw })} placeholder="ex. 3,5 · 0 pour un PTZ" />
+        </label>
+      </div>
+      <div className="pat-row2 loan-row-keep">
+        <label className="pat-field">
+          <span>Durée</span>
+          <AmountInput className="ui-input" value={draft.duration} onChange={(raw) => set({ duration: raw })} />
+        </label>
+        <div className="pat-field">
+          <span>Unité</span>
+          <Segmented<"ans" | "mois">
+            label="Unité de la durée"
+            variant="ui"
+            block
+            value={draft.unit}
+            onChange={(unit) => set({ unit })}
+            options={[{ value: "ans", label: "Ans" }, { value: "mois", label: "Mois" }]}
+          />
+        </div>
+      </div>
+      {withStart ? (
+        <div className="pat-row2">
+          <label className="pat-field">
+            <span>Déblocage des fonds</span>
+            <input className="ui-input" type="date" value={draft.start} onChange={(e) => set({ start: e.target.value })} />
+          </label>
+          {first}
+        </div>
+      ) : first}
+    </>
+  );
+}
+
 /** Ajouter un prêt (avec son assurance de départ) ou en modifier les conditions. */
 export function LoanFormSheet({
   profileId, propertyId, propertyLabel, loan, coOwnerIds, currency, onClose, onSaved,
@@ -204,43 +259,7 @@ export function LoanFormSheet({
           onChange={(kind) => set({ kind })}
           options={[{ value: "amortissable", label: "Amortissable" }, { value: "in_fine", label: "In fine" }]}
         />
-        <div className="pat-row2">
-          <label className="pat-field">
-            <span>Montant emprunté</span>
-            <AmountInput className="ui-input" value={draft.principal} onChange={(raw) => set({ principal: raw })} placeholder="ex. 200 000" data-autofocus />
-          </label>
-          <label className="pat-field">
-            <span>Taux annuel (%)</span>
-            <AmountInput className="ui-input" value={draft.rate} onChange={(raw) => set({ rate: raw })} placeholder="ex. 3,5 · 0 pour un PTZ" />
-          </label>
-        </div>
-        <div className="pat-row2 loan-row-keep">
-          <label className="pat-field">
-            <span>Durée</span>
-            <AmountInput className="ui-input" value={draft.duration} onChange={(raw) => set({ duration: raw })} />
-          </label>
-          <div className="pat-field">
-            <span>Unité</span>
-            <Segmented<"ans" | "mois">
-              label="Unité de la durée"
-              variant="ui"
-              block
-              value={draft.unit}
-              onChange={(unit) => set({ unit })}
-              options={[{ value: "ans", label: "Ans" }, { value: "mois", label: "Mois" }]}
-            />
-          </div>
-        </div>
-        <div className="pat-row2">
-          <label className="pat-field">
-            <span>Déblocage des fonds</span>
-            <input className="ui-input" type="date" value={draft.start} onChange={(e) => set({ start: e.target.value })} />
-          </label>
-          <label className="pat-field">
-            <span>Première échéance</span>
-            <input className="ui-input" type="date" value={draft.first} min={draft.start} onChange={(e) => set({ first: e.target.value, firstTouched: true })} />
-          </label>
-        </div>
+        <LoanTermsFields draft={draft} set={set} />
         <div className="pat-row2">
           <label className="pat-field">
             <span>Différé (mois)</span>

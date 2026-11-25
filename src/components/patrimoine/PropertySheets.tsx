@@ -66,7 +66,7 @@ export function useChecked(draft: Draft, members: string[]) {
 }
 
 export function Fields({
-  id, draft, onDraft, total, message, onSubmit, children, priceLabel = "Prix d'achat",
+  id, draft, onDraft, total, message, onSubmit, children, lead, owners = true, priceLabel = "Prix d'achat",
 }: {
   id: string;
   draft: Draft;
@@ -75,6 +75,10 @@ export function Fields({
   message: string | null;
   onSubmit: (e: FormEvent) => void;
   children?: ReactNode;
+  /** Sous le nom (l'accueil y met la valeur du jour). */
+  lead?: ReactNode;
+  /** Faux : pas de parts à saisir (un seul membre dans le foyer). */
+  owners?: boolean;
   priceLabel?: string;
 }) {
   return (
@@ -86,6 +90,7 @@ export function Fields({
           value={draft.label} onChange={(e) => onDraft({ ...draft, label: e.target.value })}
         />
       </label>
+      {lead}
       <div className="pat-row2">
         <label className="pat-field">
           <span>{priceLabel}</span>
@@ -103,7 +108,7 @@ export function Fields({
           {(Object.keys(USAGE_LABELS) as PropertyUsage[]).map((u) => <option key={u} value={u}>{USAGE_LABELS[u]}</option>)}
         </select>
       </label>
-      {draft.rows ? <PropertyOwnersEditor rows={draft.rows} total={total} onChange={(rows) => onDraft({ ...draft, rows })} /> : <p className="pat-field-hint">…</p>}
+      {!owners ? null : draft.rows ? <PropertyOwnersEditor rows={draft.rows} total={total} onChange={(rows) => onDraft({ ...draft, rows })} /> : <p className="pat-field-hint">…</p>}
       {message && <p className="pat-field-error" role="alert">{message}</p>}
       {children}
     </form>
