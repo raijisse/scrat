@@ -500,3 +500,39 @@
     width: 100%;
   }
 }
+
+/* ─── Déclaration de printemps ─────────────────────────────────────────────
+   Une case par ligne : « 6NS  Camille  600 € ». Au-delà du téléphone, les
+   lignes se suivent sur la largeur de la carte. */
+.fisc-decl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fisc-decl-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.fisc-decl-box {
+  font-family: var(--font-num);
+  font-size: var(--fs-2);
+  letter-spacing: var(--ls-num);
+  color: var(--text-tertiary);
+}
+.fisc-decl-who {
+  color: var(--text-bright);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 599px) {
+  .fisc-decl {
+    flex-direction: column;
+  }
+  .fisc-decl-val {
+    margin-left: auto;
+  }
+}

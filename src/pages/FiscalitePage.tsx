@@ -14,13 +14,14 @@ import { HouseholdModal, type HouseholdFocus } from "../components/HouseholdModa
 import { PrivacyToggle } from "../components/PrivacyToggle";
 import { Button, Card, CardHeader, InsightList, PageHeader } from "../components/ui";
 import { CeilingsCard } from "../components/fiscal/CeilingsCard";
+import { DeclarationCard } from "../components/fiscal/DeclarationCard";
 import { DeadlinesCard } from "../components/fiscal/DeadlinesCard";
 import { ExitTaxCard } from "../components/fiscal/ExitTaxCard";
 import { FiscalKpis } from "../components/fiscal/FiscalKpis";
 import { FoyerSummaryCard, HouseholdSharesCard } from "../components/fiscal/HouseholdCards";
 import { PerTaxCard } from "../components/fiscal/PerTaxCard";
 import {
-  ceilingRows, deadlines, exitTax, exitTaxByType, householdShares, notOpened,
+  ceilingRows, deadlines, declarationModel, exitTax, exitTaxByType, householdShares, notOpened,
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
 import { FISCALITE_CARD, readFoyerField } from "../components/shell/routes";
@@ -80,6 +81,7 @@ export function FiscalitePage() {
   const items = deadlines(data, members, today, isFoyer);
   const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
   const tl = timeline(items, today, hasPer);
+  const declaration = declarationModel(data, household, members, profiles, today);
   const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles, profileId: profileId || undefined });
   // « Tout voir » garde tout ; ouvrir une alerte ici la retire aussi de l'accueil.
   const { markSeen } = useSeenInsights();
@@ -154,6 +156,8 @@ export function FiscalitePage() {
         onEditHousehold={openEditor}
         householdWide={!isFoyer && (household?.declarants.length ?? 0) > 1}
       />
+
+      {declaration && <DeclarationCard model={declaration} currency={currency} />}
 
       <div className="ui-grid ui-grid--eqh ui-grid--split">
         <CeilingsCard
