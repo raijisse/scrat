@@ -81,6 +81,13 @@ export const DEMO_PROPERTIES: DemoProperty[] = [
   },
 ];
 
+/** L'acompte LVMH de décembre 2026 sur le CTO de Sam (5,50 € brut × 3 parts) :
+ *  il tombe après le dernier relevé du compte ; faire le point le reconnaît,
+ *  net du PFU, au lieu de le compter comme un versement (S4). */
+export const DEMO_DIVIDENDS: DemoSeed["dividends"] = [
+  { profile_id: "sam", account_id: "cto", ticker: "MC.PA", date: "2026-12-02", amount: 16.5 },
+];
+
 /** Charge les données à part du bundle principal (un chunk par profil). */
 export async function loadDemoSeed(): Promise<DemoSeed> {
   const [camille, sam] = await Promise.all([
@@ -96,5 +103,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
     loans: DEMO_LOANS,
     plans: DEMO_PLANS,
     properties: DEMO_PROPERTIES,
+    dividends: DEMO_DIVIDENDS,
   };
 }
