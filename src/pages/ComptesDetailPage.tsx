@@ -27,8 +27,8 @@ import {
   maturityOf, perfViewOf, versedNet, type PerfView,
 } from "../utils/accountRows";
 import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts, versedUnknown } from "../utils/exitTax";
-import { lossCarryForward, realizedByAccount } from "../utils/realized";
-import { taxGroups } from "../utils/foyerFiscal";
+import { lossCarryForward, lossOpening, realizedByAccount } from "../utils/realized";
+import { taxGroups, unitOf } from "../utils/foyerFiscal";
 import { taxFreeWithdrawal } from "../utils/avAllowance";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { euroFundRate, incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
@@ -342,7 +342,10 @@ export function ComptesDetailPage() {
     const r = realizedByAccount([account], app.operations ?? [], year, app.allPositions).get(id);
     // Le report vit dans le foyer fiscal du titulaire : en couple, le sien seul.
     const sameTaxHousehold = taxGroups(app.accounts, app.households).find((g) => g.accounts.some((a) => a.id === id))?.accounts ?? app.accounts;
-    const carry = lossCarryForward(sameTaxHousehold, app.operations ?? [], +year, app.allPositions);
+    // Avec le report de l'avis d'impôt saisi dans le foyer (ventes d'avant le journal).
+    const unit = ownerId ? unitOf(app.households, ownerId) : null;
+    const opening = unit ? lossOpening(unit.declarants, +year) : null;
+    const carry = lossCarryForward(sameTaxHousehold, app.operations ?? [], +year, app.allPositions, opening);
     if (r || carry > 0) {
       const subs = [
         r && r.dividends > 0 && <span key="d">dividendes <Money value={r.dividends} currency={app.currency} /></span>,

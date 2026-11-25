@@ -1166,6 +1166,14 @@ fn lot_a_fields_persist(h: &dyn Harness) {
     let loaded = h.reopen().households().unwrap().households;
     let years: Vec<_> = loaded[0].declarants.iter().map(|d| d.ceiling_year).collect();
     assert_eq!(years, [Some(2027), Some(2026), None]);
+
+    // Moins-values en report de l'avis d'impôt, avec leur année.
+    hh.declarants[0].loss_carry = Some(1_250.5);
+    hh.declarants[0].loss_carry_year = Some(2026);
+    ops::set_household(s, hh).unwrap();
+    let loaded = h.reopen().households().unwrap().households;
+    let carry: Vec<_> = loaded[0].declarants.iter().map(|d| (d.loss_carry, d.loss_carry_year)).collect();
+    assert_eq!(carry, [(Some(1_250.5), Some(2026)), (None, None), (None, None)]);
 }
 
 fn households_and_shares_persist(h: &dyn Harness) {

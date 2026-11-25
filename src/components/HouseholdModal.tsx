@@ -52,6 +52,8 @@ interface FormProps {
   onDeleted?: () => void;
   /** Champ qui prend le focus (alerte « À compléter » ou « Avis d'impôt »). */
   focus?: HouseholdFocus;
+  /** Déclarants qui ont un compte-titres : le champ des moins-values en report. */
+  ctoHolders?: string[];
 }
 
 /**
@@ -66,7 +68,7 @@ const CEILING_INFO =
 const PARTS_INFO =
   "1 par adulte, ½ pour chacun des deux premiers enfants, 1 à partir du troisième. À corriger si ta situation diffère (parent isolé, invalidité…).";
 
-export function HouseholdForm({ profiles, household, formId, onSaved, preselect, onDeleted, focus }: FormProps) {
+export function HouseholdForm({ profiles, household, formId, onSaved, preselect, onDeleted, focus, ctoHolders = [] }: FormProps) {
   const offline = useOffline();
   const decl = household?.declarants ?? [];
   const initialPicked = decl.length ? decl.map((d) => d.profile_id) : (preselect ?? []);
@@ -96,6 +98,14 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
   const storedYear = Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_year ?? LEGACY_CEILING_YEAR]));
   const [ceilingTouched, setCeilingTouched] = useState<Record<string, boolean>>({});
   const yearOf = (id: string) => (ceilingTouched[id] || storedYear[id] == null ? thisYear : storedYear[id]);
+  // Moins-values en report de l'avis : un montant modifié vaut au 1er janvier de cette année.
+  const [lossCarry, setLossCarry] = useState<Record<string, string>>(
+    Object.fromEntries(decl.map((d) => [d.profile_id, d.loss_carry != null ? fmtNumber(d.loss_carry) : ""])),
+  );
+  const storedLossYear = Object.fromEntries(decl.map((d) => [d.profile_id, d.loss_carry_year ?? null]));
+  const [lossTouched, setLossTouched] = useState<Record<string, boolean>>({});
+  const lossYearOf = (id: string) => (lossTouched[id] || storedLossYear[id] == null ? thisYear : storedLossYear[id]);
+  const showLoss = (id: string) => ctoHolders.includes(id) || storedLossYear[id] != null;
   // Un couple qui se déclare ensemble mutualise par défaut ; null = pas encore choisi.
   const [mutualizeChoice, setMutualize] = useState<boolean | null>(household ? !!household.mutualize_ceilings : null);
   const mutualize = mutualizeChoice ?? true;
@@ -165,6 +175,8 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         ceiling_amount: modeOf(id) === "exact" && ceilingAmount[id]?.trim() ? num(ceilingAmount[id]) : null,
         ceiling_year: modeOf(id) === "exact" && ceilingAmount[id]?.trim() ? yearOf(id) : null,
         ...(separate && { children: kidsOf(id) }),
+        // Vide : rien d'envoyé, l'enregistrement du foyer efface le report.
+        ...(lossCarry[id]?.trim() && { loss_carry: num(lossCarry[id]), loss_carry_year: lossYearOf(id) }),
       })),
       // En couple : pas de mutualisation (case 6QR), chacun ses parts.
       mutualize_ceilings: pickedIds.length >= 2 && !separate && mutualize,
@@ -269,6 +281,24 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                     </>
                   )}
                 </div>
+                {showLoss(p.id) && (
+                  <Field label={`Moins-values en report au 1er janv. ${lossYearOf(p.id)}`} htmlFor={`${uid}-loss-${p.id}`}>
+                    <span className="hh-amount">
+                      <AmountInput
+                        id={`${uid}-loss-${p.id}`}
+                        className="ui-input"
+                        aria-label={`Moins-values en report de ${p.name} au 1er janv. ${lossYearOf(p.id)}`}
+                        placeholder="0"
+                        value={lossCarry[p.id] ?? ""}
+                        onChange={(raw) => {
+                          setLossCarry({ ...lossCarry, [p.id]: raw });
+                          setLossTouched({ ...lossTouched, [p.id]: true });
+                        }}
+                      />
+                      <span className="hh-cur" aria-hidden="true">€</span>
+                    </span>
+                  </Field>
+                )}
                 {separate && (
                   <div className="hh-row">
                     <Field label="Enfants à charge" htmlFor={`${uid}-kids-${p.id}`}>
@@ -394,11 +424,13 @@ interface Props {
   preselect?: string[];
   /** Champ qui prend le focus à l'ouverture. */
   focus?: HouseholdFocus;
+  /** Déclarants qui ont un compte-titres. */
+  ctoHolders?: string[];
 }
 
 /** « Modifier le foyer » : le formulaire dans une feuille (bas d'écran sur
  *  téléphone, modale centrée au-delà). Monté par le parent quand il s'ouvre. */
-export function HouseholdModal({ profiles, household, onClose, onSaved, preselect, focus }: Props) {
+export function HouseholdModal({ profiles, household, onClose, onSaved, preselect, focus, ctoHolders }: Props) {
   const offline = useOffline();
   const formId = useId();
   const done = () => {
@@ -421,7 +453,7 @@ export function HouseholdModal({ profiles, household, onClose, onSaved, preselec
         </>
       }
     >
-      <HouseholdForm profiles={profiles} household={household} preselect={preselect} formId={formId} onSaved={done} onDeleted={done} focus={focus} />
+      <HouseholdForm profiles={profiles} household={household} preselect={preselect} formId={formId} onSaved={done} onDeleted={done} focus={focus} ctoHolders={ctoHolders} />
     </Sheet>
   );
 }

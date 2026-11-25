@@ -21,7 +21,7 @@ import { FiscalKpis } from "../components/fiscal/FiscalKpis";
 import { FoyerSummaryCard, HouseholdSharesCard } from "../components/fiscal/HouseholdCards";
 import { PerTaxCard } from "../components/fiscal/PerTaxCard";
 import {
-  ceilingRows, deadlines, declarationModel, exitTax, exitTaxByType, householdShares, notOpened,
+  ceilingRows, deadlines, declarationModel, exitTax, exitTaxByType, householdShares, notOpened, ownerOf,
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
 import { FISCALITE_CARD, readFoyerField } from "../components/shell/routes";
@@ -221,6 +221,7 @@ export function FiscalitePage() {
           household={foyer}
           preselect={members.map((m) => m.id)}
           focus={focus}
+          ctoHolders={data.accounts.filter((a) => a.envelope_type === "cto").map((a) => ownerOf(a.id, members))}
           onClose={() => setEditing(false)}
           onSaved={() => void reload()}
         />

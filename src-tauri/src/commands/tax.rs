@@ -64,6 +64,9 @@ pub fn validate_household(h: &Household) -> Result<(), String> {
                 }
             }
         }
+        if d.loss_carry.is_some_and(|x| x < 0.0) {
+            return Err("moins-values en report négatives".to_string());
+        }
     }
     Ok(())
 }
@@ -85,4 +88,24 @@ pub fn compute_all_ceilings(store: &dyn Store) -> Result<Vec<CeilingStatus>, Sto
     let data = load_declarant_data(store, &households);
     let year = Local::now().year();
     Ok(households.iter().flat_map(tax_units).map(|u| ceiling_status(&u, &data, year)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_household;
+    use crate::storage::{Declarant, Household};
+
+    #[test]
+    fn negative_loss_carry_is_refused() {
+        let mut h = Household {
+            id: "f".into(),
+            parts: 1.0,
+            declarants: vec![Declarant { profile_id: "a".into(), taxable_income: 30_000.0, ..Default::default() }],
+            ..Default::default()
+        };
+        h.declarants[0].loss_carry = Some(800.0);
+        assert!(validate_household(&h).is_ok());
+        h.declarants[0].loss_carry = Some(-1.0);
+        assert_eq!(validate_household(&h).unwrap_err(), "moins-values en report négatives");
+    }
 }

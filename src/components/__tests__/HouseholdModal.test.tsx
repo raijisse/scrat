@@ -111,6 +111,37 @@ describe("HouseholdModal", () => {
     expect(args.household.mutualize_ceilings).toBe(false);
   });
 
+  it("moins-values en report : le champ des titulaires d'un CTO ou d'un report saisi, gardé avec son année", async () => {
+    const calls: unknown[] = [];
+    setInvokeImpl((cmd: string, args?: unknown) => { calls.push([cmd, args]); return Promise.resolve(true); });
+    const onSaved = vi.fn();
+    const household: Household = {
+      id: "f", label: "Foyer", parts: 2, children: 0,
+      declarants: [
+        { profile_id: "regis", taxable_income: 40000, loss_carry: 1200, loss_carry_year: 2025 },
+        { profile_id: "eva", taxable_income: 30000 },
+      ],
+    };
+    const { unmount } = render(<HouseholdModal profiles={profiles} household={household} onClose={() => {}} onSaved={onSaved} />);
+    expect(screen.getByLabelText("Moins-values en report de Régis au 1er janv. 2025")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Moins-values en report de Eva/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const [, args] = calls[0] as [string, { household: Household }];
+    expect(args.household.declarants[0]).toMatchObject({ loss_carry: 1200, loss_carry_year: 2025 });
+    expect(args.household.declarants[1]).not.toHaveProperty("loss_carry");
+    unmount();
+
+    // Titulaire d'un CTO : le champ s'ouvre ; un montant saisi vaut au 1er janvier de cette année.
+    render(<HouseholdModal profiles={profiles} household={household} ctoHolders={["eva"]} onClose={() => {}} onSaved={onSaved} />);
+    const year = new Date().getFullYear();
+    fireEvent.change(screen.getByLabelText(`Moins-values en report de Eva au 1er janv. ${year}`), { target: { value: "350" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(calls.length).toBe(2));
+    const [, again] = calls[1] as [string, { household: Household }];
+    expect(again.household.declarants[1]).toMatchObject({ loss_carry: 350, loss_carry_year: year });
+  });
+
   it("reste ouverte et affiche le refus du serveur", async () => {
     setInvokeImpl(() => Promise.reject("revenu imposable négatif"));
     const onClose = vi.fn();

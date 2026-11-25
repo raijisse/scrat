@@ -445,6 +445,9 @@ export interface Declarant {
   ceiling_year?: number | null;
   /** Couple « en couple » : enfants rattachés à ce déclarant (ses parts). */
   children?: number | null;
+  /** Moins-values en report au 1er janvier de `loss_carry_year` (avis d'impôt). */
+  loss_carry?: number | null;
+  loss_carry_year?: number | null;
 }
 
 /** Mariés ou pacsés : imposition commune. En couple : un foyer fiscal chacun

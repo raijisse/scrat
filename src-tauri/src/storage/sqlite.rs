@@ -459,7 +459,10 @@ CREATE TABLE seen_insights (
 /// - `accounts.abroad` : compte tenu hors de France (formulaire 3916) ; 0 partout avant ;
 /// - `household_declarants.ceiling_year` : année des versements que plafonne
 ///   `ceiling_amount` ; un plafond déjà saisi prend 2026, l'année où il l'a été ;
-/// - `profiles.birth_year` : année de naissance, facultative (PER après 70 ans).
+/// - `profiles.birth_year` : année de naissance, facultative (PER après 70 ans) ;
+/// - `household_declarants.loss_carry`, `loss_carry_year` : moins-values en
+///   report au 1er janvier d'une année, lues sur l'avis d'impôt (NULL : aucune
+///   saisie, le report vient du seul journal des opérations).
 ///
 /// Lot B (patrimoine et accueil) :
 /// - `properties.purchase_date`, `properties.usage` : date d'achat et usage
@@ -493,6 +496,8 @@ const DDL_V7: &str = r#"
 ALTER TABLE accounts ADD COLUMN abroad INTEGER NOT NULL DEFAULT 0 CHECK (abroad IN (0, 1));
 ALTER TABLE household_declarants ADD COLUMN ceiling_year INTEGER;
 UPDATE household_declarants SET ceiling_year = 2026 WHERE ceiling_amount IS NOT NULL;
+ALTER TABLE household_declarants ADD COLUMN loss_carry REAL CHECK (loss_carry IS NULL OR loss_carry >= 0);
+ALTER TABLE household_declarants ADD COLUMN loss_carry_year INTEGER;
 ALTER TABLE profiles ADD COLUMN birth_year INTEGER;
 ALTER TABLE properties ADD COLUMN purchase_date TEXT;
 ALTER TABLE properties ADD COLUMN usage TEXT;
@@ -1516,7 +1521,8 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
     let mut declarants: HashMap<String, Vec<Declarant>> = HashMap::new();
     {
         let mut stmt = c.prepare_cached(
-            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount, ceiling_year, children
+            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount, ceiling_year, children,
+                    loss_carry, loss_carry_year
              FROM household_declarants ORDER BY household_id, ord",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -1529,6 +1535,8 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
                     ceiling_amount: r.get(4)?,
                     ceiling_year: r.get(5)?,
                     children: r.get(6)?,
+                    loss_carry: r.get(7)?,
+                    loss_carry_year: r.get(8)?,
                 },
             ))
         })?;
@@ -1925,8 +1933,8 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
     )?;
     let mut declarant = tx.prepare_cached(
         "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount,
-             ceiling_year, children)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             ceiling_year, children, loss_carry, loss_carry_year)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
     for (ord, h) in hh.households.iter().enumerate() {
         household.execute(params![
@@ -1949,6 +1957,8 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
                 d.ceiling_amount,
                 d.ceiling_year,
                 d.children,
+                d.loss_carry,
+                d.loss_carry_year,
             ])?;
         }
     }
@@ -2222,7 +2232,7 @@ mod tests {
             ("badges", "profile_id badge_id unlocked_at"),
             ("config", "id web_token port"),
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
-            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount ceiling_year children"),
+            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount ceiling_year loss_carry loss_carry_year children"),
             ("households", "id ord label parts mutualize_ceilings modified_at children status"),
             ("loan_adjustments", "profile_id id ord loan_id date outstanding modified_at"),
             ("loan_insurance_periods", "profile_id id ord loan_id start_date label mode monthly annual_rate modified_at"),

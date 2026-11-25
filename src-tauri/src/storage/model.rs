@@ -707,6 +707,12 @@ pub struct Declarant {
     /// enfants sont ceux du foyer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<u32>,
+    /// Moins-values en report au 1er janvier de `loss_carry_year`, lues sur
+    /// l'avis d'impôt : celles d'avant le journal des opérations (realized.ts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_carry: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_carry_year: Option<i32>,
 }
 
 /// Année prêtée à un plafond PER saisi avant que l'année soit enregistrée.

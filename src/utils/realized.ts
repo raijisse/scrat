@@ -1,4 +1,4 @@
-import type { Account, OperationRecord, Portfolio, Position } from "../types";
+import type { Account, Declarant, OperationRecord, Portfolio, Position } from "../types";
 
 /**
  * Compte-titres : plus et moins-values réalisées, dividendes encaissés, et
@@ -60,26 +60,54 @@ export function realizedByAccount(
   return out;
 }
 
+/** Report lu sur l'avis d'impôt : le montant au 1er janvier de `year`. */
+export interface LossOpening {
+  year: number;
+  amount: number;
+}
+
+/**
+ * Le report saisi d'un foyer fiscal pour `year` : l'avis le plus récent qui
+ * ne la dépasse pas, sommé sur ses déclarants (un couple marié n'en saisit
+ * d'ordinaire qu'un). null : rien de saisi.
+ */
+export function lossOpening(
+  declarants: Pick<Declarant, "loss_carry" | "loss_carry_year">[],
+  year: number,
+): LossOpening | null {
+  const entries = declarants.filter((d) => d.loss_carry != null && d.loss_carry_year != null && d.loss_carry_year <= year);
+  if (!entries.length) return null;
+  const latest = Math.max(...entries.map((d) => d.loss_carry_year!));
+  return { year: latest, amount: entries.filter((d) => d.loss_carry_year === latest).reduce((t, d) => t + d.loss_carry!, 0) };
+}
+
 /**
  * Moins-values en report au 1er janvier de `year` : chaque année nette en
  * perte crée un report, imputé sur les années nettes en gain suivantes (les
  * plus anciens d'abord), perdu après dix ans.
+ *
+ * `opening` : le report de l'avis d'impôt, qui compte déjà les ventes d'avant
+ * son année (journal compris) ; seules les ventes suivantes s'y ajoutent.
+ * L'avis ne détaille pas l'âge des pertes : le tout compte comme celles de
+ * l'année d'avant.
  */
 export function lossCarryForward(
   accounts: Pick<Account, "id" | "envelope_type">[],
   operations: OperationRecord[],
   year: number,
   positions: Pick<Position, "id" | "avg_cost">[] = [],
+  opening: LossOpening | null = null,
 ): number {
+  const start = opening && opening.year <= year ? opening : null;
   const cto = new Set(accounts.filter((a) => a.envelope_type === "cto").map((a) => a.id));
   const net = new Map<number, number>();
   for (const op of operations) {
     if (!op.account_id || !cto.has(op.account_id)) continue;
     const y = +op.date.slice(0, 4);
-    const result = y < year ? saleResult(op, positions) : null;
+    const result = y < year && (!start || y >= start.year) ? saleResult(op, positions) : null;
     if (result != null) net.set(y, (net.get(y) ?? 0) + result);
   }
-  const vintages: { year: number; left: number }[] = [];
+  const vintages: { year: number; left: number }[] = start && start.amount > 0 ? [{ year: start.year - 1, left: start.amount }] : [];
   for (const y of [...net.keys()].sort((a, b) => a - b)) {
     let n = net.get(y)!;
     if (n < 0) {

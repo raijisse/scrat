@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Account, OperationRecord, Portfolio } from "../../types";
-import { ctoLatentLosses, lossCarryForward, realizedByAccount, saleResult } from "../realized";
+import { ctoLatentLosses, lossCarryForward, lossOpening, realizedByAccount, saleResult } from "../realized";
 
 const accounts = [{ id: "cto", envelope_type: "cto" }, { id: "pea", envelope_type: "pea" }] as Pick<Account, "id" | "envelope_type">[];
 
@@ -54,6 +54,21 @@ describe("moins-values en report", () => {
     expect(lossCarryForward(accounts, ops, 2024)).toBe(400);
     // Au 1er janvier 2025, le reliquat de 2014 (plus de dix ans) est perdu.
     expect(lossCarryForward(accounts, ops, 2025)).toBe(300);
+  });
+  it("le report de l'avis d'impôt remplace le journal d'avant son année, puis les ventes suivantes s'y imputent", () => {
+    const ops = [sell("2022-05-01", 10, 50, 100), sell("2025-05-01", 10, 120, 100)];
+    // Avis : 1 000 au 1er janvier 2025 (la vente de 2022 y est déjà) ; 2025 : +200 imputés.
+    expect(lossCarryForward(accounts, ops, 2026, [], { year: 2025, amount: 1000 })).toBe(800);
+    expect(lossCarryForward(accounts, ops, 2025, [], { year: 2025, amount: 1000 })).toBe(1000);
+    // Une année d'avant l'avis : le journal seul.
+    expect(lossCarryForward(accounts, ops, 2024, [], { year: 2025, amount: 1000 })).toBe(500);
+  });
+  it("le report saisi du foyer fiscal : la dernière année au plus tard celle demandée, sommée sur ses déclarants", () => {
+    const d = (loss_carry: number | null, loss_carry_year: number | null) => ({ loss_carry, loss_carry_year });
+    expect(lossOpening([d(600, 2026), d(400, 2026)], 2026)).toEqual({ year: 2026, amount: 1000 });
+    expect(lossOpening([d(600, 2025), d(400, 2026)], 2026)).toEqual({ year: 2026, amount: 400 });
+    expect(lossOpening([d(600, 2027)], 2026)).toBeNull();
+    expect(lossOpening([d(null, null), {}], 2026)).toBeNull();
   });
 });
 
