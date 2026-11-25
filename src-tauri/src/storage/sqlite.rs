@@ -481,6 +481,14 @@ CREATE TABLE seen_insights (
 ///   pacsés, comme avant) ;
 /// - `household_declarants.children` : enfants rattachés à un déclarant d'un
 ///   couple « en couple ».
+///
+/// Lot F (lignes et bilan) :
+/// - `accounts.euro_fund_rate` : taux annuel du fonds euros d'une AV ou d'un
+///   PER, facultatif (NULL pour tous les comptes existants : aucun taux supposé) ;
+/// - `manual_quotes` : cours saisis à la main d'une ligne sans cotation
+///   (`AppData.manual_quotes`), un par ticker et par jour. Sans clé étrangère
+///   vers une ligne : le cours d'un ticker vaut pour toutes les lignes du
+///   profil qui le portent, comme ses zones.
 const DDL_V7: &str = r#"
 ALTER TABLE accounts ADD COLUMN abroad INTEGER NOT NULL DEFAULT 0 CHECK (abroad IN (0, 1));
 ALTER TABLE household_declarants ADD COLUMN ceiling_year INTEGER;
@@ -505,6 +513,17 @@ CREATE TABLE allocation_targets (
 ALTER TABLE households ADD COLUMN children INTEGER CHECK (children >= 0);
 ALTER TABLE households ADD COLUMN status TEXT NOT NULL DEFAULT 'married' CHECK (status IN ('married', 'cohabiting'));
 ALTER TABLE household_declarants ADD COLUMN children INTEGER CHECK (children >= 0);
+
+ALTER TABLE accounts ADD COLUMN euro_fund_rate REAL;
+
+CREATE TABLE manual_quotes (
+    profile_id TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ticker     TEXT NOT NULL,
+    date       TEXT NOT NULL,
+    price      REAL NOT NULL CHECK (price > 0),
+    PRIMARY KEY (profile_id, ticker, date)
+) STRICT;
 "#;
 
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
@@ -516,12 +535,13 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
-    (7, "v7 : périmètre 0.4 (lots A, B, C, D, E)", DDL_V7),
+    (7, "v7 : périmètre 0.4 (lots A, B, C, D, E, F)", DDL_V7),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 19] = [
+const PROFILE_TABLES: [&str; 20] = [
+    "manual_quotes",
     "allocation_targets",
     "seen_insights",
     "ticker_zones",
@@ -1210,7 +1230,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     data.accounts = c
         .prepare_cached(
             "SELECT id, label, initial_balance, target, color, total_deposits, envelope_type, opening_date,
-                    needs_typing, legacy_category, asset_class, modified_at, abroad
+                    needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate
              FROM accounts WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1227,6 +1247,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 needs_typing: r.get(8)?,
                 legacy_category: r.get(9)?,
                 asset_class: col_opt(r, 10)?,
+                euro_fund_rate: r.get(13)?,
                 modified_at: col(r, 11)?,
                 abroad: r.get(12)?,
             })
@@ -1474,6 +1495,13 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .query_map([profile], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
 
+    let mut quotes = c.prepare_cached("SELECT ticker, date, price FROM manual_quotes WHERE profile_id = ?1 ORDER BY ticker, date")?;
+    let rows = quotes.query_map([profile], |r| Ok((r.get::<_, String>(0)?, col(r, 1)?, r.get::<_, f64>(2)?)))?;
+    for row in rows {
+        let (ticker, date, price) = row?;
+        data.manual_quotes.entry(ticker).or_default().insert(date, price);
+    }
+
     data.tombstones = c
         .prepare_cached(
             "SELECT id, deleted_at FROM tombstones WHERE scope = 'data' AND profile_id = ?1 ORDER BY ord",
@@ -1600,8 +1628,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     {
         let mut account = tx.prepare_cached(
             "INSERT INTO accounts (profile_id, id, ord, label, initial_balance, target, color, total_deposits,
-                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at, abroad)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         )?;
         let mut target = tx.prepare_cached(
             "INSERT INTO account_targets (profile_id, account_id, year, target) VALUES (?1, ?2, ?3, ?4)",
@@ -1623,6 +1651,7 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 opt_text(&a.asset_class)?,
                 text(&a.modified_at)?,
                 a.abroad,
+                a.euro_fund_rate,
             ])?;
             for (year, value) in &a.target_history {
                 target.execute(params![profile, a.id, year, value])?;
@@ -1869,6 +1898,12 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
         let mut seen = tx.prepare_cached("INSERT INTO seen_insights (profile_id, key, seen_on) VALUES (?1, ?2, ?3)")?;
         for (key, seen_on) in &d.seen_insights {
             seen.execute(params![profile, key, seen_on])?;
+        }
+        let mut quote = tx.prepare_cached("INSERT INTO manual_quotes (profile_id, ticker, date, price) VALUES (?1, ?2, ?3, ?4)")?;
+        for (ticker, by_date) in &d.manual_quotes {
+            for (date, price) in by_date {
+                quote.execute(params![profile, ticker, text(date)?, price])?;
+            }
         }
         let mut tombstone = tx.prepare_cached(
             "INSERT INTO tombstones (scope, profile_id, ord, id, deleted_at) VALUES ('data', ?1, ?2, ?3, ?4)",
@@ -2181,7 +2216,7 @@ mod tests {
             (
                 "accounts",
                 "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
-                 needs_typing legacy_category asset_class modified_at abroad",
+                 needs_typing legacy_category asset_class modified_at abroad euro_fund_rate",
             ),
             ("allocation_targets", "profile_id ord asset_class pct"),
             ("badges", "profile_id badge_id unlocked_at"),
@@ -2196,6 +2231,7 @@ mod tests {
                 "profile_id id ord property_id label kind principal annual_rate duration_months start_date \
                  first_payment_date deferral_months deferral_kind modified_at",
             ),
+            ("manual_quotes", "profile_id ticker date price"),
             ("meta", "key value"),
             ("operations", "profile_id id ord kind date account_id request effects created_at modified_at"),
             ("pace_overrides", "profile_id ord account_id month included rule"),
@@ -2554,6 +2590,11 @@ mod tests {
             o.rule = None;
         }
         d.allocation_targets.clear();
+        // Lot F : ni taux de fonds euros, ni cours saisi.
+        for a in &mut d.accounts {
+            a.euro_fund_rate = None;
+        }
+        d.manual_quotes.clear();
         d
     }
 
@@ -2670,7 +2711,7 @@ mod tests {
     #[test]
     fn a_v1_base_is_upgraded_in_place_after_a_copy_and_reads_the_same_data() {
         let dir = TempDir::new("sqlite-upgrade-v1");
-        let mut expected = v1_base(dir.path(), &rich_data());
+        let mut expected = v1_base(dir.path(), &pre_v7(rich_data()));
         let s = SqliteStore::open(dir.path()).unwrap();
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
@@ -3006,6 +3047,13 @@ mod tests {
         let eva = s.load_data("eva").unwrap();
         assert!(!eva.pace_overrides.is_empty() && eva.pace_overrides.iter().all(|o| o.rule.is_none()));
         assert!(eva.allocation_targets.is_empty());
+        // Lot F : aucun taux de fonds euros, aucun cours saisi ; un taux s'écrit ensuite.
+        assert!(eva.manual_quotes.is_empty() && eva.accounts.iter().all(|a| a.euro_fund_rate.is_none()));
+        let per = eva.accounts.iter().find(|a| a.envelope_type == crate::storage::EnvelopeType::Per).unwrap().id.clone();
+        ops::set_account_euro_rate(&s, "eva", &per, Some(0.025)).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.load_data("eva").unwrap().accounts.iter().find(|a| a.id == per).unwrap().euro_fund_rate, Some(0.025));
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
@@ -3061,7 +3109,7 @@ mod tests {
     #[test]
     fn a_failed_upgrade_leaves_the_v1_base_untouched() {
         let dir = TempDir::new("sqlite-upgrade-fails");
-        v1_base(dir.path(), &rich_data());
+        v1_base(dir.path(), &pre_v7(rich_data()));
         // Une table du même nom fait échouer l'étape v2 au milieu.
         Connection::open(dir.path().join(DB_FILE)).unwrap().execute_batch("CREATE TABLE operations (x TEXT)").unwrap();
         let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());

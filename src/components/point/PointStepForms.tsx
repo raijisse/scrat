@@ -13,12 +13,14 @@ import type { StepValues } from "./pointWrites";
 import type { Op } from "../../types";
 import { cashOp, round2 } from "../../utils/operations";
 import { cadenceLabel } from "../../utils/plans";
+import { cashLabel } from "../../utils/cash";
+import { initialPrices, needsTypedPrice, readPrices, withTypedPrices } from "./typedPrices";
 
 // ─── Brouillons ──────────────────────────────────────────────────────────────
 
 export type StepDraft =
   | { kind: "cash"; balance: string; contribution: string; touched: boolean }
-  | { kind: "portfolio"; cash: string; contribution: string; touched: boolean; open: boolean; shares: string[] }
+  | { kind: "portfolio"; cash: string; contribution: string; touched: boolean; open: boolean; shares: string[]; prices?: string[] }
   | { kind: "property"; value: string; crd: string }
   /** « Sans mouvement » : les soldes corrigés (par étape de compte), la ligne ouverte. */
   | { kind: "quiet"; balances: Record<string, string>; open: string | null };
@@ -38,6 +40,7 @@ export function initialDraft(step: PointStep): StepDraft {
       touched: false,
       open: false,
       shares: step.positions.map((p) => qty(p.shares)),
+      prices: initialPrices(step.positions),
     };
   }
   if (step.kind === "quiet") return { kind: "quiet", balances: {}, open: null };
@@ -66,7 +69,9 @@ export function readDraft(step: PointStep, draft: StepDraft, today: string): Ste
     if (!Number.isFinite(cash) || shares.some((s) => !Number.isFinite(s) || s < 0)) return null;
     const contribution = draft.touched ? num(draft.contribution) : suggestPortfolioContribution(step, cash, shares);
     if (!Number.isFinite(contribution)) return null;
-    return { kind: "portfolio", cash, contribution, shares };
+    const prices = readPrices(step.positions, draft.prices);
+    if (!prices) return null;
+    return { kind: "portfolio", cash, contribution, shares, prices };
   }
   if (step.kind === "property" && draft.kind === "property") {
     const value = num(draft.value);
@@ -404,7 +409,7 @@ export function PortfolioForm({
       <Field
         id={`pt-${step.key}-cash`}
         main
-        label={`Liquidités au ${fmtDate(today)}`}
+        label={`${cashLabel(step.envelope)} au ${fmtDate(today)}`}
         aside={<>{was(step.lastDate)} : <Money value={step.recordedCash ?? step.lastCash} decimals={2} currency={currency} /></>}
         value={draft.cash}
         onChange={(raw) => onDraft({ ...draft, cash: raw })}
@@ -468,7 +473,7 @@ export function PortfolioForm({
               <span className="pt-pos-sub">
                 {p.label}
                 {" · "}
-                {p.price != null ? <Money value={p.price} decimals={2} currency={currency} /> : "cours indisponible"}
+                {p.manual ? "cours saisi" : p.price != null ? <Money value={p.price} decimals={2} currency={currency} /> : "sans cotation"}
               </span>
             </div>
             <Stepper
@@ -482,9 +487,19 @@ export function PortfolioForm({
           </div>
         ))}
       </Card>
+      {step.positions.map((p, i) => needsTypedPrice(p) && (
+        <Field
+          key={`px-${p.id}`}
+          id={`pt-${step.key}-px-${i}`}
+          label={`Cours de ${p.ticker} au ${fmtDate(today)}`}
+          aside={p.manual && p.price != null ? <>{was(p.manual)} : <Money value={p.price} decimals={2} currency={currency} /></> : undefined}
+          value={draft.prices?.[i] ?? ""}
+          onChange={(raw) => onDraft({ ...draft, prices: step.positions.map((_, k) => (k === i ? raw : draft.prices?.[k] ?? "")) })}
+        />
+      ))}
       <Card className="pt-total">
         <span className="u-muted">Valeur</span>
-        {readable ? <Money value={portfolioValue(cash, step.positions, shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
+        {readable ? <Money value={portfolioValue(cash, withTypedPrices(step.positions, draft.prices), shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
       </Card>
     </>
   );

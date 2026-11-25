@@ -3,6 +3,7 @@ import type { DashboardData, Profile } from "../../types";
 import { goalModel, monthLabel } from "../../utils/objectives";
 import { jointMonthsToTarget } from "../../utils/projections";
 import { livretStreams } from "../../utils/livrets";
+import { lastCash } from "../../utils/cash";
 import { withPlans } from "../../utils/plans";
 import { localIsoDate } from "../../utils/dates";
 import { fmtDate } from "../../utils/format";
@@ -41,7 +42,7 @@ export function FoyerGoals({ members, data, rates, currency, chooseLabel, onChoo
     const model = d && t
       ? goalModel({
           target: t, netWorth: d.net_worth, projection, properties: d.properties, propertyUpdates: d.property_updates, loans: d.loans, rate, now,
-          livrets: livretStreams(d.accounts ?? [], projection, d.envelope_summaries ?? [], localIsoDate(now)),
+          livrets: livretStreams(d.accounts ?? [], projection, d.envelope_summaries ?? [], localIsoDate(now), (id) => lastCash(id, d.entries ?? [], d.accounts ?? [])),
         })
       : null;
     return { m, i, d, t, rate, model };

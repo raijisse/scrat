@@ -352,7 +352,7 @@ mod tests {
             accounts: vec![Account {
                 id: "pea".into(), label: "PEA".into(),
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
-                target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None,
+                target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
                 abroad: false,
             }],
@@ -379,6 +379,7 @@ mod tests {
             ticker_zones: Default::default(),
             seen_insights: Default::default(),
             allocation_targets: Default::default(),
+            manual_quotes: Default::default(),
         }
     }
 
@@ -560,7 +561,7 @@ mod tests {
         Account {
             id: id.into(), label: id.into(), initial_balance, target: 0.0, color: "#fff".into(),
             target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
-            needs_typing: false, legacy_category: None, asset_class: None,
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             abroad: false,
         }

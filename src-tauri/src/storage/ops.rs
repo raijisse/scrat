@@ -290,6 +290,34 @@ pub fn set_account_asset_class(
     })
 }
 
+/// Taux annuel du fonds euros d'une assurance-vie ou d'un PER (None : aucun).
+/// Un taux se lit en décimal (0,025 = 2,5 %) et reste dans [0 ; 20 %] : au-delà,
+/// c'est une saisie en pourcents prise pour un décimal.
+pub fn set_account_euro_rate(
+    store: &dyn Store,
+    profile: &str,
+    account_id: &str,
+    rate: Option<f64>,
+) -> Result<bool, StorageError> {
+    if let Some(r) = rate {
+        if !r.is_finite() || !(0.0..=0.2).contains(&r) {
+            return Err(StorageError::Invalid(format!("Taux du fonds euros hors bornes (0 à 20 %) : {r}")));
+        }
+    }
+    write_with(store, |uow| {
+        let Some(account) = uow.data(profile)?.accounts.iter().find(|a| a.id == account_id) else {
+            return Ok(false);
+        };
+        if !matches!(account.envelope_type, EnvelopeType::AssuranceVie | EnvelopeType::Per) {
+            return Err(StorageError::Invalid("Un taux de fonds euros ne vaut que pour une assurance-vie ou un PER".into()));
+        }
+        let account = uow.data_mut(profile)?.accounts.iter_mut().find(|a| a.id == account_id).expect("compte vérifié");
+        account.euro_fund_rate = rate;
+        account.modified_at = Utc::now();
+        Ok(true)
+    })
+}
+
 pub fn add_property(
     store: &dyn Store,
     profile: &str,
@@ -504,7 +532,7 @@ pub fn add_account(
             envelope_type,
             opening_date,
             needs_typing: false,
-            legacy_category: None,
+            legacy_category: None, euro_fund_rate: None,
             asset_class: None,
             modified_at: Utc::now(),
             abroad: false,

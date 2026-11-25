@@ -1,4 +1,18 @@
-import type { Account, Entry } from "../types";
+import type { Account, EnvelopeType, Entry } from "../types";
+
+/** Assurance-vie et PER : la part en euros du contrat est son fonds euros. */
+export function hasEuroFund(envelope: EnvelopeType | undefined): boolean {
+  return envelope === "assurance_vie" || envelope === "per";
+}
+
+/**
+ * Libellé de la part en espèces d'un compte à lignes : « Fonds euros » sur une
+ * assurance-vie ou un PER, « Liquidités » ailleurs. `lower` : dans une phrase.
+ */
+export function cashLabel(envelope: EnvelopeType | undefined, { lower = false }: { lower?: boolean } = {}): string {
+  const label = hasEuroFund(envelope) ? "Fonds euros" : "Liquidités";
+  return lower ? label.toLowerCase() : label;
+}
 
 /** Cash balance of an account = its latest entry balance, else initial_balance.
  *  Same-date entries: the last one in the array wins (insertion order — an edit keeps

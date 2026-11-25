@@ -71,10 +71,11 @@ export function sellOp(o: { accountId: string; date: string; positionId: string;
  *  lignes recomptées. */
 export function releveOp(o: {
   accountId: string; date: string; balance: number; contribution: number; deductible: boolean;
-  positions?: { positionId: string; shares: number; avgCost?: number }[];
+  positions?: { positionId: string; shares: number; avgCost?: number; price?: number }[];
 }): Op {
   const positions = (o.positions ?? []).map((l) => ({
     position_id: l.positionId, shares: round6(l.shares), ...(l.avgCost != null ? { avg_cost: l.avgCost } : {}),
+    ...(l.price != null ? { price: round6(l.price) } : {}),
   }));
   return {
     kind: "releve", account_id: o.accountId, date: o.date, balance: round2(o.balance),

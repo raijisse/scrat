@@ -1,0 +1,41 @@
+/* Entrée du bilan dans le point de janvier : une ligne sous le titre de
+   l'intro (Point.css, .pt-intro-lines). Fond violet pâle (le violet plein
+   reste à « Commencer »). */
+.bl-invite {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--tap);
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--violet-soft-border);
+  background: var(--violet-soft-bg);
+  color: var(--violet-ink);
+  font-size: var(--fs-4);
+  font-weight: var(--fw-strong);
+  text-decoration: none;
+  transition: var(--t-interactive);
+}
+.bl-invite:hover {
+  background: color-mix(in srgb, var(--violet) 14%, var(--bg-card));
+}
+.bl-invite:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -2px;
+}
+.bl-invite-ic {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.bl-invite-text {
+  flex: 1;
+}
+.bl-invite-chev {
+  transition: var(--t-interactive);
+}
+.bl-invite:hover .bl-invite-chev {
+  transform: translateX(2px);
+}

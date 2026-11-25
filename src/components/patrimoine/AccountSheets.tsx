@@ -4,6 +4,7 @@ import type { Account, AssetClass, Entry, PortfolioLine } from "../../types";
 import { AmountInput, Button, Callout, Chip, enterToNextField, KeyValueList, Money, RichText, Sheet, useToast } from "../ui";
 import { CLASS_LABELS } from "../../utils";
 import { parseAmount } from "../../utils/parseAmount";
+import { cashLabel, hasEuroFund } from "../../utils/cash";
 import { todayLocalIso } from "../../utils/dates";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { frenchDay, valuationKind } from "../../utils/growth";
@@ -108,14 +109,14 @@ export function UpdateBalanceSheet({
     <Sheet
       open
       onClose={onClose}
-      title={editing ? "Modifier le relevé" : hasLines ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
+      title={editing ? "Modifier le relevé" : hasLines ? `Mettre à jour ${hasEuroFund(account.envelope_type) ? "le fonds euros" : "les liquidités"}` : "Mettre à jour le solde"}
       description={account.label}
       dismissible={!busy}
       footer={<Foot form="update-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={onClose} />}
     >
       <form id="update-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
-          <span>{hasLines ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
+          <span>{hasLines ? cashLabel(account.envelope_type) : "Solde"} au {frenchDay(date || today)}</span>
           <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
           <span className="pat-field-hint">
             {lastDate ? <>Au {frenchDay(lastDate)} : </> : <>Actuel : </>}

@@ -10,7 +10,7 @@ import { buildPatrimoine, GROUP_META, type PatrimoineData } from "../components/
 import { ClassGroupCard, EnvelopeGroupCard } from "../components/patrimoine/AccountGroupCard";
 import { PatrimoineSummary } from "../components/patrimoine/PatrimoineSummary";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
-import { incomeByMonth, lastMonths } from "../utils/livrets";
+import { euroFundRate, incomeByMonth, lastMonths } from "../utils/livrets";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { periodStart, type GrowthPeriod } from "../utils/growth";
 import { todayLocalIso } from "../utils/dates";
@@ -237,7 +237,7 @@ export function PatrimoinePage() {
           {showAddProperty && !view.groups.some((g) => g.key === "immo") && (
             <div>{addPropertyButton}</div>
           )}
-          <IncomeCard rows={income} currency={app.currency} />
+          <IncomeCard rows={income} currency={app.currency} interestLabel={app.accounts.some((a) => euroFundRate(a) != null) ? "Intérêts" : undefined} />
         </>
       )}
 

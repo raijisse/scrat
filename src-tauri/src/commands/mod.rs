@@ -19,7 +19,7 @@ use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 
-use portfolio::{Portfolio, build_portfolio_from_cache};
+use portfolio::{Portfolio, build_portfolio};
 use crate::web_server::Scope;
 
 fn se(e: StorageError) -> String { e.to_string() }
@@ -113,6 +113,15 @@ impl HistoryParts {
     /// Pur : `prices` = clôtures et dividendes des lignes détenues,
     /// `portfolio_values` = valeur du jour de chaque compte à positions.
     pub fn compute(data: &AppData, prices: &PriceHistory, portfolio_values: &HashMap<String, f64>, today: NaiveDate) -> Self {
+        // Cours saisis des lignes sans cotation : des clôtures pour la courbe,
+        // sur une copie (le cache des cours est public, ils n'y vont jamais).
+        let typed;
+        let prices = if data.manual_quotes.is_empty() {
+            prices
+        } else {
+            typed = prices.with_manual(&data.manual_quotes);
+            &typed
+        };
         let (history, period_perf, account_history) = crate::history::compute_history(data, prices, portfolio_values, today);
         let dividends_received = crate::history::compute_dividends(data, prices);
         let account_returns = crate::history::account_returns(data, &account_history, today);
@@ -174,7 +183,7 @@ pub fn build_portfolios(data: &AppData, quotes: &HashMap<String, quotes::QuoteDa
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = build_portfolio_from_cache(positions, quotes, &data.currency);
+            let portfolio = build_portfolio(positions, quotes, &data.manual_quotes, &data.currency);
             portfolios.insert(account.id.clone(), portfolio);
         }
     }

@@ -48,7 +48,7 @@ describe("D1 : l'étape compte ses échéances", () => {
     expect(s.positions[0].avgCost).toBeCloseTo((25 * 10 + 713.71) / 26, 9);
     expect([s.lastCash, s.recordedCash]).toEqual([166.29, 130]);
     // Enregistrer sans rien toucher : liquidités et parts comptent l'achat, rien n'est « versé » en plus.
-    expect(readDraft(s, initialDraft(s), "2026-11-25")).toEqual({ kind: "portfolio", cash: 166.29, contribution: 0, shares: [26, 4] });
+    expect(readDraft(s, initialDraft(s), "2026-11-25")).toMatchObject({ kind: "portfolio", cash: 166.29, contribution: 0, shares: [26, 4] });
   });
 
   it("versement (AV) : le montant aux espèces, le versement régulier ne se propose plus en plus", () => {

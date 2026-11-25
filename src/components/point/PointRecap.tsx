@@ -7,6 +7,7 @@ import {
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
 import type { StepValues } from "./pointWrites";
+import { cashLabel } from "../../utils/cash";
 import type { EquityData } from "../../utils/propertyEquity";
 
 export interface GoalLine {
@@ -72,7 +73,7 @@ function RecordedSub({ step, values, isFoyer, names, currency }: {
   if (step.kind === "property" && values.kind === "property") {
     parts.push(<><Money value={values.value} currency={currency} /> · restant dû <Money value={values.crd ?? step.loanCrd ?? 0} currency={currency} /></>);
   } else if (step.kind === "portfolio" && values.kind === "portfolio") {
-    parts.push(<>liquidités <Money value={values.cash} decimals={2} currency={currency} /></>);
+    parts.push(<>{cashLabel(step.envelope, { lower: true })} <Money value={values.cash} decimals={2} currency={currency} /></>);
     parts.push(versed(values.contribution));
     const moved = step.positions.filter((p, i) => Math.abs((values.shares[i] ?? p.shares) - p.shares) > 1e-9).length;
     if (moved > 0) parts.push(`${moved} ${moved > 1 ? "lignes recomptées" : "ligne recomptée"}`);

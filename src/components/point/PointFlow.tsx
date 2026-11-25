@@ -26,6 +26,7 @@ import { interestDues } from "../../utils/interestDues";
 import { isActive } from "../../utils/plans";
 import { PlanSheet } from "../patrimoine/PlanSheet";
 import { PointIntro } from "./PointIntro";
+import { BilanInvite } from "../bilan/BilanInvite";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
 import { rebaseDraft } from "./pointDues";
@@ -478,6 +479,7 @@ export function PointFlow() {
           isFoyer={isFoyer}
           memberOrder={memberOrder}
           stepOrder={stepOrder}
+          lines={<BilanInvite />}
           names={names}
           offline={offline}
           reader={reason === "lecture"}

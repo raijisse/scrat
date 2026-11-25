@@ -790,7 +790,7 @@ mod tests {
             envelope_type: EnvelopeType::Pea,
             opening_date: None,
             needs_typing: false,
-            legacy_category: None,
+            legacy_category: None, euro_fund_rate: None,
             asset_class: None,
             abroad: false,
             modified_at: epoch(),

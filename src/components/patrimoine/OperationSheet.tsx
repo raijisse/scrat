@@ -6,6 +6,8 @@ import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
 import { fmtDate, fmtNumber } from "../../utils/format";
 import { frenchDay } from "../../utils/growth";
+import { cashLabel, hasEuroFund } from "../../utils/cash";
+import { asIsin } from "../../utils/isin";
 import { holdsSecurities } from "../../utils/accountRows";
 import {
   applyOps, buyOp, cashOp, coverageStart, deleteCreated, fundingOf, inputValue, operationError, reinvestOp, round2, sellOp, settle, updateOp,
@@ -97,6 +99,9 @@ interface Props {
 
 const NEW_LINE = "__new__";
 
+/** Place factice d'une ligne sans cotation choisie par son ISIN. */
+const MANUAL_EXCHANGE = "manuel";
+
 /** Champs d'une opération du journal, pour pré-remplir sa modification. */
 function prefill(req: Op | undefined) {
   const r = req as Partial<Record<string, unknown>> | undefined;
@@ -142,6 +147,10 @@ export function OperationSheet({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [pick, setPick] = useState<SearchResult | null>(null);
+  // Recherche aboutie (résultats ou rien) : un ISIN sans cotation se propose alors.
+  const [searched, setSearched] = useState("");
+  // Ligne sans cotation (UC absente de Yahoo) : ticker = son ISIN, nom saisi.
+  const [manualName, setManualName] = useState("");
   // Compte qui n'a encore qu'un solde : ses premières lignes sont déjà détenues (rend10).
   const firstLines = lines.length === 0 && cash > 0;
   const [held, setHeld] = useState(init.held ?? firstLines);
@@ -157,6 +166,8 @@ export function OperationSheet({
   const line = lines.find((l) => l.position.id === positionId) ?? null;
   const pos: Position | null = line?.position ?? null;
   const isNew = tab === "achat" && !record && (positionId === NEW_LINE || !pos);
+  // Un ISIN que la recherche ne connaît pas : une ligne sans cotation (UC).
+  const unquoted = asIsin(query);
 
   // Cours pré-rempli, arrondi (ux-m07), à chaque changement de ligne.
   useEffect(() => {
@@ -189,6 +200,9 @@ export function OperationSheet({
   const isPer = account.envelope_type === "per";
   // « Liquidités » seulement à côté de lignes détenues ; sinon « Solde », comme le point (audit S2).
   const cashBeside = lines.some((l) => l.position.shares > 0);
+  // « Fonds euros » sur une assurance-vie ou un PER (cashLabel).
+  const cashName = cashLabel(account.envelope_type);
+  const cashLow = cashLabel(account.envelope_type, { lower: true });
 
   // Titres (achat, vente, réinvestissement) : datés à partir du début de
   // l'historique des parts ; avant le dernier relevé, les parts seules bougent.
@@ -221,10 +235,12 @@ export function OperationSheet({
   const search = (value: string) => {
     setQuery(value);
     setPick(null);
+    setSearched("");
     if (debounce.current) clearTimeout(debounce.current);
     if (value.trim().length < 2) { setResults([]); return; }
     debounce.current = setTimeout(async () => {
       try { setResults(await invoke<SearchResult[]>("search_ticker", { query: value })); } catch { setResults([]); }
+      setSearched(value);
     }, 300);
   };
 
@@ -244,7 +260,11 @@ export function OperationSheet({
           ? buyOp({
               ...base, shares: n, price: p, deposit: depositNum, paid,
               // Ligne crypto : classée crypto d'emblée, dans la même requête.
-              newLine: { ticker: pick!.symbol, label: pick!.name, assetClass: pick!.quote_type === "CRYPTOCURRENCY" ? "crypto" : undefined },
+              newLine: {
+                ticker: pick!.symbol,
+                label: pick!.exchange === MANUAL_EXCHANGE ? manualName.trim() || pick!.symbol : pick!.name,
+                assetClass: pick!.quote_type === "CRYPTOCURRENCY" ? "crypto" : undefined,
+              },
             })
           : buyOp({ ...base, positionId: pos!.id, shares: n, price: p, deposit: depositNum, paid });
       case "vente": return sellOp({ ...base, positionId: pos!.id, shares: n, price: p });
@@ -287,7 +307,7 @@ export function OperationSheet({
     setBusy(false);
     if (tab === "achat" && isNew && held) {
       // Reprise d'un portefeuille : la ligne est là, reste à caler les espèces.
-      setNotice("Ligne ajoutée : indique maintenant les liquidités réelles.");
+      setNotice(`Ligne ajoutée : indique maintenant ${hasEuroFund(account.envelope_type) ? "le fonds euros réel" : "les liquidités réelles"}.`);
       setPick(null); setQuery(""); setShares(""); setPrice("");
       setTab("correction");
       setAmount(inputValue(cash, 2));
@@ -307,7 +327,7 @@ export function OperationSheet({
     ? sharesOnlyToday
       ? "Historique des parts incomplet : datée du jour."
       : beforeReading
-        ? `Avant le dernier relevé (le ${frenchDay(lastDate!)}) : parts seules, liquidités inchangées.`
+        ? `Avant le dernier relevé (le ${frenchDay(lastDate!)}) : parts seules, ${cashLow} inchangé${hasEuroFund(account.envelope_type) ? "" : "es"}.`
         : coverage ? `Au plus tôt le ${frenchDay(coverage)}.` : undefined
     : lastDate ? `Au plus tôt le ${frenchDay(lastDate)}.` : undefined;
   const dateField = field(
@@ -321,7 +341,7 @@ export function OperationSheet({
   const amountField = (label: string) =>
     field(label, <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus placeholder="0,00" />);
   const after = (balance: number) => (
-    <div className="pat-sum"><span>{cashBeside ? "Liquidités après" : "Solde après"}</span><Money value={balance} currency={currency} decimals={2} /></div>
+    <div className="pat-sum"><span>{cashBeside ? `${cashName} après` : "Solde après"}</span><Money value={balance} currency={currency} decimals={2} /></div>
   );
   const lineSelect = (withNew: boolean) => (
     field("Ligne", (
@@ -400,7 +420,7 @@ export function OperationSheet({
         {tab === "correction" && (
           <>
             {field(
-              cashBeside ? "Liquidités réelles" : "Nouveau solde",
+              cashBeside ? (hasEuroFund(account.envelope_type) ? "Fonds euros réel" : "Liquidités réelles") : "Nouveau solde",
               <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} enterKeyHint="next" data-autofocus onFocus={(e) => e.currentTarget.select()} />,
               <>{record ? "Avant : " : "Aujourd'hui : "}<Money value={cash} currency={currency} decimals={2} /> · l'écart compte comme gain ou perte.</>,
             )}
@@ -441,12 +461,32 @@ export function OperationSheet({
               <>
                 {firstLines && (
                   <Callout>
-                    Ajoute tes lignes avec leur prix de revient, puis les liquidités réelles.
+                    Ajoute tes lignes avec leur prix de revient, puis {hasEuroFund(account.envelope_type) ? "le fonds euros réel" : "les liquidités réelles"}.
                   </Callout>
                 )}
                 {field("Titre", (
                   <input className="ui-input" type="text" autoComplete="off" enterKeyHint="next" placeholder="Nom, ISIN ou ticker" value={query} onChange={(e) => search(e.target.value)} data-autofocus />
                 ), pick ? `${pick.symbol} · ${pick.name}` : undefined)}
+                {!pick && results.length === 0 && searched === query && unquoted && (
+                  <ul className="pat-results" role="listbox" aria-label="Résultats">
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onClick={() => {
+                          setPick({ symbol: unquoted, name: unquoted, exchange: MANUAL_EXCHANGE, quote_type: "MUTUALFUND" });
+                          setQuery(unquoted);
+                        }}
+                      >
+                        <b>{unquoted}</b><span>Sans cotation</span><small>ISIN</small>
+                      </button>
+                    </li>
+                  </ul>
+                )}
+                {pick?.exchange === MANUAL_EXCHANGE && field("Nom du support", (
+                  <input className="ui-input" type="text" autoComplete="off" enterKeyHint="next" placeholder={pick.symbol} value={manualName} onChange={(e) => setManualName(e.target.value)} />
+                ))}
                 {!pick && results.length > 0 && (
                   <ul className="pat-results" role="listbox" aria-label="Résultats">
                     {results.slice(0, 8).map((r) => (
@@ -460,7 +500,7 @@ export function OperationSheet({
                 )}
                 <label className="pat-check">
                   <input type="checkbox" checked={held} onChange={(e) => setHeld(e.target.checked)} />
-                  Ligne déjà détenue (sans toucher aux liquidités)
+                  Ligne déjà détenue (sans toucher {hasEuroFund(account.envelope_type) ? "au fonds euros" : "aux liquidités"})
                 </label>
               </>
             )}
@@ -475,7 +515,7 @@ export function OperationSheet({
             {needsDeposit && field(
               "Versement préalable",
               <AmountInput className="ui-input" value={depositValue} onChange={(raw) => setDeposit(raw)} />,
-              <>Liquidités insuffisantes (<Money value={cash} currency={currency} decimals={2} />) : au moins <Money value={funding.shortfall} currency={currency} decimals={2} /> à verser, le surplus reste en espèces.</>,
+              <>{hasEuroFund(account.envelope_type) ? "Fonds euros insuffisant" : "Liquidités insuffisantes"} (<Money value={cash} currency={currency} decimals={2} />) : au moins <Money value={funding.shortfall} currency={currency} decimals={2} /> à verser, le surplus reste en espèces.</>,
             )}
           </>
         )}

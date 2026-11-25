@@ -87,6 +87,8 @@ export interface PointPosition {
   avgCost: number;
   /** Cours du jour ; null si la cotation manque (on retombe sur le PRU). */
   price: number | null;
+  /** Ligne sans cotation valorisée à son dernier cours saisi : le jour de ce cours (lot F). */
+  manual?: string | null;
 }
 
 export interface PropertyRef {
@@ -295,6 +297,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
         shares: p.shares,
         avgCost: p.avg_cost,
         price: lines.find((l) => l.position.id === p.id)?.current_price ?? null,
+        manual: lines.find((l) => l.position.id === p.id)?.manual_price_date ?? null,
       }));
     const dues = (input.dues ?? []).filter((d) => d.account_id === a.id && !d.covered_by);
     const base = {

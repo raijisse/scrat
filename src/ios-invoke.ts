@@ -27,7 +27,7 @@ const WRITES = new Set([
   "set_currency", "set_household", "delete_household",
   "set_pace_override", "set_allocation_targets", "set_ticker_zones", "mark_insights_seen", "set_projection_interest", "add_profile",
   "rename_profile", "set_birth_year", "delete_profile", "import_data", "import_entries",
-  "set_account_asset_class", "set_position_asset_class",
+  "set_account_asset_class", "set_position_asset_class", "set_account_euro_rate",
   "create_share", "revoke_share",
   "apply_operation", "update_operation", "delete_operation",
   "add_loan", "update_loan", "delete_loan", "add_loan_adjustment", "delete_loan_adjustment",

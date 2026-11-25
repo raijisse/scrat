@@ -55,6 +55,8 @@ export interface Account {
   opening_date?: string | null;
   needs_typing?: boolean;
   asset_class?: AssetClass | null;
+  /** Taux annuel du fonds euros (AV, PER), en décimal (0,025 = 2,5 %) ; absent : aucun. */
+  euro_fund_rate?: number | null;
   /** Compte tenu hors de France : à déclarer au printemps (3916). */
   abroad?: boolean;
 }
@@ -336,6 +338,8 @@ export interface PortfolioLine {
   market_value: number | null;
   unrealized_gain: number | null;
   unrealized_gain_pct: number | null;
+  /** Ligne sans cotation, valorisée à son dernier cours saisi : le jour de ce cours. */
+  manual_price_date?: string;
 }
 
 export interface Portfolio {
@@ -723,6 +727,8 @@ export interface ReleveLine {
   position_id: string;
   shares: number;
   avg_cost?: number;
+  /** Cours saisi d'une ligne sans cotation, gardé au jour du relevé. */
+  price?: number;
 }
 
 export interface ValuationTarget {
@@ -762,7 +768,8 @@ export type OpEffect =
   | { type: "avg_cost"; position_id: string; before: number; after: number; basis: number; shares?: number }
   | { type: "asset_class"; position_id: string; before: AssetClass | null }
   | { type: "total_deposits"; account_id: string; delta: number }
-  | { type: "property_update"; profile_id: string; update_id: string; replaced?: ReplacedStatement[] };
+  | { type: "property_update"; profile_id: string; update_id: string; replaced?: ReplacedStatement[] }
+  | { type: "manual_quote"; ticker: string; date: string; price: number; before?: number };
 
 /** Relevé du même jour remplacé par un relevé de bien, et son rang : rendu à l'annulation. */
 export interface ReplacedStatement {

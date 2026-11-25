@@ -101,6 +101,7 @@ export function createWebApiInvoke(
       api.setAccountEnvelope(_currentProfile, args.accountId, args.envelopeType, args.openingDate ?? null),
     set_position_asset_class: (args) =>
       api.setPositionAssetClass(_currentProfile, args.positionId, args.assetClass ?? null),
+    set_account_euro_rate: (args) => api.setAccountEuroRate(args.profileId || _currentProfile, args.accountId, args.rate ?? null),
     set_account_asset_class: (args) =>
       api.setAccountAssetClass(args.profileId || _currentProfile, args.accountId, args.assetClass ?? null),
     set_yearly_targets: (args) => api.setYearlyTargets(_currentProfile, args.archiveYear, args.targets),

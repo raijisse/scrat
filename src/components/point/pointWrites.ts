@@ -21,7 +21,7 @@ export interface StepExtras {
 /** Saisie d'une étape, déjà lue (nombres). */
 export type StepValues =
   | ({ kind: "cash"; balance: number; contribution: number } & StepExtras)
-  | ({ kind: "portfolio"; cash: number; contribution: number; shares: number[] } & StepExtras)
+  | ({ kind: "portfolio"; cash: number; contribution: number; shares: number[]; prices?: (number | undefined)[] } & StepExtras)
   /** `crd` null : le bien a un prêt, son échéancier fait foi (rien n'est envoyé). */
   | { kind: "property"; value: number; crd: number | null }
   /** « Sans mouvement » : le solde relevé de chaque compte (le dernier, si rien n'a bougé). */
@@ -87,7 +87,10 @@ function plan(step: PointStep, values: StepValues, ctx: Ctx): Write[] {
     // Seules les lignes recomptées autrement ; PRU au cours du jour pour des parts en plus.
     const positions = step.positions.flatMap((p, i) => {
       const shares = values.shares[i] ?? p.shares;
-      return sameShares(shares, p.shares) ? [] : [{ positionId: p.localId, shares, avgCost: nextAvgCost(p, shares) }];
+      const price = values.prices?.[i];
+      const moved = !sameShares(shares, p.shares);
+      if (!moved && price == null) return [];
+      return [{ positionId: p.localId, shares, ...(moved ? { avgCost: nextAvgCost(p, shares) } : {}), ...(price != null ? { price } : {}) }];
     });
     const { before, confirms } = extras(values);
     return [{

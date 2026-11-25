@@ -303,6 +303,10 @@ export function setPositionAssetClass(
   });
 }
 
+export function setAccountEuroRate(profile: string, accountId: string, rate: number | null): Promise<boolean> {
+  return postJson(`/api/account-euro-rate/${profile}`, { account_id: accountId, rate });
+}
+
 export function setAccountAssetClass(
   profile: string,
   accountId: string,
