@@ -27,6 +27,7 @@ import {
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
 } from "../utils/accountRows";
 import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts } from "../utils/exitTax";
+import { taxFreeWithdrawal } from "../utils/avAllowance";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
@@ -298,6 +299,24 @@ export function ComptesDetailPage() {
   } else if (livret) {
     // « exonérés » est dans la carte fiscale ; 0 € suffit ici.
     kpis.push({ label: taxLabel, value: <Money value={0} currency={app.currency} size="lg" /> });
+  }
+  // Assurance-vie de plus de 8 ans : le rachat qui tient dans l'abattement de l'année (estimé).
+  const taxFree = taxFreeWithdrawal(
+    {
+      accounts: app.accounts, entries: app.entries, portfolios: app.portfolios, projection: app.projection,
+      maturities: app.maturities, households: app.households,
+    },
+    id,
+    (x) => (isFoyer ? splitScopedId(x)?.profileId ?? "" : ownerId),
+    year,
+  );
+  if (taxFree != null) {
+    kpis.push({
+      label: `Rachat sans impôt en ${year}`,
+      value: <Money value={taxFree} currency={app.currency} size="lg" />,
+      sub: "estimé",
+      info: "Gains rachetés jusqu'à l'abattement du foyer, hors prélèvements sociaux.",
+    });
   }
   // Livret A, LDDS, LEP : les intérêts de l'année, au taux en vigueur, sur les soldes saisis.
   const interestYear = yearInterest(account, app.entries, +year);

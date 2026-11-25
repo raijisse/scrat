@@ -58,6 +58,7 @@ const ICON: Record<InsightIcon, GlyphName> = {
   clock: "clock",
   layers: "layers",
   check: "checkc",
+  pencil: "pencil",
   refresh: "refresh",
   cal: "cal",
 };
