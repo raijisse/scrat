@@ -50,6 +50,24 @@ describe("déclaration de printemps", () => {
       .toBeNull();
   });
 
+  it("en couple : une déclaration chacun, sa case 6NS, jamais de 6QR", () => {
+    const couple: Household = { ...HH, status: "cohabiting" };
+    const own = (who: string, deductible: number): TaxSaving => ({
+      household_id: `foyer/${who}`, total_deductible: deductible, total_saving: 0, per_declarant: [], marginal_rate: 0.3, complete: true,
+      declaration: { income_year: 2026, per_declarant: [{ profile_id: who, deductible }], mutualize: false },
+    });
+    const data = { tax_savings: [own("camille", 600), own("sam", 0)], accounts };
+    expect(declarationModel(data, couple, MEMBERS, MEMBERS, "2027-04-15")!.lines).toEqual([
+      { box: "6NS", who: "Camille", amount: 600 },
+      { box: "6NS", who: "Sam", amount: 0 },
+      { box: "3916", who: "CTO Trade Republic de Sam" },
+    ]);
+    // Vue profil : son foyer fiscal seul.
+    const sam = { id: "foyer/sam", label: "Foyer", parts: 1, declarants: [HH.declarants[1]] };
+    expect(declarationModel({ tax_savings: [own("sam", 0)], accounts: [acc("per", "PER", "per")] }, sam, [MEMBERS[1]], MEMBERS, "2027-04-15")!.lines)
+      .toEqual([{ box: "6NS", who: "Sam", amount: 0 }]);
+  });
+
   it("hors foyer : le compte sans titulaire nommé", () => {
     const m = declarationModel({ tax_savings: [], accounts: [acc("cto", "CTO Trade Republic", "cto", { abroad: true })] }, null, [MEMBERS[1]], MEMBERS, "2027-05-01")!;
     expect(m.lines).toEqual([{ box: "3916", who: "CTO Trade Republic" }]);
