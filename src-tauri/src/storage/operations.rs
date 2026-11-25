@@ -1500,6 +1500,7 @@ mod tests {
             legacy_category: None,
             asset_class: None,
             modified_at: epoch(),
+            abroad: false,
         }
     }
 
@@ -1537,8 +1538,8 @@ mod tests {
     /// deux lignes dont une quantité historique non arrondie), un livret,
     /// un bien commun avec Eva (une copie chacun).
     fn setup(s: &dyn Store) {
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         let regis = AppData {
             accounts: vec![
                 account("pea", EnvelopeType::Pea, 0.0, Some(0.1 + 0.2)),

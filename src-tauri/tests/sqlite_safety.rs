@@ -41,7 +41,7 @@ fn d(s: &str) -> NaiveDate {
 }
 
 fn profile(id: &str) -> Profile {
-    Profile { id: id.into(), name: id.into(), color: "#000".into() }
+    Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }
 }
 
 /// Un dossier JSON minimal : un profil, un compte, une saisie. Rend l'id du compte.

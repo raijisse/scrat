@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useNavigate, useInRouterContext } from "react-router-dom";
 import { Card, CardHeader, Cell2, DataTable, Money, type Column } from "../ui";
 import { accountPath, patrimoinePath, propertyPath } from "../shell/routes";
@@ -9,6 +10,21 @@ type Row =
   | { kind: "other"; id: string; label: string; sub: string };
 
 const DASH = <span className="u-faint">—</span>;
+
+/** « TMI 30 % + flat tax » : passe à la ligne au « + », jamais au milieu d'un
+ *  morceau. D'une traite, il débordait de 20 px sur l'impôt (1280 px). */
+function RegimeText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(" + ").map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && " + "}
+          <span className="fisc-regime-part">{part}</span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
 
 function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
   const navigate = useNavigate();
@@ -104,7 +120,11 @@ export function ExitTaxCard({
       header: "Régime",
       width: "19%",
       hideBelow: "sm",
-      render: (r) => <span className="u-muted fisc-regime">{r.kind === "line" || r.kind === "property" ? r.regime : r.kind === "exempt" ? "exonérés" : "non estimé"}</span>,
+      render: (r) => (
+        <span className="u-muted fisc-regime">
+          {r.kind === "line" || r.kind === "property" ? <RegimeText text={r.regime} /> : r.kind === "exempt" ? "exonérés" : "non estimé"}
+        </span>
+      ),
     },
     {
       key: "tax",

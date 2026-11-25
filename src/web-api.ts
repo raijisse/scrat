@@ -95,6 +95,15 @@ export function renameProfile(id: string, name: string): Promise<Profile> {
   }).then((r) => handleResponse(r));
 }
 
+/** Année de naissance d'un profil ; null l'efface. */
+export function setBirthYear(id: string, birthYear: number | null): Promise<Profile> {
+  return fetch(`${_apiBase}/api/profiles/${encodeURIComponent(id)}/birth-year`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ birth_year: birthYear }),
+  }).then((r) => handleResponse(r));
+}
+
 /** Deletes a profile: the server moves its folder to a dated trash
  *  (nothing is erased) and refuses to delete the last profile. */
 export function deleteProfile(id: string): Promise<{ deleted: string; trash: string }> {
@@ -399,6 +408,8 @@ export function updateAccount(
   openingDate: string | null,
   initialBalance: number,
   totalDeposits: number | null,
+  /** Absent : inchangé côté serveur. */
+  abroad?: boolean,
 ): Promise<boolean> {
   return fetch(`${_apiBase}/api/account/${profile}/${accountId}`, {
     method: "PUT",
@@ -409,6 +420,7 @@ export function updateAccount(
       opening_date: openingDate,
       initial_balance: initialBalance,
       total_deposits: totalDeposits,
+      ...(abroad !== undefined && { abroad }),
     }),
   }).then(r => handleResponse(r));
 }

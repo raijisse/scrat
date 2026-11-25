@@ -7,7 +7,7 @@ import {
   Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, useToast, type Kpi,
 } from "../components/ui";
 import { patrimoinePath, readAccountTab, type AccountTab } from "../components/shell/routes";
-import { AccountEditModal } from "../components/AccountEditModal";
+import { AccountEditModal, type AccountEditFocus } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { GeoDonut } from "../components/GeoDonut";
 import { GeoMap } from "../components/GeoMap";
@@ -28,6 +28,7 @@ import {
 } from "../utils/accountRows";
 import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts, versedUnknown } from "../utils/exitTax";
 import { lossCarryForward, realizedByAccount } from "../utils/realized";
+import { taxFreeWithdrawal } from "../utils/avAllowance";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
@@ -53,7 +54,7 @@ type Panel =
   | { kind: "goal" }
   | { kind: "menu" }
   | { kind: "plan" }
-  | { kind: "edit" }
+  | { kind: "edit"; focus?: AccountEditFocus }
   | { kind: "delete" };
 
 const PERIOD_PERF = { "1M": "m1", "3M": "m3", "1A": "y1" } as const;
@@ -89,11 +90,13 @@ export function ComptesDetailPage() {
   const operations = app.operations ?? [];
 
   // Ouverture par l'adresse (recherche) : ?position= ouvre la feuille de la
-  // ligne, ?action=operation la feuille d'opération. Le paramètre est retiré
-  // en replace AVANT que la feuille s'ouvre : la feuille pose elle-même son
-  // entrée d'historique, la page n'en ajoute aucune.
+  // ligne, ?action=operation la feuille d'opération, ?action=modifier&champ=
+  // « Modifier le compte » sur le champ à remplir (alerte « À compléter »). Le
+  // paramètre est retiré en replace AVANT que la feuille s'ouvre : la feuille
+  // pose elle-même son entrée d'historique, la page n'en ajoute aucune.
   const askedPosition = params.get("position");
   const askedAction = params.get("action");
+  const askedField = params.get("champ");
   useEffect(() => {
     if (!account || (askedPosition == null && askedAction == null)) return;
     const line = askedPosition ? app.portfolios[account.id]?.lines.find((l) => l.position.id === askedPosition) : undefined;
@@ -103,13 +106,17 @@ export function ComptesDetailPage() {
       const next = new URLSearchParams(prev);
       next.delete("position");
       next.delete("action");
+      next.delete("champ");
       // Fermer la feuille laisse sur la liste qui porte la ligne.
       if (line && phone) next.set("onglet", "positions");
       return next;
     }, { replace: true });
     if (line) setPanel({ kind: "position", line });
     else if (askedAction === "operation" && canOperateNow) setPanel({ kind: "op" });
-  }, [account, askedPosition, askedAction, app.portfolios, write.canWrite, write.reason, phone, setParams]);
+    else if (askedAction === "modifier" && canOperateNow) {
+      setPanel({ kind: "edit", focus: askedField === "ouverture" || askedField === "verse" ? askedField : undefined });
+    }
+  }, [account, askedPosition, askedAction, askedField, app.portfolios, write.canWrite, write.reason, phone, setParams]);
 
   if (!account) return <Navigate to={patrimoinePath()} replace />;
 
@@ -298,6 +305,24 @@ export function ComptesDetailPage() {
   } else if (livret) {
     // « exonérés » est dans la carte fiscale ; 0 € suffit ici.
     kpis.push({ label: taxLabel, value: <Money value={0} currency={app.currency} size="lg" /> });
+  }
+  // Assurance-vie de plus de 8 ans : le rachat qui tient dans l'abattement de l'année (estimé).
+  const taxFree = taxFreeWithdrawal(
+    {
+      accounts: app.accounts, entries: app.entries, portfolios: app.portfolios, projection: app.projection,
+      maturities: app.maturities, households: app.households,
+    },
+    id,
+    (x) => (isFoyer ? splitScopedId(x)?.profileId ?? "" : ownerId),
+    year,
+  );
+  if (taxFree != null) {
+    kpis.push({
+      label: `Rachat sans impôt en ${year}`,
+      value: <Money value={taxFree} currency={app.currency} size="lg" />,
+      sub: "estimé",
+      info: "Gains rachetés jusqu'à l'abattement du foyer, hors prélèvements sociaux.",
+    });
   }
   // Livret A, LDDS, LEP : les intérêts de l'année, au taux en vigueur, sur les soldes saisis.
   const interestYear = yearInterest(account, app.entries, +year);
@@ -583,7 +608,7 @@ export function ComptesDetailPage() {
         <PlanSheet account={account} lines={lines} currency={app.currency} profileId={writeTo} onClose={close} onSaved={done} />
       )}
       {panel?.kind === "edit" && (
-        <AccountEditModal account={account} profileId={writeTo} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
+        <AccountEditModal account={account} profileId={writeTo} focus={panel.focus} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
       )}
       {panel?.kind === "delete" && (
         <DeleteAccountModal

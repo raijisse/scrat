@@ -413,6 +413,7 @@ mod tests {
             legacy_category: None,
             asset_class: None,
             modified_at: epoch(),
+            abroad: false,
         }
     }
 
@@ -433,7 +434,7 @@ mod tests {
     /// Régis : un PEA (ligne CW8, ligne sans cours), une assurance-vie (ligne
     /// de fonds), un PER.
     fn setup(s: &dyn Store) {
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
         let data = AppData {
             accounts: vec![
                 account("pea", EnvelopeType::Pea),
@@ -969,7 +970,7 @@ mod tests {
     fn confirming_all_is_one_write_across_profiles_and_all_or_nothing(h: &dyn Harness) {
         let s = h.store();
         setup(s);
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", AppData { accounts: vec![account("livret", EnvelopeType::LivretA)], ..AppData::empty() })
             .unwrap();
         let plan = dca(s);

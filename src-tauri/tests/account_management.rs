@@ -23,7 +23,7 @@ fn update_account_changes_fields_and_clears_needs_typing() {
     let t = common::TestEnv::new("upd-acct");
     let profile = "test";
     let acc = storage::ops::add_account(t.store(), profile, "Old".into(), EnvelopeType::LivretA, 100.0, 0.0, None, None).unwrap();
-    let ok = storage::ops::update_account(t.store(), profile, &acc.id, "New".into(), EnvelopeType::Lep, None, 250.0, None).unwrap();
+    let ok = storage::ops::update_account(t.store(), profile, &acc.id, "New".into(), EnvelopeType::Lep, None, 250.0, None, None).unwrap();
     assert!(ok);
     let after = t.store().load_data(profile).unwrap();
     let a = after.accounts.iter().find(|a| a.id == acc.id).unwrap();
@@ -31,5 +31,5 @@ fn update_account_changes_fields_and_clears_needs_typing() {
     assert_eq!(a.envelope_type, EnvelopeType::Lep);
     assert_eq!(a.initial_balance, 250.0);
     assert!(!a.needs_typing);
-    assert!(!storage::ops::update_account(t.store(), profile, "nope", "X".into(), EnvelopeType::Other, None, 0.0, None).unwrap());
+    assert!(!storage::ops::update_account(t.store(), profile, "nope", "X".into(), EnvelopeType::Other, None, 0.0, None, None).unwrap());
 }

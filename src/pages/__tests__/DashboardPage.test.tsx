@@ -232,11 +232,12 @@ describe("Accueil — cartes", () => {
     renderHome();
     const card = document.querySelector(".home-watch") as HTMLElement;
     await waitFor(() => expect(within(card).queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
-    // L'action attendue reste ; la 5e alerte remonte.
+    // L'action attendue reste ; la 5e alerte remonte (lot A : la date
+    // d'adhésion du PEE de Sam, « À compléter », passe devant).
     expect(within(card).getByText(/soldes datent de plus de 2 mois/)).toBeInTheDocument();
-    expect(within(card).getByText(/Livret A de Camille rempli à/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByText(/Livret A de Camille rempli à/));
-    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["ceiling-near:camille:livret-a"], remove: [] });
+    expect(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/));
+    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["maturity-soon:camille:av"], remove: [] });
   });
 
   it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {
