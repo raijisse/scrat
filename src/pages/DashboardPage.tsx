@@ -275,6 +275,9 @@ export function DashboardPage() {
         envelopes={envelopes}
         classes={classes}
         unclassified={allocation?.unclassified ?? []}
+        rebalance={allocation?.rebalance}
+        slices={allocation?.slices}
+        isFoyer={isFoyer}
         currency={currency}
         onChanged={() => void reload()}
         phone={isPhone}
