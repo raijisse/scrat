@@ -368,8 +368,11 @@
   white-space: normal;
 }
 .fisc-regime {
-  white-space: nowrap;
   font-size: var(--fs-2);
+}
+/* Chaque morceau d'un régime reste d'un bloc ; le régime passe à la ligne entre eux. */
+.fisc-regime-part {
+  white-space: nowrap;
 }
 
 /* ─── Parts du foyer ──────────────────────────────────────────────────── */
