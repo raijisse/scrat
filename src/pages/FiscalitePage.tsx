@@ -121,7 +121,7 @@ export function FiscalitePage() {
     if (offline) return;
     setFocus({ field: asked.field, profileId: asked.profileId });
     setEditing(true);
-  }, [asked?.field, asked?.profileId, everLoaded, offline, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [asked?.field, asked?.profileId, everLoaded, offline, setParams]);
   const myFoyer = !isFoyer ? foyers.find((h) => h.declarants.some((d) => d.profile_id === profileId)) : undefined;
 
   if (!everLoaded) {
