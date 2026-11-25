@@ -14,11 +14,21 @@ pub struct Bracket {
 }
 
 #[derive(Debug, Deserialize)]
+struct Decote {
+    single: f64,
+    couple: f64,
+    rate: f64,
+}
+
+#[derive(Debug, Deserialize)]
 struct BracketsFile {
     #[allow(dead_code)]
     year: u16,
     pass: f64,
     parts_per_child: Vec<f64>,
+    /// Avantage maximal d'une demi-part au-delà des parts de base (BOI-IR-LIQ-20-20-20).
+    quotient_cap_per_half_part: f64,
+    decote: Decote,
     brackets: Vec<Bracket>,
 }
 
@@ -56,12 +66,44 @@ pub fn impot_par_part(quotient: f64) -> f64 {
     tax
 }
 
-/// Household tax via the family quotient: tax(income/parts) × parts.
-pub fn impot_foyer(revenu_total: f64, parts: f64) -> f64 {
+/// Impôt au barème seul : tax(income/parts) × parts, ni plafonnement ni décote.
+pub fn impot_bareme(revenu_total: f64, parts: f64) -> f64 {
     if parts <= 0.0 {
         return 0.0;
     }
     impot_par_part(revenu_total / parts) * parts
+}
+
+/// Parts de base d'un foyer fiscal : 1 par déclarant, au plus 2 (imposition
+/// commune), jamais plus que ses parts. Le reste (enfants, cas particuliers)
+/// est ce que le plafonnement du quotient familial limite.
+pub fn base_parts_of(h: &Household) -> f64 {
+    (h.declarants.len().clamp(1, 2) as f64).min(h.parts.max(0.0))
+}
+
+/// Impôt avec `base_parts` seulement, moins l'avantage maximal des demi-parts
+/// au-delà : le plancher du plafonnement. None quand il n'y a rien à plafonner.
+fn quotient_floor(revenu_total: f64, parts: f64, base_parts: f64) -> Option<f64> {
+    let extra_half_parts = 2.0 * (parts - base_parts);
+    (base_parts > 0.0 && extra_half_parts > 0.0)
+        .then(|| impot_bareme(revenu_total, base_parts) - extra_half_parts * file().quotient_cap_per_half_part)
+}
+
+/// Impôt d'un foyer fiscal, fonction pure de son revenu imposable, de ses parts
+/// et de ses parts de base (1 seul, 2 en imposition commune) : barème par part,
+/// plafonnement des effets du quotient familial (cas général : 1 807 € par
+/// demi-part, sans les plafonds spéciaux parent isolé, invalidité, veuf), puis
+/// décote. Hors réductions, crédits et contribution sur les hauts revenus.
+pub fn impot_foyer(revenu_total: f64, parts: f64, base_parts: f64) -> f64 {
+    if parts <= 0.0 {
+        return 0.0;
+    }
+    let bareme = impot_bareme(revenu_total, parts);
+    let brut = quotient_floor(revenu_total, parts, base_parts).map_or(bareme, |floor| bareme.max(floor));
+    let d = &file().decote;
+    let seuil = if base_parts >= 2.0 { d.couple } else { d.single };
+    let decote = (seuil - d.rate * brut).max(0.0);
+    (brut - decote).max(0.0)
 }
 
 /// Family-quotient parts from composition. declarants is 1 or 2; children use
@@ -208,11 +250,15 @@ fn deductible_per_total(data: &AppData, year: i32) -> f64 {
 /// Marginal bracket rate at a given household income (for display).
 /// Returns the pre-deduction marginal bracket rate, by design — the headline
 /// "TMI" is the rate of the last euro of income, matching impots.gouv convention.
-fn marginal_rate_at(revenu_total: f64, parts: f64) -> f64 {
+/// Plafonné, l'impôt suit le barème des seules parts de base : la TMI est
+/// celle de ce quotient (un couple avec deux enfants à 180 000 € : 41 %, pas 30 %).
+pub fn marginal_rate_at(revenu_total: f64, parts: f64, base_parts: f64) -> f64 {
     if parts <= 0.0 {
         return 0.0;
     }
-    let q = revenu_total / parts;
+    let capped = quotient_floor(revenu_total, parts, base_parts)
+        .is_some_and(|floor| floor > impot_bareme(revenu_total, parts));
+    let q = revenu_total / if capped { base_parts } else { parts };
     let mut rate = 0.0;
     let mut lower = 0.0;
     for b in brackets() {
@@ -237,6 +283,7 @@ pub fn compute_tax_saving(
     year: i32,
 ) -> TaxSaving {
     let parts = household.parts;
+    let base_parts = base_parts_of(household);
     let revenu: f64 = household.declarants.iter().map(|d| d.taxable_income).sum();
     // Gate at the FOYER level on total income, not per-declarant: a non-working
     // spouse with taxable_income == 0 must not suppress the saving for the couple.
@@ -250,8 +297,8 @@ pub fn compute_tax_saving(
             .get(&d.profile_id)
             .map(|ad| deductible_per_total(ad, year))
             .unwrap_or(0.0);
-        let before = impot_foyer(revenu - consumed, parts);
-        let after = impot_foyer(revenu - consumed - ded, parts);
+        let before = impot_foyer(revenu - consumed, parts, base_parts);
+        let after = impot_foyer(revenu - consumed - ded, parts, base_parts);
         per_declarant.push(DeclarantSaving {
             profile_id: d.profile_id.clone(),
             deductible: ded,
@@ -262,7 +309,7 @@ pub fn compute_tax_saving(
 
     let total_deductible = consumed;
     let total_saving = if complete {
-        impot_foyer(revenu, parts) - impot_foyer(revenu - total_deductible, parts)
+        impot_foyer(revenu, parts, base_parts) - impot_foyer(revenu - total_deductible, parts, base_parts)
     } else {
         0.0
     };
@@ -272,7 +319,7 @@ pub fn compute_tax_saving(
         total_deductible,
         total_saving,
         per_declarant,
-        marginal_rate: marginal_rate_at(revenu, parts),
+        marginal_rate: marginal_rate_at(revenu, parts, base_parts),
         complete,
     }
 }
@@ -302,6 +349,7 @@ pub fn simulate(
     extra: f64,
 ) -> SimResult {
     let parts = household.parts;
+    let base_parts = base_parts_of(household);
     let revenu: f64 = household.declarants.iter().map(|d| d.taxable_income).sum();
     // Mirror the completeness gate from compute_tax_saving.
     let complete = parts > 0.0 && !household.declarants.is_empty() && revenu > 0.0;
@@ -328,10 +376,10 @@ pub fn simulate(
     let deductible_capped = capacity.map_or(false, |r| extra > r);
 
     SimResult {
-        saving: impot_foyer(base, parts) - impot_foyer(base - deductible, parts),
+        saving: impot_foyer(base, parts, base_parts) - impot_foyer(base - deductible, parts, base_parts),
         // Bracket the last simulated euro lands in: taxable income after the
         // effective (possibly capped) deduction.
-        marginal_rate: marginal_rate_at(base - deductible, parts),
+        marginal_rate: marginal_rate_at(base - deductible, parts, base_parts),
         deductible_capped,
     }
 }
@@ -387,7 +435,7 @@ mod tests {
     #[test]
     fn test_impot_foyer_applies_quotient() {
         let expected = 2.0 * impot_par_part(40_000.0);
-        assert!((impot_foyer(80_000.0, 2.0) - expected).abs() < 0.01);
+        assert!((impot_foyer(80_000.0, 2.0, 2.0) - expected).abs() < 0.01);
     }
 
     #[test]
@@ -432,6 +480,99 @@ mod tests {
             + 0.41 * (181_917.0 - 84_577.0)
             + 0.45 * (250_000.0 - 181_917.0);
         assert!((impot_par_part(250_000.0) - expected).abs() < 0.01);
+    }
+
+    // ── Plafonnement du quotient familial et décote (revenus 2025) ──────────
+    // Cas recalculés à la main : tranche à 11 % pleine = 0,11 × 17 979 = 1 977,69.
+
+    fn hh_parts(parts: f64, incomes: &[f64]) -> Household {
+        Household {
+            id: "h".into(),
+            label: "F".into(),
+            parts,
+            declarants: incomes.iter().enumerate().map(|(i, r)| Declarant {
+                profile_id: format!("p{i}"), taxable_income: *r,
+                ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
+            }).collect(),
+            mutualize_ceilings: false,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn test_quotient_cap_couple_two_children_180k() {
+        // 3 parts : 60 000 €/part → 3 × (1 977,69 + 0,30 × 30 421) = 33 311,97.
+        // 2 parts : 90 000 €/part → 2 × (1 977,69 + 0,30 × 54 998 + 0,41 × 5 423) = 41 401,04.
+        // Avantage 8 089,07 > 2 demi-parts × 1 807 = 3 614 → impôt 37 787,04.
+        assert!((impot_bareme(180_000.0, 3.0) - 33_311.97).abs() < 0.01);
+        assert!((impot_bareme(180_000.0, 2.0) - 41_401.04).abs() < 0.01);
+        assert!((impot_foyer(180_000.0, 3.0, 2.0) - 37_787.04).abs() < 0.01);
+        // Plafonné, l'impôt suit les 2 parts : TMI 41 %, et 1 000 € déduits rapportent 410 €.
+        assert_eq!(marginal_rate_at(180_000.0, 3.0, 2.0), 0.41);
+        let saved = impot_foyer(180_000.0, 3.0, 2.0) - impot_foyer(179_000.0, 3.0, 2.0);
+        assert!((saved - 410.0).abs() < 0.01, "{saved}");
+
+        let hh = hh_parts(3.0, &[100_000.0, 80_000.0]);
+        let m: Map<String, AppData> = Map::new();
+        let s = compute_tax_saving(&hh, &m, 2026);
+        assert_eq!(s.marginal_rate, 0.41);
+        assert!((simulate(&hh, &m, 2026, 1000.0).saving - 410.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_quotient_cap_not_reached_keeps_family_quotient() {
+        // Couple, 2,5 parts, 60 000 € : 24 000 €/part → 2,5 × 0,11 × 12 400 = 3 410.
+        // 2 parts : 30 000 €/part → 2 × (1 977,69 + 0,30 × 421) = 4 208,98 ; avantage
+        // 798,98 < 1 807 : pas de plafonnement ; 3 410 > 3 277, pas de décote.
+        assert!((impot_foyer(60_000.0, 2.5, 2.0) - 3_410.0).abs() < 0.01);
+        assert_eq!(marginal_rate_at(60_000.0, 2.5, 2.0), 0.11);
+    }
+
+    #[test]
+    fn test_quotient_cap_demo_household() {
+        // Foyer de la démo : 84 500 €, 2,5 parts, deux déclarants.
+        // 2,5 parts : 2,5 × (1 977,69 + 0,30 × 4 221) = 8 109,98.
+        // 2 parts : 2 × (1 977,69 + 0,30 × 12 671) = 11 557,98 ; − 1 807 = 9 750,98 > 8 109,98.
+        assert!((impot_foyer(84_500.0, 2.5, 2.0) - 9_750.98).abs() < 0.01);
+        assert_eq!(marginal_rate_at(84_500.0, 2.5, 2.0), 0.30);
+        // 600 € versés sur le PER : 180 € d'impôt en moins, comme à l'écran.
+        let saved = impot_foyer(84_500.0, 2.5, 2.0) - impot_foyer(83_900.0, 2.5, 2.0);
+        assert!((saved - 180.0).abs() < 0.01, "{saved}");
+    }
+
+    #[test]
+    fn test_decote_single_and_couple() {
+        // Seul, 20 000 € : barème 0,11 × 8 400 = 924 ; décote 897 − 45,25 % × 924 = 478,89 → 445,11.
+        assert!((impot_foyer(20_000.0, 1.0, 1.0) - 445.11).abs() < 0.01);
+        // Couple, 40 000 € : barème 1 848 ; décote 1 483 − 836,22 = 646,78 → 1 201,22.
+        assert!((impot_foyer(40_000.0, 2.0, 2.0) - 1_201.22).abs() < 0.01);
+        // Au-delà du seuil (1 982 € seul), plus de décote.
+        assert!((impot_foyer(40_000.0, 1.0, 1.0) - impot_par_part(40_000.0)).abs() < 0.01);
+        // Une décote plus grande que l'impôt l'annule, sans impôt négatif.
+        assert_eq!(impot_foyer(12_000.0, 1.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn test_decote_raises_the_saving_of_a_deduction() {
+        // Seul, 22 000 € → 20 000 € : barème 1 144 → 924, décote 379,34 → 478,89.
+        // Impôt 764,66 → 445,11 : 2 000 € déduits rapportent 319,55 €, pas 220 €.
+        let saved = impot_foyer(22_000.0, 1.0, 1.0) - impot_foyer(20_000.0, 1.0, 1.0);
+        assert!((saved - 319.55).abs() < 0.01, "{saved}");
+    }
+
+    #[test]
+    fn test_base_parts_of_household() {
+        assert_eq!(base_parts_of(&hh_parts(1.0, &[30_000.0])), 1.0);
+        assert_eq!(base_parts_of(&hh_parts(2.0, &[30_000.0])), 1.0);
+        assert_eq!(base_parts_of(&hh_parts(3.0, &[30_000.0, 20_000.0])), 2.0);
+        // Des parts saisies sous les parts de base ne créent pas d'avantage à plafonner.
+        assert_eq!(base_parts_of(&hh_parts(1.5, &[30_000.0, 20_000.0])), 1.5);
+    }
+
+    #[test]
+    fn test_brackets_file_has_quotient_cap_and_decote() {
+        assert_eq!(file().quotient_cap_per_half_part, 1807.0);
+        assert_eq!((file().decote.single, file().decote.couple, file().decote.rate), (897.0, 1483.0, 0.4525));
     }
 
     // ── Task 4: cross-profile PER tax-saving computation + simulator ─────────
@@ -521,7 +662,7 @@ mod tests {
         per_profile.insert("p".into(), data);
 
         let s = compute_tax_saving(&hh, &per_profile, 2026);
-        let expected = impot_foyer(31_000.0, 1.0) - impot_foyer(29_000.0, 1.0);
+        let expected = impot_foyer(31_000.0, 1.0, 1.0) - impot_foyer(29_000.0, 1.0, 1.0);
         assert!((s.total_saving - expected).abs() < 0.01);
         assert_eq!(s.total_deductible, 2000.0);
         assert!((s.per_declarant[0].saving - s.total_saving).abs() < 0.01);
@@ -612,7 +753,7 @@ mod tests {
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
-        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(47_000.0, 1.0);
+        let expected = impot_foyer(50_000.0, 1.0, 1.0) - impot_foyer(47_000.0, 1.0, 1.0);
         assert!((sim.saving - expected).abs() < 0.01);
     }
 
@@ -631,7 +772,7 @@ mod tests {
         };
         let m: Map<String, AppData> = Map::new();
         let sim = simulate(&hh, &m, 2026, 3000.0);
-        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(47_000.0, 1.0);
+        let expected = impot_foyer(50_000.0, 1.0, 1.0) - impot_foyer(47_000.0, 1.0, 1.0);
         assert!((sim.saving - expected).abs() < 0.01);
         assert_eq!(sim.marginal_rate, 0.30, "last simulated euro lands in the 30% band");
     }
@@ -683,7 +824,7 @@ mod tests {
         m.insert("work".into(), data);
         let s = compute_tax_saving(&hh, &m, 2026);
         assert!(s.complete, "single-income couple must be complete");
-        let expected = impot_foyer(50_000.0, 2.0) - impot_foyer(46_000.0, 2.0);
+        let expected = impot_foyer(50_000.0, 2.0, 2.0) - impot_foyer(46_000.0, 2.0, 2.0);
         assert!((s.total_saving - expected).abs() < 0.01);
         assert!(s.total_saving > 0.0);
     }
@@ -826,7 +967,7 @@ mod tests {
             declarants: vec![declarant("p", 50_000.0, CeilingMode::Disabled, None)] };
         let m: Map<String, AppData> = Map::new();
         let r = simulate(&hh, &m, 2026, 3000.0);
-        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(47_000.0, 1.0);
+        let expected = impot_foyer(50_000.0, 1.0, 1.0) - impot_foyer(47_000.0, 1.0, 1.0);
         assert!((r.saving - expected).abs() < 0.01);
         assert!(!r.deductible_capped);
     }
@@ -838,7 +979,7 @@ mod tests {
             declarants: vec![declarant("p", 50_000.0, CeilingMode::Exact, Some(2000.0))] };
         let m: Map<String, AppData> = Map::new(); // nothing used -> remaining 2000
         let r = simulate(&hh, &m, 2026, 5000.0); // ask 5000, only 2000 deductible
-        let expected = impot_foyer(50_000.0, 1.0) - impot_foyer(48_000.0, 1.0); // on 2000 only
+        let expected = impot_foyer(50_000.0, 1.0, 1.0) - impot_foyer(48_000.0, 1.0, 1.0); // on 2000 only
         assert!((r.saving - expected).abs() < 0.01);
         assert!(r.deductible_capped);
     }
