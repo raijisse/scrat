@@ -6,8 +6,9 @@ import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import {
   ceilingOverflow, habitualSuggestion, portfolioValue, sameShares, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
-  type AwaitedIncome, type CashStep, type IncomeView, type PointStep, type PortfolioStep, type PropertyStep,
+  stepLabels, type AwaitedIncome, type CashStep, type IncomeView, type PointStep, type PortfolioStep, type PropertyStep, type QuietStep,
 } from "./pointModel";
+import { StepMark } from "./PointChrome";
 import type { StepValues } from "./pointWrites";
 import type { Op } from "../../types";
 import { cashOp, round2 } from "../../utils/operations";
@@ -18,7 +19,9 @@ import { cadenceLabel } from "../../utils/plans";
 export type StepDraft =
   | { kind: "cash"; balance: string; contribution: string; touched: boolean }
   | { kind: "portfolio"; cash: string; contribution: string; touched: boolean; open: boolean; shares: string[] }
-  | { kind: "property"; value: string; crd: string };
+  | { kind: "property"; value: string; crd: string }
+  /** « Sans mouvement » : les soldes corrigés (par étape de compte), la ligne ouverte. */
+  | { kind: "quiet"; balances: Record<string, string>; open: string | null };
 
 const amount = (n: number) => fmtNumber(n, { decimals: 2 });
 const qty = (n: number) => fmtNumber(n, { maxDecimals: 8 });
@@ -37,6 +40,7 @@ export function initialDraft(step: PointStep): StepDraft {
       shares: step.positions.map((p) => qty(p.shares)),
     };
   }
+  if (step.kind === "quiet") return { kind: "quiet", balances: {}, open: null };
   return { kind: "property", value: amount(step.lastValue), crd: amount(suggestCrd(step)) };
 }
 
@@ -72,6 +76,16 @@ export function readDraft(step: PointStep, draft: StepDraft, today: string): Ste
     const crd = num(draft.crd);
     if (!Number.isFinite(crd) || crd < 0) return null;
     return { kind: "property", value, crd };
+  }
+  if (step.kind === "quiet" && draft.kind === "quiet") {
+    // Une ligne non touchée : son dernier solde (rien n'a bougé) ; corrigée : l'écart est versé ou retiré.
+    const lines = step.lines.map((l) => {
+      const raw = draft.balances[l.key];
+      const balance = raw != null ? num(raw) : l.lastCash;
+      return { key: l.key, balance, contribution: suggestCashContribution(l, balance, today).contribution };
+    });
+    if (lines.some((l) => !Number.isFinite(l.balance) || !Number.isFinite(l.contribution))) return null;
+    return { kind: "quiet", lines };
   }
   return null;
 }
@@ -467,6 +481,74 @@ export function PortfolioForm({
         {readable ? <Money value={portfolioValue(cash, step.positions, shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
       </Card>
     </>
+  );
+}
+
+// ─── Sans mouvement ──────────────────────────────────────────────────────────
+
+/**
+ * « Sans mouvement » (S3) : une ligne par compte, son solde affiché ; toucher
+ * une ligne ouvre son solde à corriger. Rien de touché : « Rien n'a bougé »
+ * relève chacun à son dernier solde.
+ */
+export function QuietForm({
+  step, draft, onDraft, today, currency, isFoyer, memberOrder, names,
+}: FormProps<QuietStep, Extract<StepDraft, { kind: "quiet" }>> & {
+  isFoyer: boolean;
+  memberOrder: string[];
+  names: (id: string) => string;
+}) {
+  const labels = stepLabels(step.lines, isFoyer, names);
+  return (
+    <Card className="pt-quiet" as="ul" aria-label="Comptes sans mouvement">
+      {step.lines.map((l, i) => {
+        const raw = draft.balances[l.key];
+        const edited = raw != null;
+        const balance = edited ? num(raw) : l.lastCash;
+        const ecart = Number.isFinite(balance) ? round2(balance - l.lastCash) : 0;
+        const id = `pt-quiet-${l.key}`;
+        return (
+          <li key={l.key} className={edited ? "pt-quiet-row pt-quiet-row--open" : "pt-quiet-row"}>
+            <button
+              type="button"
+              className="pt-quiet-line"
+              aria-expanded={edited}
+              onClick={() => onDraft({ ...draft, open: l.key, balances: edited ? draft.balances : { ...draft.balances, [l.key]: amount(l.lastCash) } })}
+            >
+              <StepMark step={l} names={names} memberOrder={memberOrder} isFoyer={isFoyer} size={28} />
+              <span className="pt-quiet-text">
+                <span className="pt-quiet-label">{labels[i]}</span>
+                <span className="pt-quiet-sub">{was(l.lastDate)}</span>
+              </span>
+              <Money value={l.lastCash} decimals={2} currency={currency} className="pt-quiet-num" />
+            </button>
+            {edited && (
+              <div className="pt-quiet-edit">
+                <label htmlFor={id}>Solde au {fmtDate(today)}</label>
+                <div className="pt-input">
+                  <AmountInput
+                    id={id}
+                    value={raw}
+                    onChange={(next) => onDraft({ ...draft, balances: { ...draft.balances, [l.key]: next } })}
+                    autoFocus={draft.open === l.key}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <span className="pt-cur" aria-hidden="true">€</span>
+                </div>
+                {ecart !== 0 && (
+                  <div className="pt-hint">
+                    <Chip variant="violet" num size="md">
+                      <Money value={ecart} decimals={2} signed currency={currency} />
+                    </Chip>
+                    <span>{ecart > 0 ? "versés" : "retirés"}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </Card>
   );
 }
 

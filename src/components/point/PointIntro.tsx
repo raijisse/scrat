@@ -48,6 +48,8 @@ export function PointIntro({
   steps, eyebrow, currency, isFoyer, memberOrder, stepOrder = memberOrder, names, offline, reader = false, onStart, onLeave, onRedoAll,
 }: Props) {
 
+  // Un relevé par compte : « Sans mouvement » en réunit plusieurs en une étape.
+  const count = steps.reduce((t, s) => t + (s.kind === "quiet" ? s.lines.length : 1), 0);
   if (steps.length === 0) {
     return (
       <>
@@ -85,7 +87,7 @@ export function PointIntro({
       />
       <div className="pt-body">
         <div className="label-micro pt-eyebrow">{eyebrow}</div>
-        <h2 className="pt-h1">{plural(steps.length, "relevé à faire", "relevés à faire")}</h2>
+        <h2 className="pt-h1">{plural(count, "relevé à faire", "relevés à faire")}</h2>
         {/* Lignes sous le titre, une par sujet : la répartition du foyer, puis
             ce qu'un autre lot y ajoutera (bilan de l'année en janvier…). */}
         <div className="pt-intro-lines">
@@ -104,7 +106,13 @@ export function PointIntro({
                 <span className="pt-item-text">
                   <span className="pt-item-label">{s.label}</span>
                   <span className="pt-item-sub">
-                    {s.kind === "property" ? (
+                    {s.kind === "quiet" ? (
+                      <>
+                        {s.lines.map((l) => l.label).join(" · ")}
+                        {" · "}
+                        <Money value={s.value} decimals={2} currency={currency} />
+                      </>
+                    ) : s.kind === "property" ? (
                       <>{s.lastDate ? `au ${fmtDate(s.lastDate)}` : "jamais mis à jour"}</>
                     ) : (
                       <>

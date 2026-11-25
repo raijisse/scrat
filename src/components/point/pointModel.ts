@@ -57,12 +57,13 @@ export function personFirst(memberOrder: string[], first: string | undefined): s
   return first && memberOrder.includes(first) ? [first, ...memberOrder.filter((m) => m !== first)] : memberOrder;
 }
 
-/** Étapes par personne, dans `order` (intro du foyer : « Sam 6 · Camille 6 »).
+/** Relevés par personne, dans `order` (intro du foyer : « Sam 6 · Camille 6 »).
  *  Un bien commun compte pour le premier de ses propriétaires dans l'ordre. */
-export function stepsByPerson(steps: Pick<PointStep, "owners">[], order: string[]): { profileId: string; count: number }[] {
+export function stepsByPerson(steps: (Pick<PointStep, "owners"> & { lines?: { owners: string[] }[] })[], order: string[]): { profileId: string; count: number }[] {
   const rank = (p: string) => (order.includes(p) ? order.indexOf(p) : order.length);
   const counts = new Map<string, number>();
-  for (const s of steps) {
+  // « Sans mouvement » : un relevé par compte, chacun chez son titulaire.
+  for (const s of steps.flatMap((x) => x.lines ?? [x])) {
     const first = [...s.owners].sort((a, b) => rank(a) - rank(b))[0];
     if (first) counts.set(first, (counts.get(first) ?? 0) + 1);
   }
@@ -164,7 +165,54 @@ export interface PropertyStep extends StepBase {
   loanCrd: number | null;
 }
 
-export type PointStep = CashStep | PortfolioStep | PropertyStep;
+/**
+ * « Sans mouvement » (S3) : les comptes hors marché qui n'ont pas bougé,
+ * réunis en une étape finale. « Rien n'a bougé » relève chacun à son dernier
+ * solde ; toucher une ligne la corrige. Chaque ligne montre son solde.
+ */
+export interface QuietStep extends StepBase {
+  kind: "quiet";
+  lines: CashStep[];
+}
+
+export type PointStep = CashStep | PortfolioStep | PropertyStep | QuietStep;
+/** Une étape de compte (un relevé de compte). */
+export type AccountStep = CashStep | PortfolioStep;
+export const isAccountStep = (s: PointStep): s is AccountStep => s.kind === "cash" || s.kind === "portfolio";
+
+export const QUIET_KEY = "sans-mouvement";
+
+/**
+ * Un compte sans mouvement : hors marché (livret, compte courant…), au
+ * versé lisible (pas d'intérêts en suspens), sans échéance ni revenu
+ * attendu, et sans versement ni retrait depuis deux relevés : ses deux
+ * derniers relevés n'en ont pas, ou son dernier, qui n'en a pas, date d'avant
+ * le mois dernier (le compte a déjà été passé au moins un point).
+ */
+export function isQuiet(step: PointStep, entries: Pick<Entry, "account_id" | "date" | "contribution">[], now: Date): step is CashStep {
+  if (step.kind !== "cash" || (step.valuation !== "livrets" && step.valuation !== "autres")) return false;
+  if (step.ambiguous || step.lastDate == null || step.dues?.length || step.income?.length) return false;
+  const own = entries.filter((e) => e.account_id === step.accountId).sort((a, b) => a.date.localeCompare(b.date));
+  const still = (e?: { contribution: number }) => e != null && Math.abs(e.contribution) < 0.005;
+  const [before, last] = own.length > 1 ? own.slice(-2) : [undefined, own[0]];
+  if (!still(last)) return false;
+  return still(before) || last.date < monthStartIso(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+}
+
+/** Il faut au moins deux comptes pour les réunir : seul, un compte garde son étape. */
+const QUIET_MIN = 2;
+
+/** Les comptes sans mouvement réunis en une étape, à la fin ; moins de deux : les étapes telles quelles. */
+export function gatherQuiet(steps: PointStep[], entries: Pick<Entry, "account_id" | "date" | "contribution">[], now: Date): PointStep[] {
+  const quiet = steps.filter((s): s is CashStep => isQuiet(s, entries, now));
+  if (quiet.length < QUIET_MIN) return steps;
+  const owners = [...new Set(quiet.map((s) => s.profileId))];
+  const group: QuietStep = {
+    kind: "quiet", key: QUIET_KEY, label: "Sans mouvement", owners, lastDate: null,
+    value: round2(quiet.reduce((t, s) => t + s.lastCash, 0)), lines: quiet,
+  };
+  return [...steps.filter((s) => !quiet.includes(s as CashStep)), group];
+}
 
 /** Ordre des enveloppes dans le point : l'épargne réglementée, puis les placements. */
 const ENVELOPE_ORDER: EnvelopeType[] = [
@@ -328,7 +376,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       loanCrd: withLoan ? crdAt(equity, withLoan.id, today) : null,
     });
   }
-  return steps;
+  return gatherQuiet(steps, input.entries, now);
 }
 
 // ─── Ce qui est attendu ──────────────────────────────────────────────────────
@@ -407,7 +455,7 @@ export interface IncomeView {
  * intérêts sont comptés n'a plus d'écart ambigu (tout le reste est versé).
  */
 export function withIncome<S extends PointStep>(step: S, views: IncomeView[]): S {
-  if (step.kind === "property" || views.length === 0) return step;
+  if (step.kind === "property" || step.kind === "quiet" || views.length === 0) return step;
   const counted = views.filter((v) => v.amount != null);
   const lastCash = round2(counted.reduce((t, v) => t + (v.amount ?? 0), step.lastCash));
   const recordedCash = step.recordedCash ?? step.lastCash;
@@ -434,7 +482,7 @@ export interface DueView {
  * ambigu (AV, PER) ne propose plus son versement régulier : c'est le programme.
  */
 export function withDues<S extends PointStep>(step: S, views: DueView[]): S {
-  if (step.kind === "property" || views.length === 0) return step;
+  if (step.kind === "property" || step.kind === "quiet" || views.length === 0) return step;
   let cash = 0;
   const bought = new Map<string, { shares: number; cost: number }>();
   for (const { due, view } of views) {
@@ -748,11 +796,13 @@ export function recapRows(
         delta += ref.share * (added ? netOf(z) : netOf(z) - netOf(a));
       }
     } else {
-      const acc = b.perAccount.find((p) => p.accountId === step.accountId);
-      if (acc) {
-        delta = acc.end - acc.start;
-        saved = acc.versements;
-        market = acc.marche;
+      // « Sans mouvement » : la somme de ses comptes.
+      for (const id of step.kind === "quiet" ? step.lines.map((l) => l.accountId) : [step.accountId]) {
+        const acc = b.perAccount.find((p) => p.accountId === id);
+        if (!acc) continue;
+        delta += acc.end - acc.start;
+        saved += acc.versements;
+        market += acc.marche;
       }
     }
     const unchanged = Math.abs(delta) < 0.5 && Math.abs(saved) < 0.5;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Account, DueOccurrence } from "../../../types";
-import { awaitedDividends, buildPointSteps, withDues, withIncome, type CashStep, type PortfolioStep } from "../pointModel";
+import { awaitedDividends, buildPointSteps, isAccountStep, withDues, withIncome, type CashStep, type PortfolioStep } from "../pointModel";
 import { initialDraft, readDraft, type StepDraft } from "../PointStepForms";
 import { rebaseDraft } from "../pointDues";
 
@@ -35,7 +35,7 @@ describe("D1 : l'étape compte ses échéances", () => {
 
   it("celles du compte, pas celles déjà dans un relevé ni d'un autre compte", () => {
     const steps = buildPointSteps(input([due("av"), due("av", true), due("pea")]), { isFoyer: false, profileId: "c", memberOrder: ["c"] }, NOW);
-    expect(steps.map((s) => [s.key, s.kind === "property" ? [] : (s.dues ?? []).map((d) => d.account_id)])).toEqual([["pea", ["pea"]], ["av", ["av"]]]);
+    expect(steps.map((s) => [s.key, isAccountStep(s) ? (s.dues ?? []).map((d) => d.account_id) : []])).toEqual([["pea", ["pea"]], ["av", ["av"]]]);
   });
 
   it("achat : les parts à la ligne, le reste du montant aux liquidités, PRU frais compris ; le dernier relevé reste affiché", () => {

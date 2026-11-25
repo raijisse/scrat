@@ -173,6 +173,68 @@
   color: var(--text-secondary);
 }
 
+/* « Sans mouvement » : une ligne par compte, son solde à droite ; touchée,
+   elle s'ouvre sur son solde à corriger. */
+.pt-quiet.ui-card {
+  margin: 0;
+  padding: 4px 16px;
+  list-style: none;
+}
+.pt-quiet-row + .pt-quiet-row {
+  border-top: 1px solid var(--border);
+}
+.pt-quiet-line {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.pt-quiet-line:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.pt-quiet-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pt-quiet-label {
+  font-size: var(--fs-4);
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.pt-quiet-sub {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.pt-quiet-num {
+  font-size: var(--fs-4);
+  color: var(--text-bright);
+}
+.pt-quiet-row--open .pt-quiet-num {
+  color: var(--text-tertiary);
+}
+.pt-quiet-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 14px;
+}
+.pt-quiet-edit label {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+
 /* Lignes sous le titre de l'intro (répartition du foyer…). Vide : rien. */
 .pt-intro-lines {
   display: flex;

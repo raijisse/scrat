@@ -13,12 +13,14 @@ import { openLayer, unwindLayers, type HistoryLayer } from "../ui/historyLayers"
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
-  buildPointSteps, monthName, personFirst, pointTitle, stepLabels, withDues, withIncome, type CashStep, type OwnerCtx, type PointStep,
+  buildPointSteps, isAccountStep, monthName, personFirst, pointTitle, stepLabels, withDues, withIncome, type CashStep, type OwnerCtx,
+  type PointStep,
 } from "./pointModel";
 import { saveStep, undoStep, type SavedPart, type SavedStep, type StepValues } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
 import {
-  CashForm, incomeOps, incomeViews, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, type IncomeChoices, type StepDraft,
+  CashForm, incomeOps, incomeViews, initialDraft, isDirty, PortfolioForm, PropertyForm, QuietForm, readDraft, type IncomeChoices,
+  type StepDraft,
 } from "./PointStepForms";
 import { interestDues } from "../../utils/interestDues";
 import { isActive } from "../../utils/plans";
@@ -129,7 +131,7 @@ export function PointFlow() {
   // Revenus attendus (intérêts, dividendes) : décochés ou montant corrigé, par revenu.
   const [incomeChoices, setIncomeChoices] = useState<IncomeChoices>({});
   const shownOf = (s: PointStep, edits = dueEdits, choices = incomeChoices): PointStep =>
-    s.kind === "property"
+    !isAccountStep(s)
       ? s
       : withIncome(withDues(s, (s.dues ?? []).map((d) => dueRow(d, edits[dueKey(d)], dueCtx))), incomeViews(s.income, choices));
 
@@ -352,7 +354,7 @@ export function PointFlow() {
       return;
     }
     // Les échéances comptées dans la saisie : confirmées avec le relevé (D1).
-    const due = step.kind === "property" ? [] : (step.dues ?? []).map((d) => dueRow(d, dueEdits[dueKey(d)], dueCtx));
+    const due = !isAccountStep(step) ? [] : (step.dues ?? []).map((d) => dueRow(d, dueEdits[dueKey(d)], dueCtx));
     const waiting = due.find((r) => !dueReady(r));
     if (waiting) {
       setError(`Échéance du ${fmtDate(waiting.due.date)} : ${waiting.error ?? "cours à saisir"}.`);
@@ -361,8 +363,9 @@ export function PointFlow() {
     const redo = latest(step.key);
     // Refaite, l'étape renvoie ce qu'elle contenait ; sinon ses échéances et revenus cochés.
     const values: StepValues =
-      read.kind === "property" || step.kind === "property" ? read
-      : redo && redo.saved.values.kind !== "property" ? { ...read, confirms: redo.saved.values.confirms, ops: redo.saved.values.ops }
+      read.kind === "property" || read.kind === "quiet" || !isAccountStep(step) ? read
+      : redo && (redo.saved.values.kind === "cash" || redo.saved.values.kind === "portfolio")
+        ? { ...read, confirms: redo.saved.values.confirms, ops: redo.saved.values.ops }
       : {
         ...read,
         confirms: due.map((r) => ({ plan_id: r.due.plan_id, date: r.due.date, overrides: r.sent })),
@@ -373,10 +376,13 @@ export function PointFlow() {
     try {
       const res = await write(step, values, redo?.saved.parts);
       // L'étape enregistrée se revoit sans ses échéances ni revenus à cocher : le relevé les contient.
-      const kept: PointStep = step.kind === "property" ? step : { ...step, dues: undefined, income: undefined };
+      const kept: PointStep = isAccountStep(step) ? { ...step, dues: undefined, income: undefined } : step;
       versions.current = { ...versions.current, [step.key]: [...(versions.current[step.key] ?? []), { saved: res, draft, step: kept }] };
       const key = step.key;
-      toast.show(writtenToast(`${labels[index]} : relevé du ${fmtDate(today)} enregistré`, () => undoFromToast(key, res), reload));
+      const said = step.kind === "quiet"
+        ? `${step.lines.length > 1 ? `${step.lines.length} relevés` : "Relevé"} du ${fmtDate(today)} enregistré${step.lines.length > 1 ? "s" : ""}`
+        : `${labels[index]} : relevé du ${fmtDate(today)} enregistré`;
+      toast.show(writtenToast(said, () => undoFromToast(key, res), reload));
       advance(key, "done");
     } catch (e) {
       console.error("[scrat] point : écriture refusée", e);
@@ -569,8 +575,12 @@ export function PointFlow() {
     });
   };
   const owners = step.owners.map(names).join(" & ");
+  // « Sans mouvement », rien de corrigé : un geste valide tout tel quel.
+  const quietAsIs = draft.kind === "quiet" && Object.keys(draft.balances).length === 0;
   const sub =
-    step.kind === "property"
+    step.kind === "quiet"
+      ? isFoyer ? owners : null
+      : step.kind === "property"
       ? step.owners.length > 1
         ? `${owners} · bien commun`
         : isFoyer
@@ -626,7 +636,7 @@ export function PointFlow() {
             dans la saisie, confirmées avec le relevé (D1). « Pas cette fois »
             l'écrit tout de suite, l'étape repart des données relues. Pas sur
             une étape enregistrée : son relevé les a confirmées. */}
-        {states[step.key] !== "done" && step.kind !== "property" && (
+        {states[step.key] !== "done" && isAccountStep(step) && (
           <DueCard
             due={step.dues ?? []}
             accounts={accounts}
@@ -673,6 +683,18 @@ export function PointFlow() {
         {step.kind === "property" && draft.kind === "property" && (
           <PropertyForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} onLeaveTo={quit} />
         )}
+        {step.kind === "quiet" && draft.kind === "quiet" && (
+          <QuietForm
+            step={step}
+            draft={draft}
+            onDraft={setDraft}
+            today={today}
+            currency={currency}
+            isFoyer={isFoyer}
+            memberOrder={memberOrder}
+            names={names}
+          />
+        )}
         {error && (
           <Callout tone="warn" icon="alert">
             {error}
@@ -688,7 +710,7 @@ export function PointFlow() {
           Passer
         </Button>
         <Button variant="primary" size="lg" iconEnd="arrow" disabled={busy} onClick={() => void validate()} className="pt-next-btn">
-          {busy ? "Enregistrement…" : "Enregistrer"}
+          {busy ? "Enregistrement…" : quietAsIs ? "Rien n'a bougé" : "Enregistrer"}
         </Button>
       </PointActions>
       {/* « 300 € chaque mois · Programmer » : le programme pré-rempli (S1). */}

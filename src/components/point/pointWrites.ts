@@ -23,7 +23,9 @@ export type StepValues =
   | ({ kind: "cash"; balance: number; contribution: number } & StepExtras)
   | ({ kind: "portfolio"; cash: number; contribution: number; shares: number[] } & StepExtras)
   /** `crd` null : le bien a un prêt, son échéancier fait foi (rien n'est envoyé). */
-  | { kind: "property"; value: number; crd: number | null };
+  | { kind: "property"; value: number; crd: number | null }
+  /** « Sans mouvement » : le solde relevé de chaque compte (le dernier, si rien n'a bougé). */
+  | { kind: "quiet"; lines: { key: string; balance: number; contribution: number }[] };
 
 /** Ce qu'une requête de l'étape a créé, chez quel profil. */
 export interface SavedPart {
@@ -96,6 +98,20 @@ function plan(step: PointStep, values: StepValues, ctx: Ctx): Write[] {
         deductible: step.envelope === "per" && values.contribution > 0, positions,
       })],
     }];
+  }
+  if (step.kind === "quiet" && values.kind === "quiet") {
+    // Un relevé par compte, une requête par profil (foyer : les comptes de chacun).
+    const writes = new Map<string, Op[]>();
+    for (const l of step.lines) {
+      const v = values.lines.find((x) => x.key === l.key);
+      if (!v) continue;
+      const op = releveOp({
+        accountId: l.localId, date: ctx.today, balance: v.balance, contribution: v.contribution,
+        deductible: l.envelope === "per" && v.contribution > 0,
+      });
+      writes.set(l.profileId, [...(writes.get(l.profileId) ?? []), op]);
+    }
+    return [...writes].map(([profileId, ops]) => ({ profileId, ops }));
   }
   throw new Error(`saisie incohérente pour ${step.key}`);
 }

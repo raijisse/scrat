@@ -79,6 +79,9 @@ function RecordedSub({ step, values, isFoyer, names, currency }: {
   } else if (values.kind === "cash") {
     parts.push(<Money value={values.balance} decimals={2} currency={currency} />);
     parts.push(versed(values.contribution));
+  } else if (step.kind === "quiet" && values.kind === "quiet") {
+    parts.push(step.lines.map((l) => l.label).join(" · "));
+    parts.push(versed(values.lines.reduce((t, l) => t + l.contribution, 0)));
   }
   return (
     <span className="pt-row-sub">
@@ -102,6 +105,8 @@ export function PointRecap(p: Props) {
   const tiles = b ? recapTiles(b) : [];
   const immo = b ? propertyShares(b) : { rembourse: 0, reval: 0 };
   const countSaving = b ? b.perAccount.filter((a) => a.versements > 0.5).length : 0;
+  // « Sans mouvement » compte un relevé par compte.
+  const count = recorded.reduce((t, s) => t + (s.kind === "quiet" ? s.lines.length : 1), 0);
 
   return (
     <>
@@ -114,7 +119,7 @@ export function PointRecap(p: Props) {
           <div>
             <div className="label-micro">{p.eyebrow}</div>
             <div className="pt-recap-when">
-              Fait en {formatElapsed(p.elapsedMs)} · {p.savedKeys.size} {p.savedKeys.size > 1 ? "relevés" : "relevé"}
+              Fait en {formatElapsed(p.elapsedMs)} · {count} {count > 1 ? "relevés" : "relevé"}
             </div>
           </div>
         </div>
