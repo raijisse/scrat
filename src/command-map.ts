@@ -27,6 +27,8 @@ export interface CommandMap {
   add_profile: { id: string; name: string; color: string };
   /** Display name only — the id never changes. */
   rename_profile: { profileId: string; name: string };
+  /** Année de naissance (Réglages › Profils) ; null l'efface. */
+  set_birth_year: { profileId: string; birthYear: number | null };
   /** Server moves the folder to a dated trash; refuses the last profile. */
   delete_profile: { profileId: string };
 
@@ -71,6 +73,8 @@ export interface CommandMap {
     openingDate?: string | null;
     initialBalance: number;
     totalDeposits?: number | null;
+    /** Compte hors de France (3916) ; absent : inchangé. */
+    abroad?: boolean;
   };
   /** profileId : le titulaire (vue foyer) ; sinon le profil ouvert. */
   set_account_target: { profileId?: string; accountId: string; target: number };
@@ -202,6 +206,7 @@ export const WEB_COMMANDS = [
   "set_current_profile",
   "add_profile",
   "rename_profile",
+  "set_birth_year",
   "delete_profile",
   "get_all_data",
   "export_data",

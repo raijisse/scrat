@@ -317,6 +317,7 @@ mod tests {
             legacy_category: None,
             asset_class: class,
             modified_at: Utc::now(),
+            abroad: false,
         }
     }
 

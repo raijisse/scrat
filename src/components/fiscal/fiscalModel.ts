@@ -454,6 +454,8 @@ export interface PerDeclarant {
   estimated: boolean;
   used: number;
   remaining: number | null;
+  /** 70 ans ou plus cette année : ses versements ne se déduisent plus. */
+  closed: boolean;
 }
 
 export interface PerModel {
@@ -471,6 +473,8 @@ export interface PerModel {
   pool: number | null;
   remaining: number | null;
   declarants: PerDeclarant[];
+  /** Tous les déclarants ont 70 ans ou plus : plus rien n'est déductible. */
+  allClosed: boolean;
 }
 
 /** Statuts de plafond du foyer : en foyer chaque membre apporte le même, on dédoublonne. */
@@ -489,7 +493,10 @@ export function perModel(
   const declarants: PerDeclarant[] = household.declarants.map((d) => {
     const c = cs?.per_declarant.find((x) => x.profile_id === d.profile_id);
     const used = c?.used ?? saving?.per_declarant.find((x) => x.profile_id === d.profile_id)?.deductible ?? 0;
-    return { id: d.profile_id, name: name(d.profile_id), ceiling: c?.ceiling ?? null, estimated: !!c?.estimated, used, remaining: c?.remaining ?? null };
+    return {
+      id: d.profile_id, name: name(d.profile_id), ceiling: c?.ceiling ?? null, estimated: !!c?.estimated, used,
+      remaining: c?.remaining ?? null, closed: !!c?.closed,
+    };
   });
   const known = declarants.filter((d) => d.ceiling != null);
   const mutualized = !!cs?.mutualized;
@@ -509,7 +516,72 @@ export function perModel(
     pool,
     remaining,
     declarants,
+    allClosed: declarants.length > 0 && declarants.every((d) => d.closed),
   };
+}
+
+// ─── Déclaration de printemps ───────────────────────────────────────────────
+
+export interface DeclarationLine {
+  /** Case ou formulaire : « 6NS », « 6QR », « 3916 ». */
+  box: string;
+  /** Déclarant (case PER) ou compte (3916) ; vide pour une case à cocher. */
+  who: string;
+  /** Montant à reporter (cases PER). */
+  amount?: number;
+  /** Ce qu'il y a à faire, sans montant : « à cocher ». */
+  text?: string;
+}
+
+export interface DeclarationModel {
+  /** Année de la déclaration (printemps) et des revenus déclarés. */
+  year: number;
+  incomeYear: number;
+  lines: DeclarationLine[];
+}
+
+/** Cases des versements PER par déclarant, dans l'ordre du foyer (formulaire
+ *  2042, campagne 2026 ; le formulaire 2027 n'est pas publié au 25/11/2026). */
+const PER_BOXES = ["6NS", "6NT", "6NU"];
+
+/** La carte paraît du 1er avril (ouverture de la déclaration en ligne, le
+ *  9 avril en 2026) jusqu'à la mi-juin (dernière date limite, le 4 juin en 2026). */
+export function declarationOpen(today: string): boolean {
+  const y = today.slice(0, 4);
+  return today >= `${y}-04-01` && today <= `${y}-06-15`;
+}
+
+/**
+ * Déclaration de printemps, revenus de l'an passé : les versements PER à
+ * reporter (6NS, 6NT, 6NU), la mutualisation (6QR) quand elle sert, et les
+ * comptes tenus hors de France (3916 : 1 500 € d'amende par compte oublié,
+ * CGI art. 1736). null hors saison ou quand il n'y a rien à reporter.
+ * `today` injectable : la saison se teste à n'importe quelle date.
+ */
+export function declarationModel(
+  data: Pick<FiscalData, "tax_savings" | "accounts">,
+  household: Household | null,
+  members: Member[],
+  profiles: Pick<Profile, "id" | "name">[],
+  today: string,
+): DeclarationModel | null {
+  if (!declarationOpen(today)) return null;
+  const year = +today.slice(0, 4);
+  const lines: DeclarationLine[] = [];
+  const decl = household ? data.tax_savings.find((s) => s.household_id === household.id)?.declaration : undefined;
+  const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
+  const hasPer = data.accounts.some((a) => a.envelope_type === "per");
+  if (decl && decl.income_year === year - 1 && (hasPer || decl.per_declarant.some((d) => d.deductible > 0))) {
+    decl.per_declarant.slice(0, PER_BOXES.length).forEach((d, i) => {
+      lines.push({ box: PER_BOXES[i], who: name(d.profile_id), amount: d.deductible });
+    });
+    if (decl.mutualize) lines.push({ box: "6QR", who: "", text: "à cocher" });
+  }
+  for (const a of data.accounts.filter((x) => x.abroad)) {
+    const owner = memberName(ownerOf(a.id, members), members);
+    lines.push({ box: "3916", who: a.id.includes(":") && owner ? `${a.label} ${ofName(owner)}` : a.label });
+  }
+  return lines.length ? { year, incomeYear: year - 1, lines } : null;
 }
 
 // ─── Parts du foyer ─────────────────────────────────────────────────────────

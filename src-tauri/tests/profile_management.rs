@@ -7,7 +7,7 @@ mod common;
 use scrat_lib::storage::{self, EnvelopeType, Profile, StorageError};
 
 fn profile(id: &str, name: &str) -> Profile {
-    Profile { id: id.into(), name: name.into(), color: "#7c3aed".into() }
+    Profile { id: id.into(), name: name.into(), color: "#7c3aed".into(), birth_year: None }
 }
 
 #[test]

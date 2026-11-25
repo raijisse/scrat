@@ -9,7 +9,7 @@ use scrat_lib::backup::{self, ExportBundle, EXPORT_FORMAT};
 use scrat_lib::storage::{self, Declarant, EnvelopeType, Household, Profile, StorageError, SCHEMA_VERSION};
 
 fn profile(id: &str, name: &str) -> Profile {
-    Profile { id: id.into(), name: name.into(), color: "#7c3aed".into() }
+    Profile { id: id.into(), name: name.into(), color: "#7c3aed".into(), birth_year: None }
 }
 
 /// Instance « Camille & Sam » : 2 profils, des comptes, une saisie, un foyer,
@@ -23,8 +23,8 @@ fn seed_instance(t: &common::TestEnv) {
     storage::ops::set_household(t.store(), Household {
         id: "foyer".into(), label: "Foyer".into(), parts: 2.0,
         declarants: vec![
-            Declarant { profile_id: "camille".into(), taxable_income: 40000.0, ceiling_mode: Default::default(), ceiling_amount: None },
-            Declarant { profile_id: "sam".into(), taxable_income: 30000.0, ceiling_mode: Default::default(), ceiling_amount: None },
+            Declarant { profile_id: "camille".into(), taxable_income: 40000.0, ceiling_mode: Default::default(), ceiling_amount: None, ceiling_year: None },
+            Declarant { profile_id: "sam".into(), taxable_income: 30000.0, ceiling_mode: Default::default(), ceiling_amount: None, ceiling_year: None },
         ],
         mutualize_ceilings: false, modified_at: chrono::Utc::now(),
     }).unwrap();

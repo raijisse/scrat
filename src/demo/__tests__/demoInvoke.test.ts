@@ -429,6 +429,7 @@ describe("démo : couverture des commandes", () => {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
       rename_profile: { profileId: "zoe", name: "Zoë" },
+      set_birth_year: { profileId: "zoe", birthYear: 1956 },
       delete_profile: { profileId: "zoe" },
       get_all_data: { profileId: "camille" },
       import_entries: { entries: [] },

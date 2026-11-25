@@ -49,7 +49,7 @@ fn fresh_install_has_no_profile_and_writes_nothing_on_read() {
 #[test]
 fn new_profile_starts_empty() {
     let t = common::TestEnv::new("first-launch-new-profile");
-    storage::ops::add_profile(t.store(), Profile { id: "camille".into(), name: "Camille".into(), color: "#7c3aed".into() }).unwrap();
+    storage::ops::add_profile(t.store(), Profile { id: "camille".into(), name: "Camille".into(), color: "#7c3aed".into(), birth_year: None }).unwrap();
 
     let profiles = t.store().profiles().unwrap();
     assert_eq!(profiles.len(), 1, "seul le profil créé par l'onboarding existe");
@@ -153,6 +153,6 @@ fn profile_ids_are_validated() {
     for ok in ["regis", "eva", "bianca", "camille-2", "t", "smoketest"] {
         assert!(storage::validate_profile_id(ok).is_ok(), "« {ok} » doit être accepté");
     }
-    let err = storage::ops::add_profile(t.store(), Profile { id: "../x".into(), name: "X".into(), color: "#000".into() });
+    let err = storage::ops::add_profile(t.store(), Profile { id: "../x".into(), name: "X".into(), color: "#000".into(), birth_year: None });
     assert!(err.is_err());
 }

@@ -1277,6 +1277,14 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       p.name = name;
       return clone(p);
     },
+    set_birth_year: ({ profileId, birthYear }) => {
+      const p = profiles.find((x) => x.id === profileId);
+      if (!p) throw new Error(`Profil inconnu : « ${profileId} »`);
+      if (birthYear != null && (birthYear < 1900 || birthYear > +today().slice(0, 4))) throw invalid("Année de naissance invalide");
+      if (birthYear == null) delete p.birth_year;
+      else p.birth_year = birthYear;
+      return clone(p);
+    },
     delete_profile: ({ profileId }) => {
       if (!profiles.some((p) => p.id === profileId)) throw new Error(`Profil inconnu : « ${profileId} »`);
       if (profiles.length <= 1) throw new Error("Impossible de supprimer le dernier profil");
@@ -1381,7 +1389,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       shiftAccount(d, account.id, today(), initialBalance);
       return clone(account);
     },
-    update_account: ({ profileId, accountId, label, envelopeType, openingDate, initialBalance, totalDeposits }) => {
+    update_account: ({ profileId, accountId, label, envelopeType, openingDate, initialBalance, totalDeposits, abroad }) => {
       const d = profileData(profileId || current);
       const a = d.accounts.find((x) => x.id === accountId);
       if (!a) return false;
@@ -1392,6 +1400,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       });
       if (totalDeposits != null) a.total_deposits = totalDeposits;
       else delete a.total_deposits;
+      if (abroad === true) a.abroad = true;
+      else if (abroad === false) delete a.abroad;
       shiftAccount(d, accountId, today(), cashOf(d, accountId) - before);
       return true;
     },

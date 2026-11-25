@@ -60,6 +60,7 @@ export function createWebApiInvoke(
     },
     add_profile: (args) => api.addProfile(args.id, args.name, args.color),
     rename_profile: (args) => api.renameProfile(args.profileId, args.name),
+    set_birth_year: (args) => api.setBirthYear(args.profileId, args.birthYear),
     delete_profile: async (args) => {
       const res = await api.deleteProfile(args.profileId);
       if (_currentProfile === args.profileId) {
@@ -125,6 +126,8 @@ export function createWebApiInvoke(
         args.openingDate ?? null,
         args.initialBalance,
         args.totalDeposits ?? null,
+        // Absent : le serveur garde la valeur (un client d'avant ne l'envoie pas).
+        ...((args.abroad === undefined ? [] : [args.abroad]) as [] | [boolean]),
       ),
     get_portfolio: (args) => api.getPortfolio(_currentProfile, args.accountId),
     search_ticker: (args) => api.searchTicker(args.query),
