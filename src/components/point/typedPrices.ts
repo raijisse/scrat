@@ -21,6 +21,17 @@ export function initialPrices(positions: Pick<PointPosition, "price" | "manual">
   return positions.map((p) => (needsTypedPrice(p) && p.price != null ? fmtNumber(p.price, { decimals: 2 }) : ""));
 }
 
+/** Les lignes au cours qu'on tape (la « Valeur » du point le suit) ; un cours
+ *  vide ou illisible garde le dernier connu. */
+export function withTypedPrices<P extends Pick<PointPosition, "price" | "manual">>(positions: P[], raw: string[] | undefined): P[] {
+  return positions.map((p, i) => {
+    const s = raw?.[i]?.trim() ?? "";
+    if (!needsTypedPrice(p) || s === "") return p;
+    const v = parseAmount(s);
+    return Number.isFinite(v) && v > 0 ? { ...p, price: v } : p;
+  });
+}
+
 /** Les cours lus (undefined : rien à écrire) ; null si l'un est illisible. */
 export function readPrices(positions: Pick<PointPosition, "price" | "manual">[], raw: string[] | undefined): (number | undefined)[] | null {
   const out: (number | undefined)[] = [];

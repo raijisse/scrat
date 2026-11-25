@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { PortfolioStep } from "../pointModel";
-import { initialPrices, needsTypedPrice, readPrices } from "../typedPrices";
+import { initialPrices, needsTypedPrice, readPrices, withTypedPrices } from "../typedPrices";
+import { portfolioValue } from "../pointModel";
 
 const calls: [string, Record<string, unknown> | undefined][] = [];
 vi.mock("../../../invoke-adapter", () => ({
@@ -37,6 +38,13 @@ describe("cours saisis au point", () => {
     expect(readPrices(positions, ["999", "", "101"])).toEqual([undefined, undefined, 101]);
     expect(readPrices(positions, ["", "abc", ""])).toBeNull();
     expect(readPrices(positions, ["", "0", ""])).toBeNull();
+  });
+
+  it("la valeur du point suit le cours qu'on tape ; vide ou illisible, le dernier connu", () => {
+    const shares = positions.map((p) => p.shares);
+    // 1 000 € d'espèces + 3 × 820,4 + 2 × 315,2 + 5 × 101 (au lieu du PRU de 100).
+    expect(portfolioValue(1000, withTypedPrices(positions, ["", "315,2", "101"]), shares)).toBeCloseTo(1000 + 2461.2 + 630.4 + 505, 6);
+    expect(portfolioValue(1000, withTypedPrices(positions, ["999", "abc", ""]), shares)).toBeCloseTo(1000 + 2461.2 + 625 + 500, 6);
   });
 
   it("un cours saisi part avec la ligne dans le relevé, même à parts inchangées", async () => {

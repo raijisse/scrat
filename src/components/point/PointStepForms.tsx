@@ -10,7 +10,7 @@ import {
 } from "./pointModel";
 import type { StepValues } from "./pointWrites";
 import { cashLabel } from "../../utils/cash";
-import { initialPrices, needsTypedPrice, readPrices } from "./typedPrices";
+import { initialPrices, needsTypedPrice, readPrices, withTypedPrices } from "./typedPrices";
 
 // ─── Brouillons ──────────────────────────────────────────────────────────────
 
@@ -393,7 +393,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
       ))}
       <Card className="pt-total">
         <span className="u-muted">Valeur</span>
-        {readable ? <Money value={portfolioValue(cash, step.positions, shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
+        {readable ? <Money value={portfolioValue(cash, withTypedPrices(step.positions, draft.prices), shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
       </Card>
     </>
   );
