@@ -1328,7 +1328,7 @@ mod tests {
     use chrono::NaiveDate;
 
     fn profile(id: &str) -> Profile {
-        Profile { id: id.into(), name: id.to_uppercase(), color: "#7c6fd8".into() }
+        Profile { id: id.into(), name: id.to_uppercase(), color: "#7c6fd8".into(), birth_year: None }
     }
 
     /// Un dossier JSON réaliste : trois profils listés (dont un sans données),
@@ -1415,7 +1415,7 @@ mod tests {
         }
         let listed: Vec<(&str, bool)> = report.profiles.iter().map(|p| (p.id.as_str(), p.listed)).collect();
         assert_eq!(listed, [("eva", true), ("regis", true), ("bianca", true), ("ancien", false), ("legacy", false)]);
-        assert_eq!((report.households, report.shares), (2, 1));
+        assert_eq!((report.households, report.shares), (3, 1));
 
         let db = SqliteStore::open(dir.path()).unwrap();
         assert_same_instance(&json, &Instance::read(&db).unwrap());

@@ -229,6 +229,7 @@ contract!(
     households_and_shares_persist,
     ticker_zones_persist,
     seen_insights_persist,
+    lot_a_fields_persist,
 );
 
 // ---------------------------------------------------------------------------
@@ -262,6 +263,7 @@ pub(crate) fn rich_data() -> AppData {
         legacy_category: None,
         asset_class: None,
         modified_at: epoch(),
+        abroad: false,
     };
     let entry = |id: &str, account_id: &str, date: NaiveDate, contribution: f64, balance: f64| Entry {
         id: id.into(),
@@ -281,6 +283,7 @@ pub(crate) fn rich_data() -> AppData {
     pea.envelope_type = EnvelopeType::Pea;
     pea.opening_date = Some(day(2019, 3, 31));
     pea.asset_class = Some(AssetClass::Stocks);
+    pea.abroad = true;
     pea.modified_at = ts("2026-10-30T21:36:35.920643179Z");
     let mut livret = account("livret-a", "Livret A");
     livret.needs_typing = true;
@@ -305,8 +308,8 @@ pub(crate) fn rich_data() -> AppData {
             deductible,
         ],
         properties: vec![
-            Property { id: "maison".into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch() },
-            Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z") },
+            Property { id: "maison".into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch(), purchase_date: None, usage: None },
+            Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z"), purchase_date: Some(day(2019, 3, 1)), usage: Some(super::model::PropertyUsage::Secondaire) },
         ],
         property_updates: vec![
             PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: Some(180_000.12), modified_at: epoch(), operation_id: None },
@@ -359,8 +362,10 @@ pub(crate) fn rich_data() -> AppData {
             Tombstone { id: "pea".into(), deleted_at: ts("2026-06-22T21:06:09.488921Z") },
         ],
         pace_overrides: vec![
-            PaceOverride { account_id: "pea".into(), month: "2026-05".into(), included: true },
-            PaceOverride { account_id: "gone".into(), month: "2026-04".into(), included: false },
+            PaceOverride { account_id: "pea".into(), month: "2026-05".into(), included: true, rule: None },
+            PaceOverride { account_id: "gone".into(), month: "2026-04".into(), included: false, rule: None },
+            PaceOverride { account_id: "pee".into(), month: "2026-04".into(), included: false, rule: Some(PaceRule::Yearly) },
+            PaceOverride { account_id: "pea".into(), month: "2026-07".into(), included: false, rule: Some(PaceRule::Once) },
         ],
         projection_interest_enabled: true,
         projection_interest_rate: 0.045,
@@ -508,6 +513,11 @@ pub(crate) fn rich_data() -> AppData {
         ]
         .into_iter()
         .collect(),
+        allocation_targets: vec![
+            AllocationTarget { asset_class: AssetClass::Stocks, pct: 60.0 },
+            AllocationTarget { asset_class: AssetClass::FundsEuro, pct: 25.5 },
+            AllocationTarget { asset_class: AssetClass::MoneyMarket, pct: 14.5 },
+        ],
     }
 }
 
@@ -529,6 +539,7 @@ pub(crate) fn small_data() -> AppData {
     d.projection_interest_enabled = false;
     d.tombstones.clear();
     d.pace_overrides.clear();
+    d.allocation_targets.truncate(1);
     d
 }
 
@@ -540,21 +551,34 @@ pub(crate) fn households_fixture() -> Households {
                 label: "Foyer".into(),
                 parts: 2.5,
                 declarants: vec![
-                    Declarant { profile_id: "regis".into(), taxable_income: 52_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_399.0) },
-                    Declarant { profile_id: "eva".into(), taxable_income: 0.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None },
-                    Declarant { profile_id: "ghost".into(), taxable_income: -0.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: Some(0.1 + 0.2) },
+                    Declarant { profile_id: "regis".into(), taxable_income: 52_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_399.0), ceiling_year: Some(2027), ..Default::default() },
+                    Declarant { profile_id: "eva".into(), taxable_income: 0.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() },
+                    Declarant { profile_id: "ghost".into(), taxable_income: -0.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: Some(0.1 + 0.2), ..Default::default() },
                 ],
                 mutualize_ceilings: true,
                 modified_at: ts("2026-06-22T21:44:00.123Z"),
+                children: Some(1),
+                status: CoupleStatus::Married,
             },
-            Household { id: "a-vide".into(), label: "Vide".into(), parts: 1.0, declarants: vec![], mutualize_ceilings: false, modified_at: epoch() },
+            Household { id: "a-vide".into(), label: "Vide".into(), parts: 1.0, declarants: vec![], mutualize_ceilings: false, modified_at: epoch(), ..Default::default() },
+            Household {
+                id: "concubins".into(),
+                label: "En couple".into(),
+                parts: 3.5,
+                declarants: vec![
+                    Declarant { profile_id: "regis".into(), taxable_income: 30_000.0, children: Some(2), ..Default::default() },
+                    Declarant { profile_id: "eva".into(), taxable_income: 25_000.0, children: Some(0), ..Default::default() },
+                ],
+                status: CoupleStatus::Cohabiting,
+                ..Default::default()
+            },
         ],
         tombstones: vec![Tombstone { id: "ancien".into(), deleted_at: ts("2026-05-01T00:00:00Z") }],
     }
 }
 
 fn profile(id: &str, name: &str) -> Profile {
-    Profile { id: id.into(), name: name.into(), color: format!("#{:06x}", id.len() * 1_234_567 % 0xffffff) }
+    Profile { id: id.into(), name: name.into(), color: format!("#{:06x}", id.len() * 1_234_567 % 0xffffff), birth_year: None }
 }
 
 /// Égalité par la sérialisation (celle du JSON et de l'export).
@@ -1046,6 +1070,50 @@ fn seen_insights_persist(h: &dyn Harness) {
     assert_eq!(ops::mark_insights(s, "eva", max, vec![], day(2026, 11, 24)).unwrap().len(), 202);
 }
 
+/// Lot A : compte hors de France, année du plafond PER, année de naissance.
+fn lot_a_fields_persist(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+
+    // Année de naissance : posée, gardée par un renommage, relue après redémarrage, effacée.
+    assert_eq!(ops::set_profile_birth_year(s, "eva", Some(1956)).unwrap().birth_year, Some(1956));
+    ops::rename_profile(s, "eva", "Éva").unwrap();
+    let years = |s: &dyn Store| s.profiles().unwrap().into_iter().map(|p| (p.id, p.birth_year)).collect::<Vec<_>>();
+    assert_eq!(years(&*h.reopen()), [("eva".to_string(), Some(1956)), ("regis".to_string(), None)]);
+    let before = h.fingerprint();
+    for bad in [1899, 3000] {
+        assert!(matches!(ops::set_profile_birth_year(s, "eva", Some(bad)), Err(StorageError::Invalid(_))));
+    }
+    assert!(matches!(ops::set_profile_birth_year(s, "zoe", Some(1980)), Err(StorageError::NotFound(_))));
+    assert_eq!(h.fingerprint(), before, "refus sans écriture");
+    ops::set_profile_birth_year(s, "eva", None).unwrap();
+    assert_eq!(years(&*h.reopen())[0], ("eva".to_string(), None));
+
+    // Hors de France : posé par la modification du compte ; absent, inchangé.
+    let cto = ops::add_account(s, "eva", "CTO".into(), EnvelopeType::Cto, 0.0, 0.0, None, None).unwrap();
+    assert!(!cto.abroad);
+    let update = |abroad: Option<bool>| {
+        ops::update_account(s, "eva", &cto.id, "CTO".into(), EnvelopeType::Cto, None, 0.0, None, abroad).unwrap()
+    };
+    update(Some(true));
+    assert!(h.reopen().load_data("eva").unwrap().accounts[0].abroad);
+    update(None);
+    assert!(h.reopen().load_data("eva").unwrap().accounts[0].abroad, "client d'avant : inchangé");
+    update(Some(false));
+    assert!(!h.reopen().load_data("eva").unwrap().accounts[0].abroad);
+
+    // Année du plafond PER, avec le montant.
+    let mut hh = households_fixture().households[0].clone();
+    hh.declarants[1].ceiling_mode = CeilingMode::Exact;
+    hh.declarants[1].ceiling_amount = Some(5_000.0);
+    hh.declarants[1].ceiling_year = Some(2026);
+    ops::set_household(s, hh.clone()).unwrap();
+    let loaded = h.reopen().households().unwrap().households;
+    let years: Vec<_> = loaded[0].declarants.iter().map(|d| d.ceiling_year).collect();
+    assert_eq!(years, [Some(2027), Some(2026), None]);
+}
+
 fn households_and_shares_persist(h: &dyn Harness) {
     let s = h.store();
     ops::add_profile(s, profile("eva", "Eva")).unwrap();
@@ -1055,8 +1123,14 @@ fn households_and_shares_persist(h: &dyn Harness) {
         ops::set_household(s, hh.clone()).unwrap();
     }
     let loaded = s.households().unwrap();
-    assert_eq!(loaded.households.len(), 2);
+    assert_eq!(loaded.households.len(), 3);
     assert_same(&loaded.households[0].declarants, &fixture.households[0].declarants, "déclarants");
+    let children: Vec<_> = loaded.households.iter().map(|h| h.children).collect();
+    assert_eq!(children, [Some(1), None, None], "enfants à charge relus");
+    // Couple en couple : son statut et les enfants rattachés à chacun.
+    let statuses: Vec<_> = loaded.households.iter().map(|h| h.status).collect();
+    assert_eq!(statuses, [CoupleStatus::Married, CoupleStatus::Married, CoupleStatus::Cohabiting]);
+    assert_same(&loaded.households[2].declarants, &fixture.households[2].declarants, "déclarants en couple");
     // Mise à jour en place (ordre gardé), puis suppression.
     let mut changed = fixture.households[0].clone();
     changed.parts = 3.0;
@@ -1066,7 +1140,7 @@ fn households_and_shares_persist(h: &dyn Harness) {
     assert_eq!((loaded.households[0].id.as_str(), loaded.households[0].parts), ("foyer", 3.0));
     assert_eq!(loaded.households[0].declarants.len(), 2);
     ops::delete_household(s, "a-vide").unwrap();
-    assert_eq!(s.households().unwrap().households.len(), 1);
+    assert_eq!(s.households().unwrap().households.len(), 2);
 
     let now = Utc::now();
     let eva = ops::add_share(s, "Marie".into(), None, ShareTarget::Profile("eva".into())).unwrap();
@@ -1224,7 +1298,7 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     step("enveloppe", json!(ops::set_account_envelope(s, "regis", &livret.id, EnvelopeType::Ldds, Some(d)).unwrap()), &mut check);
     step(
         "compte modifié",
-        json!(ops::update_account(s, "regis", &pea.id, "PEA Bourso".into(), EnvelopeType::Pea, None, 1000.0, Some(1000.0)).unwrap()),
+        json!(ops::update_account(s, "regis", &pea.id, "PEA Bourso".into(), EnvelopeType::Pea, None, 1000.0, Some(1000.0), Some(true)).unwrap()),
         &mut check,
     );
     let cw8 = ops::add_position(s, "regis", pea.id.clone(), "CW8.PA".into(), "World".into(), 10.0, 400.0).unwrap();
@@ -1296,6 +1370,11 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     ops::set_pace_override(s, "regis", &pea.id, "2026-05", true).unwrap();
     ops::set_pace_override(s, "regis", &pea.id, "2026-05", false).unwrap();
     ops::set_pace_override(s, "regis", "gone", "2026-04", true).unwrap();
+    ops::set_pace_rule(s, "regis", &pea.id, "2026-04", PaceRule::Yearly).unwrap();
+    ops::set_allocation_targets(s, "regis", vec![
+        AllocationTarget { asset_class: AssetClass::Stocks, pct: 70.0 },
+        AllocationTarget { asset_class: AssetClass::MoneyMarket, pct: 30.0 },
+    ]).unwrap();
     ops::set_projection_interest(s, "regis", true, 0.045).unwrap();
     ops::mark_insights(s, "regis", vec!["pace:pea".into(), "plafond".into()], vec!["plafond".into()], d).unwrap();
     step("réglages", json!(null), &mut check);

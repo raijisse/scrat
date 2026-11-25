@@ -99,7 +99,7 @@ fn an_unknown_storage_value_refuses_to_start() {
 #[test]
 fn json_stays_the_default_backend() {
     let t = common::TestEnv::new("selector-json");
-    ops::add_profile(t.store(), Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+    ops::add_profile(t.store(), Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
     let port = free_port();
     let _server = start(server(&t.data_dir(), port, None), port);
     let (_, body) = get(port, "/healthz", None).unwrap();
@@ -174,7 +174,7 @@ fn sigterm_stops_the_json_server_quickly() {
 fn sqlite_serves_the_json_after_the_migration_command_and_never_imports_at_start() {
     let t = common::TestEnv::new("selector-sqlite");
     let s = t.store();
-    ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+    ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
     let account =
         ops::add_account(s, "eva", "PEA".into(), scrat_lib::storage::EnvelopeType::Pea, 100.0, 0.0, None, None).unwrap();
     ops::add_entry(s, "eva", account.id, chrono::NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(), 0.0, 150.0, false).unwrap();

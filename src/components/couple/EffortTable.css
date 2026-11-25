@@ -1,0 +1,47 @@
+/* Effort d'épargne par personne : une colonne par personne, comme « Parts du foyer ». */
+.effort-title {
+  margin-bottom: 4px;
+}
+.effort-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-3);
+}
+.effort-table th,
+.effort-table td {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+}
+.effort-table thead th {
+  padding-top: 4px;
+  border-top: 0;
+  text-align: right;
+}
+.effort-table tbody th {
+  text-align: left;
+  font-weight: var(--fw-regular);
+  color: var(--text-secondary);
+}
+.effort-table td {
+  padding-left: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+.effort-strong th,
+.effort-strong td {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.effort-table tbody .effort-strong th {
+  color: var(--text-bright);
+  font-weight: var(--fw-strong);
+}
+.effort-pct {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-2);
+  font-weight: var(--fw-regular);
+  color: var(--text-tertiary);
+  white-space: normal;
+}

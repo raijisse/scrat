@@ -1,26 +1,39 @@
 import { useId, useRef, useState } from "react";
 import { invoke } from "../invoke-adapter";
-import type { CeilingMode, Household, Profile } from "../types";
+import type { CeilingMode, CoupleStatus, Household, Profile } from "../types";
 import { parseAmount } from "../utils/parseAmount";
 import { useOffline } from "../utils/offline";
 import { joinNames } from "../ScopeContext";
 import { fmtNumber } from "../utils/format";
+import { todayLocalIso } from "../utils/dates";
+import { childrenFromParts, derivedParts, isSeparate } from "../utils/foyerFiscal";
+import type { FoyerField } from "./shell/routes";
 import { AmountInput, Button, Check, Field, InfoTip, Segmented, Sheet } from "./ui";
 import "./HouseholdModal.css";
+
+export { derivedParts };
+
+/** Mariés et pacsés : même calcul dans Scrat (imposition commune), un seul choix. */
+const STATUS_OPTIONS: { value: CoupleStatus; label: string }[] = [
+  { value: "married", label: "Mariés ou pacsés" },
+  { value: "cohabiting", label: "En couple" },
+];
+
+/** Année prêtée à un plafond saisi avant que l'année soit gardée (miroir de
+ *  LEGACY_CEILING_YEAR, storage/model.rs). */
+export const LEGACY_CEILING_YEAR = 2026;
+
+/** Champ à ouvrir directement : les revenus, ou le plafond PER d'un déclarant. */
+export interface HouseholdFocus {
+  field: FoyerField;
+  profileId?: string | null;
+}
 
 const CEILING_OPTIONS: { value: CeilingMode; label: string }[] = [
   { value: "disabled", label: "Non suivi" },
   { value: "estimated", label: "Estimé" },
   { value: "exact", label: "Avis d'impôt" },
 ];
-
-/** Parts du quotient familial : 1 par adulte, ½ pour chacun des deux premiers
- *  enfants, 1 à partir du troisième. */
-export function derivedParts(adults: number, children: number): number {
-  let parts = Math.max(1, adults);
-  for (let i = 0; i < children; i++) parts += i < 2 ? 0.5 : 1;
-  return parts;
-}
 
 const num = (s: string) => {
   const v = parseAmount(s);
@@ -37,6 +50,8 @@ interface FormProps {
   preselect?: string[];
   /** Après une suppression du foyer. */
   onDeleted?: () => void;
+  /** Champ qui prend le focus (alerte « À compléter » ou « Avis d'impôt »). */
+  focus?: HouseholdFocus;
 }
 
 /**
@@ -51,10 +66,13 @@ const CEILING_INFO =
 const PARTS_INFO =
   "1 par adulte, ½ pour chacun des deux premiers enfants, 1 à partir du troisième. À corriger si ta situation diffère (parent isolé, invalidité…).";
 
-export function HouseholdForm({ profiles, household, formId, onSaved, preselect, onDeleted }: FormProps) {
+export function HouseholdForm({ profiles, household, formId, onSaved, preselect, onDeleted, focus }: FormProps) {
   const offline = useOffline();
   const decl = household?.declarants ?? [];
   const initialPicked = decl.length ? decl.map((d) => d.profile_id) : (preselect ?? []);
+  // Le déclarant visé par le lien, sinon le premier.
+  const focusId = focus ? (focus.profileId && initialPicked.includes(focus.profileId) ? focus.profileId : initialPicked[0]) : undefined;
+  const thisYear = +todayLocalIso().slice(0, 4);
   const [label, setLabel] = useState(() => {
     if (household) return household.label;
     const names = initialPicked.map((id) => profiles.find((p) => p.id === id)?.name).filter((n): n is string => !!n);
@@ -64,25 +82,65 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
   const [income, setIncome] = useState<Record<string, string>>(
     Object.fromEntries(decl.map((d) => [d.profile_id, d.taxable_income ? fmtNumber(d.taxable_income) : ""])),
   );
+  // Le lien « reporter le plafond » ouvre directement le montant de l'avis.
   const [ceilingMode, setCeilingMode] = useState<Record<string, CeilingMode>>(
-    Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_mode ?? "disabled"])),
+    Object.fromEntries(
+      decl.map((d) => [d.profile_id, focus?.field === "plafond" && d.profile_id === focusId ? "exact" : d.ceiling_mode ?? "disabled"]),
+    ),
   );
   const [ceilingAmount, setCeilingAmount] = useState<Record<string, string>>(
     Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_amount != null ? fmtNumber(d.ceiling_amount) : ""])),
   );
+  // Année du plafond saisi : gardée tant que le montant ne change pas ; un
+  // montant saisi ou modifié vaut pour cette année (celle de l'avis reçu).
+  const storedYear = Object.fromEntries(decl.map((d) => [d.profile_id, d.ceiling_year ?? LEGACY_CEILING_YEAR]));
+  const [ceilingTouched, setCeilingTouched] = useState<Record<string, boolean>>({});
+  const yearOf = (id: string) => (ceilingTouched[id] || storedYear[id] == null ? thisYear : storedYear[id]);
   // Un couple qui se déclare ensemble mutualise par défaut ; null = pas encore choisi.
   const [mutualizeChoice, setMutualize] = useState<boolean | null>(household ? !!household.mutualize_ceilings : null);
   const mutualize = mutualizeChoice ?? true;
-  const [children, setChildren] = useState("0");
-  const [partsOverride, setPartsOverride] = useState<string>(household ? String(household.parts) : "");
+  // Enfants enregistrés ; un foyer d'avant ne les a pas : on les lit dans ses
+  // parts. En couple, ce sont ceux de chacun (leur somme, si l'on repasse à
+  // « mariés ou pacsés »).
+  const wasSeparate = !!household && isSeparate(household);
+  const initialChildren = !household
+    ? 0
+    : wasSeparate
+      ? decl.reduce((t, d) => t + (d.children ?? 0), 0)
+      : household.children ?? childrenFromParts(household.parts, decl.length);
+  const [children, setChildren] = useState(String(initialChildren));
+  // Correction des parts au-delà du calcul (parent isolé, invalidité…) : elle
+  // reste en plus quand les enfants ou les déclarants changent.
+  const [partsDelta, setPartsDelta] = useState(() =>
+    household && !wasSeparate ? household.parts - derivedParts(decl.length, initialChildren) : 0,
+  );
+  const [partsText, setPartsText] = useState<string | null>(null);
+  const [status, setStatus] = useState<CoupleStatus>(household?.status ?? "married");
+  // En couple : les enfants rattachés à chacun, qui font ses parts.
+  const [kids, setKids] = useState<Record<string, string>>(
+    Object.fromEntries(decl.filter((d) => d.children != null).map((d) => [d.profile_id, String(d.children)])),
+  );
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const busy = useRef(false);
   const uid = useId();
 
   const pickedIds = profiles.filter((p) => picked[p.id]).map((p) => p.id);
-  const autoParts = derivedParts(pickedIds.length, parseInt(children, 10) || 0);
-  const parts = partsOverride !== "" ? parseFloat(partsOverride.replace(",", ".")) : autoParts;
+  const childCount = Math.max(0, parseInt(children, 10) || 0);
+  const autoParts = derivedParts(pickedIds.length, childCount);
+  const separate = status === "cohabiting" && pickedIds.length >= 2;
+  const kidsOf = (id: string) => Math.max(0, parseInt(kids[id] ?? "", 10) || 0);
+  const parts = separate ? pickedIds.reduce((t, id) => t + derivedParts(1, kidsOf(id)), 0) : autoParts + partsDelta;
+  const chooseStatus = (next: CoupleStatus) => {
+    if (next === status) return;
+    // Les enfants passent du foyer au premier déclarant, et reviennent au foyer.
+    if (next === "cohabiting" && pickedIds.every((id) => !kidsOf(id))) setKids(pickedIds.length ? { [pickedIds[0]]: String(childCount) } : {});
+    if (next === "married") {
+      setChildren(String(pickedIds.reduce((t, id) => t + kidsOf(id), 0)));
+      setPartsText(null);
+    }
+    setStatus(next);
+  };
   // Nouveau déclarant : l'estimation (10 % des revenus) vaut mieux que rien.
   const modeOf = (id: string): CeilingMode => ceilingMode[id] ?? (household ? "disabled" : "estimated");
 
@@ -105,8 +163,13 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
         taxable_income: num(income[id] ?? ""),
         ceiling_mode: modeOf(id),
         ceiling_amount: modeOf(id) === "exact" && ceilingAmount[id]?.trim() ? num(ceilingAmount[id]) : null,
+        ceiling_year: modeOf(id) === "exact" && ceilingAmount[id]?.trim() ? yearOf(id) : null,
+        ...(separate && { children: kidsOf(id) }),
       })),
-      mutualize_ceilings: pickedIds.length >= 2 && mutualize,
+      // En couple : pas de mutualisation (case 6QR), chacun ses parts.
+      mutualize_ceilings: pickedIds.length >= 2 && !separate && mutualize,
+      children: separate ? null : childCount,
+      status: separate ? "cohabiting" : "married",
     };
     busy.current = true;
     setError(null);
@@ -163,6 +226,7 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                       className="ui-input"
                       aria-label={`Revenu imposable de ${p.name}`}
                       placeholder="0"
+                      data-autofocus={(focus?.field === "revenus" && p.id === focusId) || undefined}
                       value={income[p.id] ?? ""}
                       onChange={(raw) => setIncome({ ...income, [p.id]: raw })}
                     />
@@ -183,57 +247,109 @@ export function HouseholdForm({ profiles, household, formId, onSaved, preselect,
                     onChange={(v) => setCeilingMode({ ...ceilingMode, [p.id]: v })}
                   />
                   {modeOf(p.id) === "exact" && (
-                    <span className="hh-amount">
-                      <AmountInput
-                        className="ui-input"
-                        aria-label={`Plafond disponible de ${p.name}`}
-                        placeholder="Plafond épargne retraite"
-                        value={ceilingAmount[p.id] ?? ""}
-                        onChange={(raw) => setCeilingAmount({ ...ceilingAmount, [p.id]: raw })}
-                      />
-                      <span className="hh-cur" aria-hidden="true">€</span>
-                    </span>
+                    <>
+                      <span className="hh-amount">
+                        <AmountInput
+                          className="ui-input"
+                          aria-label={`Plafond disponible de ${p.name} en ${yearOf(p.id)}`}
+                          placeholder={`Plafond épargne retraite ${thisYear}`}
+                          data-autofocus={(focus?.field === "plafond" && p.id === focusId) || undefined}
+                          value={ceilingAmount[p.id] ?? ""}
+                          onChange={(raw) => {
+                            setCeilingAmount({ ...ceilingAmount, [p.id]: raw });
+                            setCeilingTouched({ ...ceilingTouched, [p.id]: true });
+                          }}
+                        />
+                        <span className="hh-cur" aria-hidden="true">€</span>
+                      </span>
+                      {/* Le plafond d'un autre avis ne vaut plus cette année : à reporter. */}
+                      {ceilingAmount[p.id]?.trim() && yearOf(p.id) !== thisYear && (
+                        <span className="ui-field-hint hh-stale">Plafond {yearOf(p.id)} · à reporter</span>
+                      )}
+                    </>
                   )}
                 </div>
+                {separate && (
+                  <div className="hh-row">
+                    <Field label="Enfants à charge" htmlFor={`${uid}-kids-${p.id}`}>
+                      <input
+                        id={`${uid}-kids-${p.id}`}
+                        className="ui-input"
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        max="12"
+                        aria-label={`Enfants à charge de ${p.name}`}
+                        value={kids[p.id] ?? "0"}
+                        onChange={(e) => setKids({ ...kids, [p.id]: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Parts" htmlFor={`${uid}-parts-${p.id}`}>
+                      <input
+                        id={`${uid}-parts-${p.id}`}
+                        className="ui-input"
+                        aria-label={`Parts de ${p.name}`}
+                        readOnly
+                        value={fmtNumber(derivedParts(1, kidsOf(p.id)))}
+                      />
+                    </Field>
+                  </div>
+                )}
               </div>
             )}
           </div>
         ))}
       </fieldset>
 
-      <div className="hh-row">
-        <Field label="Enfants à charge" htmlFor={`${uid}-children`}>
-          <input
-            id={`${uid}-children`}
-            className="ui-input"
-            type="number"
-            inputMode="numeric"
-            min="0"
-            max="12"
-            value={children}
-            onChange={(e) => setChildren(e.target.value)}
-          />
-        </Field>
-        <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`} info={PARTS_INFO}>
-          <input
-            id={`${uid}-parts`}
-            className="ui-input"
-            type="number"
-            inputMode="decimal"
-            min="0.5"
-            step="0.5"
-            value={partsOverride !== "" ? partsOverride : String(autoParts)}
-            onChange={(e) => setPartsOverride(e.target.value)}
-          />
-        </Field>
-      </div>
-
       {pickedIds.length >= 2 && (
-        <Check
-          checked={mutualize}
-          onChange={setMutualize}
-          hint="Couple marié ou pacsé."
-        >
+        <div className="ui-field">
+          <span className="ui-field-label">Couple</span>
+          <Segmented variant="ui" block label="Couple" options={STATUS_OPTIONS} value={separate ? "cohabiting" : "married"} onChange={chooseStatus} />
+        </div>
+      )}
+
+      {!separate && (
+        <div className="hh-row">
+          <Field label="Enfants à charge" htmlFor={`${uid}-children`}>
+            <input
+              id={`${uid}-children`}
+              className="ui-input"
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max="12"
+              value={children}
+              onChange={(e) => {
+                setChildren(e.target.value);
+                setPartsText(null);
+              }}
+            />
+          </Field>
+          <Field label="Parts (quotient familial)" htmlFor={`${uid}-parts`} info={PARTS_INFO}>
+            <input
+              id={`${uid}-parts`}
+              className="ui-input"
+              type="number"
+              inputMode="decimal"
+              min="0.5"
+              step="0.5"
+              value={partsText ?? String(parts)}
+              onChange={(e) => {
+                setPartsText(e.target.value);
+                const v = parseFloat(e.target.value.replace(",", "."));
+                setPartsDelta(Number.isFinite(v) ? v - autoParts : Number.NaN);
+              }}
+              onBlur={() => {
+                setPartsText(null);
+                if (!Number.isFinite(partsDelta)) setPartsDelta(0);
+              }}
+            />
+          </Field>
+        </div>
+      )}
+
+      {pickedIds.length >= 2 && !separate && (
+        <Check checked={mutualize} onChange={setMutualize}>
           Mutualiser les plafonds PER
         </Check>
       )}
@@ -276,11 +392,13 @@ interface Props {
   onSaved: () => void;
   /** Nouveau foyer : déclarants cochés d'office (le profil affiché). */
   preselect?: string[];
+  /** Champ qui prend le focus à l'ouverture. */
+  focus?: HouseholdFocus;
 }
 
 /** « Modifier le foyer » : le formulaire dans une feuille (bas d'écran sur
  *  téléphone, modale centrée au-delà). Monté par le parent quand il s'ouvre. */
-export function HouseholdModal({ profiles, household, onClose, onSaved, preselect }: Props) {
+export function HouseholdModal({ profiles, household, onClose, onSaved, preselect, focus }: Props) {
   const offline = useOffline();
   const formId = useId();
   const done = () => {
@@ -303,7 +421,7 @@ export function HouseholdModal({ profiles, household, onClose, onSaved, preselec
         </>
       }
     >
-      <HouseholdForm profiles={profiles} household={household} preselect={preselect} formId={formId} onSaved={done} onDeleted={done} />
+      <HouseholdForm profiles={profiles} household={household} preselect={preselect} formId={formId} onSaved={done} onDeleted={done} focus={focus} />
     </Sheet>
   );
 }

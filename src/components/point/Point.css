@@ -705,6 +705,9 @@
 .pt-eq--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.pt-eq--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .pt-eq-cell {
   position: relative;
   display: flex;
@@ -913,6 +916,12 @@
     grid-column: span 2;
   }
   .pt-eq--3 > .pt-eq-cell:last-child .pt-eq-op {
+    display: none;
+  }
+  .pt-eq--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pt-eq--4 > .pt-eq-cell:nth-child(3) .pt-eq-op {
     display: none;
   }
 }

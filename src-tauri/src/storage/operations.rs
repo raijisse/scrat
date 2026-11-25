@@ -1513,6 +1513,7 @@ mod tests {
             legacy_category: None,
             asset_class: None,
             modified_at: epoch(),
+            abroad: false,
         }
     }
 
@@ -1531,7 +1532,7 @@ mod tests {
     }
 
     fn property(id: &str) -> Property {
-        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch() }
+        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch(), purchase_date: None, usage: None }
     }
 
     fn update(id: &str, property_id: &str) -> PropertyUpdate {
@@ -1550,8 +1551,8 @@ mod tests {
     /// deux lignes dont une quantité historique non arrondie), un livret,
     /// un bien commun avec Eva (une copie chacun).
     fn setup(s: &dyn Store) {
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         let regis = AppData {
             accounts: vec![
                 account("pea", EnvelopeType::Pea, 0.0, Some(0.1 + 0.2)),
@@ -2332,7 +2333,7 @@ mod tests {
             operation_id: None,
         };
         let mut data = regis(s);
-        data.properties.push(Property { id: "studio".into(), label: "Studio".into(), purchase_price: 90_000.0, share: 1.0, modified_at: epoch() });
+        data.properties.push(Property { id: "studio".into(), label: "Studio".into(), purchase_price: 90_000.0, share: 1.0, modified_at: epoch(), purchase_date: None, usage: None });
         data.property_updates = vec![
             at("oct", "maison", "2026-10-28", 262_034.49),
             at("faux", "maison", TODAY, 261_526.0),

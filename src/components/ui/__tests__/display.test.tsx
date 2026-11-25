@@ -151,21 +151,26 @@ describe("StackedBar, Legend, GrowthSplit", () => {
     expect((segs[1] as HTMLElement).style.flexGrow).toBe("1");
   });
 
-  it("la décomposition du héros : épargne, comptes ajoutés hachurés, valorisation verte", () => {
-    const { container } = wrap(<GrowthSplit parts={{ epargne: 20754, ajoutes: 16853, valorisation: 11319, delta: 48926 }} />);
+  it("la décomposition du héros : épargne versée, prêt remboursé à part, comptes ajoutés hachurés, valorisation verte", () => {
+    const { container } = wrap(<GrowthSplit parts={{ epargne: 14544, pret: 6210, ajoutes: 16853, valorisation: 11319, delta: 48926 }} />);
     expect(container.querySelector(".ui-bar-seg--added")).not.toBeNull();
     expect(container.querySelector(".ui-bar-seg--gain")).not.toBeNull();
+    expect(container.querySelector(".ui-bar-seg--savings2")).not.toBeNull();
     const text = sp(container.textContent);
-    expect(text).toContain("Épargne versée20 754€");
+    expect(text).toContain("Épargne versée14 544€");
+    expect(text).toContain("Prêt remboursé6 210€");
     expect(text).toContain("Comptes ajoutés16 853€");
     expect(text).toContain("Valorisation+11 319€");
-    expect(screen.getByRole("img").getAttribute("aria-label")).toBe("Épargne versée 42 %, Comptes ajoutés au suivi 34 %, Valorisation 23 %");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "Épargne versée 30 %, Prêt remboursé 13 %, Comptes ajoutés au suivi 34 %, Valorisation 23 %",
+    );
   });
 
   it("valorisation négative : rouge ; part nulle absente de la légende", () => {
-    const { container } = wrap(<GrowthSplit parts={{ epargne: 567, ajoutes: 0, valorisation: -17, delta: 550 }} />);
+    const { container } = wrap(<GrowthSplit parts={{ epargne: 567, pret: 0, ajoutes: 0, valorisation: -17, delta: 550 }} />);
     expect(container.querySelector(".ui-bar-seg--loss")).not.toBeNull();
     expect(container.textContent).not.toContain("Comptes ajoutés");
+    expect(container.textContent).not.toContain("Prêt remboursé");
     expect(container.querySelector(".money-neg")).not.toBeNull();
   });
 

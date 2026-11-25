@@ -20,7 +20,7 @@ export interface SummarySlice {
 
 export function PatrimoineSummary({
   total, exitTax, slices, currency,
-}: { total: number; exitTax: number; slices: SummarySlice[]; currency: string }) {
+}: { total: number; exitTax: number | null; slices: SummarySlice[]; currency: string }) {
   const money = useMoney();
   const seq = (i: number) => `seq-${Math.min(6, i + 1)}` as BarKind;
   return (
@@ -30,7 +30,12 @@ export function PatrimoineSummary({
           <div className="label-micro">Patrimoine</div>
           <Money value={total} currency={currency} className="pat-summary-net" />
         </div>
-        {exitTax >= 0.5 && (
+        {exitTax == null ? (
+          <Link to={fiscalitePath("sortie")} className="pat-summary-exit" title="Détail de l'impôt latent dans Fiscalité & foyer">
+            <span className="label-micro">Net de sortie</span>
+            <span className="num u-faint">—</span>
+          </Link>
+        ) : exitTax >= 0.5 && (
           <Link to={fiscalitePath("sortie")} className="pat-summary-exit" title="Détail de l'impôt latent dans Fiscalité & foyer">
             <span className="label-micro">Net de sortie</span>
             <Money value={total - exitTax} currency={currency} />

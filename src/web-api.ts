@@ -1,4 +1,4 @@
-import type { Account, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, InterestItem, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -92,6 +92,15 @@ export function renameProfile(id: string, name: string): Promise<Profile> {
     method: "PUT",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ name }),
+  }).then((r) => handleResponse(r));
+}
+
+/** Année de naissance d'un profil ; null l'efface. */
+export function setBirthYear(id: string, birthYear: number | null): Promise<Profile> {
+  return fetch(`${_apiBase}/api/profiles/${encodeURIComponent(id)}/birth-year`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ birth_year: birthYear }),
   }).then((r) => handleResponse(r));
 }
 
@@ -238,12 +247,19 @@ export function setPaceOverride(
   accountId: string,
   month: string,
   included: boolean,
+  rule?: PaceRule,
 ): Promise<boolean> {
   return postJson(`/api/pace-override/${profile}`, {
     account_id: accountId,
     month,
     included,
+    ...(rule ? { rule } : {}),
   });
+}
+
+/** Allocation cible du profil (lot D) ; une liste vide l'efface. */
+export function setAllocationTargets(profile: string, targets: AllocationTarget[]): Promise<boolean> {
+  return postJson(`/api/allocation-targets/${profile}`, { targets });
 }
 
 export function setTickerZones(profile: string, ticker: string, zones: ZoneWeight[]): Promise<boolean> {
@@ -399,6 +415,8 @@ export function updateAccount(
   openingDate: string | null,
   initialBalance: number,
   totalDeposits: number | null,
+  /** Absent : inchangé côté serveur. */
+  abroad?: boolean,
 ): Promise<boolean> {
   return fetch(`${_apiBase}/api/account/${profile}/${accountId}`, {
     method: "PUT",
@@ -409,6 +427,7 @@ export function updateAccount(
       opening_date: openingDate,
       initial_balance: initialBalance,
       total_deposits: totalDeposits,
+      ...(abroad !== undefined && { abroad }),
     }),
   }).then(r => handleResponse(r));
 }
@@ -429,8 +448,16 @@ export function getIsin(ticker: string): Promise<string | null> {
 }
 
 /** Une copie du bien chez chaque propriétaire (le profil en fait partie) ; rend la sienne. */
-export function addProperty(profile: string, label: string, purchasePrice: number, owners: PropertyOwner[]): Promise<Property> {
-  return postJson(`/api/property/${profile}`, { label, purchase_price: purchasePrice, owners });
+/** Date d'achat et usage du corps d'un bien : absents = inchangés, null = effacés. */
+function factsBody(facts: PropertyFacts = {}): Record<string, unknown> {
+  return {
+    ...(facts.purchaseDate !== undefined && { purchase_date: facts.purchaseDate }),
+    ...(facts.usage !== undefined && { usage: facts.usage }),
+  };
+}
+
+export function addProperty(profile: string, label: string, purchasePrice: number, owners: PropertyOwner[], facts?: PropertyFacts): Promise<Property> {
+  return postJson(`/api/property/${profile}`, { label, purchase_price: purchasePrice, owners, ...factsBody(facts) });
 }
 
 export function getPropertyOwners(profile: string, propertyId: string): Promise<PropertyOwners> {
@@ -446,8 +473,11 @@ export function updateProperty(
   owners: PropertyOwner[],
   seen: PropertySeen,
   detach = false,
+  facts?: PropertyFacts,
 ): Promise<Property | null> {
-  return sendJson("PUT", `/api/property/${profile}/${encodeURIComponent(propertyId)}`, { label, purchase_price: purchasePrice, owners, seen, detach });
+  return sendJson("PUT", `/api/property/${profile}/${encodeURIComponent(propertyId)}`, {
+    label, purchase_price: purchasePrice, owners, seen, detach, ...factsBody(facts),
+  });
 }
 
 /** Un lot d'opérations en une écriture (tout ou rien) ; rend les opérations créées. */

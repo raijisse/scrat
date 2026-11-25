@@ -88,6 +88,7 @@ mod tests {
             legacy_category: None,
             asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            abroad: false,
         }
     }
 
@@ -117,6 +118,7 @@ mod tests {
             plan_occurrences: vec![],
             ticker_zones: Default::default(),
             seen_insights: Default::default(),
+            allocation_targets: Default::default(),
         }
     }
 

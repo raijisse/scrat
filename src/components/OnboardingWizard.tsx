@@ -9,10 +9,11 @@ import { ScratMark } from "./shell/ShellIcon";
 import { HouseholdForm } from "./HouseholdModal";
 import { FirstProfileForm, type FirstProfileValues } from "./onboarding/FirstProfileForm";
 import { QuickAccountForm } from "./onboarding/QuickAccountForm";
+import { HomeStep } from "./onboarding/HomeStep";
 import "./OnboardingWizard.css";
 
-type Step = "welcome" | "accounts" | "foyer" | "objective";
-const STEPS: Step[] = ["welcome", "accounts", "foyer", "objective"];
+type Step = "welcome" | "accounts" | "foyer" | "logement" | "objective";
+const STEPS: Step[] = ["welcome", "accounts", "foyer", "logement", "objective"];
 
 interface Props {
   onDone: () => void;
@@ -23,7 +24,9 @@ interface Props {
 
 /**
  * Premier lancement, dans l'ordre : prénom (et conjoint·e) → premiers comptes
- * avec leur valeur actuelle → foyer fiscal (optionnel) → objectif (optionnel).
+ * avec leur valeur actuelle → foyer fiscal (optionnel) → logement et prêt
+ * (optionnel, après le foyer : ses membres en sont propriétaires) → objectif
+ * (optionnel).
  * La visite guidée vient APRÈS, sur les vraies données (OnboardingGate la
  * lance à la fin) : plus de visite sur des comptes d'exemple (ux-d09).
  */
@@ -155,14 +158,16 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
               household={null}
               preselect={declarants}
               formId={foyerFormId}
-              onSaved={() => { void reload(); setStep("objective"); }}
+              onSaved={() => { void reload(); setStep("logement"); }}
             />
             <div className="ob-actions">
-              <Button variant="secondary" size="lg" onClick={() => setStep("objective")}>Passer</Button>
+              <Button variant="secondary" size="lg" onClick={() => setStep("logement")}>Passer</Button>
               <Button variant="primary" size="lg" type="submit" form={foyerFormId}>Enregistrer le foyer</Button>
             </div>
           </div>
         )}
+
+        {step === "logement" && <HomeStep onNext={() => setStep("objective")} />}
 
         {step === "objective" && (
           <form

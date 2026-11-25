@@ -148,8 +148,8 @@ export function classRows(allocation: Allocation | null | undefined): Allocation
 // ─── Cascade « D'où vient la hausse » ───────────────────────────────────────
 
 export const ROW_LABEL: Record<BreakdownRowKey, string> = {
-  versements: "Versements",
-  capitalRembourse: "Capital remboursé",
+  versements: "Épargne versée",
+  capitalRembourse: "Prêt remboursé",
   ajoutes: "Comptes ajoutés",
   marches: "Marchés",
   interetsLivrets: "Intérêts des livrets",

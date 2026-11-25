@@ -7,6 +7,7 @@ pub mod commands;
 pub mod ctx;
 pub mod envelopes;
 pub mod exit_tax;
+pub mod foyer_fiscal;
 pub mod history;
 pub mod isin;
 pub mod loans;

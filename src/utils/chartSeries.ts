@@ -32,18 +32,27 @@ export interface NetWorthPoint {
   projected?: number;
   /** Projection à intérêts composés : patrimoine sans intérêts (versé). */
   contributed?: number;
+  /** Fourchette de la projection (rendement ± 2 points, lot D). */
+  low?: number;
+  high?: number;
 }
+
+type ProjectedPoint = DailyPoint & { contributed?: number; low?: number; high?: number };
 
 /** Ajoute la projection après le passé. Le dernier point passé reçoit aussi
  *  `projected` (jonction : le tracé pointillé part de lui) ; les points futurs
  *  n'ont que `projected` et un label « mois année ». Le point de la projection
  *  qui coïncide avec la jonction n'est pas dupliqué. */
-export function withProjection(past: ChartPoint[], projection: (DailyPoint & { contributed?: number })[] | null): NetWorthPoint[] {
+export function withProjection(past: ChartPoint[], projection: ProjectedPoint[] | null): NetWorthPoint[] {
   const out: NetWorthPoint[] = past.map(({ t, label, value }) => ({ t, label, value }));
   if (!projection || projection.length === 0 || out.length === 0) return out;
   const last = out[out.length - 1];
   last.projected = last.value;
   if (projection[0].contributed !== undefined) last.contributed = last.value;
+  if (projection[0].low !== undefined) {
+    last.low = last.value;
+    last.high = last.value;
+  }
   for (const p of projection) {
     const [y, m, d] = p.date.split("-").map(Number);
     const t = new Date(y, m - 1, d).getTime();
@@ -53,6 +62,7 @@ export function withProjection(past: ChartPoint[], projection: (DailyPoint & { c
       label: new Date(y, m - 1, d).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }),
       projected: p.total,
       ...(p.contributed !== undefined ? { contributed: p.contributed } : {}),
+      ...(p.low !== undefined && p.high !== undefined ? { low: p.low, high: p.high } : {}),
     });
   }
   return out;
