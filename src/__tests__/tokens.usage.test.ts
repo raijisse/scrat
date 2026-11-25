@@ -80,6 +80,71 @@ describe("tokens — aucune var() orpheline", () => {
     expect(offenders).toEqual([]);
   });
 
+  // Un thème = un bloc de tokens dans styles.css. 37 règles [data-theme] étaient
+  // éparpillées dans les composants (« fond élevé en sombre » ×9, « filet en
+  // sombre » ×7…) : un troisième thème aurait dû les retrouver une à une. Le
+  // composant lit un rôle (--surface-edge, --surface-control, --hover-row…).
+  it("aucun composant ne redéclare le thème : [data-theme] vit dans styles.css", () => {
+    const ALLOWED: Record<string, string> = {
+      // Champs : unifiés par ailleurs (.fld-input / .pat-input / .form-input) ;
+      // --surface-control est le fond prévu pour eux.
+      "components/settings/field.css": "champ en cours d'unification",
+    };
+    const offenders = cssFiles
+      .map((f) => relative(SRC, f))
+      .filter((f) => f !== "styles.css" && !(f in ALLOWED))
+      .filter((f) => /\[data-theme/.test(stripComments(readFileSync(join(SRC, f), "utf8"))));
+    expect(offenders).toEqual([]);
+  });
+
+  // L'audit de la v0.3.0 a trouvé 35 tokens jamais lus sur 157, dont une couche
+  // de rôles entière et un --gold violet en clair, doré en sombre. Un token de
+  // thème ou de rôle sans lecteur est supprimé, pas gardé « au cas où ».
+  it("chaque token des thèmes et de la couche de rôles est lu quelque part", () => {
+    const styles = stripComments(readFileSync(join(SRC, "styles.css"), "utf8"));
+    const block = (selector: string) => {
+      const start = styles.indexOf(selector);
+      expect(start, selector).toBeGreaterThanOrEqual(0);
+      const open = styles.indexOf("{", start);
+      return styles.slice(open + 1, styles.indexOf("}", open));
+    };
+    const declared = new Set<string>();
+    for (const sel of [':root,\n[data-theme="halo"]', '[data-theme="geek"]', ":root,\n[data-theme] {"]) {
+      for (const m of block(sel).matchAll(/(--[\w-]+)\s*:/g)) declared.add(m[1]);
+    }
+    const read = new Set(usages([...cssFiles, ...codeFiles], stripComments).map((u) => u.name));
+    // Familles lues par gabarit : `var(--seq-${i})`.
+    const families = [...codeFiles.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/var\((--[\w-]+-)\$\{/g)].map((m) => m[1]))];
+    const unread = [...declared].filter((t) => !read.has(t) && !families.some((p) => new RegExp(`^${p}\\d+$`).test(t)));
+    expect(declared.size).toBeGreaterThan(60);
+    expect(unread).toEqual([]);
+  });
+
+  // 13 z-index étaient restés en dur (9 à 2000) malgré l'échelle --z-* : la
+  // bottom-sheet (300) passait au-dessus des toasts (200). Toute couche globale
+  // est une couche nommée ; 0 à 2 ordonnent l'intérieur d'un composant.
+  it("chaque z-index est une couche --z-* (ou 0 à 2, local à un composant)", () => {
+    const ALLOWED = new Set(["components/EntryFormModal.css"]); // modale supprimée par ailleurs
+    const offenders: string[] = [];
+    for (const f of cssFiles) {
+      const rel = relative(SRC, f);
+      if (ALLOWED.has(rel)) continue;
+      for (const m of stripComments(readFileSync(f, "utf8")).matchAll(/z-index:\s*([^;]+);/g)) {
+        const v = m[1].trim();
+        if (!/^var\(--z-[a-z]+\)$/.test(v) && !/^[0-2]$/.test(v)) offenders.push(`${rel}: ${v}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("les toasts passent au-dessus des feuilles et de la palette", () => {
+    const z = (name: string) => Number(new RegExp(`--z-${name}:\\s*(\\d+)`).exec(readFileSync(join(SRC, "styles.css"), "utf8"))![1]);
+    expect(z("toast")).toBeGreaterThan(z("modal"));
+    expect(z("toast")).toBeGreaterThan(z("popover"));
+    expect(z("modal")).toBeGreaterThan(z("scrim"));
+    expect(z("screen")).toBeGreaterThan(z("nav"));
+  });
+
   it("le test voit bien les fichiers (garde contre un chemin cassé)", () => {
     expect(cssFiles.length).toBeGreaterThan(30);
     expect(defined.has("--bg-primary")).toBe(true);

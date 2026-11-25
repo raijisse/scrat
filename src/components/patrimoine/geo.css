@@ -26,8 +26,17 @@
 .geo-editor-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px auto auto; gap: var(--sp-2); align-items: center; }
 .geo-editor-pct { text-align: right; font-variant-numeric: tabular-nums; }
 .geo-editor-unit { font-size: var(--fs-3); color: var(--text-secondary); }
+/* Total en direct, sous les parts ; rouge tant qu'il ne fait pas 100 %. La
+   dernière colonne a la largeur du bouton « Retirer » : les % s'alignent. */
+.geo-editor-total { grid-template-columns: minmax(0, 1fr) auto var(--control-h); font-size: var(--fs-3); color: var(--text-secondary); }
+.geo-editor-total-value { color: var(--text-bright); }
+.geo-editor-total-value[data-off] { color: var(--red); font-weight: var(--fw-strong); }
+.geo-editor-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+@media (pointer: coarse) {
+  .geo-editor-total { grid-template-columns: minmax(0, 1fr) auto var(--tap); }
+}
 
 /* Component-internal geo classes (were never styled, even in PortfolioPage.css) */
 .geo-donut { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .geo-donut-chart { width: 100%; min-height: 180px; }
-.geo-legend-zone { color: var(--text-primary); font-size: 0.85rem; }
+.geo-legend-zone { color: var(--text-label); font-size: 0.85rem; }

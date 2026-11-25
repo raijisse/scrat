@@ -168,7 +168,6 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all = false): PointStep[] {
   const monthStart = monthStartIso(now);
   const today = localIsoDate(now);
-  const yearStart = `${now.getFullYear()}-01-01`;
   const lastEntry = lastDates(input.entries, (e) => e.account_id, (e) => e.date);
   const ownerRank = (p: string) => {
     const i = ctx.memberOrder.indexOf(p);
@@ -212,9 +211,7 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       valuation,
       lastCash: cash,
       value: cash,
-      ambiguous:
-        valuation === "placements" || valuation === "crypto" ||
-        (valuation === "livrets" && last !== null && last < yearStart && today >= yearStart),
+      ambiguous: cashGapAmbiguous(valuation, last, today),
       regularMonthly: regularMonthly(input.entries, a.id, now),
       habitualMonthly: input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
       ceilingPct: ceiling ? ceiling.pct : null,
@@ -274,6 +271,19 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
 
 // ─── Pré-remplissages ────────────────────────────────────────────────────────
 
+/**
+ * L'écart d'un compte sans positions peut-il contenir des intérêts ou de
+ * l'effet marché ? AV, PER, PEE, crypto, et un livret relevé avant le 1er
+ * janvier (ses intérêts y sont crédités). Même règle dans « Mettre à jour ».
+ */
+export function cashGapAmbiguous(valuation: ValuationKind, last: string | null, today: string): boolean {
+  const yearStart = `${today.slice(0, 4)}-01-01`;
+  return valuation === "placements" || valuation === "crypto" || (valuation === "livrets" && last !== null && last < yearStart);
+}
+
+/** Ce que « dont versé » lit d'un compte sans positions (étape du point ou « Mettre à jour »). */
+export type CashBasis = Pick<CashStep, "lastCash" | "lastDate" | "ambiguous" | "regularMonthly">;
+
 export interface CashSuggestion {
   /** Nouveau solde − dernier solde. */
   ecart: number;
@@ -307,7 +317,7 @@ export function regularMonthly(entries: Pick<Entry, "account_id" | "date" | "con
 }
 
 /** Mois écoulés depuis le dernier relevé (au moins un). */
-function monthsSince(step: CashStep, today: string): number {
+function monthsSince(step: Pick<CashStep, "lastDate">, today: string): number {
   return step.lastDate ? Math.max(1, Math.round(daysBetween(step.lastDate, today) / 30.44)) : 1;
 }
 
@@ -317,7 +327,7 @@ function monthsSince(step: CashStep, today: string): number {
  * PER, PEE, intérêts du 1er janvier) : le versement régulier sur la période
  * s'il y en a un, sinon 0 — le reste étant de l'effet marché, modifiable.
  */
-export function suggestCashContribution(step: CashStep, balance: number, today: string): CashSuggestion {
+export function suggestCashContribution(step: CashBasis, balance: number, today: string): CashSuggestion {
   const ecart = round2(balance - step.lastCash);
   if (Math.abs(ecart) < 0.005) return { ecart: 0, contribution: 0 };
   if (!step.ambiguous) return { ecart, contribution: ecart };
@@ -359,7 +369,7 @@ export function portfolioValue(cash: number, positions: PointPosition[], shares:
  * liquidités + achats (au cours du jour) − ventes. Un dividende réinvesti
  * passerait pour un versement : d'où « un dividende ? Le préciser ».
  */
-export function suggestPortfolioContribution(step: PortfolioStep, cash: number, shares: number[]): number {
+export function suggestPortfolioContribution(step: Pick<PortfolioStep, "lastCash" | "positions">, cash: number, shares: number[]): number {
   const moved = step.positions.reduce((t, p, i) => t + ((shares[i] ?? p.shares) - p.shares) * priceOf(p), 0);
   return Math.max(0, round2(cash - step.lastCash + moved));
 }

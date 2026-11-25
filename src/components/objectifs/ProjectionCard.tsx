@@ -8,7 +8,7 @@ import type { RichText as RichParts } from "../../utils/richText";
 import type { LivretStream } from "../../utils/livrets";
 import { NetWorthAreaChart } from "../NetWorthAreaChart";
 import { CONTRIBUTION_LABEL, type ContributionSource } from "../../utils/plans";
-import { Card, CardHeader, Chip, EmptyState, InfoTip, RichText, Segmented } from "../ui";
+import { Card, CardHeader, Chip, EmptyState, InfoTip, Pct, RichText, Segmented } from "../ui";
 import "./ProjectionCard.css";
 
 type Horizon = "12" | "24" | "36" | "60" | "120";
@@ -166,7 +166,7 @@ export function ProjectionCard({ data, netWorth, projection, rate, livrets, curr
           <>
             Effet marché sur 12 mois :{" "}
             <span className={`num ${implied < 0 ? "money-neg" : "money-pos"}`}>{fmtPct(implied, { ratio: true, signed: true })}</span>
-            {rate !== null && <> · hypothèse {fmtPct(rate, { ratio: true })}/an</>}
+            {rate !== null && <> · hypothèse <Pct value={rate} ratio />/an</>}
             {"\u00a0"}
             <InfoTip label="Effet marché sur 12 mois" text={IMPLIED_INFO} />
           </>

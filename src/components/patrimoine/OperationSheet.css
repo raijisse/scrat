@@ -1,0 +1,22 @@
+/* « Opération » : l'enveloppe des onglets ne compte pas dans la mise en page
+   (elle ne sert qu'à savoir qu'un onglet a été cliqué). */
+.pat-op-tabs {
+  display: contents;
+}
+
+/* Au téléphone, six onglets ne tiennent pas sur une ligne (475 px pour 358 :
+   « Dividende » coupé, « Correction » hors de l'écran) : une grille de 3 × 2,
+   chaque onglet souligné de son filet, le trait violet sous l'actif. */
+@media (max-width: 599px) {
+  .pat-op-tabs--grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    overflow: visible;
+    border-bottom: 0;
+  }
+  .pat-op-tabs--grid .ui-tab {
+    justify-content: center;
+    border-bottom: 1px solid var(--border);
+  }
+}

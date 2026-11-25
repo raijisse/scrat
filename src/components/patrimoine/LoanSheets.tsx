@@ -1,13 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
-import type { DashboardLoan, LoanInsurancePeriod } from "../../types";
+import type { DashboardLoan, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod } from "../../types";
 import { addMonths, installmentDate, loanView, previewInsurance, previewPayment, validateAdjustment } from "../../utils/loans";
 import { loanCrdAt } from "../../utils/propertyEquity";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
 import { fmtDate } from "../../utils/format";
-import { operationError } from "../../utils/operations";
-import { AmountInput, Button, Money, Segmented, Sheet } from "../ui";
+import { operationError, settle, writtenToast } from "../../utils/operations";
+import { AmountInput, Button, enterToNextField, Money, Segmented, Sheet, useToast, type ToastOptions } from "../ui";
 import {
   emptyInsuranceDraft, emptyLoanDraft, insuranceDraftOf, loanDraftOf, readInsuranceDraft, readLoanDraft,
   type InsuranceDraft, type LoanDraft,
@@ -28,16 +28,32 @@ interface Common {
   onSaved: () => void | Promise<void>;
 }
 
+/** Les conditions d'un prêt telles qu'enregistrées : « Annuler » les réécrit. */
+function loanFieldsOf(l: Loan): LoanFields {
+  return {
+    label: l.label, kind: l.kind, principal: l.principal, annual_rate: l.annual_rate, duration_months: l.duration_months,
+    start_date: l.start_date, first_payment_date: l.first_payment_date, deferral_months: l.deferral_months, deferral_kind: l.deferral_kind,
+  };
+}
+
+function insuranceFieldsOf(p: LoanInsurancePeriod): InsuranceFields {
+  return { start_date: p.start_date, label: p.label, mode: p.mode, monthly: p.monthly, annual_rate: p.annual_rate };
+}
+
+/** Une écriture, puis la feuille se ferme. `confirm` : le toast qui la dit
+ *  et la défait (règle du 12/11/2026) ; une suppression, elle, est confirmée avant. */
 function useSubmit(fallback: string, onSaved: Common["onSaved"], onClose: () => void) {
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (write: () => Promise<unknown>) => {
+  const run = async <T,>(write: () => Promise<T>, confirm?: (done: T) => ToastOptions) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      await write();
-      await onSaved();
+      const done = await write();
+      if (confirm) toast.show(confirm(done));
+      await settle(onSaved);
       onClose();
     } catch (err) {
       setError(operationError(err, fallback));
@@ -62,12 +78,12 @@ function InsuranceFieldset({ draft, onDraft, withDate, optional }: { draft: Insu
       <div className="pat-row2">
         <label className="pat-field">
           <span>{optional ? "Assureur (facultatif)" : "Assureur"}</span>
-          <input className="pat-input" type="text" autoComplete="off" placeholder="ex. Contrat de la banque" value={draft.label} onChange={(e) => onDraft({ ...draft, label: e.target.value })} />
+          <input className="ui-input" type="text" autoComplete="off" placeholder="ex. Contrat de la banque" value={draft.label} onChange={(e) => onDraft({ ...draft, label: e.target.value })} />
         </label>
         {withDate && (
           <label className="pat-field">
             <span>Date d'effet</span>
-            <input className="pat-input" type="date" value={draft.start} onChange={(e) => onDraft({ ...draft, start: e.target.value })} />
+            <input className="ui-input" type="date" value={draft.start} onChange={(e) => onDraft({ ...draft, start: e.target.value })} />
           </label>
         )}
       </div>
@@ -81,7 +97,7 @@ function InsuranceFieldset({ draft, onDraft, withDate, optional }: { draft: Insu
       />
       <label className="pat-field">
         <span>{draft.mode === "fixed" ? "Montant par mois (€)" : "Taux annuel (%)"}</span>
-        <AmountInput className="pat-input" value={draft.amount} onChange={(raw) => onDraft({ ...draft, amount: raw })} placeholder={draft.mode === "fixed" ? "ex. 35" : "ex. 0,10"} />
+        <AmountInput className="ui-input" value={draft.amount} onChange={(raw) => onDraft({ ...draft, amount: raw })} placeholder={draft.mode === "fixed" ? "ex. 35" : "ex. 0,10"} />
       </label>
     </>
   );
@@ -142,15 +158,25 @@ export function LoanFormSheet({
     e.preventDefault();
     if (invalid || !read.fields) return;
     const fields = read.fields;
-    void run(() =>
-      loan
-        ? invoke("update_loan", { profileId, loanId: loan.loan.id, loan: fields })
-        : invoke("add_loan", {
-            profileId,
-            loan: fields,
-            targets: [{ profile_id: profileId, property_id: propertyId }, ...(coOwners ?? [])],
-            insurance: insurance?.period ? [insurance.period] : [],
-          }),
+    if (loan) {
+      const before = loanFieldsOf(loan.loan);
+      void run(
+        () => invoke("update_loan", { profileId, loanId: loan.loan.id, loan: fields }),
+        () => writtenToast("Prêt modifié", () => invoke("update_loan", { profileId, loanId: loan.loan.id, loan: before }), onSaved),
+      );
+      return;
+    }
+    // Un prêt de bien commun est créé chez chaque propriétaire, sous un même
+    // id : sa suppression les retire toutes.
+    void run(
+      () =>
+        invoke<Loan>("add_loan", {
+          profileId,
+          loan: fields,
+          targets: [{ profile_id: profileId, property_id: propertyId }, ...(coOwners ?? [])],
+          insurance: insurance?.period ? [insurance.period] : [],
+        }),
+      (created) => writtenToast("Prêt ajouté", () => invoke("delete_loan", { profileId, loanId: created.id }), onSaved),
     );
   };
 
@@ -165,10 +191,10 @@ export function LoanFormSheet({
       size="lg"
       footer={<Foot form="loan-form" busy={busy} disabled={invalid} label={loan ? "Enregistrer" : "Ajouter"} onClose={onClose} />}
     >
-      <form id="loan-form" className="pat-form" onSubmit={submit} noValidate>
+      <form id="loan-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
           <span>Nom du prêt</span>
-          <input className="pat-input" type="text" autoComplete="off" value={draft.label} onChange={(e) => set({ label: e.target.value })} />
+          <input className="ui-input" type="text" autoComplete="off" value={draft.label} onChange={(e) => set({ label: e.target.value })} />
         </label>
         <Segmented<"amortissable" | "in_fine">
           label="Type de prêt"
@@ -181,17 +207,17 @@ export function LoanFormSheet({
         <div className="pat-row2">
           <label className="pat-field">
             <span>Montant emprunté</span>
-            <AmountInput className="pat-input" value={draft.principal} onChange={(raw) => set({ principal: raw })} placeholder="ex. 200 000" data-autofocus />
+            <AmountInput className="ui-input" value={draft.principal} onChange={(raw) => set({ principal: raw })} placeholder="ex. 200 000" data-autofocus />
           </label>
           <label className="pat-field">
             <span>Taux annuel (%)</span>
-            <AmountInput className="pat-input" value={draft.rate} onChange={(raw) => set({ rate: raw })} placeholder="ex. 3,5 · 0 pour un PTZ" />
+            <AmountInput className="ui-input" value={draft.rate} onChange={(raw) => set({ rate: raw })} placeholder="ex. 3,5 · 0 pour un PTZ" />
           </label>
         </div>
         <div className="pat-row2 loan-row-keep">
           <label className="pat-field">
             <span>Durée</span>
-            <AmountInput className="pat-input" value={draft.duration} onChange={(raw) => set({ duration: raw })} />
+            <AmountInput className="ui-input" value={draft.duration} onChange={(raw) => set({ duration: raw })} />
           </label>
           <div className="pat-field">
             <span>Unité</span>
@@ -208,17 +234,17 @@ export function LoanFormSheet({
         <div className="pat-row2">
           <label className="pat-field">
             <span>Déblocage des fonds</span>
-            <input className="pat-input" type="date" value={draft.start} onChange={(e) => set({ start: e.target.value })} />
+            <input className="ui-input" type="date" value={draft.start} onChange={(e) => set({ start: e.target.value })} />
           </label>
           <label className="pat-field">
             <span>Première échéance</span>
-            <input className="pat-input" type="date" value={draft.first} min={draft.start} onChange={(e) => set({ first: e.target.value, firstTouched: true })} />
+            <input className="ui-input" type="date" value={draft.first} min={draft.start} onChange={(e) => set({ first: e.target.value, firstTouched: true })} />
           </label>
         </div>
         <div className="pat-row2">
           <label className="pat-field">
             <span>Différé (mois)</span>
-            <AmountInput className="pat-input" value={draft.deferral} onChange={(raw) => set({ deferral: raw })} />
+            <AmountInput className="ui-input" value={draft.deferral} onChange={(raw) => set({ deferral: raw })} />
           </label>
           {parseAmount(draft.deferral) > 0 && (
             <div className="pat-field">
@@ -258,7 +284,11 @@ export function AdjustmentSheet({ profileId, loan, currency, onClose, onSaved }:
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (invalid) return;
-    void run(() => invoke("add_loan_adjustment", { profileId, loanId: loan.loan.id, date, outstanding }));
+    void run(
+      () => invoke<LoanAdjustment>("add_loan_adjustment", { profileId, loanId: loan.loan.id, date, outstanding }),
+      (created) =>
+        writtenToast(`Restant dû du ${fmtDate(date)} enregistré`, () => invoke("delete_loan_adjustment", { profileId, adjustmentId: created.id }), onSaved),
+    );
   };
 
   return (
@@ -270,15 +300,15 @@ export function AdjustmentSheet({ profileId, loan, currency, onClose, onSaved }:
       dismissible={!busy}
       footer={<Foot form="loan-adjust" busy={busy} disabled={invalid} label="Enregistrer" onClose={onClose} />}
     >
-      <form id="loan-adjust" className="pat-form" onSubmit={submit} noValidate>
+      <form id="loan-adjust" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <div className="pat-row2">
           <label className="pat-field">
             <span>Date du relevé de la banque</span>
-            <input className="pat-input" type="date" value={date} min={loan.loan.start_date} max={today} onChange={(e) => setDate(e.target.value)} />
+            <input className="ui-input" type="date" value={date} min={loan.loan.start_date} max={today} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label className="pat-field">
             <span>Restant dû</span>
-            <AmountInput className="pat-input" value={amount} onChange={(raw) => setAmount(raw)} data-autofocus />
+            <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} data-autofocus />
           </label>
         </div>
         {date && date >= loan.loan.start_date && (
@@ -306,10 +336,17 @@ export function InsuranceSheet({ profileId, loan, period, currency, onClose, onS
     e.preventDefault();
     if (!read.period) return;
     const p = read.period;
-    void run(() =>
-      period
-        ? invoke("update_loan_insurance", { profileId, periodId: period.id, period: p })
-        : invoke("add_loan_insurance", { profileId, loanId: loan.loan.id, period: p }),
+    if (period) {
+      const before = insuranceFieldsOf(period);
+      void run(
+        () => invoke("update_loan_insurance", { profileId, periodId: period.id, period: p }),
+        () => writtenToast("Assurance modifiée", () => invoke("update_loan_insurance", { profileId, periodId: period.id, period: before }), onSaved),
+      );
+      return;
+    }
+    void run(
+      () => invoke<LoanInsurancePeriod>("add_loan_insurance", { profileId, loanId: loan.loan.id, period: p }),
+      (created) => writtenToast("Assurance enregistrée", () => invoke("delete_loan_insurance", { profileId, periodId: created.id }), onSaved),
     );
   };
 
@@ -323,7 +360,7 @@ export function InsuranceSheet({ profileId, loan, period, currency, onClose, onS
       dismissible={!busy}
       footer={<Foot form="loan-insurance" busy={busy} disabled={invalid} label="Enregistrer" onClose={onClose} />}
     >
-      <form id="loan-insurance" className="pat-form" onSubmit={submit} noValidate>
+      <form id="loan-insurance" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <InsuranceFieldset draft={draft} onDraft={setDraft} withDate />
         {premium != null && (
           <p className="pat-field-hint">

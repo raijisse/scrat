@@ -4,7 +4,7 @@
   position: fixed;
   inset: 0;
   background: var(--scrim);
-  z-index: 200;
+  z-index: var(--z-modal);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -92,6 +92,8 @@
 }
 
 .palette-kind {
+  flex: none;
+  white-space: nowrap;
   font-family: var(--font-num);
   font-size: var(--fs-1);
   letter-spacing: 0.09em;

@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Button } from "../ui";
-import { Check, Field } from "../settings/Field";
+import { Button, Check, Field } from "../ui";
 
 export interface FirstProfileValues {
   name: string;
@@ -35,7 +34,7 @@ export function FirstProfileForm({ busy = false, error, submitLabel, onSubmit }:
       <Field label="Comment t'appelles-tu ?" htmlFor="ob-name">
         <input
           id="ob-name"
-          className="fld-input"
+          className="ui-input"
           type="text"
           autoComplete="given-name"
           maxLength={60}
@@ -54,10 +53,10 @@ export function FirstProfileForm({ busy = false, error, submitLabel, onSubmit }:
       </Check>
       {withPartner && (
         <Field label="Prénom du/de la conjoint·e" htmlFor="ob-partner">
-          <input id="ob-partner" className="fld-input" type="text" maxLength={60} value={partner} onChange={(e) => setPartner(e.target.value)} />
+          <input id="ob-partner" className="ui-input" type="text" maxLength={60} value={partner} onChange={(e) => setPartner(e.target.value)} />
         </Field>
       )}
-      {error && <p className="fld-error" role="alert">{error}</p>}
+      {error && <p className="ui-field-error" role="alert">{error}</p>}
       <div className="ob-actions">
         <Button type="submit" variant="primary" size="lg" disabled={!canSubmit}>{submitLabel}</Button>
       </div>

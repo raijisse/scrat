@@ -135,14 +135,12 @@ function ScopeOptions({ variant, onDone }: { variant: "popover" | "sheet"; onDon
         );
       })}
       <div className="scope-sep" role="separator" />
-      <button type="button" role="menuitem" className="scope-act" onClick={() => go("/fiscalite")}>
-        <ShellIcon name="users" size={18} />
-        {variant === "sheet" ? "Foyer fiscal" : "Gérer le foyer fiscal"}
-      </button>
-      {variant === "sheet" && (
-        <button type="button" role="menuitem" className="scope-act" onClick={() => go("/reglages")}>
-          <ShellIcon name="settings" size={18} />
-          Réglages
+      {/* Au téléphone, l'onglet Fiscalité et la roue dentée de l'en-tête
+          portent déjà le foyer fiscal et les Réglages. */}
+      {variant === "popover" && (
+        <button type="button" role="menuitem" className="scope-act" onClick={() => go("/fiscalite")}>
+          <ShellIcon name="users" size={18} />
+          Gérer le foyer fiscal
         </button>
       )}
       {adding ? (

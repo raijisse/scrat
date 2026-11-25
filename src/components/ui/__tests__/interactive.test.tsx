@@ -12,6 +12,7 @@ import { Sheet } from "../Sheet";
 import { PageHeader } from "../PageHeader";
 import { InfoTip } from "../InfoTip";
 import { Money } from "../../Money";
+import { applyScale } from "../../../utils/appearance";
 import type { Insight } from "../../../utils/alerts";
 
 beforeEach(() => localStorage.clear());
@@ -273,11 +274,11 @@ describe("Sheet — dialogue, focus piégé, Échap, restitution", () => {
 });
 
 describe("PageHeader", () => {
-  it("un h1, le fil d'Ariane (dernier élément = page courante), les actions", () => {
+  it("un h1, le fil d'Ariane des pages parentes (le titre dit la page courante), les actions", () => {
     render(
       <MemoryRouter>
         <PageHeader
-          crumbs={[{ label: "Patrimoine", href: "/patrimoine" }, { label: "PEA Bourse Direct" }]}
+          crumbs={[{ label: "Patrimoine", href: "/patrimoine" }, { label: "Bourse", href: "/patrimoine?groupe=bourse" }]}
           title="PEA Bourse Direct"
           chips={<span>Camille</span>}
           actions={<button>Mettre à jour</button>}
@@ -286,8 +287,15 @@ describe("PageHeader", () => {
     );
     expect(screen.getByRole("heading", { level: 1, name: "PEA Bourse Direct" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Fil d'Ariane" });
-    expect(nav.querySelector("a")).toHaveAttribute("href", "/patrimoine");
-    expect(nav.querySelector("[aria-current='page']")?.textContent).toBe("PEA Bourse Direct");
+    expect([...nav.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Patrimoine", "/patrimoine"],
+      ["Bourse", "/patrimoine?groupe=bourse"],
+    ]);
+    // Le titre n'est pas répété dans le fil.
+    expect(nav.textContent).not.toContain("PEA Bourse Direct");
+    // Au téléphone (CSS), seul le parent direct reste, précédé de « ‹ ».
+    expect(nav.querySelector(".ui-crumbs-back")).not.toBeNull();
+    expect(nav.querySelector(".ui-crumbs-parent")?.textContent).toBe("Bourse");
     expect(screen.getByRole("button", { name: "Mettre à jour" })).toBeInTheDocument();
   });
 
@@ -337,5 +345,27 @@ describe("InfoTip — une définition derrière une icône, au survol comme au t
     fireEvent.click(btn);
     fireEvent.pointerDown(screen.getByText("ailleurs"));
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  // Taille « Grand » : la bulle, portée dans <body>, est zoomée comme la page.
+  // L'icône se mesure en px d'écran (getBoundingClientRect) : sans conversion,
+  // la bulle se posait 10 % trop loin, à droite et en bas.
+  it("sous un zoom d'interface, la bulle reste sous son icône", () => {
+    applyScale("grand");
+    try {
+      render(<InfoTip label="Versé net" text={DEF} />);
+      const btn = screen.getByRole("button", { name: "Versé net : définition" });
+      vi.spyOn(btn, "getBoundingClientRect").mockReturnValue(
+        { left: 200, top: 300, width: 22, height: 22, right: 222, bottom: 322, x: 200, y: 300, toJSON: () => ({}) } as DOMRect,
+      );
+      fireEvent.click(btn);
+      const tip = screen.getByRole("tooltip");
+      // Centre de l'icône 211 px d'écran, bas 322 + 6 de marge : en px CSS
+      // d'un élément zoomé à 1,1, 211 / 1,1 et 328 / 1,1 (bulle de largeur 0 sous jsdom).
+      expect(parseFloat(tip.style.left)).toBeCloseTo(211 / 1.1, 1);
+      expect(parseFloat(tip.style.top)).toBeCloseTo(328 / 1.1, 1);
+    } finally {
+      applyScale("normal");
+    }
   });
 });

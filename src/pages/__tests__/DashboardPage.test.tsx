@@ -63,6 +63,7 @@ let phone = false;
 vi.mock("../../platform", async (orig) => ({ ...(await orig<typeof import("../../platform")>()), useIsPhone: () => phone }));
 
 import { DashboardPage } from "../DashboardPage";
+import { resetSeenInsights } from "../../utils/seenInsights";
 
 const setScope = vi.fn().mockResolvedValue(undefined);
 function scopeValue(kind: "foyer" | "camille"): ScopeValue {
@@ -83,8 +84,8 @@ function scopeValue(kind: "foyer" | "camille"): ScopeValue {
 }
 
 function Where() {
-  const { pathname } = useLocation();
-  return <p data-testid="where">{pathname}</p>;
+  const { pathname, hash } = useLocation();
+  return <p data-testid="where">{pathname + hash}</p>;
 }
 
 function renderHome(kind: "foyer" | "camille" = "foyer") {
@@ -102,6 +103,9 @@ function renderHome(kind: "foyer" | "camille" = "foyer") {
   );
 }
 
+/** Appels hors lecture des alertes vues (relue à chaque arrivée sur l'accueil). */
+const dataCalls = () => invokeMock.mock.calls.filter(([cmd]) => cmd !== "get_seen_insights");
+
 // <Money> isole le « € » dans son propre span : on remet l'espace pour lire le texte.
 const norm = (s: string | null | undefined) => (s ?? "").replace(/[\u202f\u00a0]/g, " ").replace(/(\d)€/g, "$1 €");
 
@@ -109,6 +113,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-11T12:00:00"));
   localStorage.clear();
+  resetSeenInsights();
   reload.mockClear();
   setScope.mockClear();
   invokeMock.mockReset();
@@ -170,7 +175,8 @@ describe("Accueil — héros", () => {
     expect(norm(link.textContent)).toMatch(/Net de sortie 247 342 € · après 3 798 € d'impôt/);
     expect(link.textContent).not.toMatch(/latent|estimé/);
     fireEvent.click(link);
-    expect(screen.getByTestId("where")).toHaveTextContent("/fiscalite");
+    // La carte de l'impôt latent, pas le haut de la page.
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/fiscalite#sortie$/);
   });
 
   it("sans impôt latent, pas de lien de net de sortie", () => {
@@ -200,10 +206,10 @@ describe("Accueil — cartes", () => {
     expect(card.querySelector(".gb-foot")).toBeNull();
   });
 
-  it("le bloc du point compte les soldes à mettre à jour et mène à /point", () => {
+  it("le bloc du point compte les relevés à faire et mène à /point", () => {
     renderHome();
     expect(screen.getByRole("heading", { name: "Point de novembre 2026" })).toBeInTheDocument();
-    expect(screen.getByText("11 soldes à mettre à jour")).toBeInTheDocument();
+    expect(screen.getByText("11 relevés à faire")).toBeInTheDocument();
     expect(screen.queryByText("10 comptes · 1 bien")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/point");
@@ -214,7 +220,23 @@ describe("Accueil — cartes", () => {
     const card = document.querySelector(".home-watch") as HTMLElement;
     expect(card.querySelectorAll(".ui-insights > li").length).toBeLessThanOrEqual(4);
     expect(within(card).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite");
+    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite#surveiller");
+  });
+
+  it("« À surveiller » : une alerte déjà ouverte quitte l'accueil, la suivante prend sa place ; en ouvrir une la note vue", async () => {
+    invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string; add?: string[] }) => {
+      if (cmd === "get_seen_insights") return { seen: { "ceiling-full:sam:lep": "2026-11-01" } };
+      if (cmd === "mark_insights_seen") return { seen: { "ceiling-full:sam:lep": "2026-11-01", [args!.add![0]]: "2026-11-11" } };
+      return cmd === "get_all_data" ? (args?.profileId === "sam" ? sam : camille) : null;
+    });
+    renderHome();
+    const card = document.querySelector(".home-watch") as HTMLElement;
+    await waitFor(() => expect(within(card).queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
+    // L'action attendue reste ; la 5e alerte remonte.
+    expect(within(card).getByText(/soldes datent de plus de 2 mois/)).toBeInTheDocument();
+    expect(within(card).getByText(/Livret A de Camille rempli à/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByText(/Livret A de Camille rempli à/));
+    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["ceiling-near:camille:livret-a"], remove: [] });
   });
 
   it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {
@@ -259,7 +281,7 @@ describe("Accueil — périmètre profil", () => {
     const card = document.querySelector(".goals") as HTMLElement;
     expect(within(card).getByText("Ton objectif")).toBeInTheDocument();
     expect(card.querySelector(".ui-callout")).toBeNull();
-    expect(invokeMock).not.toHaveBeenCalled();
+    expect(dataCalls()).toEqual([]);
   });
 
   it("classe un avoir sans classe directement", async () => {
@@ -298,7 +320,7 @@ describe("Accueil — à confirmer", () => {
     const card = screen.getByRole("heading", { name: /À confirmer/ }).closest("section")!;
     fireEvent.click(within(card).getByRole("button", { name: "Confirmer" }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
-    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(dataCalls()).toHaveLength(1);
     expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "dca", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } });
   });
 });
@@ -335,7 +357,7 @@ describe("Accueil — états vides et téléphone", () => {
     expect(screen.queryByText("Patrimoine", { selector: ".label-micro" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Tout" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Importer un CSV" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/reglages");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/reglages#donnees$/);
   });
 
   it("historique trop court : la courbe laisse place à une invitation", () => {

@@ -31,14 +31,11 @@
   background: var(--bg-soft);
   color: var(--text-secondary);
 }
+/* --violet-ink : en clair, le violet de base sur son fond pâle reste à 6.3:1 ;
+   le cran profond le pose à 8:1 pour un texte de 12 px. */
 .ui-chip--violet {
   background: var(--violet-soft-bg);
-  color: var(--violet);
-}
-/* En clair, le violet de base sur son fond pâle reste à 6.3:1 ; le cran
-   profond le pose à 8:1 pour un texte de 12 px. */
-:root:not([data-theme="geek"]) .ui-chip--violet {
-  color: var(--violet-deep);
+  color: var(--violet-ink);
 }
 .ui-chip--pos {
   background: var(--green-soft-bg);

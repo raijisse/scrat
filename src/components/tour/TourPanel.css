@@ -6,7 +6,7 @@
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  width: min(520px, calc(100vw - 32px));
+  width: min(520px, calc(100vw / var(--ui-zoom) - 32px));
   z-index: var(--z-popover);
   padding: 20px 22px 18px;
   border: 1px solid var(--border);

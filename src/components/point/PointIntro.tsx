@@ -44,8 +44,9 @@ export function PointIntro({
           <Button variant="secondary" size="lg" onClick={onRedoAll} disabled={offline}>
             Refaire le point
           </Button>
+          {/* Quitter ramène d'où l'on vient, pas forcément à l'accueil. */}
           <Button variant="primary" size="lg" onClick={onLeave}>
-            Retour à l'accueil
+            Fermer
           </Button>
         </PointActions>
       </>
@@ -65,7 +66,7 @@ export function PointIntro({
       />
       <div className="pt-body">
         <div className="label-micro pt-eyebrow">{eyebrow}</div>
-        <h2 className="pt-h1">{plural(steps.length, "solde à mettre à jour", "soldes à mettre à jour")}</h2>
+        <h2 className="pt-h1">{plural(steps.length, "relevé à faire", "relevés à faire")}</h2>
         {offline && (
           <Callout tone="warn" icon="alert">
             {reader ? "Lien de partage : lecture seule." : "Hors ligne : la saisie reprendra quand le serveur sera joignable."}

@@ -11,13 +11,11 @@
   max-width: 560px;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--surface-edge);
   border-radius: var(--r-surface);
   background: var(--bg-card);
   box-shadow: var(--shadow-card);
   overflow: hidden;
-}
-[data-theme="geek"] .pt-panel {
-  border: 1px solid var(--border);
 }
 
 /* ─── Barre du haut et progression ────────────────────────────────────────── */
@@ -226,6 +224,37 @@
   margin-top: 2px;
   font-size: var(--fs-3);
   color: var(--text-secondary);
+}
+
+/* Échéances du compte (DueCard) : le panneau du point est étroit à toute
+   largeur d'écran, donc la disposition du téléphone (montant à droite du
+   compte, gestes dessous). */
+.pt-due .due-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title amount" "detail detail" "actions actions" "edit edit";
+  row-gap: var(--sp-3);
+  column-gap: var(--sp-3);
+}
+.pt-due .due-main {
+  display: contents;
+}
+.pt-due .due-title {
+  grid-area: title;
+}
+.pt-due .due-detail {
+  grid-area: detail;
+  margin-top: -8px;
+}
+.pt-due .due-actions .ui-btn {
+  flex: 1;
+}
+.pt-due .due-gap,
+.pt-due .due-placeholder {
+  display: none;
+}
+.pt-due .due-edit {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 0;
 }
 
 .pt-field {
@@ -667,7 +696,7 @@
   .pt-root {
     position: fixed;
     inset: 0;
-    z-index: var(--z-nav);
+    z-index: var(--z-screen);
     display: block;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -681,8 +710,6 @@
     background: transparent;
     box-shadow: none;
     overflow: visible;
-  }
-  [data-theme="geek"] .pt-panel {
     border: 0;
   }
   .pt-top {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { countPointItems } from "../pointItems";
 import { decideAccountRoute } from "../routeGuards";
-import { accountPath, patrimoinePath, propertyPath, readPatrimoineFilters } from "../routes";
+import { accountPath, fiscalitePath, patrimoinePath, propertyPath, readAccountTab, readPatrimoineFilters, reglagesPath } from "../routes";
 import { shouldReloadOnForeground, FOREGROUND_STALE_MS } from "../../../utils/foregroundReload";
 import type { Account, Entry, Property, PropertyUpdate } from "../../../types";
 
@@ -52,6 +52,19 @@ describe("routes", () => {
   it("garde le « : » des ids préfixés lisible", () => {
     expect(accountPath("camille:pea")).toBe("/patrimoine/camille:pea");
     expect(propertyPath("a b")).toBe("/patrimoine/biens/a%20b");
+  });
+  it("fiche compte : onglet, position et action dans l'adresse ; Aperçu par défaut", () => {
+    expect(accountPath("pea", { onglet: "positions" })).toBe("/patrimoine/pea?onglet=positions");
+    expect(accountPath("pea", { onglet: "apercu" })).toBe("/patrimoine/pea");
+    expect(accountPath("camille:pea", { position: "camille:p1" })).toBe("/patrimoine/camille:pea?position=camille:p1");
+    expect(accountPath("sam:livret-a", { action: "operation" })).toBe("/patrimoine/sam:livret-a?action=operation");
+    expect(readAccountTab(new URLSearchParams("onglet=operations"))).toBe("operations");
+    expect(readAccountTab(new URLSearchParams("onglet=n'importe"))).toBe("apercu");
+  });
+  it("cartes visées par un lien (#ancre)", () => {
+    expect(fiscalitePath("sortie")).toBe("/fiscalite#sortie");
+    expect(fiscalitePath()).toBe("/fiscalite");
+    expect(reglagesPath("donnees")).toBe("/reglages#donnees");
   });
 });
 

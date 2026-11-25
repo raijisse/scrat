@@ -4,7 +4,7 @@ import { roundParts } from "../utils/growth";
 /** « Livret A », « LEP et PEA », « LEP, PEA et AV ». */
 const joinLabels = (l: string[]) => (l.length <= 1 ? l[0] ?? "" : `${l.slice(0, -1).join(", ")} et ${l[l.length - 1]}`);
 import { fmtDate, fmtPct } from "../utils/format";
-import { Card, CardFoot, CardHeader, EmptyState, Gauge, Legend, Money, StackedBar } from "./ui";
+import { Card, CardFoot, CardHeader, EmptyState, Gauge, Legend, Money, StackedBar, withPct } from "./ui";
 import "./AnnualTargetCard.css";
 
 interface Props {
@@ -51,7 +51,9 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
         value={total.pct ?? (total.reached ? 100 : 0)}
         size={10}
         label={`Objectif ${year}`}
-        start={progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 }))}
+        start={total.pct == null
+          ? progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 }))
+          : withPct(progressLabel(total.pct, total.reached, (n) => fmtPct(n, { decimals: 0 })), total.pct, { decimals: 0 })}
         end={<>{baseLabel(total.baseSince, year)} : <Money value={total.base} currency={currency} /></>}
       />
       {beyond !== 0 && (

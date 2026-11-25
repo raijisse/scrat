@@ -67,6 +67,7 @@ describe("Patrimoine — vue foyer", () => {
     const summary = flat(screen.getByText("Patrimoine", { selector: ".label-micro" }).closest("section")?.textContent);
     expect(summary).toMatch(/251 141/);
     expect(summary).toMatch(/Net de sortie.*247 342/);
+    expect(screen.getByRole("link", { name: /Net de sortie/ })).toHaveAttribute("href", "/fiscalite#sortie");
   });
 
   it("groupes par montant décroissant, en tableau dense", () => {

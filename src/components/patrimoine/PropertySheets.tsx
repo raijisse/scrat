@@ -58,13 +58,13 @@ function Fields({
       <label className="pat-field">
         <span>Nom du bien</span>
         <input
-          className="pat-input" type="text" autoComplete="off" placeholder="ex. Résidence principale"
+          className="ui-input" type="text" autoComplete="off" placeholder="ex. Résidence principale"
           value={draft.label} onChange={(e) => onDraft({ ...draft, label: e.target.value })}
         />
       </label>
       <label className="pat-field">
         <span>Prix d'achat</span>
-        <AmountInput className="pat-input" value={draft.price} onChange={(raw) => onDraft({ ...draft, price: raw })} placeholder="ex. 290 000" />
+        <AmountInput className="ui-input" value={draft.price} onChange={(raw) => onDraft({ ...draft, price: raw })} placeholder="ex. 290 000" />
       </label>
       {draft.rows ? <PropertyOwnersEditor rows={draft.rows} total={total} onChange={(rows) => onDraft({ ...draft, rows })} /> : <p className="pat-field-hint">…</p>}
       {message && <p className="pat-field-error" role="alert">{message}</p>}

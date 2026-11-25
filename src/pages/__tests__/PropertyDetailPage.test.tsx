@@ -56,6 +56,13 @@ beforeEach(() => {
 });
 
 describe("Fiche bien", () => {
+  it("fil d'Ariane : les pages parentes seules, le titre n'y est pas répété", () => {
+    renderPage();
+    const nav = screen.getByRole("navigation", { name: "Fil d'Ariane" });
+    expect([...nav.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Patrimoine", "Immobilier"]);
+    expect(nav.querySelector(".ui-crumbs-parent")?.textContent).toBe("Immobilier");
+  });
+
   it("libellés en clair (ux-d14) et part nette = quote-part × (valeur − restant dû)", () => {
     renderPage();
     const kpis = flat(document.querySelector(".ui-kpis")?.textContent);

@@ -23,14 +23,11 @@
 .ui-btn--block {
   width: 100%;
 }
-/* Secondaire de la refonte : posé sur la page, il garde le fond carte (en
-   transparent il se confondait avec le fond teinté). Le survol global gagne. */
+/* Secondaire de la refonte : posé sur la page, il garde un fond de contrôle
+   (en transparent il se confondait avec le fond teinté). Le survol global gagne. */
 .ui-btn.btn-secondary {
-  background: var(--bg-card);
+  background: var(--surface-control);
   color: var(--text-bright);
-}
-[data-theme="geek"] .ui-btn.btn-secondary {
-  background: var(--bg-elevated);
 }
 
 /* Sur le bloc d'action violet : un bouton dans la couleur du texte de l'aplat,
@@ -42,16 +39,13 @@
   gap: var(--sp-2);
   border: 1px solid transparent;
   background: var(--cta-on);
-  color: var(--violet-deep);
+  color: var(--cta-ink);
   font-family: var(--font-family);
   font-size: var(--fs-3);
   font-weight: var(--fw-strong);
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-}
-[data-theme="geek"] .ui-btn--on-accent {
-  color: var(--text-bright);
 }
 .ui-btn--on-accent:hover:not(:disabled) {
   transform: translateY(-1px);
@@ -111,12 +105,9 @@
   cursor: pointer;
 }
 .ui-link:hover {
-  color: var(--violet-deep);
+  color: var(--violet-strong);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-[data-theme="geek"] .ui-link:hover {
-  color: var(--violet-lift);
 }
 
 /* Au doigt : 44 px de cible, quitte à déborder le dessin du bouton. */

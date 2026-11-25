@@ -50,6 +50,8 @@ describe("SettingsPage", () => {
     for (const title of ["Profils", "Foyer fiscal", "Partage", "Données", "Apparence", "Comparaison", "Devise", "Serveur", "Aide"]) {
       expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
     }
+    // Cible de « Importer un CSV » (accueil).
+    expect(screen.getByRole("heading", { name: "Données" }).closest("#donnees")).not.toBeNull();
     // Plus de doublon de l'œil : le masquage est dans l'en-tête.
     expect(screen.queryByRole("switch", { name: /masquer les montants/i })).toBeNull();
   });
@@ -93,6 +95,16 @@ describe("SettingsPage", () => {
     expect(size).toHaveClass("ui-seg--block");
     fireEvent.click(within(size).getByRole("tab", { name: "Grand" }));
     expect(localStorage.getItem("scrat-ui-scale")).toBe("grand");
+  });
+
+  it("thème « Auto » : proposé, coché sans choix enregistré, et retenu", () => {
+    renderPage();
+    const seg = screen.getByRole("tablist", { name: "Thème" });
+    expect(within(seg).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Clair", "Sombre", "Auto"]);
+    expect(within(seg).getByRole("tab", { name: "Auto" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(within(seg).getByRole("tab", { name: "Sombre" }));
+    fireEvent.click(within(seg).getByRole("tab", { name: "Auto" }));
+    expect(localStorage.getItem("scrat-theme")).toBe("auto");
   });
 
   it("changer la devise appelle set_currency puis recharge ; le texte dit ce qui est converti", async () => {

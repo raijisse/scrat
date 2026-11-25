@@ -310,7 +310,7 @@ export function PointRecap(p: Props) {
       </div>
       <PointActions>
         <Button variant="primary" size="lg" block onClick={p.onHome}>
-          Retour à l'accueil
+          Terminer
         </Button>
       </PointActions>
     </>

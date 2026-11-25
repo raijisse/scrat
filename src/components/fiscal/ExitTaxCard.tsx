@@ -38,12 +38,15 @@ export function ExitTaxCard({
   foyer,
   currency,
   className,
+  id,
 }: {
   summary: ExitTaxSummary;
   members: Member[];
   foyer: boolean;
   currency: string;
   className?: string;
+  /** Ancre visée par les liens « Net de sortie › ». */
+  id?: string;
 }) {
   const inRouter = useInRouterContext();
   const who = (id: string) => members.find((m) => m.id === id)?.name ?? "";
@@ -111,7 +114,7 @@ export function ExitTaxCard({
   ];
 
   return (
-    <Card stretch className={className}>
+    <Card stretch className={className} id={id}>
       <CardHeader
         title="Impôt latent et valeur nette de sortie"
         info={EXIT_TAX_INFO}

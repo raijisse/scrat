@@ -1,16 +1,18 @@
 /* Feuille du bas — valeurs de la maquette Premium (3b) : rayon 28, poignée
    40 × 5, fond élevé, ombre flottante. */
-.sheet-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: 300; }
+/* Sous les toasts : à 300/301, elle masquait la confirmation de ce qu'elle
+   venait d'enregistrer. */
+.sheet-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-scrim); }
 .sheet-panel {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 301;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-modal);
   background: var(--bg-elevated);
   border-radius: 28px 28px 0 0;
   padding: 10px 16px max(24px, env(safe-area-inset-bottom));
-  max-height: 85vh; overflow-y: auto;
+  max-height: calc(85vh / var(--ui-zoom)); overflow-y: auto;
+  border-top: 1px solid var(--surface-edge);
   box-shadow: var(--shadow-float);
   overscroll-behavior: contain;
 }
-[data-theme="geek"] .sheet-panel { border-top: 1px solid var(--border); }
 .sheet-handle {
   width: 40px; height: 5px; border-radius: 3px;
   background: var(--border-strong); margin: 0 auto 14px;

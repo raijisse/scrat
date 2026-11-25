@@ -11,6 +11,7 @@ export { Badge, Chip, DeltaChip, type BadgeVariant, type ChipVariant } from "./C
 export { Cell2, DataTable, type Column } from "./DataTable";
 export { EmptyState } from "./EmptyState";
 export { enterToNextField } from "./enterToNextField";
+export { Check, Field } from "./Field";
 export { Gauge } from "./Gauge";
 export { InfoTip, WithInfo } from "./InfoTip";
 export { Glyph, type GlyphName } from "./Glyph";
@@ -19,6 +20,7 @@ export { KeyValueList, type KeyValueRow } from "./KeyValueList";
 export { KpiStrip, KpiTile, type Kpi } from "./KpiTile";
 export { PageHeader, type Crumb } from "./PageHeader";
 export { PerfStat } from "./PerfStat";
+export { Pct, withPct } from "./Pct";
 export { ReadingDate } from "./ReadingDate";
 export { Narrative, RichText } from "./RichText";
 export { Segmented, type SegmentedOption } from "./Segmented";

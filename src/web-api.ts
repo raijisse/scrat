@@ -250,6 +250,19 @@ export function setTickerZones(profile: string, ticker: string, zones: ZoneWeigh
   return postJson(`/api/ticker-zones/${profile}`, { ticker, zones });
 }
 
+/** Alertes vues d'une personne : clé de l'alerte → date « AAAA-MM-JJ ». */
+export interface SeenInsightsResponse {
+  seen: Record<string, string>;
+}
+
+export function getSeenInsights(profile: string): Promise<SeenInsightsResponse> {
+  return get(`/api/seen-insights/${profile}`);
+}
+
+export function markInsightsSeen(profile: string, add: string[], remove: string[]): Promise<SeenInsightsResponse> {
+  return postJson(`/api/seen-insights/${profile}`, { add, remove });
+}
+
 export function setAccountEnvelope(
   profile: string,
   accountId: string,

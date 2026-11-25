@@ -8,12 +8,12 @@ import "./ScopeGates.css";
 
 /** Encart « ouvrir dans le profil de … » : remplace une page qui ne sait pas
  *  (encore) s'afficher en foyer, au lieu de la bloquer sans issue. */
-function ChooseProfilePanel({ title, body, candidates }: { title: string; body: string; candidates: Profile[] }) {
+function ChooseProfilePanel({ title, body, candidates }: { title: string; body?: string; candidates: Profile[] }) {
   const { chooseProfile } = useWriteProfile();
   return (
     <section className="scope-gate" role="status">
       <h1 className="scope-gate-title">{title}</h1>
-      <p className="scope-gate-body">{body}</p>
+      {body && <p className="scope-gate-body">{body}</p>}
       <div className="scope-gate-actions">
         {candidates.map((p) => (
           <button key={p.id} type="button" className="btn-primary scope-gate-btn" onClick={() => chooseProfile(p.id)}>
@@ -54,14 +54,7 @@ export function AccountRoute({ children, foyerReady = false }: { children: React
     case "show": return <>{children}</>;
     case "choose-profile": {
       const owner = profiles.find((p) => p.id === decision.profileId);
-      const name = owner?.name ?? decision.profileId;
-      return (
-        <ChooseProfilePanel
-          title="Fiche compte"
-          body={`Ce compte appartient à ${name}. Sa fiche s'ouvre dans son profil, où tu peux aussi le mettre à jour.`}
-          candidates={owner ? [owner] : []}
-        />
-      );
+      return <ChooseProfilePanel title="Fiche compte" candidates={owner ? [owner] : []} />;
     }
   }
 }

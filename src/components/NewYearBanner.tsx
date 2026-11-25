@@ -78,7 +78,7 @@ export function NewYearBanner({ accounts, previousYear, onComplete, currency }: 
               </span>
             </span>
             <AmountInput
-              className="form-input ny-input"
+              className="ui-input ny-input"
               aria-label={`Objectif ${year} : ${a.label}`}
               value={targets[a.id] ?? ""}
               placeholder="—"

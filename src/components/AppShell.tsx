@@ -10,6 +10,7 @@ import { OfflineNoData } from "./OfflineNoData";
 import { TabBar } from "./shell/TabBar";
 import { ShellIcon } from "./shell/ShellIcon";
 import { countPointItems } from "./shell/pointItems";
+import { scrollToAnchor } from "./shell/scrollToAnchor";
 import { useStandaloneGestures } from "./shell/useStandaloneGestures";
 import { useThemeColorMeta } from "./shell/useThemeColorMeta";
 import { useAppData } from "../AppDataContext";
@@ -30,7 +31,7 @@ export function AppShell() {
   const { accounts, entries, properties, propertyUpdates, reload, offlineNoData, dueOccurrences = [] } = useAppData();
   const isPhone = useIsPhone();
   const reader = useIsReader();
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [adding, setAdding] = useState<AddAccountSection | null>(null);
   useReviewReminder();
@@ -66,10 +67,14 @@ export function AppShell() {
   }, []);
 
   // Changer de page repart du haut : le document défile, sa position
-  // survivrait sinon d'une page à l'autre. Les filtres (?groupe=…) non.
+  // survivrait sinon d'une page à l'autre. Les filtres (?groupe=…) non. Un
+  // lien vers une carte (/fiscalite#sortie) défile jusqu'à elle, quitte à
+  // l'attendre si les données chargent encore.
   useEffect(() => {
+    const anchor = decodeURIComponent(hash.slice(1));
+    if (anchor) return scrollToAnchor(anchor);
     if (window.scrollY > 0) window.scrollTo(0, 0);
-  }, [pathname]);
+  }, [pathname, hash]);
 
   const closeSearch = useCallback(() => setSearchOpen(false), []);
   const openSearch = useCallback(() => setSearchOpen(true), []);

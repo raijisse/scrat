@@ -7,8 +7,8 @@ import { createIosInvoke } from "./ios-invoke";
 import { getPeer, clearPeer } from "./utils/peer";
 import { chooseDesktopBoot } from "./utils/desktopBoot";
 import { ServerSetup } from "./components/ServerSetup";
-import { LoginScreen, loginTheme } from "./components/LoginScreen";
-import { applyTheme, STORAGE_KEY as THEME_KEY } from "./utils/theme";
+import { LoginScreen } from "./components/LoginScreen";
+import { initTheme } from "./utils/theme";
 import App from "./App";
 import { IS_DEMO } from "./demo/mode";
 import "./styles.css";
@@ -103,9 +103,8 @@ function mount() {
 }
 
 function mountLogin(error?: string) {
-  let stored: string | null = null;
-  try { stored = localStorage.getItem(THEME_KEY); } catch { /* stockage indisponible : thème système */ }
-  applyTheme(loginTheme(stored, window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false));
+  // Le choix déjà fait dans l'app s'il existe, sinon le système (« auto »).
+  initTheme();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <LoginScreen

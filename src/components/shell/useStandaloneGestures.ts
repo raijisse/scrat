@@ -48,6 +48,8 @@ export function useStandaloneGestures(enabled: boolean, onRefresh: () => Promise
       if (isBackSwipe(startX, lastX - startX)) {
         pulling = false;
         setPull(0);
+        // Comme Retour : une feuille ouverte, une étape du point a son entrée
+        // d'historique (historyLayers), elle se ferme avant que la page change.
         navigate(-1);
         return;
       }

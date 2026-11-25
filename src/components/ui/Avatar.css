@@ -25,11 +25,8 @@
 }
 .ui-av--soft {
   background: var(--violet-soft-bg);
-  color: var(--violet);
+  color: var(--violet-ink);
   box-shadow: inset 0 0 0 1.5px var(--violet-soft-border);
-}
-:root:not([data-theme="geek"]) .ui-av--soft {
-  color: var(--violet-deep);
 }
 
 .ui-av-stack {
@@ -47,7 +44,7 @@
 /* Sur le bloc d'action violet : pastilles dans la couleur du texte de l'aplat. */
 .ui-av-stack--accent .ui-av--solid {
   background: var(--cta-on);
-  color: var(--violet-deep);
+  color: var(--violet-strong);
 }
 .ui-av-stack--accent .ui-av--soft {
   background: color-mix(in srgb, var(--cta-on) 22%, transparent);
@@ -56,7 +53,4 @@
 }
 .ui-av-stack--accent .ui-av + .ui-av {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--cta-on) 55%, transparent);
-}
-[data-theme="geek"] .ui-av-stack--accent .ui-av--solid {
-  color: var(--violet-lift);
 }

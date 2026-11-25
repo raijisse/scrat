@@ -837,6 +837,7 @@ mod tests {
             plans: vec![],
             plan_occurrences: vec![],
             ticker_zones: Default::default(),
+            seen_insights: Default::default(),
         }
     }
 

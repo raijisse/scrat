@@ -1,3 +1,4 @@
+import { NavLink } from "react-router-dom";
 import { usePrivacy } from "../PrivacyContext";
 import { ScopePill } from "./shell/ScopeSwitcher";
 import { ShellIcon } from "./shell/ShellIcon";
@@ -9,8 +10,8 @@ interface Props {
 
 /**
  * En-tête compact du téléphone (< 600 px) : pilule de périmètre à gauche,
- * recherche et confidentialité à droite, cibles de 44 px. Collant en haut :
- * c'est le DOCUMENT qui défile, pas un conteneur à 100dvh.
+ * recherche, confidentialité et Réglages à droite, cibles de 44 px. Collant
+ * en haut : c'est le DOCUMENT qui défile, pas un conteneur à 100dvh.
  *
  * data-tauri-drag-region conservé : dans une fenêtre Mac rétrécie sous 600 px,
  * la bande de déplacement est masquée (elle volerait les clics de cette barre)
@@ -35,6 +36,9 @@ export function Topbar({ onSearchClick }: Props) {
         >
           <ShellIcon name={hidden ? "eye-off" : "eye"} size={22} />
         </button>
+        <NavLink to="/reglages" className="topbar-ib" aria-label="Réglages">
+          <ShellIcon name="settings" size={22} />
+        </NavLink>
       </div>
     </header>
   );

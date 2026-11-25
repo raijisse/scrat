@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { useScope, useWriteProfile } from "../../ScopeContext";
 import type { ValuationTarget } from "../../types";
@@ -9,6 +9,7 @@ import { localIsoDate } from "../../utils/dates";
 import { decompose } from "../../utils/growth";
 import { annualObjectives } from "../../utils/objectives";
 import { Button, Callout, enterToNextField, Sheet, useToast } from "../ui";
+import { openLayer, unwindLayers, type HistoryLayer } from "../ui/historyLayers";
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
@@ -20,6 +21,9 @@ import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft
 import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
+import { duesOfStep, rebaseDraft, refreshedStep } from "./pointDues";
+import { DueCard } from "../home/DueCard";
+import { useIsPhone } from "../../platform";
 import { STEP_GUARD_MS, stepClock } from "./stepGuard";
 import { fmtDate, fmtPct } from "../../utils/format";
 import { operationError, writtenToast } from "../../utils/operations";
@@ -45,15 +49,27 @@ interface Version {
  * Chaque étape s'écrit à sa validation (rien n'est perdu si l'on quitte en
  * route ; le prochain passage ne propose que ce qui reste). En foyer, les
  * comptes des deux profils s'enchaînent, chacun écrit chez son propriétaire.
+ *
+ * Historique : chaque étape montrée a son entrée (historyLayers). Retour
+ * ramène à l'étape d'avant ; depuis la première, il demande de quitter
+ * (confirmation si la saisie n'est pas enregistrée) ; depuis le récap, il
+ * quitte. Quitter ramène d'où l'on vient, sans laisser d'entrée du point.
  */
 export function PointFlow() {
   const data = useAppData();
   const { accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, currency, everLoaded, profiles, currentProfile, reload } = data;
+  const plans = data.plans ?? [];
+  const dueOccurrences = data.dueOccurrences ?? [];
+  const isPhone = useIsPhone();
   const { isFoyer, members, scope, summaries } = useScope();
   const { reason } = useWriteProfile();
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
   const offline = reason === "offline" || reason === "lecture";
   const navigate = useNavigate();
+  // Arrivé par l'appli (une page derrière) ; « default » : le point est la première page.
+  const location = useLocation();
+  const fromApp = location.key !== "default";
+  const here = location.pathname;
   const toast = useToast();
 
   const now = useMemo(() => new Date(), []);
@@ -80,6 +96,24 @@ export function PointFlow() {
   const [phase, setPhase] = useState<Phase>("intro");
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, StepDraft>>({});
+
+  // Échéance confirmée (ou annulée) à une étape : cette étape seule repart des
+  // données relues (pointDues), sa saisie garde ce qui a été tapé.
+  const [refreshing, setRefreshing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!refreshing || !steps) return;
+    setRefreshing(null);
+    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
+    const found = buildPointSteps(input, ctx, now, true).find((s) => s.key === refreshing);
+    const old = steps.find((s) => s.key === refreshing);
+    if (!found || !old) return;
+    const fresh = refreshedStep(found, now);
+    setSteps(steps.map((s) => (s.key === refreshing ? fresh : s)));
+    setDrafts(({ [refreshing]: draft, ...rest }) => {
+      const next = rebaseDraft(old, fresh, draft);
+      return next ? { ...rest, [refreshing]: next } : rest;
+    });
+  }, [refreshing, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now]);
   const [states, setStates] = useState<Record<string, "done" | "skipped">>({});
   // Ce que chaque étape a écrit, version par version (ref : relu juste après
   // l'écriture, avant le rendu). La dernière fait foi.
@@ -88,8 +122,9 @@ export function PointFlow() {
   const writing = useRef(false);
   const [undoing, setUndoing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Où mène « Quitter » une fois confirmé ; null : pas de confirmation ouverte.
-  const [quitTo, setQuitTo] = useState<string | null>(null);
+  // « Quitter » à confirmer, et où il mène (`to` absent : d'où l'on vient) ;
+  // null : pas de confirmation ouverte.
+  const [quitTo, setQuitTo] = useState<{ to?: string } | null>(null);
   const startedAt = useRef(0);
   const [elapsed, setElapsed] = useState(0);
   const before = useRef<Before | null>(null);
@@ -132,6 +167,22 @@ export function PointFlow() {
     [accounts, entries, data.accountHistory, projection, now],
   );
 
+  // Une entrée d'historique par étape montrée, de la première à la courante.
+  const trail = useRef<{ layer: HistoryLayer; index: number }[]>([]);
+  const onStepPop = useRef<(id: number) => void>(() => {});
+  const pushStep = (i: number) => {
+    const layer: HistoryLayer = openLayer(() => onStepPop.current(layer.id));
+    trail.current = [...trail.current, { layer, index: i }];
+  };
+  /** Ferme (sans naviguer) les entrées d'étapes au-dessus de `keep`. */
+  const dropSteps = (keep: number) => {
+    const gone = trail.current.slice(keep);
+    trail.current = trail.current.slice(0, keep);
+    for (const t of gone.reverse()) t.layer.close();
+  };
+  // Quitter la page autrement (palette, changement de périmètre) : les entrées partent avec elle.
+  useEffect(() => () => dropSteps(0), []);
+
   const start = (i = 0) => {
     startedAt.current = startedAt.current || Date.now();
     before.current ??= {
@@ -142,37 +193,68 @@ export function PointFlow() {
     setIndex(i);
     setError(null);
     setPhase("step");
+    pushStep(i);
   };
 
+  /** Montre l'étape `i` : revient à son entrée si elle est dans la pile, sinon en pose une. */
+  const showStep = (i: number) => {
+    setIndex(i);
+    setError(null);
+    setPhase("step");
+    const at = trail.current.map((t) => t.index).lastIndexOf(i);
+    if (at >= 0) dropSteps(at + 1);
+    else pushStep(i);
+  };
+
+  /**
+   * Quitte le point : retire ses entrées d'historique, puis va à `to`, ou
+   * revient d'où l'on vient (l'accueil, à la place du point, s'il n'y a rien
+   * derrière).
+   */
+  const leaving = useRef(false);
   const leave = useCallback(
-    (to = "/") => {
+    async (to?: string) => {
+      if (leaving.current) return;
+      leaving.current = true;
       if (Object.values(versions.current).some((v) => v.length > 0)) void reload();
-      navigate(to);
+      trail.current = [];
+      await unwindLayers();
+      if (to) navigate(to);
+      else if (fromApp) navigate(-1);
+      else navigate("/", { replace: true });
     },
-    [reload, navigate],
+    [reload, navigate, fromApp],
   );
 
   const finish = useCallback(async () => {
     setElapsed(Date.now() - startedAt.current);
     if (!Object.values(versions.current).some((v) => v.length > 0)) {
-      navigate("/");
+      void leave();
       return;
     }
     setPhase("saving");
     await reload();
     setVersion((v) => v + 1);
     setPhase("recap");
-  }, [reload, navigate]);
+  }, [reload, leave]);
 
-  const advance = useCallback(
-    (key: string, state: "done" | "skipped") => {
-      setStates((s) => ({ ...s, [key]: state }));
-      setError(null);
-      if (index + 1 < list.length) setIndex(index + 1);
-      else void finish();
-    },
-    [index, list.length, finish],
-  );
+  const advance = (key: string, state: "done" | "skipped") => {
+    setStates((s) => ({ ...s, [key]: state }));
+    setError(null);
+    if (index + 1 < list.length) {
+      setIndex(index + 1);
+      pushStep(index + 1);
+    } else void finish();
+  };
+
+  /** « Retour » de l'écran : comme celui du navigateur, l'étape d'avant (ou l'intro). */
+  const stepBack = () => {
+    dropSteps(Math.max(0, trail.current.length - 1));
+    const below = trail.current[trail.current.length - 1];
+    setError(null);
+    if (below) setIndex(below.index);
+    else setPhase("intro");
+  };
 
   /**
    * Défait la dernière écriture de l'étape `key` (`res`). Refaite après un
@@ -202,11 +284,7 @@ export function PointFlow() {
   /** Annuler (toast) : défait l'écriture ; plus rien d'enregistré, on revient à l'étape. */
   const undoFromToast = async (key: string, res: SavedStep): Promise<string> => {
     const said = await undoVersion(key, res);
-    if (!latest(key)) {
-      setIndex(Math.max(0, list.findIndex((s) => s.key === key)));
-      setError(null);
-      setPhase("step");
-    }
+    if (!latest(key)) showStep(Math.max(0, list.findIndex((s) => s.key === key)));
     return said;
   };
 
@@ -254,20 +332,59 @@ export function PointFlow() {
   };
 
   const dirty = phase === "step" && step && draft ? isDirty(step, draft) && !states[step.key] : false;
-  const quit = useCallback((to = "/") => (dirty ? setQuitTo(to) : leave(to)), [dirty, leave]);
+  const quit = useCallback((to?: string) => (dirty ? setQuitTo({ to }) : void leave(to)), [dirty, leave]);
 
-  // Échap = quitter (confirmation si la saisie en cours n'est pas enregistrée).
+  // Retour a dépilé l'entrée d'une étape (relu à chaque rendu : phase et saisie du moment).
+  onStepPop.current = (id) => {
+    const at = trail.current.findIndex((t) => t.layer.id === id);
+    if (at < 0 || leaving.current) return;
+    trail.current = trail.current.slice(0, at);
+    if (phase !== "step") {
+      void leave();
+      return;
+    }
+    const below = trail.current[trail.current.length - 1];
+    if (below) {
+      setIndex(below.index);
+      setError(null);
+    } else if (dirty) {
+      // Première étape, saisie non enregistrée : on reste, l'étape garde une entrée, on demande.
+      pushStep(index);
+      setQuitTo({});
+    } else void leave();
+  };
+
+  // Échap = quitter (confirmation si la saisie en cours n'est pas enregistrée) ; l'intro aussi.
   useEffect(() => {
-    if (phase !== "step" || quitTo != null) return;
+    if ((phase !== "step" && phase !== "intro") || quitTo != null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        quit();
-      }
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      if (phase === "intro") void leave();
+      else quit();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, quit, quitTo]);
+  }, [phase, quit, quitTo, leave]);
+
+  // Pendant le point, un lien hors du point (barre latérale) passe par « Quitter » :
+  // confirmation si la saisie n'est pas enregistrée, et pas d'entrée d'étape laissée derrière.
+  useEffect(() => {
+    if (phase === "intro") return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!(a instanceof HTMLAnchorElement) || a.closest(".pt-root") || (a.target && a.target !== "_self")) return;
+      // Routes du navigateur (« /x ») ou du mode démo (« #/x »).
+      const to = (a.getAttribute("href") ?? "").replace(/^#/, "");
+      if (!to.startsWith("/")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (to.split(/[?#]/)[0] !== here) quit(to);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [phase, quit, here]);
 
   // Récap : objectifs par personne (foyer : chaque membre relu pour son objectif long terme).
   const memberData = useMemberData(phase === "recap" && isFoyer ? memberOrder : [], version);
@@ -278,7 +395,7 @@ export function PointFlow() {
   if (!everLoaded || !steps) {
     return (
       <PointFrame label="Faire le point">
-        <PointTop title="Faire le point" onClose={() => navigate("/")} />
+        <PointTop title="Faire le point" onClose={() => void leave()} />
         <div className="pt-body">
           <p className="pt-lead" role="status">Chargement…</p>
         </div>
@@ -299,7 +416,7 @@ export function PointFlow() {
           offline={offline}
           reader={reason === "lecture"}
           onStart={start}
-          onLeave={() => leave()}
+          onLeave={() => void leave()}
           onRedoAll={() => {
             setAll(true);
             setSteps(null);
@@ -312,7 +429,7 @@ export function PointFlow() {
   if (phase === "saving") {
     return (
       <PointFrame label="Faire le point">
-        <PointTop title="Récapitulatif" onClose={() => navigate("/")} />
+        <PointTop title="Récapitulatif" onClose={() => void leave()} />
         <div className="pt-body">
           <p className="pt-lead" role="status">Mise à jour du patrimoine…</p>
         </div>
@@ -376,7 +493,7 @@ export function PointFlow() {
           annual={annual}
           hasPer={accounts.some((a) => a.envelope_type === "per")}
           nextMonth={nextMonth}
-          onHome={() => navigate("/")}
+          onHome={() => void leave()}
         />
       </PointFrame>
     );
@@ -427,7 +544,7 @@ export function PointFlow() {
             {index + 1} / {list.length}
           </span>
           <span className="pt-stepnav-links">
-            <button type="button" className="pt-link pt-link--muted" onClick={() => (index > 0 ? setIndex(index - 1) : setPhase("intro"))}>
+            <button type="button" className="pt-link pt-link--muted" onClick={stepBack}>
               Retour
             </button>
           </span>
@@ -439,6 +556,26 @@ export function PointFlow() {
             {sub && <div className="pt-acct-sub">{sub}</div>}
           </div>
         </div>
+        {/* Échéances programmées du compte, avant les champs : même écriture que
+            l'accueil ; l'étape repart ensuite des données relues. Pas sur une
+            étape enregistrée : son relevé contient déjà l'échéance. */}
+        {states[step.key] !== "done" && (
+          <DueCard
+            due={duesOfStep(step, dueOccurrences)}
+            accounts={accounts}
+            positions={allPositions}
+            plans={plans}
+            currency={currency}
+            isFoyer={isFoyer}
+            disabled={offline}
+            onDone={async () => {
+              await reload();
+              setRefreshing(step.key);
+            }}
+            phone={isPhone}
+            className="pt-due"
+          />
+        )}
         {step.kind === "cash" && draft.kind === "cash" && (
           <CashForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} />
         )}
@@ -476,7 +613,7 @@ export function PointFlow() {
             <Button variant="secondary" onClick={() => setQuitTo(null)}>
               Continuer
             </Button>
-            <Button variant="danger" onClick={() => leave(quitTo ?? "/")}>
+            <Button variant="danger" onClick={() => void leave(quitTo?.to)}>
               Quitter
             </Button>
           </>

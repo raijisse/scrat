@@ -3,6 +3,7 @@ import { useAppData } from "../AppDataContext";
 import { joinNames, useScope } from "../ScopeContext";
 import { useIsPhone } from "../platform";
 import { buildInsights } from "../utils/alerts";
+import { useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
 import { fmtNumber, fmtPct } from "../utils/format";
 import { useMoney } from "../utils/money";
@@ -21,6 +22,7 @@ import {
   ceilingRows, deadlines, exitTax, exitTaxByType, householdShares, notOpened,
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
+import { FISCALITE_CARD } from "../components/shell/routes";
 import "../components/fiscal/fiscal.css";
 
 const EMPTY_PROJECTION: DashboardData["projection"] = { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null };
@@ -76,6 +78,8 @@ export function FiscalitePage() {
   const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
   const tl = timeline(items, today, hasPer);
   const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles, profileId: profileId || undefined });
+  // « Tout voir » garde tout ; ouvrir une alerte ici la retire aussi de l'accueil.
+  const { markSeen } = useSeenInsights();
   // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
   const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
 
@@ -147,7 +151,7 @@ export function FiscalitePage() {
       <DeadlinesCard items={items} model={tl} />
 
       <div className="ui-grid ui-grid--eqh ui-grid--split">
-        <ExitTaxCard className="ui-span-7" summary={exit} members={members} foyer={isFoyer} currency={currency} />
+        <ExitTaxCard id={FISCALITE_CARD.sortie} className="ui-span-7" summary={exit} members={members} foyer={isFoyer} currency={currency} />
         {isFoyer && members.length > 1 ? (
           <HouseholdSharesCard
             className="ui-span-5"
@@ -169,9 +173,9 @@ export function FiscalitePage() {
         )}
       </div>
 
-      <Card>
+      <Card id={FISCALITE_CARD.surveiller}>
         <CardHeader title="À surveiller" />
-        <InsightList items={insights} currency={currency} empty="Rien à signaler." />
+        <InsightList items={insights} currency={currency} empty="Rien à signaler." onOpen={markSeen} />
       </Card>
 
       {editing && (

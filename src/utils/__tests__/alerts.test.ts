@@ -3,7 +3,7 @@ import type { DashboardData } from "../../types";
 import camilleJson from "./fixtures/camille.all.json";
 import samJson from "./fixtures/sam.all.json";
 import { mergeProfiles } from "../mergeProfiles";
-import { accountName, buildInsights, isStaleReading, type Insight } from "../alerts";
+import { accountName, buildInsights, endedSeenKeys, isStaleReading, seenKeyOwner, unseenInsights, type Insight } from "../alerts";
 import { richToText } from "../richText";
 
 const camille = camilleJson as unknown as DashboardData;
@@ -236,5 +236,51 @@ describe("buildInsights — règles isolées", () => {
       tone: "warn",
       href: "/point",
     });
+  });
+});
+
+describe("« vu » des alertes de situation", () => {
+  const items = buildInsights(foyer, { today: TODAY, profiles: PROFILES });
+  const keyOf = (id: string) => items.find((i) => i.id === id)?.seenKey;
+
+  it("plafonds et échéances ont une clé au nom du titulaire ; les actions attendues n'en ont pas", () => {
+    expect(keyOf("ceiling-full:sam:lep")).toBe("ceiling-full:sam:lep");
+    expect(keyOf("maturity-soon:camille:av")).toBe("maturity-soon:camille:av");
+    expect(keyOf("ceiling-near:camille:livret-a")).toBe("ceiling-near:camille:livret-a");
+    expect(keyOf("stale:many")).toBeUndefined();
+    expect(keyOf("per-deadline")).toBeUndefined();
+  });
+
+  it("même clé en vue perso et en foyer : un « vu » vaut pour les deux", () => {
+    const solo = buildInsights(camille, { today: TODAY, profileId: "camille" });
+    expect(solo.find((i) => i.id === "maturity-soon:av")?.seenKey).toBe("maturity-soon:camille:av");
+    // Profil inconnu : pas de clé, l'alerte reste.
+    expect(buildInsights(camille, { today: TODAY }).every((i) => !i.seenKey)).toBe(true);
+  });
+
+  it("plafond commun PEA + PEA-PME : le niveau dans la clé, l'alerte revient une fois plein", () => {
+    const env = (id: string, type: "pea" | "pea_pme", amount: number) => ({
+      account_id: id, envelope_type: type, label: type, plafond: type === "pea" ? 150000 : 225000,
+      basis: "deposits" as const, basis_amount: amount, remaining: 0, pct: 0, near_limit: false,
+    });
+    const at = (pme: number) =>
+      buildInsights({ ...foyer, accounts: [], entries: [], maturities: [], ceiling_status: [], envelope_summaries: [env("pea", "pea", 150000), env("pme", "pea_pme", pme)] }, { today: TODAY, profileId: "camille" })[0].seenKey;
+    expect(at(60000)).toBe("pea-pme:camille#near");
+    expect(at(75000)).toBe("pea-pme:camille#full");
+  });
+
+  it("l'accueil retire les alertes vues, jamais une action attendue", () => {
+    const seen = new Set(["ceiling-full:sam:lep", "maturity-soon:camille:av"]);
+    expect(unseenInsights(items, seen).map((i) => i.id)).toEqual(["stale:many", "per-deadline", "ceiling-near:camille:livret-a"]);
+    expect(unseenInsights(items, new Set())).toBe(items);
+  });
+
+  it("un « vu » s'oublie quand la situation prend fin, si son titulaire est chargé", () => {
+    expect(seenKeyOwner("ceiling-full:sam:lep")).toBe("sam");
+    expect(seenKeyOwner("pea-pme:camille#full")).toBe("camille");
+    const seen = ["ceiling-full:sam:lep", "ceiling-full:camille:ldds", "ceiling-full:eve:lep"];
+    // LEP de Sam encore plein : gardé ; LDDS de Camille plus plein : oublié ; Ève absente du périmètre : gardé.
+    expect(endedSeenKeys(seen, items, ["camille", "sam"])).toEqual(["ceiling-full:camille:ldds"]);
+    expect(endedSeenKeys(seen, items, [])).toEqual([]);
   });
 });

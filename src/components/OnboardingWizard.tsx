@@ -4,8 +4,7 @@ import { useAppData } from "../AppDataContext";
 import { ENVELOPE_LABELS } from "../utils";
 import { markOnboardingDone } from "../utils/onboarding";
 import { parseAmount } from "../utils/parseAmount";
-import { AmountInput, Button, IconButton, Money } from "./ui";
-import { Field } from "./settings/Field";
+import { AmountInput, Button, Field, IconButton, Money } from "./ui";
 import { ScratMark } from "./shell/ShellIcon";
 import { HouseholdForm } from "./HouseholdModal";
 import { FirstProfileForm, type FirstProfileValues } from "./onboarding/FirstProfileForm";
@@ -175,12 +174,12 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
             <div className="ob-row">
               <Field label="Montant visé" htmlFor={`${uid}-obj`}>
                 <span className="hh-amount">
-                  <AmountInput id={`${uid}-obj`} className="fld-input" placeholder="Ex. 300 000" value={objAmount} onChange={(raw) => setObjAmount(raw)} />
+                  <AmountInput id={`${uid}-obj`} className="ui-input" placeholder="Ex. 300 000" value={objAmount} onChange={(raw) => setObjAmount(raw)} />
                   <span className="hh-cur" aria-hidden="true">€</span>
                 </span>
               </Field>
               <Field label="Date cible (optionnel)" htmlFor={`${uid}-date`}>
-                <input id={`${uid}-date`} className="fld-input" type="date" value={objDate} onChange={(e) => setObjDate(e.target.value)} />
+                <input id={`${uid}-date`} className="ui-input" type="date" value={objDate} onChange={(e) => setObjDate(e.target.value)} />
               </Field>
             </div>
             <div className="ob-actions">

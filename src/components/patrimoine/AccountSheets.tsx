@@ -1,18 +1,20 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
-import type { Account, AssetClass, PortfolioLine } from "../../types";
-import { AmountInput, Button, Callout, Chip, KeyValueList, Money, RichText, Sheet, useToast } from "../ui";
+import type { Account, AssetClass, Entry, PortfolioLine } from "../../types";
+import { AmountInput, Button, Callout, Chip, enterToNextField, KeyValueList, Money, RichText, Sheet, useToast } from "../ui";
 import { CLASS_LABELS } from "../../utils";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
-import { frenchDay } from "../../utils/growth";
+import { frenchDay, valuationKind } from "../../utils/growth";
 import { OPERATION_LABEL, sharesLabel, type Operation } from "../../utils/accountHistory";
-import { holdsSecurities } from "../../utils/accountRows";
 import {
   applyOps, deleteCreated, deleteOp, inputValue, operationError, positionFixOp, releveOp, round2, settle, updateOp, writtenToast,
 } from "../../utils/operations";
 import type { Editing } from "./OperationSheet";
+import { cashGapAmbiguous, regularMonthly, suggestCashContribution, suggestPortfolioContribution } from "../point/pointModel";
+
+const NO_ENTRIES: Pick<Entry, "account_id" | "date" | "contribution">[] = [];
 
 /** Pied standard d'une feuille : Annuler + action principale. */
 function Foot({ form, label, disabled, onClose }: { form: string; label: string; disabled: boolean; onClose: () => void }) {
@@ -30,14 +32,20 @@ function Foot({ form, label, disabled, onClose }: { form: string; label: string;
  * est de l'intérêt ou de l'effet marché ; c'est ce qui remplace l'ancien
  * formulaire « Versement + Solde » des livrets (ux-d10). Ouverte sur un relevé
  * du journal, elle le modifie (ses lignes recomptées restent telles quelles).
+ * « Dont versé » est proposé comme dans le point (audit F2 du 23/11/2026) :
+ * un même relevé se compte de la même façon d'un écran à l'autre.
  */
 export function UpdateBalanceSheet({
-  account, cash: cashNow, lastDate, currency, onClose, onDone, profileId, editing,
+  account, cash: cashNow, lastDate, currency, onClose, onDone, profileId, editing, entries = NO_ENTRIES, hasLines = false,
 }: {
   account: Account; cash: number; lastDate: string | null; currency: string; onClose: () => void; onDone: () => void | Promise<void>;
   /** Titulaire du compte en vue foyer ; profil courant sinon. */
   profileId?: string;
   editing?: Editing;
+  /** Saisies (tous comptes) : le versement régulier d'un compte ambigu en vient. */
+  entries?: Pick<Entry, "account_id" | "date" | "contribution">[];
+  /** Le compte détient des lignes : on met à jour ses liquidités. */
+  hasLines?: boolean;
 }) {
   const today = todayLocalIso();
   const toast = useToast();
@@ -46,17 +54,31 @@ export function UpdateBalanceSheet({
   const cash = editing ? round2(cashNow - editing.cashDelta) : cashNow;
   const [balance, setBalance] = useState(inputValue(req?.balance ?? cash, 2));
   const [versed, setVersed] = useState(req?.contribution ? inputValue(req.contribution, 2) : "");
+  // Tant qu'on n'y touche pas, « Dont versé » suit le solde saisi (proposé).
+  const [versedTouched, setVersedTouched] = useState(!!editing);
   const [date, setDate] = useState(req?.date ?? today);
   // Un versement PER non déductible le reste ; sinon, déductible par défaut.
   const [deductible, setDeductible] = useState(!req || !!req.deductible || !((req.contribution ?? 0) > 0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const b = parseAmount(balance);
-  const v = versed.trim() === "" ? 0 : parseAmount(versed);
+  const regular = useMemo(() => regularMonthly(entries, account.id, new Date()), [entries, account.id]);
+  const asOf = date || today;
+  const suggested = !Number.isFinite(b)
+    ? 0
+    : hasLines
+      // Comme le point pour un compte à lignes : la hausse des liquidités est versée.
+      ? suggestPortfolioContribution({ lastCash: cash, positions: [] }, b, [])
+      : suggestCashContribution(
+          { lastCash: cash, lastDate, ambiguous: cashGapAmbiguous(valuationKind(account), lastDate, asOf), regularMonthly: regular },
+          b,
+          asOf,
+        ).contribution;
+  const shownVersed = versedTouched ? versed : suggested === 0 ? "" : fmtNumber(suggested, { decimals: 2 });
+  const v = shownVersed.trim() === "" ? 0 : parseAmount(shownVersed);
   const dateInvalid = !date || date > today || (lastDate != null && date < lastDate);
   const invalid = busy || !Number.isFinite(b) || b < 0 || !Number.isFinite(v) || dateInvalid;
   const gap = Number.isFinite(b) ? round2(b - cash) : 0;
-  const securities = holdsSecurities(account);
   const isPer = account.envelope_type === "per";
 
   const submit = async (e: FormEvent) => {
@@ -86,15 +108,15 @@ export function UpdateBalanceSheet({
     <Sheet
       open
       onClose={onClose}
-      title={editing ? "Modifier le relevé" : securities ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
+      title={editing ? "Modifier le relevé" : hasLines ? "Mettre à jour les liquidités" : "Mettre à jour le solde"}
       description={account.label}
       dismissible={!busy}
       footer={<Foot form="update-form" label={busy ? "…" : "Enregistrer"} disabled={invalid} onClose={onClose} />}
     >
-      <form id="update-form" className="pat-form" onSubmit={submit} noValidate>
+      <form id="update-form" className="pat-form" onSubmit={submit} onKeyDown={enterToNextField} noValidate>
         <label className="pat-field">
-          <span>{securities ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
-          <AmountInput className="pat-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
+          <span>{hasLines ? "Liquidités" : "Solde"} au {frenchDay(date || today)}</span>
+          <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} data-autofocus onFocus={(e) => e.currentTarget.select()} enterKeyHint="next" />
           <span className="pat-field-hint">
             {lastDate ? <>Au {frenchDay(lastDate)} : </> : <>Actuel : </>}
             <Money value={cash} currency={currency} decimals={2} />
@@ -107,8 +129,17 @@ export function UpdateBalanceSheet({
         )}
         <label className="pat-field">
           <span>Dont versé depuis {lastDate ? `le ${frenchDay(lastDate)}` : "le dernier relevé"}</span>
-          <AmountInput className="pat-input" value={versed} onChange={(raw) => setVersed(raw)} placeholder="0,00" />
-          <span className="pat-field-hint">Retrait en négatif.</span>
+          <AmountInput
+            className="ui-input"
+            signed
+            value={shownVersed}
+            onChange={(raw) => {
+              setVersed(raw);
+              setVersedTouched(true);
+            }}
+            enterKeyHint="next"
+            placeholder="0,00"
+          />
         </label>
         {isPer && v > 0 && (
           <label className="pat-check">
@@ -118,7 +149,7 @@ export function UpdateBalanceSheet({
         )}
         <label className="pat-field">
           <span>Date du relevé</span>
-          <input className="pat-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />
+          <input className="ui-input" type="date" value={date} min={lastDate ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} aria-invalid={dateInvalid || undefined} />
         </label>
         {error && <p className="pat-field-error" role="alert">{error}</p>}
       </form>
@@ -220,12 +251,12 @@ export function PositionSheet({
         <form id="position-form" className="pat-form" onSubmit={save} noValidate>
           <Callout>Sans mouvement d'espèces. Pour un achat ou une vente : « Opération ».</Callout>
           <div className="pat-row2">
-            <label className="pat-field"><span>Parts</span><AmountInput className="pat-input" value={shares} onChange={(raw) => setShares(raw)} data-autofocus /></label>
-            <label className="pat-field"><span>Prix de revient (PRU)</span><AmountInput className="pat-input" value={pru} onChange={(raw) => setPru(raw)} /></label>
+            <label className="pat-field"><span>Parts</span><AmountInput className="ui-input" value={shares} onChange={(raw) => setShares(raw)} data-autofocus /></label>
+            <label className="pat-field"><span>Prix de revient (PRU)</span><AmountInput className="ui-input" value={pru} onChange={(raw) => setPru(raw)} /></label>
           </div>
           <label className="pat-field">
             <span>Classe d'actifs</span>
-            <select className="pat-input" value={cls} onChange={(e) => setCls(e.target.value as AssetClass | "")}>
+            <select className="ui-input" value={cls} onChange={(e) => setCls(e.target.value as AssetClass | "")}>
               <option value="">Automatique (Actions)</option>
               {(Object.keys(CLASS_LABELS) as AssetClass[]).map((k) => <option key={k} value={k}>{CLASS_LABELS[k]}</option>)}
             </select>
@@ -329,11 +360,16 @@ export function GoalSheet({ account, onClose, onDone }: { account: Account; onCl
   const [error, setError] = useState<string | null>(null);
   const v = parseAmount(value);
   const invalid = busy || !(v >= 0);
+  const toast = useToast();
   const save = async (target: number) => {
     setBusy(true);
     setError(null);
+    const before = account.target;
     try {
       await invoke("set_account_target", { accountId: account.id, target });
+      toast.show(
+        writtenToast(target > 0 ? "Objectif enregistré" : "Objectif retiré", () => invoke("set_account_target", { accountId: account.id, target: before }), onDone),
+      );
       await settle(onDone);
       onClose();
     } catch {
@@ -353,7 +389,7 @@ export function GoalSheet({ account, onClose, onDone }: { account: Account; onCl
       <form id="goal-form" className="pat-form" onSubmit={(e) => { e.preventDefault(); if (!invalid) void save(v); }} noValidate>
         <label className="pat-field">
           <span>Solde à atteindre</span>
-          <AmountInput className="pat-input" value={value} onChange={(raw) => setValue(raw)} data-autofocus placeholder="ex. 40 000" />
+          <AmountInput className="ui-input" value={value} onChange={(raw) => setValue(raw)} data-autofocus placeholder="ex. 40 000" />
         </label>
         {account.target > 0 && (
           <div>

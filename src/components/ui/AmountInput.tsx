@@ -1,4 +1,4 @@
-import { forwardRef, useState, type InputHTMLAttributes } from "react";
+import { forwardRef, useRef, useState, type InputHTMLAttributes } from "react";
 import { parseAmount } from "../../utils/parseAmount";
 import { usePrivacy } from "../../PrivacyContext";
 import "./AmountInput.css";
@@ -24,7 +24,12 @@ interface Props extends NativeProps {
   value: string;
   /** `parsed` vaut NaN tant que la saisie n'est pas un montant. */
   onChange: (raw: string, parsed: number) => void;
+  /** Le montant peut être négatif (un retrait) : bouton ± dans le champ, le
+   *  clavier décimal d'iOS n'ayant pas de touche moins. */
+  signed?: boolean;
 }
+
+const MINUS = /^\s*[-−]\s*/;
 
 /**
  * Champ de montant. `type="number"` refuse la virgule sur certains navigateurs
@@ -34,15 +39,25 @@ interface Props extends NativeProps {
  * haut donne une cible au doigt (cf. AmountInput.css).
  */
 export const AmountInput = forwardRef<HTMLInputElement, Props>(function AmountInput(
-  { value, onChange, className, enterKeyHint = "done", autoComplete = "off", ...rest },
+  { value, onChange, className, enterKeyHint = "done", autoComplete = "off", signed = false, ...rest },
   ref,
 ) {
-  const invalid = value.trim() !== "" && !Number.isFinite(parseAmount(value));
+  // Un signe seul attend ses chiffres : pas encore une erreur.
+  const invalid = value.trim() !== "" && !/^[-−+]$/.test(value.trim()) && !Number.isFinite(parseAmount(value));
   const { masked, setTyped } = usePrivacyMask(value);
-  const classes = ["amount-input", masked ? MASKED_CLASS : "", className ?? ""].filter(Boolean).join(" ");
-  return (
+  const own = useRef<HTMLInputElement | null>(null);
+  const classes = ["amount-input", signed ? "amount-input--signed" : "", masked ? MASKED_CLASS : "", className ?? ""].filter(Boolean).join(" ");
+  const change = (raw: string) => {
+    setTyped(raw);
+    onChange(raw, parseAmount(raw));
+  };
+  const input = (
     <input
-      ref={ref}
+      ref={(el) => {
+        own.current = el;
+        if (typeof ref === "function") ref(el);
+        else if (ref) ref.current = el;
+      }}
       type="text"
       inputMode="decimal"
       enterKeyHint={enterKeyHint}
@@ -51,10 +66,38 @@ export const AmountInput = forwardRef<HTMLInputElement, Props>(function AmountIn
       {...rest}
       className={classes}
       value={value}
-      onChange={(e) => {
-        setTyped(e.target.value);
-        onChange(e.target.value, parseAmount(e.target.value));
-      }}
+      onChange={(e) => change(e.target.value)}
     />
+  );
+  if (!signed) return input;
+  const negative = MINUS.test(value);
+  // Le champ d'abord : un <label> englobant vise son premier contrôle, il doit
+  // viser le champ et non le bouton (placé à gauche par le CSS).
+  return (
+    <span className="amount-signed">
+      {input}
+      <button
+        type="button"
+        className="amount-sign"
+        aria-label="Montant négatif"
+        aria-pressed={negative}
+        tabIndex={-1}
+        disabled={rest.disabled || rest.readOnly}
+        // Le champ garde le focus : le clavier iOS reste ouvert.
+        onPointerDown={(e) => e.preventDefault()}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          // Zéro pré-rempli (« 0,00 ») : le signe seul, les chiffres viendront après.
+          const zero = parseAmount(value) === 0;
+          change(negative ? (zero ? "" : value.replace(MINUS, "")) : zero || value.trim() === "" ? "-" : `-${value.trimStart()}`);
+          const el = own.current;
+          el?.focus();
+          // Curseur en fin de saisie, même si le champ sélectionne tout au focus.
+          requestAnimationFrame(() => el?.setSelectionRange(el.value.length, el.value.length));
+        }}
+      >
+        ±
+      </button>
+    </span>
   );
 });

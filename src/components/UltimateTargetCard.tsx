@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../invoke-adapter";
 import type { DashboardLoan, UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
-import { AmountInput, Button, Card, CardHeader, EmptyState, Gauge, Glyph, IconButton, InfoTip, Money } from "./ui";
+import { AmountInput, Button, Card, CardHeader, EmptyState, Field, Gauge, Glyph, IconButton, InfoTip, Money, withPct } from "./ui";
 import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
@@ -62,7 +62,7 @@ export function GoalLine({ model, rate, now }: { model: GoalModel; rate: number 
   return (
     <p className={`goal-line goal-line--${s.tone}`}>
       <Glyph name={s.tone === "late" || s.tone === "none" ? "alert" : s.tone === "reached" ? "checkc" : "clock"} size={16} />
-      <span>{s.text}</span>
+      <span>{rate ? withPct(s.text, rate, { ratio: true }) : s.text}</span>
     </p>
   );
 }
@@ -93,14 +93,12 @@ function TargetForm({
   };
   return (
     <form className="goal-form" onSubmit={submit}>
-      <label className="goal-field">
-        <span className="goal-field-label">Montant cible</span>
-        <AmountInput className="form-input" value={amount} onChange={(raw) => setAmount(raw)} placeholder="500 000" autoFocus required />
-      </label>
-      <label className="goal-field">
-        <span className="goal-field-label">Date cible (facultatif)</span>
-        <input type="date" className="form-input" value={date} onChange={(e) => setDate(e.target.value)} />
-      </label>
+      <Field label="Montant cible">
+        <AmountInput className="ui-input" value={amount} onChange={(raw) => setAmount(raw)} placeholder="500 000" autoFocus required />
+      </Field>
+      <Field label="Date cible (facultatif)">
+        <input type="date" className="ui-input" value={date} onChange={(e) => setDate(e.target.value)} />
+      </Field>
       <div className="goal-form-actions">
         {onCancel && (
           <Button variant="ghost" onClick={onCancel}>

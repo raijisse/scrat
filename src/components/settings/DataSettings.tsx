@@ -3,8 +3,8 @@ import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import { downloadJson, readFileText, todayStamp } from "../../utils/fileIO";
 import { useOffline } from "../../utils/offline";
-import { Button, Card, CardHeader } from "../ui";
-import { Check } from "./Field";
+import { Button, Card, CardHeader, Check } from "../ui";
+import { REGLAGES_CARD } from "../shell/routes";
 import { CsvImportWizard } from "./CsvImportWizard";
 import { SettingRow } from "./SettingRow";
 import "./settings-panels.css";
@@ -108,7 +108,7 @@ export function DataSettings() {
   };
 
   return (
-    <Card aria-labelledby="data-settings-title">
+    <Card id={REGLAGES_CARD.donnees} aria-labelledby="data-settings-title">
       <CardHeader title={<span id="data-settings-title">Données</span>} />
 
       <SettingRow

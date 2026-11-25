@@ -1,7 +1,7 @@
 import { Link, useInRouterContext } from "react-router-dom";
 import type { CeilingStatus, Household, Profile, TaxSaving } from "../types";
-import { fmtNumber, fmtPct } from "../utils/format";
-import { Card, CardHeader, IconButton, Money } from "./ui";
+import { fmtNumber } from "../utils/format";
+import { Card, CardHeader, IconButton, Money, Pct } from "./ui";
 import { perModel } from "./fiscal/fiscalModel";
 import { PerSimulator } from "./fiscal/PerTaxCard";
 import "./fiscal/fiscal.css";
@@ -48,7 +48,7 @@ export function FoyerPanel({ household, saving, profiles, currency, ceiling, onE
           <Money value={saving.total_saving} currency={currency} size="lg" />
           <p className="foyer-panel-sub">
             via <Money value={saving.total_deductible} currency={currency} /> versés en déductible · TMI{" "}
-            {fmtPct(saving.marginal_rate, { ratio: true, decimals: 0 })}
+            <Pct value={saving.marginal_rate} ratio decimals={0} />
           </p>
           {couple && (
             <ul className="foyer-panel-list">

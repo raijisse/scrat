@@ -228,6 +228,7 @@ contract!(
     config_is_created_once,
     households_and_shares_persist,
     ticker_zones_persist,
+    seen_insights_persist,
 );
 
 // ---------------------------------------------------------------------------
@@ -494,6 +495,14 @@ pub(crate) fn rich_data() -> AppData {
                 ],
             ),
             ("AI.PA".to_string(), vec![ZoneWeight { zone: "Europe".into(), weight: 1.0 }]),
+        ]
+        .into_iter()
+        .collect(),
+        // Clés libres du front : séparateurs, Unicode, espace.
+        seen_insights: [
+            ("pace:pea:2026-11".to_string(), "2026-11-02".to_string()),
+            ("plafond:livret-a".to_string(), "2026-10-31".to_string()),
+            ("échéance prêt:maison".to_string(), "2025-01-15".to_string()),
         ]
         .into_iter()
         .collect(),
@@ -985,6 +994,56 @@ fn ticker_zones_persist(h: &dyn Harness) {
     assert_eq!(h.fingerprint(), before, "refus sans écriture");
 }
 
+fn seen_insights_persist(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    let keys = |ks: &[&str]| ks.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+    let seen = ops::mark_insights(s, "eva", keys(&["pace:pea", "plafond:livret-a"]), vec![], day(2026, 11, 2)).unwrap();
+    assert_eq!(seen.get("pace:pea").map(String::as_str), Some("2026-11-02"));
+    assert_eq!(seen, s.load_data("eva").unwrap().seen_insights, "rendu = stocké");
+
+    // Revue plus tard : la première date reste, et rien n'est réécrit.
+    let before = h.fingerprint();
+    let again = ops::mark_insights(s, "eva", keys(&["pace:pea"]), vec![], day(2026, 11, 20)).unwrap();
+    assert_eq!(again, seen);
+    assert_eq!(h.fingerprint(), before, "déjà vue : aucune écriture");
+
+    // Retirer, ajouter, et une clé à la fois retirée et ajoutée : en une écriture.
+    let seen = ops::mark_insights(
+        s,
+        "eva",
+        keys(&["échéance:prêt", "plafond:livret-a"]),
+        keys(&["pace:pea", "plafond:livret-a", "inconnue"]),
+        day(2026, 11, 24),
+    )
+    .unwrap();
+    let loaded = h.reopen().load_data("eva").unwrap().seen_insights;
+    assert_eq!(loaded, seen);
+    assert_eq!(
+        loaded.into_iter().collect::<Vec<_>>(),
+        [("plafond:livret-a".to_string(), "2026-11-24".to_string()), ("échéance:prêt".to_string(), "2026-11-24".to_string())],
+    );
+
+    // Refus : rien n'est écrit.
+    let before = h.fingerprint();
+    let too_many: Vec<String> = (0..201).map(|i| format!("k{i}")).collect();
+    for (add, remove) in [
+        (keys(&[""]), vec![]),
+        (vec!["x".repeat(201)], vec![]),
+        (keys(&["a\nb"]), vec![]),
+        (vec![], keys(&["tab\there"])),
+        (too_many.clone(), vec![]),
+        (vec![], too_many),
+    ] {
+        let err = ops::mark_insights(s, "eva", add, remove, day(2026, 11, 24)).unwrap_err();
+        assert!(matches!(err, StorageError::Invalid(_)), "{err}");
+    }
+    assert_eq!(h.fingerprint(), before, "refus sans écriture");
+    // Aux bornes : 200 clés de 200 octets passent.
+    let max: Vec<String> = (0..200).map(|i| format!("{i:0>200}")).collect();
+    assert_eq!(ops::mark_insights(s, "eva", max, vec![], day(2026, 11, 24)).unwrap().len(), 202);
+}
+
 fn households_and_shares_persist(h: &dyn Harness) {
     let s = h.store();
     ops::add_profile(s, profile("eva", "Eva")).unwrap();
@@ -1236,6 +1295,7 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     ops::set_pace_override(s, "regis", &pea.id, "2026-05", false).unwrap();
     ops::set_pace_override(s, "regis", "gone", "2026-04", true).unwrap();
     ops::set_projection_interest(s, "regis", true, 0.045).unwrap();
+    ops::mark_insights(s, "regis", vec!["pace:pea".into(), "plafond".into()], vec!["plafond".into()], d).unwrap();
     step("réglages", json!(null), &mut check);
     {
         use super::operations::{apply_batch, delete_operation, update_operation, Batch, Op, Replay};

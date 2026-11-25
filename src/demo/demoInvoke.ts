@@ -256,6 +256,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   const data: Record<string, DashboardData> = clone(seed.data);
   let households: Household[] = clone(Object.values(seed.data)[0]?.households ?? []);
   let shares: ShareLink[] = [];
+  const seenInsights: Record<string, Record<string, string>> = {};
   let current = profiles[0]?.id ?? "";
   let seq = 0;
   const newId = () => `demo-${Date.now().toString(36)}-${++seq}`;
@@ -1374,8 +1375,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       shiftAccount(d, account.id, today(), initialBalance);
       return clone(account);
     },
-    update_account: ({ accountId, label, envelopeType, openingDate, initialBalance, totalDeposits }) => {
-      const d = cur();
+    update_account: ({ profileId, accountId, label, envelopeType, openingDate, initialBalance, totalDeposits }) => {
+      const d = profileData(profileId || current);
       const a = d.accounts.find((x) => x.id === accountId);
       if (!a) return false;
       const before = cashOf(d, accountId);
@@ -1388,8 +1389,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       shiftAccount(d, accountId, today(), cashOf(d, accountId) - before);
       return true;
     },
-    delete_account: ({ accountId }) => {
-      const d = cur();
+    delete_account: ({ profileId, accountId }) => {
+      const pid = profileId || current;
+      const d = profileData(pid);
       if (!d.accounts.some((a) => a.id === accountId)) return false;
       const series = d.account_history[accountId] ?? [];
       for (const p of d.history) p.total -= valueAt(series, p.date);
@@ -1410,7 +1412,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       delete d.account_history[accountId];
       delete d.account_returns[accountId];
       for (const k of Object.keys(d.portfolio_snapshots)) if (k.endsWith(`_${accountId}`)) delete d.portfolio_snapshots[k];
-      dropPlansWhere(current, (p) => p.account_id === accountId);
+      dropPlansWhere(pid, (p) => p.account_id === accountId);
       retarget(d);
       return true;
     },
@@ -1452,8 +1454,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       a.needs_typing = false;
       return true;
     },
-    set_account_asset_class: ({ accountId, assetClass }) => {
-      const a = cur().accounts.find((x) => x.id === accountId);
+    set_account_asset_class: ({ profileId, accountId, assetClass }) => {
+      const a = profileData(profileId || current).accounts.find((x) => x.id === accountId);
       if (!a) return false;
       a.asset_class = assetClass ?? null;
       return true;
@@ -1669,6 +1671,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       return true;
     },
 
+    // Alertes vues, par personne : en mémoire, comme le reste de la démo.
+    get_seen_insights: ({ profileId }) => ({ seen: { ...(seenInsights[profileId] ?? {}) } }),
+    mark_insights_seen: ({ profileId, add = [], remove = [] }) => {
+      const next = { ...(seenInsights[profileId] ?? {}) };
+      for (const k of remove) delete next[k];
+      for (const k of add) next[k] ??= today();
+      seenInsights[profileId] = next;
+      return { seen: { ...next } };
+    },
     set_ticker_zones: ({ profileId, ticker, zones }) => {
       const d = profileData(profileId || current);
       const next = { ...(d.ticker_zones ?? {}) };

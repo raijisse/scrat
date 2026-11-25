@@ -3,6 +3,7 @@ import type { Op } from "../types";
 import { useMoney } from "../utils/money";
 import { todayLocalIso } from "../utils/dates";
 import { applyOps, cashOp, operationError, reinvestOp } from "../utils/operations";
+import { Field } from "./ui";
 import "./CashEditor.css";
 
 export interface CashPosition { id: string; ticker: string; label: string; shares: number; avgCost: number; currentPrice: number | null; }
@@ -86,14 +87,15 @@ export function CashEditor({ accountId, currentCash, currency = "EUR", positions
               <label><input type="radio" name="divmode" checked={divMode === "cash"} onChange={() => setDivMode("cash")} aria-label="Reçu en cash" /> Reçu en cash</label>
               <label><input type="radio" name="divmode" checked={divMode === "reinvest"} onChange={() => setDivMode("reinvest")} aria-label="Réinvesti" /> Réinvesti</label>
               {divMode === "reinvest" && positions.length > 0 && (
-                <select className="form-input" aria-label="Position" value={posId} onChange={(e) => setPosId(e.target.value)}>
+                <select className="ui-input" aria-label="Position" value={posId} onChange={(e) => setPosId(e.target.value)}>
                   {positions.map((p) => <option key={p.id} value={p.id}>{p.ticker} — {p.label}</option>)}
                 </select>
               )}
             </div>
           )}
-          <label className="form-field"><span className="form-label">{action === "corriger" ? "Nouveau solde" : "Montant"}</span>
-            <input className="form-input" type="number" step="any" aria-label="Montant" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+          <Field label={action === "corriger" ? "Nouveau solde" : "Montant"}>
+            <input className="ui-input" type="number" step="any" aria-label="Montant" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </Field>
           {action === "versement" && isPer && (
             <label className="cash-editor-deductible">
               <input type="checkbox" checked={deductible} onChange={(e) => setDeductible(e.target.checked)} aria-label="Versement déductible" /> Versement déductible

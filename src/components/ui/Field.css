@@ -1,0 +1,122 @@
+/* Le champ unique (ui/Field) : libellé, contrôle `.ui-input`, indice, erreur.
+   Une taille, un anneau de focus, une couleur d'erreur (le rouge). */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ui-field-label-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ui-field-label {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.ui-field-hint {
+  margin: 0;
+  font-size: var(--fs-2);
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+.ui-field-error {
+  margin: 0;
+  font-size: var(--fs-2);
+  line-height: 1.4;
+  color: var(--red);
+}
+/* Un lien dans l'indice (« Corriger le solde actuel ») en garde la taille. */
+.ui-field-hint .ui-link {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+}
+
+.ui-input {
+  width: 100%;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  background: var(--bg-card);
+  font-family: var(--font-family);
+  font-size: var(--fs-4);
+  color: var(--text-bright);
+}
+.ui-input:focus {
+  border-color: var(--violet);
+  outline: 2px solid var(--violet-soft-border);
+  outline-offset: 0;
+}
+.ui-input::placeholder {
+  color: var(--text-tertiary);
+}
+.ui-input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+.ui-input:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+select.ui-input {
+  appearance: none;
+  padding-right: 32px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-tertiary) 50%), linear-gradient(135deg, var(--text-tertiary) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+.ui-input::-webkit-calendar-picker-indicator {
+  filter: var(--picker-icon-filter);
+}
+
+/* Case à cocher : libellé sur une ou plusieurs lignes, indice dessous. */
+.ui-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 24px;
+  cursor: pointer;
+}
+.ui-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--violet);
+  cursor: pointer;
+}
+.ui-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ui-check-label {
+  font-size: var(--fs-3);
+  color: var(--text-primary);
+}
+
+/* Au doigt : 44 px de haut, 16 px de texte (Safari iOS zoome en dessous). */
+@media (pointer: coarse) {
+  .ui-input {
+    height: var(--tap);
+    font-size: 16px;
+  }
+  .ui-check {
+    min-height: var(--tap);
+    align-items: center;
+  }
+  .ui-check input {
+    margin: 0;
+  }
+  /* Le lien garde sa ligne, sa zone de tap s'étend à 44 px. */
+  .ui-field-hint .ui-link {
+    padding-block: 13px;
+    margin-block: -13px;
+  }
+}

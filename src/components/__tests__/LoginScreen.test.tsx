@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { LoginScreen, loginTheme } from "../LoginScreen";
+import { LoginScreen } from "../LoginScreen";
 
 describe("LoginScreen", () => {
   it("envoie le code d'accès saisi, sans les espaces autour", () => {
@@ -30,17 +30,5 @@ describe("LoginScreen", () => {
     expect(screen.getByText("docker compose logs scrat")).toBeInTheDocument();
     expect(screen.getByText("config.json")).toBeInTheDocument();
     expect(screen.getByText("web_token")).toBeInTheDocument();
-  });
-});
-
-describe("loginTheme", () => {
-  it("suit le thème déjà choisi dans l'app", () => {
-    expect(loginTheme("geek", false)).toBe("geek");
-    expect(loginTheme("halo", true)).toBe("halo");
-  });
-
-  it("sans choix enregistré, suit le réglage clair/sombre du système", () => {
-    expect(loginTheme(null, true)).toBe("geek");
-    expect(loginTheme(null, false)).toBe("halo");
   });
 });

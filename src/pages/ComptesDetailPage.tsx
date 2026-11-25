@@ -1,12 +1,12 @@
-import { useMemo, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { invoke } from "../invoke-adapter";
 import {
   Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, useToast, type Kpi,
 } from "../components/ui";
-import { patrimoinePath } from "../components/shell/routes";
+import { patrimoinePath, readAccountTab, type AccountTab } from "../components/shell/routes";
 import { AccountEditModal } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { GeoDonut } from "../components/GeoDonut";
@@ -21,7 +21,7 @@ import { PlansCard } from "../components/patrimoine/PlansCard";
 import { PlanSheet } from "../components/patrimoine/PlanSheet";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
-import { lastAnchorDate } from "../utils/operations";
+import { lastAnchorDate, localId, writtenToast } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
   maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
@@ -55,15 +55,13 @@ type Panel =
   | { kind: "edit" }
   | { kind: "delete" };
 
-type PhoneTab = "apercu" | "positions" | "operations";
-
 const PERIOD_PERF = { "1M": "m1", "3M": "m3", "1A": "y1" } as const;
 
 /**
  * Fiche compte (/patrimoine/:id) : valeur, versé net et plus-value, impôt de
  * sortie estimé quand il se calcule, courbe valeur / versé net, positions,
  * fiscalité du plan, objectif, dividendes et journal typé. En vue foyer (ids
- * préfixés), la fiche se lit ; une écriture demande d'ouvrir le profil.
+ * préfixés), les écritures visent le titulaire du compte, sans quitter le foyer.
  */
 export function ComptesDetailPage() {
   const { accountId = "" } = useParams();
@@ -75,7 +73,7 @@ export function ComptesDetailPage() {
   const phone = useIsPhone();
   const [period, setPeriod] = useState<EvoPeriod>("Tout");
   const [panel, setPanel] = useState<Panel>(null);
-  const [phoneTab, setPhoneTab] = useState<PhoneTab>("apercu");
+  const [params, setParams] = useSearchParams();
   const [editingTicker, setEditingTicker] = useState<string | null>(null);
   // Zones en cours d'enregistrement, montrées aussitôt (null = retour à la table par défaut).
   const [savingZones, setSavingZones] = useState<Record<string, ZoneWeight[] | null>>({});
@@ -88,6 +86,30 @@ export function ComptesDetailPage() {
     [account, app.entries, app.allPositions, app.dividendsReceived, app.operations],
   );
   const operations = app.operations ?? [];
+
+  // Ouverture par l'adresse (recherche) : ?position= ouvre la feuille de la
+  // ligne, ?action=operation la feuille d'opération. Le paramètre est retiré
+  // en replace AVANT que la feuille s'ouvre : la feuille pose elle-même son
+  // entrée d'historique, la page n'en ajoute aucune.
+  const askedPosition = params.get("position");
+  const askedAction = params.get("action");
+  useEffect(() => {
+    if (!account || (askedPosition == null && askedAction == null)) return;
+    const line = askedPosition ? app.portfolios[account.id]?.lines.find((l) => l.position.id === askedPosition) : undefined;
+    // En foyer, l'opération vise le titulaire (writeTo, plus bas).
+    const canOperateNow = write.canWrite || (write.reason === "foyer" && !!splitScopedId(account.id));
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("position");
+      next.delete("action");
+      // Fermer la feuille laisse sur la liste qui porte la ligne.
+      if (line && phone) next.set("onglet", "positions");
+      return next;
+    }, { replace: true });
+    if (line) setPanel({ kind: "position", line });
+    else if (askedAction === "operation" && canOperateNow) setPanel({ kind: "op" });
+  }, [account, askedPosition, askedAction, app.portfolios, write.canWrite, write.reason, phone, setParams]);
+
   if (!account) return <Navigate to={patrimoinePath()} replace />;
 
   const id = account.id;
@@ -97,6 +119,19 @@ export function ComptesDetailPage() {
   const securities = holdsSecurities(account);
   const portfolio = app.portfolios[id] ?? null;
   const lines = portfolio?.lines ?? [];
+  // Onglet du téléphone dans l'adresse : revenir sur la fiche rouvre le même.
+  // Réécrit en replace, sans entrée d'historique.
+  const asked = readAccountTab(params);
+  const phoneTab: AccountTab = asked === "positions" && !securities ? "apercu" : asked;
+  const setPhoneTab = (t: AccountTab) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (t === "apercu") next.delete("onglet");
+      else next.set("onglet", t);
+      return next;
+    }, { replace: true });
+  // Lignes détenues (une ligne vendue reste pour son historique) : comme le point.
+  const heldLines = lines.some((l) => l.position.shares > 0);
   const cash = lastCash(id, app.entries, app.accounts);
   const balance = currentBalanceOf(account, app.projection?.per_account ?? []);
   const versed = versedNet(account, app.entries);
@@ -148,8 +183,9 @@ export function ComptesDetailPage() {
   const writeBlock = write.reason === "foyer"
     ? chooseBtn
     : <span className="pat-field-hint">{write.reason === "lecture" ? "Lecture seule." : "Hors ligne : lecture seule."}</span>;
-  // En foyer, le titulaire est connu (id préfixé) : les opérations visent son
-  // profil directement, sans quitter la vue.
+  // En foyer, le titulaire est connu (id préfixé) : les écritures (opérations,
+  // programmes, modifier ou supprimer le compte) visent son profil directement,
+  // sans quitter la vue.
   const writeTo = write.reason === "foyer" && ownerId ? ownerId : undefined;
   const canOperate = write.canWrite || !!writeTo;
   const open = (p: Panel) => setPanel(p);
@@ -300,15 +336,29 @@ export function ComptesDetailPage() {
   // appareil avant (reprises par useLegacyZoneMigration), puis la table.
   const legacy = loadOverrides();
   const migrated = loadMigrated();
-  const resolve = (t: string): ZoneWeight[] => {
+  /** Zones propres au titulaire (null : la table par défaut). */
+  const ownZones = (t: string): ZoneWeight[] | null => {
     const own = t in savingZones ? savingZones[t] : app.tickerZones[tickerZoneKey(isFoyer, ownerId, t)] ?? legacyZones(legacy, migrated, ownerId, t);
-    return resolveZones(t, own?.length ? { [t]: own } : {});
+    return own?.length ? own : null;
+  };
+  const resolve = (t: string): ZoneWeight[] => {
+    const own = ownZones(t);
+    return resolveZones(t, own ? { [t]: own } : {});
   };
   const saveZones = async (t: string, zones: ZoneWeight[] | null) => {
+    // « Annuler » réécrit les zones d'avant (celles de l'appareil comprises) ou la table.
+    const before = ownZones(t) ?? [];
     setSavingZones((m) => ({ ...m, [t]: zones }));
     try {
       await invoke("set_ticker_zones", { profileId: ownerId, ticker: t, zones: zones ?? [] });
       markMigrated([legacyPair(ownerId, t)]);
+      toast.show(
+        writtenToast(
+          zones ? `Zones de ${t} enregistrées` : `Zones de ${t} réinitialisées`,
+          () => invoke("set_ticker_zones", { profileId: ownerId, ticker: t, zones: before }),
+          app.reload,
+        ),
+      );
       await app.reload();
     } catch (e) {
       toast.show({ message: `Zones de ${t} non enregistrées : ${e instanceof Error ? e.message : String(e)}` });
@@ -347,6 +397,7 @@ export function ComptesDetailPage() {
           key={editingTicker}
           ticker={editingTicker}
           current={resolve(editingTicker)}
+          canReset={ownZones(editingTicker) != null}
           onSave={(t: string, w: ZoneWeight[]) => void saveZones(t, w)}
           onReset={(t: string) => void saveZones(t, null)}
           onClose={() => setEditingTicker(null)}
@@ -366,7 +417,7 @@ export function ComptesDetailPage() {
     />
   );
   const taxCard = (
-    <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} title={taxCardTitle(account)} onFix={write.canWrite ? () => open({ kind: "edit" }) : undefined} />
+    <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} title={taxCardTitle(account)} onFix={canOperate ? () => open({ kind: "edit" }) : undefined} />
   );
   const goalCard = (
     <GoalCard
@@ -396,7 +447,7 @@ export function ComptesDetailPage() {
   return (
     <div className="pat-page">
       <PageHeader
-        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: GROUP_META[group].label, href: patrimoinePath({ groupe: group }) }, { label: account.label }]}
+        crumbs={[{ label: "Patrimoine", href: patrimoinePath() }, { label: GROUP_META[group].label, href: patrimoinePath({ groupe: group }) }]}
         leading={<span className="acct-tile" aria-hidden="true"><Glyph name={GROUP_META[group].glyph} size={26} /></span>}
         title={account.label}
         chips={chips}
@@ -406,7 +457,7 @@ export function ComptesDetailPage() {
 
       {phone ? (
         <>
-          <Tabs<PhoneTab>
+          <Tabs<AccountTab>
             label="Sections du compte"
             value={phoneTab}
             onChange={setPhoneTab}
@@ -454,11 +505,11 @@ export function ComptesDetailPage() {
         />
       )}
       {panel?.kind === "update" && (
-        <UpdateBalanceSheet account={account} cash={cash} lastDate={anchor} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} />
+        <UpdateBalanceSheet account={account} cash={cash} lastDate={anchor} entries={app.entries} hasLines={heldLines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} />
       )}
       {editing && (
         editing.record.kind === "releve" ? (
-          <UpdateBalanceSheet account={account} cash={cash} lastDate={editBound} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
+          <UpdateBalanceSheet account={account} cash={cash} lastDate={editBound} hasLines={heldLines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
         ) : (
           <OperationSheet account={account} cash={cash} lastDate={editBound} lines={lines} currency={app.currency} onClose={close} onDone={done} profileId={writeTo} editing={editing} />
         )
@@ -492,26 +543,18 @@ export function ComptesDetailPage() {
       {panel?.kind === "goal" && <GoalSheet account={account} onClose={close} onDone={done} />}
       {panel?.kind === "menu" && (
         <Sheet open onClose={close} title="Gérer le compte" description={account.label}>
-          {write.canWrite ? (
-            <div className="pat-form">
-              <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>
-              <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
-              <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
-            </div>
-          ) : (
-            <div className="pat-form">
-              {writeTo && <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>}
-              <p className="pat-field-hint">Modifier ou supprimer le compte se fait depuis le profil de {owner.name}.</p>
-              {chooseBtn}
-            </div>
-          )}
+          <div className="pat-form">
+            <Button variant="secondary" icon="cal" block onClick={() => open({ kind: "plan" })}>Programmer un versement</Button>
+            <Button variant="secondary" icon="pencil" block onClick={() => open({ kind: "edit" })}>Modifier le compte</Button>
+            <Button variant="danger" icon="x" block onClick={() => open({ kind: "delete" })}>Supprimer le compte</Button>
+          </div>
         </Sheet>
       )}
       {panel?.kind === "plan" && (
         <PlanSheet account={account} lines={lines} currency={app.currency} profileId={writeTo} onClose={close} onSaved={done} />
       )}
       {panel?.kind === "edit" && (
-        <AccountEditModal account={account} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
+        <AccountEditModal account={account} profileId={writeTo} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
       )}
       {panel?.kind === "delete" && (
         <DeleteAccountModal
@@ -519,7 +562,7 @@ export function ComptesDetailPage() {
           onClose={close}
           onConfirm={async () => {
             try {
-              await invoke("delete_account", { accountId: id });
+              await invoke("delete_account", { ...(writeTo ? { profileId: writeTo } : {}), accountId: localId(id, writeTo) });
               // Quitter la fiche avant le rechargement : le compte disparu
               // redirigerait sinon vers la page Patrimoine sans son filtre.
               navigate(patrimoinePath({ groupe: group }));

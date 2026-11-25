@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PrivacyProvider } from "../../PrivacyContext";
+import { ScopeContext, type ScopeValue } from "../../ScopeContext";
 
 vi.mock("../../AppDataContext", () => ({
   useAppData: () => ({ profiles: [{ id: "camille", name: "Camille", color: "" }], currency: "EUR", addProfile: vi.fn() }),
@@ -9,11 +10,30 @@ vi.mock("../../AppDataContext", () => ({
 
 import { Topbar } from "../Topbar";
 
-function renderBar(onSearchClick = () => {}) {
+function renderBar(onSearchClick = () => {}, at = "/") {
+  return render(
+    <MemoryRouter initialEntries={[at]}>
+      <PrivacyProvider>
+        <Topbar onSearchClick={onSearchClick} />
+      </PrivacyProvider>
+    </MemoryRouter>,
+  );
+}
+
+const FOYER = { id: "f", label: "F", parts: 2, declarants: [{ profile_id: "camille" }] };
+function openSheet() {
+  const scope: ScopeValue = {
+    scope: { kind: "profile", id: "camille" }, isFoyer: false, household: null, members: [],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    foyers: [FOYER as any], setScope: vi.fn().mockResolvedValue(undefined), summaries: {}, loadSummaries: vi.fn(), forgetSummaries: vi.fn(),
+    chooserOpen: true, openChooser: vi.fn(), closeChooser: vi.fn(),
+  };
   return render(
     <MemoryRouter>
       <PrivacyProvider>
-        <Topbar onSearchClick={onSearchClick} />
+        <ScopeContext.Provider value={scope}>
+          <Topbar onSearchClick={() => {}} />
+        </ScopeContext.Provider>
       </PrivacyProvider>
     </MemoryRouter>,
   );
@@ -27,11 +47,26 @@ describe("Topbar (téléphone)", () => {
     expect(container.querySelector(".topbar")!.hasAttribute("data-tauri-drag-region")).toBe(true);
   });
 
-  it("pilule de périmètre, recherche et œil, chacun une cible de bouton", () => {
+  it("pilule de périmètre, recherche, œil et réglages, chacun une cible", () => {
     renderBar();
     expect(screen.getByRole("button", { name: /^Périmètre/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Rechercher" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Masquer les montants" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Réglages" })).toHaveAttribute("href", "/reglages");
+  });
+
+  it("la roue dentée dit quand on est dans les Réglages", () => {
+    renderBar(() => {}, "/reglages");
+    expect(screen.getByRole("link", { name: "Réglages" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("la feuille de périmètre : profils et ajout, sans « Foyer fiscal » ni « Réglages »", () => {
+    openSheet();
+    const sheet = screen.getByRole("menu", { name: "Afficher le patrimoine de" });
+    expect(within(sheet).getByRole("menuitemradio", { name: /^Camille/ })).toBeInTheDocument();
+    expect(within(sheet).getByRole("menuitem", { name: "Ajouter un profil" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("menuitem", { name: /foyer fiscal/i })).toBeNull();
+    expect(within(sheet).queryByRole("menuitem", { name: "Réglages" })).toBeNull();
   });
 
   it("la loupe appelle onSearchClick", () => {
