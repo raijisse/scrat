@@ -148,6 +148,69 @@ export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | 
   return null;
 }
 
+/** Patrimoine à la fin de chacun des `months` mois qui viennent (`[k − 1]` =
+ *  mois k), même modèle que monthsToTargetWithInterest. */
+export function streamTotals(inputs: Omit<ProjectionStreams, "target">, months: number): number[] {
+  const rm = monthlyRate(inputs.annualRate ?? 0);
+  const livrets = new Livrets(inputs.livrets);
+  let financial = inputs.financialStart;
+  let realEstate = inputs.realEstateStart;
+  const out: number[] = [];
+  for (let m = 1; m <= months; m++) {
+    financial = financial * (1 + rm) + inputs.savingsMonthly;
+    livrets.month();
+    realEstate += realEstateAt(inputs.realEstateMonthly, m);
+    out.push(financial + realEstate + livrets.total);
+  }
+  return out;
+}
+
+/**
+ * L'effort qui tient l'échéance (lot D, P1) : le versement mensuel à ajouter
+ * (négatif : de trop) au capital financier pour que le patrimoine atteigne
+ * `target` au bout de `months` mois. Même modèle que la projection, inversé :
+ * le total est linéaire en versement, total(S + δ) = total(S) + δ · A avec
+ * A = Σ (1 + rm)^j (A = months sans taux). Livrets et immobilier n'en
+ * dépendent pas. null sans échéance à venir.
+ */
+export function monthlyGap(inputs: ProjectionStreams, months: number): number | null {
+  if (months <= 0) return null;
+  const total = streamTotals(inputs, months)[months - 1];
+  const rm = monthlyRate(inputs.annualRate ?? 0);
+  const annuity = rm > 0 ? (Math.pow(1 + rm, months) - 1) / rm : months;
+  return (inputs.target - total) / annuity;
+}
+
+/**
+ * Mois où la SOMME de plusieurs patrimoines atteint `target` (lot D, P2 :
+ * « Ensemble atteint vers… »), chacun avec ses flux et son hypothèse. 0 si
+ * déjà atteint, null au-delà de `max` mois.
+ */
+export function jointMonthsToTarget(streams: Omit<ProjectionStreams, "target">[], target: number, max = 1200): number | null {
+  const start = streams.reduce((t, s) => t + s.financialStart + s.realEstateStart + new Livrets(s.livrets).total, 0);
+  if (start >= target) return 0;
+  const series = streams.map((s) => streamTotals(s, max));
+  for (let m = 1; m <= max; m++) {
+    if (series.reduce((t, s) => t + s[m - 1], 0) >= target) return m;
+  }
+  return null;
+}
+
+/** Fourchette de la projection (lot D, P4) : le rendement supposé ± 2 points
+ *  (plancher 0 %), appliqué aux placements seuls. Pas de Monte-Carlo : des
+ *  volatilités inventées donneraient une fausse précision. */
+export const RANGE_POINTS = 0.02;
+
+/** « Euros d'aujourd'hui » : la projection divisée par une inflation de 2 %/an,
+ *  la cible de stabilité des prix de la BCE (stratégie de politique monétaire,
+ *  ecb.europa.eu, revue de 2021, réaffirmée en 2025 ; consultée le 2026-11-25). */
+export const INFLATION_RATE = 0.02;
+
+/** Ramène un montant du mois `k` (à venir) en euros d'aujourd'hui. */
+export function inTodayEuros(amount: number, k: number, inflation = INFLATION_RATE): number {
+  return amount / Math.pow(1 + inflation, k / 12);
+}
+
 /** Rythme mensuel du SEUL capital financier (versements + gains), hors immo. */
 export function computeSavingsMonthlyGrowth(projection: Projection | null): number {
   return projection
