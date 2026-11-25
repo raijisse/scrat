@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Account, DueOccurrence, Position, RecurringPlan } from "../../../types";
 import { ApiError } from "../../../api-error";
@@ -180,6 +180,26 @@ describe("À confirmer : un geste, une requête", () => {
         { profile_id: "sam", plan_id: "p2", date: "2026-11-10" },
       ],
     });
+  });
+});
+
+describe("C2 — à deux : les échéances de la personne de l'appareil d'abord", () => {
+  afterEach(() => localStorage.removeItem("scrat:deviceOwner"));
+
+  it("sur le téléphone de Sam, sa ligne passe avant les achats de Camille", () => {
+    localStorage.setItem("scrat:deviceOwner", "sam");
+    const px = (d: DueOccurrence, p: string): DueOccurrence => ({
+      ...d, plan_id: `${p}:${d.plan_id}`, account_id: `${p}:${d.account_id}`,
+      proposal: { ...d.proposal, ...(d.proposal.position_id ? { position_id: `${p}:${d.proposal.position_id}` } : {}) },
+    });
+    setup([px(dca, "camille"), px(av, "sam")], {
+      isFoyer: true,
+      accounts: [account("camille:pea", "PEA Bourse Direct", "pea"), account("sam:av", "Assurance-vie Linxea", "assurance_vie")],
+      positions: [{ ...line, id: "camille:cw8", account_id: "camille:pea" }],
+      plans: [{ ...plan("camille:p1", "camille:pea", "buy", 750), position_id: "camille:cw8" }, plan("sam:p2", "sam:av", "deposit", 150)],
+    });
+    const titles = screen.getAllByRole("listitem").map((li) => li.querySelector(".due-title")?.textContent);
+    expect(titles).toEqual(["SAssurance-vie Linxea", "CPEA Bourse Direct"]);
   });
 });
 

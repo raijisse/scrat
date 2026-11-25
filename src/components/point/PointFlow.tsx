@@ -13,7 +13,7 @@ import { openLayer, unwindLayers, type HistoryLayer } from "../ui/historyLayers"
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
-  buildPointSteps, monthName, pointTitle, stepLabels, withDues, type OwnerCtx, type PointStep,
+  buildPointSteps, monthName, personFirst, pointTitle, stepLabels, withDues, type OwnerCtx, type PointStep,
 } from "./pointModel";
 import { saveStep, undoStep, type SavedPart, type SavedStep, type StepValues } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
@@ -28,6 +28,7 @@ import { useIsPhone } from "../../platform";
 import { STEP_GUARD_MS, stepClock } from "./stepGuard";
 import { fmtDate, fmtPct } from "../../utils/format";
 import { operationError, writtenToast } from "../../utils/operations";
+import { useDeviceOwner } from "../../utils/seenInsights";
 import "./Point.css";
 
 type Phase = "intro" | "step" | "saving" | "recap";
@@ -78,9 +79,12 @@ export function PointFlow() {
   const now = useMemo(() => new Date(), []);
   const today = localIsoDate(now);
   const memberOrder = useMemo(() => members.map((m) => m.id), [members]);
+  // Foyer : la personne de l'appareil fait d'abord ses comptes (C2).
+  const { owner: deviceOwner } = useDeviceOwner();
+  const stepOrder = useMemo(() => (isFoyer ? personFirst(memberOrder, deviceOwner) : memberOrder), [isFoyer, memberOrder, deviceOwner]);
   const ctx: OwnerCtx = useMemo(
-    () => ({ isFoyer, profileId: scope.kind === "profile" ? scope.id : currentProfile, memberOrder }),
-    [isFoyer, scope, currentProfile, memberOrder],
+    () => ({ isFoyer, profileId: scope.kind === "profile" ? scope.id : currentProfile, memberOrder, stepOrder }),
+    [isFoyer, scope, currentProfile, memberOrder, stepOrder],
   );
   const names = useCallback((id: string) => profiles.find((p) => p.id === id)?.name ?? id, [profiles]);
 
@@ -437,6 +441,7 @@ export function PointFlow() {
           currency={currency}
           isFoyer={isFoyer}
           memberOrder={memberOrder}
+          stepOrder={stepOrder}
           names={names}
           offline={offline}
           reader={reason === "lecture"}

@@ -109,6 +109,38 @@
   color: var(--text-secondary);
 }
 
+/* Lignes sous le titre de l'intro (répartition du foyer…). Vide : rien. */
+.pt-intro-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: -6px;
+}
+.pt-intro-lines:empty {
+  display: none;
+}
+.pt-intro-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.pt-intro-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pt-intro-person .num {
+  color: var(--text-bright);
+}
+.pt-intro-sep {
+  margin: 0 4px 0 2px;
+  color: var(--text-tertiary);
+}
+
 /* Liste de l'intro */
 .pt-list.ui-card {
   margin: 4px 0 0;

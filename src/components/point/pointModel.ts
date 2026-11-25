@@ -37,6 +37,26 @@ export interface OwnerCtx {
   profileId: string;
   /** Ordre des profils du périmètre (pastille pleine pour le premier). */
   memberOrder: string[];
+  /** Ordre des étapes, s'il diffère : en foyer, la personne de l'appareil
+   *  d'abord (C2) ; ses comptes ouvrent le point. */
+  stepOrder?: string[];
+}
+
+/** L'ordre des étapes : la personne de l'appareil (`first`) d'abord, si elle est du périmètre. */
+export function personFirst(memberOrder: string[], first: string | undefined): string[] {
+  return first && memberOrder.includes(first) ? [first, ...memberOrder.filter((m) => m !== first)] : memberOrder;
+}
+
+/** Étapes par personne, dans `order` (intro du foyer : « Sam 6 · Camille 6 »).
+ *  Un bien commun compte pour le premier de ses propriétaires dans l'ordre. */
+export function stepsByPerson(steps: Pick<PointStep, "owners">[], order: string[]): { profileId: string; count: number }[] {
+  const rank = (p: string) => (order.includes(p) ? order.indexOf(p) : order.length);
+  const counts = new Map<string, number>();
+  for (const s of steps) {
+    const first = [...s.owners].sort((a, b) => rank(a) - rank(b))[0];
+    if (first) counts.set(first, (counts.get(first) ?? 0) + 1);
+  }
+  return [...counts].map(([profileId, count]) => ({ profileId, count })).sort((a, b) => rank(a.profileId) - rank(b.profileId));
 }
 
 export function ownerOf(id: string, ctx: OwnerCtx): { profileId: string; localId: string } {
@@ -176,15 +196,17 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * et tout bien sans relevé ce mois-ci ; un bien commun aux deux profils du
  * foyer est une seule étape. Un compte périmé compte même si un autre est à
  * jour (calc07). `all` : tout reprendre, même à jour (« refaire le point »).
- * Ordre : par profil, puis par enveloppe ; les biens à la fin.
+ * Ordre : par profil (la personne de l'appareil d'abord), puis par
+ * enveloppe ; les biens à la fin.
  */
 export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all = false): PointStep[] {
   const monthStart = monthStartIso(now);
   const today = localIsoDate(now);
   const lastEntry = lastDates(input.entries, (e) => e.account_id, (e) => e.date);
+  const order = ctx.stepOrder ?? ctx.memberOrder;
   const ownerRank = (p: string) => {
-    const i = ctx.memberOrder.indexOf(p);
-    return i < 0 ? ctx.memberOrder.length : i;
+    const i = order.indexOf(p);
+    return i < 0 ? order.length : i;
   };
 
   const accounts = input.accounts

@@ -3,7 +3,7 @@ import type { Account, Entry, Position, Property, PropertyUpdate } from "../../.
 import { countPointItems } from "../../shell/pointItems";
 import { currentOf } from "../../../utils/propertyEquity";
 import {
-  buildPointSteps, ceilingOverflow, formatElapsed, habitualSuggestion, nextAvgCost, pointTitle,
+  buildPointSteps, ceilingOverflow, formatElapsed, habitualSuggestion, nextAvgCost, personFirst, pointTitle, stepsByPerson,
   portfolioValue, quasiStable, recapRows, recapTiles, regularMonthly, shareStep, stepLabels, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
   type CashStep, type OwnerCtx, type PointInput, type PortfolioStep, type PropertyStep,
 } from "../pointModel";
@@ -51,6 +51,28 @@ function foyerInput(): PointInput {
 }
 
 const FOYER: OwnerCtx = { isFoyer: true, profileId: "camille", memberOrder: ["camille", "sam"] };
+
+describe("C2 — le point à deux : mes comptes d'abord", () => {
+  it("sur le téléphone de Sam, ses comptes ouvrent le point ; le bien commun reste à la fin, Sam en tête", () => {
+    const steps = buildPointSteps(foyerInput(), { ...FOYER, stepOrder: personFirst(FOYER.memberOrder, "sam") }, NOW);
+    expect(steps.map((s) => s.key)).toEqual([
+      "sam:livret-a", "sam:cto", "camille:livret-a", "camille:pea", "camille:av", "bien:appartement lyon 7e",
+    ]);
+    expect(steps[5].owners).toEqual(["sam", "camille"]);
+  });
+
+  it("« Sam 3 · Camille 3 » : un bien commun compte pour la personne de l'appareil", () => {
+    const order = personFirst(["camille", "sam"], "sam");
+    const steps = buildPointSteps(foyerInput(), { ...FOYER, stepOrder: order }, NOW);
+    expect(stepsByPerson(steps, order)).toEqual([{ profileId: "sam", count: 3 }, { profileId: "camille", count: 3 }]);
+  });
+
+  it("personne inconnue (ou hors du foyer) : l'ordre du foyer", () => {
+    expect(personFirst(["camille", "sam"], "")).toEqual(["camille", "sam"]);
+    expect(personFirst(["camille", "sam"], "bianca")).toEqual(["camille", "sam"]);
+    expect(personFirst(["camille", "sam"], "sam")).toEqual(["sam", "camille"]);
+  });
+});
 
 describe("buildPointSteps", () => {
   it("garde les comptes périmés de chaque profil, puis le bien commun en une étape", () => {

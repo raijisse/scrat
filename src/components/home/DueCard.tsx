@@ -6,6 +6,7 @@ import { confirmAllDue, confirmDue, skipDue, unskipDue } from "../../utils/plans
 import { deleteOp, inputValue, operationError, writtenToast } from "../../utils/operations";
 import { fmtDate, fmtNumber } from "../../utils/format";
 import { dueKey, dueReady, dueRow, type DueEdit, type DueField, type DueRow } from "./dueRows";
+import { useDeviceOwner } from "../../utils/seenInsights";
 import "../patrimoine/patrimoine.css";
 import "./DueCard.css";
 
@@ -81,9 +82,12 @@ export function DueCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+  const { owner: me } = useDeviceOwner();
   if (due.length === 0) return null;
 
-  const rows = due.map((d) => dueRow(d, edits[key(d)], { accounts, positions, plans, isFoyer }));
+  // Foyer : les échéances de la personne de l'appareil d'abord (C2), chacune dans l'ordre des dates.
+  const mine = (r: Row) => (r.owner && r.owner !== me ? 1 : 0);
+  const rows = due.map((d) => dueRow(d, edits[key(d)], { accounts, positions, plans, isFoyer })).sort((a, b) => mine(a) - mine(b));
   const toConfirm = rows.filter((r) => !r.due.covered_by);
   const ready = dueReady;
   const run = async <T,>(write: () => Promise<T>, said: (result: T) => ToastOptions) => {
