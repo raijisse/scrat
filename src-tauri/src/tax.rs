@@ -117,19 +117,69 @@ pub fn parts_for(declarants: u32, children: u32) -> f64 {
     parts
 }
 
-use crate::storage::{AppData, CeilingMode, Declarant, Household};
+use crate::storage::{AppData, CeilingMode, Declarant, Household, LEGACY_CEILING_YEAR};
 use chrono::Datelike;
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// Resolved deductibility ceiling for a declarant. None when tracking is off.
+/// Ce que le calcul lit de chaque déclarant : ses données (versements PER) et,
+/// s'il l'a donnée, son année de naissance. Une simple table de données suffit
+/// (aucune année connue) : c'est ce que passent les tests.
+pub trait DeclarantSource {
+    fn data(&self, profile_id: &str) -> Option<&AppData>;
+    fn birth_year(&self, _profile_id: &str) -> Option<i32> {
+        None
+    }
+}
+
+impl DeclarantSource for HashMap<String, AppData> {
+    fn data(&self, profile_id: &str) -> Option<&AppData> {
+        self.get(profile_id)
+    }
+}
+
+/// Les déclarants chargés pour le calcul : données et années de naissance.
+#[derive(Debug, Clone, Default)]
+pub struct Declarants {
+    pub data: HashMap<String, AppData>,
+    pub birth_years: HashMap<String, i32>,
+}
+
+impl DeclarantSource for Declarants {
+    fn data(&self, profile_id: &str) -> Option<&AppData> {
+        self.data.get(profile_id)
+    }
+    fn birth_year(&self, profile_id: &str) -> Option<i32> {
+        self.birth_years.get(profile_id).copied()
+    }
+}
+
+/// PER après 70 ans (LF 2026, art. 9 ; BOFiP ACTU-2026-00106 du 10/08/2026) :
+/// un versement fait à 70 ans ou plus n'est plus déductible. Sans la date de
+/// naissance, toute l'année des 70 ans est exclue (on n'annonce jamais une
+/// déduction qui n'aurait pas lieu).
+pub fn per_deduction_closed(birth_year: Option<i32>, year: i32) -> bool {
+    birth_year.is_some_and(|b| year - b >= 70)
+}
+
+/// Mutualisation des plafonds : « sans objet » pour les revenus de l'année qui
+/// suit les 70 ans d'un conjoint (BOI-IR-BASE-20-50-30 du 10/08/2026, doctrine
+/// contestée mais en vigueur au 25/11/2026).
+pub fn mutualisation_closed(birth_year: Option<i32>, year: i32) -> bool {
+    birth_year.is_some_and(|b| year - b >= 71)
+}
+
+/// Resolved deductibility ceiling for a declarant, for the payments of `year`.
+/// None when tracking is off. `exact` is the amount of the tax notice, valid
+/// for the year it was entered for only (`ceiling_year`, 2026 before it was
+/// stored): a ceiling from last year's notice says nothing about this year's.
 /// `estimated` uses taxable_income as a proxy for professional income (an
 /// approximation, labelled "estimation" in the UI), clamped between 10% of PASS
-/// and 10% of 8 PASS. No 3-year carryforward (that's captured by `exact`).
-pub fn resolve_ceiling(d: &Declarant) -> Option<f64> {
+/// and 10% of 8 PASS. No carryforward (that's captured by `exact`).
+pub fn resolve_ceiling(d: &Declarant, year: i32) -> Option<f64> {
     match d.ceiling_mode {
         CeilingMode::Disabled => None,
-        CeilingMode::Exact => d.ceiling_amount,
+        CeilingMode::Exact => d.ceiling_amount.filter(|_| d.ceiling_year.unwrap_or(LEGACY_CEILING_YEAR) == year),
         CeilingMode::Estimated => {
             let p = pass();
             Some((0.10 * d.taxable_income).clamp(0.10 * p, 0.10 * 8.0 * p))
@@ -145,6 +195,9 @@ pub struct DeclarantCeiling {
     pub used: f64,
     pub remaining: Option<f64>,
     pub estimated: bool,
+    /// 70 ans ou plus cette année : ses versements ne se déduisent plus, il
+    /// sort du plafond restant et du pot mutualisé.
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -156,13 +209,26 @@ pub struct CeilingStatus {
     pub pool_remaining: Option<f64>,
 }
 
-pub fn ceiling_status(h: &Household, per_profile: &HashMap<String, AppData>, year: i32) -> CeilingStatus {
+/// Versements PER déductibles d'un déclarant pour `year` : 0 s'il a 70 ans ou plus.
+fn declarant_deductible(d: &Declarant, per_profile: &(impl DeclarantSource + ?Sized), year: i32) -> f64 {
+    if per_deduction_closed(per_profile.birth_year(&d.profile_id), year) {
+        return 0.0;
+    }
+    per_profile.data(&d.profile_id).map(|ad| deductible_per_total(ad, year)).unwrap_or(0.0)
+}
+
+/// Mutualisation effective : choisie, en imposition commune, et pas close par l'âge.
+fn mutualized_in(h: &Household, per_profile: &(impl DeclarantSource + ?Sized), year: i32) -> bool {
+    h.mutualize_ceilings
+        && h.declarants.len() >= 2
+        && !h.declarants.iter().any(|d| mutualisation_closed(per_profile.birth_year(&d.profile_id), year))
+}
+
+pub fn ceiling_status(h: &Household, per_profile: &(impl DeclarantSource + ?Sized), year: i32) -> CeilingStatus {
     let per_declarant: Vec<DeclarantCeiling> = h.declarants.iter().map(|d| {
-        let ceiling = resolve_ceiling(d);
-        let used = per_profile
-            .get(&d.profile_id)
-            .map(|ad| deductible_per_total(ad, year))
-            .unwrap_or(0.0);
+        let closed = per_deduction_closed(per_profile.birth_year(&d.profile_id), year);
+        let ceiling = if closed { None } else { resolve_ceiling(d, year) };
+        let used = declarant_deductible(d, per_profile, year);
         let remaining = ceiling.map(|c| (c - used).max(0.0));
         DeclarantCeiling {
             profile_id: d.profile_id.clone(),
@@ -171,10 +237,12 @@ pub fn ceiling_status(h: &Household, per_profile: &HashMap<String, AppData>, yea
             used,
             remaining,
             estimated: d.ceiling_mode == CeilingMode::Estimated,
+            closed,
         }
     }).collect();
 
-    let (pool_ceiling, pool_remaining) = if h.mutualize_ceilings {
+    let mutualized = mutualized_in(h, per_profile, year);
+    let (pool_ceiling, pool_remaining) = if mutualized {
         let tracked: Vec<&DeclarantCeiling> = per_declarant.iter().filter(|d| d.ceiling.is_some()).collect();
         if tracked.is_empty() {
             (None, None)
@@ -189,7 +257,7 @@ pub fn ceiling_status(h: &Household, per_profile: &HashMap<String, AppData>, yea
 
     CeilingStatus {
         household_id: h.id.clone(),
-        mutualized: h.mutualize_ceilings,
+        mutualized,
         per_declarant,
         pool_ceiling,
         pool_remaining,
@@ -197,10 +265,14 @@ pub fn ceiling_status(h: &Household, per_profile: &HashMap<String, AppData>, yea
 }
 
 /// Household-level remaining deductible capacity for the simulator.
-/// mutualized → pool_remaining; else Σ remaining over tracked declarants;
-/// None when no declarant is tracked (no cap → V2a behaviour).
-pub fn deductible_capacity(h: &Household, per_profile: &HashMap<String, AppData>, year: i32) -> Option<f64> {
+/// Nobody under 70 → 0 (nothing is deductible any more); mutualized →
+/// pool_remaining; else Σ remaining over tracked declarants; None when no
+/// declarant is tracked (no cap → V2a behaviour).
+pub fn deductible_capacity(h: &Household, per_profile: &(impl DeclarantSource + ?Sized), year: i32) -> Option<f64> {
     let st = ceiling_status(h, per_profile, year);
+    if !st.per_declarant.is_empty() && st.per_declarant.iter().all(|d| d.closed) {
+        return Some(0.0);
+    }
     if st.mutualized {
         return st.pool_remaining;
     }
@@ -223,6 +295,56 @@ pub struct TaxSaving {
     pub per_declarant: Vec<DeclarantSaving>,
     pub marginal_rate: f64,
     pub complete: bool,
+    /// Déclaration du printemps : les cases PER des revenus de l'an passé.
+    pub declaration: PerDeclaration,
+}
+
+/// Versements PER déductibles d'un déclarant, l'année des revenus déclarés.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeclaredPer {
+    pub profile_id: String,
+    pub deductible: f64,
+}
+
+/// Les cases PER de la déclaration de printemps (formulaire 2042, campagne
+/// 2026 : 6NS, 6NT, 6NU pour les déclarants dans leur ordre ; 6QR pour
+/// mutualiser). Formulaire 2027 pas encore publié au 25/11/2026.
+#[derive(Debug, Clone, Serialize)]
+pub struct PerDeclaration {
+    /// Année des revenus déclarés : l'année d'avant.
+    pub income_year: i32,
+    pub per_declarant: Vec<DeclaredPer>,
+    /// 6QR à cocher : imposition commune, mutualisation choisie, et un
+    /// déclarant a versé au-delà de son plafond (ou plafond inconnu) quand
+    /// l'autre en garde.
+    pub mutualize: bool,
+}
+
+/// La déclaration des revenus de `year − 1`, faite au printemps de `year`.
+pub fn per_declaration(h: &Household, per_profile: &(impl DeclarantSource + ?Sized), year: i32) -> PerDeclaration {
+    let income_year = year - 1;
+    let paid: Vec<(f64, Option<f64>, bool)> = h
+        .declarants
+        .iter()
+        .map(|d| {
+            let closed = per_deduction_closed(per_profile.birth_year(&d.profile_id), income_year);
+            let ceiling = if closed { Some(0.0) } else { resolve_ceiling(d, income_year) };
+            (declarant_deductible(d, per_profile, income_year), ceiling, closed)
+        })
+        .collect();
+    let over = |&(p, c, _): &(f64, Option<f64>, bool)| p > 0.0 && c.is_none_or(|c| p > c);
+    let room = |&(p, c, closed): &(f64, Option<f64>, bool)| !closed && c.is_none_or(|c| c > p);
+    let serves = paid.iter().enumerate().any(|(i, x)| over(x) && paid.iter().enumerate().any(|(j, y)| j != i && room(y)));
+    PerDeclaration {
+        income_year,
+        per_declarant: h
+            .declarants
+            .iter()
+            .zip(&paid)
+            .map(|(d, (p, _, _))| DeclaredPer { profile_id: d.profile_id.clone(), deductible: *p })
+            .collect(),
+        mutualize: mutualized_in(h, per_profile, income_year) && serves,
+    }
 }
 
 /// Sum of current-year deductible contributions on a declarant's PER accounts.
@@ -279,7 +401,7 @@ pub fn marginal_rate_at(revenu_total: f64, parts: f64, base_parts: f64) -> f64 {
 /// shift across a bracket edge if declarants have unequal deductions.
 pub fn compute_tax_saving(
     household: &Household,
-    per_profile: &HashMap<String, AppData>,
+    per_profile: &(impl DeclarantSource + ?Sized),
     year: i32,
 ) -> TaxSaving {
     let parts = household.parts;
@@ -293,10 +415,7 @@ pub fn compute_tax_saving(
     let mut per_declarant = Vec::new();
     let mut consumed = 0.0;
     for d in &household.declarants {
-        let ded = per_profile
-            .get(&d.profile_id)
-            .map(|ad| deductible_per_total(ad, year))
-            .unwrap_or(0.0);
+        let ded = declarant_deductible(d, per_profile, year);
         let before = impot_foyer(revenu - consumed, parts, base_parts);
         let after = impot_foyer(revenu - consumed - ded, parts, base_parts);
         per_declarant.push(DeclarantSaving {
@@ -321,6 +440,7 @@ pub fn compute_tax_saving(
         per_declarant,
         marginal_rate: marginal_rate_at(revenu, parts, base_parts),
         complete,
+        declaration: per_declaration(household, per_profile, year),
     }
 }
 
@@ -344,7 +464,7 @@ pub struct SimResult {
 /// When incomplete, returns zero saving AND zero rate.
 pub fn simulate(
     household: &Household,
-    per_profile: &HashMap<String, AppData>,
+    per_profile: &(impl DeclarantSource + ?Sized),
     year: i32,
     extra: f64,
 ) -> SimResult {
@@ -356,16 +476,7 @@ pub fn simulate(
     if !complete {
         return SimResult { saving: 0.0, marginal_rate: 0.0, deductible_capped: false };
     }
-    let already: f64 = household
-        .declarants
-        .iter()
-        .map(|d| {
-            per_profile
-                .get(&d.profile_id)
-                .map(|ad| deductible_per_total(ad, year))
-                .unwrap_or(0.0)
-        })
-        .sum();
+    let already: f64 = household.declarants.iter().map(|d| declarant_deductible(d, per_profile, year)).sum();
     let base = revenu - already;
 
     let capacity = deductible_capacity(household, per_profile, year);
@@ -591,7 +702,7 @@ mod tests {
         let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
             ceiling_mode: CeilingMode::Disabled, ceiling_amount: None,
             ceiling_year: None, };
-        assert!(resolve_ceiling(&d).is_none());
+        assert!(resolve_ceiling(&d, 2026).is_none());
     }
 
     #[test]
@@ -599,7 +710,7 @@ mod tests {
         let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
             ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(8000.0),
             ceiling_year: None, };
-        assert_eq!(resolve_ceiling(&d), Some(8000.0));
+        assert_eq!(resolve_ceiling(&d, 2026), Some(8000.0));
     }
 
     #[test]
@@ -608,15 +719,15 @@ mod tests {
         let d = Declarant { profile_id: "p".into(), taxable_income: 50_000.0,
             ceiling_mode: CeilingMode::Estimated, ceiling_amount: None,
             ceiling_year: None, };
-        assert!((resolve_ceiling(&d).unwrap() - 5000.0).abs() < 0.01);
+        assert!((resolve_ceiling(&d, 2026).unwrap() - 5000.0).abs() < 0.01);
         let low = Declarant { profile_id: "p".into(), taxable_income: 1000.0,
             ceiling_mode: CeilingMode::Estimated, ceiling_amount: None,
             ceiling_year: None, };
-        assert!((resolve_ceiling(&low).unwrap() - 0.10 * p).abs() < 0.01);
+        assert!((resolve_ceiling(&low, 2026).unwrap() - 0.10 * p).abs() < 0.01);
         let high = Declarant { profile_id: "p".into(), taxable_income: 5_000_000.0,
             ceiling_mode: CeilingMode::Estimated, ceiling_amount: None,
             ceiling_year: None, };
-        assert!((resolve_ceiling(&high).unwrap() - 0.10 * 8.0 * p).abs() < 0.01);
+        assert!((resolve_ceiling(&high, 2026).unwrap() - 0.10 * 8.0 * p).abs() < 0.01);
     }
 
     fn per_account(id: &str) -> Account {
@@ -976,6 +1087,119 @@ mod tests {
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
             declarants: vec![declarant("a", 50_000.0, CeilingMode::Disabled, None)] };
         assert_eq!(deductible_capacity(&off, &m, 2026), None);
+    }
+
+    // ── Plafond PER daté, PER après 70 ans, cases de la déclaration ─────────
+
+    fn exact(profile: &str, amount: f64, year: Option<i32>) -> Declarant {
+        Declarant { profile_id: profile.into(), taxable_income: 50_000.0, ceiling_mode: CeilingMode::Exact,
+            ceiling_amount: Some(amount), ceiling_year: year }
+    }
+
+    fn couple(a: Declarant, b: Declarant, mutualize: bool) -> Household {
+        Household { id: "h".into(), label: "F".into(), parts: 2.0, mutualize_ceilings: mutualize,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(), declarants: vec![a, b] }
+    }
+
+    fn with_per(year: i32, amount: f64) -> AppData {
+        let mut d = AppData::sample_data();
+        d.accounts = vec![per_account("per")];
+        d.entries = if amount > 0.0 { vec![deductible_entry("per", year, amount)] } else { vec![] };
+        d
+    }
+
+    fn sources(data: &[(&str, AppData)], births: &[(&str, i32)]) -> Declarants {
+        Declarants {
+            data: data.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            birth_years: births.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+        }
+    }
+
+    #[test]
+    fn test_exact_ceiling_only_counts_for_its_year() {
+        assert_eq!(resolve_ceiling(&exact("p", 8000.0, Some(2027)), 2027), Some(8000.0));
+        assert_eq!(resolve_ceiling(&exact("p", 8000.0, Some(2026)), 2027), None, "l'avis de l'an passé ne vaut plus");
+        // Saisi avant que l'année soit gardée : 2026.
+        assert_eq!(resolve_ceiling(&exact("p", 8000.0, None), 2026), Some(8000.0));
+        assert_eq!(resolve_ceiling(&exact("p", 8000.0, None), 2027), None);
+
+        let hh = Household { declarants: vec![exact("p", 8000.0, Some(2026))], ..couple(exact("p", 0.0, None), exact("q", 0.0, None), false) };
+        let m: Map<String, AppData> = Map::new();
+        let st = ceiling_status(&hh, &m, 2027);
+        assert_eq!((st.per_declarant[0].ceiling, st.per_declarant[0].remaining), (None, None));
+        assert_eq!(deductible_capacity(&hh, &m, 2027), None, "plafond inconnu : le simulateur ne plafonne pas");
+    }
+
+    #[test]
+    fn test_age_rules() {
+        assert!(!per_deduction_closed(None, 2026));
+        assert!(!per_deduction_closed(Some(1957), 2026), "69 ans");
+        assert!(per_deduction_closed(Some(1956), 2026), "l'année des 70 ans");
+        assert!(!mutualisation_closed(Some(1956), 2026), "mutualisation gardée l'année des 70 ans");
+        assert!(mutualisation_closed(Some(1955), 2026), "perdue l'année d'après");
+    }
+
+    #[test]
+    fn test_per_after_70_is_not_deductible() {
+        let hh = Household { declarants: vec![exact("old", 6000.0, Some(2026))], parts: 1.0, ..couple(exact("a", 0.0, None), exact("b", 0.0, None), false) };
+        let src = sources(&[("old", with_per(2026, 2000.0))], &[("old", 1950)]);
+        let s = compute_tax_saving(&hh, &src, 2026);
+        assert_eq!((s.total_deductible, s.total_saving), (0.0, 0.0));
+        let st = ceiling_status(&hh, &src, 2026);
+        assert!(st.per_declarant[0].closed);
+        assert_eq!((st.per_declarant[0].ceiling, st.per_declarant[0].remaining), (None, None));
+        let sim = simulate(&hh, &src, 2026, 1000.0);
+        assert_eq!(sim.saving, 0.0);
+        assert!(sim.deductible_capped);
+        // Sans année de naissance, rien ne change.
+        let unknown = sources(&[("old", with_per(2026, 2000.0))], &[]);
+        assert_eq!(compute_tax_saving(&hh, &unknown, 2026).total_deductible, 2000.0);
+    }
+
+    #[test]
+    fn test_spouse_over_70_leaves_the_pool() {
+        let hh = couple(exact("a", 8000.0, Some(2026)), exact("b", 4000.0, Some(2026)), true);
+        let src = sources(&[("a", with_per(2026, 1000.0)), ("b", with_per(2026, 0.0))], &[("a", 1980), ("b", 1950)]);
+        let st = ceiling_status(&hh, &src, 2026);
+        assert!(!st.mutualized, "conjoint de plus de 71 ans : plus de mutualisation");
+        assert_eq!(st.pool_remaining, None);
+        assert_eq!(deductible_capacity(&hh, &src, 2026), Some(7000.0), "seul le plafond restant de a");
+        // L'année des 70 ans, la mutualisation tient, sans le plafond du conjoint.
+        let turning = sources(&[("a", with_per(2026, 1000.0)), ("b", with_per(2026, 0.0))], &[("a", 1980), ("b", 1956)]);
+        let st = ceiling_status(&hh, &turning, 2026);
+        assert!(st.mutualized);
+        assert_eq!((st.pool_ceiling, st.pool_remaining), (Some(8000.0), Some(7000.0)));
+    }
+
+    #[test]
+    fn test_declaration_boxes_for_last_year() {
+        // Printemps 2027 : revenus 2026. Camille a versé 600 €, Sam rien, plafonds non suivis.
+        let hh = couple(declarant("camille", 46_000.0, CeilingMode::Disabled, None), declarant("sam", 38_500.0, CeilingMode::Disabled, None), true);
+        let src = sources(&[("camille", with_per(2026, 600.0)), ("sam", with_per(2026, 0.0))], &[]);
+        let d = per_declaration(&hh, &src, 2027);
+        assert_eq!(d.income_year, 2026);
+        let rows: Vec<_> = d.per_declarant.iter().map(|x| (x.profile_id.as_str(), x.deductible)).collect();
+        assert_eq!(rows, [("camille", 600.0), ("sam", 0.0)]);
+        assert!(d.mutualize, "plafonds inconnus : 6QR à cocher, une omission coûte la déduction");
+        // Un versement de cette année n'est pas de la déclaration.
+        let now = sources(&[("camille", with_per(2027, 600.0))], &[]);
+        assert_eq!(per_declaration(&hh, &now, 2027).per_declarant[0].deductible, 0.0);
+    }
+
+    #[test]
+    fn test_declaration_ticks_6qr_only_when_it_serves() {
+        let src = |a: f64, b: f64| sources(&[("a", with_per(2026, a)), ("b", with_per(2026, b))], &[]);
+        let known = couple(exact("a", 5000.0, Some(2026)), exact("b", 4000.0, Some(2026)), true);
+        assert!(!per_declaration(&known, &src(600.0, 0.0), 2027).mutualize, "dans son plafond");
+        assert!(per_declaration(&known, &src(6000.0, 0.0), 2027).mutualize, "au-delà, l'autre a de la marge");
+        assert!(!per_declaration(&known, &src(6000.0, 4500.0), 2027).mutualize, "plus de marge chez l'autre");
+        let apart = couple(exact("a", 5000.0, Some(2026)), exact("b", 4000.0, Some(2026)), false);
+        assert!(!per_declaration(&apart, &src(6000.0, 0.0), 2027).mutualize, "mutualisation non choisie");
+        let alone = Household { declarants: vec![exact("a", 5000.0, Some(2026))], ..known.clone() };
+        assert!(!per_declaration(&alone, &src(6000.0, 0.0), 2027).mutualize, "seul : pas d'imposition commune");
+        // Le plafond de l'avis 2027 ne dit rien des versements 2026 : inconnu → 6QR.
+        let next = couple(exact("a", 5000.0, Some(2027)), exact("b", 4000.0, Some(2027)), true);
+        assert!(per_declaration(&next, &src(600.0, 0.0), 2027).mutualize);
     }
 
     // ── Task 3: ceiling-capped simulator ────────────────────────────────────

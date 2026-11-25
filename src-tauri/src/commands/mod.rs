@@ -145,7 +145,7 @@ pub struct DashboardInputs {
     /// (vide si illisible).
     pub households: Vec<Household>,
     /// Données des déclarants des foyers du profil.
-    pub declarants: HashMap<String, AppData>,
+    pub declarants: crate::tax::Declarants,
     /// Échéances dues, proposées sur le cache des clôtures.
     pub due: Vec<crate::plans::DueOccurrence>,
 }
