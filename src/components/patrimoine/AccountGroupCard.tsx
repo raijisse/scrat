@@ -76,6 +76,7 @@ export function EnvelopeGroupCard({
         <span className="pat-ceiling">
           <span>
             Valeur <Money value={l.value} currency={c.currency} /> · reste dû <Money value={l.crd} currency={c.currency} />
+            {l.exitTax != null && l.exitTax >= 0.5 && <> · plus-value, impôt <Money value={l.exitTax} currency={c.currency} /></>}
           </span>
         </span>
       );

@@ -299,7 +299,7 @@ pub fn add_property(
 ) -> Result<Property, StorageError> {
     write_with(store, |uow| {
         let data = uow.data_mut(profile)?;
-        let property = Property { id: Uuid::new_v4().to_string(), label, purchase_price, share, modified_at: Utc::now() };
+        let property = Property { id: Uuid::new_v4().to_string(), label, purchase_price, share, modified_at: Utc::now(), purchase_date: None, usage: None };
         data.properties.push(property.clone());
         Ok(property)
     })

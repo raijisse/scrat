@@ -7,6 +7,7 @@ import type {
   PropertySeen, RecurringPlan,
 } from "../../types";
 import { loanView } from "../../utils/loans";
+import { propertyExitTax } from "../../utils/exitTax";
 import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
 import sam from "../fixtures/sam.json";
@@ -403,6 +404,23 @@ describe("démo : bien sans prêt relevé chaque mois (incident du 12/11/2026)",
     expect(d.net_worth.total).toBeCloseTo(without.net_worth.total + s.equity, 6);
     expect(last(d.history).total).toBeCloseTo(last(without.history).total + s.equity, 6);
     expect((await all(invoke, "sam")).properties.map((p) => p.id)).not.toContain(studio.id);
+  });
+
+  it("loué depuis 2018 : sa plus-value s'ajoute à l'impôt latent ; en résidence principale, plus rien", async () => {
+    const invoke = createDemoInvoke({ ...seed(true), properties: DEMO_PROPERTIES }, { today: () => TODAY });
+    const d = await all(invoke);
+    const without = await all(demo(true));
+    const pv = propertyExitTax(d.properties.find((p) => p.id === studio.id)!, 187_000, TODAY)!;
+    expect(pv.tax).toBeGreaterThan(0);
+    expect(d.net_worth.latent_exit_tax).toBeCloseTo(without.net_worth.latent_exit_tax + pv.tax, 6);
+    const owners = (await invoke("get_property_owners", { propertyId: studio.id })) as PropertyOwners;
+    expect(owners).toMatchObject({ purchase_date: "2018-03-01", usage: "locatif" });
+    await invoke("update_property", {
+      propertyId: studio.id, label: studio.label, purchasePrice: studio.purchase_price, owners: [{ profile_id: "camille", share: 1 }],
+      seen: { copies: owners.owners.map((o) => ({ profile_id: o.profile_id, property_id: o.property_id })), modified_at: owners.modified_at },
+      usage: "principale",
+    });
+    expect((await all(invoke)).net_worth.latent_exit_tax).toBeCloseTo(without.net_worth.latent_exit_tax, 6);
   });
 });
 

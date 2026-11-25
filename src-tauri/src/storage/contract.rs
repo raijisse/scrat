@@ -305,8 +305,8 @@ pub(crate) fn rich_data() -> AppData {
             deductible,
         ],
         properties: vec![
-            Property { id: "maison".into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch() },
-            Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z") },
+            Property { id: "maison".into(), label: "Maison".into(), purchase_price: 300_000.0, share: 0.5, modified_at: epoch(), purchase_date: None, usage: None },
+            Property { id: "appart".into(), label: "Appart".into(), purchase_price: 150_000.0, share: 1.0, modified_at: ts("2026-06-01T12:00:00.5Z"), purchase_date: Some(day(2019, 3, 1)), usage: Some(super::model::PropertyUsage::Secondaire) },
         ],
         property_updates: vec![
             PropertyUpdate { id: "u2".into(), property_id: "maison".into(), date: day(2026, 6, 1), estimated_value: 310_000.0, crd: Some(180_000.12), modified_at: epoch(), operation_id: None },

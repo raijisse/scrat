@@ -7,6 +7,8 @@ import samJson from "./fixtures/sam.all.json";
 import {
   AV_ALLOWANCE, AV_IR_RATE, AV_MATURE_IR_RATE, AV_PRIMES_THRESHOLD, AV_SOCIAL_RATE, IR_FLAT_RATE, PFU_RATE, SOCIAL_RATE,
   anyVersedUnknown, exitTaxes, hasVersedUnknown, totalExitTax, versedUnknown, type ExitData, type ExitEstimate,
+  PROPERTY_ACQUISITION_FLAT, PROPERTY_IR_RATE, PROPERTY_SOCIAL_RATE, PROPERTY_WORKS_FLAT,
+  highGainSurtax, holdingYears, propertyExitTax, propertyIrAllowance, propertySocialAllowance,
 } from "../exitTax";
 
 const acc = (id: string, envelope_type: Account["envelope_type"], over: Partial<Account> = {}): Account => ({
@@ -155,6 +157,35 @@ describe("PEE, crypto, comptes non concernés", () => {
   it("versé inconnu (solde repris d'ailleurs) : non estimé", () => {
     const m = exitTaxes(data({ accounts: [acc("av", "assurance_vie")], entries: [e("av", "2026-01-01", 0, 5000)], projection: value({ av: 5000 }) }), me);
     expect(m.get("av")).toEqual({ estimated: false, reason: "versed" });
+  });
+});
+
+describe("plus-value immobilière, miroir de exit_tax.rs", () => {
+  it("mêmes taux des deux côtés", () => {
+    const rs = readFileSync(resolve(__dirname, "../../../src-tauri/src/exit_tax.rs"), "utf8");
+    for (const [name, v] of Object.entries({ PROPERTY_IR_RATE, PROPERTY_SOCIAL_RATE, PROPERTY_ACQUISITION_FLAT, PROPERTY_WORKS_FLAT })) {
+      expect(rs, name).toContain(`${name}: f64 = ${v};`);
+    }
+  });
+  it("années pleines, abattements : IR exonéré après 22 ans, PS après 30", () => {
+    expect(holdingYears("2012-06-01", "2026-11-25")).toBe(14);
+    expect(holdingYears("2012-11-26", "2026-11-25")).toBe(13);
+    expect(propertyIrAllowance(21)).toBeCloseTo(0.96);
+    expect(propertyIrAllowance(22)).toBe(1);
+    expect(propertySocialAllowance(22)).toBeCloseTo(0.28);
+    expect(propertySocialAllowance(30)).toBe(1);
+    expect(highGainSurtax(55_000)).toBeCloseTo(850);
+    expect(highGainSurtax(192_500)).toBeCloseTo(7_700);
+  });
+  it("résidence secondaire achetée 200 000 € en 2012, estimée 350 000 € : mêmes chiffres que le serveur", () => {
+    const x = propertyExitTax({ purchase_price: 200_000, purchase_date: "2012-06-01", usage: "secondaire", share: 1 }, 350_000, "2026-11-25")!;
+    expect(x.gain).toBeCloseTo(105_000);
+    expect(x.tax).toBeCloseTo(48_300 * 0.19 + 89_407.5 * 0.172);
+  });
+  it("résidence principale, usage ou date inconnus : rien", () => {
+    expect(propertyExitTax({ purchase_price: 1, purchase_date: "2012-06-01", usage: "principale", share: 1 }, 9, "2026-11-25")).toBeNull();
+    expect(propertyExitTax({ purchase_price: 1, purchase_date: "2012-06-01", share: 1 }, 9, "2026-11-25")).toBeNull();
+    expect(propertyExitTax({ purchase_price: 1, usage: "locatif", share: 1 }, 9, "2026-11-25")).toBeNull();
   });
 });
 

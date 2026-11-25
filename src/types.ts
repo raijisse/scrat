@@ -111,6 +111,19 @@ export interface Property {
   share: number;
   /** Horodatage serveur : le contrôle des fiches périmées (PropertyOwners.modified_at). */
   modified_at?: string;
+  /** Date d'achat (durée de détention de la plus-value) ; absente : inconnue. */
+  purchase_date?: string | null;
+  /** Absent : non renseigné, plus-value non estimée. */
+  usage?: PropertyUsage | null;
+}
+
+/** Résidence principale (exonérée de plus-value, −30 % à l'IFI), secondaire ou locatif. */
+export type PropertyUsage = "principale" | "secondaire" | "locatif";
+
+/** Date d'achat et usage, communs aux copies d'un bien. Absent : inchangé ; null : effacé. */
+export interface PropertyFacts {
+  purchaseDate?: string | null;
+  usage?: PropertyUsage | null;
 }
 
 /** Un propriétaire et sa quote-part (fraction : 0,55 = 55 %). */
@@ -131,6 +144,8 @@ export interface PropertyOwnerCopy extends PropertyOwner {
 export interface PropertyOwners {
   label: string;
   purchase_price: number;
+  purchase_date?: string | null;
+  usage?: PropertyUsage | null;
   owners: PropertyOwnerCopy[];
   members: string[];
   modified_at: string;

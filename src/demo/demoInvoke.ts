@@ -2,7 +2,7 @@ import type { CommandMap, WebCommand } from "../command-map";
 import type {
   Account, ConfirmedOccurrence, DailyPoint, DashboardData, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
-  PortfolioLine, Position, Profile, Property, PropertyOwner, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
+  PortfolioLine, Position, Profile, Property, PropertyFacts, PropertyOwner, PropertyUsage, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
   SearchResult, ShareLink, SimResult,
 } from "../types";
 import { ApiError } from "../api-error";
@@ -12,6 +12,7 @@ import { loanView, validateAdjustment, validateInsurance, validateLoan } from ".
 import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/plans";
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
+import { propertyExitTax } from "../utils/exitTax";
 import { ownersError } from "../utils/propertyOwners";
 
 /**
@@ -61,6 +62,8 @@ export interface DemoProperty {
   label: string;
   purchase_price: number;
   share: number;
+  purchase_date?: string;
+  usage?: PropertyUsage;
   owners: string[];
   statements: { date: string; estimated_value: number; crd: number }[];
 }
@@ -790,7 +793,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   function seedProperty(pid: string, p: DemoProperty): void {
     const d = profileData(pid);
     const equity = p.purchase_price * p.share;
-    d.properties.push({ id: p.id, label: p.label, purchase_price: p.purchase_price, share: p.share });
+    d.properties.push({
+      id: p.id, label: p.label, purchase_price: p.purchase_price, share: p.share,
+      ...(p.purchase_date && { purchase_date: p.purchase_date }), ...(p.usage && { usage: p.usage }),
+    });
     d.net_worth.properties.push({
       property_id: p.id, label: p.label, purchase_price: p.purchase_price, estimated_value: p.purchase_price, crd: 0, crd_source: "releve", share: p.share, equity,
     });
@@ -1027,6 +1033,16 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     return out;
   }
 
+  /** Date d'achat et usage : communs à toutes les copies (property_ops.rs::set_facts).
+   *  Absent : inchangé ; null : effacé. */
+  function setFacts(pid: string, property: Property | null, facts: PropertyFacts): void {
+    if (!property || (facts.purchaseDate === undefined && facts.usage === undefined)) return;
+    for (const c of propertyCopies(pid, property.id, householdMembers(pid))) {
+      if (facts.purchaseDate !== undefined) c.property.purchase_date = facts.purchaseDate;
+      if (facts.usage !== undefined) c.property.usage = facts.usage;
+    }
+  }
+
   /** 409 si un de ces profils a un autre bien de ce libellé (`except` : sa copie de ce bien). */
   function checkFree(pids: string[], key: string, except: (pid: string) => string | undefined): void {
     for (const m of pids) {
@@ -1238,6 +1254,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
 
   for (const [pid, d] of Object.entries(data)) for (const u of d.property_updates) typedCrd.set(crdKey(pid, u.id), u.crd);
   for (const p of seed.properties ?? []) for (const pid of p.owners) seedProperty(pid, p);
+  /** Impôt latent des comptes, figé par le jeu de données (net_worth.latent_exit_tax). */
+  const accountsExitTax: Record<string, number> = Object.fromEntries(Object.entries(data).map(([pid, d]) => [pid, d.net_worth.latent_exit_tax]));
+  /** Plus-value des biens du profil s'ils étaient vendus aujourd'hui (exit_tax.rs::property_exit_tax). */
+  const propertiesExitTax = (d: DashboardData) =>
+    d.properties.reduce((t, p) => t + (propertyExitTax(p, currentOf(d, p.id, today()).value, today())?.tax ?? 0), 0);
   for (const l of seed.loans ?? []) {
     addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
@@ -1284,7 +1305,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     get_all_data: (args) => {
       const pid = args?.profileId ?? current;
       const d = profileData(pid);
-      return clone({ ...d, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
+      // L'impôt des comptes reste celui du jeu de données ; la plus-value des biens suit leur usage et leur valeur.
+      const net_worth = { ...d.net_worth, latent_exit_tax: (accountsExitTax[pid] ?? d.net_worth.latent_exit_tax) + propertiesExitTax(d) };
+      return clone({ ...d, net_worth, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
     },
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
@@ -1480,7 +1503,12 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
 
     // --- immobilier
-    add_property: ({ label, purchasePrice, owners }) => clone(atomically(() => createProperty(current, label, purchasePrice, owners))),
+    add_property: ({ label, purchasePrice, owners, purchaseDate, usage }) =>
+      clone(atomically(() => {
+        const mine = createProperty(current, label, purchasePrice, owners);
+        setFacts(current, mine, { purchaseDate, usage });
+        return mine;
+      })),
     get_property_owners: ({ profileId, propertyId }) => {
       const pid = profileId || current;
       const members = householdMembers(pid);
@@ -1494,10 +1522,17 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         };
       });
       const own = copies[0].property;
-      return clone({ label: own.label, purchase_price: own.purchase_price, owners, members, modified_at: latestStamp(copies) });
+      return clone({
+        label: own.label, purchase_price: own.purchase_price, purchase_date: own.purchase_date ?? null, usage: own.usage ?? null,
+        owners, members, modified_at: latestStamp(copies),
+      });
     },
-    update_property: ({ profileId, propertyId, label, purchasePrice, owners, seen, detach }) =>
-      clone(atomically(() => updateProperty(profileId || current, propertyId, label, purchasePrice, owners, seen, detach))),
+    update_property: ({ profileId, propertyId, label, purchasePrice, owners, seen, detach, purchaseDate, usage }) =>
+      clone(atomically(() => {
+        const mine = updateProperty(profileId || current, propertyId, label, purchasePrice, owners, seen, detach);
+        setFacts(profileId || current, mine, { purchaseDate, usage });
+        return mine;
+      })),
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
       if (!cur().properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
       return clone(valuate(current, propertyId, date, estimatedValue, crd).update);

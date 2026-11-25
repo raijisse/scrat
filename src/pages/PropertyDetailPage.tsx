@@ -8,7 +8,8 @@ import { patrimoinePath, propertyPath } from "../components/shell/routes";
 import { PropertyUpdateSheet } from "../components/PropertyForm";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { LoansSection } from "../components/patrimoine/LoansSection";
-import { EditPropertySheet, type PropertySaved } from "../components/patrimoine/PropertySheets";
+import { EditPropertySheet, USAGE_LABELS, type PropertySaved } from "../components/patrimoine/PropertySheets";
+import { propertyExitTax } from "../utils/exitTax";
 import { normalizeLabel } from "../utils/mergeProfiles";
 import { fmtDate, fmtPct } from "../utils/format";
 import { todayLocalIso } from "../utils/dates";
@@ -108,6 +109,9 @@ export function PropertyDetailPage() {
     ? loans.reduce((t, l) => t + l.view.capital_repaid, 0)
     : first && last ? statementCrd(first) - statementCrd(last) : 0;
   const reval = first && last && updates.length >= 2 ? last.estimated_value - first.estimated_value : null;
+  // Plus-value si vendu aujourd'hui : chaque copie à sa quote-part (seuil de la surtaxe par cédant).
+  const gainTaxes = group.map((p) => propertyExitTax(p, value, today)).filter((t) => t != null);
+  const gainTax = gainTaxes.length ? gainTaxes.reduce((t, x) => t + x.tax, 0) : null;
   const writeId = isFoyer ? null : property.id;
   const me = writeId ? ownerOf(writeId) : "";
   const coOwnerIds = me ? coDeclarantIds(app.households ?? [], app.profiles ?? [], me) : [];
@@ -249,6 +253,13 @@ export function PropertyDetailPage() {
                   ? whole.replace(" · ", "") || undefined
                   : first && updates.length >= 2 ? `depuis le ${fmtDate(first.date)}${whole}` : "1 seul relevé",
               },
+              ...(gainTax != null
+                ? [{
+                    label: "Net de sortie",
+                    value: <Money value={net - gainTax} currency={app.currency} size="lg" />,
+                    sub: <>après <Money value={gainTax} currency={app.currency} /> d'impôt</>,
+                  }]
+                : []),
             ]}
           />
           {loansSection}
@@ -275,6 +286,9 @@ export function PropertyDetailPage() {
               <KeyValueList
                 rows={[
                   { label: "Prix d'achat", value: <Money value={property.purchase_price} currency={app.currency} /> },
+                  ...(property.purchase_date ? [{ label: "Date d'achat", value: fmtDate(property.purchase_date) }] : []),
+                  ...(property.usage ? [{ label: "Usage", value: USAGE_LABELS[property.usage] }] : []),
+                  ...(gainTax != null ? [{ label: "Impôt de plus-value", value: <Money value={gainTax} currency={app.currency} /> }] : []),
                   { label: "Valeur estimée", value: <Money value={value} currency={app.currency} /> },
                   ...(reval != null && first
                     // Le point de départ est une estimation, pas l'achat (l'écart au prix d'achat diffère).

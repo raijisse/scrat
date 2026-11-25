@@ -15,7 +15,8 @@
 //! plutôt qu'un chiffre faux. Miroir front : src/utils/exitTax.ts.
 //! Spec : docs/superpowers/specs/2026-07-04-valeur-nette-sortie-titres-design.md
 
-use crate::storage::{self, Account, AppData, AssetClass, EnvelopeType};
+use crate::storage::{self, Account, AppData, AssetClass, EnvelopeType, PropertyUsage};
+use chrono::{Datelike, NaiveDate};
 use std::collections::{HashMap, HashSet};
 
 // Taux 2026. La LFSS 2026 (loi 2025-1403, art. 12) porte la CSG sur les revenus
@@ -258,6 +259,114 @@ pub fn exit_tax_by_account(
         out.insert(a.id.clone(), tax);
     }
     out
+}
+
+// ── Plus-value immobilière des particuliers ─────────────────────────────────
+// Résidence secondaire ou bien locatif vendu aujourd'hui (art. 150 U à 150 VH
+// et 1609 nonies G du CGI). Résidence principale exonérée. Taux 2026 :
+// - IR 19 %, prélèvements sociaux 17,2 % : la hausse de CSG de la LFSS 2026
+//   (PS 18,6 %) ne vise pas les plus-values immobilières.
+// - Prix d'acquisition majoré des forfaits : frais d'acquisition 7,5 %, travaux
+//   15 % au-delà de 5 ans de détention.
+// - Abattement pour durée de détention, IR : 6 % par an de la 6e à la 21e
+//   année, 4 % la 22e (exonéré après 22 ans) ; PS : 1,65 % par an de la 6e à
+//   la 21e, 1,60 % la 22e, 9 % par an de la 23e à la 30e (exonéré après 30 ans).
+// - Surtaxe sur la plus-value imposable à l'IR au-delà de 50 000 €, appréciée
+//   par cédant (sa quote-part) : 2 % à 6 % avec lissage.
+// Sources :
+// - https://www.service-public.gouv.fr/particuliers/vosdroits/F10864 (vérifiée le 2026-04-15, consultée le 2026-11-25)
+// - https://bofip.impots.gouv.fr/doctrine/BOI-RFPI-TPVIE-20 (barème de la surtaxe, seuil par cédant ; consultée le 2026-11-25)
+// - https://finary.com/fr/blog/epargne/ou-placer/comment-investir/plus-value-immobiliere-prelevements-sociaux-2026 (PS 17,2 % maintenus en 2026)
+// Non modélisés : frais réels, frais de cession, exonération de la première
+// cession d'une résidence secondaire (remploi), amortissements LMNP réintégrés.
+
+/// Impôt sur le revenu de la plus-value immobilière.
+pub const PROPERTY_IR_RATE: f64 = 0.19;
+/// Prélèvements sociaux de la plus-value immobilière (hors hausse 2026).
+pub const PROPERTY_SOCIAL_RATE: f64 = 0.172;
+/// Forfait de frais d'acquisition, en part du prix d'achat.
+pub const PROPERTY_ACQUISITION_FLAT: f64 = 0.075;
+/// Forfait de travaux, en part du prix d'achat, au-delà de 5 ans de détention.
+pub const PROPERTY_WORKS_FLAT: f64 = 0.15;
+
+/// Années pleines de détention entre l'achat et la vente.
+pub fn holding_years(purchase: NaiveDate, sale: NaiveDate) -> u32 {
+    if sale <= purchase {
+        return 0;
+    }
+    let mut years = sale.year() - purchase.year();
+    if (sale.month(), sale.day()) < (purchase.month(), purchase.day()) {
+        years -= 1;
+    }
+    years.max(0) as u32
+}
+
+/// Abattement pour durée de détention, impôt sur le revenu (0 à 1).
+pub fn property_ir_allowance(years: u32) -> f64 {
+    match years {
+        0..=5 => 0.0,
+        6..=21 => (years - 5) as f64 * 0.06,
+        _ => 1.0,
+    }
+}
+
+/// Abattement pour durée de détention, prélèvements sociaux (0 à 1).
+pub fn property_social_allowance(years: u32) -> f64 {
+    match years {
+        0..=5 => 0.0,
+        6..=21 => (years - 5) as f64 * 0.0165,
+        22..=29 => 16.0 * 0.0165 + 0.016 + (years - 22) as f64 * 0.09,
+        _ => 1.0,
+    }
+}
+
+/// Surtaxe sur les plus-values immobilières élevées (art. 1609 nonies G), sur
+/// la plus-value imposable à l'IR d'un cédant.
+pub fn high_gain_surtax(pv: f64) -> f64 {
+    let smooth = |rate: f64, top: f64, k: f64| rate * pv - (top - pv) * k;
+    match pv {
+        x if x <= 50_000.0 => 0.0,
+        x if x <= 60_000.0 => smooth(0.02, 60_000.0, 1.0 / 20.0),
+        x if x <= 100_000.0 => 0.02 * x,
+        x if x <= 110_000.0 => smooth(0.03, 110_000.0, 1.0 / 10.0),
+        x if x <= 150_000.0 => 0.03 * x,
+        x if x <= 160_000.0 => smooth(0.04, 160_000.0, 0.15),
+        x if x <= 200_000.0 => 0.04 * x,
+        x if x <= 210_000.0 => smooth(0.05, 210_000.0, 0.20),
+        x if x <= 250_000.0 => 0.05 * x,
+        x if x <= 260_000.0 => smooth(0.06, 260_000.0, 0.25),
+        x => 0.06 * x,
+    }
+}
+
+/// Plus-value d'un bien vendu aujourd'hui, pour la quote-part `share` du
+/// cédant : (plus-value brute de sa part, impôt). Une moins-value ne coûte rien.
+pub fn property_gain_tax(purchase_price: f64, purchase_date: NaiveDate, value: f64, share: f64, today: NaiveDate) -> (f64, f64) {
+    let years = holding_years(purchase_date, today);
+    let five_years = purchase_date.checked_add_months(chrono::Months::new(60)).unwrap_or(purchase_date);
+    let works = if today > five_years { PROPERTY_WORKS_FLAT } else { 0.0 };
+    let gain = share * (value - purchase_price * (1.0 + PROPERTY_ACQUISITION_FLAT + works));
+    if gain <= 0.0 {
+        return (gain, 0.0);
+    }
+    let ir_base = gain * (1.0 - property_ir_allowance(years));
+    let ps_base = gain * (1.0 - property_social_allowance(years));
+    (gain, ir_base * PROPERTY_IR_RATE + high_gain_surtax(ir_base) + ps_base * PROPERTY_SOCIAL_RATE)
+}
+
+/// Impôt de plus-value de chaque bien du profil (sa quote-part), s'il était
+/// vendu aujourd'hui. Absent : résidence principale (exonérée), usage ou date
+/// d'achat inconnus.
+pub fn property_exit_tax(data: &AppData, today: NaiveDate) -> HashMap<String, f64> {
+    data.properties
+        .iter()
+        .filter(|p| matches!(p.usage, Some(PropertyUsage::Secondaire | PropertyUsage::Locatif)))
+        .filter_map(|p| {
+            let bought = p.purchase_date?;
+            let (value, _, _) = crate::property_equity::current(data, p, today);
+            Some((p.id.clone(), property_gain_tax(p.purchase_price, bought, value, p.share, today).1))
+        })
+        .collect()
 }
 
 /// Impôt de sortie latent estimé, sommé sur les comptes estimés.
@@ -680,6 +789,96 @@ mod tests {
         let mut declared = acc("pea", EnvelopeType::Pea);
         declared.total_deposits = Some(800.0);
         assert!(!versed_unknown(&d, &declared, 1_000.0), "total versé déclaré");
+    }
+
+    // ── Plus-value immobilière ──────────────────────────────────────────────
+
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn holding_years_count_full_years() {
+        assert_eq!(holding_years(day(2012, 6, 1), day(2026, 11, 25)), 14);
+        assert_eq!(holding_years(day(2012, 11, 26), day(2026, 11, 25)), 13);
+        assert_eq!(holding_years(day(2026, 12, 1), day(2026, 11, 25)), 0);
+    }
+
+    #[test]
+    fn allowances_free_ir_after_22_years_and_ps_after_30() {
+        assert_eq!(property_ir_allowance(5), 0.0);
+        assert!((property_ir_allowance(6) - 0.06).abs() < 1e-12);
+        assert!((property_ir_allowance(21) - 0.96).abs() < 1e-12);
+        assert_eq!(property_ir_allowance(22), 1.0);
+        assert_eq!(property_social_allowance(5), 0.0);
+        assert!((property_social_allowance(21) - 0.264).abs() < 1e-12);
+        assert!((property_social_allowance(22) - 0.28).abs() < 1e-12);
+        assert!((property_social_allowance(29) - 0.91).abs() < 1e-12);
+        assert_eq!(property_social_allowance(30), 1.0);
+    }
+
+    #[test]
+    fn surtax_starts_above_50k_with_smoothing() {
+        assert_eq!(high_gain_surtax(50_000.0), 0.0);
+        assert!((high_gain_surtax(55_000.0) - 850.0).abs() < 1e-9);
+        assert!((high_gain_surtax(60_000.0) - 1_200.0).abs() < 1e-9);
+        assert!((high_gain_surtax(192_500.0) - 7_700.0).abs() < 1e-9);
+        assert!((high_gain_surtax(300_000.0) - 18_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn second_home_gain_after_14_years() {
+        // 200 000 € en 2012, 350 000 € aujourd'hui : prix majoré 245 000 (7,5 % + 15 %),
+        // plus-value 105 000 ; IR 19 % après 54 % d'abattement, PS 17,2 % après 14,85 %.
+        let (gain, tax) = property_gain_tax(200_000.0, day(2012, 6, 1), 350_000.0, 1.0, day(2026, 11, 25));
+        assert!((gain - 105_000.0).abs() < 1e-6);
+        assert!((tax - (48_300.0 * 0.19 + 89_407.5 * 0.172)).abs() < 1e-6, "tax = {tax}");
+        // Quote-part de 50 % : la moitié (sous le seuil de la surtaxe).
+        let (_, half) = property_gain_tax(200_000.0, day(2012, 6, 1), 350_000.0, 0.5, day(2026, 11, 25));
+        assert!((half - tax / 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn recent_large_gain_pays_the_surtax_and_a_loss_pays_nothing() {
+        let (gain, tax) = property_gain_tax(100_000.0, day(2024, 1, 1), 300_000.0, 1.0, day(2026, 11, 25));
+        assert!((gain - 192_500.0).abs() < 1e-6, "pas de forfait travaux avant 5 ans");
+        assert!((tax - (192_500.0 * (0.19 + 0.172) + 7_700.0)).abs() < 1e-6);
+        assert_eq!(property_gain_tax(300_000.0, day(2024, 1, 1), 250_000.0, 1.0, day(2026, 11, 25)).1, 0.0);
+        let (_, after_30) = property_gain_tax(100_000.0, day(1990, 1, 1), 500_000.0, 1.0, day(2026, 11, 25));
+        assert_eq!(after_30, 0.0, "exonéré après 30 ans");
+    }
+
+    #[test]
+    fn property_exit_tax_skips_main_home_and_unknowns() {
+        use crate::storage::Property;
+        let prop = |id: &str, usage: Option<PropertyUsage>, date: Option<NaiveDate>| Property {
+            id: id.into(),
+            label: id.into(),
+            purchase_price: 200_000.0,
+            share: 1.0,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: date,
+            usage,
+        };
+        let mut d = only(vec![]);
+        d.properties = vec![
+            prop("rp", Some(PropertyUsage::Principale), Some(day(2012, 6, 1))),
+            prop("rs", Some(PropertyUsage::Secondaire), Some(day(2012, 6, 1))),
+            prop("loc", Some(PropertyUsage::Locatif), None),
+            prop("old", None, Some(day(2012, 6, 1))),
+        ];
+        d.property_updates = vec![crate::storage::PropertyUpdate {
+            id: "u".into(),
+            property_id: "rs".into(),
+            date: day(2026, 1, 1),
+            estimated_value: 350_000.0,
+            crd: None,
+            modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            operation_id: None,
+        }];
+        let taxes = property_exit_tax(&d, day(2026, 11, 25));
+        assert_eq!(taxes.keys().collect::<Vec<_>>(), vec!["rs"]);
+        assert!((taxes["rs"] - (48_300.0 * 0.19 + 89_407.5 * 0.172)).abs() < 1e-6);
     }
 
     #[test]

@@ -62,13 +62,16 @@ export const DEMO_PLANS: DemoPlan[] = [
 
 /** Un bien SANS prêt relevé chaque mois le 28, au lendemain de l'échéance : le
  *  CRD ne baisse qu'à l'échéance (incident du 12/11/2026). Faire le point le
- *  propose avec son dernier CRD tel quel, et le lien pour ajouter le prêt. */
+ *  propose avec son dernier CRD tel quel, et le lien pour ajouter le prêt.
+ *  Loué, acheté en 2018 : sa plus-value compte dans le net de sortie. */
 export const DEMO_PROPERTIES: DemoProperty[] = [
   {
     id: "demo-studio-annecy",
     label: "Studio Annecy",
-    purchase_price: 168_000,
+    purchase_price: 140_000,
     share: 1,
+    purchase_date: "2018-03-01",
+    usage: "locatif",
     owners: ["camille"],
     statements: [
       { date: "2026-05-28", estimated_value: 186_000, crd: 121_846.12 },

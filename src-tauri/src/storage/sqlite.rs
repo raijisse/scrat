@@ -43,8 +43,9 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
-/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues.
-pub const DDL_VERSION: u32 = 6;
+/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
+/// v7 = lot B (date d'achat et usage des biens).
+pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -452,6 +453,14 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
+/// DDL v7, lot B : date d'achat et usage d'un bien (plus-value immobilière,
+/// IFI). Colonnes facultatives : NULL = inconnu, impôt non estimé, aucune
+/// donnée existante touchée.
+const DDL_LOT_B: &str = r#"
+ALTER TABLE properties ADD COLUMN purchase_date TEXT;
+ALTER TABLE properties ADD COLUMN usage TEXT;
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -461,6 +470,7 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
+    (7, "v7 : lot B", DDL_LOT_B),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
@@ -1237,7 +1247,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
 
     data.properties = c
         .prepare_cached(
-            "SELECT id, label, purchase_price, share, modified_at FROM properties WHERE profile_id = ?1 ORDER BY ord",
+            "SELECT id, label, purchase_price, share, modified_at, purchase_date, usage FROM properties
+             WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
             Ok(Property {
@@ -1246,6 +1257,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 purchase_price: r.get(2)?,
                 share: r.get(3)?,
                 modified_at: col(r, 4)?,
+                purchase_date: col_opt(r, 5)?,
+                usage: col_opt(r, 6)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1628,11 +1641,21 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
 
     {
         let mut property = tx.prepare_cached(
-            "INSERT INTO properties (profile_id, id, ord, label, purchase_price, share, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO properties (profile_id, id, ord, label, purchase_price, share, modified_at, purchase_date, usage)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?;
         for (ord, p) in d.properties.iter().enumerate() {
-            property.execute(params![profile, p.id, ord as i64, p.label, p.purchase_price, p.share, text(&p.modified_at)?])?;
+            property.execute(params![
+                profile,
+                p.id,
+                ord as i64,
+                p.label,
+                p.purchase_price,
+                p.share,
+                text(&p.modified_at)?,
+                opt_text(&p.purchase_date)?,
+                opt_text(&p.usage)?,
+            ])?;
         }
         let mut update = tx.prepare_cached(
             "INSERT INTO property_updates (profile_id, id, ord, property_id, date, estimated_value, crd, modified_at,
@@ -2108,7 +2131,7 @@ mod tests {
                  projection_interest_enabled projection_interest_rate modified_at",
             ),
             ("profiles", "id name color ord listed"),
-            ("properties", "profile_id id ord label purchase_price share modified_at"),
+            ("properties", "profile_id id ord label purchase_price share modified_at purchase_date usage"),
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
             ("seen_insights", "profile_id key seen_on"),

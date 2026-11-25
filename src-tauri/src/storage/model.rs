@@ -188,6 +188,43 @@ pub struct Property {
     pub share: f64,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
+    /// Date d'achat : durée de détention de la plus-value immobilière
+    /// (exit_tax.rs). None : inconnue (format ≤ 6), impôt non estimé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase_date: Option<NaiveDate>,
+    /// Usage du bien ; None : non renseigné, impôt de plus-value non estimé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<PropertyUsage>,
+}
+
+/// Usage d'un bien : la résidence principale est exonérée de plus-value et
+/// abattue de 30 % à l'IFI ; une résidence secondaire ou un bien locatif paie
+/// la plus-value immobilière des particuliers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyUsage {
+    Principale,
+    Secondaire,
+    Locatif,
+}
+
+impl PropertyUsage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PropertyUsage::Principale => "principale",
+            PropertyUsage::Secondaire => "secondaire",
+            PropertyUsage::Locatif => "locatif",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "principale" => Some(PropertyUsage::Principale),
+            "secondaire" => Some(PropertyUsage::Secondaire),
+            "locatif" => Some(PropertyUsage::Locatif),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -407,7 +444,8 @@ pub struct Operation {
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
-pub const SCHEMA_VERSION: u32 = 6;
+/// v7 : lot B, date d'achat et usage des biens (`Property.purchase_date`, `usage`).
+pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -553,6 +591,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 3 → 4: no recurring plan yet (serde defaults).
     // 4 → 5: no zone entered yet (serde defaults).
     // 5 → 6: no alert seen yet (serde defaults).
+    // 6 → 7 (lot B): no purchase date nor usage on any property (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1081,6 +1120,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 0.55,
             modified_at: epoch(),
+            purchase_date: None,
+            usage: None,
         };
         let json = serde_json::to_string(&prop).unwrap();
         let parsed: Property = serde_json::from_str(&json).unwrap();
@@ -1150,8 +1191,20 @@ mod tests {
         let v5 = r#"{"schema_version":5,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","ticker_zones":{}}"#;
         let mut d: AppData = serde_json::from_str(v5).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 6);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.seen_insights.is_empty());
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_with_properties_left_unknown() {
+        let v6 = r#"{"schema_version":6,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "properties":[{"id":"m","label":"Maison","purchase_price":300000.0,"share":1.0}]}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 7);
+        assert_eq!((d.properties[0].purchase_date, d.properties[0].usage), (None, None));
+        let json = serde_json::to_string(&d.properties[0]).unwrap();
+        assert!(!json.contains("purchase_date") && !json.contains("usage"), "{json}");
     }
 
     #[test]

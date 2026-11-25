@@ -1,10 +1,14 @@
 import { useNavigate, useInRouterContext } from "react-router-dom";
 import { Card, CardHeader, Cell2, DataTable, Money, type Column } from "../ui";
-import { accountPath, patrimoinePath } from "../shell/routes";
+import { accountPath, patrimoinePath, propertyPath } from "../shell/routes";
+import { fmtPct } from "../../utils/format";
+import { PROPERTY_IR_RATE, PROPERTY_SOCIAL_RATE } from "../../utils/exitTax";
+
+const fmtRate = (r: number) => fmtPct(r * 100, { decimals: Number.isInteger(Math.round(r * 1000) / 10) ? 0 : 1 });
 import type { ExitTaxSummary, Member } from "./fiscalModel";
 
 type Row =
-  | { kind: "line"; id: string; label: string; sub: string; gain: number; regime: string; tax: number; net: number }
+  | { kind: "line" | "property"; id: string; label: string; sub: string; gain: number; regime: string; tax: number; net: number }
   | { kind: "exempt"; id: string; label: string; sub: string; net: number }
   | { kind: "other"; id: string; label: string; sub: string };
 
@@ -20,7 +24,11 @@ function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
       rowKey={(r) => r.id}
       caption="Impôt latent et valeur nette de sortie par compte"
       onRowClick={(r) =>
-        navigate(r.kind === "line" ? accountPath(r.id) : r.kind === "exempt" ? patrimoinePath({ groupe: "livrets" }) : "/patrimoine")
+        navigate(
+          r.kind === "line" ? accountPath(r.id)
+            : r.kind === "property" ? propertyPath(r.id)
+            : r.kind === "exempt" ? patrimoinePath({ groupe: "livrets" }) : "/patrimoine",
+        )
       }
       rowLabel={(r) => `Ouvrir ${r.label}`}
       showTotal
@@ -60,6 +68,12 @@ export function ExitTaxCard({
     tax: l.tax,
     net: l.net,
   }));
+  for (const p of summary.properties) {
+    rows.push({
+      kind: "property", id: p.propertyId, label: p.label, sub: p.usage === "locatif" ? "locatif" : "résidence secondaire",
+      gain: p.gain, regime: `PV immo · ${fmtRate(PROPERTY_IR_RATE)} + ${fmtRate(PROPERTY_SOCIAL_RATE)}`, tax: p.tax, net: p.net,
+    });
+  }
   if (summary.exempt.count > 0) {
     rows.push({
       kind: "exempt",
@@ -87,21 +101,21 @@ export function ExitTaxCard({
       numeric: true,
       width: "18%",
       hideBelow: "sm",
-      render: (r) => (r.kind === "line" ? <Money value={r.gain} currency={currency} signed tone="auto" /> : DASH),
+      render: (r) => (r.kind === "line" || r.kind === "property" ? <Money value={r.gain} currency={currency} signed tone="auto" /> : DASH),
     },
     {
       key: "regime",
       header: "Régime",
       width: "19%",
       hideBelow: "sm",
-      render: (r) => <span className="u-muted fisc-regime">{r.kind === "line" ? r.regime : r.kind === "exempt" ? "exonérés" : "non estimé"}</span>,
+      render: (r) => <span className="u-muted fisc-regime">{r.kind === "line" || r.kind === "property" ? r.regime : r.kind === "exempt" ? "exonérés" : "non estimé"}</span>,
     },
     {
       key: "tax",
       header: "Impôt",
       numeric: true,
       width: "16%",
-      render: (r) => (r.kind === "other" ? DASH : <Money value={r.kind === "line" ? r.tax : 0} currency={currency} />),
+      render: (r) => (r.kind === "other" ? DASH : <Money value={r.kind === "exempt" ? 0 : r.tax} currency={currency} />),
       total: summary.unknown ? DASH : <Money value={summary.totalTax} currency={currency} />,
     },
     {

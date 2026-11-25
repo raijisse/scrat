@@ -59,6 +59,10 @@ struct AddPropertyPayload {
     share: Option<f64>,
     #[serde(default)]
     owners: Option<Vec<storage::property_ops::PropertyOwner>>,
+    #[serde(default)]
+    purchase_date: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    usage: Option<storage::PropertyUsage>,
 }
 
 #[derive(Deserialize)]
@@ -586,7 +590,13 @@ async fn post_property(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let property = match (payload.owners, payload.share) {
         (Some(owners), _) => {
-            let fields = storage::property_ops::PropertyFields { label: payload.label, purchase_price: payload.purchase_price, owners };
+            let fields = storage::property_ops::PropertyFields {
+                label: payload.label,
+                purchase_price: payload.purchase_price,
+                owners,
+                purchase_date: Some(payload.purchase_date),
+                usage: Some(payload.usage),
+            };
             storage::property_ops::create_property(&*ctx.store, &profile, fields)
         }
         (None, Some(share)) => storage::property_ops::add_own_copy(&*ctx.store, &profile, payload.label, payload.purchase_price, share),

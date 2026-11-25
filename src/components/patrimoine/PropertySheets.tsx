@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import { useScope } from "../../ScopeContext";
-import type { Property, PropertyOwnerCopy, PropertyOwners, PropertySeen } from "../../types";
+import type { Property, PropertyFacts, PropertyOwnerCopy, PropertyOwners, PropertySeen, PropertyUsage } from "../../types";
+import { todayLocalIso } from "../../utils/dates";
 import { ApiError } from "../../api-error";
 import { parseAmount } from "../../utils/parseAmount";
 import { normalizeLabel } from "../../utils/mergeProfiles";
@@ -26,24 +27,46 @@ function useNameOf() {
   return (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
 }
 
-interface Draft {
+export interface Draft {
   label: string;
   price: string;
   rows: OwnerRow[] | null;
+  /** Date d'achat (AAAA-MM-JJ) ; vide : inconnue. */
+  date: string;
+  /** Vide : non renseigné. */
+  usage: PropertyUsage | "";
+}
+
+export const USAGE_LABELS: Record<PropertyUsage, string> = {
+  principale: "Résidence principale",
+  secondaire: "Résidence secondaire",
+  locatif: "Locatif",
+};
+
+/** Date et usage envoyés avec le bien : vides → effacés (null). */
+export function factsOf(draft: Pick<Draft, "date" | "usage">): PropertyFacts {
+  return { purchaseDate: draft.date || null, usage: draft.usage || null };
+}
+
+/** Usage proposé pour un nouveau bien : principale s'il n'y en a pas encore, sinon secondaire. */
+export function defaultUsage(properties: Pick<Property, "usage">[]): PropertyUsage {
+  return properties.some((p) => p.usage === "principale") ? "secondaire" : "principale";
 }
 
 /** Ce que le formulaire enverrait, et le refus à montrer une fois nom et prix donnés. */
-function useChecked(draft: Draft, members: string[]) {
+export function useChecked(draft: Draft, members: string[]) {
   const nameOf = useNameOf();
   const price = parseAmount(draft.price);
   const { owners, total, bad } = readOwners(draft.rows ?? []);
-  const error = bad ? `Part de ${nameOf(bad)} : entre 0 et 100 %.` : ownersError(draft.label, price, owners, members, nameOf);
+  // Résidence secondaire ou locatif : la date d'achat fait la plus-value.
+  const undated = (draft.usage === "secondaire" || draft.usage === "locatif") && !draft.date ? "Indique la date d'achat." : null;
+  const error = bad ? `Part de ${nameOf(bad)} : entre 0 et 100 %.` : (ownersError(draft.label, price, owners, members, nameOf) ?? undated);
   const basics = draft.label.trim() !== "" && Number.isFinite(price) && price > 0;
   return { price, owners, total, error, shown: basics ? error : null, nameOf };
 }
 
-function Fields({
-  id, draft, onDraft, total, message, onSubmit, children,
+export function Fields({
+  id, draft, onDraft, total, message, onSubmit, children, priceLabel = "Prix d'achat",
 }: {
   id: string;
   draft: Draft;
@@ -52,6 +75,7 @@ function Fields({
   message: string | null;
   onSubmit: (e: FormEvent) => void;
   children?: ReactNode;
+  priceLabel?: string;
 }) {
   return (
     <form id={id} className="pat-form" onSubmit={onSubmit}>
@@ -62,9 +86,22 @@ function Fields({
           value={draft.label} onChange={(e) => onDraft({ ...draft, label: e.target.value })}
         />
       </label>
+      <div className="pat-row2">
+        <label className="pat-field">
+          <span>{priceLabel}</span>
+          <AmountInput className="ui-input" value={draft.price} onChange={(raw) => onDraft({ ...draft, price: raw })} placeholder="ex. 290 000" />
+        </label>
+        <label className="pat-field">
+          <span>Date d'achat</span>
+          <input className="ui-input" type="date" max={todayLocalIso()} value={draft.date} onChange={(e) => onDraft({ ...draft, date: e.target.value })} />
+        </label>
+      </div>
       <label className="pat-field">
-        <span>Prix d'achat</span>
-        <AmountInput className="ui-input" value={draft.price} onChange={(raw) => onDraft({ ...draft, price: raw })} placeholder="ex. 290 000" />
+        <span>Usage</span>
+        <select className="ui-input" value={draft.usage} onChange={(e) => onDraft({ ...draft, usage: e.target.value as Draft["usage"] })}>
+          {draft.usage === "" && <option value="">—</option>}
+          {(Object.keys(USAGE_LABELS) as PropertyUsage[]).map((u) => <option key={u} value={u}>{USAGE_LABELS[u]}</option>)}
+        </select>
       </label>
       {draft.rows ? <PropertyOwnersEditor rows={draft.rows} total={total} onChange={(rows) => onDraft({ ...draft, rows })} /> : <p className="pat-field-hint">…</p>}
       {message && <p className="pat-field-error" role="alert">{message}</p>}
@@ -78,7 +115,9 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
   const app = useAppData();
   const me = app.currentProfile;
   const [members] = useState(() => householdMembers(me, app.households ?? [], app.profiles ?? []));
-  const [draft, setDraft] = useState<Draft>(() => ({ label: "", price: "", rows: ownerRows(members, [], me, app.profiles.map((p) => p.id)) }));
+  const [draft, setDraft] = useState<Draft>(() => ({
+    label: "", price: "", rows: ownerRows(members, [], me, app.profiles.map((p) => p.id)), date: "", usage: defaultUsage(app.properties ?? []),
+  }));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const { price, owners, total, error, shown } = useChecked(draft, members);
@@ -89,7 +128,7 @@ export function NewPropertySheet({ onClose, onCreated }: { onClose: () => void; 
     setBusy(true);
     setFailed(null);
     try {
-      await invoke("add_property", { label: draft.label.trim(), purchasePrice: price, owners });
+      await invoke("add_property", { label: draft.label.trim(), purchasePrice: price, owners, ...factsOf(draft) });
       onCreated(owners.map((o) => o.profile_id));
       onClose();
     } catch (err) {
@@ -151,7 +190,7 @@ export function EditPropertySheet({
   const [read, setRead] = useState<PropertyOwners | null>(null);
   const copies = read?.owners ?? null;
   const members = read?.members ?? [profileId];
-  const [draft, setDraft] = useState<Draft>({ label, price: priceText(purchasePrice), rows: null });
+  const [draft, setDraft] = useState<Draft>({ label, price: priceText(purchasePrice), rows: null, date: "", usage: "" });
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   // « Séparer les biens » : homonymes saisis chacun à 100 % (ancien formulaire), groupe au-delà de 100 %.
@@ -173,7 +212,7 @@ export function EditPropertySheet({
     setSeparating(false);
     // Libellé et prix du serveur, pas ceux de la page : une page périmée déferait un renommage.
     const rows = ownerRows(res.members, res.owners, undefined, profiles.map((p) => p.id));
-    setDraft({ label: res.label, price: priceText(res.purchase_price), rows });
+    setDraft({ label: res.label, price: priceText(res.purchase_price), rows, date: res.purchase_date ?? "", usage: res.usage ?? "" });
   };
 
   useEffect(() => {
@@ -231,7 +270,7 @@ export function EditPropertySheet({
     setFailed(null);
     try {
       const mine = await invoke<Property | null>("update_property", {
-        profileId, propertyId, label: draft.label.trim(), purchasePrice: price, owners, seen: seenOf(read), detach: separating,
+        profileId, propertyId, label: draft.label.trim(), purchasePrice: price, owners, seen: seenOf(read), detach: separating, ...factsOf(draft),
       });
       const touched = [...new Set([...copies.map((c) => c.profile_id), ...owners.map((o) => o.profile_id)])];
       await onSaved({ mine, kept: copies.filter((c) => !removed.includes(c)), touched });

@@ -974,6 +974,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 1.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         let s = equity_series("prop-1", &data, d("2026-11-12"));
         // No updates: flat at purchase_price × share = 290000
@@ -990,6 +992,8 @@ mod tests {
             purchase_price: 290000.0,
             share: 1.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         // Update 1: Jan 1, value=300k, crd=250k → equity=50k
         data.property_updates.push(PropertyUpdate {
@@ -1033,6 +1037,8 @@ mod tests {
             purchase_price: 168000.0,
             share: 1.0,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         for (id, date, crd) in [("a", "2026-10-28", 262034.49), ("b", "2026-11-12", 262034.49), ("c", "2026-12-10", 261049.5)] {
             data.property_updates.push(PropertyUpdate {
@@ -1060,6 +1066,8 @@ mod tests {
             purchase_price: 200000.0,
             share: 0.5,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         data.property_updates.push(PropertyUpdate {
             id: "u1".into(),
@@ -1084,6 +1092,8 @@ mod tests {
             purchase_price: 300000.0,
             share: 0.5,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         for (id, date, value, crd) in [("u1", "2025-01-01", 300000.0, 250000.0), ("u2", "2026-01-01", 320000.0, 240000.0)] {
             data.property_updates.push(PropertyUpdate {
@@ -1149,6 +1159,8 @@ mod tests {
             purchase_price: 200000.0,
             share: 0.5,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            purchase_date: None,
+            usage: None,
         });
         let s = equity_series("prop-1", &data, d("2026-11-12"));
         // flat at purchase_price * share = 200000 * 0.5 = 100000 (exact in f64)

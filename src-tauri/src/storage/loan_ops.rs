@@ -374,7 +374,7 @@ mod tests {
     }
 
     fn property(id: &str, share: f64) -> Property {
-        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share, modified_at: epoch() }
+        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share, modified_at: epoch(), purchase_date: None, usage: None }
     }
 
     fn statement(id: &str, property_id: &str, date: &str, value: f64, crd: f64) -> PropertyUpdate {

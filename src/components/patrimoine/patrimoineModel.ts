@@ -1,4 +1,4 @@
-import type { Account, AssetClass, DashboardData, Property, PropertyUpdate } from "../../types";
+import type { Account, AssetClass, DashboardData, Property, PropertyUpdate, PropertyUsage } from "../../types";
 import type { PatrimoineGroup } from "../shell/routes";
 import type { GlyphName } from "../ui";
 import { CLASS_LABELS } from "../../utils";
@@ -9,7 +9,8 @@ import {
   ceilingOf, currentBalanceOf, lastReadingDate, maturityOf, perfViewOf, versedNet,
   type CeilingView, type MaturityView, type PerfView,
 } from "../../utils/accountRows";
-import { exitTaxes, type ExitEstimate } from "../../utils/exitTax";
+import { exitTaxes, propertyExitTax, type ExitEstimate } from "../../utils/exitTax";
+import { ifiOf } from "../../utils/ifi";
 
 /**
  * Modèle de la page Patrimoine : comptes et biens rangés en groupes (par
@@ -92,6 +93,10 @@ export interface PropertyLine {
   /** Réestimation depuis la 1re estimation (quote-part × Δ valeur). */
   reval: { gain: number; since: string } | null;
   reading: string | null;
+  /** Impôt de plus-value si vendu aujourd'hui (quote-parts affichées) ; null :
+   *  résidence principale ou usage inconnu. */
+  exitTax: number | null;
+  usage: PropertyUsage | null;
 }
 
 export type PatrimoineLine = AccountLine | PropertyLine;
@@ -132,8 +137,11 @@ export interface PatrimoineView {
   groups: Group[];
   /** Répartition par classe d'actifs (même périmètre, même total). */
   classes: ClassGroup[];
-  /** Impôt latent estimé des lignes affichées ; null : un versé inconnu (« — »). */
+  /** Impôt latent estimé des lignes affichées (comptes et plus-values des biens) ;
+   *  null : un versé inconnu (« — »). */
   exitTax: number | null;
+  /** IFI estimé des biens affichés, null sous le seuil. */
+  ifi: { base: number; tax: number } | null;
 }
 
 interface Options {
@@ -180,8 +188,11 @@ function propertyLines(data: PatrimoineData, o: Options): Omit<PropertyLine, "we
     const reval = ups.length >= 2 && first && Math.abs(value - first.estimated_value) >= 0.5
       ? { gain: share * (value - first.estimated_value), since: first.date }
       : null;
+    const taxes = shown.map((m) => propertyExitTax(m, value, o.to)).filter((t) => t != null);
     out.push({
       kind: "property",
+      exitTax: taxes.length ? taxes.reduce((t, x) => t + x.tax, 0) : null,
+      usage: members[0].usage ?? null,
       id: o.qui === "tous" ? refId : shown[0].id,
       label: members[0].label,
       holders: shown.map((m) => ({ profileId: o.ownerOf(m.id), share: m.share })),
@@ -317,6 +328,7 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
     classes,
     exitTax: accountLines.some((l) => l.exitTax && !l.exitTax.estimated && l.exitTax.reason === "versed")
       ? null
-      : accountLines.reduce((t, l) => t + (l.exitTax?.estimated ? l.exitTax.tax : 0), 0),
+      : accountLines.reduce((t, l) => t + (l.exitTax?.estimated ? l.exitTax.tax : 0), 0) + props.reduce((t, p) => t + (p.exitTax ?? 0), 0),
+    ifi: ifiOf(props.map((p) => ({ value: p.value, crd: p.crd, share: p.share, usage: p.usage }))),
   };
 }
