@@ -158,6 +158,11 @@ pub struct Account {
     /// (= tout le compte s'il n'a pas de positions). None = dérivation auto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_class: Option<AssetClass>,
+    /// Taux annuel du fonds euros d'une assurance-vie ou d'un PER (0,025 =
+    /// 2,5 %), facultatif : projection de la part en fonds euros et intérêts
+    /// estimés au 31/12, comme un livret (v7, lot F).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub euro_fund_rate: Option<f64>,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
 }
@@ -371,6 +376,15 @@ pub enum Effect {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         replaced: Vec<ReplacedStatement>,
     },
+    /// Cours saisi d'une ligne sans cotation (`AppData.manual_quotes`), au
+    /// jour du relevé ; `before` : celui du même jour qu'il a remplacé.
+    ManualQuote {
+        ticker: String,
+        date: NaiveDate,
+        price: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<f64>,
+    },
 }
 
 /// Un relevé de bien remplacé, et son rang dans `property_updates`.
@@ -407,7 +421,9 @@ pub struct Operation {
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
-pub const SCHEMA_VERSION: u32 = 6;
+/// v7 : lot F — taux du fonds euros d'un compte (`euro_fund_rate`), cours
+/// saisis des lignes sans cotation (`manual_quotes`).
+pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -466,6 +482,11 @@ pub struct AppData {
     /// stable de l'alerte → date de première ouverture (`AAAA-MM-JJ`).
     #[serde(default)]
     pub seen_insights: BTreeMap<String, String>,
+    /// Cours saisis à la main des lignes sans cotation (une UC absente de
+    /// Yahoo), par ticker puis par date (v7, lot F). Une cotation trouvée
+    /// passe toujours devant.
+    #[serde(default)]
+    pub manual_quotes: BTreeMap<String, BTreeMap<NaiveDate, f64>>,
 }
 
 fn default_property_share() -> f64 {
@@ -516,6 +537,7 @@ impl AppData {
             plan_occurrences: vec![],
             ticker_zones: BTreeMap::new(),
             seen_insights: BTreeMap::new(),
+            manual_quotes: BTreeMap::new(),
         }
     }
 
@@ -526,7 +548,7 @@ impl AppData {
         let acc = |id: &str, label: &str, initial: f64, target: f64, color: &str, envelope_type: EnvelopeType| Account {
             id: id.into(), label: label.into(), initial_balance: initial, target, color: color.into(),
             target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
-            needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch(),
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None, modified_at: epoch(),
         };
         AppData {
             accounts: vec![
@@ -553,6 +575,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 3 → 4: no recurring plan yet (serde defaults).
     // 4 → 5: no zone entered yet (serde defaults).
     // 5 → 6: no alert seen yet (serde defaults).
+    // 6 → 7: no euro-fund rate nor typed price yet (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -915,7 +938,7 @@ mod tests {
             id: "x".into(), label: label.into(), initial_balance: 0.0, target: 0.0,
             color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
             envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
-            legacy_category: Some(category.into()), asset_class: None, modified_at: epoch(),
+            legacy_category: Some(category.into()), asset_class: None, euro_fund_rate: None, modified_at: epoch(),
         }
     }
 
@@ -1150,8 +1173,18 @@ mod tests {
         let v5 = r#"{"schema_version":5,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","ticker_zones":{}}"#;
         let mut d: AppData = serde_json::from_str(v5).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 6);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.seen_insights.is_empty());
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_without_euro_rate_nor_typed_prices() {
+        let v6 = r##"{"schema_version":6,"accounts":[{"id":"av","label":"AV","initial_balance":0,"target":0,"color":"#000","envelope_type":"assurance_vie"}],"entries":[],"objective_deadline":"2026-12-31","seen_insights":{}}"##;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 7);
+        assert_eq!(d.accounts[0].euro_fund_rate, None);
+        assert!(d.manual_quotes.is_empty());
     }
 
     #[test]
@@ -1310,7 +1343,7 @@ mod tests {
             target: 0.0, color: "#fff".into(), target_history: HashMap::new(),
             total_deposits: None, envelope_type: EnvelopeType::Other,
             opening_date: None, needs_typing: false,
-            legacy_category: Some("safe".into()), asset_class: None, modified_at: epoch(),
+            legacy_category: Some("safe".into()), asset_class: None, euro_fund_rate: None, modified_at: epoch(),
         };
 
         // Step 1: serialize as save_data would (intermediate save, no migration).

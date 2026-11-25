@@ -43,8 +43,9 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
-/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues.
-pub const DDL_VERSION: u32 = 6;
+/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
+/// v7 = périmètre 0.4 (lot F : fonds euros et cours saisis).
+pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -452,6 +453,26 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
+/// DDL v7, lot F (assurance-vie et PER en lignes) :
+/// - `accounts.euro_fund_rate` : taux annuel du fonds euros, facultatif
+///   (NULL pour tous les comptes existants : aucun taux supposé) ;
+/// - `manual_quotes` : cours saisis à la main d'une ligne sans cotation
+///   (`AppData.manual_quotes`), un par ticker et par jour. Sans clé étrangère
+///   vers une ligne : le cours d'un ticker vaut pour toutes les lignes du
+///   profil qui le portent, comme ses zones.
+const DDL_LOT_F: &str = r#"
+ALTER TABLE accounts ADD COLUMN euro_fund_rate REAL;
+
+CREATE TABLE manual_quotes (
+    profile_id TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ticker     TEXT NOT NULL,
+    date       TEXT NOT NULL,
+    price      REAL NOT NULL CHECK (price > 0),
+    PRIMARY KEY (profile_id, ticker, date)
+) STRICT;
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -461,11 +482,13 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
+    (7, "v7 : lot F", DDL_LOT_F),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 18] = [
+const PROFILE_TABLES: [&str; 19] = [
+    "manual_quotes",
     "seen_insights",
     "ticker_zones",
     "plan_occurrences",
@@ -1153,7 +1176,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     data.accounts = c
         .prepare_cached(
             "SELECT id, label, initial_balance, target, color, total_deposits, envelope_type, opening_date,
-                    needs_typing, legacy_category, asset_class, modified_at
+                    needs_typing, legacy_category, asset_class, modified_at, euro_fund_rate
              FROM accounts WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1170,6 +1193,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 needs_typing: r.get(8)?,
                 legacy_category: r.get(9)?,
                 asset_class: col_opt(r, 10)?,
+                euro_fund_rate: r.get(12)?,
                 modified_at: col(r, 11)?,
             })
         })?
@@ -1405,6 +1429,13 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .query_map([profile], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
 
+    let mut quotes = c.prepare_cached("SELECT ticker, date, price FROM manual_quotes WHERE profile_id = ?1 ORDER BY ticker, date")?;
+    let rows = quotes.query_map([profile], |r| Ok((r.get::<_, String>(0)?, col(r, 1)?, r.get::<_, f64>(2)?)))?;
+    for row in rows {
+        let (ticker, date, price) = row?;
+        data.manual_quotes.entry(ticker).or_default().insert(date, price);
+    }
+
     data.tombstones = c
         .prepare_cached(
             "SELECT id, deleted_at FROM tombstones WHERE scope = 'data' AND profile_id = ?1 ORDER BY ord",
@@ -1527,8 +1558,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     {
         let mut account = tx.prepare_cached(
             "INSERT INTO accounts (profile_id, id, ord, label, initial_balance, target, color, total_deposits,
-                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at, euro_fund_rate)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         )?;
         let mut target = tx.prepare_cached(
             "INSERT INTO account_targets (profile_id, account_id, year, target) VALUES (?1, ?2, ?3, ?4)",
@@ -1549,6 +1580,7 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 a.legacy_category,
                 opt_text(&a.asset_class)?,
                 text(&a.modified_at)?,
+                a.euro_fund_rate,
             ])?;
             for (year, value) in &a.target_history {
                 target.execute(params![profile, a.id, year, value])?;
@@ -1778,6 +1810,12 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
         let mut seen = tx.prepare_cached("INSERT INTO seen_insights (profile_id, key, seen_on) VALUES (?1, ?2, ?3)")?;
         for (key, seen_on) in &d.seen_insights {
             seen.execute(params![profile, key, seen_on])?;
+        }
+        let mut quote = tx.prepare_cached("INSERT INTO manual_quotes (profile_id, ticker, date, price) VALUES (?1, ?2, ?3, ?4)")?;
+        for (ticker, by_date) in &d.manual_quotes {
+            for (date, price) in by_date {
+                quote.execute(params![profile, ticker, text(date)?, price])?;
+            }
         }
         let mut tombstone = tx.prepare_cached(
             "INSERT INTO tombstones (scope, profile_id, ord, id, deleted_at) VALUES ('data', ?1, ?2, ?3, ?4)",
@@ -2076,7 +2114,7 @@ mod tests {
             (
                 "accounts",
                 "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
-                 needs_typing legacy_category asset_class modified_at",
+                 needs_typing legacy_category asset_class modified_at euro_fund_rate",
             ),
             ("badges", "profile_id badge_id unlocked_at"),
             ("config", "id web_token port"),
@@ -2090,6 +2128,7 @@ mod tests {
                 "profile_id id ord property_id label kind principal annual_rate duration_months start_date \
                  first_payment_date deferral_months deferral_kind modified_at",
             ),
+            ("manual_quotes", "profile_id ticker date price"),
             ("meta", "key value"),
             ("operations", "profile_id id ord kind date account_id request effects created_at modified_at"),
             ("pace_overrides", "profile_id ord account_id month included"),
@@ -2429,8 +2468,19 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant le lot F (format ≤ 6) : ni taux de fonds
+    /// euros, ni cours saisi.
+    fn pre_lot_f(mut d: AppData) -> AppData {
+        d.manual_quotes.clear();
+        for a in &mut d.accounts {
+            a.euro_fund_rate = None;
+        }
+        d
+    }
+
     /// Données représentables avant les alertes vues (format ≤ 5).
-    fn pre_seen(mut d: AppData) -> AppData {
+    fn pre_seen(d: AppData) -> AppData {
+        let mut d = pre_lot_f(d);
         d.seen_insights.clear();
         d
     }
@@ -2541,13 +2591,13 @@ mod tests {
     #[test]
     fn a_v1_base_is_upgraded_in_place_after_a_copy_and_reads_the_same_data() {
         let dir = TempDir::new("sqlite-upgrade-v1");
-        let mut expected = v1_base(dir.path(), &rich_data());
+        let mut expected = v1_base(dir.path(), &pre_lot_f(rich_data()));
         let s = SqliteStore::open(dir.path()).unwrap();
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
@@ -2620,8 +2670,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
@@ -2661,8 +2711,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v3-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2693,8 +2743,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v4-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2726,8 +2776,8 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v5-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
         assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
@@ -2744,6 +2794,41 @@ mod tests {
         drop(s);
         let reopened = SqliteStore::open(dir.path()).unwrap();
         assert_eq!(reopened.load_data("eva").unwrap().seen_insights["pace:pea:2026-11"], "2026-11-24");
+        assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
+    /// La base de la prod d'avant le lot F (DDL v6) : tout est gardé à
+    /// l'identique, alertes vues comprises ; la colonne du taux de fonds euros
+    /// arrive vide (aucun taux supposé), la table des cours saisis aussi.
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_everything_and_adding_euro_rates_and_typed_prices() {
+        let dir = TempDir::new("sqlite-upgrade-v6");
+        let mut expected = old_base(dir.path(), 6, |s| ops::replace_data(s, "eva", pre_lot_f(rich_data())).unwrap());
+        assert_eq!(expected.seen_insights.len(), 3);
+        assert!(expected.manual_quotes.is_empty() && expected.accounts.iter().all(|a| a.euro_fund_rate.is_none()));
+        let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("7"));
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+        expected.schema_version = SCHEMA_VERSION;
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
+        s.integrity_check().unwrap();
+        let copies = upgrade_copies(dir.path());
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let old = Connection::open_with_flags(copies[0].join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(old.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get::<_, u32>(0)).unwrap(), 6);
+        assert_eq!(db_dump(&old), before, "la copie est la base v6 telle quelle");
+        drop(old);
+
+        let av = s.load_data("eva").unwrap().accounts.iter().find(|a| a.envelope_type == crate::storage::EnvelopeType::Per).unwrap().id.clone();
+        ops::set_account_euro_rate(&s, "eva", &av, Some(0.025)).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.load_data("eva").unwrap().accounts.iter().find(|a| a.id == av).unwrap().euro_fund_rate, Some(0.025));
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
@@ -2799,7 +2884,7 @@ mod tests {
     #[test]
     fn a_failed_upgrade_leaves_the_v1_base_untouched() {
         let dir = TempDir::new("sqlite-upgrade-fails");
-        v1_base(dir.path(), &rich_data());
+        v1_base(dir.path(), &pre_lot_f(rich_data()));
         // Une table du même nom fait échouer l'étape v2 au milieu.
         Connection::open(dir.path().join(DB_FILE)).unwrap().execute_batch("CREATE TABLE operations (x TEXT)").unwrap();
         let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());

@@ -119,6 +119,12 @@ struct SetAccountAssetClassPayload {
 }
 
 #[derive(Deserialize)]
+struct SetAccountEuroRatePayload {
+    account_id: String,
+    rate: Option<f64>,
+}
+
+#[derive(Deserialize)]
 struct AddAccountPayload {
     label: String,
     envelope_type: storage::EnvelopeType,
@@ -713,6 +719,16 @@ async fn post_account_asset_class(
     Ok(Json(updated))
 }
 
+async fn post_account_euro_rate(
+    AxumState(ctx): AxumState<AppCtx>,
+    Path(profile): Path<String>,
+    Json(payload): Json<SetAccountEuroRatePayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::ops::set_account_euro_rate(&*ctx.store, &profile, &payload.account_id, payload.rate)
+        .map_err(storage_err)?;
+    Ok(Json(updated))
+}
+
 async fn post_account(
     AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
@@ -1077,7 +1093,7 @@ async fn get_portfolio_handler(
     let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
     let cache_read = ctx.quotes.read().await;
-    let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
+    let portfolio = crate::commands::portfolio::build_portfolio(positions, &cache_read.quotes, &data.manual_quotes, &data.currency);
     Ok(Json(portfolio))
 }
 
@@ -1322,6 +1338,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/account-envelope/{profile}", post(post_account_envelope))
         .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
         .route("/api/account-asset-class/{profile}", post(post_account_asset_class))
+        .route("/api/account-euro-rate/{profile}", post(post_account_euro_rate))
         .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
         .route("/api/ultimate-target/{profile}", axum::routing::delete(delete_ultimate_target))
         .route("/api/yearly-targets/{profile}", post(post_yearly_targets))

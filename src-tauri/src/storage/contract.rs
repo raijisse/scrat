@@ -229,6 +229,7 @@ contract!(
     households_and_shares_persist,
     ticker_zones_persist,
     seen_insights_persist,
+    euro_fund_rate_and_typed_prices_persist,
 );
 
 // ---------------------------------------------------------------------------
@@ -259,7 +260,7 @@ pub(crate) fn rich_data() -> AppData {
         envelope_type: EnvelopeType::Other,
         opening_date: None,
         needs_typing: false,
-        legacy_category: None,
+        legacy_category: None, euro_fund_rate: None,
         asset_class: None,
         modified_at: epoch(),
     };
@@ -290,6 +291,7 @@ pub(crate) fn rich_data() -> AppData {
     per.envelope_type = EnvelopeType::Per;
     per.total_deposits = Some(-0.0);
     per.asset_class = Some(AssetClass::FundsEuro);
+    per.euro_fund_rate = Some(0.025);
     per.modified_at = ts("2026-01-01T00:00:00Z");
 
     let mut deductible = entry("e-per", "0-per", day(2026, 2, 1), 500.0, 4250.0);
@@ -504,6 +506,14 @@ pub(crate) fn rich_data() -> AppData {
             ("plafond:livret-a".to_string(), "2026-10-31".to_string()),
             ("échéance prêt:maison".to_string(), "2025-01-15".to_string()),
         ]
+        .into_iter()
+        .collect(),
+        // Cours saisis d'une UC sans cotation (ticker = son ISIN), et un cours
+        // aux décimales longues.
+        manual_quotes: [(
+            "FR0010148981".to_string(),
+            [(day(2026, 10, 3), 300.0), (day(2026, 11, 3), 0.1 + 0.2)].into_iter().collect(),
+        )]
         .into_iter()
         .collect(),
     }
@@ -992,6 +1002,50 @@ fn ticker_zones_persist(h: &dyn Harness) {
         assert!(matches!(err, StorageError::Invalid(_)), "{err}");
     }
     assert_eq!(h.fingerprint(), before, "refus sans écriture");
+}
+
+/// Lot F : le taux du fonds euros d'un compte et les cours saisis d'une ligne
+/// sans cotation font l'aller-retour, s'annulent avec leur relevé, et un taux
+/// hors bornes ou sur un livret est refusé sans rien écrire.
+fn euro_fund_rate_and_typed_prices_persist(h: &dyn Harness) {
+    use super::operations::{apply_batch, delete_operation, Batch, Op, ReleveLine};
+    let s = h.store();
+    // La ligne naît aujourd'hui (son historique de parts aussi) : relevé du jour.
+    let today = chrono::Local::now().date_naive();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    let av = ops::add_account(s, "eva", "AV".into(), EnvelopeType::AssuranceVie, 1000.0, 0.0, None, None).unwrap();
+    let livret = ops::add_account(s, "eva", "Livret A".into(), EnvelopeType::LivretA, 0.0, 0.0, None, None).unwrap();
+    assert!(ops::set_account_euro_rate(s, "eva", &av.id, Some(0.025)).unwrap());
+    let uc = ops::add_position(s, "eva", av.id.clone(), "FR0010148981".into(), "Carmignac Investissement".into(), 4.0, 280.0).unwrap();
+
+    let before = h.fingerprint();
+    assert!(ops::set_account_euro_rate(s, "eva", &av.id, Some(2.5)).is_err(), "2,5 se lit 250 %");
+    assert!(ops::set_account_euro_rate(s, "eva", &livret.id, Some(0.02)).is_err(), "pas de fonds euros sur un livret");
+    assert!(!ops::set_account_euro_rate(s, "eva", "zzz", None).unwrap());
+    assert_eq!(h.fingerprint(), before, "refus : aucune écriture");
+
+    let releve = |price: f64| Batch {
+        ops: vec![Op::Releve {
+            account_id: av.id.clone(), date: today, balance: 1000.0, contribution: 0.0, deductible: false,
+            positions: vec![ReleveLine { position_id: uc.id.clone(), shares: 4.0, avg_cost: None, price: Some(price) }],
+        }],
+        replaces: vec![], expected_cash: None,
+    };
+    let first = apply_batch(s, "eva", releve(312.5), today).unwrap();
+    let loaded = h.reopen().load_data("eva").unwrap();
+    assert_eq!(loaded.accounts.iter().find(|a| a.id == av.id).unwrap().euro_fund_rate, Some(0.025));
+    assert_eq!(loaded.manual_quotes["FR0010148981"][&today], 312.5);
+
+    // Un second relevé le même jour remplace le cours ; l'annuler rend le premier.
+    let second = apply_batch(s, "eva", releve(315.0), today).unwrap();
+    assert_eq!(s.load_data("eva").unwrap().manual_quotes["FR0010148981"][&today], 315.0);
+    delete_operation(s, "eva", &second[0].id).unwrap();
+    assert_eq!(h.reopen().load_data("eva").unwrap().manual_quotes["FR0010148981"][&today], 312.5);
+    delete_operation(s, "eva", &first[0].id).unwrap();
+    assert!(h.reopen().load_data("eva").unwrap().manual_quotes.is_empty(), "plus de cours saisi");
+
+    assert!(ops::set_account_euro_rate(s, "eva", &av.id, None).unwrap());
+    assert_eq!(h.reopen().load_data("eva").unwrap().accounts.iter().find(|a| a.id == av.id).unwrap().euro_fund_rate, None);
 }
 
 fn seen_insights_persist(h: &dyn Harness) {

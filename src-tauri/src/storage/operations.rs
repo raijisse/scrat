@@ -145,6 +145,10 @@ pub struct ReleveLine {
     pub shares: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avg_cost: Option<f64>,
+    /// Cours saisi à la main (ligne sans cotation, une UC absente de Yahoo) :
+    /// gardé au jour du relevé dans `manual_quotes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -781,6 +785,35 @@ fn undo_deposits(data: &mut AppData, account_id: &str, delta: f64, exact: &Optio
     };
 }
 
+/// Cours saisi d'une ligne au jour `date` (un par ticker et par jour : le
+/// précédent du même jour est gardé dans l'effet, rendu à l'annulation).
+fn set_manual_quote(data: &mut AppData, position_id: &str, date: NaiveDate, price: f64) -> Result<Effect, StorageError> {
+    let ticker = position(data, position_id)?.ticker.clone();
+    let price = round6(price);
+    let before = data.manual_quotes.entry(ticker.clone()).or_default().insert(date, price);
+    Ok(Effect::ManualQuote { ticker, date, price, before })
+}
+
+/// Rend le cours d'avant, si le cours saisi est toujours là (un relevé du
+/// même jour fait depuis l'a remplacé : c'est le sien qui fait foi).
+fn undo_manual_quote(data: &mut AppData, ticker: &str, date: NaiveDate, price: f64, before: Option<f64>) {
+    let Some(book) = data.manual_quotes.get_mut(ticker) else { return };
+    if book.get(&date).map(|p| p.to_bits()) != Some(price.to_bits()) {
+        return;
+    }
+    match before {
+        Some(b) => {
+            book.insert(date, b);
+        }
+        None => {
+            book.remove(&date);
+        }
+    }
+    if book.is_empty() {
+        data.manual_quotes.remove(ticker);
+    }
+}
+
 fn targets_position(e: &Effect, id: &str) -> bool {
     match e {
         Effect::PositionCreated { position_id }
@@ -891,6 +924,9 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
                 if let Some(a) = line.avg_cost {
                     non_negative(a, "PRU")?;
                 }
+                if let Some(p) = line.price {
+                    positive(p, "Cours")?;
+                }
                 if !seen.insert(line.position_id.as_str()) {
                     return Err(invalid(format!("Ligne en double dans le relevé : « {} »", line.position_id)));
                 }
@@ -910,6 +946,9 @@ fn apply_in(data: &mut AppData, op: &Op, ctx: &Ctx, reuse_line: Option<&str>) ->
                 }
                 if let Some(a) = line.avg_cost.map(clean).filter(|a| a.to_bits() != a0.to_bits()) {
                     effects.push(set_avg(data, &line.position_id, a, 0.0, s0)?);
+                }
+                if let Some(p) = line.price {
+                    effects.push(set_manual_quote(data, &line.position_id, *date, p)?);
                 }
             }
             Ok(Applied { date: *date, account_id: Some(account_id.clone()), effects })
@@ -1075,6 +1114,7 @@ fn undo_effect(
         }
         Effect::TotalDeposits { account_id, delta, exact } => undo_deposits(data, account_id, *delta, exact),
         Effect::PropertyUpdate { update_id, replaced, .. } => undo_statement(data, update_id, replaced),
+        Effect::ManualQuote { ticker, date, price, before } => undo_manual_quote(data, ticker, *date, *price, *before),
     }
     Ok(())
 }
@@ -1497,7 +1537,7 @@ mod tests {
             envelope_type,
             opening_date: None,
             needs_typing: false,
-            legacy_category: None,
+            legacy_category: None, euro_fund_rate: None,
             asset_class: None,
             modified_at: epoch(),
         }
@@ -1766,7 +1806,7 @@ mod tests {
                 balance: 900.0,
                 contribution: 0.0,
                 deductible: false,
-                positions: vec![ReleveLine { position_id: "cw8".into(), shares: 12.0, avg_cost: Some(410.0) }],
+                positions: vec![ReleveLine { position_id: "cw8".into(), shares: 12.0, avg_cost: Some(410.0), price: None }],
             },
             Op::PositionFix { position_id: "cw8".into(), shares: 11.0, avg_cost: 395.0, asset_class: None },
             held(TODAY, "btc", 0.1, 35.0),
@@ -2001,8 +2041,8 @@ mod tests {
                     contribution: 100.0,
                     deductible: false,
                     positions: vec![
-                        ReleveLine { position_id: "cw8".into(), shares: 12.0, avg_cost: Some(410.0) },
-                        ReleveLine { position_id: "btc".into(), shares: 8.5, avg_cost: None },
+                        ReleveLine { position_id: "cw8".into(), shares: 12.0, avg_cost: Some(410.0), price: None },
+                        ReleveLine { position_id: "btc".into(), shares: 8.5, avg_cost: None, price: None },
                     ],
                 },
                 |data, op| {

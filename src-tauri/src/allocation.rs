@@ -147,7 +147,7 @@ mod tests {
             plans: vec![],
             plan_occurrences: vec![],
             ticker_zones: Default::default(),
-            seen_insights: Default::default(),
+            seen_insights: Default::default(), manual_quotes: Default::default(),
         }
     }
 
@@ -163,7 +163,7 @@ mod tests {
             envelope_type: envelope,
             opening_date: None,
             needs_typing: false,
-            legacy_category: None,
+            legacy_category: None, euro_fund_rate: None,
             asset_class: class,
             modified_at: Utc::now(),
         }
@@ -194,6 +194,7 @@ mod tests {
                 market_value,
                 unrealized_gain: None,
                 unrealized_gain_pct: None,
+                manual_price_date: None,
             })
             .collect();
         Portfolio { lines, total_cost: 0.0, total_value: 0.0, total_gain: 0.0, total_gain_pct: 0.0 }

@@ -85,7 +85,7 @@ mod tests {
             envelope_type: EnvelopeType::Pea,
             opening_date: None,
             needs_typing: false,
-            legacy_category: None,
+            legacy_category: None, euro_fund_rate: None,
             asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
         }
@@ -116,7 +116,7 @@ mod tests {
             plans: vec![],
             plan_occurrences: vec![],
             ticker_zones: Default::default(),
-            seen_insights: Default::default(),
+            seen_insights: Default::default(), manual_quotes: Default::default(),
         }
     }
 
