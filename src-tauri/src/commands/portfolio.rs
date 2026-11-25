@@ -1,7 +1,11 @@
 use crate::quotes;
 use crate::storage::Position;
+use chrono::NaiveDate;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+/// Cours saisis à la main, par ticker puis par date (`AppData.manual_quotes`).
+pub type ManualQuotes = BTreeMap<String, BTreeMap<NaiveDate, f64>>;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PortfolioLine {
@@ -11,6 +15,9 @@ pub struct PortfolioLine {
     pub market_value: Option<f64>,
     pub unrealized_gain: Option<f64>,
     pub unrealized_gain_pct: Option<f64>,
+    /// Sans cotation : la ligne est valorisée au dernier cours saisi, de ce jour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manual_price_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +49,17 @@ pub fn needed_fx_tickers(quotes: &HashMap<String, quotes::QuoteData>, base: &str
 /// face value (that was the multi-currency bug). Cost is converted at the
 /// current rate (v1 approximation: the historical purchase rate is unknown).
 pub fn build_portfolio_from_cache(positions: Vec<Position>, cache: &HashMap<String, quotes::QuoteData>, base_currency: &str) -> Portfolio {
+    build_portfolio(positions, cache, &ManualQuotes::new(), base_currency)
+}
+
+/// Comme `build_portfolio_from_cache`, et une ligne sans cotation prend son
+/// dernier cours saisi (en devise du profil) au lieu de son PRU.
+pub fn build_portfolio(
+    positions: Vec<Position>,
+    cache: &HashMap<String, quotes::QuoteData>,
+    manual: &ManualQuotes,
+    base_currency: &str,
+) -> Portfolio {
     let mut lines = Vec::new();
     let mut total_cost = 0.0;
     let mut total_value = 0.0;
@@ -52,8 +70,19 @@ pub fn build_portfolio_from_cache(positions: Vec<Position>, cache: &HashMap<Stri
         if pos.shares <= 0.0 {
             continue;
         }
-        let quote = cache.get(&pos.ticker);
-        let change_pct = quote.map(|q| q.change_pct);
+        let typed = if cache.contains_key(&pos.ticker) {
+            None
+        } else {
+            manual.get(&pos.ticker).and_then(|b| b.iter().next_back()).map(|(d, p)| (*d, *p))
+        };
+        let typed_quote = typed.map(|(d, price)| quotes::QuoteData {
+            price,
+            change_pct: 0.0,
+            currency: base_currency.to_string(),
+            updated_at: d.to_string(),
+        });
+        let quote = cache.get(&pos.ticker).or(typed_quote.as_ref());
+        let change_pct = if typed.is_some() { None } else { quote.map(|q| q.change_pct) };
         let current_price = quote.map(|q| q.price); // native currency, for display
 
         // FX rate (native → base). Some(1.0) if no quote or already base;
@@ -93,6 +122,7 @@ pub fn build_portfolio_from_cache(positions: Vec<Position>, cache: &HashMap<Stri
             market_value,
             unrealized_gain,
             unrealized_gain_pct,
+            manual_price_date: typed.map(|(d, _)| d),
         });
     }
 
@@ -167,6 +197,31 @@ mod tests {
         assert_eq!(p.lines[0].market_value, None); // degraded, NOT face-valued at 2000
         assert_eq!(p.total_value, 0.0);            // excluded from total (the bug was +2000)
         assert_eq!(p.total_cost, 0.0);             // and not counted at native cost either
+    }
+
+    #[test]
+    fn a_line_without_quote_takes_its_last_typed_price() {
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let mut manual = ManualQuotes::new();
+        manual.entry("FR0010148981".into()).or_default().extend([(d("2026-10-03"), 300.0), (d("2026-11-03"), 312.5)]);
+        let p = build_portfolio(vec![pos("FR0010148981", 4.0, 280.0)], &HashMap::new(), &manual, "EUR");
+        assert_eq!(p.lines[0].current_price, Some(312.5));
+        assert_eq!(p.lines[0].market_value, Some(1250.0));
+        assert_eq!(p.lines[0].manual_price_date, Some(d("2026-11-03")));
+        assert_eq!(p.lines[0].change_pct, None, "pas de variation du jour pour un cours saisi");
+        assert!((p.total_value - 1250.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_found_quote_always_wins_over_a_typed_price() {
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let mut manual = ManualQuotes::new();
+        manual.entry("AI.PA".into()).or_default().insert(d("2026-11-03"), 1.0);
+        let mut cache = HashMap::new();
+        cache.insert("AI.PA".to_string(), q(100.0, "EUR"));
+        let p = build_portfolio(vec![pos("AI.PA", 10.0, 90.0)], &cache, &manual, "EUR");
+        assert_eq!(p.lines[0].current_price, Some(100.0));
+        assert_eq!(p.lines[0].manual_price_date, None);
     }
 
     #[test]

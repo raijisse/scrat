@@ -5,17 +5,25 @@ import { propertyPath } from "../shell/routes";
 import { fmtDate, fmtNumber, fmtPct } from "../../utils/format";
 import { parseAmount } from "../../utils/parseAmount";
 import {
-  ceilingOverflow, habitualSuggestion, portfolioValue, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
-  type CashStep, type PointStep, type PortfolioStep, type PropertyStep,
+  ceilingOverflow, habitualSuggestion, portfolioValue, sameShares, shareStep, suggestCashContribution, suggestCrd, suggestPortfolioContribution,
+  stepLabels, type AwaitedIncome, type CashStep, type IncomeView, type PointStep, type PortfolioStep, type PropertyStep, type QuietStep,
 } from "./pointModel";
+import { StepMark } from "./PointChrome";
 import type { StepValues } from "./pointWrites";
+import type { Op } from "../../types";
+import { cashOp, round2 } from "../../utils/operations";
+import { cadenceLabel } from "../../utils/plans";
+import { cashLabel } from "../../utils/cash";
+import { initialPrices, needsTypedPrice, readPrices, withTypedPrices } from "./typedPrices";
 
 // ─── Brouillons ──────────────────────────────────────────────────────────────
 
 export type StepDraft =
   | { kind: "cash"; balance: string; contribution: string; touched: boolean }
-  | { kind: "portfolio"; cash: string; contribution: string; touched: boolean; open: boolean; shares: string[] }
-  | { kind: "property"; value: string; crd: string };
+  | { kind: "portfolio"; cash: string; contribution: string; touched: boolean; open: boolean; shares: string[]; prices?: string[] }
+  | { kind: "property"; value: string; crd: string }
+  /** « Sans mouvement » : les soldes corrigés (par étape de compte), la ligne ouverte. */
+  | { kind: "quiet"; balances: Record<string, string>; open: string | null };
 
 const amount = (n: number) => fmtNumber(n, { decimals: 2 });
 const qty = (n: number) => fmtNumber(n, { maxDecimals: 8 });
@@ -32,8 +40,10 @@ export function initialDraft(step: PointStep): StepDraft {
       touched: false,
       open: false,
       shares: step.positions.map((p) => qty(p.shares)),
+      prices: initialPrices(step.positions),
     };
   }
+  if (step.kind === "quiet") return { kind: "quiet", balances: {}, open: null };
   return { kind: "property", value: amount(step.lastValue), crd: amount(suggestCrd(step)) };
 }
 
@@ -59,7 +69,9 @@ export function readDraft(step: PointStep, draft: StepDraft, today: string): Ste
     if (!Number.isFinite(cash) || shares.some((s) => !Number.isFinite(s) || s < 0)) return null;
     const contribution = draft.touched ? num(draft.contribution) : suggestPortfolioContribution(step, cash, shares);
     if (!Number.isFinite(contribution)) return null;
-    return { kind: "portfolio", cash, contribution, shares };
+    const prices = readPrices(step.positions, draft.prices);
+    if (!prices) return null;
+    return { kind: "portfolio", cash, contribution, shares, prices };
   }
   if (step.kind === "property" && draft.kind === "property") {
     const value = num(draft.value);
@@ -69,6 +81,16 @@ export function readDraft(step: PointStep, draft: StepDraft, today: string): Ste
     const crd = num(draft.crd);
     if (!Number.isFinite(crd) || crd < 0) return null;
     return { kind: "property", value, crd };
+  }
+  if (step.kind === "quiet" && draft.kind === "quiet") {
+    // Une ligne non touchée : son dernier solde (rien n'a bougé) ; corrigée : l'écart est versé ou retiré.
+    const lines = step.lines.map((l) => {
+      const raw = draft.balances[l.key];
+      const balance = raw != null ? num(raw) : l.lastCash;
+      return { key: l.key, balance, contribution: suggestCashContribution(l, balance, today).contribution };
+    });
+    if (lines.some((l) => !Number.isFinite(l.balance) || !Number.isFinite(l.contribution))) return null;
+    return { kind: "quiet", lines };
   }
   return null;
 }
@@ -135,6 +157,63 @@ function useAutofocus(key: string) {
   return ref;
 }
 
+// ─── Revenus attendus (intérêts S2, dividendes S4) ───────────────────────────
+
+/** Ce que l'utilisateur fait d'un revenu attendu : le décocher, corriger son montant. */
+export interface IncomeChoice {
+  off?: boolean;
+  raw?: string;
+}
+export type IncomeChoices = Record<string, IncomeChoice>;
+
+/** Les revenus de l'étape tels que choisis : montant retenu, null si décoché ou illisible. */
+export function incomeViews(items: AwaitedIncome[] | undefined, choices: IncomeChoices): IncomeView[] {
+  return (items ?? []).map((item) => {
+    const c = choices[item.key];
+    if (c?.off) return { item, amount: null };
+    const typed = c?.raw != null && c.raw.trim() !== "" ? num(c.raw) : item.amount;
+    return { item, amount: Number.isFinite(typed) && typed > 0 ? round2(typed) : null };
+  });
+}
+
+/** Les revenus à enregistrer avant le relevé : une opération Intérêts ou Dividende chacun. */
+export function incomeOps(accountId: string, views: IncomeView[]): Op[] {
+  return views.flatMap(({ item, amount }) =>
+    amount == null ? [] : [cashOp(item.kind === "interest" ? "interets" : "dividende", { accountId, date: item.date, amount })],
+  );
+}
+
+/** Une puce par revenu, cochée : décocher l'exclut ; le montant se corrige (chiffre de la banque). */
+function IncomeChips({ items, choices, onChoices }: { items: AwaitedIncome[]; choices: IncomeChoices; onChoices: (c: IncomeChoices) => void }) {
+  return (
+    <div className="pt-incomes">
+      {items.map((item) => {
+        const c = choices[item.key] ?? {};
+        const set = (next: IncomeChoice) => onChoices({ ...choices, [item.key]: { ...c, ...next } });
+        return (
+          <div key={item.key} className={c.off ? "pt-income pt-income--off" : "pt-income"}>
+            <label className="pt-income-check">
+              <input type="checkbox" checked={!c.off} onChange={(e) => set({ off: !e.target.checked })} />
+              <span>{item.label}</span>
+            </label>
+            <span className="pt-income-amount">
+              <AmountInput
+                aria-label={`Montant : ${item.label}`}
+                value={c.raw ?? amount(item.amount)}
+                onChange={(raw) => set({ raw })}
+                disabled={c.off}
+                enterKeyHint="next"
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <span className="pt-income-cur">€{item.kind === "dividend" ? " net" : ""}</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const was = (d: string | null) => (d ? `au ${fmtDate(d)}` : "dernier relevé");
 const sinceLabel = (d: string | null) => (d ? `Dont versé depuis le ${fmtDate(d)}` : "Dont versé");
 
@@ -144,12 +223,16 @@ interface FormProps<S extends PointStep, D extends StepDraft> {
   onDraft: (d: D) => void;
   today: string;
   currency: string;
+  /** Revenus attendus de l'étape (`step.income`) : cochés ou non, montant corrigé. */
+  choices?: IncomeChoices;
+  onChoices?: (c: IncomeChoices) => void;
 }
 
 // ─── Compte sans positions ───────────────────────────────────────────────────
 
 function cashHint(step: CashStep, ecart: number, contribution: number): ReactNode {
-  if (ecart === 0 && contribution === 0) return <span>Inchangé</span>;
+  // Rien en plus de ce qui est attendu (échéance, intérêts) : « Inchangé » se dirait d'un solde qui a bougé.
+  if (ecart === 0 && contribution === 0) return step.recordedCash != null && step.recordedCash !== step.lastCash ? null : <span>Inchangé</span>;
   const rest = Math.round((ecart - contribution) * 100) / 100;
   const restLabel = step.valuation === "livrets" ? " d'intérêts" : " d'effet marché";
   if (rest === 0) {
@@ -167,7 +250,12 @@ function cashHint(step: CashStep, ecart: number, contribution: number): ReactNod
   );
 }
 
-export function CashForm({ step, draft, onDraft, today, currency }: FormProps<CashStep, Extract<StepDraft, { kind: "cash" }>>) {
+export function CashForm({
+  step, draft, onDraft, today, currency, choices = {}, onChoices, onProgram,
+}: FormProps<CashStep, Extract<StepDraft, { kind: "cash" }>> & {
+  /** Un versement revient et rien n'est programmé sur le compte : le programmer (S1). */
+  onProgram?: () => void;
+}) {
   const ref = useAutofocus(step.key);
   const balance = num(draft.balance);
   const sugg = Number.isFinite(balance) ? suggestCashContribution(step, balance, today) : { ecart: 0, contribution: 0 };
@@ -185,11 +273,12 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
         id={`pt-${step.key}-bal`}
         main
         label={`Solde au ${fmtDate(today)}`}
-        aside={<>{was(step.lastDate)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        aside={<>{was(step.lastDate)} : <Money value={step.recordedCash ?? step.lastCash} decimals={2} currency={currency} /></>}
         value={draft.balance}
         onChange={(raw) => onDraft({ ...draft, balance: raw })}
         inputRef={ref}
       >
+        {step.income?.length && onChoices ? <IncomeChips items={step.income} choices={choices} onChoices={onChoices} /> : null}
         {Number.isFinite(balance) && (
           <div className="pt-hint">
             {sugg.ecart !== 0 && (
@@ -198,6 +287,17 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
               </Chip>
             )}
             {Number.isFinite(contribution) && cashHint(step, sugg.ecart, contribution)}
+          </div>
+        )}
+        {step.recurring && onProgram && (
+          <div className="pt-hint">
+            <span className="pt-recurring">
+              <Money value={step.recurring.amount} currency={currency} /> {cadenceLabel(step.recurring.every)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <button type="button" className="pt-link" onClick={onProgram}>
+              Programmer
+            </button>
           </div>
         )}
       </Field>
@@ -221,22 +321,28 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
           </div>
         )}
       </Field>
-      {over > 0 && step.ceiling && (
-        <Callout tone="warn" icon="alert">
-          {step.ceiling.basis === "deposits" ? (
-            <>
-              Versement au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
-              <Money value={over} currency={currency} />) : vérifie le montant.
-            </>
-          ) : (
-            <>
-              Solde au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
-              <Money value={over} currency={currency} />) : seuls les intérêts peuvent le dépasser.
-            </>
-          )}
-        </Callout>
-      )}
+      <CeilingWarning step={step} over={over} currency={currency} />
     </>
+  );
+}
+
+/** Versement au-delà du plafond réglementaire : averti, jamais bloqué (étape d'un compte, « Sans mouvement »). */
+function CeilingWarning({ step, over, currency }: { step: Pick<CashStep, "ceiling">; over: number; currency: string }) {
+  if (!(over > 0) || !step.ceiling) return null;
+  return (
+    <Callout tone="warn" icon="alert">
+      {step.ceiling.basis === "deposits" ? (
+        <>
+          Versement au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+          <Money value={over} currency={currency} />) : vérifie le montant.
+        </>
+      ) : (
+        <>
+          Solde au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+          <Money value={over} currency={currency} />) : seuls les intérêts peuvent le dépasser.
+        </>
+      )}
+    </Callout>
   );
 }
 
@@ -287,25 +393,30 @@ function Stepper({
   );
 }
 
-export function PortfolioForm({ step, draft, onDraft, today, currency }: FormProps<PortfolioStep, Extract<StepDraft, { kind: "portfolio" }>>) {
+export function PortfolioForm({
+  step, draft, onDraft, today, currency, choices = {}, onChoices,
+}: FormProps<PortfolioStep, Extract<StepDraft, { kind: "portfolio" }>>) {
   const ref = useAutofocus(step.key);
   const cash = num(draft.cash);
   const shares = draft.shares.map(num);
   const readable = Number.isFinite(cash) && shares.every(Number.isFinite);
   const estimate = readable ? suggestPortfolioContribution(step, cash, shares) : 0;
   const shown = draft.touched ? draft.contribution : amount(estimate);
-  const changed = draft.shares.some((s, i) => num(s) !== step.positions[i].shares);
+  // À la précision de saisie : la quantité relue (0,024) n'est pas « changée » face au stocké (0,023999…).
+  const changed = draft.shares.some((s, i) => !Number.isFinite(num(s)) || !sameShares(num(s), step.positions[i].shares));
   return (
     <>
       <Field
         id={`pt-${step.key}-cash`}
         main
-        label={`Liquidités au ${fmtDate(today)}`}
-        aside={<>{was(step.lastDate)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        label={`${cashLabel(step.envelope)} au ${fmtDate(today)}`}
+        aside={<>{was(step.lastDate)} : <Money value={step.recordedCash ?? step.lastCash} decimals={2} currency={currency} /></>}
         value={draft.cash}
         onChange={(raw) => onDraft({ ...draft, cash: raw })}
         inputRef={ref}
       >
+        {/* Dividendes non saisis : cochés, ils ne comptent pas dans le versé (S4). */}
+        {step.income?.length && onChoices ? <IncomeChips items={step.income} choices={choices} onChoices={onChoices} /> : null}
         {!draft.open && (
           <div className="pt-hint">
             {estimate > 0 ? (
@@ -362,7 +473,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
               <span className="pt-pos-sub">
                 {p.label}
                 {" · "}
-                {p.price != null ? <Money value={p.price} decimals={2} currency={currency} /> : "cours indisponible"}
+                {p.manual ? "cours saisi" : p.price != null ? <Money value={p.price} decimals={2} currency={currency} /> : "sans cotation"}
               </span>
             </div>
             <Stepper
@@ -376,11 +487,92 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
           </div>
         ))}
       </Card>
+      {step.positions.map((p, i) => needsTypedPrice(p) && (
+        <Field
+          key={`px-${p.id}`}
+          id={`pt-${step.key}-px-${i}`}
+          label={`Cours de ${p.ticker} au ${fmtDate(today)}`}
+          aside={p.manual && p.price != null ? <>{was(p.manual)} : <Money value={p.price} decimals={2} currency={currency} /></> : undefined}
+          value={draft.prices?.[i] ?? ""}
+          onChange={(raw) => onDraft({ ...draft, prices: step.positions.map((_, k) => (k === i ? raw : draft.prices?.[k] ?? "")) })}
+        />
+      ))}
       <Card className="pt-total">
         <span className="u-muted">Valeur</span>
-        {readable ? <Money value={portfolioValue(cash, step.positions, shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
+        {readable ? <Money value={portfolioValue(cash, withTypedPrices(step.positions, draft.prices), shares)} decimals={2} currency={currency} size="md" /> : <span>—</span>}
       </Card>
     </>
+  );
+}
+
+// ─── Sans mouvement ──────────────────────────────────────────────────────────
+
+/**
+ * « Sans mouvement » (S3) : une ligne par compte, son solde affiché ; toucher
+ * une ligne ouvre son solde à corriger. Rien de touché : « Rien n'a bougé »
+ * relève chacun à son dernier solde.
+ */
+export function QuietForm({
+  step, draft, onDraft, today, currency, isFoyer, memberOrder, names,
+}: FormProps<QuietStep, Extract<StepDraft, { kind: "quiet" }>> & {
+  isFoyer: boolean;
+  memberOrder: string[];
+  names: (id: string) => string;
+}) {
+  const labels = stepLabels(step.lines, isFoyer, names);
+  return (
+    <Card className="pt-quiet" as="ul" aria-label="Comptes sans mouvement">
+      {step.lines.map((l, i) => {
+        const raw = draft.balances[l.key];
+        const edited = raw != null;
+        const balance = edited ? num(raw) : l.lastCash;
+        const ecart = Number.isFinite(balance) ? round2(balance - l.lastCash) : 0;
+        // Corrigée, la ligne est un relevé comme un autre : l'écart est versé, le plafond se vérifie.
+        const over = edited && Number.isFinite(balance) ? ceilingOverflow(l, suggestCashContribution(l, balance, today).contribution) : 0;
+        const id = `pt-quiet-${l.key}`;
+        return (
+          <li key={l.key} className={edited ? "pt-quiet-row pt-quiet-row--open" : "pt-quiet-row"}>
+            <button
+              type="button"
+              className="pt-quiet-line"
+              aria-expanded={edited}
+              onClick={() => onDraft({ ...draft, open: l.key, balances: edited ? draft.balances : { ...draft.balances, [l.key]: amount(l.lastCash) } })}
+            >
+              <StepMark step={l} names={names} memberOrder={memberOrder} isFoyer={isFoyer} size={28} />
+              <span className="pt-quiet-text">
+                <span className="pt-quiet-label">{labels[i]}</span>
+                <span className="pt-quiet-sub">{was(l.lastDate)}</span>
+              </span>
+              <Money value={l.lastCash} decimals={2} currency={currency} className="pt-quiet-num" />
+            </button>
+            {edited && (
+              <div className="pt-quiet-edit">
+                <label htmlFor={id}>Solde au {fmtDate(today)}</label>
+                <div className="pt-input">
+                  <AmountInput
+                    id={id}
+                    value={raw}
+                    onChange={(next) => onDraft({ ...draft, balances: { ...draft.balances, [l.key]: next } })}
+                    autoFocus={draft.open === l.key}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <span className="pt-cur" aria-hidden="true">€</span>
+                </div>
+                {ecart !== 0 && (
+                  <div className="pt-hint">
+                    <Chip variant="violet" num size="md">
+                      <Money value={ecart} decimals={2} signed currency={currency} />
+                    </Chip>
+                    <span>{ecart > 0 ? "versés" : "retirés"}</span>
+                  </div>
+                )}
+                <CeilingWarning step={l} over={over} currency={currency} />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </Card>
   );
 }
 

@@ -92,12 +92,17 @@ describe("Entrée dans les feuilles : champ suivant, seul le dernier enregistre"
     expect(writes().map(([c]) => c)).toEqual(["apply_operation"]);
   });
 
-  it("programme : Entrée dans le montant passe au jour ; la liste, dernier champ, enregistre", async () => {
+  it("programme : Entrée dans le montant passe à la fréquence, puis au jour ; la liste, dernier champ, enregistre", async () => {
     render(<PlanSheet account={pea} lines={[line]} currency="EUR" onClose={() => {}} onSaved={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: "Versement" }));
     const amount = screen.getByLabelText("Montant par mois");
     fireEvent.change(amount, { target: { value: "200" } });
     await enter(amount);
+    expect(writes()).toEqual([]);
+    // S1 : la fréquence (tous les 1, 2, 3, 6 ou 12 mois) vient avant le jour.
+    const every = screen.getByLabelText("Fréquence");
+    expect(document.activeElement).toBe(every);
+    await enter(every);
     expect(writes()).toEqual([]);
     const day = screen.getByLabelText("Jour");
     expect(document.activeElement).toBe(day);

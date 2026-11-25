@@ -187,6 +187,20 @@ impl PriceHistory {
     pub fn close_on(&self, ticker: &str, date: NaiveDate) -> Option<f64> {
         self.prices.get(ticker)?.range(..=date).next_back().map(|(_, &v)| v)
     }
+
+    /// Une copie où les cours saisis à la main complètent les clôtures (une
+    /// clôture de Yahoo garde la priorité le même jour) : la courbe d'une
+    /// ligne sans cotation suit ses relevés au lieu de rester au PRU.
+    pub fn with_manual(&self, manual: &BTreeMap<String, BTreeMap<NaiveDate, f64>>) -> PriceHistory {
+        let mut out = self.clone();
+        for (ticker, book) in manual {
+            let series = out.prices.entry(ticker.clone()).or_default();
+            for (date, price) in book {
+                series.entry(*date).or_insert(*price);
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -233,6 +247,19 @@ mod tests {
         assert_eq!(h.close_on("BNP.PA", d("2026-06-07")), Some(71.0)); // sunday → friday close
         assert_eq!(h.close_on("BNP.PA", d("2026-06-04")), None);       // before first
         assert_eq!(h.close_on("BNP.PA", d("2026-06-09")), Some(72.0));
+    }
+
+    #[test]
+    fn typed_prices_fill_in_without_overriding_a_close() {
+        let mut h = PriceHistory::default();
+        h.merge_prices("AI.PA", [(d("2026-06-05"), 71.0)].into_iter().collect());
+        let mut manual = BTreeMap::new();
+        manual.insert("AI.PA".to_string(), [(d("2026-06-05"), 1.0)].into_iter().collect::<BTreeMap<_, _>>());
+        manual.insert("FR0010148981".to_string(), [(d("2026-06-03"), 300.0)].into_iter().collect::<BTreeMap<_, _>>());
+        let m = h.with_manual(&manual);
+        assert_eq!(m.close_on("AI.PA", d("2026-06-05")), Some(71.0));
+        assert_eq!(m.close_on("FR0010148981", d("2026-06-10")), Some(300.0));
+        assert!(h.close_on("FR0010148981", d("2026-06-10")).is_none(), "le cache public reste intact");
     }
 
     #[test]

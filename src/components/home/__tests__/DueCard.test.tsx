@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Account, DueOccurrence, Position, RecurringPlan } from "../../../types";
 import { ApiError } from "../../../api-error";
@@ -12,6 +12,8 @@ vi.mock("../../../AppDataContext", () => ({
 }));
 
 import { DueCard } from "../DueCard";
+import { confirmedAll } from "../dueRows";
+import type { InterestDue } from "../../../utils/interestDues";
 
 beforeEach(() => {
   invoke.mockReset();
@@ -36,11 +38,15 @@ const av: DueOccurrence = {
 };
 const line: Position = { id: "cw8", account_id: "pea", ticker: "CW8.PA", label: "Amundi MSCI World", shares: 25, avg_cost: 500, shares_history: [] };
 
-function setup(due: DueOccurrence[], o: { isFoyer?: boolean; plans?: RecurringPlan[]; accounts?: Account[]; positions?: Position[] } = {}) {
+function setup(
+  due: DueOccurrence[],
+  o: { isFoyer?: boolean; plans?: RecurringPlan[]; accounts?: Account[]; positions?: Position[]; interest?: InterestDue[] } = {},
+) {
   const onDone = vi.fn().mockResolvedValue(undefined);
   render(
     <DueCard
       due={due}
+      interest={o.interest}
       accounts={o.accounts ?? [account("pea", "PEA Bourse Direct", "pea"), account("av", "Assurance-vie Linxea", "assurance_vie")]}
       positions={o.positions ?? [line]}
       plans={o.plans ?? [plan("p1", "pea", "buy", 750), plan("p2", "av", "deposit", 150)]}
@@ -180,6 +186,85 @@ describe("À confirmer : un geste, une requête", () => {
         { profile_id: "sam", plan_id: "p2", date: "2026-11-10" },
       ],
     });
+  });
+});
+
+describe("S2 — intérêts du 31/12 à confirmer", () => {
+  const lep: InterestDue = { key: "interets:lep:2026", accountId: "lep", year: 2026, date: "2026-12-31", amount: 259.12 };
+  const accounts = [account("pea", "PEA Bourse Direct", "pea"), account("lep", "LEP", "lep")];
+
+  it("« LEP · 31 déc. 2026 · Intérêts 2026 · ≈ 259,12 € » ; Confirmer écrit une opération Intérêts au 31/12", async () => {
+    invoke.mockResolvedValue([{ id: "op-int" }]);
+    const { onDone } = setup([], { interest: [lep], accounts });
+    const r = row("LEP");
+    expect(r).toHaveTextContent(/31 déc\. 2026 · Intérêts 2026/);
+    expect(r).toHaveTextContent(/≈ 259,12/);
+    fireEvent.click(within(r).getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(invoke).toHaveBeenCalledWith("apply_operation", {
+      ops: [{ kind: "interest", account_id: "lep", date: "2026-12-31", amount: 259.12 }],
+    });
+  });
+
+  it("le chiffre de la banque se corrige sur la ligne : il remplace l'estimation, sans « ≈ »", async () => {
+    invoke.mockResolvedValue([{ id: "op-int" }]);
+    const { onDone } = setup([], { interest: [lep], accounts });
+    fireEvent.click(within(row("LEP")).getByRole("button", { name: "Corriger le montant" }));
+    fireEvent.change(within(row("LEP")).getByLabelText("Montant"), { target: { value: "261,40" } });
+    expect(row("LEP")).not.toHaveTextContent("≈");
+    fireEvent.click(within(row("LEP")).getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith("apply_operation", { ops: [expect.objectContaining({ kind: "interest", amount: 261.4 })] });
+  });
+
+  it("« Tout confirmer » : les échéances et les intérêts du foyer, chacun chez son titulaire, en une requête", async () => {
+    invoke.mockResolvedValue([]);
+    const px = (d: DueOccurrence, p: string): DueOccurrence => ({
+      ...d, plan_id: `${p}:${d.plan_id}`, account_id: `${p}:${d.account_id}`,
+      proposal: { ...d.proposal, ...(d.proposal.position_id ? { position_id: `${p}:${d.proposal.position_id}` } : {}) },
+    });
+    const { onDone } = setup([px(av, "camille")], {
+      isFoyer: true,
+      accounts: [account("camille:av", "Assurance-vie Linxea", "assurance_vie"), account("sam:lep", "LEP", "lep")],
+      plans: [plan("camille:p2", "camille:av", "deposit", 150)],
+      interest: [{ ...lep, key: "interets:sam:lep:2026", accountId: "sam:lep" }],
+    });
+    expect(screen.getByRole("heading", { name: /À confirmer/ })).toHaveTextContent("2");
+    fireEvent.click(screen.getByRole("button", { name: "Tout confirmer" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("confirm_plan_occurrences", {
+      profileId: "camille",
+      items: [{ profile_id: "camille", plan_id: "p2", date: "2026-11-10" }],
+      interest: [{ profile_id: "sam", account_id: "lep", year: 2026, amount: 259.12 }],
+    });
+  });
+
+  it("le toast de « Tout confirmer » dit ce qui a été confirmé, intérêts compris", () => {
+    expect(confirmedAll(2, [])).toBe("2 échéances confirmées");
+    expect(confirmedAll(2, [2026])).toBe("2 échéances et intérêts 2026 confirmés");
+    expect(confirmedAll(1, [2026, 2026])).toBe("1 échéance et intérêts 2026 confirmés");
+    expect(confirmedAll(0, [2026, 2026, 2026, 2026])).toBe("Intérêts 2026 confirmés (4 livrets)");
+  });
+});
+
+describe("C2 — à deux : les échéances de la personne de l'appareil d'abord", () => {
+  afterEach(() => localStorage.removeItem("scrat:deviceOwner"));
+
+  it("sur le téléphone de Sam, sa ligne passe avant les achats de Camille", () => {
+    localStorage.setItem("scrat:deviceOwner", "sam");
+    const px = (d: DueOccurrence, p: string): DueOccurrence => ({
+      ...d, plan_id: `${p}:${d.plan_id}`, account_id: `${p}:${d.account_id}`,
+      proposal: { ...d.proposal, ...(d.proposal.position_id ? { position_id: `${p}:${d.proposal.position_id}` } : {}) },
+    });
+    setup([px(dca, "camille"), px(av, "sam")], {
+      isFoyer: true,
+      accounts: [account("camille:pea", "PEA Bourse Direct", "pea"), account("sam:av", "Assurance-vie Linxea", "assurance_vie")],
+      positions: [{ ...line, id: "camille:cw8", account_id: "camille:pea" }],
+      plans: [{ ...plan("camille:p1", "camille:pea", "buy", 750), position_id: "camille:cw8" }, plan("sam:p2", "sam:av", "deposit", 150)],
+    });
+    const titles = screen.getAllByRole("listitem").map((li) => li.querySelector(".due-title")?.textContent);
+    expect(titles).toEqual(["SAssurance-vie Linxea", "CPEA Bourse Direct"]);
   });
 });
 

@@ -13,8 +13,9 @@ fn delete_account_cascades_and_leaves_others_intact() {
     let mk = |id: &str, env: EnvelopeType| Account {
         id: id.into(), label: id.into(), initial_balance: 0.0, target: 0.0, color: "#fff".into(),
         target_history: HashMap::new(), total_deposits: None, envelope_type: env,
-        opening_date: None, needs_typing: false, legacy_category: None, asset_class: None,
+        opening_date: None, needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        abroad: false,
     };
     data.accounts = vec![mk("a", EnvelopeType::Pea), mk("b", EnvelopeType::LivretA)];
     let e = |id: &str, acc: &str, bal: f64| Entry {

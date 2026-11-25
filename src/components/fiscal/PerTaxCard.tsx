@@ -3,7 +3,7 @@ import { invoke } from "../../invoke-adapter";
 import type { SimResult } from "../../types";
 import { parseAmount } from "../../utils/parseAmount";
 import { todayLocalIso } from "../../utils/dates";
-import { AmountInput, Avatar, Button, Card, CardHeader, EmptyState, Gauge, InfoTip, Money } from "../ui";
+import { AmountInput, Avatar, Button, Card, CardHeader, EmptyState, Gauge, InfoTip, Money, Pct, Segmented } from "../ui";
 import type { PerModel } from "./fiscalModel";
 
 interface Props {
@@ -25,7 +25,12 @@ const SIM_DELAY_MS = 300;
 export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency }: { per: PerModel; year?: string; currency: string }) {
   const id = useId();
   const [raw, setRaw] = useState("1 000");
-  const [result, setResult] = useState<{ amount: number; sim: SimResult | null } | null>(null);
+  const [result, setResult] = useState<{ amount: number; unit: string; sim: SimResult | null } | null>(null);
+  // En couple (vue foyer) : chacun son foyer fiscal, le versement est celui d'une personne.
+  const payers = per.units.filter((u) => u.complete);
+  const [payer, setPayer] = useState(payers[0]?.id ?? per.household.id);
+  const unit = payers.find((u) => u.id === payer) ?? per.units[0];
+  const unitId = unit?.id ?? per.household.id;
   const amount = parseAmount(raw);
   const valid = Number.isFinite(amount) && amount > 0;
 
@@ -33,18 +38,19 @@ export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency
     if (!valid) return;
     let cancelled = false;
     const t = setTimeout(() => {
-      invoke<SimResult>("simulate_per_contribution", { householdId: per.household.id, extra: amount })
-        .then((sim) => !cancelled && setResult({ amount, sim: sim ?? null }))
-        .catch(() => !cancelled && setResult({ amount, sim: null }));
+      invoke<SimResult>("simulate_per_contribution", { householdId: unitId, extra: amount })
+        .then((sim) => !cancelled && setResult({ amount, unit: unitId, sim: sim ?? null }))
+        .catch(() => !cancelled && setResult({ amount, unit: unitId, sim: null }));
     }, SIM_DELAY_MS);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [amount, valid, per.household.id]);
+  }, [amount, valid, unitId]);
 
-  const sim = result?.amount === amount ? result.sim : null;
-  const fallback = per.tmi != null ? Math.min(amount, per.remaining ?? amount) * per.tmi : null;
+  const sim = result?.amount === amount && result.unit === unitId ? result.sim : null;
+  const tmi = unit?.tmi ?? per.tmi;
+  const fallback = tmi != null ? Math.min(amount, unit?.remaining ?? per.remaining ?? amount) * tmi : null;
   const saving = sim ? sim.saving : fallback;
 
   return (
@@ -55,6 +61,17 @@ export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency
         </label>
         <div className="fisc-sim-sub">avant le 31 déc. {year}</div>
       </div>
+      {payers.length > 1 && (
+        <Segmented
+          variant="ui"
+          block
+          className="fisc-sim-who"
+          label="Versé par"
+          options={payers.map((u) => ({ value: u.id, label: u.name }))}
+          value={unitId}
+          onChange={setPayer}
+        />
+      )}
       <span className="fisc-sim-in">
         <AmountInput id={id} className="num" value={raw} onChange={(r) => setRaw(r)} aria-describedby={`${id}-out`} />
         <span className="fisc-sim-cur" aria-hidden="true">€</span>
@@ -82,7 +99,8 @@ export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency
 function noteInfo(state: PerModel["ceilingState"], mutualized: boolean): string | null {
   const parts = [
     state === "estimated" && "10\u00a0% des revenus, au moins 4\u00a0710\u00a0€ (10\u00a0% du PASS). Le montant exact figure sur l'avis d'impôt.",
-    state === "known" && "Reports des trois années précédentes inclus.",
+    // LF 2026 art. 10 : 5 ans de report pour les plafonds nés à partir de 2026, 3 avant.
+    state === "known" && "Reports des années précédentes inclus.",
     mutualized && "Mutualisés : chacun peut verser sur la part inutilisée de l'autre.",
   ].filter((s): s is string => !!s);
   return parts.length ? parts.join(" ") : null;
@@ -118,6 +136,9 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
   }
 
   const several = per.declarants.length > 1;
+  // En couple : chacun sa TMI, dite sur sa ligne.
+  const tmiOf = (profileId: string) =>
+    per.units.length > 1 ? per.units.find((u) => u.profileIds.includes(profileId))?.tmi ?? null : null;
   const mutualized = per.mutualized && several;
   const label = noteLabel(per.ceilingState, mutualized);
   const info = noteInfo(per.ceilingState, mutualized);
@@ -167,7 +188,14 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
               <Avatar name={d.name} size={22} variant={i === 0 ? "solid" : "soft"} />
               <span className="fisc-per-who">
                 {d.name}
-                {d.ceiling != null && (
+                {tmiOf(d.id) != null && (
+                  <>
+                    {" "}· TMI <Pct value={tmiOf(d.id)!} ratio decimals={0} />
+                  </>
+                )}
+                {d.closed ? (
+                  " · non déductible"
+                ) : d.ceiling != null && (
                   <>
                     {" "}· plafond <Money value={d.ceiling} currency={currency} />
                   </>
@@ -181,7 +209,8 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
         </ul>
       )}
 
-      {per.complete && <PerSimulator per={per} year={year} currency={currency} />}
+      {/* 70 ans et plus pour tous : plus rien à simuler. */}
+      {per.complete && !per.allClosed && <PerSimulator per={per} year={year} currency={currency} />}
 
       {label && (
         <p className="u-note fisc-per-note">

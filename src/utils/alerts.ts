@@ -5,7 +5,11 @@ import { fmtSince } from "./perfDisplay";
 import type { RichText } from "./richText";
 import { todayLocalIso } from "./dates";
 import { withPlans } from "./plans";
-import { avAllowanceOf } from "./exitTax";
+import { avAllowanceOf, exitTaxes, versedUnknown } from "./exitTax";
+import { ctoLatentLosses, realizedByAccount } from "./realized";
+import { taxGroups } from "./foyerFiscal";
+import { taxFreeWithdrawal } from "./avAllowance";
+import { accountPath, foyerFieldPath } from "../components/shell/routes";
 
 /**
  * Moteur « À surveiller » : quelques règles déterministes sur les données déjà
@@ -17,7 +21,7 @@ import { avAllowanceOf } from "./exitTax";
  */
 
 export type InsightTone = "warn" | "info" | "ok";
-export type InsightIcon = "alert" | "fisc" | "clock" | "layers" | "check" | "refresh" | "cal";
+export type InsightIcon = "alert" | "fisc" | "clock" | "layers" | "check" | "refresh" | "cal" | "pencil";
 
 export interface Insight {
   /** Stable d'un rendu à l'autre (clé React, mémorisation d'un « vu »). */
@@ -38,8 +42,9 @@ export interface InsightOptions {
   /** Date du jour « AAAA-MM-JJ ». */
   today?: string;
   /** Profils connus : en foyer, les ids de compte sont « <profil>:<id> » et
-   *  l'élément nomme le titulaire (« LEP de Sam »). */
-  profiles?: Pick<Profile, "id" | "name">[];
+   *  l'élément nomme le titulaire (« LEP de Sam »). L'année de naissance
+   *  retire le rappel PER des 70 ans et plus. */
+  profiles?: Pick<Profile, "id" | "name" | "birth_year">[];
   /** Au plus N éléments (4 desktop, 3 mobile). */
   limit?: number;
   /** Profil affiché hors foyer (ids non préfixés) : son foyer fiscal fixe
@@ -58,7 +63,7 @@ type Data = Pick<
   | "tax_savings"
   | "households"
   | "projection"
-> & Partial<Pick<DashboardData, "plans">>;
+> & Partial<Pick<DashboardData, "plans" | "portfolios" | "operations">>;
 
 /** Plafond cumulé des versements PEA + PEA-PME d'une personne (art. L221-32-2). */
 export const PEA_PME_COMBINED_CEILING = 225_000;
@@ -78,6 +83,17 @@ function addMonths(iso: string, n: number): string {
   const mm = ((m % 12) + 12) % 12;
   const last = new Date(Date.UTC(y, mm + 1, 0)).getUTCDate();
   return `${y}-${String(mm + 1).padStart(2, "0")}-${String(Math.min(+iso.slice(8, 10), last)).padStart(2, "0")}`;
+}
+
+/** PER : un versement à 70 ans ou plus n'est plus déductible (LF 2026, art. 9) ;
+ *  sans la date, toute l'année des 70 ans (miroir de tax.rs::per_deduction_closed). */
+export function perDeductionClosed(birthYear: number | null | undefined, year: number): boolean {
+  return birthYear != null && year - birthYear >= 70;
+}
+
+/** Le plafond PER de l'avis vaut pour `year` (miroir de tax.rs::resolve_ceiling). */
+function ceilingOfYear(d: { ceiling_mode?: string; ceiling_amount?: number | null; ceiling_year?: number | null }, year: number): boolean {
+  return d.ceiling_mode === "exact" && d.ceiling_amount != null && (d.ceiling_year ?? 2026) === year;
 }
 
 /** Un relevé est périmé au-delà de deux mois civils (le point est mensuel :
@@ -141,6 +157,11 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const q = ownerOf(subject) ? subject : self ? `${self}:${subject}` : "";
     return q ? { seenKey: `${kind}:${q}` } : {};
   };
+  // Une situation qui revient chaque année : vue cette année, elle revient la suivante.
+  const seenYear = (kind: string, subject: string, y: string) => {
+    const k = seen(kind, subject).seenKey;
+    return k ? { seenKey: `${k}#${y}` } : {};
+  };
   const out: Ranked[] = [];
 
   // 1 · Plafonds réglementés atteints, et l'enveloppe du même titulaire qui a
@@ -168,7 +189,10 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
 
   // 2 · PER : le rappel de verser avant le 31 décembre, et l'impôt en jeu au
   //     taux marginal du foyer (la TMI elle-même est dans Fiscalité).
-  const tmi = data.tax_savings[0]?.marginal_rate ?? null;
+  // TMI du foyer fiscal de chaque statut de plafond (en couple, un par personne).
+  const tmiOf = (householdId: string) => data.tax_savings.find((s) => s.household_id === householdId && s.complete)?.marginal_rate ?? null;
+  const rates = [...new Set(data.tax_savings.filter((s) => s.complete).map((s) => s.marginal_rate))];
+  const commonTmi = rates.length === 1 ? rates[0] : null;
   const hasPer = data.accounts.some((a) => a.envelope_type === "per");
   const year = today.slice(0, 4);
   const deadline = `31 déc. ${year}`;
@@ -184,6 +208,11 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       : cs.per_declarant.reduce<number | null>((t, d) => (d.remaining == null ? t : (t ?? 0) + d.remaining), null);
     if (remaining == null || remaining <= 0) continue;
     const estimated = cs.per_declarant.some((d) => d.estimated);
+    const tmi = tmiOf(cs.household_id);
+    // Vue foyer d'un couple en couple : un plafond par personne, nommée.
+    const who = households.length > 1 && cs.per_declarant.length === 1
+      ? profiles.find((p) => p.id === cs.per_declarant[0].profile_id)?.name
+      : undefined;
     perShown = true;
     // Plafond plein à la TMI : une borne haute (une grosse déduction peut faire
     // changer de tranche), d'où « jusqu'à ». Un plafond estimé reste dit : un
@@ -194,23 +223,60 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       // Une échéance fiscale à trois mois : ambre ; plus tôt dans l'année, info.
       tone: yearEndSoon ? "warn" : "info",
       icon: "fisc",
-      title: ["PER : ", { money: remaining }, ` déductibles avant le ${deadline}`],
+      title: [who ? `PER ${ofName(who)} : ` : "PER : ", { money: remaining }, ` déductibles avant le ${deadline}`],
       body: estimated ? [...atStake, " · plafond estimé"] : atStake,
       href: "/fiscalite",
       rank: 20,
     });
   }
   // Plafond non renseigné : on ne l'invente pas, on rappelle l'échéance.
-  if (hasPer && !perShown && yearEndSoon) {
+  // Plus rien de déductible quand tous les titulaires d'un PER ont 70 ans.
+  const perOwners = [...new Set(data.accounts.filter((a) => a.envelope_type === "per").map((a) => ownerOf(a.id) || self))];
+  const perOpen = perOwners.some((o) => !perDeductionClosed(profiles.find((p) => p.id === o)?.birth_year, +year));
+  if (hasPer && perOpen && !perShown && yearEndSoon) {
     out.push({
       id: "per-deadline",
       tone: "info",
       icon: "fisc",
       title: [`PER : verser avant le ${deadline}`],
-      body: tmi ? [{ money: 1000 * tmi }, " d'impôt en moins pour ", { money: 1000 }, " versés"] : deductible,
+      body: commonTmi ? [{ money: 1000 * commonTmi }, " d'impôt en moins pour ", { money: 1000 }, " versés"] : deductible,
       href: "/fiscalite",
       rank: 20,
     });
+  }
+
+  // 2 bis · Avis d'impôt reçu (dès le 23 juillet, avis en ligne fin juillet) :
+  //     reporter le plafond PER de l'année, pour qui le suit sans l'avoir
+  //     de cette année. Une action : pas de « vu », reste jusqu'à la saisie.
+  const yearNum = +year;
+  const birthOf = (id: string) => profiles.find((p) => p.id === id)?.birth_year;
+  if (hasPer && today >= `${year}-07-23`) {
+    const seenHouseholds = new Set<string>();
+    for (const h of data.households) {
+      if (seenHouseholds.has(h.id)) continue;
+      seenHouseholds.add(h.id);
+      const stale = h.declarants.filter(
+        (d) => (d.ceiling_mode ?? "disabled") !== "disabled" && !ceilingOfYear(d, yearNum) && !perDeductionClosed(birthOf(d.profile_id), yearNum),
+      );
+      if (stale.length === 0) continue;
+      const names = stale.map((d) => profiles.find((p) => p.id === d.profile_id)?.name).filter((n): n is string => !!n);
+      out.push({
+        id: `per-notice:${h.id}`,
+        tone: "warn",
+        icon: "fisc",
+        title: ["Avis d'impôt : reporter le plafond PER"],
+        body: h.declarants.length > 1 && names.length ? [listFr(names)] : [],
+        href: foyerFieldPath("plafond", stale[0].profile_id),
+        rank: 25,
+      });
+    }
+  }
+
+  // 2 ter (lot B) · En décembre : les moins-values latentes des comptes-titres,
+  //     imputables sur les plus-values de l'année (ou reportées dix ans).
+  // Une moins-value s'impute dans son foyer fiscal : en couple, chacun le sien.
+  for (const lossInsight of ctoLossInsights(data, today, profiles)) {
+    out.push({ ...lossInsight, rank: 26, ...seen(`cto-latent-loss-${year}`, lossInsight.accountId) });
   }
 
   // 3 · Comptes saisis à la main sans relevé depuis plus de deux mois. Les
@@ -329,8 +395,115 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     });
   }
 
+  // 7 · Assurance-vie de plus de 8 ans, dès le 1er octobre : le rachat qui
+  //     tient dans l'abattement de l'année. Une situation : « vu » par année.
+  if (today >= `${year}-10-01`) {
+    for (const a of data.accounts.filter((x) => x.envelope_type === "assurance_vie")) {
+      const amount = taxFreeWithdrawal(
+        { ...data, portfolios: data.portfolios ?? {} },
+        a.id,
+        (id) => ownerOf(id) || self,
+        year,
+      );
+      if (amount == null) continue;
+      out.push({
+        id: `av-allowance:${a.id}`,
+        tone: "info",
+        icon: "clock",
+        title: [`${name(a.id, a.label)} : rachat sans impôt avant le ${deadline}`],
+        body: ["Jusqu'à ", { money: amount }, " · estimé"],
+        href: acctHref(a.id),
+        rank: 45,
+        ...seenYear("av-allowance", a.id, year),
+      });
+    }
+  }
+
+  // 8 · À compléter : ce qui manque au calcul fiscal, une alerte par trou,
+  //     qui ouvre le champ. Des actions : pas de « vu ».
+  const valueOf = (id: string) =>
+    data.projection?.per_account.find((p) => p.account_id === id)?.current_balance ?? byId.get(id)?.initial_balance ?? 0;
+  for (const a of data.accounts) {
+    if (!versedUnknown(a, data.entries, valueOf(a.id))) continue;
+    out.push({
+      id: `todo-versed:${a.id}`,
+      tone: "warn",
+      icon: "pencil",
+      title: [`${name(a.id, a.label)} : total versé à compléter`],
+      body: [],
+      href: accountPath(a.id, { action: "modifier", champ: "verse" }),
+      rank: 40,
+    });
+  }
+  // Revenus du foyer : sans eux, ni TMI ni impôt évité, ni impôt de sortie du PER.
+  const exits = exitTaxes(
+    { ...data, portfolios: data.portfolios ?? {} },
+    (id) => ownerOf(id) || self,
+  );
+  const tmiMissing = [...exits.values()].some((e) => !e.estimated && e.reason === "tmi");
+  const incomplete = [...new Map(data.tax_savings.map((t) => [t.household_id, t])).values()].filter((t) => !t.complete);
+  if (tmiMissing || (hasPer && incomplete.length > 0)) {
+    out.push({
+      id: "todo-income",
+      tone: "warn",
+      icon: "pencil",
+      title: ["Foyer fiscal : revenus à compléter"],
+      body: ["TMI inconnue"],
+      href: foyerFieldPath("revenus"),
+      rank: 41,
+    });
+  }
+  // Date d'ouverture : PEA, PEA-PME, assurance-vie (échéances), PEE (blocage).
+  const undated = new Set(data.maturities.filter((m) => m.needs_opening_date).map((m) => m.account_id));
+  for (const a of data.accounts) {
+    const pee = a.envelope_type === "pee" && !a.opening_date;
+    if (!undated.has(a.id) && !pee) continue;
+    out.push({
+      id: `todo-opening:${a.id}`,
+      tone: "warn",
+      icon: "pencil",
+      title: [`${name(a.id, a.label)} : ${pee ? "date d'adhésion" : "date d'ouverture"} à compléter`],
+      body: [],
+      href: accountPath(a.id, { action: "modifier", champ: "ouverture" }),
+      rank: 42,
+    });
+  }
+
   const sorted = out.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone] || a.rank - b.rank);
   return (opts.limit ? sorted.slice(0, opts.limit) : sorted).map(({ rank: _rank, ...i }) => i);
+}
+
+/** Décembre : « −X € latents imputables » sur les CTO, et le réalisé de
+ *  l'année, par foyer fiscal (un seul, sauf un couple en couple en vue foyer :
+ *  la personne est alors nommée). */
+function ctoLossInsights(
+  data: Data, today: string, profiles: Pick<Profile, "id" | "name">[],
+): (Omit<Ranked, "rank"> & { accountId: string })[] {
+  if (today.slice(5, 7) !== "12" || !data.portfolios) return [];
+  const year = today.slice(0, 4);
+  const groups = taxGroups(data.accounts.filter((a) => a.envelope_type === "cto"), data.households);
+  const out: (Omit<Ranked, "rank"> & { accountId: string })[] = [];
+  for (const g of groups) {
+    const latent = ctoLatentLosses(g.accounts, data.portfolios);
+    if (latent < 1) continue;
+    const realized = [...realizedByAccount(g.accounts, data.operations ?? [], year, data.positions).values()];
+    const net = realized.reduce((t, r) => t + r.gains - r.losses, 0);
+    // Le CTO le plus en perte : la cible du lien.
+    const worst = g.accounts
+      .map((a) => ({ id: a.id, loss: ctoLatentLosses([a], data.portfolios!) }))
+      .sort((a, b) => b.loss - a.loss)[0];
+    const who = groups.length > 1 ? profiles.find((p) => p.id === g.profileIds[0])?.name : undefined;
+    out.push({
+      id: groups.length > 1 ? `cto-latent-loss:${year}:${g.id}` : `cto-latent-loss:${year}`,
+      tone: "info",
+      icon: "fisc",
+      title: [...(who ? [`${who} : `] : []), { money: -latent, signed: true }, " latents imputables"],
+      body: [`Réalisé ${year} : `, { money: net, signed: true }],
+      href: acctHref(worst.id),
+      accountId: worst.id,
+    });
+  }
+  return out;
 }
 
 /** Profil titulaire d'une clé de « vu » (« ceiling-full:eva:livret-a » → « eva »). */

@@ -4,10 +4,17 @@ import type { Account, AssetClass, EnvelopeType } from "../types";
 import { CLASS_LABELS, ENVELOPE_LABELS, sidebarSection } from "../utils";
 import { localId, operationError } from "../utils/operations";
 import { parseAmount } from "../utils/parseAmount";
-import { AmountInput, Button, Field, Sheet } from "./ui";
+import { hasEuroFund } from "../utils/cash";
+import { fmtNumber } from "../utils/format";
+import { AmountInput, Button, Check, Field, Sheet } from "./ui";
 import "./patrimoine/patrimoine.css";
 
 const DATED_TYPES: EnvelopeType[] = ["pea", "pea_pme", "per", "pee", "assurance_vie"];
+/** Livrets, PEL et épargne salariale (PEE) ne se tiennent qu'en France : pas de « Hors de France ». */
+const FRENCH_ONLY: EnvelopeType[] = ["livret_a", "ldds", "lep", "pel", "pee"];
+
+/** Champ à ouvrir directement (lien d'une alerte « À compléter »). */
+export type AccountEditFocus = "ouverture" | "verse";
 
 interface Props {
   account: Account;
@@ -17,22 +24,31 @@ interface Props {
   onCorrectBalance?: () => void;
   /** Titulaire du compte en vue foyer (id préfixé) ; profil courant sinon. */
   profileId?: string;
+  /** Champ qui prend le focus à l'ouverture. */
+  focus?: AccountEditFocus;
 }
 
 /** « Modifier le compte » (⋯ d'une fiche compte) : libellé, enveloppe, classe
  *  d'actif, date d'ouverture, et le solde de départ ou le total versé. */
-export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, profileId }: Props) {
+export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, profileId, focus }: Props) {
   const [label, setLabel] = useState(account.label);
   const [envelopeType, setEnvelopeType] = useState<EnvelopeType>(account.envelope_type);
   const [openingDate, setOpeningDate] = useState(account.opening_date ?? "");
   const [balance, setBalance] = useState(String(account.initial_balance));
   const [totalDeposits, setTotalDeposits] = useState(account.total_deposits != null ? String(account.total_deposits) : "");
   const [assetClass, setAssetClass] = useState<AssetClass | "">(account.asset_class ?? "");
+  // Taux du fonds euros, saisi en pourcents (« 2,5 »), gardé en décimal.
+  const savedRate = account.euro_fund_rate ?? null;
+  const [euroRate, setEuroRate] = useState(savedRate != null ? fmtNumber(savedRate * 100, { maxDecimals: 2 }) : "");
+  const [abroad, setAbroad] = useState(!!account.abroad);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isLivret = sidebarSection({ envelope_type: envelopeType, asset_class: assetClass || null }) === "livrets";
   const dated = DATED_TYPES.includes(envelopeType);
+  const euroFund = hasEuroFund(envelopeType);
+  const ratePct = euroRate.trim() ? parseAmount(euroRate) : null;
+  const rateInvalid = euroFund && ratePct != null && !(Number.isFinite(ratePct) && ratePct >= 0 && ratePct <= 20);
   const labelInvalid = label.trim() === "";
   const deposits = totalDeposits.trim() ? parseAmount(totalDeposits) : null;
   // En foyer : chez le titulaire, avec l'id qu'il connaît.
@@ -41,7 +57,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || labelInvalid) return;
+    if (busy || labelInvalid || rateInvalid) return;
     setBusy(true);
     setError(null);
     try {
@@ -54,7 +70,12 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         // Livrets edit their balance; investments keep theirs (cash via CashEditor).
         initialBalance: isLivret ? (parseAmount(balance) || 0) : account.initial_balance,
         totalDeposits: deposits != null && Number.isFinite(deposits) ? deposits : null,
+        abroad: abroad && !FRENCH_ONLY.includes(envelopeType),
       });
+      const rate = euroFund && ratePct != null ? Math.round(ratePct * 100) / 10_000 : null;
+      if (euroFund && rate !== savedRate) {
+        await invoke("set_account_euro_rate", { ...target, accountId, rate });
+      }
       if ((account.asset_class ?? "") !== assetClass) {
         await invoke("set_account_asset_class", {
           ...target,
@@ -81,7 +102,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
       footer={
         <div className="pat-sheet-foot">
           <Button variant="ghost" onClick={onClose}>Annuler</Button>
-          <Button variant="primary" type="submit" form="account-edit-form" disabled={busy || labelInvalid}>
+          <Button variant="primary" type="submit" form="account-edit-form" disabled={busy || labelInvalid || rateInvalid}>
             {busy ? "…" : "Enregistrer"}
           </Button>
         </div>
@@ -108,7 +129,7 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
         </div>
         {dated && (
           <Field label={envelopeType === "pee" ? "Date d'adhésion" : "Date d'ouverture"}>
-            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
+            <input className="ui-input" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} data-autofocus={focus === "ouverture" || undefined} />
           </Field>
         )}
         {isLivret && (
@@ -132,10 +153,25 @@ export function AccountEditModal({ account, onClose, onSaved, onCorrectBalance, 
             <AmountInput className="ui-input" value={balance} onChange={(raw) => setBalance(raw)} />
           </Field>
         )}
+        {euroFund && (
+          <Field label="Taux du fonds euros, % par an (optionnel)" error={rateInvalid ? "Entre 0 et 20 %" : undefined}>
+            <input
+              className="ui-input"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="2,5"
+              value={euroRate}
+              onChange={(e) => setEuroRate(e.target.value)}
+            />
+          </Field>
+        )}
         {!isLivret && (
           <Field label="Total versé (optionnel)">
-            <AmountInput className="ui-input" placeholder="Versements cumulés, hors gains" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} />
+            <AmountInput className="ui-input" placeholder="Versements cumulés, hors gains" value={totalDeposits} onChange={(raw) => setTotalDeposits(raw)} data-autofocus={focus === "verse" || undefined} />
           </Field>
+        )}
+        {!FRENCH_ONLY.includes(envelopeType) && (
+          <Check checked={abroad} onChange={setAbroad}>Hors de France</Check>
         )}
         {error && <p className="ui-field-error" role="alert">{error}</p>}
       </form>

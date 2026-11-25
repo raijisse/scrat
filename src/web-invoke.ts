@@ -60,6 +60,7 @@ export function createWebApiInvoke(
     },
     add_profile: (args) => api.addProfile(args.id, args.name, args.color),
     rename_profile: (args) => api.renameProfile(args.profileId, args.name),
+    set_birth_year: (args) => api.setBirthYear(args.profileId, args.birthYear),
     delete_profile: async (args) => {
       const res = await api.deleteProfile(args.profileId);
       if (_currentProfile === args.profileId) {
@@ -77,17 +78,22 @@ export function createWebApiInvoke(
     simulate_per_contribution: (args) => api.simulatePerContribution(_currentProfile, args.householdId, args.extra),
     add_property_update: (args) =>
       api.addPropertyUpdate(_currentProfile, args.propertyId, args.date, args.estimatedValue, args.crd),
-    add_property: (args) => api.addProperty(_currentProfile, args.label, args.purchasePrice, args.owners),
+    add_property: (args) =>
+      api.addProperty(_currentProfile, args.label, args.purchasePrice, args.owners, { purchaseDate: args.purchaseDate, usage: args.usage }),
     get_property_owners: (args) => api.getPropertyOwners(args.profileId || _currentProfile, args.propertyId),
     update_property: (args) =>
-      api.updateProperty(args.profileId || _currentProfile, args.propertyId, args.label, args.purchasePrice, args.owners, args.seen, args.detach),
+      api.updateProperty(args.profileId || _currentProfile, args.propertyId, args.label, args.purchasePrice, args.owners, args.seen, args.detach, {
+        purchaseDate: args.purchaseDate, usage: args.usage,
+      }),
     get_badges: () => api.getBadges(_currentProfile),
     unlock_badge: () => Promise.resolve(false),
     set_ultimate_target: (args) => api.setUltimateTarget(_currentProfile, args.amount, args.targetDate ?? null),
     clear_ultimate_target: () => api.clearUltimateTarget(_currentProfile),
-    set_account_target: (args) => api.setAccountTarget(_currentProfile, args.accountId, args.target),
-    set_projection_interest: (args) => api.setProjectionInterest(_currentProfile, args.enabled, args.rate),
-    set_pace_override: (args) => api.setPaceOverride(_currentProfile, args.accountId, args.month, args.included),
+    set_account_target: (args) => api.setAccountTarget(args.profileId || _currentProfile, args.accountId, args.target),
+    set_projection_interest: (args) => api.setProjectionInterest(args.profileId || _currentProfile, args.enabled, args.rate),
+    set_pace_override: (args) =>
+      api.setPaceOverride(args.profileId || _currentProfile, args.accountId, args.month, args.included, args.rule),
+    set_allocation_targets: (args) => api.setAllocationTargets(args.profileId || _currentProfile, args.targets),
     set_ticker_zones: (args) => api.setTickerZones(args.profileId || _currentProfile, args.ticker, args.zones),
     get_seen_insights: (args) => api.getSeenInsights(args.profileId),
     mark_insights_seen: (args) => api.markInsightsSeen(args.profileId, args.add ?? [], args.remove ?? []),
@@ -95,6 +101,7 @@ export function createWebApiInvoke(
       api.setAccountEnvelope(_currentProfile, args.accountId, args.envelopeType, args.openingDate ?? null),
     set_position_asset_class: (args) =>
       api.setPositionAssetClass(_currentProfile, args.positionId, args.assetClass ?? null),
+    set_account_euro_rate: (args) => api.setAccountEuroRate(args.profileId || _currentProfile, args.accountId, args.rate ?? null),
     set_account_asset_class: (args) =>
       api.setAccountAssetClass(args.profileId || _currentProfile, args.accountId, args.assetClass ?? null),
     set_yearly_targets: (args) => api.setYearlyTargets(_currentProfile, args.archiveYear, args.targets),
@@ -106,7 +113,7 @@ export function createWebApiInvoke(
     delete_account: (args) => api.deleteAccount(args.profileId || _currentProfile, args.accountId),
     add_account: (args) =>
       api.addAccount(
-        _currentProfile,
+        args.profileId || _currentProfile,
         args.label,
         args.envelopeType,
         args.initialBalance,
@@ -123,13 +130,15 @@ export function createWebApiInvoke(
         args.openingDate ?? null,
         args.initialBalance,
         args.totalDeposits ?? null,
+        // Absent : le serveur garde la valeur (un client d'avant ne l'envoie pas).
+        ...((args.abroad === undefined ? [] : [args.abroad]) as [] | [boolean]),
       ),
     get_portfolio: (args) => api.getPortfolio(_currentProfile, args.accountId),
     search_ticker: (args) => api.searchTicker(args.query),
     get_isin: (args) => api.getIsin(args.ticker),
     set_currency: (args) => api.setCurrency(_currentProfile, args.currency),
     apply_operation: (args) =>
-      api.applyOperation(args.profileId || _currentProfile, args.ops, args.replaces ?? [], args.expectedCash ?? null),
+      api.applyOperation(args.profileId || _currentProfile, args.ops, args.replaces ?? [], args.expectedCash ?? null, args.confirms ?? []),
     update_operation: (args) =>
       api.updateOperation(args.profileId || _currentProfile, args.operationId, args.op, args.expectedCash ?? null),
     delete_operation: (args) => api.deleteOperation(args.profileId || _currentProfile, args.operationId),
@@ -149,7 +158,7 @@ export function createWebApiInvoke(
       api.confirmPlanOccurrence(args.profileId || _currentProfile, args.planId, args.date, args.overrides ?? null),
     skip_plan_occurrence: (args) => api.skipPlanOccurrence(args.profileId || _currentProfile, args.planId, args.date),
     unskip_plan_occurrence: (args) => api.unskipPlanOccurrence(args.profileId || _currentProfile, args.planId, args.date),
-    confirm_plan_occurrences: (args) => api.confirmPlanOccurrences(args.profileId || _currentProfile, args.items),
+    confirm_plan_occurrences: (args) => api.confirmPlanOccurrences(args.profileId || _currentProfile, args.items, args.interest ?? []),
     set_household: (args) => api.setHousehold(args.household),
     delete_household: (args) => api.deleteHousehold(args.householdId),
     whoami: () => api.whoami(),

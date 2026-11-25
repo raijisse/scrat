@@ -63,7 +63,7 @@ describe("buildPatrimoine — foyer", () => {
 
   it("impôt latent = celui du serveur (net de sortie 247 342 €, AV, PER et PEE compris)", () => {
     expect(v.exitTax).toBeCloseTo(foyer.net_worth.latent_exit_tax, 1);
-    expect(Math.round(v.total - v.exitTax)).toBe(247342);
+    expect(Math.round(v.total - v.exitTax!)).toBe(247342);
   });
 
   it("vue par classe : même total, réparti espèces / lignes", () => {

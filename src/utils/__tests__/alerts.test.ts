@@ -40,11 +40,14 @@ describe("accountName", () => {
 
 describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   const items = buildInsights(foyer, { today: TODAY, profiles: PROFILES });
+  const byId = (id: string) => items.find((i) => i.id === id)!;
 
+  // Lot A : le PEE de Sam n'a pas de date d'adhésion, une action « À compléter ».
   it("trie ambre d'abord, puis l'information", () => {
     expect(items.map((i) => i.id)).toEqual([
       "ceiling-full:sam:lep",
       "stale:many",
+      "todo-opening:sam:pee",
       "per-deadline",
       "maturity-soon:camille:av",
       "ceiling-near:camille:livret-a",
@@ -70,7 +73,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
 
   // Retour de Régis (14/11/2026) : le rappel reste, en une ligne courte, sans « (TMI 30 %) ».
   it("PER sans plafond renseigné : on rappelle l'échéance et l'impôt en jeu, sans inventer de plafond", () => {
-    expect(t(items[2])).toEqual({
+    expect(t(byId("per-deadline"))).toEqual({
       title: "PER : verser avant le 31 déc. 2026",
       body: "300 € d'impôt en moins pour 1 000 € versés",
       tone: "info",
@@ -80,7 +83,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
 
   // Camille et Sam forment un foyer fiscal à deux : l'abattement annoncé est celui du couple.
   it("échéance assurance-vie à moins de 12 mois : la date une fois, l'abattement du foyer", () => {
-    const s = t(items[3]);
+    const s = t(byId("maturity-soon:camille:av"));
     expect(s.title).toBe("Assurance-vie Linxea de Camille : 8 ans le 1er juin 2027");
     expect(s.body).toBe("Puis abattement de 9 200 €/an sur les gains");
     expect(s.tone).toBe("info");
@@ -90,7 +93,7 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   // le plafond se lisant sur le solde) : l'alerte disait « mars 2028 » quand la
   // fiche du même Livret A annonçait « déc. 2027 » pour le même montant.
   it("livret presque plein : 89,999 % se lit 90 %, avec la date de remplissage", () => {
-    expect(t(items[4])).toEqual({
+    expect(t(byId("ceiling-near:camille:livret-a"))).toEqual({
       title: "Livret A de Camille rempli à 90 %",
       body: "Reste 2 295 € · plein vers déc. 2027",
       tone: "info",
@@ -271,7 +274,9 @@ describe("« vu » des alertes de situation", () => {
 
   it("l'accueil retire les alertes vues, jamais une action attendue", () => {
     const seen = new Set(["ceiling-full:sam:lep", "maturity-soon:camille:av"]);
-    expect(unseenInsights(items, seen).map((i) => i.id)).toEqual(["stale:many", "per-deadline", "ceiling-near:camille:livret-a"]);
+    expect(unseenInsights(items, seen).map((i) => i.id)).toEqual([
+      "stale:many", "todo-opening:sam:pee", "per-deadline", "ceiling-near:camille:livret-a",
+    ]);
     expect(unseenInsights(items, new Set())).toBe(items);
   });
 

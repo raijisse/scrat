@@ -1,5 +1,6 @@
-import { Button, Callout, Card, Glyph, Money } from "../ui";
-import type { PointStep } from "./pointModel";
+import { Avatar, Button, Callout, Card, Glyph, Money } from "../ui";
+import type { ReactNode } from "react";
+import { stepsByPerson, type PointStep } from "./pointModel";
 import { PointActions, PointTop, StepMark } from "./PointChrome";
 import { fmtDate } from "../../utils/format";
 
@@ -9,6 +10,10 @@ interface Props {
   currency: string;
   isFoyer: boolean;
   memberOrder: string[];
+  /** Ordre des étapes (foyer : la personne de l'appareil d'abord). */
+  stepOrder?: string[];
+  /** Lignes ajoutées sous le titre (le bilan de l'année en janvier). */
+  lines?: ReactNode;
   names: (id: string) => string;
   /** Hors ligne, ou lien de partage : la saisie est impossible. */
   offline: boolean;
@@ -24,11 +29,30 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n > 1 ? many : one}`;
 }
 
+/** Foyer : combien de relevés chacun, la personne de l'appareil d'abord (C2). */
+function PersonSplit({ steps, order, memberOrder, names }: { steps: PointStep[]; order: string[]; memberOrder: string[]; names: (id: string) => string }) {
+  const split = stepsByPerson(steps, order);
+  if (split.length < 2) return null;
+  return (
+    <p className="pt-intro-split" aria-label={split.map((x) => `${names(x.profileId)} ${x.count}`).join(", ")}>
+      {split.map((x, i) => (
+        <span key={x.profileId} className="pt-intro-person">
+          {i > 0 && <span className="pt-intro-sep" aria-hidden="true">·</span>}
+          <Avatar name={names(x.profileId)} size={22} variant={memberOrder.indexOf(x.profileId) <= 0 ? "solid" : "soft"} />
+          {names(x.profileId)} <span className="num">{x.count}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /** Intro du point : le mois, ce qu'il y a à mettre à jour, la durée. */
 export function PointIntro({
-  steps, eyebrow, currency, isFoyer, memberOrder, names, offline, reader = false, onStart, onLeave, onRedoAll,
+  steps, eyebrow, currency, isFoyer, memberOrder, stepOrder = memberOrder, names, offline, reader = false, onStart, onLeave, onRedoAll, lines,
 }: Props) {
 
+  // Un relevé par compte : « Sans mouvement » en réunit plusieurs en une étape.
+  const count = steps.reduce((t, s) => t + (s.kind === "quiet" ? s.lines.length : 1), 0);
   if (steps.length === 0) {
     return (
       <>
@@ -39,6 +63,7 @@ export function PointIntro({
           </div>
           <div className="label-micro pt-eyebrow">{eyebrow}</div>
           <h2 className="pt-h1">Tout est à jour</h2>
+          <div className="pt-intro-lines">{lines}</div>
         </div>
         <PointActions>
           <Button variant="secondary" size="lg" onClick={onRedoAll} disabled={offline}>
@@ -66,7 +91,13 @@ export function PointIntro({
       />
       <div className="pt-body">
         <div className="label-micro pt-eyebrow">{eyebrow}</div>
-        <h2 className="pt-h1">{plural(steps.length, "relevé à faire", "relevés à faire")}</h2>
+        <h2 className="pt-h1">{plural(count, "relevé à faire", "relevés à faire")}</h2>
+        {/* Lignes sous le titre, une par sujet : la répartition du foyer, le
+            bilan de l'année écoulée (janvier). */}
+        <div className="pt-intro-lines">
+          {isFoyer && <PersonSplit steps={steps} order={stepOrder} memberOrder={memberOrder} names={names} />}
+          {lines}
+        </div>
         {offline && (
           <Callout tone="warn" icon="alert">
             {reader ? "Lien de partage : lecture seule." : "Hors ligne : la saisie reprendra quand le serveur sera joignable."}
@@ -80,7 +111,13 @@ export function PointIntro({
                 <span className="pt-item-text">
                   <span className="pt-item-label">{s.label}</span>
                   <span className="pt-item-sub">
-                    {s.kind === "property" ? (
+                    {s.kind === "quiet" ? (
+                      <>
+                        {s.lines.map((l) => l.label).join(" · ")}
+                        {" · "}
+                        <Money value={s.value} decimals={2} currency={currency} />
+                      </>
+                    ) : s.kind === "property" ? (
                       <>{s.lastDate ? `au ${fmtDate(s.lastDate)}` : "jamais mis à jour"}</>
                     ) : (
                       <>

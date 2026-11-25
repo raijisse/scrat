@@ -62,13 +62,16 @@ export const DEMO_PLANS: DemoPlan[] = [
 
 /** Un bien SANS prêt relevé chaque mois le 28, au lendemain de l'échéance : le
  *  CRD ne baisse qu'à l'échéance (incident du 12/11/2026). Faire le point le
- *  propose avec son dernier CRD tel quel, et le lien pour ajouter le prêt. */
+ *  propose avec son dernier CRD tel quel, et le lien pour ajouter le prêt.
+ *  Loué, acheté en 2018 : sa plus-value compte dans le net de sortie. */
 export const DEMO_PROPERTIES: DemoProperty[] = [
   {
     id: "demo-studio-annecy",
     label: "Studio Annecy",
-    purchase_price: 168_000,
+    purchase_price: 140_000,
     share: 1,
+    purchase_date: "2018-03-01",
+    usage: "locatif",
     owners: ["camille"],
     statements: [
       { date: "2026-05-28", estimated_value: 186_000, crd: 121_846.12 },
@@ -79,6 +82,13 @@ export const DEMO_PROPERTIES: DemoProperty[] = [
       { date: "2026-10-28", estimated_value: 187_000, crd: 118_762.22 },
     ],
   },
+];
+
+/** L'acompte LVMH de décembre 2026 sur le CTO de Sam (5,50 € brut × 3 parts) :
+ *  il tombe après le dernier relevé du compte ; faire le point le reconnaît,
+ *  net du PFU, au lieu de le compter comme un versement (S4). */
+export const DEMO_DIVIDENDS: DemoSeed["dividends"] = [
+  { profile_id: "sam", account_id: "cto", ticker: "MC.PA", date: "2026-12-02", amount: 16.5 },
 ];
 
 /** Charge les données à part du bundle principal (un chunk par profil). */
@@ -96,5 +106,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
     loans: DEMO_LOANS,
     plans: DEMO_PLANS,
     properties: DEMO_PROPERTIES,
+    dividends: DEMO_DIVIDENDS,
   };
 }

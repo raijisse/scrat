@@ -18,6 +18,8 @@ import { useIsPhone } from "../platform";
 import { useReviewReminder } from "../utils/reviewReminder";
 import { useIsReader } from "../utils/access";
 import { useLegacyZoneMigration } from "../utils/useLegacyZoneMigration";
+import { interestDues } from "../utils/interestDues";
+import { localIsoDate } from "../utils/dates";
 import "./AppShell.css";
 
 /**
@@ -28,7 +30,7 @@ import "./AppShell.css";
  * retour en haut par la barre d'état et la restauration du défilement.
  */
 export function AppShell() {
-  const { accounts, entries, properties, propertyUpdates, reload, offlineNoData, dueOccurrences = [] } = useAppData();
+  const { accounts, entries, properties, propertyUpdates, reload, offlineNoData, dueOccurrences = [], operations } = useAppData();
   const isPhone = useIsPhone();
   const reader = useIsReader();
   const { pathname, hash } = useLocation();
@@ -47,7 +49,10 @@ export function AppShell() {
   );
 
   // Échéances à confirmer : pastille de l'Accueil (rien pour un lien de partage ; une échéance déjà dans un relevé se passe, ne se confirme pas).
-  const dueCount = reader ? 0 : dueOccurrences.filter((d) => !d.covered_by).length;
+  // Avec les intérêts de l'année passée des livrets, dès le 1er janvier (S2).
+  const dueCount = reader
+    ? 0
+    : dueOccurrences.filter((d) => !d.covered_by).length + interestDues({ accounts, entries, operations }, localIsoDate(new Date(today))).length;
 
   // ⌘K / Ctrl+K ouvre/ferme la palette.
   useEffect(() => {

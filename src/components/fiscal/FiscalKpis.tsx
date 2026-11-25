@@ -8,7 +8,8 @@ interface Props {
   year: string;
   currency: string;
   gross: number;
-  latentTax: number;
+  /** null : un versé inconnu, « — ». */
+  latentTax: number | null;
   /** « PEA 1 103 € · CTO 749 € ». */
   taxByType: RichParts;
   per: PerModel | null;
@@ -43,13 +44,16 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
           <Money value={per.deductible} currency={currency} /> versés sur le PER
         </>
       ),
-      info: `Versements déductibles × TMI ${fmtPct(per.tmi ?? 0, { ratio: true, decimals: 0 })}, hors décote, plafonnement du quotient familial et contribution sur les hauts revenus.`,
+      // Le serveur calcule l'impôt avec et sans les versements (barème, plafonnement du quotient familial, décote).
+      info: `Impôt ${per.units.length > 1 ? "de chacun" : "du foyer"} avec et sans les versements déductibles, ${per.tmi != null ? `TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}` : "TMI de chacun"}. Hors contribution sur les hauts revenus.`,
     };
 
   // Le rappel « plafond non renseigné » ne vit qu'ici, en haut de la page ;
   // la carte PER ne le redit pas.
   let room: { value: ReactNode; sub: ReactNode; info?: string };
   if (!per) room = { value: DASH, sub: "plafond lié au foyer fiscal" };
+  // LF 2026 : plus de déduction à 70 ans.
+  else if (per.allClosed) room = { value: DASH, sub: "70 ans et plus" };
   else if (per.remaining == null)
     room = {
       value: DASH,
@@ -70,7 +74,7 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
       <KpiTile
         className="ui-span-3"
         label="Valeur nette de sortie"
-        value={<Money value={gross - latentTax} currency={currency} />}
+        value={latentTax == null ? DASH : <Money value={gross - latentTax} currency={currency} />}
         info="Ce qui resterait si tout était retiré aujourd'hui, impôt latent déduit."
         sub={
           <>
@@ -81,8 +85,8 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
       <KpiTile
         className="ui-span-3"
         label="Impôt latent"
-        value={<Money value={latentTax} currency={currency} />}
-        sub={taxByType.length ? <RichText parts={taxByType} currency={currency} /> : "aucun gain imposable"}
+        value={latentTax == null ? DASH : <Money value={latentTax} currency={currency} />}
+        sub={latentTax == null ? "versé inconnu" : taxByType.length ? <RichText parts={taxByType} currency={currency} /> : "aucun gain imposable"}
       />
       <KpiTile className="ui-span-3" label={`Impôt évité en ${year}`} value={saved.value} sub={saved.sub} info={saved.info} />
       <KpiTile className="ui-span-3" label="PER déductible restant" value={room.value} sub={room.sub} info={room.info} />

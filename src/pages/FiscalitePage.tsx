@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, useScope } from "../ScopeContext";
 import { useIsPhone } from "../platform";
@@ -9,20 +10,22 @@ import { fmtNumber, fmtPct } from "../utils/format";
 import { useMoney } from "../utils/money";
 import { useWritesLocked } from "../utils/offline";
 import type { DashboardData, Household } from "../types";
-import { HouseholdModal } from "../components/HouseholdModal";
+import { HouseholdModal, type HouseholdFocus } from "../components/HouseholdModal";
 import { PrivacyToggle } from "../components/PrivacyToggle";
 import { Button, Card, CardHeader, InsightList, PageHeader } from "../components/ui";
 import { CeilingsCard } from "../components/fiscal/CeilingsCard";
+import { DeclarationCard } from "../components/fiscal/DeclarationCard";
 import { DeadlinesCard } from "../components/fiscal/DeadlinesCard";
 import { ExitTaxCard } from "../components/fiscal/ExitTaxCard";
 import { FiscalKpis } from "../components/fiscal/FiscalKpis";
 import { FoyerSummaryCard, HouseholdSharesCard } from "../components/fiscal/HouseholdCards";
 import { PerTaxCard } from "../components/fiscal/PerTaxCard";
 import {
-  ceilingRows, deadlines, exitTax, exitTaxByType, householdShares, notOpened,
+  ceilingRows, deadlines, declarationModel, exitTax, exitTaxByType, householdShares, notOpened, ownerOf,
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
-import { FISCALITE_CARD } from "../components/shell/routes";
+import { FISCALITE_CARD, readFoyerField } from "../components/shell/routes";
+import { householdOf, isSeparate, partsLabel, unitOf } from "../utils/foyerFiscal";
 import "../components/fiscal/fiscal.css";
 
 const EMPTY_PROJECTION: DashboardData["projection"] = { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null };
@@ -41,6 +44,8 @@ export function FiscalitePage() {
   const offline = useWritesLocked();
   const money = useMoney();
   const [editing, setEditing] = useState(false);
+  const [focus, setFocus] = useState<HouseholdFocus | undefined>(undefined);
+  const [params, setParams] = useSearchParams();
   const today = todayLocalIso();
   const year = today.slice(0, 4);
 
@@ -50,9 +55,11 @@ export function FiscalitePage() {
     const p = profiles.find((x) => x.id === profileId);
     return p ? [{ id: p.id, name: p.name }] : [];
   }, [isFoyer, scopeMembers, profiles, profileId]);
-  const household: Household | null = isFoyer
-    ? scopeHousehold
-    : households.find((h) => h.declarants.some((d) => d.profile_id === profileId)) ?? null;
+  // Le foyer (déclarants, vue Foyer) et le foyer fiscal affiché : le foyer
+  // lui-même, sauf en vue profil d'un couple en couple (le sien seul).
+  const foyer: Household | null = isFoyer ? scopeHousehold : householdOf(households, profileId);
+  const household: Household | null = isFoyer ? foyer : unitOf(households, profileId);
+  const separate = !!foyer && isSeparate(foyer);
   const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
 
   const data: FiscalData = {
@@ -77,30 +84,57 @@ export function FiscalitePage() {
   const items = deadlines(data, members, today, isFoyer);
   const hasPer = data.accounts.some((a) => a.envelope_type === "per") || !!household;
   const tl = timeline(items, today, hasPer);
+  const declaration = declarationModel(data, household, members, profiles, today);
   const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles, profileId: profileId || undefined });
   // « Tout voir » garde tout ; ouvrir une alerte ici la retire aussi de l'accueil.
   const { markSeen } = useSeenInsights();
   // La tuile reprend l'impôt calculé par le serveur ; le tableau le détaille.
-  const latentTax = netWorth?.latent_exit_tax ?? exit.totalTax;
+  // Versé inconnu sur un compte : « — », jamais un total partiel.
+  const latentTax = exit.unknown ? null : netWorth?.latent_exit_tax ?? exit.totalTax;
 
   const income = household?.declarants.reduce((t, d) => t + d.taxable_income, 0) ?? 0;
   // Espaces insécables dans chaque morceau : la ligne ne se coupe qu'aux « · ».
   const keep = (s: string) => s.replace(/ /g, " ");
+  const tmiText = (t: number) => fmtPct(t, { ratio: true, decimals: 0 });
   const eyebrow = (isFoyer && household
     ? [
         `Foyer ${joinNames(members.map((m) => m.name))}`,
-        `${fmtNumber(household.parts)} parts`,
+        separate ? "en couple" : partsLabel(household.parts, fmtNumber),
         income > 0 && `revenus ${money(income, currency, { text: true })}`,
-        per?.tmi != null && `TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}`,
+        // En couple : la TMI de chacun ; sinon celle du foyer.
+        separate
+          ? per?.units.filter((u) => u.tmi != null).map((u) => `${u.name} TMI ${tmiText(u.tmi!)}`).join(" · ")
+          : per?.tmi != null && `TMI ${tmiText(per.tmi)}`,
       ]
-    : [members[0]?.name, household ? household.label : "aucun foyer fiscal", household && `${fmtNumber(household.parts)} parts`]
+    : [
+        members[0]?.name,
+        foyer ? foyer.label : "aucun foyer fiscal",
+        separate && "en couple",
+        household && partsLabel(household.parts, fmtNumber),
+      ]
   )
     .filter((s): s is string => !!s)
     .map(keep)
     .join(" · ");
 
   // Le foyer est global (pas un profil) : modifiable aussi en vue foyer, pas hors ligne.
-  const openEditor = offline ? undefined : () => setEditing(true);
+  const openEditor = offline ? undefined : () => { setFocus(undefined); setEditing(true); };
+
+  // ?foyer=revenus|plafond&qui= (alertes « À compléter », « Avis d'impôt ») :
+  // la feuille s'ouvre sur le champ ; le paramètre part en replace avant.
+  const asked = readFoyerField(params);
+  useEffect(() => {
+    if (!asked || !everLoaded) return;
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("foyer");
+      next.delete("qui");
+      return next;
+    }, { replace: true });
+    if (offline) return;
+    setFocus({ field: asked.field, profileId: asked.profileId });
+    setEditing(true);
+  }, [asked?.field, asked?.profileId, everLoaded, offline, setParams]);
   const myFoyer = !isFoyer ? foyers.find((h) => h.declarants.some((d) => d.profile_id === profileId)) : undefined;
 
   if (!everLoaded) {
@@ -136,6 +170,8 @@ export function FiscalitePage() {
         householdWide={!isFoyer && (household?.declarants.length ?? 0) > 1}
       />
 
+      {declaration && <DeclarationCard model={declaration} currency={currency} />}
+
       <div className="ui-grid ui-grid--eqh ui-grid--split">
         <CeilingsCard
           className="ui-span-7"
@@ -155,7 +191,7 @@ export function FiscalitePage() {
         {isFoyer && members.length > 1 ? (
           <HouseholdSharesCard
             className="ui-span-5"
-            rows={householdShares(data, members, household, year)}
+            rows={householdShares(data, members, foyer, year)}
             propertyLabel={propertyRowLabel(data)}
             year={year}
             currency={currency}
@@ -163,7 +199,8 @@ export function FiscalitePage() {
         ) : (
           <FoyerSummaryCard
             className="ui-span-5"
-            household={household}
+            household={foyer}
+            unit={household}
             per={per}
             names={name}
             currency={currency}
@@ -181,8 +218,10 @@ export function FiscalitePage() {
       {editing && (
         <HouseholdModal
           profiles={profiles}
-          household={household}
+          household={foyer}
           preselect={members.map((m) => m.id)}
+          focus={focus}
+          ctoHolders={data.accounts.filter((a) => a.envelope_type === "cto").map((a) => ownerOf(a.id, members))}
           onClose={() => setEditing(false)}
           onSaved={() => void reload()}
         />

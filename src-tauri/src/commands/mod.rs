@@ -19,7 +19,7 @@ use chrono::{Datelike, Local, NaiveDate};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 
-use portfolio::{Portfolio, build_portfolio_from_cache};
+use portfolio::{Portfolio, build_portfolio};
 use crate::web_server::Scope;
 
 fn se(e: StorageError) -> String { e.to_string() }
@@ -113,6 +113,15 @@ impl HistoryParts {
     /// Pur : `prices` = clôtures et dividendes des lignes détenues,
     /// `portfolio_values` = valeur du jour de chaque compte à positions.
     pub fn compute(data: &AppData, prices: &PriceHistory, portfolio_values: &HashMap<String, f64>, today: NaiveDate) -> Self {
+        // Cours saisis des lignes sans cotation : des clôtures pour la courbe,
+        // sur une copie (le cache des cours est public, ils n'y vont jamais).
+        let typed;
+        let prices = if data.manual_quotes.is_empty() {
+            prices
+        } else {
+            typed = prices.with_manual(&data.manual_quotes);
+            &typed
+        };
         let (history, period_perf, account_history) = crate::history::compute_history(data, prices, portfolio_values, today);
         let dividends_received = crate::history::compute_dividends(data, prices);
         let account_returns = crate::history::account_returns(data, &account_history, today);
@@ -145,7 +154,7 @@ pub struct DashboardInputs {
     /// (vide si illisible).
     pub households: Vec<Household>,
     /// Données des déclarants des foyers du profil.
-    pub declarants: HashMap<String, AppData>,
+    pub declarants: crate::tax::Declarants,
     /// Échéances dues, proposées sur le cache des clôtures.
     pub due: Vec<crate::plans::DueOccurrence>,
 }
@@ -174,7 +183,7 @@ pub fn build_portfolios(data: &AppData, quotes: &HashMap<String, quotes::QuoteDa
             .cloned()
             .collect();
         if !positions.is_empty() {
-            let portfolio = build_portfolio_from_cache(positions, quotes, &data.currency);
+            let portfolio = build_portfolio(positions, quotes, &data.manual_quotes, &data.currency);
             portfolios.insert(account.id.clone(), portfolio);
         }
     }
@@ -416,32 +425,25 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
     let mut net_worth = compute_net_worth(&data, &portfolio_values, today);
 
-    let allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
+    let mut allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
+    allocation.rebalance = crate::allocation::rebalance(&data, &portfolios, &gain_by_account);
 
     // Foyers fiscaux : seulement ceux dont ce profil est déclarant. Le fichier
     // est global à l'instance ; sans ce filtre, le payload d'un profil exposait
     // les revenus imposables des autres foyers (le front n'utilise que les siens).
     let households: Vec<Household> = in_profile_households(&all_households, &profile).into_iter().cloned().collect();
-    let in_households = |id: &str| households.iter().any(|h| h.id == id);
     let year = today.year();
-    let tax_savings: Vec<_> = all_households
-        .iter()
-        .filter(|h| in_households(&h.id))
-        .map(|h| crate::tax::compute_tax_saving(h, &declarants, year))
-        .collect();
-    let ceiling_status: Vec<_> = all_households
-        .iter()
-        .filter(|h| in_households(&h.id))
-        .map(|h| crate::tax::ceiling_status(h, &declarants, year))
-        .collect();
+    // Foyers fiscaux du profil : son foyer marié, ou le sien seul en couple
+    // (foyer_fiscal.rs). La vue foyer réunit ceux de chaque membre.
+    let units: Vec<Household> = households.iter().filter_map(|h| crate::foyer_fiscal::unit_of(h, &profile)).collect();
+    let tax_savings: Vec<_> = units.iter().map(|u| crate::tax::compute_tax_saving(u, &declarants, year)).collect();
+    let ceiling_status: Vec<_> = units.iter().map(|u| crate::tax::ceiling_status(u, &declarants, year)).collect();
 
-    // TMI du foyer du profil (PER : versements déduits imposés au barème à la sortie).
-    let tmi = households
-        .first()
-        .and_then(|h| tax_savings.iter().find(|s| s.household_id == h.id))
-        .filter(|s| s.complete)
-        .map(|s| s.marginal_rate);
-    net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data, &gain_by_account, &matured, tmi);
+    // TMI du foyer fiscal du profil (PER : versements déduits imposés au barème à la sortie).
+    let tmi = tax_savings.first().filter(|s| s.complete).map(|s| s.marginal_rate);
+    // Comptes, puis plus-value des biens (résidence secondaire, locatif).
+    net_worth.latent_exit_tax = crate::exit_tax::latent_exit_tax(&data, &gain_by_account, &matured, tmi)
+        + crate::exit_tax::property_exit_tax(&data, today).values().sum::<f64>();
 
     DashboardData {
         accounts: data.accounts.clone(),
@@ -491,10 +493,11 @@ mod tests {
             parts: members.len() as f64,
             declarants: members
                 .iter()
-                .map(|p| Declarant { profile_id: (*p).into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: None })
+                .map(|p| Declarant { profile_id: (*p).into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: None, ..Default::default() })
                 .collect(),
             mutualize_ceilings: false,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            ..Default::default()
         }
     }
 
@@ -509,7 +512,7 @@ mod tests {
         let dir = TempDir::new("assemble-pure");
         let s = JsonStore::new(dir.path());
         for id in ["eva", "regis", "bianca"] {
-            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
         }
         let pea = ops::add_account(&s, "eva", "PEA".into(), EnvelopeType::Pea, 1000.0, 0.0, None, Some(1000.0)).unwrap();
         let per = ops::add_account(&s, "eva", "PER".into(), EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
@@ -532,16 +535,51 @@ mod tests {
         assert_eq!(first["tax_savings"].as_array().unwrap().len(), 1);
         assert_eq!(first["tax_savings"][0]["total_deductible"], 3000.0);
         assert_eq!(first["ceiling_status"][0]["household_id"], "couple");
+        assert!(first["households"][0].get("status").is_none(), "mariés ou pacsés : statut par défaut, non écrit");
         // Sans cours ni historique : la ligne est valorisée à son coût.
         assert_eq!(first["portfolios"][pea.id.as_str()]["total_value"], 1000.0);
         assert_eq!((first["plans"].as_array().unwrap().len(), first["due_occurrences"].as_array().unwrap().len()), (0, 0));
+    }
+
+    /// En couple : le profil reçoit son foyer fiscal seul (ses parts, sa TMI,
+    /// son plafond sans mutualisation) ; le foyer, lui, reste entier.
+    #[test]
+    fn a_cohabiting_profile_gets_its_own_tax_household() {
+        let dir = TempDir::new("dashboard-cohabiting");
+        let s = JsonStore::new(dir.path());
+        for id in ["eva", "regis"] {
+            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
+        }
+        let per = ops::add_account(&s, "eva", "PER".into(), EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
+        ops::add_entry(&s, "eva", per.id.clone(), d("2026-06-30"), 1000.0, 1000.0, true).unwrap();
+        let mut h = household("couple", &["eva", "regis"]);
+        h.declarants[0].taxable_income = 20_000.0;
+        h.declarants[1].taxable_income = 60_000.0;
+        h.declarants[1].children = Some(1);
+        h.mutualize_ceilings = true;
+        h.status = crate::storage::CoupleStatus::Cohabiting;
+        ops::set_household(&s, h).unwrap();
+
+        let today = d("2026-11-12");
+        let eva = serde_json::to_value(assemble_dashboard(frozen_inputs(&s, "eva", today), today)).unwrap();
+        assert_eq!(eva["households"][0]["status"], "cohabiting");
+        assert_eq!(eva["households"][0]["declarants"].as_array().unwrap().len(), 2);
+        assert_eq!(eva["tax_savings"].as_array().unwrap().len(), 1);
+        assert_eq!(eva["tax_savings"][0]["household_id"], "couple/eva");
+        assert_eq!(eva["tax_savings"][0]["marginal_rate"], 0.11);
+        assert_eq!(eva["tax_savings"][0]["total_deductible"], 1000.0);
+        assert_eq!(eva["ceiling_status"][0]["mutualized"], false);
+        let regis = serde_json::to_value(assemble_dashboard(frozen_inputs(&s, "regis", today), today)).unwrap();
+        assert_eq!(regis["tax_savings"][0]["household_id"], "couple/regis");
+        assert_eq!(regis["tax_savings"][0]["marginal_rate"], 0.30);
+        assert_eq!(regis["tax_savings"][0]["total_deductible"], 0.0);
     }
 
     #[test]
     fn the_dashboard_lists_plans_and_their_due_dates_with_the_proposal() {
         let dir = TempDir::new("dashboard-plans");
         let s = JsonStore::new(dir.path());
-        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::replace_data(&s, "eva", crate::storage::contract::rich_data()).unwrap();
         let mut prices = PriceHistory::default();
         prices.merge_prices("CW8.PA", [(d("2026-01-30"), 50.0), (d("2026-04-29"), 60.0)].into_iter().collect());

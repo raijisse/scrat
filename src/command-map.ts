@@ -1,6 +1,6 @@
 import type {
-  AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields,
-  PlanOverrides, PropertyOwner, PropertySeen,
+  AllocationTarget, AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, InterestItem, LoanFields, LoanTarget, Op,
+  PaceRule, PlanFields, PlanOverrides, PropertyFacts, PropertyOwner, PropertySeen,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -27,6 +27,8 @@ export interface CommandMap {
   add_profile: { id: string; name: string; color: string };
   /** Display name only — the id never changes. */
   rename_profile: { profileId: string; name: string };
+  /** Année de naissance (Réglages › Profils) ; null l'efface. */
+  set_birth_year: { profileId: string; birthYear: number | null };
   /** Server moves the folder to a dated trash; refuses the last profile. */
   delete_profile: { profileId: string };
 
@@ -54,6 +56,8 @@ export interface CommandMap {
   /** `profileId` : le titulaire en vue foyer ; le profil courant sinon. */
   delete_account: { profileId?: string; accountId: string };
   add_account: {
+    /** Le titulaire (vue foyer) ; sinon le profil ouvert. */
+    profileId?: string;
     label: string;
     envelopeType: EnvelopeType;
     initialBalance: number;
@@ -69,10 +73,17 @@ export interface CommandMap {
     openingDate?: string | null;
     initialBalance: number;
     totalDeposits?: number | null;
+    /** Compte hors de France (3916) ; absent : inchangé. */
+    abroad?: boolean;
   };
-  set_account_target: { accountId: string; target: number };
-  set_projection_interest: { enabled: boolean; rate: number };
-  set_pace_override: { accountId: string; month: string; included: boolean };
+  /** profileId : le titulaire (vue foyer) ; sinon le profil ouvert. */
+  set_account_target: { profileId?: string; accountId: string; target: number };
+  /** profileId : le titulaire (vue foyer) ; sinon le profil ouvert. */
+  set_projection_interest: { profileId?: string; enabled: boolean; rate: number };
+  /** `rule` : choix fait à la main sur un mois repéré (chaque mois, chaque année, une fois). */
+  set_pace_override: { profileId?: string; accountId: string; month: string; included: boolean; rule?: PaceRule };
+  /** Allocation cible du profil, remplacée en entier ; `targets: []` l'efface. */
+  set_allocation_targets: { profileId?: string; targets: AllocationTarget[] };
   /** Zones d'un ticker pour le profil ; `zones: []` les efface (table par défaut). */
   set_ticker_zones: { profileId?: string; ticker: string; zones: ZoneWeight[] };
   /** Alertes « À surveiller » déjà ouvertes par une personne : clé → date. */
@@ -90,10 +101,12 @@ export interface CommandMap {
     openingDate?: string | null;
   };
   set_account_asset_class: { profileId?: string; accountId: string; assetClass?: AssetClass | null };
+  /** Taux annuel du fonds euros d'une AV ou d'un PER, en décimal ; null : aucun. */
+  set_account_euro_rate: { profileId?: string; accountId: string; rate: number | null };
 
   // properties : un bien commun = une copie par propriétaire, reliées par le
   // libellé normalisé ; le serveur tient toutes les copies en une écriture.
-  add_property: { label: string; purchasePrice: number; owners: PropertyOwner[] };
+  add_property: { label: string; purchasePrice: number; owners: PropertyOwner[] } & PropertyFacts;
   /** Copies du bien (quote-parts) et profils qui peuvent en être propriétaires. */
   get_property_owners: { profileId?: string; propertyId: string };
   /** Libellé et prix dans chaque copie s'ils changent ; un propriétaire ajouté reçoit une copie
@@ -101,7 +114,7 @@ export interface CommandMap {
    *  `detach` : « ce n'est pas le même bien », seule la copie du profil est renommée. */
   update_property: {
     profileId?: string; propertyId: string; label: string; purchasePrice: number; owners: PropertyOwner[]; seen: PropertySeen; detach?: boolean;
-  };
+  } & PropertyFacts;
   add_property_update: {
     propertyId: string;
     date: string;
@@ -135,7 +148,8 @@ export interface CommandMap {
   // serveur. `profileId` : le titulaire (vue foyer) ; profil courant sinon.
   /** `replaces` : opérations défaites dans la même écriture (étape refaite).
    *  `expectedCash` : espèces vues par le client ; périmées → 409. */
-  apply_operation: { profileId?: string; ops: Op[]; replaces?: string[]; expectedCash?: number | null };
+  /** `confirms` : échéances du même profil confirmées d'abord, dans la même écriture (Faire le point). */
+  apply_operation: { profileId?: string; ops: Op[]; replaces?: string[]; expectedCash?: number | null; confirms?: ConfirmItem[] };
   update_operation: { profileId?: string; operationId: string; op: Op; expectedCash?: number | null };
   delete_operation: { profileId?: string; operationId: string };
 
@@ -163,7 +177,8 @@ export interface CommandMap {
   /** « Annuler » après « Pas cette fois » : l'échéance redevient due. */
   unskip_plan_occurrence: { profileId?: string; planId: string; date: string };
   /** « Tout confirmer » : une requête, tout ou rien (foyer : `items[].profile_id`). */
-  confirm_plan_occurrences: { profileId?: string; items: ConfirmItem[] };
+  /** `interest` : intérêts de fin d'année des livrets, dans la même écriture (S2). */
+  confirm_plan_occurrences: { profileId?: string; items: ConfirmItem[]; interest?: InterestItem[] };
 
   // tax / households
   set_household: { household: Household };
@@ -195,6 +210,7 @@ export const WEB_COMMANDS = [
   "set_current_profile",
   "add_profile",
   "rename_profile",
+  "set_birth_year",
   "delete_profile",
   "get_all_data",
   "export_data",
@@ -208,6 +224,7 @@ export const WEB_COMMANDS = [
   "set_account_target",
   "set_projection_interest",
   "set_pace_override",
+  "set_allocation_targets",
   "set_ticker_zones",
   "get_seen_insights",
   "mark_insights_seen",
@@ -215,6 +232,7 @@ export const WEB_COMMANDS = [
   "set_currency",
   "set_account_envelope",
   "set_account_asset_class",
+  "set_account_euro_rate",
   "add_property",
   "get_property_owners",
   "update_property",

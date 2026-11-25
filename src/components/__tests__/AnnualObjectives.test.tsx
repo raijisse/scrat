@@ -16,7 +16,7 @@ const history = {
   "livret-a": [{ date: "2025-06-01", total: 20000 }, { date: "2026-11-10", total: 21000 }],
 };
 const summary = (accs = accounts) => annualObjectives({ accounts: accs, entries: [], account_history: history }, 2026);
-const canWrite = { canWrite: true, reason: null, chooseLabel: "Choisir le profil", chooseProfile: vi.fn() } as const;
+const canWrite = { canWrite: true, reason: null } as const;
 
 beforeEach(() => {
   invokeMock.mockReset();
@@ -62,22 +62,31 @@ describe("AnnualObjectives", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it("foyer : pas d'édition sur place, « Modifier » ouvre le profil du compte", () => {
-    const chooseProfile = vi.fn();
+  it("foyer : l'objectif s'écrit chez le titulaire du compte, sans quitter le foyer", async () => {
+    const onChanged = vi.fn();
     const foyerAccounts = accounts.map((a) => ({ ...a, id: `sam:${a.id}` })) as Account[];
     const s = annualObjectives({ accounts: foyerAccounts, entries: [], account_history: { "sam:pea": history.pea } }, 2026);
-    render(
+    const view = (reason: "foyer" | "offline") => (
       <AnnualObjectives
         summary={s}
         year={2026}
         currency="EUR"
-        onChanged={vi.fn()}
-        write={{ canWrite: false, reason: "foyer", chooseLabel: "Choisir le profil", chooseProfile }}
+        onChanged={onChanged}
+        write={{ canWrite: false, reason }}
         owner={() => ({ name: "Sam", first: false })}
-      />,
+      />
     );
+    const { rerender } = render(view("foyer"));
+    fireEvent.click(screen.getByLabelText("Modifier l'objectif PEA"));
+    const input = screen.getByLabelText("Objectif PEA");
+    fireEvent.change(input, { target: { value: "30 000" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_account_target", { profileId: "sam", accountId: "pea", target: 30000 }),
+    );
+    expect(onChanged).toHaveBeenCalled();
+    // Hors ligne, même en foyer : rien à modifier.
+    rerender(view("offline"));
     expect(screen.queryByLabelText("Modifier l'objectif PEA")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Choisir le profil pour modifier l'objectif PEA"));
-    expect(chooseProfile).toHaveBeenCalledWith("sam");
   });
 });

@@ -114,8 +114,18 @@ describe("decompose — chiffres de model.py", () => {
     expect(b.interetsLivrets).toBeCloseTo(783.6, 2);
     expect(Math.abs(b.residu)).toBeLessThan(1e-6);
     expect(b.addedAccountIds.sort()).toEqual(["camille:ldds", "sam:lep"]);
-    // Barre du héros : 20 754 + 16 853 + 11 319 = 48 926, à l'euro.
-    expect(splitParts(b)).toEqual({ epargne: 20754, ajoutes: 16853, valorisation: 11319, delta: 48926 });
+    // Barre du héros : 14 544 + 6 210 + 16 853 + 11 319 = 48 926, à l'euro.
+    expect(splitParts(b)).toEqual({ epargne: 14544, pret: 6210, ajoutes: 16853, valorisation: 11319, delta: 48926 });
+  });
+
+  it("« Épargne versée » = versements nets sur les comptes, sans le capital remboursé du prêt", () => {
+    const b = decompose(foyer, "2026-01-01", TODAY);
+    expect(b.epargne).toBeCloseTo(b.versements, 6);
+    expect(b.epargne).toBeCloseTo(14544, 2);
+    expect(b.capitalRembourse).toBeCloseTo(6210, 2);
+    // Le remboursé de chaque copie de bien (une par propriétaire, à sa quote-part).
+    expect(b.perProperty.reduce((t, p) => t + p.rembourse, 0)).toBeCloseTo(b.capitalRembourse, 6);
+    expect(b.perProperty.map((p) => p.propertyId.split(":")[0]).sort()).toEqual(["camille", "sam"]);
   });
 
   it("un bien qui entre dans le suivi pendant la période est un ajout", () => {
@@ -213,7 +223,7 @@ describe("periodLead", () => {
 
 describe("narrative — la phrase récit", () => {
   const text = (b: Parameters<typeof narrative>[0], lead = "En octobre") => richToText(narrative(b, lead), money);
-  const z = { epargne: 0, ajoutes: 0, valorisation: 0, residu: 0, delta: 0 };
+  const z = { epargne: 0, capitalRembourse: 0, ajoutes: 0, valorisation: 0, residu: 0, delta: 0 };
 
   it("épargne et effet marché (Camille, octobre)", () => {
     const b = decompose(camille, "2026-10-01", "2026-11-01");
@@ -230,7 +240,7 @@ describe("narrative — la phrase récit", () => {
   it("comptes ajoutés au suivi : ni épargne ni gain, et dit comme tel", () => {
     const b = decompose(foyer, "2026-01-01", TODAY);
     expect(text(b, "Depuis le 1er janvier")).toBe(
-      "Depuis le 1er janvier, ton patrimoine a pris +48 926 € : 20 754 € épargnés, 16 853 € de comptes ajoutés au suivi et 11 319 € d'effet marché.",
+      "Depuis le 1er janvier, ton patrimoine a pris +48 926 € : 14 544 € épargnés, 6 210 € de prêt remboursé, 16 853 € de comptes ajoutés au suivi et 11 319 € d'effet marché.",
     );
   });
 
@@ -246,6 +256,13 @@ describe("narrative — la phrase récit", () => {
   it("une seule cause", () => {
     expect(text({ ...z, epargne: 927, delta: 927 })).toBe("En octobre, ton patrimoine a pris +927 €, entièrement épargnés.");
     expect(text({ ...z, valorisation: 161, delta: 161 })).toBe("En octobre, ton patrimoine a pris +161 €, entièrement d'effet marché.");
+    expect(text({ ...z, capitalRembourse: 953, delta: 953 })).toBe("En octobre, ton patrimoine a pris +953 €, entièrement du prêt remboursé.");
+  });
+
+  it("le prêt remboursé est dit à part de l'épargne versée", () => {
+    expect(text({ ...z, epargne: 600, capitalRembourse: 953, valorisation: 120, delta: 1673 })).toBe(
+      "En octobre, ton patrimoine a pris +1 673 € : 600 € épargnés, 953 € de prêt remboursé et 120 € d'effet marché.",
+    );
   });
 
   it("rien n'a bougé", () => {
@@ -280,6 +297,9 @@ describe("breakdownRows — la cascade de la maquette", () => {
     ]);
     expect(rows.reduce((t, r) => t + r.value, 0)).toBe(48926);
     expect(rows.find((r) => r.key === "reval")?.estimate).toBe(true);
+    // Le prêt remboursé n'est pas de l'épargne versée : son propre groupe.
+    expect(rows.find((r) => r.key === "versements")?.group).toBe("epargne");
+    expect(rows.find((r) => r.key === "capitalRembourse")?.group).toBe("pret");
   });
 });
 

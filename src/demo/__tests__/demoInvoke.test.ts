@@ -7,6 +7,8 @@ import type {
   PropertySeen, RecurringPlan,
 } from "../../types";
 import { loanView } from "../../utils/loans";
+import { round2 } from "../../utils/operations";
+import { exitTaxes, propertyExitTax, totalExitTax } from "../../utils/exitTax";
 import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
 import sam from "../fixtures/sam.json";
@@ -181,6 +183,21 @@ describe("démo : écritures simulées en mémoire", () => {
     expect((await all(invoke, "sam")).households[0].parts).toBe(3);
     await invoke("delete_household", { householdId: hh.id });
     expect((await all(invoke, "sam")).households).toEqual([]);
+  });
+
+  it("en couple : chaque profil reçoit son foyer fiscal, sa TMI, sans mutualisation", async () => {
+    const invoke = demo();
+    const hh = (await all(invoke)).households[0];
+    expect((await all(invoke)).tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo", 0.3]]);
+    const declarants = hh.declarants.map((d) => (d.profile_id === "sam" ? { ...d, taxable_income: 25_000 } : { ...d, children: 1 }));
+    await invoke("set_household", { household: { ...hh, status: "cohabiting", declarants } });
+    const camille = await all(invoke, "camille");
+    const sam = await all(invoke, "sam");
+    expect(camille.tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo/camille", 0.3]]);
+    expect(sam.tax_savings.map((s) => [s.household_id, s.marginal_rate])).toEqual([["foyer-demo/sam", 0.11]]);
+    expect([...camille.ceiling_status, ...sam.ceiling_status].map((c) => c.mutualized)).toEqual([false, false]);
+    const sim = await invoke("simulate_per_contribution", { householdId: "foyer-demo/sam", extra: 1000 });
+    expect(sim).toEqual({ saving: 110, marginal_rate: 0.11, deductible_capped: false });
   });
 
   it("simulation PER : économie = versement × taux marginal du foyer", async () => {
@@ -404,6 +421,31 @@ describe("démo : bien sans prêt relevé chaque mois (incident du 12/11/2026)",
     expect(last(d.history).total).toBeCloseTo(last(without.history).total + s.equity, 6);
     expect((await all(invoke, "sam")).properties.map((p) => p.id)).not.toContain(studio.id);
   });
+
+  it("loué depuis 2018 : sa plus-value s'ajoute à l'impôt latent ; en résidence principale, plus rien", async () => {
+    const invoke = createDemoInvoke({ ...seed(true), properties: DEMO_PROPERTIES }, { today: () => TODAY });
+    const d = await all(invoke);
+    const without = await all(demo(true));
+    const pv = propertyExitTax(d.properties.find((p) => p.id === studio.id)!, 187_000, TODAY)!;
+    expect(pv.tax).toBeGreaterThan(0);
+    expect(d.net_worth.latent_exit_tax).toBeCloseTo(without.net_worth.latent_exit_tax + pv.tax, 6);
+    const owners = (await invoke("get_property_owners", { propertyId: studio.id })) as PropertyOwners;
+    expect(owners).toMatchObject({ purchase_date: "2018-03-01", usage: "locatif" });
+    await invoke("update_property", {
+      propertyId: studio.id, label: studio.label, purchasePrice: studio.purchase_price, owners: [{ profile_id: "camille", share: 1 }],
+      seen: { copies: owners.owners.map((o) => ({ profile_id: o.profile_id, property_id: o.property_id })), modified_at: owners.modified_at },
+      usage: "principale",
+    });
+    expect((await all(invoke)).net_worth.latent_exit_tax).toBeCloseTo(without.net_worth.latent_exit_tax, 6);
+  });
+
+  it("l'impôt latent des comptes se calcule comme dans Patrimoine et Fiscalité, pas figé par le jeu de données", async () => {
+    const d = await all(demo(true));
+    const live = totalExitTax(exitTaxes(d, () => "camille"));
+    expect(d.net_worth.latent_exit_tax).toBeCloseTo(live, 6);
+    // Le jeu de données date d'avant le PER dans l'impôt latent.
+    expect(live).toBeGreaterThan((camille as unknown as DashboardData).net_worth.latent_exit_tax);
+  });
 });
 
 describe("démo : couverture des commandes", () => {
@@ -429,6 +471,7 @@ describe("démo : couverture des commandes", () => {
       set_current_profile: { profileId: "camille" },
       add_profile: { id: "zoe", name: "Zoé", color: "#111" },
       rename_profile: { profileId: "zoe", name: "Zoë" },
+      set_birth_year: { profileId: "zoe", birthYear: 1956 },
       delete_profile: { profileId: "zoe" },
       get_all_data: { profileId: "camille" },
       import_entries: { entries: [] },
@@ -440,6 +483,7 @@ describe("démo : couverture des commandes", () => {
       set_account_target: { accountId: "ldds", target: 1 },
       set_projection_interest: { enabled: true, rate: 0.03 },
       set_pace_override: { accountId: "ldds", month: "2026-10", included: false },
+      set_allocation_targets: { targets: [{ asset_class: "stocks", pct: 60 }, { asset_class: "money_market", pct: 40 }] },
       set_ticker_zones: { ticker: "CW8.PA", zones: [{ zone: "Europe", weight: 1 }] },
       get_seen_insights: { profileId: "camille" },
       mark_insights_seen: { profileId: "camille", add: ["ceiling-full:sam:lep"] },
@@ -447,6 +491,7 @@ describe("démo : couverture des commandes", () => {
       set_currency: { currency: "EUR" },
       set_account_envelope: { accountId: "ldds", envelopeType: "ldds" },
       set_account_asset_class: { accountId: "ldds", assetClass: "cash" },
+      set_account_euro_rate: { accountId: "per", rate: 0.025 },
       add_property: { label: "Studio", purchasePrice: 100000, owners: [{ profile_id: "camille", share: 1 }] },
       get_property_owners: { propertyId: DEMO_APARTMENT },
       update_property: {
@@ -804,6 +849,40 @@ describe("démo : versements programmés", () => {
     });
     expect(done.map((c) => c.operation.kind)).toEqual(["buy", "deposit"]);
     expect((await all(invoke)).due_occurrences).toEqual([]);
+  });
+
+  // S2, comme plan_ops.rs::interest_in : les intérêts de l'année passée au 31/12, dans « Tout confirmer ».
+  it("tout confirmer en janvier : les intérêts 2026 du LEP de Sam au 31/12 ; refusés sur un PEA", async () => {
+    const invoke = withPlans("2027-01-02");
+    const before = cashOf(await invoke("get_all_data", { profileId: "sam" }), "lep");
+    const done: ConfirmedOccurrence[] = await invoke("confirm_plan_occurrences", {
+      items: [], interest: [{ profile_id: "sam", account_id: "lep", year: 2026, amount: 259.12 }],
+    });
+    expect(done.map((c) => [c.occurrence, c.operation.kind, c.operation.date])).toEqual([[undefined, "interest", "2026-12-31"]]);
+    expect(cashOf(await invoke("get_all_data", { profileId: "sam" }), "lep")).toBeCloseTo(before + 259.12, 6);
+    await expect(invoke("confirm_plan_occurrences", { items: [], interest: [{ account_id: "pea", year: 2026, amount: 10 }] }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
+  // D1, comme plan_ops.rs::apply_with_confirms : le point confirme l'échéance puis écrit le relevé.
+  it("faire le point : l'achat confirmé avec le relevé qui le contient, en une requête ; Annuler défait les deux", async () => {
+    const invoke = withPlans();
+    const before = await all(invoke);
+    const cash = round2(cashOf(before, "pea") + 36.29);
+    const releve = { kind: "releve", account_id: "pea", date: TODAY, balance: cash, contribution: 0, deductible: false };
+    const confirms = [{ plan_id: DCA, date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } }];
+    const created: OperationRecord[] = await invoke("apply_operation", { ops: [releve], confirms });
+    expect(created.map((o) => o.kind)).toEqual(["buy", "releve"]);
+    const d = await all(invoke);
+    expect(sharesOf(d)).toBe(sharesOf(before) + 1);
+    expect(d.due_occurrences!.map((o) => o.plan_id)).toEqual([AV]);
+    await invoke("apply_operation", { ops: [], replaces: created.map((o) => o.id) });
+    const back = await all(invoke);
+    expect(sharesOf(back)).toBe(sharesOf(before));
+    expect(back.due_occurrences!.map((o) => o.plan_id)).toEqual([DCA, AV]);
+    // Une échéance d'un autre profil : refusée, rien d'écrit.
+    await expect(invoke("apply_operation", { ops: [releve], confirms: [{ ...confirms[0], profile_id: "sam" }] })).rejects.toMatchObject({ status: 400 });
+    expect(sharesOf(await all(invoke))).toBe(sharesOf(before));
   });
 
   // Revue lot 5, comme plan_ops.rs : déjà comptée, l'échéance se passe ; « Annuler » la remet.

@@ -7,7 +7,7 @@ import {
   Avatar, Button, Card, Chip, EmptyState, Glyph, IconButton, KpiStrip, Money, PageHeader, Sheet, Tabs, useToast, type Kpi,
 } from "../components/ui";
 import { patrimoinePath, readAccountTab, type AccountTab } from "../components/shell/routes";
-import { AccountEditModal } from "../components/AccountEditModal";
+import { AccountEditModal, type AccountEditFocus } from "../components/AccountEditModal";
 import { DeleteAccountModal } from "../components/DeleteAccountModal";
 import { GeoDonut } from "../components/GeoDonut";
 import { GeoMap } from "../components/GeoMap";
@@ -24,14 +24,17 @@ import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } fr
 import { lastAnchorDate, localId, writtenToast } from "../utils/operations";
 import {
   ENVELOPE_LONG, ceilingOf, currentBalanceOf, holdsSecurities, isInvestment, isRegulated, lastReadingDate,
-  maturityOf, perfViewOf, versedIncomplete, versedNet, type PerfView,
+  maturityOf, perfViewOf, versedNet, type PerfView,
 } from "../utils/accountRows";
-import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts } from "../utils/exitTax";
+import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts, versedUnknown } from "../utils/exitTax";
+import { lossCarryForward, lossOpening, realizedByAccount } from "../utils/realized";
+import { taxGroups, unitOf } from "../utils/foyerFiscal";
+import { taxFreeWithdrawal } from "../utils/avAllowance";
 import { buildOperations, type Operation } from "../utils/accountHistory";
-import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
+import { euroFundRate, incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
 import { computePeriodPerf } from "../utils/householdPerf";
-import { lastCash } from "../utils/cash";
+import { cashLabel, lastCash } from "../utils/cash";
 import { todayLocalIso } from "../utils/dates";
 import { withPlans } from "../utils/plans";
 import { fmtDate, fmtPct } from "../utils/format";
@@ -52,7 +55,7 @@ type Panel =
   | { kind: "goal" }
   | { kind: "menu" }
   | { kind: "plan" }
-  | { kind: "edit" }
+  | { kind: "edit"; focus?: AccountEditFocus }
   | { kind: "delete" };
 
 const PERIOD_PERF = { "1M": "m1", "3M": "m3", "1A": "y1" } as const;
@@ -88,11 +91,13 @@ export function ComptesDetailPage() {
   const operations = app.operations ?? [];
 
   // Ouverture par l'adresse (recherche) : ?position= ouvre la feuille de la
-  // ligne, ?action=operation la feuille d'opération. Le paramètre est retiré
-  // en replace AVANT que la feuille s'ouvre : la feuille pose elle-même son
-  // entrée d'historique, la page n'en ajoute aucune.
+  // ligne, ?action=operation la feuille d'opération, ?action=modifier&champ=
+  // « Modifier le compte » sur le champ à remplir (alerte « À compléter »). Le
+  // paramètre est retiré en replace AVANT que la feuille s'ouvre : la feuille
+  // pose elle-même son entrée d'historique, la page n'en ajoute aucune.
   const askedPosition = params.get("position");
   const askedAction = params.get("action");
+  const askedField = params.get("champ");
   useEffect(() => {
     if (!account || (askedPosition == null && askedAction == null)) return;
     const line = askedPosition ? app.portfolios[account.id]?.lines.find((l) => l.position.id === askedPosition) : undefined;
@@ -102,13 +107,17 @@ export function ComptesDetailPage() {
       const next = new URLSearchParams(prev);
       next.delete("position");
       next.delete("action");
+      next.delete("champ");
       // Fermer la feuille laisse sur la liste qui porte la ligne.
       if (line && phone) next.set("onglet", "positions");
       return next;
     }, { replace: true });
     if (line) setPanel({ kind: "position", line });
     else if (askedAction === "operation" && canOperateNow) setPanel({ kind: "op" });
-  }, [account, askedPosition, askedAction, app.portfolios, write.canWrite, write.reason, phone, setParams]);
+    else if (askedAction === "modifier" && canOperateNow) {
+      setPanel({ kind: "edit", focus: askedField === "ouverture" || askedField === "verse" ? askedField : undefined });
+    }
+  }, [account, askedPosition, askedAction, askedField, app.portfolios, write.canWrite, write.reason, phone, setParams]);
 
   if (!account) return <Navigate to={patrimoinePath()} replace />;
 
@@ -143,9 +152,9 @@ export function ComptesDetailPage() {
   const ceiling = ceilingOf(app.envelopeSummaries.find((e) => e.account_id === id));
   const stat = app.accountReturns[id];
   const ownEntries = app.entries.filter((e) => e.account_id === id);
-  // Versé inconnu : premier relevé sans versement sur un compte parti de 0
-  // (solde repris d'ailleurs). La plus-value « valeur − versé » serait fausse.
-  const unknownVersed = versedIncomplete(account, app.entries);
+  // Versé inconnu : aucun versé enregistré, ou solde repris d'ailleurs. La
+  // plus-value « valeur − versé » serait fausse (exitTax.ts::versedUnknown).
+  const unknownVersed = versedUnknown(account, app.entries, balance);
   // Sur tous les comptes : l'abattement AV se répartit entre les contrats du titulaire.
   const exitTax = exitTaxes(
     {
@@ -249,7 +258,7 @@ export function ComptesDetailPage() {
     },
     {
       label: securities ? "Plus-value latente" : livret ? "Intérêts" : "Intérêts et gains",
-      value: <Money value={gain} currency={app.currency} size="lg" signed tone={unknownVersed ? undefined : "auto"} />,
+      value: unknownVersed ? <span className="u-faint">—</span> : <Money value={gain} currency={app.currency} size="lg" signed tone="auto" />,
       info: "Valeur actuelle moins versé net.",
       // Livret : le taux réglementé dit déjà le rendement, pas de % en plus.
       sub: unknownVersed
@@ -282,6 +291,11 @@ export function ComptesDetailPage() {
           : `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`,
       },
     );
+  } else if (exitTax?.reason === "versed") {
+    kpis.push(
+      { label: taxLabel, value: <span className="u-faint">—</span>, sub: "versé inconnu" },
+      { label: "Valeur nette de sortie", value: <span className="u-faint">—</span> },
+    );
   } else if (exitTax?.reason === "tmi") {
     kpis.push({
       label: taxLabel,
@@ -292,6 +306,24 @@ export function ComptesDetailPage() {
   } else if (livret) {
     // « exonérés » est dans la carte fiscale ; 0 € suffit ici.
     kpis.push({ label: taxLabel, value: <Money value={0} currency={app.currency} size="lg" /> });
+  }
+  // Assurance-vie de plus de 8 ans : le rachat qui tient dans l'abattement de l'année (estimé).
+  const taxFree = taxFreeWithdrawal(
+    {
+      accounts: app.accounts, entries: app.entries, portfolios: app.portfolios, projection: app.projection,
+      maturities: app.maturities, households: app.households,
+    },
+    id,
+    (x) => (isFoyer ? splitScopedId(x)?.profileId ?? "" : ownerId),
+    year,
+  );
+  if (taxFree != null) {
+    kpis.push({
+      label: `Rachat sans impôt en ${year}`,
+      value: <Money value={taxFree} currency={app.currency} size="lg" />,
+      sub: "estimé",
+      info: "Gains rachetés jusqu'à l'abattement du foyer, hors prélèvements sociaux.",
+    });
   }
   // Livret A, LDDS, LEP : les intérêts de l'année, au taux en vigueur, sur les soldes saisis.
   const interestYear = yearInterest(account, app.entries, +year);
@@ -305,6 +337,34 @@ export function ComptesDetailPage() {
     });
   }
 
+  // Compte-titres : ventes et dividendes de l'année (journal), moins-values en report du foyer.
+  if (account.envelope_type === "cto") {
+    const r = realizedByAccount([account], app.operations ?? [], year, app.allPositions).get(id);
+    // Le report vit dans le foyer fiscal du titulaire : en couple, le sien seul.
+    const sameTaxHousehold = taxGroups(app.accounts, app.households).find((g) => g.accounts.some((a) => a.id === id))?.accounts ?? app.accounts;
+    // Avec le report de l'avis d'impôt saisi dans le foyer (ventes d'avant le journal).
+    const unit = ownerId ? unitOf(app.households, ownerId) : null;
+    const opening = unit ? lossOpening(unit.declarants, +year) : null;
+    const carry = lossCarryForward(sameTaxHousehold, app.operations ?? [], +year, app.allPositions, opening);
+    if (r || carry > 0) {
+      const subs = [
+        r && r.dividends > 0 && <span key="d">dividendes <Money value={r.dividends} currency={app.currency} /></span>,
+        carry >= 0.5 && <span key="c">report <Money value={-carry} currency={app.currency} signed /></span>,
+      ].filter(Boolean);
+      kpis.push({
+        label: `Réalisé ${year}`,
+        value: (
+          <span className="acct-realized">
+            <Money value={r?.gains ?? 0} currency={app.currency} size="lg" signed />
+            <span aria-hidden="true"> / </span>
+            <Money value={-(r?.losses ?? 0)} currency={app.currency} size="lg" signed />
+          </span>
+        ),
+        sub: subs.length ? <>{subs.flatMap((s, i) => (i ? [" · ", s] : [s]))}</> : undefined,
+      });
+    }
+  }
+
   // ── Cartes ──
   const positionsActions = canOperate ? (
     <div className="acct-card-actions">
@@ -315,6 +375,7 @@ export function ComptesDetailPage() {
   const positionsCard = securities && (
     <PositionsCard
       lines={lines}
+      cashName={cashLabel(account.envelope_type)}
       cash={cash}
       total={balance}
       currency={app.currency}
@@ -429,7 +490,7 @@ export function ComptesDetailPage() {
     />
   );
   const incomeCard = (
-    <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} />
+    <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} interestLabel={euroFundRate(account) != null ? "Intérêts du fonds euros" : undefined} />
   );
   const opsCard = <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} />;
   const plansCard = (
@@ -554,7 +615,7 @@ export function ComptesDetailPage() {
         <PlanSheet account={account} lines={lines} currency={app.currency} profileId={writeTo} onClose={close} onSaved={done} />
       )}
       {panel?.kind === "edit" && (
-        <AccountEditModal account={account} profileId={writeTo} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
+        <AccountEditModal account={account} profileId={writeTo} focus={panel.focus} onClose={close} onSaved={done} onCorrectBalance={() => open({ kind: "op", tab: "correction" })} />
       )}
       {panel?.kind === "delete" && (
         <DeleteAccountModal

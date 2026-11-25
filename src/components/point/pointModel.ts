@@ -1,11 +1,16 @@
 import type {
-  Account, DashboardLoan, EnvelopeSummary, EnvelopeType, Entry, Portfolio, Position, Projection, Property, PropertyUpdate,
+  Account, DashboardLoan, DueOccurrence, EnvelopeSummary, EnvelopeType, Entry, PlanProposal, Portfolio, Position, Projection,
+  Property, PropertyUpdate,
 } from "../../types";
+import type { DividendReceived, OperationRecord } from "../../types";
 import { splitScopedId } from "../../ScopeContext";
+import type { InterestDue } from "../../utils/interestDues";
+import { PFU_RATE } from "../../utils/exitTax";
+import { statementDays } from "../../utils/operations";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { localIsoDate } from "../../utils/dates";
 import { lastCash } from "../../utils/cash";
-import { roundParts, splitParts, valuationKind, type PeriodBreakdown, type ValuationKind } from "../../utils/growth";
+import { roundParts, splitParts, valuationKind, type PeriodBreakdown, type SplitInput, type ValuationKind } from "../../utils/growth";
 import { crdAt, hasLoans, netOf, propertyCurve, repaidBetween, statementCrd, type EquityData } from "../../utils/propertyEquity";
 
 /**
@@ -24,6 +29,18 @@ export interface PointInput {
   loans?: DashboardLoan[];
   envelopeSummaries?: EnvelopeSummary[];
   projection?: Projection | null;
+  /** Échéances des versements programmés (serveur) : celles du compte, pas
+   *  déjà dans un relevé, sont comptées dans son étape (D1). */
+  dues?: DueOccurrence[];
+  /** Comptes qui ont un programme actif : ses échéances disent quand il est
+   *  versé, le rythme moyen ne se propose pas en plus (S1, lot D). */
+  programmed?: Set<string>;
+  /** Intérêts de l'année passée des livrets, à confirmer dès janvier (S2). */
+  interest?: InterestDue[];
+  /** Dividendes estimés par le serveur (brut, ligne × date de détachement) (S4). */
+  dividends?: DividendReceived[];
+  /** Journal : un dividende déjà saisi ne se propose pas (S4). */
+  operations?: Pick<OperationRecord, "id" | "kind" | "date" | "account_id">[];
 }
 
 /** À qui appartient un id : en foyer, préfixé « profil:id » ; sinon le profil affiché. */
@@ -33,6 +50,27 @@ export interface OwnerCtx {
   profileId: string;
   /** Ordre des profils du périmètre (pastille pleine pour le premier). */
   memberOrder: string[];
+  /** Ordre des étapes, s'il diffère : en foyer, la personne de l'appareil
+   *  d'abord (C2) ; ses comptes ouvrent le point. */
+  stepOrder?: string[];
+}
+
+/** L'ordre des étapes : la personne de l'appareil (`first`) d'abord, si elle est du périmètre. */
+export function personFirst(memberOrder: string[], first: string | undefined): string[] {
+  return first && memberOrder.includes(first) ? [first, ...memberOrder.filter((m) => m !== first)] : memberOrder;
+}
+
+/** Relevés par personne, dans `order` (intro du foyer : « Sam 6 · Camille 6 »).
+ *  Un bien commun compte pour le premier de ses propriétaires dans l'ordre. */
+export function stepsByPerson(steps: (Pick<PointStep, "owners"> & { lines?: { owners: string[] }[] })[], order: string[]): { profileId: string; count: number }[] {
+  const rank = (p: string) => (order.includes(p) ? order.indexOf(p) : order.length);
+  const counts = new Map<string, number>();
+  // « Sans mouvement » : un relevé par compte, chacun chez son titulaire.
+  for (const s of steps.flatMap((x) => x.lines ?? [x])) {
+    const first = [...s.owners].sort((a, b) => rank(a) - rank(b))[0];
+    if (first) counts.set(first, (counts.get(first) ?? 0) + 1);
+  }
+  return [...counts].map(([profileId, count]) => ({ profileId, count })).sort((a, b) => rank(a.profileId) - rank(b.profileId));
 }
 
 export function ownerOf(id: string, ctx: OwnerCtx): { profileId: string; localId: string } {
@@ -52,6 +90,8 @@ export interface PointPosition {
   avgCost: number;
   /** Cours du jour ; null si la cotation manque (on retombe sur le PRU). */
   price: number | null;
+  /** Ligne sans cotation valorisée à son dernier cours saisi : le jour de ce cours (lot F). */
+  manual?: string | null;
 }
 
 export interface PropertyRef {
@@ -73,7 +113,18 @@ interface StepBase {
   value: number;
 }
 
-export interface CashStep extends StepBase {
+/** Ce qu'un compte attend en plus de son relevé : compté dans la saisie
+ *  pré-remplie, enregistré avec le relevé (Enregistrer). */
+interface Awaited {
+  /** Échéances programmées à confirmer (D1), figées à l'arrivée. */
+  dues?: DueOccurrence[];
+  /** Intérêts (S2), dividendes (S4) arrivés depuis le dernier relevé, non saisis. */
+  income?: AwaitedIncome[];
+  /** Espèces du dernier relevé, quand `lastCash` compte déjà ce qui est attendu. */
+  recordedCash?: number;
+}
+
+export interface CashStep extends StepBase, Awaited {
   kind: "cash";
   accountId: string;
   localId: string;
@@ -87,6 +138,8 @@ export interface CashStep extends StepBase {
   /** Versement mensuel régulier lu sur les saisies (regularMonthly) : seul
    *  lui pré-remplit « dont versé » d'un compte ambigu ; 0 sinon. */
   regularMonthly: number;
+  /** Versement qui revient (même montant, cadence fixe) : « Programmer ? » (S1). */
+  recurring?: Recurring | null;
   /** Versement mensuel moyen (projection) : proposé d'un geste, jamais pré-rempli. */
   habitualMonthly: number;
   /** % du plafond réglementaire, s'il y en a un. */
@@ -96,7 +149,7 @@ export interface CashStep extends StepBase {
   ceiling?: { plafond: number; basis: "balance" | "deposits"; amount: number } | null;
 }
 
-export interface PortfolioStep extends StepBase {
+export interface PortfolioStep extends StepBase, Awaited {
   kind: "portfolio";
   accountId: string;
   localId: string;
@@ -117,7 +170,54 @@ export interface PropertyStep extends StepBase {
   loanCrd: number | null;
 }
 
-export type PointStep = CashStep | PortfolioStep | PropertyStep;
+/**
+ * « Sans mouvement » (S3) : les comptes hors marché qui n'ont pas bougé,
+ * réunis en une étape finale. « Rien n'a bougé » relève chacun à son dernier
+ * solde ; toucher une ligne la corrige. Chaque ligne montre son solde.
+ */
+export interface QuietStep extends StepBase {
+  kind: "quiet";
+  lines: CashStep[];
+}
+
+export type PointStep = CashStep | PortfolioStep | PropertyStep | QuietStep;
+/** Une étape de compte (un relevé de compte). */
+export type AccountStep = CashStep | PortfolioStep;
+export const isAccountStep = (s: PointStep): s is AccountStep => s.kind === "cash" || s.kind === "portfolio";
+
+export const QUIET_KEY = "sans-mouvement";
+
+/**
+ * Un compte sans mouvement : hors marché (livret, compte courant…), au
+ * versé lisible (pas d'intérêts en suspens), sans échéance ni revenu
+ * attendu, et sans versement ni retrait depuis deux relevés : ses deux
+ * derniers relevés n'en ont pas, ou son dernier, qui n'en a pas, date d'avant
+ * le mois dernier (le compte a déjà été passé au moins un point).
+ */
+export function isQuiet(step: PointStep, entries: Pick<Entry, "account_id" | "date" | "contribution">[], now: Date): step is CashStep {
+  if (step.kind !== "cash" || (step.valuation !== "livrets" && step.valuation !== "autres")) return false;
+  if (step.ambiguous || step.lastDate == null || step.dues?.length || step.income?.length) return false;
+  const own = entries.filter((e) => e.account_id === step.accountId).sort((a, b) => a.date.localeCompare(b.date));
+  const still = (e?: { contribution: number }) => e != null && Math.abs(e.contribution) < 0.005;
+  const [before, last] = own.length > 1 ? own.slice(-2) : [undefined, own[0]];
+  if (!still(last)) return false;
+  return still(before) || last.date < monthStartIso(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+}
+
+/** Il faut au moins deux comptes pour les réunir : seul, un compte garde son étape. */
+const QUIET_MIN = 2;
+
+/** Les comptes sans mouvement réunis en une étape, à la fin ; moins de deux : les étapes telles quelles. */
+export function gatherQuiet(steps: PointStep[], entries: Pick<Entry, "account_id" | "date" | "contribution">[], now: Date): PointStep[] {
+  const quiet = steps.filter((s): s is CashStep => isQuiet(s, entries, now));
+  if (quiet.length < QUIET_MIN) return steps;
+  const owners = [...new Set(quiet.map((s) => s.profileId))];
+  const group: QuietStep = {
+    kind: "quiet", key: QUIET_KEY, label: "Sans mouvement", owners, lastDate: null,
+    value: round2(quiet.reduce((t, s) => t + s.lastCash, 0)), lines: quiet,
+  };
+  return [...steps.filter((s) => !quiet.includes(s as CashStep)), group];
+}
 
 /** Ordre des enveloppes dans le point : l'épargne réglementée, puis les placements. */
 const ENVELOPE_ORDER: EnvelopeType[] = [
@@ -163,15 +263,17 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * et tout bien sans relevé ce mois-ci ; un bien commun aux deux profils du
  * foyer est une seule étape. Un compte périmé compte même si un autre est à
  * jour (calc07). `all` : tout reprendre, même à jour (« refaire le point »).
- * Ordre : par profil, puis par enveloppe ; les biens à la fin.
+ * Ordre : par profil (la personne de l'appareil d'abord), puis par
+ * enveloppe ; les biens à la fin.
  */
 export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all = false): PointStep[] {
   const monthStart = monthStartIso(now);
   const today = localIsoDate(now);
   const lastEntry = lastDates(input.entries, (e) => e.account_id, (e) => e.date);
+  const order = ctx.stepOrder ?? ctx.memberOrder;
   const ownerRank = (p: string) => {
-    const i = ctx.memberOrder.indexOf(p);
-    return i < 0 ? ctx.memberOrder.length : i;
+    const i = order.indexOf(p);
+    return i < 0 ? order.length : i;
   };
 
   const accounts = input.accounts
@@ -198,22 +300,36 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
         shares: p.shares,
         avgCost: p.avg_cost,
         price: lines.find((l) => l.position.id === p.id)?.current_price ?? null,
+        manual: lines.find((l) => l.position.id === p.id)?.manual_price_date ?? null,
       }));
-    const base = { key: a.id, label: a.label, owners: [owner.profileId], lastDate: last, accountId: a.id, localId: owner.localId, profileId: owner.profileId, envelope: a.envelope_type };
+    const dues = (input.dues ?? []).filter((d) => d.account_id === a.id && !d.covered_by);
+    const base = {
+      key: a.id, label: a.label, owners: [owner.profileId], lastDate: last, accountId: a.id, localId: owner.localId, profileId: owner.profileId,
+      envelope: a.envelope_type, ...(dues.length ? { dues } : {}),
+    };
     if (positions.length > 0) {
-      return { ...base, kind: "portfolio", lastCash: cash, positions, value: portfolioValue(cash, positions, positions.map((p) => p.shares)) };
+      const dividends = awaitedDividends(a, input, today);
+      return {
+        ...base, kind: "portfolio", lastCash: cash, positions, value: portfolioValue(cash, positions, positions.map((p) => p.shares)),
+        ...(dividends.length ? { income: dividends } : {}),
+      };
     }
     const valuation = valuationKind(a);
     const ceiling = input.envelopeSummaries?.find((e) => e.account_id === a.id && e.plafond != null);
+    const interest: AwaitedIncome[] = (input.interest ?? [])
+      .filter((i) => i.accountId === a.id)
+      .map((i) => ({ key: i.key, kind: "interest", label: `Intérêts ${i.year}`, date: i.date, amount: i.amount }));
     return {
       ...base,
+      ...(interest.length ? { income: interest } : {}),
       kind: "cash",
       valuation,
       lastCash: cash,
       value: cash,
       ambiguous: cashGapAmbiguous(valuation, last, today),
       regularMonthly: regularMonthly(input.entries, a.id, now),
-      habitualMonthly: input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
+      recurring: recurringDeposit(input.entries, a.id, today),
+      habitualMonthly: input.programmed?.has(a.id) ? 0 : input.projection?.per_account.find((p) => p.account_id === a.id)?.monthly_avg_contribution ?? 0,
       ceilingPct: ceiling ? ceiling.pct : null,
       ceiling: ceiling?.plafond != null
         ? { plafond: ceiling.plafond, basis: ceiling.basis === "deposits" ? "deposits" : "balance", amount: ceiling.basis_amount }
@@ -266,19 +382,151 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       loanCrd: withLoan ? crdAt(equity, withLoan.id, today) : null,
     });
   }
-  return steps;
+  return gatherQuiet(steps, input.entries, now);
+}
+
+// ─── Ce qui est attendu ──────────────────────────────────────────────────────
+
+/** Un revenu arrivé depuis le dernier relevé et pas encore saisi : intérêts
+ *  du 31/12 d'un livret (S2), dividende d'une ligne (S4). Coché, il est compté
+ *  dans la saisie et enregistré avant le relevé (une opération Intérêts ou
+ *  Dividende) ; son montant se corrige. */
+export interface AwaitedIncome {
+  key: string;
+  kind: "interest" | "dividend";
+  /** « Intérêts 2026 », « Dividende MC.PA ». */
+  label: string;
+  /** Jour de l'opération : le 31/12, ou la date de détachement. */
+  date: string;
+  /** Proposé, au centime : l'estimation (intérêts), le net (dividende). */
+  amount: number;
+}
+
+/** Enveloppes dont la banque prélève le PFU sur un dividende (12,8 % + PS) :
+ *  ce qui arrive sur le compte est le net. PEA, PEA-PME : le brut. */
+const DIVIDEND_TAXED: EnvelopeType[] = ["cto", "other"];
+
+/** Le net au centime, calculé en centimes et millièmes (22,50 × 0,686 = 15,435 → 15,44 € ; en
+ *  flottants, 15,434999… s'arrondirait à 15,43). */
+function netDividend(gross: number, rate: number): number {
+  return Math.round((Math.round(gross * 100) * Math.round(rate * 1000)) / 1000) / 100;
+}
+
+/** Un dividende saisi peut tomber quelques jours avant la date de détachement estimée. */
+const DIVIDEND_SLACK_DAYS = 10;
+
+/**
+ * Les dividendes estimés par le serveur depuis le dernier relevé du compte
+ * (date de détachement après lui, jusqu'à aujourd'hui), sauf ceux déjà saisis
+ * (bouton « Dividende » de la fiche : une opération Dividende du compte, au
+ * plus tôt quelques jours avant la date). Montant net : PFU déduit sur un CTO.
+ */
+export function awaitedDividends(
+  account: Pick<Account, "id" | "envelope_type">,
+  input: Pick<PointInput, "dividends" | "operations" | "entries">,
+  today: string,
+): AwaitedIncome[] {
+  const operations = input.operations ?? [];
+  const days = statementDays(account.id, input.entries, operations);
+  const anchor = days[days.length - 1];
+  if (!anchor) return [];
+  const expected = (input.dividends ?? [])
+    .filter((d) => d.account_id === account.id && d.date > anchor && d.date <= today && d.amount > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const recorded = operations.filter((o) => o.kind === "dividend" && o.account_id === account.id);
+  const used = new Set<string>();
+  const net = DIVIDEND_TAXED.includes(account.envelope_type) ? 1 - PFU_RATE : 1;
+  const out: AwaitedIncome[] = [];
+  for (const d of expected) {
+    const earliest = localIsoDate(new Date(+d.date.slice(0, 4), +d.date.slice(5, 7) - 1, +d.date.slice(8, 10) - DIVIDEND_SLACK_DAYS));
+    const match = recorded.find((o) => !used.has(o.id) && o.date >= earliest);
+    if (match) {
+      used.add(match.id);
+      continue;
+    }
+    out.push({ key: `dividende:${account.id}:${d.ticker}:${d.date}`, kind: "dividend", label: `Dividende ${d.ticker}`, date: d.date, amount: netDividend(d.amount, net) });
+  }
+  return out;
+}
+
+/** Un revenu attendu tel que choisi : `amount` null s'il est décoché (ou illisible). */
+export interface IncomeView {
+  item: AwaitedIncome;
+  amount: number | null;
+}
+
+/**
+ * L'étape avec ses revenus cochés comptés : les espèces les contiennent, donc
+ * « dont versé » ne les prend pas pour un versement ; un livret dont les
+ * intérêts sont comptés n'a plus d'écart ambigu (tout le reste est versé).
+ */
+export function withIncome<S extends PointStep>(step: S, views: IncomeView[]): S {
+  if (step.kind === "property" || step.kind === "quiet" || views.length === 0) return step;
+  const counted = views.filter((v) => v.amount != null);
+  const lastCash = round2(counted.reduce((t, v) => t + (v.amount ?? 0), step.lastCash));
+  const recordedCash = step.recordedCash ?? step.lastCash;
+  if (step.kind === "cash") {
+    const interest = counted.some((v) => v.item.kind === "interest");
+    return { ...step, lastCash, value: lastCash, recordedCash, ...(interest ? { ambiguous: false } : {}) };
+  }
+  return { ...step, lastCash, recordedCash, value: portfolioValue(lastCash, step.positions, step.positions.map((p) => p.shares)) };
+}
+
+/** Une échéance de l'étape et la proposition affichée (corrections comprises) ;
+ *  `view` null : correction illisible, rien n'est compté. */
+export interface DueView {
+  due: DueOccurrence;
+  view: PlanProposal | null;
+}
+
+/**
+ * L'étape telle que la saisie la voit, échéances comptées (D1) : un versement
+ * ajoute son montant aux espèces ; un achat, ses parts à la ligne et le reste
+ * du montant aux espèces (PRU frais compris). Enregistrer confirme ces
+ * échéances puis écrit le relevé : « dont versé » ne compte que ce qui s'y
+ * ajoute, l'échéance étant versée par sa propre opération. Un compte au versé
+ * ambigu (AV, PER) ne propose plus son versement régulier : c'est le programme.
+ */
+export function withDues<S extends PointStep>(step: S, views: DueView[]): S {
+  if (step.kind === "property" || step.kind === "quiet" || views.length === 0) return step;
+  let cash = 0;
+  const bought = new Map<string, { shares: number; cost: number }>();
+  for (const { due, view } of views) {
+    if (!view) continue;
+    const shares = view.shares ?? 0;
+    if (due.kind === "buy" && shares > 0 && view.price != null && view.position_id) {
+      const b = bought.get(view.position_id) ?? { shares: 0, cost: 0 };
+      bought.set(view.position_id, { shares: b.shares + shares, cost: b.cost + view.cost });
+      cash += due.amount - view.cost;
+    } else {
+      cash += due.amount;
+    }
+  }
+  const lastCash = round2(step.lastCash + cash);
+  if (step.kind === "cash") {
+    return { ...step, lastCash, value: lastCash, recordedCash: step.lastCash, regularMonthly: 0, habitualMonthly: 0 };
+  }
+  const positions = step.positions.map((p) => {
+    const b = bought.get(p.id);
+    if (!b) return p;
+    const shares = Math.round((p.shares + b.shares) * 1e6) / 1e6;
+    return { ...p, shares, avgCost: (p.shares * p.avgCost + b.cost) / shares };
+  });
+  return { ...step, lastCash, positions, recordedCash: step.lastCash, value: portfolioValue(lastCash, positions, positions.map((p) => p.shares)) };
 }
 
 // ─── Pré-remplissages ────────────────────────────────────────────────────────
 
 /**
  * L'écart d'un compte sans positions peut-il contenir des intérêts ou de
- * l'effet marché ? AV, PER, PEE, crypto, et un livret relevé avant le 1er
- * janvier (ses intérêts y sont crédités). Même règle dans « Mettre à jour ».
+ * l'effet marché ? AV, PER, PEE, crypto, et un livret relevé avant le 31
+ * décembre de l'an passé (ses intérêts, versés ce jour-là, sont dans
+ * l'écart) ; une saisie du 31/12 (les intérêts confirmés, S2) les contient.
+ * Même règle dans « Mettre à jour ».
  */
 export function cashGapAmbiguous(valuation: ValuationKind, last: string | null, today: string): boolean {
-  const yearStart = `${today.slice(0, 4)}-01-01`;
-  return valuation === "placements" || valuation === "crypto" || (valuation === "livrets" && last !== null && last < yearStart);
+  const paid = `${+today.slice(0, 4) - 1}-12-31`;
+  return valuation === "placements" || valuation === "crypto" || (valuation === "livrets" && last !== null && last < paid);
 }
 
 /** Ce que « dont versé » lit d'un compte sans positions (étape du point ou « Mettre à jour »). */
@@ -289,6 +537,60 @@ export interface CashSuggestion {
   ecart: number;
   /** « Dont versé » proposé. */
   contribution: number;
+}
+
+/** Un versement qui revient : son montant, sa cadence (mois), son jour, sa prochaine date. */
+export interface Recurring {
+  amount: number;
+  /** 1, 2, 3, 6 ou 12 mois entre deux versements. */
+  every: number;
+  /** Jour du mois (1–28, 0 = le dernier), celui du dernier versement. */
+  day: number;
+  /** Prochaine date attendue, aujourd'hui ou après (AAAA-MM-JJ). */
+  next: string;
+}
+
+const RECURRING_CADENCES = [1, 2, 3, 6, 12];
+const monthIndex = (iso: string) => +iso.slice(0, 4) * 12 + (+iso.slice(5, 7) - 1);
+const isoOfMonth = (k: number, day: number) => {
+  const y = Math.floor(k / 12);
+  const m = (k % 12) + 1;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, "0")}-${String(day === 0 ? last : Math.min(day, last)).padStart(2, "0")}`;
+};
+
+/**
+ * Un versement qui revient (S1) : les derniers versements du compte, du même
+ * montant (à 50 centimes près), espacés d'une même cadence de 1, 2, 3, 6 ou
+ * 12 mois — trois de suite (deux pour 6 et 12 mois), le dernier pas en
+ * retard de plus d'une cadence. La plus courte cadence qui convient ; null
+ * sinon. Un relevé qui regroupe deux mois de versements ne passe pas pour
+ * un versement double : il casse la série, rien n'est proposé.
+ */
+export function recurringDeposit(entries: Pick<Entry, "account_id" | "date" | "contribution">[], accountId: string, today: string): Recurring | null {
+  const byMonth = new Map<number, { amount: number; date: string }>();
+  for (const e of entries) {
+    if (e.account_id !== accountId || !(e.contribution > 0)) continue;
+    const k = monthIndex(e.date);
+    const was = byMonth.get(k);
+    byMonth.set(k, { amount: (was?.amount ?? 0) + e.contribution, date: was && was.date > e.date ? was.date : e.date });
+  }
+  const paid = [...byMonth].sort((a, b) => a[0] - b[0]);
+  const now = monthIndex(today);
+  for (const every of RECURRING_CADENCES) {
+    const need = every >= 6 ? 2 : 3;
+    const last = paid.slice(-need);
+    if (last.length < need) continue;
+    const [lastMonth, { amount, date }] = last[last.length - 1];
+    const steady = last.every(([k, p], i) => i === 0 || (k - last[i - 1][0] === every && Math.abs(p.amount - last[i - 1][1].amount) < 0.5));
+    if (!steady || now - lastMonth > every + 1) continue;
+    const dayOf = +date.slice(8, 10);
+    const day = dayOf > 28 ? 0 : dayOf;
+    let k = lastMonth + every;
+    while (isoOfMonth(k, day) < today) k += every;
+    return { amount: Math.round(amount * 100) / 100, every, day, next: isoOfMonth(k, day) };
+  }
+  return null;
 }
 
 /** Mois pleins à regarder pour juger un versement régulier, et combien doivent en avoir un. */
@@ -380,10 +682,24 @@ export function nextAvgCost(p: PointPosition, shares: number): number {
   return (p.shares * p.avgCost + (shares - p.shares) * p.price) / shares;
 }
 
+/** Décimales d'une quantité de parts à la saisie (le champ en montre 8 au plus). */
+const SHARE_DECIMALS = 8;
+
+/** Une quantité à la précision de saisie : 0,023999999999999997 stocké se lit 0,024. */
+export function inputShares(shares: number): number {
+  return Math.round(shares * 10 ** SHARE_DECIMALS) / 10 ** SHARE_DECIMALS;
+}
+
+/** Deux quantités égales à la précision de saisie (le relu contre le stocké, D6b). */
+export function sameShares(a: number, b: number): boolean {
+  return inputShares(a) === inputShares(b);
+}
+
 /** Pas du stepper : 1 part pour un titre entier, sinon la décimale saisie (0,001 BTC). */
 export function shareStep(shares: number): number {
-  if (Number.isInteger(shares)) return 1;
-  const decimals = Math.min(8, (String(shares).split(".")[1] ?? "").length);
+  const n = inputShares(shares);
+  if (Number.isInteger(n)) return 1;
+  const decimals = Math.min(SHARE_DECIMALS, (String(n).split(".")[1] ?? "").length);
   return 10 ** -decimals;
 }
 
@@ -397,7 +713,7 @@ export function suggestCrd(step: PropertyStep): number {
 // ─── Récapitulatif ───────────────────────────────────────────────────────────
 
 export interface RecapTile {
-  key: "epargne" | "marche" | "ajoutes";
+  key: "epargne" | "pret" | "marche" | "ajoutes";
   value: number;
 }
 
@@ -410,14 +726,13 @@ export function stepLabels(steps: { label: string; owners: string[] }[], isFoyer
   });
 }
 
-/** Les tuiles de l'équation : épargne + effet marché (+ comptes ajoutés),
- *  mêmes arrondis que la phrase récit (splitParts). */
-export function recapTiles(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): RecapTile[] {
+/** Les tuiles de l'équation : épargne versée (+ prêt remboursé) + effet
+ *  marché (+ comptes ajoutés), mêmes arrondis que la phrase récit (splitParts). */
+export function recapTiles(b: SplitInput): RecapTile[] {
   const p = splitParts(b);
-  const tiles: RecapTile[] = [
-    { key: "epargne", value: p.epargne },
-    { key: "marche", value: p.valorisation },
-  ];
+  const tiles: RecapTile[] = [{ key: "epargne", value: p.epargne }];
+  if (p.pret !== 0) tiles.push({ key: "pret", value: p.pret });
+  tiles.push({ key: "marche", value: p.valorisation });
   if (p.ajoutes !== 0) tiles.push({ key: "ajoutes", value: p.ajoutes });
   return tiles;
 }
@@ -431,9 +746,9 @@ export const QUASI_STABLE = 0.001;
  * dont les largeurs suivent les seules parts, dessinerait sinon −9 € sur
  * 251 k€ comme une barre rouge pleine.
  */
-export function quasiStable(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta" | "start">): boolean {
+export function quasiStable(b: SplitInput & Pick<PeriodBreakdown, "start">): boolean {
   const p = splitParts(b);
-  const moved = Math.abs(p.epargne) + Math.abs(p.ajoutes) + Math.abs(p.valorisation);
+  const moved = Math.abs(p.epargne) + Math.abs(p.pret) + Math.abs(p.ajoutes) + Math.abs(p.valorisation);
   return moved <= QUASI_STABLE * Math.abs(b.start);
 }
 
@@ -486,11 +801,13 @@ export function recapRows(
         delta += ref.share * (added ? netOf(z) : netOf(z) - netOf(a));
       }
     } else {
-      const acc = b.perAccount.find((p) => p.accountId === step.accountId);
-      if (acc) {
-        delta = acc.end - acc.start;
-        saved = acc.versements;
-        market = acc.marche;
+      // « Sans mouvement » : la somme de ses comptes.
+      for (const id of step.kind === "quiet" ? step.lines.map((l) => l.accountId) : [step.accountId]) {
+        const acc = b.perAccount.find((p) => p.accountId === id);
+        if (!acc) continue;
+        delta += acc.end - acc.start;
+        saved += acc.versements;
+        market += acc.marche;
       }
     }
     const unchanged = Math.abs(delta) < 0.5 && Math.abs(saved) < 0.5;

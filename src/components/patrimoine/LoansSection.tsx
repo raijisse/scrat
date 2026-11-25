@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { invoke } from "../../invoke-adapter";
+import { splitScopedId } from "../../ScopeContext";
 import type { DashboardLoan, LoanAdjustment, LoanInsurancePeriod } from "../../types";
 import { fmtDate } from "../../utils/format";
 import { fmtSince } from "../../utils/perfDisplay";
@@ -13,6 +14,28 @@ import "./loans.css";
  * fin, restant dû du jour, capital remboursé, coût total), ses assurances et
  * corrections, et l'échéancier par année (l'année en cours dépliée).
  */
+
+/**
+ * En foyer, les ids d'un prêt portent le profil (« camille:… ») ; une écriture
+ * se fait chez le titulaire, avec ses ids à lui. En vue profil : inchangé.
+ */
+const localTo = (profileId: string) => (id: string) => {
+  const s = splitScopedId(id);
+  return s && s.profileId === profileId ? s.localId : id;
+};
+
+export function localLoan(l: DashboardLoan, profileId: string): DashboardLoan {
+  const local = localTo(profileId);
+  const id = local(l.loan.id);
+  if (id === l.loan.id) return l;
+  return {
+    ...l,
+    loan: { ...l.loan, id, ...(l.loan.property_id ? { property_id: local(l.loan.property_id) } : {}) },
+    adjustments: l.adjustments.map((a) => ({ ...a, id: local(a.id), loan_id: id })),
+    insurance_periods: l.insurance_periods.map((x) => ({ ...x, id: local(x.id), loan_id: id })),
+    view: { ...l.view, loan_id: id },
+  };
+}
 
 type Open =
   | { kind: "add" }
@@ -48,6 +71,9 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
   const [open, setOpen] = useState<Open | null>(() => (openAdd && write ? { kind: "add" } : null));
   const close = () => setOpen(null);
   const profileId = write?.profileId ?? "";
+  // Ids du titulaire : les feuilles et suppressions écrivent chez lui.
+  const target = open && "loan" in open ? localLoan(open.loan, profileId) : null;
+  const local = localTo(profileId);
 
   const add = write ? <Button icon="plus" onClick={() => setOpen({ kind: "add" })}>Ajouter un prêt</Button> : writeBlock;
   return (
@@ -73,21 +99,21 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
           profileId={profileId}
           propertyId={write.propertyId}
           propertyLabel={propertyLabel}
-          loan={open.kind === "edit" ? open.loan : undefined}
+          loan={open.kind === "edit" ? target ?? undefined : undefined}
           coOwnerIds={coOwnerIds}
           currency={currency}
           onClose={close}
           onSaved={onSaved}
         />
       )}
-      {open?.kind === "adjust" && write && (
-        <AdjustmentSheet profileId={profileId} loan={open.loan} currency={currency} onClose={close} onSaved={onSaved} />
+      {open?.kind === "adjust" && write && target && (
+        <AdjustmentSheet profileId={profileId} loan={target} currency={currency} onClose={close} onSaved={onSaved} />
       )}
-      {open?.kind === "insurance" && write && (
+      {open?.kind === "insurance" && write && target && (
         <InsuranceSheet
           profileId={profileId}
-          loan={open.loan}
-          period={open.period}
+          loan={target}
+          period={open.period && target.insurance_periods.find((p) => p.id === local(open.period!.id))}
           currency={currency}
           onClose={close}
           onSaved={onSaved}
@@ -98,7 +124,7 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
           title={`Supprimer « ${open.loan.loan.label} » ?`}
           body="Ses assurances et corrections seront supprimées. Le restant dû reprendra celui de tes estimations."
           confirmLabel="Supprimer le prêt"
-          onConfirm={() => invoke("delete_loan", { profileId, loanId: open.loan.loan.id })}
+          onConfirm={() => invoke("delete_loan", { profileId, loanId: local(open.loan.loan.id) })}
           onClose={close}
           onSaved={onSaved}
         />
@@ -108,7 +134,7 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
           title="Retirer la correction ?"
           body={<>Restant dû constaté le {fmtDate(open.adjustment.date)} : <Money value={open.adjustment.outstanding} currency={currency} decimals={2} />.</>}
           confirmLabel="Retirer"
-          onConfirm={() => invoke("delete_loan_adjustment", { profileId, adjustmentId: open.adjustment.id })}
+          onConfirm={() => invoke("delete_loan_adjustment", { profileId, adjustmentId: local(open.adjustment.id) })}
           onClose={close}
           onSaved={onSaved}
         />
@@ -118,7 +144,7 @@ export function LoansSection({ loans, currency, write, writeBlock, propertyLabel
           title={`Retirer l'assurance « ${open.period.label} » ?`}
           body={`En vigueur depuis le ${fmtDate(open.period.start_date)}.`}
           confirmLabel="Retirer"
-          onConfirm={() => invoke("delete_loan_insurance", { profileId, periodId: open.period.id })}
+          onConfirm={() => invoke("delete_loan_insurance", { profileId, periodId: local(open.period.id) })}
           onClose={close}
           onSaved={onSaved}
         />

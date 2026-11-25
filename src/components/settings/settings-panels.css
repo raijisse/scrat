@@ -313,3 +313,12 @@ select.set-select {
     width: 100%;
   }
 }
+
+/* Année de naissance d'un profil : discrète, à côté du nom. */
+.profiles-year {
+  font-size: var(--fs-2);
+  color: var(--text-tertiary);
+}
+.profiles-year-input {
+  max-width: 120px;
+}

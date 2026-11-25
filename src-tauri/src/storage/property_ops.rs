@@ -6,10 +6,10 @@
 //! renomme chaque copie ; un propriétaire ajouté reçoit une copie complète ;
 //! un retiré perd la sienne. Chaque geste = une écriture, tous profils compris.
 
-use super::model::{validate_profile_id, AppData, Effect, OpKind, Operation, Property, PropertyUpdate, StorageError};
+use super::model::{validate_profile_id, AppData, Effect, OpKind, Operation, Property, PropertyUpdate, PropertyUsage, StorageError};
 use super::ops::drop_property;
 use super::store::{write_with, Store, Uow};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
@@ -27,6 +27,31 @@ pub struct PropertyFields {
     pub label: String,
     pub purchase_price: f64,
     pub owners: Vec<PropertyOwner>,
+    /// Date d'achat et usage, communs à toutes les copies. Absent : inchangé
+    /// (un client d'avant ne les efface pas) ; `null` : effacé.
+    #[serde(default, deserialize_with = "present")]
+    pub purchase_date: Option<Option<NaiveDate>>,
+    #[serde(default, deserialize_with = "present")]
+    pub usage: Option<Option<PropertyUsage>>,
+}
+
+/// Champ présent (même `null`) → `Some` ; absent → `None` (via `default`).
+fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// Date d'achat et usage envoyés : posés sur la copie.
+fn set_facts(p: &mut Property, fields: &PropertyFields) {
+    if let Some(date) = fields.purchase_date {
+        p.purchase_date = date;
+    }
+    if let Some(usage) = fields.usage {
+        p.usage = usage;
+    }
 }
 
 /// Une copie : le bien `property_id` du profil `profile_id`.
@@ -73,6 +98,8 @@ pub struct OwnerCopy {
 pub struct PropertyOwners {
     pub label: String,
     pub purchase_price: f64,
+    pub purchase_date: Option<NaiveDate>,
+    pub usage: Option<PropertyUsage>,
     pub owners: Vec<OwnerCopy>,
     pub members: Vec<String>,
     pub modified_at: DateTime<Utc>,
@@ -249,7 +276,15 @@ pub fn property_owners(store: &dyn Store, profile: &str, id: &str) -> Result<Pro
         });
     }
     let own = &copies[0].1;
-    Ok(PropertyOwners { label: own.label.clone(), purchase_price: own.purchase_price, owners, members, modified_at: latest(&copies) })
+    Ok(PropertyOwners {
+        label: own.label.clone(),
+        purchase_price: own.purchase_price,
+        purchase_date: own.purchase_date,
+        usage: own.usage,
+        owners,
+        members,
+        modified_at: latest(&copies),
+    })
 }
 
 /// Crée le bien chez chaque propriétaire (le profil en fait partie), une copie
@@ -294,10 +329,12 @@ pub fn create_property(store: &dyn Store, profile: &str, fields: PropertyFields)
                 Some((_, copy)) => {
                     let slot = uow.data_mut(&o.profile_id)?.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
                     stamp(slot, &keep, o.share, now);
+                    set_facts(slot, &fields);
                 }
                 None => {
-                    let mut property = Property { id: Uuid::new_v4().to_string(), label: String::new(), purchase_price: 0.0, share: 0.0, modified_at: now };
+                    let mut property = Property { id: Uuid::new_v4().to_string(), label: String::new(), purchase_price: 0.0, share: 0.0, modified_at: now, purchase_date: None, usage: None };
                     stamp(&mut property, &fresh, o.share, now);
+                    set_facts(&mut property, &fields);
                     add_copy(uow, &o.profile_id, property.clone(), &template)?;
                     if o.profile_id == profile {
                         created = Some(property);
@@ -327,7 +364,7 @@ pub fn add_own_copy(store: &dyn Store, profile: &str, label: String, purchase_pr
         if total > 1.0 + 1e-9 {
             return Err(StorageError::Conflict(format!("Total des parts : {}, au plus 100\u{a0}%.", pct(total))));
         }
-        let property = Property { id: Uuid::new_v4().to_string(), label, purchase_price, share, modified_at: Utc::now() };
+        let property = Property { id: Uuid::new_v4().to_string(), label, purchase_price, share, modified_at: Utc::now(), purchase_date: None, usage: None };
         uow.data_mut(profile)?.properties.push(property.clone());
         Ok(property)
     })
@@ -479,7 +516,11 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
         let now = Utc::now().max(latest(&copies) + chrono::Duration::microseconds(1));
         let (label, owners) = checked(uow, &fields, &members)?;
         if detach {
-            return separate(uow, profile, &members, &copies, &label, &owners, fields.purchase_price, now).map(Some);
+            let mut mine = separate(uow, profile, &members, &copies, &label, &owners, fields.purchase_price, now)?;
+            let slot = uow.data_mut(profile)?.properties.iter_mut().find(|p| p.id == mine.id).expect("copie du profil");
+            set_facts(slot, &fields);
+            mine = slot.clone();
+            return Ok(Some(mine));
         }
         let key = property_key(&label);
         if key != property_key(&copies[0].1.label) {
@@ -499,6 +540,7 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
                 Some((_, copy)) => {
                     let slot = uow.data_mut(&o.profile_id)?.properties.iter_mut().find(|p| p.id == copy.id).expect("copie trouvée");
                     stamp(slot, &change, o.share, now);
+                    set_facts(slot, &fields);
                     if o.profile_id == profile {
                         mine = Some(slot.clone());
                     }
@@ -506,6 +548,7 @@ pub fn update_property(store: &dyn Store, profile: &str, id: &str, edit: Propert
                 None => {
                     let mut property = Property { id: Uuid::new_v4().to_string(), ..own.clone() };
                     stamp(&mut property, &fresh, o.share, now);
+                    set_facts(&mut property, &fields);
                     add_copy(uow, &o.profile_id, property, &template)?;
                 }
             }
@@ -601,7 +644,13 @@ mod tests {
     }
 
     fn fields(label: &str, owners: &[(&str, f64)]) -> PropertyFields {
-        PropertyFields { label: label.into(), purchase_price: 300_000.0, owners: owners.iter().map(|(p, s)| owner(p, *s)).collect() }
+        PropertyFields {
+            label: label.into(),
+            purchase_price: 300_000.0,
+            owners: owners.iter().map(|(p, s)| owner(p, *s)).collect(),
+            purchase_date: None,
+            usage: None,
+        }
     }
 
     fn statement(id: &str, property_id: &str, date: &str, value: f64, crd: Option<f64>) -> PropertyUpdate {
@@ -609,18 +658,18 @@ mod tests {
     }
 
     fn property(id: &str, label: &str, share: f64) -> Property {
-        Property { id: id.into(), label: label.into(), purchase_price: 300_000.0, share, modified_at: epoch() }
+        Property { id: id.into(), label: label.into(), purchase_price: 300_000.0, share, modified_at: epoch(), purchase_date: None, usage: None }
     }
 
     fn declarant(p: &str) -> Declarant {
-        Declarant { profile_id: p.into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }
+        Declarant { profile_id: p.into(), taxable_income: 40_000.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() }
     }
 
     /// Régis et Eva (un foyer) ; Zoé hors foyer. Régis a la maison à 100 %
     /// (deux relevés) et un garage ; Eva un studio.
     fn setup(s: &dyn Store) {
         for (id, name) in [("regis", "Régis"), ("eva", "Eva"), ("zoe", "Zoé")] {
-            ops::add_profile(s, Profile { id: id.into(), name: name.into(), color: "#000".into() }).unwrap();
+            ops::add_profile(s, Profile { id: id.into(), name: name.into(), color: "#000".into(), birth_year: None }).unwrap();
         }
         ops::set_household(
             s,
@@ -631,6 +680,7 @@ mod tests {
                 declarants: vec![declarant("regis"), declarant("eva")],
                 mutualize_ceilings: false,
                 modified_at: epoch(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -763,7 +813,40 @@ mod tests {
         a_removed_owner_leaves_no_target_in_the_other_journals,
         the_old_body_neither_duplicates_a_copy_nor_goes_over_100,
         homonyms_over_100_can_be_separated,
+        purchase_date_and_usage_go_to_every_copy_and_survive_an_old_client,
     );
+
+    fn purchase_date_and_usage_go_to_every_copy_and_survive_an_old_client(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let dated = PropertyFields {
+            purchase_date: Some(Some(d("2012-06-01"))),
+            usage: Some(Some(PropertyUsage::Secondaire)),
+            ..fields("Maison", &[("regis", 0.55), ("eva", 0.45)])
+        };
+        let mine = put(s, "regis", "maison", dated).unwrap().unwrap();
+        assert_eq!((mine.purchase_date, mine.usage), (Some(d("2012-06-01")), Some(PropertyUsage::Secondaire)));
+        let eva = eva_copy(s);
+        assert_eq!((eva.purchase_date, eva.usage), (Some(d("2012-06-01")), Some(PropertyUsage::Secondaire)), "même bien, mêmes faits");
+        let read = property_owners(s, "eva", &eva.id).unwrap();
+        assert_eq!((read.purchase_date, read.usage), (Some(d("2012-06-01")), Some(PropertyUsage::Secondaire)));
+
+        // Un client d'avant n'envoie ni date ni usage : rien n'est effacé.
+        let edit: PropertyEdit = serde_json::from_value(serde_json::json!({
+            "label": "Maison", "purchase_price": 310000.0,
+            "owners": [{ "profile_id": "regis", "share": 0.55 }, { "profile_id": "eva", "share": 0.45 }],
+            "seen": seen_by(s, "regis", "maison"),
+        }))
+        .unwrap();
+        let kept = update_property(s, "regis", "maison", edit).unwrap().unwrap();
+        assert_eq!((kept.purchase_price, kept.purchase_date, kept.usage), (310_000.0, Some(d("2012-06-01")), Some(PropertyUsage::Secondaire)));
+
+        // `null` efface.
+        let cleared = PropertyFields { purchase_date: Some(None), ..fields("Maison", &[("regis", 0.55), ("eva", 0.45)]) };
+        let mine = put(s, "regis", "maison", cleared).unwrap().unwrap();
+        assert_eq!((mine.purchase_date, mine.usage), (None, Some(PropertyUsage::Secondaire)));
+        assert_eq!(eva_copy(s).purchase_date, None);
+    }
 
     fn changing_the_shares_only_touches_the_shares_and_back_restores_everything(h: &dyn Harness) {
         let s = h.store();

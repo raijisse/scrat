@@ -1,8 +1,8 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
-  Account, ConfirmedOccurrence, DailyPoint, DashboardData, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
+  Account, ConfirmedOccurrence, DailyPoint, DashboardData, DividendReceived, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
-  PortfolioLine, Position, Profile, Property, PropertyOwner, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
+  PortfolioLine, Position, Profile, Property, PropertyFacts, PropertyOwner, PropertyUsage, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
   SearchResult, ShareLink, SimResult,
 } from "../types";
 import { ApiError } from "../api-error";
@@ -12,7 +12,12 @@ import { loanView, validateAdjustment, validateInsurance, validateLoan } from ".
 import { coveredBy, dueDates, planDate, presetById, propose } from "../utils/plans";
 import { crdAt, currentOf, equityCurve, hasLoans, loansOf, type EquityData } from "../utils/propertyEquity";
 import { normalizeLabel } from "../utils/mergeProfiles";
+import { exitTaxes, propertyExitTax, totalExitTax } from "../utils/exitTax";
 import { ownersError } from "../utils/propertyOwners";
+import { asIsin } from "../utils/isin";
+import { choosePace, respot } from "./demoPace";
+import { demoRebalance } from "./demoRebalance";
+import { demoSimulate, demoTaxes } from "./demoTax";
 
 /**
  * Backend de la démo publique : le même contrat que web-invoke.ts, servi en
@@ -36,6 +41,26 @@ const DEMO_ISINS: Record<string, string> = {
   "VWCE.DE": "IE00BK5BQT80", "MC.PA": "FR0000121014",
 };
 
+/** Fonds d'assurance-vie que la recherche de la démo connaît (lot F), avec le
+ *  ticker que Yahoo leur donne et un cours figé : un vrai ISIN d'UC courante
+ *  se cherche, se choisit et se valorise seul. Carmignac Investissement A
+ *  (FR0010148981), lui, n'est pas trouvé par son ISIN chez Yahoo : il devient
+ *  une ligne sans cotation, au cours saisi. */
+const DEMO_FUNDS: (SearchResult & { isin: string; price: number })[] = [
+  { symbol: "Y9U6.F", name: "Carmignac Patrimoine A EUR Acc", exchange: "FRA", quote_type: "MUTUALFUND", isin: "FR0010135103", price: 820.4 },
+  { symbol: "0P0000TO0A.F", name: "Comgest Monde I", exchange: "FRA", quote_type: "MUTUALFUND", isin: "FR0011007251", price: 38.04 },
+];
+
+/** Cours saisis des lignes sans cotation, gardés avec les données du profil
+ *  (copiés et restaurés avec elles, comme manual_quotes côté serveur). */
+type TypedQuotes = Record<string, Record<string, number>>;
+const typedOf = (d: DashboardData): TypedQuotes => ((d as DashboardData & { typed_quotes?: TypedQuotes }).typed_quotes ??= {});
+function lastTyped(d: DashboardData, ticker: string): { date: string; price: number } | null {
+  const book = typedOf(d)[ticker];
+  const date = book ? Object.keys(book).sort().pop() : undefined;
+  return date ? { date, price: book![date] } : null;
+}
+
 type Handlers = { [C in WebCommand]: (args: CommandMap[C]) => unknown };
 
 export interface DemoSeed {
@@ -47,6 +72,8 @@ export interface DemoSeed {
   plans?: DemoPlan[];
   /** Biens fictifs ajoutés au démarrage, avec leurs relevés (une copie par propriétaire). */
   properties?: DemoProperty[];
+  /** Dividendes estimés ajoutés au démarrage (brut, comme le serveur) ; rendus une fois leur date passée. */
+  dividends?: (DividendReceived & { profile_id: string })[];
 }
 
 /** Sans `start_date`, le plan part de sa dernière date passée : une échéance due à l'ouverture. */
@@ -61,6 +88,8 @@ export interface DemoProperty {
   label: string;
   purchase_price: number;
   share: number;
+  purchase_date?: string;
+  usage?: PropertyUsage;
   owners: string[];
   statements: { date: string; estimated_value: number; crd: number }[];
 }
@@ -148,7 +177,8 @@ function emptyPortfolio(): Portfolio {
 
 function recomputePortfolio(pf: Portfolio): void {
   pf.total_cost = pf.lines.reduce((t, l) => t + l.position.shares * l.position.avg_cost, 0);
-  pf.total_value = pf.lines.reduce((t, l) => t + (l.market_value ?? 0), 0);
+  // Sans cours : au prix de revient, comme le serveur.
+  pf.total_value = pf.lines.reduce((t, l) => t + (l.market_value ?? l.position.shares * l.position.avg_cost), 0);
   pf.total_gain = pf.total_value - pf.total_cost;
   pf.total_gain_pct = pf.total_cost > 0 ? (pf.total_gain / pf.total_cost) * 100 : 0;
 }
@@ -254,6 +284,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   const today = opts.today ?? todayLocalIso;
   const profiles: Profile[] = clone(seed.profiles);
   const data: Record<string, DashboardData> = clone(seed.data);
+  // Règle des mois hors rythme (lot D) : recalculée sur la fenêtre des fixtures.
+  for (const d of Object.values(data)) {
+    for (const p of d.projection?.per_account ?? []) respot(p, d.entries ?? []);
+  }
   let households: Household[] = clone(Object.values(seed.data)[0]?.households ?? []);
   let shares: ShareLink[] = [];
   const seenInsights: Record<string, Record<string, string>> = {};
@@ -286,11 +320,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   function knownPrice(ticker: string): { price: number; change: number | null } | null {
     for (const d of Object.values(data)) {
       for (const pf of Object.values(d.portfolios ?? {})) {
-        const l = pf.lines.find((x) => x.position.ticker === ticker && x.current_price != null);
+        // Un cours saisi n'est pas une cotation.
+        const l = pf.lines.find((x) => x.position.ticker === ticker && x.current_price != null && !x.manual_price_date);
         if (l) return { price: l.current_price!, change: l.change_pct };
       }
     }
-    return null;
+    const fund = DEMO_FUNDS.find((f) => f.symbol === ticker);
+    return fund ? { price: fund.price, change: 0 } : null;
   }
 
   function addEntry(d: DashboardData, e: Omit<Entry, "id" | "modified_at">): Entry {
@@ -313,8 +349,17 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     if (remove) {
       if (idx >= 0) pf.lines.splice(idx, 1);
     } else {
-      const known = old?.current_price != null ? { price: old.current_price, change: old.change_pct } : knownPrice(position.ticker);
-      const line = priceLine(position, known?.price ?? position.avg_cost, known?.change ?? null);
+      const typed = lastTyped(d, position.ticker);
+      const quoted = old?.current_price != null && !old.manual_price_date ? { price: old.current_price, change: old.change_pct } : knownPrice(position.ticker);
+      // Ligne sans cotation (un ISIN que rien ne cote) : son dernier cours
+      // saisi, sinon aucun cours (valorisée au PRU), comme le serveur.
+      const line = quoted
+        ? priceLine(position, quoted.price, quoted.change)
+        : typed
+          ? { ...priceLine(position, typed.price, null), manual_price_date: typed.date }
+          : asIsin(position.ticker) === position.ticker
+            ? { position, current_price: null, change_pct: null, market_value: null, unrealized_gain: null, unrealized_gain_pct: null }
+            : priceLine(position, position.avg_cost, null);
       if (idx >= 0) pf.lines[idx] = line;
       else pf.lines.push(line);
     }
@@ -523,6 +568,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           const delta = line.shares - sharesBase(p, op.date);
           if (Math.abs(delta) > 1e-9) effects.push(changeShares(d, p, op.date, delta));
           if (line.avg_cost != null && line.avg_cost !== p.avg_cost) effects.push(setAvg(p, line.avg_cost));
+          if (line.price != null) {
+            const price = positive(line.price, "Cours");
+            const book = (typedOf(d)[p.ticker] ??= {});
+            const before = book[op.date];
+            book[op.date] = round6(price);
+            effects.push({ type: "manual_quote", ticker: p.ticker, date: op.date, price: round6(price), ...(before != null ? { before } : {}) });
+          }
           repricePosition(d, p);
         }
         break;
@@ -568,6 +620,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         const p = lineOf(d, op.position_id, accountId);
         checkCoverage(d, accountId, op.date);
         effects.push(changeShares(d, p, op.date, -n));
+        // Une vente garde le PRU : l'effet le note, comme le serveur (plus-value réalisée).
+        effects.push(setAvg(p, p.avg_cost));
         if (!(anchor != null && op.date < anchor)) effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: round2(n * price) }));
         break;
       }
@@ -631,6 +685,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         case "property_update":
           if (data[e.profile_id]) unvaluate(e.profile_id, e.update_id, e.replaced);
           break;
+        case "manual_quote": {
+          const book = typedOf(d)[e.ticker];
+          if (book && book[e.date] === e.price) {
+            if (e.before != null) book[e.date] = e.before;
+            else delete book[e.date];
+          }
+          for (const p of d.positions.filter((x) => x.ticker === e.ticker)) repricePosition(d, p);
+          break;
+        }
         default:
           break;
       }
@@ -790,7 +853,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   function seedProperty(pid: string, p: DemoProperty): void {
     const d = profileData(pid);
     const equity = p.purchase_price * p.share;
-    d.properties.push({ id: p.id, label: p.label, purchase_price: p.purchase_price, share: p.share });
+    d.properties.push({
+      id: p.id, label: p.label, purchase_price: p.purchase_price, share: p.share,
+      ...(p.purchase_date && { purchase_date: p.purchase_date }), ...(p.usage && { usage: p.usage }),
+    });
     d.net_worth.properties.push({
       property_id: p.id, label: p.label, purchase_price: p.purchase_price, estimated_value: p.purchase_price, crd: 0, crd_source: "releve", share: p.share, equity,
     });
@@ -878,6 +944,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     if (!account) throw invalid(`Compte inconnu : « ${f.account_id} »`);
     if (!(round2(f.amount) > 0)) throw invalid("Le montant doit être positif");
     if (!(Number.isInteger(f.day_of_month) && f.day_of_month >= 0 && f.day_of_month <= 28)) throw invalid("Jour du mois : de 1 à 28, ou le dernier jour");
+    const every = f.every_months ?? 1;
+    if (![1, 2, 3, 6, 12].includes(every)) throw invalid("Cadence : tous les 1, 2, 3, 6 ou 12 mois");
     if (f.end_date && f.end_date < f.start_date) throw invalid("La fin précède le début");
     let positionId: string | undefined;
     if (f.kind === "buy") {
@@ -898,7 +966,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     }
     if (f.kind === "deposit" && (fees.fixed > 0 || fees.pct > 0 || fees.min > 0)) throw invalid("Un versement programmé n'a pas de frais");
     return {
-      id, account_id: f.account_id, kind: f.kind, amount: round2(f.amount), day_of_month: f.day_of_month, start_date: f.start_date,
+      id, account_id: f.account_id, kind: f.kind, amount: round2(f.amount), day_of_month: f.day_of_month, every_months: every, start_date: f.start_date,
       ...(f.end_date ? { end_date: f.end_date } : {}), paused: !!f.paused, ...(positionId ? { position_id: positionId } : {}),
       fees, label: (f.label ?? "").trim(), modified_at: stamp(),
     };
@@ -1025,6 +1093,16 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (p) out.push({ pid: m, property: p });
     }
     return out;
+  }
+
+  /** Date d'achat et usage : communs à toutes les copies (property_ops.rs::set_facts).
+   *  Absent : inchangé ; null : effacé. */
+  function setFacts(pid: string, property: Property | null, facts: PropertyFacts): void {
+    if (!property || (facts.purchaseDate === undefined && facts.usage === undefined)) return;
+    for (const c of propertyCopies(pid, property.id, householdMembers(pid))) {
+      if (facts.purchaseDate !== undefined) c.property.purchase_date = facts.purchaseDate;
+      if (facts.usage !== undefined) c.property.usage = facts.usage;
+    }
   }
 
   /** 409 si un de ces profils a un autre bien de ce libellé (`except` : sa copie de ce bien). */
@@ -1238,9 +1316,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
 
   for (const [pid, d] of Object.entries(data)) for (const u of d.property_updates) typedCrd.set(crdKey(pid, u.id), u.crd);
   for (const p of seed.properties ?? []) for (const pid of p.owners) seedProperty(pid, p);
+  /** Plus-value des biens du profil s'ils étaient vendus aujourd'hui (exit_tax.rs::property_exit_tax). */
+  const propertiesExitTax = (d: DashboardData) =>
+    d.properties.reduce((t, p) => t + (propertyExitTax(p, currentOf(d, p.id, today()).value, today())?.tax ?? 0), 0);
   for (const l of seed.loans ?? []) {
     addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
+  for (const { profile_id, ...d } of seed.dividends ?? []) profileData(profile_id).dividends_received.push(d);
   for (const s of seed.plans ?? []) {
     const t = today();
     const [y, m] = [+t.slice(0, 4), +t.slice(5, 7)];
@@ -1271,6 +1353,14 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       p.name = name;
       return clone(p);
     },
+    set_birth_year: ({ profileId, birthYear }) => {
+      const p = profiles.find((x) => x.id === profileId);
+      if (!p) throw new Error(`Profil inconnu : « ${profileId} »`);
+      if (birthYear != null && (birthYear < 1900 || birthYear > +today().slice(0, 4))) throw invalid("Année de naissance invalide");
+      if (birthYear == null) delete p.birth_year;
+      else p.birth_year = birthYear;
+      return clone(p);
+    },
     delete_profile: ({ profileId }) => {
       if (!profiles.some((p) => p.id === profileId)) throw new Error(`Profil inconnu : « ${profileId} »`);
       if (profiles.length <= 1) throw new Error("Impossible de supprimer le dernier profil");
@@ -1284,7 +1374,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     get_all_data: (args) => {
       const pid = args?.profileId ?? current;
       const d = profileData(pid);
-      return clone({ ...d, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
+      // Fiscalité recalculée depuis les foyers : le statut du couple se voit (demoTax.ts).
+      const taxes = demoTaxes(households, pid, data, today().slice(0, 4));
+      // Comme le serveur : l'impôt latent se calcule sur les comptes du moment (exit_tax.rs),
+      // pas sur la valeur figée du jeu de données, plus la plus-value des biens.
+      const accountsTax = totalExitTax(exitTaxes({ ...d, ...taxes, households }, () => pid));
+      const net_worth = { ...d.net_worth, latent_exit_tax: accountsTax + propertiesExitTax(d) };
+      // Comme le serveur : un dividende n'est connu qu'une fois sa date passée.
+      const dividends_received = d.dividends_received.filter((x) => x.date <= today());
+      return clone({ ...d, ...taxes, net_worth, dividends_received, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
     },
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
@@ -1294,6 +1392,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     search_ticker: ({ query }) => {
       const q = fold(query.trim());
       const seen = new Map<string, SearchResult>();
+      // Fonds connus (par ISIN ou par nom), comme la recherche de Yahoo.
+      const isin = asIsin(query);
+      for (const f of DEMO_FUNDS) {
+        if (isin ? f.isin === isin : fold(f.name).includes(q) || fold(f.symbol).includes(q)) {
+          seen.set(f.symbol, { symbol: f.symbol, name: f.name, exchange: f.exchange, quote_type: f.quote_type });
+        }
+      }
       for (const d of Object.values(data)) {
         for (const p of d.positions) {
           if (seen.has(p.ticker) || !(fold(p.ticker).includes(q) || fold(p.label).includes(q))) continue;
@@ -1357,8 +1462,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       shiftAccount(d, removed.account_id, removed.date, cashOf(d, removed.account_id) - before);
       return true;
     },
-    add_account: ({ label, envelopeType, initialBalance, target, openingDate, totalDeposits }) => {
-      const d = cur();
+    add_account: ({ profileId, label, envelopeType, initialBalance, target, openingDate, totalDeposits }) => {
+      const d = profileData(profileId || current);
       const account: Account = {
         id: newId(), label, initial_balance: initialBalance, target,
         color: ["pea", "pea_pme", "cto", "per", "pee", "assurance_vie"].includes(envelopeType) ? "#b388ff" : "#7c6fd8",
@@ -1375,7 +1480,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       shiftAccount(d, account.id, today(), initialBalance);
       return clone(account);
     },
-    update_account: ({ profileId, accountId, label, envelopeType, openingDate, initialBalance, totalDeposits }) => {
+    update_account: ({ profileId, accountId, label, envelopeType, openingDate, initialBalance, totalDeposits, abroad }) => {
       const d = profileData(profileId || current);
       const a = d.accounts.find((x) => x.id === accountId);
       if (!a) return false;
@@ -1386,6 +1491,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       });
       if (totalDeposits != null) a.total_deposits = totalDeposits;
       else delete a.total_deposits;
+      if (abroad === true) a.abroad = true;
+      else if (abroad === false) delete a.abroad;
       shiftAccount(d, accountId, today(), cashOf(d, accountId) - before);
       return true;
     },
@@ -1416,8 +1523,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       retarget(d);
       return true;
     },
-    set_account_target: ({ accountId, target }) => {
-      const d = cur();
+    set_account_target: ({ profileId, accountId, target }) => {
+      const d = profileData(profileId || current);
       const a = d.accounts.find((x) => x.id === accountId);
       if (!a) return false;
       a.target = target;
@@ -1434,16 +1541,17 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       retarget(d);
       return true;
     },
-    set_pace_override: ({ accountId, month, included }) => {
-      const proj = cur().projection.per_account.find((p) => p.account_id === accountId);
-      const months = proj?.pace_months ?? [];
-      const m = months.find((x) => x.month === month);
-      if (!proj || !m) return true;
-      m.excluded = !included;
-      m.auto = false;
-      if (months.every((x) => x.excluded)) months.forEach((x) => { x.excluded = false; });
-      const kept = months.filter((x) => !x.excluded);
-      proj.monthly_avg_contribution = kept.length ? kept.reduce((t, x) => t + x.contribution, 0) / kept.length : 0;
+    set_pace_override: ({ profileId, accountId, month, included, rule }) => {
+      const proj = profileData(profileId || current).projection.per_account.find((p) => p.account_id === accountId);
+      if (proj) choosePace(proj, month, rule ?? (included ? "monthly" : "once"));
+      return true;
+    },
+    set_allocation_targets: ({ profileId, targets }) => {
+      const total = targets.reduce((t, x) => t + x.pct, 0);
+      if (targets.length > 0 && Math.abs(total - 100) > 0.05) throw invalid(`La cible doit faire 100 % (ici ${total.toFixed(1)} %)`);
+      const d = profileData(profileId || current);
+      const kept = targets.filter((t) => t.pct > 0);
+      d.allocation = { ...(d.allocation ?? { slices: [], unclassified: [], total: 0 }), rebalance: demoRebalance(d, kept) };
       return true;
     },
     set_account_envelope: ({ accountId, envelopeType, openingDate }) => {
@@ -1452,6 +1560,14 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       a.envelope_type = envelopeType;
       a.opening_date = openingDate ?? null;
       a.needs_typing = false;
+      return true;
+    },
+    set_account_euro_rate: ({ profileId, accountId, rate }) => {
+      const a = profileData(profileId || current).accounts.find((x) => x.id === accountId);
+      if (!a) return false;
+      if (a.envelope_type !== "assurance_vie" && a.envelope_type !== "per") throw new ApiError(400, "Un taux de fonds euros ne vaut que pour une assurance-vie ou un PER");
+      if (rate != null && !(rate >= 0 && rate <= 0.2)) throw new ApiError(400, "Taux du fonds euros hors bornes (0 à 20 %)");
+      a.euro_fund_rate = rate;
       return true;
     },
     set_account_asset_class: ({ profileId, accountId, assetClass }) => {
@@ -1464,8 +1580,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       cur().currency = currency;
       return currency;
     },
-    set_projection_interest: ({ enabled, rate }) => {
-      const d = cur();
+    set_projection_interest: ({ profileId, enabled, rate }) => {
+      const d = profileData(profileId || current);
       d.projection_interest_enabled = enabled;
       d.projection_interest_rate = rate;
       return true;
@@ -1480,7 +1596,12 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
 
     // --- immobilier
-    add_property: ({ label, purchasePrice, owners }) => clone(atomically(() => createProperty(current, label, purchasePrice, owners))),
+    add_property: ({ label, purchasePrice, owners, purchaseDate, usage }) =>
+      clone(atomically(() => {
+        const mine = createProperty(current, label, purchasePrice, owners);
+        setFacts(current, mine, { purchaseDate, usage });
+        return mine;
+      })),
     get_property_owners: ({ profileId, propertyId }) => {
       const pid = profileId || current;
       const members = householdMembers(pid);
@@ -1494,10 +1615,17 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         };
       });
       const own = copies[0].property;
-      return clone({ label: own.label, purchase_price: own.purchase_price, owners, members, modified_at: latestStamp(copies) });
+      return clone({
+        label: own.label, purchase_price: own.purchase_price, purchase_date: own.purchase_date ?? null, usage: own.usage ?? null,
+        owners, members, modified_at: latestStamp(copies),
+      });
     },
-    update_property: ({ profileId, propertyId, label, purchasePrice, owners, seen, detach }) =>
-      clone(atomically(() => updateProperty(profileId || current, propertyId, label, purchasePrice, owners, seen, detach))),
+    update_property: ({ profileId, propertyId, label, purchasePrice, owners, seen, detach, purchaseDate, usage }) =>
+      clone(atomically(() => {
+        const mine = updateProperty(profileId || current, propertyId, label, purchasePrice, owners, seen, detach);
+        setFacts(profileId || current, mine, { purchaseDate, usage });
+        return mine;
+      })),
     add_property_update: ({ propertyId, date, estimatedValue, crd }) => {
       if (!cur().properties.some((p) => p.id === propertyId)) throw new Error(`Bien inconnu : « ${propertyId} »`);
       return clone(valuate(current, propertyId, date, estimatedValue, crd).update);
@@ -1621,10 +1749,12 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
 
     // --- opérations atomiques
-    apply_operation: ({ profileId, ops, replaces, expectedCash }) => {
+    apply_operation: ({ profileId, ops, replaces, expectedCash, confirms = [] }) => {
       const pid = profileId || current;
       profileData(pid);
-      if (ops.length === 0 && !replaces?.length) throw invalid("Aucune opération");
+      if (ops.length === 0 && !replaces?.length && confirms.length === 0) throw invalid("Aucune opération");
+      const other = confirms.find((c) => c.profile_id && c.profile_id !== pid);
+      if (other) throw invalid(`Échéance d'un autre profil (« ${other.profile_id} ») : une requête par profil`);
       return clone(atomically(() => {
         checkExpectedCash(pid, ops, expectedCash);
         const order = (replaces ?? []).map((id) => {
@@ -1636,7 +1766,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           undoOp(pid, id);
           releaseOccurrence(pid, id);
         }
-        const created = ops.map((op) => applyOp(pid, op, newId()));
+        // Les échéances d'abord (plan_ops.rs::apply_with_confirms), puis le relevé qui les contient.
+        const confirmed = confirms.map((c) => confirmIn(pid, c.plan_id, c.date, c.overrides).operation);
+        const created = [...confirmed, ...ops.map((op) => applyOp(pid, op, newId()))];
         dropPlansOfGoneLines(pid);
         return created;
       }));
@@ -1732,10 +1864,19 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       occurrencesOf(pid).splice(at, 1);
       return true;
     },
-    confirm_plan_occurrences: ({ profileId, items }) => {
-      if (items.length === 0) throw invalid("Aucune échéance à confirmer");
+    confirm_plan_occurrences: ({ profileId, items, interest = [] }) => {
+      if (items.length === 0 && interest.length === 0) throw invalid("Aucune échéance à confirmer");
       const pid = profileId || current;
-      return clone(atomically(() => items.map((i) => confirmIn(i.profile_id || pid, i.plan_id, i.date, i.overrides))));
+      return clone(atomically((): ConfirmedOccurrence[] => [
+        ...items.map((i) => confirmIn(i.profile_id || pid, i.plan_id, i.date, i.overrides)),
+        // Intérêts de fin d'année (plan_ops.rs::interest_in) : une opération au 31/12, sur un livret réglementé.
+        ...interest.map((i) => {
+          const owner = i.profile_id || pid;
+          const envelope = accountOf(profileData(owner), i.account_id).envelope_type;
+          if (!["livret_a", "ldds", "lep"].includes(envelope)) throw invalid("Intérêts de fin d'année : un Livret A, un LDDS ou un LEP");
+          return { operation: applyOp(owner, { kind: "interest", account_id: i.account_id, date: `${i.year}-12-31`, amount: i.amount }, newId()) };
+        }),
+      ]));
     },
 
     // --- fiscalité et foyer (le foyer est commun à l'instance)
@@ -1750,10 +1891,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       households = households.filter((h) => h.id !== householdId);
       return true;
     },
-    simulate_per_contribution: ({ householdId, extra }): SimResult => {
-      const rate = cur().tax_savings?.find((t) => t.household_id === householdId)?.marginal_rate ?? 0.3;
-      return { saving: Math.round(extra * rate), marginal_rate: rate, deductible_capped: false };
-    },
+    simulate_per_contribution: ({ householdId, extra }): SimResult =>
+      demoSimulate(households, householdId, extra, data, today().slice(0, 4)),
     // --- partage : la démo est l'instance du propriétaire ; les liens vivent en mémoire.
     whoami: () => ({ owner: true, profile_ids: null, household_id: null }),
     list_shares: () => clone(shares),

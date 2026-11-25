@@ -124,6 +124,7 @@ const KIND_GLYPH: Record<string, GlyphName> = {
 
 export function stepGlyph(step: PointStep): GlyphName {
   if (step.kind === "property") return "house";
+  if (step.kind === "quiet") return "check";
   if (step.kind === "portfolio") return step.envelope === "other" ? "btc" : "trend";
   if (step.envelope === "assurance_vie") return "shield";
   if (step.envelope === "per") return "sunset";

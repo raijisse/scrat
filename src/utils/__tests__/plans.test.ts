@@ -5,8 +5,8 @@ const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
 import {
-  affordableShares, brokerOf, confirmAllDue, confirmDue, deletePlan, dueDates, feeFor, FEE_PRESETS, planDate, presetsFor, propose,
-  plannedMonthly, savePlan, skipDue, withPlans,
+  affordableShares, brokerOf, cadenceLabel, confirmAllDue, confirmDue, deletePlan, dueDates, feeFor, FEE_PRESETS, nextPlanDate, planDate,
+  presetsFor, propose, plannedMonthly, savePlan, skipDue, withPlans,
 } from "../plans";
 
 beforeEach(() => {
@@ -46,6 +46,29 @@ describe("plans : échéances, comme plans.rs", () => {
     expect(dueDates({ ...p, paused: true }, [], "2026-11-12")).toEqual([]);
     expect(dueDates({ ...p, end_date: "2026-09-30" }, [], "2026-11-12")).toEqual(["2026-08-05", "2026-09-05"]);
     expect(dueDates({ ...p, end_date: "2026-09-05" }, [], "2026-11-12")).toEqual(["2026-08-05", "2026-09-05"]);
+  });
+});
+
+describe("S1 — cadence : tous les 1, 2, 3, 6 ou 12 mois", () => {
+  it("un versement trimestriel ou annuel, à partir du mois du début (comme plans.rs)", () => {
+    expect(dueDates(plan(3, "2025-12-01", { every_months: 3 }), [], "2026-11-25")).toEqual(["2025-12-03", "2026-03-03", "2026-06-03", "2026-09-03"]);
+    expect(dueDates(plan(0, "2025-04-01", { every_months: 12 }), [], "2027-04-29")).toEqual(["2025-04-30", "2026-04-30"]);
+    expect(cadenceLabel(1)).toBe("chaque mois");
+    expect(cadenceLabel(3)).toBe("chaque trimestre");
+    expect(cadenceLabel(12)).toBe("chaque année");
+  });
+
+  it("la projection lit le montant ÷ la cadence par mois, fin comprise", () => {
+    expect(plannedMonthly(plan(3, "2025-12-01", { amount: 600, every_months: 3 }), "2026-11-25")).toBe(200);
+    expect(plannedMonthly(plan(30, "2025-04-01", { amount: 1800, every_months: 12 }), "2026-11-25")).toBe(150);
+    // Fin au 31 mars 2027 : une échéance trimestrielle (déc.) sur les 12 prochains mois, la suivante (mars) le 3.
+    expect(plannedMonthly(plan(3, "2025-12-01", { amount: 600, every_months: 3, end_date: "2027-03-31" }), "2026-11-25")).toBe(100);
+  });
+
+  it("la première date : ce mois-ci si son jour n'est pas passé, sinon le mois suivant", () => {
+    expect(nextPlanDate(3, "2026-11-25")).toBe("2026-12-03");
+    expect(nextPlanDate(28, "2026-11-25")).toBe("2026-11-28");
+    expect(nextPlanDate(0, "2026-12-31")).toBe("2026-12-31");
   });
 });
 

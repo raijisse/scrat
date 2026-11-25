@@ -512,7 +512,7 @@ mod tests {
         assert!(!s.profile_exists("zzz").unwrap());
         assert!(!base.join("profiles.json").exists());
         // Listé dans profiles.json, sans data.json : existe.
-        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
         assert!(s.profile_exists("eva").unwrap());
         assert!(!base.join("eva").exists());
         // Un dossier de données existant suffit (profil hérité absent de profiles.json).

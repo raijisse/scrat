@@ -1,5 +1,7 @@
 import { breakdownRows, splitParts, type BreakdownRow, type GrowthPeriod, type PeriodBreakdown } from "../../utils/growth";
 import type { RichText as RichParts } from "../../utils/richText";
+import type { EffortRow } from "../../utils/effort";
+import { EffortTable } from "../couple/EffortTable";
 import { Card, CardHeader, EmptyState, Money, RichText, WithInfo } from "../ui";
 import { breakdownSub, periodComplement, ROW_LABEL, waterfall, type BreakdownContext } from "./homeModel";
 import "./GrowthBreakdown.css";
@@ -17,6 +19,8 @@ interface Props {
   currency: string;
   /** Dans une feuille (téléphone) : sans carte ni titre (la feuille les porte). */
   embedded?: boolean;
+  /** Vue foyer : l'effort d'épargne de chacun sur la période. */
+  effort?: { rows: EffortRow[]; showPct: boolean } | null;
   className?: string;
 }
 
@@ -39,7 +43,7 @@ export function breakdownTitle(b: PeriodBreakdown, period: GrowthPeriod): RichPa
 /** Ce que « comptes ajoutés » veut dire, une fois, derrière l'icône. */
 export const ADDED_DEF = "Comptes entrés dans le suivi pendant la période : leur solde s'ajoute au patrimoine, ce n'est pas un gain.";
 
-export function GrowthBreakdown({ b, period, ctx, currency, embedded, className }: Props) {
+export function GrowthBreakdown({ b, period, ctx, currency, embedded, effort, className }: Props) {
   const rows = breakdownRows(b);
   const delta = splitParts(b).delta;
   const { bars, total } = waterfall(rows.map((r) => r.value), delta);
@@ -81,6 +85,7 @@ export function GrowthBreakdown({ b, period, ctx, currency, embedded, className 
             </div>
           </div>
         </div>
+        {effort && <EffortTable rows={effort.rows} showPct={effort.showPct} currency={currency} className="gb-effort" />}
       </>
     );
 

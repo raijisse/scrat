@@ -61,10 +61,16 @@ function NWTooltip({
   const amount = point.value ?? point.projected;
   if (amount === undefined) return null;
   const interest = isProjected && point.contributed !== undefined ? amount - point.contributed : null;
+  const range = isProjected && point.low !== undefined && point.high !== undefined && point.high - point.low >= 1;
   return (
     <div className="nwchart-tooltip">
       <span className="nwchart-tooltip-label">{point.label}{isProjected ? " · projeté" : ""}</span>
       <span className="nwchart-tooltip-value">{money(amount, currency)}</span>
+      {range && (
+        <span className="nwchart-tooltip-label">
+          entre {money(point.low!, currency)} et {money(point.high!, currency)}
+        </span>
+      )}
       {interest !== null && interest > 0 && (
         <span className="nwchart-tooltip-label">dont {money(interest, currency)} d'intérêts</span>
       )}
@@ -190,6 +196,8 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
   const hasProjection = data.some((p) => p.projected !== undefined && p.value === undefined);
   const junctionT = lastPastIndex >= 0 ? data[lastPastIndex].t : undefined;
   const hasInterest = hasProjection && data.some((p) => p.contributed !== undefined && p.value === undefined);
+  // Fourchette (rendement ± 2 points) : une bande pâle autour du pointillé.
+  const hasRange = hasProjection && data.some((p) => p.value === undefined && p.low !== undefined && p.high !== undefined && p.high - p.low >= 1);
   // Nouvelle projection (horizon ou intérêts composés) = nouvelle ligne, retracée.
   const projectionKey = hasProjection ? `proj-${data[data.length - 1].t}-${Math.round(data[data.length - 1].projected ?? 0)}` : undefined;
 
@@ -283,6 +291,19 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             }}
             activeDot={{ r: 3.5, fill: "var(--text-bright)", stroke: "var(--violet)", strokeWidth: 1.5 }}
           />
+          {hasRange && (
+            <Area
+              key={`range-${projectionKey}`}
+              className="nwchart-projection-extra nwchart-range"
+              isAnimationActive={false}
+              type="monotone"
+              dataKey={(p: NetWorthPoint) => (p.low !== undefined && p.high !== undefined ? [p.low, p.high] : null)}
+              stroke="none"
+              fill="var(--violet-tint)"
+              fillOpacity={1}
+              activeDot={false}
+            />
+          )}
           {/* Intérêts composés : la bande entre le versé (sans intérêt) et le
               total projeté EST la part des intérêts — c'est elle qui rend la
               courbure lisible, invisible sur un seul trait à 5 %/an. */}

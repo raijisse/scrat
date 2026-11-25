@@ -180,9 +180,13 @@ describe("createWebApiInvoke", () => {
     const { invoke, currentProfile } = createWebApiInvoke(api, memoryStore("alice"));
     const op = { kind: "deposit", account_id: "livret-a", date: "2026-11-12", amount: 10 };
     await invoke("apply_operation", { ops: [op] });
-    expect(api.applyOperation).toHaveBeenCalledWith("alice", [op], [], null);
+    expect(api.applyOperation).toHaveBeenCalledWith("alice", [op], [], null, []);
     await invoke("apply_operation", { profileId: "sam", ops: [op], replaces: ["o1"], expectedCash: 120 });
-    expect(api.applyOperation).toHaveBeenLastCalledWith("sam", [op], ["o1"], 120);
+    expect(api.applyOperation).toHaveBeenLastCalledWith("sam", [op], ["o1"], 120, []);
+    // Faire le point : les échéances confirmées avec le relevé, dans la même requête.
+    const confirms = [{ plan_id: "dca", date: "2026-11-05" }];
+    await invoke("apply_operation", { profileId: "sam", ops: [op], confirms });
+    expect(api.applyOperation).toHaveBeenLastCalledWith("sam", [op], [], null, confirms);
     await invoke("update_operation", { profileId: "sam", operationId: "o1", op, expectedCash: 5 });
     expect(api.updateOperation).toHaveBeenCalledWith("sam", "o1", op, 5);
     await invoke("delete_operation", { operationId: "o2" });

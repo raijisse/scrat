@@ -22,9 +22,10 @@ fn test_save_then_load_households() {
     let hh = Households { households: vec![Household {
         id: "f1".into(), label: "F".into(), parts: 2.0,
         declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
-            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() }],
         mutualize_ceilings: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        ..Default::default()
     }], tombstones: vec![]};
     write_with(t.store(), |uow| { uow.put_households(hh); Ok(()) }).unwrap();
     let loaded = t.store().households().unwrap();
@@ -38,9 +39,10 @@ fn valid_household() -> Household {
         label: "F".into(),
         parts: 1.0,
         declarants: vec![Declarant { profile_id: "regis".into(), taxable_income: 45000.0,
-            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None }],
+            ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() }],
         mutualize_ceilings: false,
         modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        ..Default::default()
     }
 }
 

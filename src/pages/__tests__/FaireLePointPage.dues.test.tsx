@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import type { DueOccurrence, Entry, Position, RecurringPlan } from "../../types";
+import type { DueOccurrence, Position, RecurringPlan } from "../../types";
 
 /**
- * S7 : les échéances programmées dans le point. À l'étape d'un compte, une
- * échéance due se confirme avant les champs (même écriture que l'accueil) ;
- * l'étape repart alors des données relues et rien n'est compté deux fois.
+ * D1 : les échéances programmées dans le point. L'étape d'un compte s'ouvre
+ * avec ses échéances dues déjà comptées (solde, parts) ; Enregistrer les
+ * confirme puis écrit le relevé, en une requête. Sans cela, un relevé
+ * enregistré sans « Confirmer » contenait l'achat programmé : il était perdu.
  */
 
 const invokeMock = vi.fn();
@@ -46,20 +47,6 @@ const ACCOUNT_DUE_IN_STATEMENT: DueOccurrence = {
 const cw8 = (shares: number): Position =>
   ({ id: "cw8", account_id: "pea", ticker: "CW8.PA", label: "MSCI World", shares, avg_cost: 400 }) as Position;
 
-/** Ce que le serveur rend après la confirmation de chaque échéance (opération + entrée). */
-const AFTER: Record<string, () => void> = {
-  "p-livret": () => {
-    mockData.entries = [...(mockData.entries as Entry[]), { id: "d1", account_id: "livret", date: "2026-11-05", balance: 1200, contribution: 200, operation_id: "op-due" }];
-  },
-  "p-av": () => {
-    mockData.entries = [...(mockData.entries as Entry[]), { id: "d2", account_id: "av", date: "2026-11-10", balance: 10150, contribution: 150, operation_id: "op-due" }];
-  },
-  "p-pea": () => {
-    mockData.entries = [...(mockData.entries as Entry[]), { id: "d3", account_id: "pea", date: "2026-11-05", balance: 118.1, contribution: 500, operation_id: "op-due" }];
-    mockData.allPositions = [cw8(11)];
-  },
-};
-
 const reload = vi.fn();
 
 beforeEach(() => {
@@ -68,12 +55,14 @@ beforeEach(() => {
   let clock = 0;
   vi.spyOn(stepClock, "now").mockImplementation(() => (clock += 1000));
   invokeMock.mockReset();
-  invokeMock.mockImplementation(async (cmd: string, args: { planId?: string }) => {
-    if (cmd === "apply_operation") return [{ id: "op-new" }];
-    if (cmd === "confirm_plan_occurrence") {
-      AFTER[args.planId!]();
+  invokeMock.mockImplementation(async (cmd: string, args: { planId?: string; confirms?: unknown[]; ops?: unknown[] }) => {
+    // Le serveur rend l'opération de chaque échéance confirmée, puis celles des opérations envoyées.
+    if (cmd === "apply_operation") {
+      return [...(args.confirms ?? []).map((_, i) => ({ id: `op-due-${i}` })), ...(args.ops ?? []).map((_, i) => ({ id: `op-new-${i}` }))];
+    }
+    if (cmd === "skip_plan_occurrence") {
       mockData.dueOccurrences = (mockData.dueOccurrences as DueOccurrence[]).filter((d) => d.plan_id !== args.planId);
-      return { occurrence: { plan_id: args.planId, date: "2026-11-05", status: "confirmed", operation_id: "op-due" }, operation: { id: "op-due" } };
+      return { plan_id: args.planId, date: "2026-11-05", status: "skipped" };
     }
     return true;
   });
@@ -95,8 +84,8 @@ beforeEach(() => {
       // AV : un versement programmé de 150 € par mois, relevé chaque mois.
       ...months.map((date, i) => ({ id: `av${i}`, account_id: "av", date, balance: 9550 + 150 * i, contribution: 150 })),
     ],
-    allPositions: [cw8(10)],
-    portfolios: { pea: { lines: [{ position: { id: "cw8" }, current_price: 480 }] } },
+    allPositions: [cw8(10), { id: "paeem", account_id: "pea", ticker: "PAEEM", label: "Émergents", shares: 2, avg_cost: 20 } as Position],
+    portfolios: { pea: { lines: [{ position: { id: "cw8" }, current_price: 480 }, { position: { id: "paeem" }, current_price: 25 }] } },
     properties: [], propertyUpdates: [], envelopeSummaries: [],
     projection: null, history: [], accountHistory: {}, netWorth: { total: 15000 }, ultimateTarget: null,
     plans: [plan("p-livret", "livret", "deposit", 200, 5), plan("p-av", "av", "deposit", 150, 10), plan("p-pea", "pea", "buy", 500, 5, "cw8")],
@@ -106,100 +95,122 @@ beforeEach(() => {
 });
 
 const renderPage = () => render(<MemoryRouter><ToastProvider><FaireLePointPage /></ToastProvider></MemoryRouter>);
-const due = () => (screen.queryByText("À confirmer")?.closest(".due-card") ?? null) as HTMLElement | null;
+const due = () => (screen.queryByText("Inclus au relevé")?.closest(".due-card") ?? null) as HTMLElement | null;
 /** Valeur d'un champ, espaces fines comprises lues comme des espaces. */
 const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value.replace(/\s/g, " ");
-const confirm = () => act(async () => fireEvent.click(within(due()!).getByRole("button", { name: "Confirmer" })));
 const save = () => act(async () => fireEvent.click(screen.getByRole("button", { name: "Enregistrer" })));
-const releve = () => invokeMock.mock.calls.filter(([c]) => c === "apply_operation").map(([, a]) => a.ops[0]);
+const sent = () => invokeMock.mock.calls.filter(([c, a]) => c === "apply_operation" && a.ops.length > 0).map(([, a]) => a);
 const toStep = (name: string) => {
   fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
   while (!screen.queryByRole("heading", { name })) fireEvent.click(screen.getByRole("button", { name: "Passer" }));
 };
 
-describe("S7 — échéances programmées dans le point", () => {
-  it("l'échéance due du compte s'affiche avant les champs ; Confirmer fait la même écriture que l'accueil", async () => {
+describe("D1 — échéances programmées dans le point", () => {
+  it("l'échéance due du compte s'affiche avant les champs, déjà comptée ; rien à confirmer à part", () => {
     renderPage();
     toStep("Livret A");
     const card = due()!;
     expect(card).toBeInTheDocument();
     // Avant les champs ; seule l'échéance à confirmer (celle déjà dans un relevé n'y est pas).
     expect(card.compareDocumentPosition(screen.getByLabelText(/Solde au 23 nov/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(card).getAllByRole("button", { name: "Confirmer" })).toHaveLength(1);
-    await confirm();
-    expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "p-livret", date: "2026-11-05" });
-    expect(reload).toHaveBeenCalled();
-  });
-
-  it("livret : après confirmation, le solde part de la relecture et le versé ne recompte pas l'échéance", async () => {
-    renderPage();
-    toStep("Livret A");
-    await confirm();
-    expect(due()).toBeNull();
+    expect(within(card).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(card).queryByRole("button", { name: "Confirmer" })).toBeNull();
     expect(value(/Solde au 23 nov/)).toBe("1 200,00");
-    fireEvent.change(screen.getByLabelText(/Solde au 23 nov/), { target: { value: "1300" } });
-    await save();
-    expect(releve()).toEqual([{ kind: "releve", account_id: "livret", date: "2026-11-23", balance: 1300, contribution: 100, deductible: false }]);
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
-  it("solde tapé avant de confirmer : il reste, le versé est recalculé sans l'échéance", async () => {
+  it("Enregistrer sans rien toucher : l'échéance confirmée puis le relevé qui la contient, en une requête", async () => {
+    renderPage();
+    toStep("Livret A");
+    await save();
+    expect(invokeMock.mock.calls).toEqual([["apply_operation", {
+      profileId: "camille",
+      ops: [{ kind: "releve", account_id: "livret", date: "2026-11-23", balance: 1200, contribution: 0, deductible: false }],
+      confirms: [{ plan_id: "p-livret", date: "2026-11-05", overrides: {} }],
+    }]]);
+  });
+
+  it("livret : le versé ne compte que ce qui s'ajoute à l'échéance", async () => {
     renderPage();
     toStep("Livret A");
     fireEvent.change(screen.getByLabelText(/Solde au 23 nov/), { target: { value: "1300" } });
-    // « Dont versé » corrigé à la main (300 : il comptait l'échéance).
-    fireEvent.change(screen.getByLabelText(/Dont versé/), { target: { value: "300" } });
-    await confirm();
-    expect(value(/Solde au 23 nov/)).toBe("1300");
     await save();
-    expect(releve()[0]).toMatchObject({ balance: 1300, contribution: 100 });
+    expect(sent()[0].ops).toEqual([{ kind: "releve", account_id: "livret", date: "2026-11-23", balance: 1300, contribution: 100, deductible: false }]);
   });
 
-  it("assurance-vie (versé ambigu) : le versement régulier du mois n'est pas proposé en plus de l'échéance confirmée", async () => {
+  it("assurance-vie (versé ambigu) : le versement régulier n'est pas proposé en plus de l'échéance", async () => {
     renderPage();
     toStep("Assurance-vie");
-    await confirm();
     expect(value(/Solde au 23 nov/)).toBe("10 150,00");
     fireEvent.change(screen.getByLabelText(/Solde au 23 nov/), { target: { value: "10 230" } });
     await save();
-    // +80 € d'effet marché ; les 150 € versés sont déjà dans l'échéance.
-    expect(releve()[0]).toMatchObject({ account_id: "av", balance: 10230, contribution: 0 });
+    // +80 € d'effet marché ; les 150 € versés le sont par l'échéance.
+    expect(sent()[0]).toMatchObject({ ops: [{ account_id: "av", balance: 10230, contribution: 0 }], confirms: [{ plan_id: "p-av" }] });
   });
 
-  it("PEA : l'achat confirmé est dans les parts relues ; Enregistrer sans toucher ne le défait pas", async () => {
+  it("PEA (le constat de l'audit) : 11 parts et les liquidités à jour ; Enregistrer confirme l'achat affiché", async () => {
     renderPage();
     toStep("PEA");
-    await confirm();
-    expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", {
-      planId: "p-pea", date: "2026-11-05", overrides: { price: 480, shares: 1, fees: 1.9 },
-    });
+    expect(value(/Parts de CW8/)).toBe("11");
+    expect(value(/Liquidités au 23 nov/)).toBe("118,10");
     await save();
-    expect(releve()[0]).toMatchObject({ kind: "releve", account_id: "pea", balance: 118.1, contribution: 0 });
-    expect(releve()[0].positions ?? []).toEqual([]);
+    expect(sent()[0]).toEqual({
+      profileId: "camille",
+      ops: [{ kind: "releve", account_id: "pea", date: "2026-11-23", balance: 118.1, contribution: 0, deductible: false }],
+      confirms: [{ plan_id: "p-pea", date: "2026-11-05", overrides: { price: 480, shares: 1, fees: 1.9 } }],
+    });
   });
 
-  it("Annuler (le toast de la confirmation) : l'étape revient aux valeurs d'avant", async () => {
+  it("une correction (parts) change le pré-rempli ; ce qui a été tapé reste", async () => {
+    renderPage();
+    toStep("PEA");
+    fireEvent.change(screen.getByLabelText(/Parts de PAEEM/), { target: { value: "3" } });
+    fireEvent.click(within(due()!).getByRole("button", { name: /Corriger/ }));
+    fireEvent.change(within(due()!).getByLabelText("Parts"), { target: { value: "0" } });
+    // Aucune part achetée : versement seul, les 500 € restent en liquidités.
+    expect(value(/Parts de CW8/)).toBe("10");
+    expect(value(/Parts de PAEEM/)).toBe("3");
+    expect(value(/Liquidités au 23 nov/)).toBe("600,00");
+    await save();
+    expect(sent()[0].confirms).toEqual([{ plan_id: "p-pea", date: "2026-11-05", overrides: { price: 480, shares: 0, fees: 0 } }]);
+  });
+
+  it("« Pas cette fois » : l'échéance est passée tout de suite et l'étape ne la compte plus", async () => {
     renderPage();
     toStep("Livret A");
-    const before = mockData.entries;
-    await confirm();
-    expect(value(/Solde au 23 nov/)).toBe("1 200,00");
-    invokeMock.mockImplementationOnce(async () => {
-      mockData.entries = before;
-      mockData.dueOccurrences = [LIVRET_DUE];
-      return true;
-    });
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Annuler" })));
-    expect(invokeMock).toHaveBeenCalledWith("delete_operation", { operationId: "op-due" });
+    await act(async () => fireEvent.click(within(due()!).getByRole("button", { name: "Pas cette fois" })));
+    expect(invokeMock).toHaveBeenCalledWith("skip_plan_occurrence", { planId: "p-livret", date: "2026-11-05" });
+    expect(reload).toHaveBeenCalled();
+    expect(due()).toBeNull();
     expect(value(/Solde au 23 nov/)).toBe("1 000,00");
-    expect(due()).not.toBeNull();
+    await save();
+    expect(sent()[0]).toEqual({ profileId: "camille", ops: [expect.objectContaining({ balance: 1000, contribution: 0 })] });
   });
 
-  it("une étape enregistrée ne propose plus l'échéance", async () => {
+  it("Annuler (le toast) : une requête défait l'achat et le relevé ; l'étape revient, l'échéance comptée", async () => {
+    renderPage();
+    toStep("PEA");
+    await save();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Annuler" })));
+    expect(invokeMock).toHaveBeenLastCalledWith("apply_operation", { profileId: "camille", ops: [], replaces: ["op-due-0", "op-new-0"] });
+    expect(screen.getByRole("heading", { name: "PEA" })).toBeInTheDocument();
+    expect(due()).not.toBeNull();
+    expect(value(/Parts de CW8/)).toBe("11");
+  });
+
+  it("une étape enregistrée revue : plus de carte ; Enregistrer la remplace avec les mêmes échéances", async () => {
     renderPage();
     toStep("Livret A");
     await save();
     fireEvent.click(screen.getByRole("button", { name: "Retour" }));
     expect(screen.getByRole("heading", { name: "Livret A" })).toBeInTheDocument();
     expect(due()).toBeNull();
+    expect(value(/Solde au 23 nov/)).toBe("1 200,00");
+    await save();
+    expect(sent()[1]).toMatchObject({
+      replaces: ["op-due-0", "op-new-0"],
+      confirms: [{ plan_id: "p-livret", date: "2026-11-05" }],
+      ops: [expect.objectContaining({ balance: 1200, contribution: 0 })],
+    });
   });
 });

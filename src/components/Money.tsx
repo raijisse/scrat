@@ -33,6 +33,8 @@ interface Props {
   signed?: boolean;
   /** Centimes affichés (0 par défaut). */
   decimals?: number;
+  /** « 330 k€ » au-delà de 10 000 (cf. useMoney). */
+  compact?: boolean;
 }
 
 /** Sépare le symbole monétaire final du reste. « 54 645 € » → ["54 645", "€"]. */
@@ -53,10 +55,10 @@ function toneOf(tone: MoneyTone | undefined, value: number, decimals: number, hi
   return value > 0 ? "pos" : "neg";
 }
 
-export function Money({ value, currency = "EUR", className, size, tone, signed, decimals = 0 }: Props) {
+export function Money({ value, currency = "EUR", className, size, tone, signed, decimals = 0, compact }: Props) {
   const money = useMoney();
   const { hidden } = usePrivacy();
-  const [amount, symbol] = splitCurrency(money(value, currency, { decimals, signed }));
+  const [amount, symbol] = splitCurrency(money(value, currency, { decimals, signed, compact }));
   const t = toneOf(tone, value, decimals, hidden);
   const classes = ["num", size && `money-${size}`, t && `money-${t}`, className].filter(Boolean).join(" ");
   return (

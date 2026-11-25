@@ -13,8 +13,8 @@ interface Props {
   year: number;
   currency: string;
   onChanged: () => void;
-  /** Écriture : en foyer, « Choisir le profil » à la place du crayon. */
-  write: Pick<WriteProfile, "canWrite" | "reason" | "chooseLabel" | "chooseProfile">;
+  /** Écriture : en foyer, l'objectif s'écrit chez le titulaire du compte. */
+  write: Pick<WriteProfile, "canWrite" | "reason">;
   /** Foyer : nom et rang du propriétaire de chaque compte (pastille). */
   owner?: (accountId: string) => { name: string; first: boolean } | null;
 }
@@ -24,14 +24,19 @@ const pct = (n: number) => fmtPct(n, { decimals: 0 });
 const progress = (p: number | null, reached: boolean) =>
   p == null ? progressLabel(p, reached, pct) : withPct(progressLabel(p, reached, pct), p, { decimals: 0 });
 
+/** Le compte chez son titulaire : en foyer, l'id porte le profil (« camille:pea »). */
+function holderOf(accountId: string): { profileId?: string; accountId: string } {
+  const s = splitScopedId(accountId);
+  return s ? { profileId: s.profileId, accountId: s.localId } : { accountId };
+}
+
 function TargetEditor({ row, onDone, onCancel }: { row: AnnualRow; onDone: () => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(String(row.target || ""));
-  const id = splitScopedId(row.accountId)?.localId ?? row.accountId;
   const save = async (e: FormEvent) => {
     e.preventDefault();
     const v = parseAmount(draft);
     if (!Number.isFinite(v) || v < 0) return;
-    await invoke("set_account_target", { accountId: id, target: v });
+    await invoke("set_account_target", { ...holderOf(row.accountId), target: v });
     onDone();
   };
   return (
@@ -59,9 +64,11 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
   const [editing, setEditing] = useState<string | null>(null);
   const phone = useIsPhone();
   if (summary.rows.length === 0) return null;
+  // Vue foyer : écrit chez le titulaire, sans quitter le foyer.
+  const canEdit = write.canWrite || write.reason === "foyer";
 
   const clear = async (row: AnnualRow) => {
-    await invoke("set_account_target", { accountId: splitScopedId(row.accountId)?.localId ?? row.accountId, target: 0 });
+    await invoke("set_account_target", { ...holderOf(row.accountId), target: 0 });
     onChanged();
   };
 
@@ -80,22 +87,13 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
     ) : (
       <span className="ao-target">
         {r.target > 0 ? <Money value={r.target} currency={currency} /> : <span className="u-faint">—</span>}
-        {write.canWrite ? (
+        {canEdit ? (
           <>
             <IconButton icon="pencil" variant="ghost" label={`Modifier l'objectif ${r.label}`} onClick={() => setEditing(r.accountId)} />
             {r.target > 0 && (
               <IconButton icon="x" variant="ghost" label={`Supprimer l'objectif ${r.label}`} onClick={() => void clear(r)} />
             )}
           </>
-        ) : write.reason === "foyer" ? (
-          <button
-            type="button"
-            className="ui-link ao-choose"
-            onClick={() => write.chooseProfile(splitScopedId(r.accountId)?.profileId)}
-            aria-label={`${write.chooseLabel} pour modifier l'objectif ${r.label}`}
-          >
-            Modifier
-          </button>
         ) : null}
       </span>
     );
@@ -127,11 +125,11 @@ export function AnnualObjectives({ summary, year, currency, onChanged, write, ow
   const totalPct = summary.total && <span>{progress(summary.total.pct, summary.total.reached)}</span>;
 
   const columns: Column<AnnualRow>[] = [
-    { key: "compte", header: "Compte", width: "27%", render: accountCell },
+    { key: "compte", header: "Compte", width: "23%", render: accountCell },
     {
       key: "base",
-      header: `Au 1er janv. ${year}`,
-      width: "13%",
+      header: <span className="ao-th-wrap">Au 1er janv. {year}</span>,
+      width: "17%",
       numeric: true,
       hideBelow: "md",
       render: (r) => <Money value={r.base} currency={currency} />,

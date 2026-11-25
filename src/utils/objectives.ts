@@ -1,9 +1,10 @@
 import type { Account, DashboardData, DashboardLoan, Projection, Property, PropertyUpdate } from "../types";
 import { accountPeriod } from "./growth";
 import {
-  computeMonthlyContributions, computeSavingsMonthlyGrowth, computeYearlyCheckpoints,
-  monthsToTargetWithInterest, type YearlyCheckpoint,
+  computeMonthlyContributions, computeSavingsMonthlyGrowth, computeYearlyCheckpoints, monthlyGap,
+  monthsToTargetWithInterest, type ProjectionStreams, type YearlyCheckpoint,
 } from "./projections";
+import type { RichText } from "./richText";
 import { monthlyRepayments } from "./propertyEquity";
 import { localIsoDate } from "./dates";
 import type { LivretStream } from "./livrets";
@@ -212,6 +213,13 @@ export interface GoalInput {
   now: Date;
 }
 
+/** L'effort qui tient l'échéance (lot D, P1) : versements mensuels qui
+ *  suffisent, et ceux d'aujourd'hui (programmés ou rythme moyen). */
+export interface GoalEffort {
+  needed: number;
+  current: number;
+}
+
 export interface GoalModel {
   current: number;
   target: number;
@@ -219,21 +227,24 @@ export interface GoalModel {
   paceMonths: number | null;
   deadlineMonths: number | null;
   checkpoints: YearlyCheckpoint[];
+  /** null : pas d'échéance à venir, ou objectif déjà atteint. */
+  effort: GoalEffort | null;
+  /** Les flux du modèle (pour sommer plusieurs objectifs, cf. jointMonthsToTarget). */
+  streams: ProjectionStreams;
 }
 
 /**
- * Où en est l'objectif long terme, et quand il sera atteint. Trois flux (cf.
- * ProjectionStreams) : les placements capitalisent au taux et reçoivent leurs
- * versements ; les livrets suivent leur taux réglementé et leur plafond ;
- * l'immobilier croît du seul capital remboursé. Avec un taux, versements
- * seuls : les gains passés feraient double emploi avec lui. Sans taux, le
- * rythme des 12 derniers mois, livrets compris.
+ * Les trois flux d'un objectif long terme (cf. ProjectionStreams) : les
+ * placements capitalisent au taux et reçoivent leurs versements ; les livrets
+ * suivent leur taux réglementé et leur plafond ; l'immobilier croît du seul
+ * capital remboursé. Avec un taux, versements seuls : les gains passés
+ * feraient double emploi avec lui. Sans taux, le rythme des 12 derniers mois,
+ * livrets compris.
  */
-export function goalModel({ target, netWorth, projection, properties, propertyUpdates, loans, rate, livrets = [], now }: GoalInput): GoalModel {
-  const current = netWorth?.total ?? 0;
+export function goalStreams({ target, netWorth, projection, properties, propertyUpdates, loans, rate, livrets = [], now }: GoalInput): ProjectionStreams {
   const r = rate && rate > 0 ? rate : 0;
   const ls = r > 0 ? livrets : [];
-  const streams = {
+  return {
     financialStart: (netWorth?.total_savings ?? 0) - ls.reduce((t, l) => t + l.balance, 0),
     savingsMonthly: r > 0
       ? computeMonthlyContributions(projection) - ls.reduce((t, l) => t + l.monthly, 0)
@@ -244,12 +255,42 @@ export function goalModel({ target, netWorth, projection, properties, propertyUp
     annualRate: r,
     livrets: ls,
   };
+}
+
+/** Où en est l'objectif long terme, quand il sera atteint, et l'effort mensuel
+ *  qui tient son échéance (même modèle, inversé). */
+export function goalModel(input: GoalInput): GoalModel {
+  const { target, netWorth, projection, now } = input;
+  const current = netWorth?.total ?? 0;
+  const streams = goalStreams(input);
+  const paceMonths = monthsToTargetWithInterest(streams);
+  const deadlineMonths = target.target_date ? monthsUntil(target.target_date, now) : null;
+  const gap = paceMonths !== 0 && deadlineMonths != null ? monthlyGap(streams, deadlineMonths) : null;
+  const paid = computeMonthlyContributions(projection);
   return {
     current,
     target: target.amount,
     pct: target.amount > 0 ? (current / target.amount) * 100 : 0,
-    paceMonths: monthsToTargetWithInterest(streams),
-    deadlineMonths: target.target_date ? monthsUntil(target.target_date, now) : null,
+    paceMonths,
+    deadlineMonths,
     checkpoints: computeYearlyCheckpoints(streams, now),
+    effort: gap == null ? null : { needed: paid + gap, current: paid },
+    streams,
   };
+}
+
+/** Arrondi d'affichage de l'effort : à la dizaine d'euros supérieure (ce qui
+ *  « suffit » ne doit pas manquer de quelques euros). */
+const tens = (x: number) => Math.ceil(x / 10 - 1e-9) * 10;
+
+/**
+ * La ligne de l'effort, sous la phrase de l'objectif : « 490 €/mois
+ * suffisent · tu verses 755 € » ou « Il manque 210 €/mois ». `who` : le
+ * prénom en vue foyer (« Sam verse »), absent pour soi (« tu verses »).
+ */
+export function effortParts(effort: GoalEffort, who?: string): RichText {
+  const pays: RichText = effort.current >= 0.5 ? [` · ${who ? `${who} verse` : "tu verses"} `, { money: effort.current }] : [];
+  if (effort.needed > effort.current + 0.5) return ["Il manque ", { money: tens(effort.needed - effort.current) }, "/mois"];
+  if (effort.needed <= 0) return ["Aucun versement nécessaire", ...pays];
+  return [{ money: Math.min(tens(effort.needed), Math.round(effort.current)) }, "/mois suffisent", ...pays];
 }

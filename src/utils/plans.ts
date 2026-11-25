@@ -1,7 +1,7 @@
 import rules from "../rules/broker_fees.json";
 import { invoke } from "../invoke-adapter";
 import type {
-  Account, AccountProjection, ConfirmedOccurrence, ConfirmItem, DashboardData, DueCoverage, DueOccurrence, EnvelopeType, FeeModel,
+  Account, AccountProjection, ConfirmedOccurrence, ConfirmItem, DashboardData, DueCoverage, DueOccurrence, EnvelopeType, FeeModel, InterestItem,
   PlanFields, PlanKind, PlanOccurrence, PlanOverrides, PlanProposal, Position, Projection, RecurringPlan,
 } from "../types";
 import { addMonths } from "./loans";
@@ -88,7 +88,37 @@ export function planDate(day: number, year: number, month: number): string {
   return `${year}-${pad2(month)}-${pad2(day === 0 ? last : Math.min(day, last))}`;
 }
 
-/** Une par mois, du début à aujourd'hui (et la fin), sauf un mois déjà réglé ; rien en pause. */
+// ─── Cadence (S1) ────────────────────────────────────────────────────────────
+
+/** Mois entre deux échéances : chaque mois, tous les 2 mois, chaque trimestre, semestre, année. */
+export const CADENCES = [1, 2, 3, 6, 12] as const;
+
+const CADENCE_LABEL: Record<number, string> = {
+  1: "chaque mois", 2: "tous les 2 mois", 3: "chaque trimestre", 6: "chaque semestre", 12: "chaque année",
+};
+
+/** « chaque mois », « tous les 2 mois », « chaque trimestre »… */
+export function cadenceLabel(every = 1): string {
+  return CADENCE_LABEL[every] ?? `tous les ${every} mois`;
+}
+
+/** Le mois `month` (1–12) de `year` décalé de `by` mois. */
+function shiftMonth(year: number, month: number, by: number): [number, number] {
+  const k = year * 12 + (month - 1) + by;
+  return [Math.floor(k / 12), (k % 12) + 1];
+}
+
+/** La première date du plan à partir de `from` (ce mois-ci si son jour n'est pas passé, sinon le suivant). */
+export function nextPlanDate(day: number, from: string): string {
+  const [y, m] = [+from.slice(0, 4), +from.slice(5, 7)];
+  const here = planDate(day, y, m);
+  if (here >= from) return here;
+  const [ny, nm] = shiftMonth(y, m, 1);
+  return planDate(day, ny, nm);
+}
+
+/** Une tous les `every_months` mois à partir du mois du début, jusqu'à aujourd'hui (et la fin),
+ *  sauf un mois déjà réglé ; rien en pause (plans.rs `due_dates`). */
 export function dueDates(plan: RecurringPlan, occurrences: PlanOccurrence[], today: string): string[] {
   if (plan.paused) return [];
   const end = plan.end_date && plan.end_date < today ? plan.end_date : today;
@@ -99,7 +129,7 @@ export function dueDates(plan: RecurringPlan, occurrences: PlanOccurrence[], tod
     const date = planDate(plan.day_of_month, year, month);
     if (date > end) break;
     if (date >= plan.start_date && !covered.has(date.slice(0, 7))) out.push(date);
-    [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+    [year, month] = shiftMonth(year, month, Math.max(1, plan.every_months ?? 1));
   }
   return out;
 }
@@ -214,19 +244,26 @@ export const CONTRIBUTION_LABEL: Record<ContributionSource, string> = {
   pace: "Apports : rythme moyen",
 };
 
-/** Apport mensuel d'un plan, en moyenne sur ses 12 prochaines échéances : une fin proche le réduit. */
+/**
+ * Apport mensuel d'un plan, en moyenne sur les 12 prochains mois : le montant
+ * ÷ la cadence (un versement trimestriel de 600 € vaut 200 € par mois) ; une
+ * fin proche le réduit. Lu par la projection (withPlans) : la cadence y est
+ * comptée ici, sans toucher projection.rs.
+ */
 export function plannedMonthly(plan: RecurringPlan, today: string): number {
-  if (!plan.end_date) return plan.amount;
-  let [year, month] = [+today.slice(0, 4), +today.slice(5, 7)];
-  let seen = 0;
+  const every = Math.max(1, plan.every_months ?? 1);
+  if (!plan.end_date) return plan.amount / every;
+  // Les 12 prochains mois : jusqu'au même jour, un an plus tard (exclu).
+  const horizon = `${+today.slice(0, 4) + 1}${today.slice(4)}`;
+  let year: number, month: number;
+  // Les mois du plan (à partir de son début, de cadence en cadence) dans les 12 prochains mois.
+  [year, month] = [+plan.start_date.slice(0, 4), +plan.start_date.slice(5, 7)];
   let kept = 0;
-  while (seen < 12) {
+  for (;;) {
     const date = planDate(plan.day_of_month, year, month);
-    if (date >= today) {
-      seen++;
-      if (date <= plan.end_date) kept++;
-    }
-    [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+    if (date >= horizon) break;
+    if (date >= today && date >= plan.start_date && date <= plan.end_date) kept++;
+    [year, month] = shiftMonth(year, month, every);
   }
   return (plan.amount * kept) / 12;
 }
@@ -312,14 +349,23 @@ export function unskipDue(due: Pick<DueOccurrence, "plan_id" | "date">, o: Write
   return invoke<boolean>("unskip_plan_occurrence", { ...target(o), planId: localId(due.plan_id, o.profileId), date: due.date });
 }
 
-/** « Tout confirmer » : une requête pour toutes, chacune vers son titulaire (vue foyer). */
-export function confirmAllDue(items: { due: DueOccurrence; overrides?: PlanOverrides; profileId?: string }[]): Promise<ConfirmedOccurrence[]> {
-  const route = items.find((i) => i.profileId)?.profileId;
+/** « Tout confirmer » : une requête pour toutes, chacune vers son titulaire (vue foyer) ;
+ *  `interest` : les intérêts de fin d'année des livrets (S2), rendus après les échéances. */
+export function confirmAllDue(
+  items: { due: DueOccurrence; overrides?: PlanOverrides; profileId?: string }[],
+  interest: { accountId: string; year: number; amount: number; profileId?: string }[] = [],
+): Promise<ConfirmedOccurrence[]> {
+  const route = items.find((i) => i.profileId)?.profileId ?? interest.find((i) => i.profileId)?.profileId;
   const payload: ConfirmItem[] = items.map(({ due, overrides, profileId }) => ({
     ...(profileId ? { profile_id: profileId } : {}),
     plan_id: localId(due.plan_id, profileId),
     date: due.date,
     ...(hasOverrides(overrides) ? { overrides } : {}),
   }));
-  return invoke<ConfirmedOccurrence[]>("confirm_plan_occurrences", { ...(route ? { profileId: route } : {}), items: payload });
+  const years: InterestItem[] = interest.map(({ accountId, year, amount, profileId }) => ({
+    ...(profileId ? { profile_id: profileId } : {}), account_id: localId(accountId, profileId), year, amount,
+  }));
+  return invoke<ConfirmedOccurrence[]>("confirm_plan_occurrences", {
+    ...(route ? { profileId: route } : {}), items: payload, ...(years.length ? { interest: years } : {}),
+  });
 }

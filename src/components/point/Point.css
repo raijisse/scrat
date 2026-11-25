@@ -109,6 +109,171 @@
   color: var(--text-secondary);
 }
 
+/* Revenus attendus (intérêts du 31/12, dividendes) : une puce cochée par
+   revenu, montant modifiable ; décochée, elle s'éteint. */
+.pt-incomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pt-income {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--violet-soft-border);
+  border-radius: var(--r-pill);
+  background: var(--violet-soft-bg);
+  font-size: var(--fs-3);
+  color: var(--text-bright);
+}
+.pt-income--off {
+  background: none;
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+.pt-income-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.pt-income-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--violet);
+}
+.pt-income-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-num);
+}
+.pt-income-amount .amount-input {
+  width: 92px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg-primary);
+  font: inherit;
+  font-size: var(--fs-3);
+  text-align: right;
+  color: inherit;
+}
+.pt-income-amount .amount-input:disabled {
+  opacity: 0.5;
+}
+.pt-income-cur {
+  padding-right: 6px;
+  font-family: var(--font-family);
+  color: var(--text-secondary);
+}
+
+/* « Sans mouvement » : une ligne par compte, son solde à droite ; touchée,
+   elle s'ouvre sur son solde à corriger. */
+.pt-quiet.ui-card {
+  margin: 0;
+  padding: 4px 16px;
+  list-style: none;
+}
+.pt-quiet-row + .pt-quiet-row {
+  border-top: 1px solid var(--border);
+}
+.pt-quiet-line {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.pt-quiet-line:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.pt-quiet-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pt-quiet-label {
+  font-size: var(--fs-4);
+  font-weight: var(--fw-medium);
+  color: var(--text-bright);
+}
+.pt-quiet-sub {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.pt-quiet-num {
+  font-size: var(--fs-4);
+  color: var(--text-bright);
+}
+.pt-quiet-row--open .pt-quiet-num {
+  color: var(--text-tertiary);
+}
+.pt-quiet-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 14px;
+}
+.pt-quiet-edit label {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+
+/* Lignes sous le titre de l'intro (répartition du foyer…). Vide : rien. */
+.pt-intro-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: -6px;
+}
+.pt-intro-lines:empty {
+  display: none;
+}
+/* Le bilan de l'année (lot F) : une ligne de l'intro, pas un bandeau. */
+.pt-intro-lines .bl-invite {
+  margin-top: var(--sp-2);
+  border: 1px solid var(--violet-soft-border);
+  border-radius: var(--r-control);
+  padding: 8px 14px 8px 8px;
+}
+.pt-intro-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.pt-intro-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pt-intro-person .num {
+  color: var(--text-bright);
+}
+.pt-intro-sep {
+  margin: 0 4px 0 2px;
+  color: var(--text-tertiary);
+}
+
 /* Liste de l'intro */
 .pt-list.ui-card {
   margin: 4px 0 0;
@@ -547,6 +712,9 @@
 .pt-eq--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.pt-eq--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .pt-eq-cell {
   position: relative;
   display: flex;
@@ -755,6 +923,12 @@
     grid-column: span 2;
   }
   .pt-eq--3 > .pt-eq-cell:last-child .pt-eq-op {
+    display: none;
+  }
+  .pt-eq--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pt-eq--4 > .pt-eq-cell:nth-child(3) .pt-eq-op {
     display: none;
   }
 }

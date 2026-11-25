@@ -20,11 +20,6 @@
   width: 32px;
   height: 32px;
 }
-.ao-choose {
-  margin-left: 8px;
-  font-family: var(--font-family);
-  font-size: var(--fs-2);
-}
 .ao-edit {
   display: inline-flex;
   align-items: center;
@@ -80,4 +75,14 @@ input.ao-edit-input {
     width: var(--tap);
     height: var(--tap);
   }
+}
+/* « Au 1er janv. 2026 » ne tient pas dans sa colonne : deux lignes plutôt
+   qu'un chevauchement avec « Aujourd'hui » ; les en-têtes restent sur la
+   ligne du bas. */
+.ao-card .ui-table th {
+  vertical-align: bottom;
+}
+.ao-th-wrap {
+  white-space: normal;
+  text-wrap: balance;
 }

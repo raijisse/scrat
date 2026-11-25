@@ -7,6 +7,7 @@ import {
 } from "./pointModel";
 import { PointActions, PointTop, stepGlyph } from "./PointChrome";
 import type { StepValues } from "./pointWrites";
+import { cashLabel } from "../../utils/cash";
 import type { EquityData } from "../../utils/propertyEquity";
 
 export interface GoalLine {
@@ -72,13 +73,16 @@ function RecordedSub({ step, values, isFoyer, names, currency }: {
   if (step.kind === "property" && values.kind === "property") {
     parts.push(<><Money value={values.value} currency={currency} /> · restant dû <Money value={values.crd ?? step.loanCrd ?? 0} currency={currency} /></>);
   } else if (step.kind === "portfolio" && values.kind === "portfolio") {
-    parts.push(<>liquidités <Money value={values.cash} decimals={2} currency={currency} /></>);
+    parts.push(<>{cashLabel(step.envelope, { lower: true })} <Money value={values.cash} decimals={2} currency={currency} /></>);
     parts.push(versed(values.contribution));
     const moved = step.positions.filter((p, i) => Math.abs((values.shares[i] ?? p.shares) - p.shares) > 1e-9).length;
     if (moved > 0) parts.push(`${moved} ${moved > 1 ? "lignes recomptées" : "ligne recomptée"}`);
   } else if (values.kind === "cash") {
     parts.push(<Money value={values.balance} decimals={2} currency={currency} />);
     parts.push(versed(values.contribution));
+  } else if (step.kind === "quiet" && values.kind === "quiet") {
+    parts.push(step.lines.map((l) => l.label).join(" · "));
+    parts.push(versed(values.lines.reduce((t, l) => t + l.contribution, 0)));
   }
   return (
     <span className="pt-row-sub">
@@ -92,6 +96,8 @@ function RecordedSub({ step, values, isFoyer, names, currency }: {
   );
 }
 
+const RECAP_TILE_LABEL = { epargne: "Épargne versée", pret: "Prêt remboursé", marche: "Effet marché", ajoutes: "Comptes ajoutés" } as const;
+
 /** Récapitulatif : la phrase récit, la décomposition, ce qui a été enregistré, les objectifs. */
 export function PointRecap(p: Props) {
   const { breakdown: b, currency } = p;
@@ -102,6 +108,8 @@ export function PointRecap(p: Props) {
   const tiles = b ? recapTiles(b) : [];
   const immo = b ? propertyShares(b) : { rembourse: 0, reval: 0 };
   const countSaving = b ? b.perAccount.filter((a) => a.versements > 0.5).length : 0;
+  // « Sans mouvement » compte un relevé par compte.
+  const count = recorded.reduce((t, s) => t + (s.kind === "quiet" ? s.lines.length : 1), 0);
 
   return (
     <>
@@ -114,7 +122,7 @@ export function PointRecap(p: Props) {
           <div>
             <div className="label-micro">{p.eyebrow}</div>
             <div className="pt-recap-when">
-              Fait en {formatElapsed(p.elapsedMs)} · {p.savedKeys.size} {p.savedKeys.size > 1 ? "relevés" : "relevé"}
+              Fait en {formatElapsed(p.elapsedMs)} · {count} {count > 1 ? "relevés" : "relevé"}
             </div>
           </div>
         </div>
@@ -133,7 +141,8 @@ export function PointRecap(p: Props) {
                 height={10}
                 label="Décomposition de la variation"
                 segments={[
-                  { value: parts.epargne, kind: "savings", label: "Épargne" },
+                  { value: parts.epargne, kind: "savings", label: "Épargne versée" },
+                  { value: parts.pret, kind: "savings2", label: "Prêt remboursé" },
                   { value: parts.ajoutes, kind: "added", label: "Comptes ajoutés" },
                   { value: parts.valorisation, kind: parts.valorisation < 0 ? "loss" : "gain", label: "Effet marché" },
                 ]}
@@ -157,7 +166,7 @@ export function PointRecap(p: Props) {
                   )}
                   <Card className="pt-eq-box">
                     <span className="label-micro">
-                      {t.key === "epargne" ? "Épargne" : t.key === "marche" ? "Effet marché" : "Comptes ajoutés"}
+                      {RECAP_TILE_LABEL[t.key]}
                     </span>
                     <Money
                       value={t.value}
@@ -168,19 +177,8 @@ export function PointRecap(p: Props) {
                       className="pt-eq-num"
                     />
                     <span className="pt-eq-sub">
-                      {t.key === "epargne" && (
-                        <>
-                          {countSaving === 0
-                            ? "aucun versement"
-                            : `versée sur ${countSaving} ${countSaving > 1 ? "comptes" : "compte"}`}
-                          {immo.rembourse > 0 && (
-                            <>
-                              {" "}
-                              + <Money value={immo.rembourse} currency={currency} /> de capital remboursé
-                            </>
-                          )}
-                        </>
-                      )}
+                      {t.key === "epargne" &&
+                        (countSaving === 0 ? "aucun versement" : `sur ${countSaving} ${countSaving > 1 ? "comptes" : "compte"}`)}
                       {t.key === "marche" && (
                         <>
                           cours, intérêts

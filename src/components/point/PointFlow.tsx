@@ -13,20 +13,30 @@ import { openLayer, unwindLayers, type HistoryLayer } from "../ui/historyLayers"
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
-  buildPointSteps, monthName, pointTitle, stepLabels, type OwnerCtx, type PointStep,
+  buildPointSteps, isAccountStep, monthName, personFirst, pointTitle, stepLabels, withDues, withIncome, type CashStep, type OwnerCtx,
+  type PointStep,
 } from "./pointModel";
-import { saveStep, undoStep, type SavedStep, type StepValues } from "./pointWrites";
+import { saveStep, undoStep, type SavedPart, type SavedStep, type StepValues } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
-import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, type StepDraft } from "./PointStepForms";
+import {
+  CashForm, incomeOps, incomeViews, initialDraft, isDirty, PortfolioForm, PropertyForm, QuietForm, readDraft, type IncomeChoices,
+  type StepDraft,
+} from "./PointStepForms";
+import { interestDues } from "../../utils/interestDues";
+import { isActive } from "../../utils/plans";
+import { PlanSheet } from "../patrimoine/PlanSheet";
 import { PointIntro } from "./PointIntro";
+import { BilanInvite } from "../bilan/BilanInvite";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
-import { duesOfStep, rebaseDraft, refreshedStep } from "./pointDues";
+import { rebaseDraft } from "./pointDues";
+import { dueKey, dueReady, dueRow, type DueEdit } from "../home/dueRows";
 import { DueCard } from "../home/DueCard";
 import { useIsPhone } from "../../platform";
 import { STEP_GUARD_MS, stepClock } from "./stepGuard";
 import { fmtDate, fmtPct } from "../../utils/format";
 import { operationError, writtenToast } from "../../utils/operations";
+import { useDeviceOwner } from "../../utils/seenInsights";
 import "./Point.css";
 
 type Phase = "intro" | "step" | "saving" | "recap";
@@ -42,6 +52,8 @@ interface Before {
 interface Version {
   saved: SavedStep;
   draft: StepDraft;
+  /** L'étape telle que saisie (échéances comptées) : refaite ou rétablie, elle s'écrit pareil. */
+  step: PointStep;
 }
 
 /**
@@ -75,9 +87,12 @@ export function PointFlow() {
   const now = useMemo(() => new Date(), []);
   const today = localIsoDate(now);
   const memberOrder = useMemo(() => members.map((m) => m.id), [members]);
+  // Foyer : la personne de l'appareil fait d'abord ses comptes (C2).
+  const { owner: deviceOwner } = useDeviceOwner();
+  const stepOrder = useMemo(() => (isFoyer ? personFirst(memberOrder, deviceOwner) : memberOrder), [isFoyer, memberOrder, deviceOwner]);
   const ctx: OwnerCtx = useMemo(
-    () => ({ isFoyer, profileId: scope.kind === "profile" ? scope.id : currentProfile, memberOrder }),
-    [isFoyer, scope, currentProfile, memberOrder],
+    () => ({ isFoyer, profileId: scope.kind === "profile" ? scope.id : currentProfile, memberOrder, stepOrder }),
+    [isFoyer, scope, currentProfile, memberOrder, stepOrder],
   );
   const names = useCallback((id: string) => profiles.find((p) => p.id === id)?.name ?? id, [profiles]);
 
@@ -86,34 +101,61 @@ export function PointFlow() {
   const [all, setAll] = useState(false);
   const [steps, setSteps] = useState<PointStep[] | null>(null);
   const [lastPoint, setLastPoint] = useState<string | null>(null);
+  const operations = data.operations;
+  const dividends = data.dividendsReceived;
+  const pointInput = useCallback(
+    () => ({
+      accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection,
+      dues: dueOccurrences,
+      programmed: new Set(plans.filter((p) => isActive(p, localIsoDate(now))).map((p) => p.account_id)),
+      // Ce qui est arrivé depuis le dernier relevé sans être saisi : intérêts du 31/12 (S2), dividendes (S4).
+      interest: interestDues({ accounts, entries, operations }, localIsoDate(now)),
+      dividends, operations,
+    }),
+    [accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, dueOccurrences, plans, operations, dividends, now],
+  );
   useEffect(() => {
     if (!everLoaded || steps) return;
-    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
-    setSteps(buildPointSteps(input, ctx, now, all));
+    setSteps(buildPointSteps(pointInput(), ctx, now, all));
     setLastPoint(lastPointDate(entries, propertyUpdates, localIsoDate(now)));
-  }, [everLoaded, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now, all]);
+  }, [everLoaded, steps, pointInput, entries, propertyUpdates, ctx, now, all]);
 
   const [phase, setPhase] = useState<Phase>("intro");
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, StepDraft>>({});
+  // Corrections des échéances comptées dans une étape (cours, parts, frais), par échéance.
+  const [dueEdits, setDueEdits] = useState<Record<string, DueEdit>>({});
+  const dueCtx = { accounts, positions: allPositions, plans, isFoyer };
+  /** L'étape telle que la saisie la voit : ses échéances comptées, corrections comprises (D1). */
+  // « Programmer » un versement qui revient (S1) : l'étape dont la feuille est ouverte.
+  const [programming, setProgramming] = useState<CashStep | null>(null);
+  const accountOf = (id: string) => accounts.find((a) => a.id === id);
+  // Revenus attendus (intérêts, dividendes) : décochés ou montant corrigé, par revenu.
+  const [incomeChoices, setIncomeChoices] = useState<IncomeChoices>({});
+  const shownOf = (s: PointStep, edits = dueEdits, choices = incomeChoices): PointStep =>
+    !isAccountStep(s)
+      ? s
+      : withIncome(withDues(s, (s.dues ?? []).map((d) => dueRow(d, edits[dueKey(d)], dueCtx))), incomeViews(s.income, choices));
 
-  // Échéance confirmée (ou annulée) à une étape : cette étape seule repart des
-  // données relues (pointDues), sa saisie garde ce qui a été tapé.
+  // « Pas cette fois » (ou son annulation) à une étape : cette étape seule
+  // repart des données relues, sa saisie garde ce qui a été tapé.
   const [refreshing, setRefreshing] = useState<string | null>(null);
   useEffect(() => {
     if (!refreshing || !steps) return;
     setRefreshing(null);
-    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
-    const found = buildPointSteps(input, ctx, now, true).find((s) => s.key === refreshing);
+    // Relue, l'étape a pu rejoindre « Sans mouvement » (plus d'échéance) : on la reprend telle quelle.
+    const found = buildPointSteps(pointInput(), ctx, now, true)
+      .flatMap((s) => (s.kind === "quiet" ? s.lines : [s]))
+      .find((s) => s.key === refreshing);
     const old = steps.find((s) => s.key === refreshing);
     if (!found || !old) return;
-    const fresh = refreshedStep(found, now);
-    setSteps(steps.map((s) => (s.key === refreshing ? fresh : s)));
+    setSteps(steps.map((s) => (s.key === refreshing ? found : s)));
     setDrafts(({ [refreshing]: draft, ...rest }) => {
-      const next = rebaseDraft(old, fresh, draft);
+      const next = rebaseDraft(shownOf(old), shownOf(found), draft);
       return next ? { ...rest, [refreshing]: next } : rest;
     });
-  }, [refreshing, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- shownOf lit les corrections du moment
+  }, [refreshing, steps, pointInput, ctx, now]);
   const [states, setStates] = useState<Record<string, "done" | "skipped">>({});
   // Ce que chaque étape a écrit, version par version (ref : relu juste après
   // l'écriture, avant le rendu). La dernière fait foi.
@@ -132,12 +174,15 @@ export function PointFlow() {
 
   const list = steps ?? [];
   const labels = useMemo(() => stepLabels(list, isFoyer, names), [list, isFoyer, names]);
-  const step: PointStep | undefined = list[index];
-  const draft = step ? drafts[step.key] ?? initialDraft(step) : undefined;
   const latest = (key: string): Version | undefined => {
     const stack = versions.current[key] ?? [];
     return stack[stack.length - 1];
   };
+  const frozen: PointStep | undefined = list[index];
+  // Une étape enregistrée se revoit telle qu'elle a été saisie (ses échéances,
+  // confirmées depuis, ne sont plus « à confirmer » dans les données relues).
+  const step: PointStep | undefined = frozen && (latest(frozen.key)?.step ?? shownOf(frozen));
+  const draft = step ? drafts[step.key] ?? initialDraft(step) : undefined;
 
   // Garde-fou : l'instant où l'étape (ou la phase) est apparue (stepGuard.ts).
   const shownAt = useRef(0);
@@ -159,7 +204,7 @@ export function PointFlow() {
   }, [coKey]);
   const coOwnersOf = async (s: PointStep): Promise<ValuationTarget[] | undefined> =>
     s.kind === "property" && coKey ? coOwnerTargets(s.label, await coData.current) : undefined;
-  const write = async (s: PointStep, values: StepValues, replaces?: string[]) =>
+  const write = async (s: PointStep, values: StepValues, replaces?: SavedPart[]) =>
     saveStep(s, values, { current: currentProfile, today, replaces, coOwners: await coOwnersOf(s) });
 
   const annualPct = useCallback(
@@ -267,10 +312,9 @@ export function PointFlow() {
     if (latest(key)?.saved !== res) throw new ApiError(409, "Ce relevé a été modifié depuis.");
     const label = labels[list.findIndex((s) => s.key === key)] ?? key;
     const prev: Version | undefined = stack[stack.length - 2];
-    const s = list.find((x) => x.key === key);
-    if (prev && s) {
-      const back = await write(s, prev.saved.values, res.operationIds);
-      versions.current = { ...versions.current, [key]: [...stack.slice(0, -2), { saved: back, draft: prev.draft }] };
+    if (prev) {
+      const back = await write(prev.step, prev.saved.values, res.parts);
+      versions.current = { ...versions.current, [key]: [...stack.slice(0, -2), { ...prev, saved: back }] };
       setDrafts((d) => ({ ...d, [key]: prev.draft }));
       return `${label} : relevé précédent rétabli`;
     }
@@ -309,18 +353,41 @@ export function PointFlow() {
     // Un geste qui suit de trop près l'apparition de l'étape visait l'écran
     // d'avant : il n'enregistre pas une étape jamais vue.
     if (!step || !draft || writing.current || tooSoon()) return;
-    const values = readDraft(step, draft, today);
-    if (!values) {
+    const read = readDraft(step, draft, today);
+    if (!read) {
       setError("Un montant est illisible : corrige-le pour continuer.");
       return;
     }
+    // Les échéances comptées dans la saisie : confirmées avec le relevé (D1).
+    const due = !isAccountStep(step) ? [] : (step.dues ?? []).map((d) => dueRow(d, dueEdits[dueKey(d)], dueCtx));
+    const waiting = due.find((r) => !dueReady(r));
+    if (waiting) {
+      setError(`Échéance du ${fmtDate(waiting.due.date)} : ${waiting.error ?? "cours à saisir"}.`);
+      return;
+    }
+    const redo = latest(step.key);
+    // Refaite, l'étape renvoie ce qu'elle contenait ; sinon ses échéances et revenus cochés.
+    const values: StepValues =
+      read.kind === "property" || read.kind === "quiet" || !isAccountStep(step) ? read
+      : redo && (redo.saved.values.kind === "cash" || redo.saved.values.kind === "portfolio")
+        ? { ...read, confirms: redo.saved.values.confirms, ops: redo.saved.values.ops }
+      : {
+        ...read,
+        confirms: due.map((r) => ({ plan_id: r.due.plan_id, date: r.due.date, overrides: r.sent })),
+        ops: incomeOps(step.accountId, incomeViews(step.income, incomeChoices)),
+      };
     writing.current = true;
     setBusy(true);
     try {
-      const res = await write(step, values, latest(step.key)?.saved.operationIds);
-      versions.current = { ...versions.current, [step.key]: [...(versions.current[step.key] ?? []), { saved: res, draft }] };
+      const res = await write(step, values, redo?.saved.parts);
+      // L'étape enregistrée se revoit sans ses échéances ni revenus à cocher : le relevé les contient.
+      const kept: PointStep = isAccountStep(step) ? { ...step, dues: undefined, income: undefined } : step;
+      versions.current = { ...versions.current, [step.key]: [...(versions.current[step.key] ?? []), { saved: res, draft, step: kept }] };
       const key = step.key;
-      toast.show(writtenToast(`${labels[index]} : relevé du ${fmtDate(today)} enregistré`, () => undoFromToast(key, res), reload));
+      const said = step.kind === "quiet"
+        ? `${step.lines.length > 1 ? `${step.lines.length} relevés` : "Relevé"} du ${fmtDate(today)} enregistré${step.lines.length > 1 ? "s" : ""}`
+        : `${labels[index]} : relevé du ${fmtDate(today)} enregistré`;
+      toast.show(writtenToast(said, () => undoFromToast(key, res), reload));
       advance(key, "done");
     } catch (e) {
       console.error("[scrat] point : écriture refusée", e);
@@ -412,6 +479,8 @@ export function PointFlow() {
           currency={currency}
           isFoyer={isFoyer}
           memberOrder={memberOrder}
+          stepOrder={stepOrder}
+          lines={<BilanInvite />}
           names={names}
           offline={offline}
           reader={reason === "lecture"}
@@ -476,7 +545,7 @@ export function PointFlow() {
         <PointRecap
           eyebrow={eyebrow}
           breakdown={breakdown}
-          steps={list}
+          steps={list.map((s) => latest(s.key)?.step ?? s)}
           savedKeys={savedKeys}
           recorded={Object.fromEntries(Object.entries(versions.current).flatMap(([k, v]) => (v.length ? [[k, v[v.length - 1].saved.values]] : [])))}
           onUndo={(key) => void undoFromRecap(key)}
@@ -502,9 +571,22 @@ export function PointFlow() {
   if (!step || !draft) return null;
   const stepStates: StepState[] = list.map((s, i) => (i === index ? "current" : states[s.key] ?? "todo"));
   const setDraft = (d: StepDraft) => setDrafts((all) => ({ ...all, [step.key]: d }));
+  // Un revenu coché ou corrigé change le pré-rempli : ce qui n'a pas été tapé le suit.
+  const chooseIncome = (next: IncomeChoices) => {
+    const fresh = shownOf(frozen!, dueEdits, next);
+    setIncomeChoices(next);
+    setDrafts(({ [step.key]: d, ...rest }) => {
+      const rebased = rebaseDraft(step, fresh, d);
+      return rebased ? { ...rest, [step.key]: rebased } : rest;
+    });
+  };
   const owners = step.owners.map(names).join(" & ");
+  // « Sans mouvement », rien de corrigé : un geste valide tout tel quel.
+  const quietAsIs = draft.kind === "quiet" && Object.keys(draft.balances).length === 0;
   const sub =
-    step.kind === "property"
+    step.kind === "quiet"
+      ? isFoyer ? owners : null
+      : step.kind === "property"
       ? step.owners.length > 1
         ? `${owners} · bien commun`
         : isFoyer
@@ -556,12 +638,13 @@ export function PointFlow() {
             {sub && <div className="pt-acct-sub">{sub}</div>}
           </div>
         </div>
-        {/* Échéances programmées du compte, avant les champs : même écriture que
-            l'accueil ; l'étape repart ensuite des données relues. Pas sur une
-            étape enregistrée : son relevé contient déjà l'échéance. */}
-        {states[step.key] !== "done" && (
+        {/* Échéances programmées du compte, avant les champs : déjà comptées
+            dans la saisie, confirmées avec le relevé (D1). « Pas cette fois »
+            l'écrit tout de suite, l'étape repart des données relues. Pas sur
+            une étape enregistrée : son relevé les a confirmées. */}
+        {states[step.key] !== "done" && isAccountStep(step) && (
           <DueCard
-            due={duesOfStep(step, dueOccurrences)}
+            due={step.dues ?? []}
             accounts={accounts}
             positions={allPositions}
             plans={plans}
@@ -574,16 +657,49 @@ export function PointFlow() {
             }}
             phone={isPhone}
             className="pt-due"
+            included
+            edits={dueEdits}
+            onEdits={(next) => {
+              // Une correction change le pré-rempli : ce qui n'a pas été tapé le suit.
+              const old = step;
+              const fresh = shownOf(frozen!, next);
+              setDueEdits(next);
+              setDrafts(({ [old.key]: d, ...rest }) => {
+                const rebased = rebaseDraft(old, fresh, d);
+                return rebased ? { ...rest, [old.key]: rebased } : rest;
+              });
+            }}
           />
         )}
         {step.kind === "cash" && draft.kind === "cash" && (
-          <CashForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} />
+          <CashForm
+            step={step}
+            draft={draft}
+            onDraft={setDraft}
+            today={today}
+            currency={currency}
+            choices={incomeChoices}
+            onChoices={chooseIncome}
+            onProgram={!offline && step.recurring && !plans.some((p) => p.account_id === step.accountId && isActive(p, today)) ? () => setProgramming(step) : undefined}
+          />
         )}
         {step.kind === "portfolio" && draft.kind === "portfolio" && (
-          <PortfolioForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} />
+          <PortfolioForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} choices={incomeChoices} onChoices={chooseIncome} />
         )}
         {step.kind === "property" && draft.kind === "property" && (
           <PropertyForm step={step} draft={draft} onDraft={setDraft} today={today} currency={currency} onLeaveTo={quit} />
+        )}
+        {step.kind === "quiet" && draft.kind === "quiet" && (
+          <QuietForm
+            step={step}
+            draft={draft}
+            onDraft={setDraft}
+            today={today}
+            currency={currency}
+            isFoyer={isFoyer}
+            memberOrder={memberOrder}
+            names={names}
+          />
         )}
         {error && (
           <Callout tone="warn" icon="alert">
@@ -600,9 +716,26 @@ export function PointFlow() {
           Passer
         </Button>
         <Button variant="primary" size="lg" iconEnd="arrow" disabled={busy} onClick={() => void validate()} className="pt-next-btn">
-          {busy ? "Enregistrement…" : "Enregistrer"}
+          {busy ? "Enregistrement…" : quietAsIs ? "Rien n'a bougé" : "Enregistrer"}
         </Button>
       </PointActions>
+      {/* « 300 € chaque mois · Programmer » : le programme pré-rempli (S1). */}
+      {programming?.recurring && accountOf(programming.accountId) && (
+        <PlanSheet
+          account={accountOf(programming.accountId)!}
+          lines={[]}
+          currency={currency}
+          profileId={programming.profileId}
+          initial={{
+            kind: "deposit", amount: programming.recurring.amount, day_of_month: programming.recurring.day,
+            every_months: programming.recurring.every, start_date: programming.recurring.next,
+          }}
+          onClose={() => setProgramming(null)}
+          onSaved={async () => {
+            await reload();
+          }}
+        />
+      )}
       <Sheet
         open={quitTo != null}
         onClose={() => setQuitTo(null)}

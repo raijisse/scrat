@@ -18,6 +18,7 @@ vi.mock("../pages/FiscalitePage", () => ({ FiscalitePage: () => <p>fiscalité</p
 vi.mock("../pages/ObjectifsPage", () => ({ ObjectifsPage: () => <p>objectifs</p> }));
 vi.mock("../pages/FaireLePointPage", () => ({ FaireLePointPage: () => <p>point</p> }));
 vi.mock("../pages/SettingsPage", () => ({ SettingsPage: () => <p>réglages</p> }));
+vi.mock("../pages/BilanPage", () => ({ BilanPage: () => <p>bilan</p> }));
 
 const appData = {
   everLoaded: true,
@@ -64,6 +65,7 @@ describe("routes de la refonte", () => {
     ["/objectifs", "objectifs"],
     ["/point", "point"],
     ["/reglages", "réglages"],
+    ["/bilan/2025", "bilan"],
   ])("%s → %s", (path, text) => {
     renderAt(path);
     expect(screen.getByText(text)).toBeInTheDocument();

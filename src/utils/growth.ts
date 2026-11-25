@@ -6,9 +6,12 @@ import { netOf, propertyCurve, repaidBetween } from "./propertyEquity";
 /**
  * D'où vient la variation du patrimoine — portage TypeScript de model.py
  * (maquette « premium »). Règle d'honnêteté : une hausse n'est jamais verte en
- * bloc ; elle se décompose en épargne (versements + capital remboursé), comptes
- * ajoutés au suivi (ni épargne ni gain) et valorisation (marchés, intérêts,
- * réestimation immobilière, crypto). Fonctions pures, dates « AAAA-MM-JJ ».
+ * bloc ; elle se décompose en épargne versée (versements nets sur les comptes),
+ * prêt remboursé (capital des prêts immobiliers), comptes ajoutés au suivi (ni
+ * épargne ni gain) et valorisation (marchés, intérêts, réestimation
+ * immobilière, crypto). « Épargne versée » n'a qu'un sens, partout : les
+ * versements nets, jamais le capital remboursé. Fonctions pures, dates
+ * « AAAA-MM-JJ ».
  */
 
 // ─── Séries step-hold ────────────────────────────────────────────────────────
@@ -83,11 +86,14 @@ export interface PeriodBreakdown {
   autres: number;
   /** delta − somme des parts : 0 quand l'historique est cohérent. */
   residu: number;
-  /** versements + capitalRembourse. */
+  /** Épargne versée : les versements nets, sans le capital remboursé. */
   epargne: number;
   /** marches + interetsLivrets + crypto + autres + reval. */
   valorisation: number;
   perAccount: AccountBreakdown[];
+  /** Par copie de bien (une par propriétaire en foyer, à sa quote-part) :
+   *  capital remboursé et réestimation. */
+  perProperty: { propertyId: string; rembourse: number; reval: number }[];
   /** Ids des comptes entrés dans le suivi pendant la période. */
   addedAccountIds: string[];
   addedPropertyIds: string[];
@@ -159,6 +165,7 @@ export function decompose(data: Data, from: string, to: string, today = todayLoc
 
   let capitalRembourse = 0;
   let reval = 0;
+  const perProperty: PeriodBreakdown["perProperty"] = [];
   for (const p of data.properties) {
     const curve = propertyCurve(data, p.id, today, data.history[0]?.date);
     const pb = curve.at(to);
@@ -171,13 +178,16 @@ export function decompose(data: Data, from: string, to: string, today = todayLoc
       ajoutes += p.share * netOf(pa);
       addedPropertyIds.push(p.id);
     }
-    capitalRembourse += p.share * repaidBetween(pa, pb);
-    reval += p.share * (pb.value - pa.value);
+    const rembourse = p.share * repaidBetween(pa, pb);
+    const revalued = p.share * (pb.value - pa.value);
+    capitalRembourse += rembourse;
+    reval += revalued;
+    perProperty.push({ propertyId: p.id, rembourse, reval: revalued });
   }
 
   const delta = end - start;
   const valorisation = bucket.placements + bucket.livrets + bucket.crypto + bucket.autres + reval;
-  const epargne = versements + capitalRembourse;
+  const epargne = versements;
   return {
     from,
     to,
@@ -192,10 +202,11 @@ export function decompose(data: Data, from: string, to: string, today = todayLoc
     interetsLivrets: bucket.livrets,
     crypto: bucket.crypto,
     autres: bucket.autres,
-    residu: delta - (epargne + ajoutes + valorisation),
+    residu: delta - (epargne + capitalRembourse + ajoutes + valorisation),
     epargne,
     valorisation,
     perAccount,
+    perProperty,
     addedAccountIds,
     addedPropertyIds,
   };
@@ -352,7 +363,10 @@ export function roundParts(values: number[], total = values.reduce((t, v) => t +
 }
 
 export interface SplitParts {
+  /** Épargne versée (versements nets). */
   epargne: number;
+  /** Prêt remboursé (capital). */
+  pret: number;
   ajoutes: number;
   /** Valorisation + résidu éventuel : ce que la décomposition n'explique pas
    *  autrement est, par construction, de l'effet marché. */
@@ -360,11 +374,16 @@ export interface SplitParts {
   delta: number;
 }
 
-/** Les trois parts de la barre et du récit, arrondies à l'euro et sommant au
- *  delta affiché. */
-export function splitParts(b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">): SplitParts {
-  const [epargne, ajoutes, valorisation] = roundParts([b.epargne, b.ajoutes, b.valorisation + b.residu], b.delta);
-  return { epargne, ajoutes, valorisation, delta: Math.round(b.delta) };
+export type SplitInput = Pick<PeriodBreakdown, "epargne" | "capitalRembourse" | "ajoutes" | "valorisation" | "residu" | "delta">;
+
+/** Les parts de la barre et du récit, arrondies à l'euro et sommant au delta
+ *  affiché. */
+export function splitParts(b: SplitInput): SplitParts {
+  const [epargne, pret, ajoutes, valorisation] = roundParts(
+    [b.epargne, b.capitalRembourse, b.ajoutes, b.valorisation + b.residu],
+    b.delta,
+  );
+  return { epargne, pret, ajoutes, valorisation, delta: Math.round(b.delta) };
 }
 
 // ─── Cascade « D'où vient la hausse » ───────────────────────────────────────
@@ -374,8 +393,9 @@ export type BreakdownRowKey =
 
 export interface BreakdownRow {
   key: BreakdownRowKey;
-  /** Nature, pour la couleur : épargne (violet), ajout (hachuré), valorisation. */
-  group: "epargne" | "ajoutes" | "valorisation";
+  /** Nature, pour la couleur : épargne versée (violet), prêt remboursé (violet
+   *  atténué), ajout (hachuré), valorisation. */
+  group: "epargne" | "pret" | "ajoutes" | "valorisation";
   /** Montant arrondi à l'euro. */
   value: number;
   /** Estimation (réestimation immobilière) : hachurée, dite « estimée ». */
@@ -389,15 +409,14 @@ export interface BreakdownRow {
  */
 export function breakdownRows(b: PeriodBreakdown): BreakdownRow[] {
   const p = splitParts(b);
-  const [versements, capitalRembourse] = roundParts([b.versements, b.capitalRembourse], p.epargne);
   // Le résidu (0 sur un historique cohérent) rejoint les marchés, comme dans splitParts.
   const [marches, interetsLivrets, reval, crypto, autres] = roundParts(
     [b.marches + b.residu, b.interetsLivrets, b.reval, b.crypto, b.autres],
     p.valorisation,
   );
   const rows: BreakdownRow[] = [
-    { key: "versements", group: "epargne", value: versements },
-    { key: "capitalRembourse", group: "epargne", value: capitalRembourse },
+    { key: "versements", group: "epargne", value: p.epargne },
+    { key: "capitalRembourse", group: "pret", value: p.pret },
     { key: "ajoutes", group: "ajoutes", value: p.ajoutes },
     { key: "marches", group: "valorisation", value: marches },
     { key: "interetsLivrets", group: "valorisation", value: interetsLivrets },
@@ -445,12 +464,9 @@ function joinFr(items: RichText[]): RichText {
  * d'effet marché. » Montants en morceaux (cf. RichText) pour le mode
  * confidentialité. Variantes : recul, marchés négatifs, comptes ajoutés, rien.
  */
-export function narrative(
-  b: Pick<PeriodBreakdown, "epargne" | "ajoutes" | "valorisation" | "residu" | "delta">,
-  lead: string,
-): RichText {
+export function narrative(b: SplitInput, lead: string): RichText {
   const p = splitParts(b);
-  if (p.delta === 0 && p.epargne === 0 && p.ajoutes === 0 && p.valorisation === 0) {
+  if (p.delta === 0 && p.epargne === 0 && p.pret === 0 && p.ajoutes === 0 && p.valorisation === 0) {
     return [`${lead}, ton patrimoine n'a pas bougé.`];
   }
   const head: RichText =
@@ -462,15 +478,21 @@ export function narrative(
 
   const gains: RichText[] = [];
   if (p.epargne > 0) gains.push([{ money: p.epargne }, " épargnés"]);
+  if (p.pret > 0) gains.push([{ money: p.pret }, " de prêt remboursé"]);
   if (p.ajoutes !== 0) gains.push([{ money: p.ajoutes }, " de comptes ajoutés au suivi"]);
   if (p.valorisation > 0) gains.push([{ money: p.valorisation }, " d'effet marché"]);
   const costs: RichText[] = [];
   if (p.epargne < 0) costs.push([{ money: -p.epargne }, " retirés"]);
+  if (p.pret < 0) costs.push([{ money: -p.pret }, " de prêt en plus"]);
   if (p.valorisation < 0) costs.push(["les marchés t'ont coûté ", { money: -p.valorisation }]);
 
   // Une seule cause : la phrase la nomme sans la répéter en chiffres.
   if (gains.length === 1 && costs.length === 0 && p.delta > 0) {
-    const only = p.epargne > 0 ? ", entièrement épargnés." : p.valorisation > 0 ? ", entièrement d'effet marché." : ", uniquement des comptes ajoutés au suivi.";
+    const only = p.epargne > 0
+      ? ", entièrement épargnés."
+      : p.pret > 0
+        ? ", entièrement du prêt remboursé."
+        : p.valorisation > 0 ? ", entièrement d'effet marché." : ", uniquement des comptes ajoutés au suivi.";
     return [...head, only];
   }
   if (gains.length === 0) return [...head, " : ", ...joinFr(costs), "."];

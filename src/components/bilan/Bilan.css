@@ -1,0 +1,716 @@
+/* ─── Bilan de l'année (façon Wrapped) ──────────────────────────────────────
+   Une scène au format story (9:16) centrée sur le fond de l'app, plein écran
+   au téléphone. Tout se mesure dans la scène (container queries) : la même
+   carte tient à 390 px de large comme dans les 440 px du bureau. Le halo
+   violet change de place d'une carte à l'autre (--glow-x / --glow-y). */
+
+.bl-root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-screen);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-6);
+  padding: var(--sp-6);
+  background: var(--halo), var(--bg-primary);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bl-stage {
+  position: relative;
+  flex: none;
+  width: min(440px, calc((100dvh / var(--ui-zoom) - 2 * var(--sp-6)) * 0.5625));
+  height: min(780px, calc(100dvh / var(--ui-zoom) - 2 * var(--sp-6)));
+  overflow: hidden;
+  border: 1px solid var(--surface-edge);
+  border-radius: var(--r-float);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-float);
+  container-type: size;
+  container-name: bilan;
+}
+
+/* ─── Chrome : progression, titre, fermer ─────────────────────────────────── */
+.bl-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  padding: calc(env(safe-area-inset-top) + 12px) 14px 0;
+  pointer-events: none;
+}
+.bl-chrome button {
+  pointer-events: auto;
+}
+.bl-prog {
+  display: flex;
+  gap: 4px;
+}
+.bl-prog-seg {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.bl-prog-fill {
+  display: block;
+  height: 100%;
+  background: var(--text-bright);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.bl-prog-fill--done {
+  transform: scaleX(1);
+}
+/* Le temps de lecture d'une carte (STORY_MS, posé par BilanStories). */
+.bl-prog-fill--run {
+  animation: bl-fill var(--bl-story) linear forwards;
+}
+@keyframes bl-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.bl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: var(--tap);
+  margin-top: 4px;
+  padding-left: 10px;
+}
+.bl-head-title {
+  color: var(--text-secondary);
+}
+
+/* ─── Cartes ──────────────────────────────────────────────────────────────── */
+.bl-viewport {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: pointer;
+  transform: translate(var(--bl-drag-x, 0px), var(--bl-drag-y, 0px));
+  transition: transform var(--d-ui) var(--ease);
+}
+.bl-stage[data-dragging] .bl-viewport {
+  transition: none;
+}
+
+.bl-card {
+  --glow-x: 88%;
+  --glow-y: -6%;
+  --glow: color-mix(in srgb, var(--violet) 20%, transparent);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 84px) 28px calc(env(safe-area-inset-bottom) + 28px);
+  background:
+    radial-gradient(120% 62% at var(--glow-x) var(--glow-y), var(--glow), transparent 64%),
+    var(--bg-card);
+  cursor: default;
+}
+.bl-viewport .bl-card {
+  cursor: inherit;
+}
+.bl-tone-a { --glow-x: 92%; --glow-y: -8%; }
+.bl-tone-b { --glow-x: 6%; --glow-y: 0%; }
+.bl-tone-c { --glow-x: 50%; --glow-y: 112%; }
+.bl-tone-d { --glow-x: 100%; --glow-y: 100%; }
+.bl-tone-cover {
+  --glow: color-mix(in srgb, var(--violet) 34%, transparent);
+  --glow-x: 80%;
+  --glow-y: 18%;
+  background:
+    radial-gradient(90% 55% at var(--glow-x) var(--glow-y), var(--glow), transparent 66%),
+    radial-gradient(80% 40% at 0% 100%, color-mix(in srgb, var(--violet) 12%, transparent), transparent 70%),
+    var(--bg-card);
+}
+
+.bl-top {
+  flex: none;
+}
+.bl-eyebrow {
+  color: var(--text-tertiary);
+}
+.bl-title {
+  margin: 10px 0 0;
+  font-size: clamp(var(--fs-5), 7.4cqi, var(--fs-6));
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.02em;
+  color: var(--text-bright);
+  text-wrap: balance;
+}
+.bl-title--who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.bl-mid {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--sp-5);
+  min-height: 0;
+}
+.bl-mid--center {
+  align-items: center;
+  text-align: center;
+}
+/* Le chiffre sous l'accroche, le graphique prend la hauteur qui reste. */
+.bl-mid--fill {
+  justify-content: flex-start;
+  padding-top: clamp(16px, 5cqh, 48px);
+}
+/* Contenu posé bas, sous le pouce. */
+.bl-mid--low {
+  justify-content: flex-end;
+  padding-bottom: clamp(0px, 3cqh, 24px);
+}
+.bl-grow {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 120px;
+}
+.bl-grow--bars {
+  max-height: 300px;
+}
+.bl-foot {
+  flex: none;
+  margin-top: var(--sp-4);
+}
+.bl-foot--row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+.bl-foot-label {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.bl-foot--pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.bl-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.bl-pair .num {
+  color: var(--text-bright);
+}
+.bl-foot--actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+}
+.bl-status {
+  margin: auto;
+  font-size: var(--fs-4);
+  color: var(--text-secondary);
+}
+
+/* ─── Chiffres ────────────────────────────────────────────────────────────── */
+.bl-hero {
+  display: block;
+  font-family: var(--font-num);
+  font-size: clamp(38px, 13.6cqi, 64px);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  letter-spacing: var(--ls-num-xl);
+  color: var(--text-bright);
+}
+.bl-hero .cur {
+  margin-left: 0.18em;
+  font-size: 0.42em;
+}
+.bl-hero--center {
+  text-align: center;
+}
+.bl-hero--long {
+  font-size: clamp(32px, 11cqi, 52px);
+}
+.bl-hero--sub {
+  font-size: clamp(28px, 9cqi, 40px);
+}
+.bl-big {
+  display: flex;
+  align-items: baseline;
+}
+.bl-int {
+  font-size: clamp(64px, 26cqi, 112px);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  letter-spacing: var(--ls-num-xl);
+  color: var(--text-bright);
+}
+.bl-int-of {
+  margin-left: 0.25em;
+  font-size: var(--fs-5);
+  color: var(--text-tertiary);
+}
+.bl-word {
+  margin-top: 10px;
+  font-size: clamp(44px, 16cqi, 72px);
+  font-weight: var(--fw-strong);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  color: var(--text-bright);
+}
+
+
+/* Couverture : qui, l'année en très grand, la forme de l'année dessous. */
+.bl-mid--cover {
+  justify-content: center;
+  gap: var(--sp-4);
+  padding-bottom: 6cqh;
+}
+.bl-year {
+  font-size: clamp(72px, 31cqi, 150px);
+  font-weight: var(--fw-medium);
+  line-height: 0.88;
+  color: var(--text-bright);
+}
+.bl-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+
+/* ─── Courbe ──────────────────────────────────────────────────────────────── */
+.bl-curve {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 140px;
+  margin: 0 2px;
+}
+.bl-curve svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.bl-curve-start {
+  fill: var(--bg-card);
+  stroke: var(--text-tertiary);
+  stroke-width: 2;
+}
+.bl-curve-end {
+  fill: var(--violet);
+  stroke: var(--bg-card);
+  stroke-width: 3;
+}
+.bl-curve-line {
+  fill: none;
+  stroke: var(--violet);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bl-curve-area {
+  fill: url(#bl-curve-fill);
+}
+.bl-curve-stop-a {
+  stop-color: var(--violet);
+  stop-opacity: 0.24;
+}
+.bl-curve-stop-b {
+  stop-color: var(--violet);
+  stop-opacity: 0;
+}
+
+
+/* ─── Barre de décomposition ──────────────────────────────────────────────── */
+.bl-split-bar {
+  display: flex;
+  gap: 4px;
+  height: 18px;
+}
+.bl-split--compact .bl-split-bar {
+  height: 12px;
+}
+.bl-split-seg {
+  display: block;
+  flex: 1 1 0;
+  min-width: 4px;
+  border-radius: 6px;
+}
+.bl-legend {
+  display: flex;
+  flex-direction: column;
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bl-legend-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.bl-legend-label {
+  font-size: var(--fs-4);
+  color: var(--text-secondary);
+}
+.bl-swatch {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+
+/* ─── Mois ────────────────────────────────────────────────────────────────── */
+.bl-bars {
+  --bl-bar: color-mix(in srgb, var(--violet) 32%, var(--bg-card));
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  height: clamp(120px, 34cqi, 170px);
+}
+.bl-bars--quiet {
+  height: clamp(56px, 18cqi, 88px);
+  gap: 5px;
+}
+.bl-bars--grow {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 110px;
+}
+.bl-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.bl-bar-track {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+}
+/* La ligne zéro (en bas, ou au-dessus des mois en recul). */
+.bl-bar-track::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  bottom: var(--bl-zero, 0%);
+  height: 1px;
+  background: var(--grid-line);
+}
+.bl-bars--quiet .bl-bar-track::after {
+  content: none;
+}
+.bl-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: block;
+  background: var(--bl-bar);
+}
+.bl-bar--up {
+  border-radius: 6px 6px 2px 2px;
+}
+.bl-bar--down {
+  border-radius: 2px 2px 6px 6px;
+  background: color-mix(in srgb, var(--neg) 45%, var(--bg-card));
+}
+.bl-bar--best {
+  background: var(--violet);
+}
+/* Deux séries empilées (intérêts sous les dividendes), un jour de 2 px. */
+.bl-bar--stack {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  overflow: hidden;
+  background: none;
+}
+.bl-bar-part {
+  display: block;
+  flex: 1 1 0;
+  min-height: 2px;
+}
+.bl-bar-part--int { background: var(--data-2); }
+.bl-bar-part--div { background: var(--data-1); }
+.bl-bar-ini {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  line-height: 1;
+  color: var(--text-tertiary);
+}
+.bl-bar-ini--best {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+
+/* ─── Anneau (le compte qui a porté) ─────────────────────────────────────── */
+.bl-ring-wrap {
+  position: relative;
+  width: clamp(170px, 56cqi, 240px);
+  aspect-ratio: 1;
+}
+.bl-ring-pct {
+  font-size: clamp(28px, 10cqi, 44px);
+  font-weight: var(--fw-medium);
+  letter-spacing: var(--ls-num-xl);
+  color: var(--text-bright);
+}
+.bl-ring {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bl-ring-track,
+.bl-ring-arc {
+  fill: none;
+  stroke-width: 10;
+}
+.bl-ring-track {
+  stroke: var(--border);
+}
+.bl-ring-arc {
+  stroke: var(--violet);
+  stroke-linecap: round;
+}
+.bl-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.bl-ring-label {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.bl-acct {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.bl-acct-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ─── Lignes (revenus, PER) ───────────────────────────────────────────────── */
+.bl-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bl-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.bl-row-label {
+  font-size: var(--fs-4);
+  color: var(--text-bright);
+}
+.bl-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+.bl-tile--int {
+  background: color-mix(in srgb, var(--data-2) 14%, var(--bg-card));
+  color: var(--data-2);
+}
+.bl-tile--div {
+  background: color-mix(in srgb, var(--data-1) 14%, var(--bg-card));
+  color: var(--data-1);
+}
+.bl-tile--save {
+  background: var(--violet-soft-bg);
+  color: var(--violet-ink);
+}
+
+/* ─── Plafonds ────────────────────────────────────────────────────────────── */
+.bl-gauges {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bl-gauge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: 8px;
+  font-size: var(--fs-4);
+  color: var(--text-bright);
+}
+.bl-gauge-pct {
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+}
+.bl-gauge-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-3);
+  color: var(--violet-ink);
+}
+.bl-gauge-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--border);
+}
+.bl-gauge-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--violet) 45%, var(--bg-card));
+}
+.bl-gauge-fill--full {
+  background: var(--violet);
+}
+
+/* ─── Cadran des mois relevés ─────────────────────────────────────────────── */
+.bl-dial {
+  position: relative;
+  width: clamp(220px, 74cqi, 300px);
+  aspect-ratio: 1;
+}
+.bl-dial svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bl-dot {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+.bl-dot--on {
+  fill: var(--violet);
+  stroke: none;
+}
+.bl-dial-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.bl-dial-num {
+  font-size: clamp(56px, 22cqi, 92px);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  color: var(--text-bright);
+}
+.bl-dial-of {
+  font-size: var(--fs-4);
+  color: var(--text-tertiary);
+}
+
+/* ─── Fin ─────────────────────────────────────────────────────────────────── */
+.bl-recap {
+  margin: 0;
+}
+.bl-recap-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.bl-recap-row dt {
+  font-size: var(--fs-4);
+  color: var(--text-secondary);
+}
+.bl-recap-row dd {
+  margin: 0;
+}
+.bl-years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.bl-year-chip {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  font-size: var(--fs-3);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: var(--t-interactive);
+}
+.bl-year-chip:hover {
+  border-color: var(--violet);
+  color: var(--text-bright);
+}
+.bl-year-chip:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
+/* ─── Flèches (bureau) ────────────────────────────────────────────────────── */
+.bl-side {
+  flex: none;
+}
+.bl-side:disabled {
+  visibility: hidden;
+}
+
+/* ─── Téléphone : la scène prend l'écran ──────────────────────────────────── */
+@media (max-width: 599px) {
+  .bl-root {
+    padding: 0;
+    background: var(--bg-card);
+  }
+  .bl-stage {
+    width: 100%;
+    height: calc(100dvh / var(--ui-zoom));
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .bl-side {
+    display: none;
+  }
+  .bl-card {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}

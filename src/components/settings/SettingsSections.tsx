@@ -10,6 +10,7 @@ import { useOffline } from "../../utils/offline";
 import { useThemeChoice, type ThemeChoice } from "../../utils/theme";
 import { applyScale, getStoredScale, setStoredScale, SCALE_LABELS, type UiScale } from "../../utils/appearance";
 import { fmtNumber } from "../../utils/format";
+import { isSeparate, partsLabel } from "../../utils/foyerFiscal";
 import { BENCHMARKS, useBenchmark } from "../../utils/benchmark";
 import { version } from "../../../package.json";
 import { HouseholdModal } from "../HouseholdModal";
@@ -155,7 +156,7 @@ export function FoyerSettings() {
       {household ? (
         <p className="set-lead">
           <b>{household.label}</b> · {joinNames(household.declarants.map((d) => name(d.profile_id)))} ·{" "}
-          {fmtNumber(household.parts)} parts
+          {isSeparate(household) ? "en couple" : partsLabel(household.parts, fmtNumber)}
         </p>
       ) : (
         <p className="set-lead">Aucun foyer configuré.</p>

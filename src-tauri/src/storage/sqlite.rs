@@ -2,7 +2,7 @@
 //! `scrat.db` dans le dossier de données, schéma relationnel à parité exacte
 //! avec le JSON (DDL v1, plan 2026-11-12 §2 ; v2 opérations §4, v3 prêts §5 ;
 //! v4 versements programmés, plan lot 5 §1 ; v5 zones géographiques ; v6
-//! alertes vues).
+//! alertes vues ; v7 lot A, fiscalité).
 //!
 //! - Connexions : un rédacteur (`Mutex`) qui sérialise les écritures, et une
 //!   réserve de lecteurs ouverts en lecture seule. En WAL, une lecture ne
@@ -20,7 +20,7 @@
 //!   `0.0`, égal numériquement).
 
 use super::model::{
-    migrate_envelope_types, migrate_schema, validate_profile_id, Account, AppData, BadgeUnlock, Declarant, Entry,
+    migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
     StorageError, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
@@ -43,8 +43,9 @@ pub const DB_FILE: &str = "scrat.db";
 
 /// Version du schéma SQL (table `schema_migrations`). v1 = parité JSON ;
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
-/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues.
-pub const DDL_VERSION: u32 = 6;
+/// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
+/// v7 = périmètre 0.4 (une seule étape pour tous les lots, cf. `DDL_V7`).
+pub const DDL_VERSION: u32 = 7;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -452,6 +453,84 @@ CREATE TABLE seen_insights (
 ) STRICT;
 "#;
 
+/// DDL v7, périmètre 0.4 : une seule étape, qui réunit les lots.
+///
+/// Lot A (fiscalité et déclaration) :
+/// - `accounts.abroad` : compte tenu hors de France (formulaire 3916) ; 0 partout avant ;
+/// - `household_declarants.ceiling_year` : année des versements que plafonne
+///   `ceiling_amount` ; un plafond déjà saisi prend 2026, l'année où il l'a été ;
+/// - `profiles.birth_year` : année de naissance, facultative (PER après 70 ans) ;
+/// - `household_declarants.loss_carry`, `loss_carry_year` : moins-values en
+///   report au 1er janvier d'une année, lues sur l'avis d'impôt (NULL : aucune
+///   saisie, le report vient du seul journal des opérations).
+///
+/// Lot B (patrimoine et accueil) :
+/// - `properties.purchase_date`, `properties.usage` : date d'achat et usage
+///   d'un bien (plus-value immobilière, IFI) ; NULL = inconnu, impôt non estimé.
+///
+/// Lot C (le point) :
+/// - `plans.every_months` : cadence d'un versement programmé, tous les 1, 2,
+///   3, 6 ou 12 mois ; un plan existant garde une échéance par mois (DEFAULT 1).
+///
+/// Lot D (décider et projeter) :
+/// - `pace_overrides.rule` : règle choisie à la main pour un mois repéré du
+///   rythme (NULL = `included`, comme avant) ;
+/// - `allocation_targets` : allocation cible d'un profil, une ligne par classe d'actifs.
+///
+/// Lot E (couple et foyer) :
+/// - `households.children` : enfants à charge (NULL = foyer d'avant, jamais
+///   saisi : ses parts restent celles enregistrées) ;
+/// - `households.status` : statut du couple, « married » par défaut (mariés ou
+///   pacsés, comme avant) ;
+/// - `household_declarants.children` : enfants rattachés à un déclarant d'un
+///   couple « en couple ».
+///
+/// Lot F (lignes et bilan) :
+/// - `accounts.euro_fund_rate` : taux annuel du fonds euros d'une AV ou d'un
+///   PER, facultatif (NULL pour tous les comptes existants : aucun taux supposé) ;
+/// - `manual_quotes` : cours saisis à la main d'une ligne sans cotation
+///   (`AppData.manual_quotes`), un par ticker et par jour. Sans clé étrangère
+///   vers une ligne : le cours d'un ticker vaut pour toutes les lignes du
+///   profil qui le portent, comme ses zones.
+const DDL_V7: &str = r#"
+ALTER TABLE accounts ADD COLUMN abroad INTEGER NOT NULL DEFAULT 0 CHECK (abroad IN (0, 1));
+ALTER TABLE household_declarants ADD COLUMN ceiling_year INTEGER;
+UPDATE household_declarants SET ceiling_year = 2026 WHERE ceiling_amount IS NOT NULL;
+ALTER TABLE household_declarants ADD COLUMN loss_carry REAL CHECK (loss_carry IS NULL OR loss_carry >= 0);
+ALTER TABLE household_declarants ADD COLUMN loss_carry_year INTEGER;
+ALTER TABLE profiles ADD COLUMN birth_year INTEGER;
+ALTER TABLE properties ADD COLUMN purchase_date TEXT;
+ALTER TABLE properties ADD COLUMN usage TEXT;
+
+ALTER TABLE plans ADD COLUMN every_months INTEGER NOT NULL DEFAULT 1 CHECK (every_months IN (1, 2, 3, 6, 12));
+
+ALTER TABLE pace_overrides ADD COLUMN rule TEXT CHECK (rule IN ('monthly', 'yearly', 'once'));
+
+CREATE TABLE allocation_targets (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord         INTEGER NOT NULL,
+    asset_class TEXT NOT NULL,
+    pct         REAL NOT NULL CHECK (pct >= 0 AND pct <= 100),
+    PRIMARY KEY (profile_id, asset_class)
+) STRICT;
+
+ALTER TABLE households ADD COLUMN children INTEGER CHECK (children >= 0);
+ALTER TABLE households ADD COLUMN status TEXT NOT NULL DEFAULT 'married' CHECK (status IN ('married', 'cohabiting'));
+ALTER TABLE household_declarants ADD COLUMN children INTEGER CHECK (children >= 0);
+
+ALTER TABLE accounts ADD COLUMN euro_fund_rate REAL;
+
+CREATE TABLE manual_quotes (
+    profile_id TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ticker     TEXT NOT NULL,
+    date       TEXT NOT NULL,
+    price      REAL NOT NULL CHECK (price > 0),
+    PRIMARY KEY (profile_id, ticker, date)
+) STRICT;
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -461,11 +540,14 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (4, "v4 : versements programmés", DDL_V4),
     (5, "v5 : zones géographiques", DDL_V5),
     (6, "v6 : alertes vues", DDL_V6),
+    (7, "v7 : périmètre 0.4 (lots A, B, C, D, E, F)", DDL_V7),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 18] = [
+const PROFILE_TABLES: [&str; 20] = [
+    "manual_quotes",
+    "allocation_targets",
     "seen_insights",
     "ticker_zones",
     "plan_occurrences",
@@ -1153,7 +1235,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     data.accounts = c
         .prepare_cached(
             "SELECT id, label, initial_balance, target, color, total_deposits, envelope_type, opening_date,
-                    needs_typing, legacy_category, asset_class, modified_at
+                    needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate
              FROM accounts WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1170,7 +1252,9 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 needs_typing: r.get(8)?,
                 legacy_category: r.get(9)?,
                 asset_class: col_opt(r, 10)?,
+                euro_fund_rate: r.get(13)?,
                 modified_at: col(r, 11)?,
+                abroad: r.get(12)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1237,7 +1321,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
 
     data.properties = c
         .prepare_cached(
-            "SELECT id, label, purchase_price, share, modified_at FROM properties WHERE profile_id = ?1 ORDER BY ord",
+            "SELECT id, label, purchase_price, share, modified_at, purchase_date, usage FROM properties
+             WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
             Ok(Property {
@@ -1246,6 +1331,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 purchase_price: r.get(2)?,
                 share: r.get(3)?,
                 modified_at: col(r, 4)?,
+                purchase_date: col_opt(r, 5)?,
+                usage: col_opt(r, 6)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1348,7 +1435,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     data.plans = c
         .prepare_cached(
             "SELECT id, account_id, kind, amount, day_of_month, start_date, end_date, paused, position_id,
-                    fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at
+                    fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at, every_months
              FROM plans WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1358,6 +1445,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 kind: col(r, 2)?,
                 amount: r.get(3)?,
                 day_of_month: r.get(4)?,
+                every_months: r.get(15)?,
                 start_date: col(r, 5)?,
                 end_date: col_opt(r, 6)?,
                 paused: r.get(7)?,
@@ -1389,8 +1477,15 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .collect::<rusqlite::Result<HashMap<_, _>>>()?;
 
     data.pace_overrides = c
-        .prepare_cached("SELECT account_id, month, included FROM pace_overrides WHERE profile_id = ?1 ORDER BY ord")?
-        .query_map([profile], |r| Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)? }))?
+        .prepare_cached("SELECT account_id, month, included, rule FROM pace_overrides WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| {
+            Ok(PaceOverride { account_id: r.get(0)?, month: r.get(1)?, included: r.get(2)?, rule: col_opt(r, 3)? })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.allocation_targets = c
+        .prepare_cached("SELECT asset_class, pct FROM allocation_targets WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| Ok(AllocationTarget { asset_class: col(r, 0)?, pct: r.get(1)? }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut zones = c.prepare_cached("SELECT ticker, zone, weight FROM ticker_zones WHERE profile_id = ?1 ORDER BY ticker, ord")?;
@@ -1404,6 +1499,13 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .prepare_cached("SELECT key, seen_on FROM seen_insights WHERE profile_id = ?1 ORDER BY key")?
         .query_map([profile], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+
+    let mut quotes = c.prepare_cached("SELECT ticker, date, price FROM manual_quotes WHERE profile_id = ?1 ORDER BY ticker, date")?;
+    let rows = quotes.query_map([profile], |r| Ok((r.get::<_, String>(0)?, col(r, 1)?, r.get::<_, f64>(2)?)))?;
+    for row in rows {
+        let (ticker, date, price) = row?;
+        data.manual_quotes.entry(ticker).or_default().insert(date, price);
+    }
 
     data.tombstones = c
         .prepare_cached(
@@ -1419,7 +1521,8 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
     let mut declarants: HashMap<String, Vec<Declarant>> = HashMap::new();
     {
         let mut stmt = c.prepare_cached(
-            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount
+            "SELECT household_id, profile_id, taxable_income, ceiling_mode, ceiling_amount, ceiling_year, children,
+                    loss_carry, loss_carry_year
              FROM household_declarants ORDER BY household_id, ord",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -1430,6 +1533,10 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
                     taxable_income: r.get(2)?,
                     ceiling_mode: col(r, 3)?,
                     ceiling_amount: r.get(4)?,
+                    ceiling_year: r.get(5)?,
+                    children: r.get(6)?,
+                    loss_carry: r.get(7)?,
+                    loss_carry_year: r.get(8)?,
                 },
             ))
         })?;
@@ -1439,7 +1546,7 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
         }
     }
     let households = c
-        .prepare_cached("SELECT id, label, parts, mutualize_ceilings, modified_at FROM households ORDER BY ord")?
+        .prepare_cached("SELECT id, label, parts, mutualize_ceilings, modified_at, children, status FROM households ORDER BY ord")?
         .query_map([], |r| {
             Ok(Household {
                 id: r.get(0)?,
@@ -1448,6 +1555,8 @@ fn read_households(c: &Connection) -> Result<Households, StorageError> {
                 declarants: Vec::new(),
                 mutualize_ceilings: r.get(3)?,
                 modified_at: col(r, 4)?,
+                children: r.get(5)?,
+                status: col(r, 6)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -1527,8 +1636,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     {
         let mut account = tx.prepare_cached(
             "INSERT INTO accounts (profile_id, id, ord, label, initial_balance, target, color, total_deposits,
-                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                 envelope_type, opening_date, needs_typing, legacy_category, asset_class, modified_at, abroad, euro_fund_rate)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         )?;
         let mut target = tx.prepare_cached(
             "INSERT INTO account_targets (profile_id, account_id, year, target) VALUES (?1, ?2, ?3, ?4)",
@@ -1549,6 +1658,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 a.legacy_category,
                 opt_text(&a.asset_class)?,
                 text(&a.modified_at)?,
+                a.abroad,
+                a.euro_fund_rate,
             ])?;
             for (year, value) in &a.target_history {
                 target.execute(params![profile, a.id, year, value])?;
@@ -1628,11 +1739,21 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
 
     {
         let mut property = tx.prepare_cached(
-            "INSERT INTO properties (profile_id, id, ord, label, purchase_price, share, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO properties (profile_id, id, ord, label, purchase_price, share, modified_at, purchase_date, usage)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?;
         for (ord, p) in d.properties.iter().enumerate() {
-            property.execute(params![profile, p.id, ord as i64, p.label, p.purchase_price, p.share, text(&p.modified_at)?])?;
+            property.execute(params![
+                profile,
+                p.id,
+                ord as i64,
+                p.label,
+                p.purchase_price,
+                p.share,
+                text(&p.modified_at)?,
+                opt_text(&p.purchase_date)?,
+                opt_text(&p.usage)?,
+            ])?;
         }
         let mut update = tx.prepare_cached(
             "INSERT INTO property_updates (profile_id, id, ord, property_id, date, estimated_value, crd, modified_at,
@@ -1717,8 +1838,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     {
         let mut plan = tx.prepare_cached(
             "INSERT INTO plans (profile_id, id, ord, account_id, kind, amount, day_of_month, start_date, end_date,
-                 paused, position_id, fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                 paused, position_id, fee_preset, fee_fixed, fee_pct, fee_min, label, modified_at, every_months)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         )?;
         for (ord, p) in d.plans.iter().enumerate() {
             plan.execute(params![
@@ -1739,6 +1860,7 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 p.fees.min,
                 p.label,
                 text(&p.modified_at)?,
+                p.every_months,
             ])?;
         }
         let mut occurrence = tx.prepare_cached(
@@ -1762,10 +1884,16 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
             snapshot.execute(params![profile, key, value])?;
         }
         let mut pace = tx.prepare_cached(
-            "INSERT INTO pace_overrides (profile_id, ord, account_id, month, included) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO pace_overrides (profile_id, ord, account_id, month, included, rule) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         for (ord, o) in d.pace_overrides.iter().enumerate() {
-            pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included])?;
+            pace.execute(params![profile, ord as i64, o.account_id, o.month, o.included, opt_text(&o.rule)?])?;
+        }
+        let mut target = tx.prepare_cached(
+            "INSERT INTO allocation_targets (profile_id, ord, asset_class, pct) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (ord, t) in d.allocation_targets.iter().enumerate() {
+            target.execute(params![profile, ord as i64, text(&t.asset_class)?, t.pct])?;
         }
         let mut zone = tx.prepare_cached(
             "INSERT INTO ticker_zones (profile_id, ticker, ord, zone, weight) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -1778,6 +1906,12 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
         let mut seen = tx.prepare_cached("INSERT INTO seen_insights (profile_id, key, seen_on) VALUES (?1, ?2, ?3)")?;
         for (key, seen_on) in &d.seen_insights {
             seen.execute(params![profile, key, seen_on])?;
+        }
+        let mut quote = tx.prepare_cached("INSERT INTO manual_quotes (profile_id, ticker, date, price) VALUES (?1, ?2, ?3, ?4)")?;
+        for (ticker, by_date) in &d.manual_quotes {
+            for (date, price) in by_date {
+                quote.execute(params![profile, ticker, text(date)?, price])?;
+            }
         }
         let mut tombstone = tx.prepare_cached(
             "INSERT INTO tombstones (scope, profile_id, ord, id, deleted_at) VALUES ('data', ?1, ?2, ?3, ?4)",
@@ -1794,14 +1928,25 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
     tx.prepare_cached("DELETE FROM households")?.execute([])?;
     tx.prepare_cached("DELETE FROM tombstones WHERE scope = 'households'")?.execute([])?;
     let mut household = tx.prepare_cached(
-        "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO households (id, ord, label, parts, mutualize_ceilings, modified_at, children, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )?;
     let mut declarant = tx.prepare_cached(
-        "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO household_declarants (household_id, ord, profile_id, taxable_income, ceiling_mode, ceiling_amount,
+             ceiling_year, children, loss_carry, loss_carry_year)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
     for (ord, h) in hh.households.iter().enumerate() {
-        household.execute(params![h.id, ord as i64, h.label, h.parts, h.mutualize_ceilings, text(&h.modified_at)?])?;
+        household.execute(params![
+            h.id,
+            ord as i64,
+            h.label,
+            h.parts,
+            h.mutualize_ceilings,
+            text(&h.modified_at)?,
+            h.children,
+            text(&h.status)?,
+        ])?;
         for (i, d) in h.declarants.iter().enumerate() {
             declarant.execute(params![
                 h.id,
@@ -1810,6 +1955,10 @@ fn write_households(tx: &Connection, hh: &Households) -> Result<(), StorageError
                 d.taxable_income,
                 text(&d.ceiling_mode)?,
                 d.ceiling_amount,
+                d.ceiling_year,
+                d.children,
+                d.loss_carry,
+                d.loss_carry_year,
             ])?;
         }
     }
@@ -1856,11 +2005,12 @@ fn write_profiles(tx: &Connection, profiles: &[Profile]) -> Result<(), StorageEr
     }
     tx.prepare_cached("UPDATE profiles SET listed = 0 WHERE listed = 1")?.execute([])?;
     let mut upsert = tx.prepare_cached(
-        "INSERT INTO profiles (id, name, color, ord, listed) VALUES (?1, ?2, ?3, ?4, 1)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, ord = excluded.ord, listed = 1",
+        "INSERT INTO profiles (id, name, color, ord, listed, birth_year) VALUES (?1, ?2, ?3, ?4, 1, ?5)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, ord = excluded.ord, listed = 1,
+             birth_year = excluded.birth_year",
     )?;
     for (ord, p) in profiles.iter().enumerate() {
-        upsert.execute(params![p.id, p.name, p.color, ord as i64])?;
+        upsert.execute(params![p.id, p.name, p.color, ord as i64, p.birth_year])?;
     }
     tx.prepare_cached(
         "DELETE FROM profiles WHERE listed = 0
@@ -1928,8 +2078,8 @@ impl Store for SqliteStore {
 
     fn profiles(&self) -> Result<Vec<Profile>, StorageError> {
         self.read(|c| {
-            Ok(c.prepare_cached("SELECT id, name, color FROM profiles WHERE listed = 1 ORDER BY ord")?
-                .query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)? }))?
+            Ok(c.prepare_cached("SELECT id, name, color, birth_year FROM profiles WHERE listed = 1 ORDER BY ord")?
+                .query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, birth_year: r.get(3)? }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
@@ -2039,7 +2189,7 @@ mod tests {
     use crate::storage::contract::{
         assert_same, db_dump, households_fixture, rich_data, small_data, Harness as _, SqliteHarness,
     };
-    use crate::storage::{ops, write_with};
+    use crate::storage::{ops, write_with, CoupleStatus};
     use crate::testutil::TempDir;
     use std::time::Instant;
 
@@ -2076,13 +2226,14 @@ mod tests {
             (
                 "accounts",
                 "profile_id id ord label initial_balance target color total_deposits envelope_type opening_date \
-                 needs_typing legacy_category asset_class modified_at",
+                 needs_typing legacy_category asset_class modified_at abroad euro_fund_rate",
             ),
+            ("allocation_targets", "profile_id ord asset_class pct"),
             ("badges", "profile_id badge_id unlocked_at"),
             ("config", "id web_token port"),
             ("entries", "profile_id id ord account_id date contribution balance deductible modified_at operation_id"),
-            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount"),
-            ("households", "id ord label parts mutualize_ceilings modified_at"),
+            ("household_declarants", "household_id ord profile_id taxable_income ceiling_mode ceiling_amount ceiling_year loss_carry loss_carry_year children"),
+            ("households", "id ord label parts mutualize_ceilings modified_at children status"),
             ("loan_adjustments", "profile_id id ord loan_id date outstanding modified_at"),
             ("loan_insurance_periods", "profile_id id ord loan_id start_date label mode monthly annual_rate modified_at"),
             (
@@ -2090,14 +2241,15 @@ mod tests {
                 "profile_id id ord property_id label kind principal annual_rate duration_months start_date \
                  first_payment_date deferral_months deferral_kind modified_at",
             ),
+            ("manual_quotes", "profile_id ticker date price"),
             ("meta", "key value"),
             ("operations", "profile_id id ord kind date account_id request effects created_at modified_at"),
-            ("pace_overrides", "profile_id ord account_id month included"),
+            ("pace_overrides", "profile_id ord account_id month included rule"),
             ("plan_occurrences", "profile_id ord plan_id date status operation_id"),
             (
                 "plans",
                 "profile_id id ord account_id kind amount day_of_month start_date end_date paused position_id \
-                 fee_preset fee_fixed fee_pct fee_min label modified_at",
+                 fee_preset fee_fixed fee_pct fee_min label modified_at every_months",
             ),
             ("portfolio_snapshots", "profile_id key value"),
             ("position_shares", "profile_id position_id ord date shares"),
@@ -2107,8 +2259,8 @@ mod tests {
                 "profile_id schema_version objective_deadline currency ultimate_target_amount ultimate_target_date \
                  projection_interest_enabled projection_interest_rate modified_at",
             ),
-            ("profiles", "id name color ord listed"),
-            ("properties", "profile_id id ord label purchase_price share modified_at"),
+            ("profiles", "id name color ord listed birth_year"),
+            ("properties", "profile_id id ord label purchase_price share modified_at purchase_date usage"),
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
             ("seen_insights", "profile_id key seen_on"),
@@ -2174,8 +2326,8 @@ mod tests {
     fn orphans_and_duplicates_are_refused_and_nothing_is_written() {
         let h = SqliteHarness::new("sqlite-orphans");
         let s = h.store();
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         let before = h.fingerprint();
 
@@ -2209,7 +2361,7 @@ mod tests {
         let mut orphan = small_data();
         orphan.positions[0].account_id = "absent".into();
         let err = write_with(s, |uow| {
-            uow.trash_profile("eva", Some(Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }));
+            uow.trash_profile("eva", Some(Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }));
             uow.profiles_mut()?.retain(|p| p.id != "eva");
             uow.put_data("regis", orphan.clone());
             Ok(())
@@ -2238,8 +2390,8 @@ mod tests {
         };
         ops::replace_data(s, "legacy", small_data()).unwrap();
         assert_eq!(rows(), [("legacy".to_string(), 0, 0)], "écrire pour un profil non listé : listed = 0");
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(s, Profile { id: "legacy".into(), name: "Ancien".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(s, Profile { id: "legacy".into(), name: "Ancien".into(), color: "#111".into(), birth_year: None }).unwrap();
         assert_eq!(rows(), [("legacy".to_string(), 1, 1), ("regis".to_string(), 0, 1)]);
         ops::delete_profile(s, "legacy").unwrap();
         assert_eq!(rows(), [("regis".to_string(), 0, 1)], "profil supprimé : ligne et données effacées");
@@ -2299,7 +2451,7 @@ mod tests {
     fn snapshot_is_a_consistent_copy_of_the_running_base() {
         let h = SqliteHarness::new("sqlite-snapshot");
         let s = h.store();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         write_with(s, |uow| {
             uow.put_households(households_fixture());
@@ -2332,7 +2484,7 @@ mod tests {
         }
 
         // Corbeille : data.json et profile.json écrits, sans fichier temporaire.
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::delete_profile(s, "eva").unwrap();
         let trash = std::fs::read_dir(s.data_dir().join(crate::storage::TRASH_DIR)).unwrap().flatten().next().unwrap().path();
         let mut names: Vec<String> =
@@ -2345,7 +2497,7 @@ mod tests {
     fn a_restore_first_copies_the_base_and_an_export_of_the_previous_state() {
         let h = SqliteHarness::new("sqlite-restore-copy");
         let s = h.store();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         let previous = crate::backup::export_bundle(s).unwrap();
         let mut bundle = previous.clone();
@@ -2367,7 +2519,7 @@ mod tests {
     fn backup_to_writes_a_checked_private_copy_and_never_overwrites() {
         let h = SqliteHarness::new("sqlite-backup-to");
         let s = h.sqlite();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "eva", rich_data()).unwrap();
         let out = TempDir::new("sqlite-backup-to-out");
         let file = out.path().join("sous-dossier").join("scrat-copie.db");
@@ -2392,7 +2544,7 @@ mod tests {
     fn daily_copies_once_a_day_before_the_first_write_keeping_seven() {
         let dir = TempDir::new("sqlite-daily");
         let s = SqliteStore::open(dir.path()).unwrap().with_daily_copies(DAILY_KEEP);
-        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         let daily = dir.path().join(DAILY_DIR);
         let today = daily.join(format!("scrat-{}.db", chrono::Local::now().format("%Y-%m-%d")));
         assert!(today.is_file(), "copie faite avant la première écriture du jour");
@@ -2425,12 +2577,40 @@ mod tests {
         // Sans copies quotidiennes (tests, outils), rien n'est créé.
         let plain = TempDir::new("sqlite-daily-off");
         let s = SqliteStore::open(plain.path()).unwrap();
-        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant la v7 (format ≤ 6) : aucun compte hors de
+    /// France (lot A) ; biens sans date d'achat ni usage (lot B) ; des plans
+    /// mensuels (lot C) ; ni règle choisie sur un mois du rythme, ni allocation
+    /// cible (lot D).
+    fn pre_v7(mut d: AppData) -> AppData {
+        for a in &mut d.accounts {
+            a.abroad = false;
+        }
+        for p in &mut d.plans {
+            p.every_months = 1;
+        }
+        for p in &mut d.properties {
+            p.purchase_date = None;
+            p.usage = None;
+        }
+        for o in &mut d.pace_overrides {
+            o.rule = None;
+        }
+        d.allocation_targets.clear();
+        // Lot F : ni taux de fonds euros, ni cours saisi.
+        for a in &mut d.accounts {
+            a.euro_fund_rate = None;
+        }
+        d.manual_quotes.clear();
+        d
+    }
+
     /// Données représentables avant les alertes vues (format ≤ 5).
-    fn pre_seen(mut d: AppData) -> AppData {
+    fn pre_seen(d: AppData) -> AppData {
+        let mut d = pre_v7(d);
         d.seen_insights.clear();
         d
     }
@@ -2469,7 +2649,7 @@ mod tests {
         let modern = TempDir::new("sqlite-old-source");
         let data = {
             let s = SqliteStore::open(modern.path()).unwrap();
-            ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+            ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
             fill(&s);
             s.config_or_init().unwrap();
             s.load_data("eva").unwrap()
@@ -2541,17 +2721,17 @@ mod tests {
     #[test]
     fn a_v1_base_is_upgraded_in_place_after_a_copy_and_reads_the_same_data() {
         let dir = TempDir::new("sqlite-upgrade-v1");
-        let mut expected = v1_base(dir.path(), &rich_data());
+        let mut expected = v1_base(dir.path(), &pre_v7(rich_data()));
         let s = SqliteStore::open(dir.path()).unwrap();
 
         let fresh = SqliteHarness::new("sqlite-upgrade-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
 
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         assert!(s.config().unwrap().is_some());
 
         // Copie d'avant la mise à niveau : la base v1 intacte, pour l'ancien binaire.
@@ -2620,12 +2800,12 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v2-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0);
         assert_eq!(rows(&lock(&s.writer)), before, "relevés recopiés tels quels, rowid compris");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2661,11 +2841,11 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v3-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2693,11 +2873,11 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v4-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2713,6 +2893,31 @@ mod tests {
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
+    /// La base de la prod (DDL v6) : tout est gardé à l'identique, les biens
+    /// gagnent date d'achat et usage, vides (impôt de plus-value non estimé),
+    /// puis le format 7 s'écrit avec eux.
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_properties_without_date_nor_usage() {
+        let dir = TempDir::new("sqlite-upgrade-v6-lot-b");
+        let mut expected = old_base(dir.path(), 6, |s| ops::replace_data(s, "eva", pre_v7(rich_data())).unwrap());
+        assert_eq!(expected.properties.len(), 2);
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-lot-b-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format 7");
+        assert!(read.properties.iter().all(|p| p.purchase_date.is_none() && p.usage.is_none()));
+        s.integrity_check().unwrap();
+        drop(s);
+        // Le format 7 complet s'écrit ensuite (date d'achat et usage compris).
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        ops::replace_data(&reopened, "eva", rich_data()).unwrap();
+        assert_same(&reopened.load_data("eva").unwrap(), &rich_data(), "format 7 relu");
+    }
+
     /// La base de la prod d'avant les alertes vues (DDL v5) : tout est gardé à
     /// l'identique, zones comprises, la table des alertes vues s'ajoute, puis
     /// le format 6 s'écrit.
@@ -2726,11 +2931,11 @@ mod tests {
         let s = SqliteStore::open(dir.path()).unwrap();
         let fresh = SqliteHarness::new("sqlite-upgrade-v5-fresh");
         assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
-        assert_eq!(versions(&lock(&s.writer)), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(s.meta("data_schema_version").unwrap().as_deref(), Some("6"));
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.meta("data_schema_version").unwrap(), Some(SCHEMA_VERSION.to_string()));
         assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
         expected.schema_version = SCHEMA_VERSION;
-        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 6");
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
         s.integrity_check().unwrap();
         let copies = upgrade_copies(dir.path());
         assert_eq!(copies.len(), 1, "{copies:?}");
@@ -2747,6 +2952,121 @@ mod tests {
         assert_eq!(upgrade_copies(dir.path()).len(), 1);
     }
 
+    /// La base de la prod (format 6) : tout est gardé à l'identique, chaque
+    /// plan reste mensuel (DEFAULT 1) ; une cadence s'écrit ensuite (S1).
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_plans_monthly() {
+        let dir = TempDir::new("sqlite-upgrade-v6-cadence");
+        let mut expected = old_base(dir.path(), 6, |s| ops::replace_data(s, "eva", pre_v7(rich_data())).unwrap());
+        assert!(!expected.plans.is_empty() && !expected.seen_insights.is_empty());
+        let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
+
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-cadence-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        assert_eq!(s.writes().unwrap().0, 0, "la mise à niveau n'est pas une écriture de données");
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format 7");
+        assert!(read.plans.iter().all(|p| p.every_months == 1));
+        s.integrity_check().unwrap();
+        let copies = upgrade_copies(dir.path());
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let old = Connection::open_with_flags(copies[0].join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(db_dump(&old), before, "la copie est la base v6 telle quelle");
+        drop(old);
+
+        let mut data = read;
+        data.plans[0].every_months = 3;
+        ops::replace_data(&s, "eva", data).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.load_data("eva").unwrap().plans[0].every_months, 3);
+        // La contrainte refuse une cadence hors liste.
+        let raw = Connection::open(dir.path().join(DB_FILE)).unwrap();
+        assert!(raw.execute("UPDATE plans SET every_months = 4", []).is_err());
+    }
+
+    /// La base de la prod d'avant le lot E (DDL v6) : foyers gardés à
+    /// l'identique (parts, déclarants, plafonds), enfants inconnus (NULL) ; un
+    /// foyer enregistré ensuite garde ses enfants.
+    #[test]
+    fn a_v6_base_is_upgraded_in_place_keeping_households() {
+        let dir = TempDir::new("sqlite-upgrade-v6-foyer");
+        old_base(dir.path(), 6, |s| {
+            ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#222".into(), birth_year: None }).unwrap();
+            let mut hh = households_fixture().households[0].clone();
+            hh.children = None;
+            ops::set_household(s, hh).unwrap();
+        });
+        let before = Connection::open(dir.path().join(DB_FILE))
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM household_declarants", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-foyer-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        let loaded = s.households().unwrap();
+        let h = &loaded.households[0];
+        // Les parts restent celles enregistrées ; les enfants, jamais saisis, sont inconnus ;
+        // le couple reste imposé en commun.
+        assert_eq!((h.id.as_str(), h.parts, h.mutualize_ceilings, h.children), ("foyer", 2.5, true, None));
+        assert_eq!(h.status, CoupleStatus::Married);
+        assert!(h.declarants.iter().all(|d| d.children.is_none()));
+        let fixture = households_fixture().households[0].clone();
+        let incomes = |d: &[Declarant]| d.iter().map(|x| (x.profile_id.clone(), x.taxable_income.abs(), x.ceiling_mode, x.ceiling_amount)).collect::<Vec<_>>();
+        assert_eq!(incomes(&h.declarants), incomes(&fixture.declarants));
+        assert_eq!(h.declarants.len() as i64, before);
+        s.integrity_check().unwrap();
+
+        let mut with_children = h.clone();
+        with_children.children = Some(2);
+        ops::set_household(&s, with_children).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.households().unwrap().households[0].children, Some(2));
+    }
+
+    /// Une base v6 (format 6, la prod du 25/11) passe en v7 sans rien perdre :
+    /// le plafond PER déjà saisi prend 2026, aucun compte n'est hors de France,
+    /// aucune année de naissance (lot A) ; les mois écartés gardent leur sens
+    /// (`included`, sans règle), aucune allocation cible (lot D).
+    #[test]
+    fn a_v6_base_is_upgraded_to_v7_with_safe_defaults() {
+        let dir = TempDir::new("sqlite-upgrade-v6");
+        let mut expected = old_base(dir.path(), 6, |s| {
+            ops::replace_data(s, "eva", pre_v7(rich_data())).unwrap();
+            for hh in crate::storage::contract::households_fixture().households {
+                ops::set_household(s, hh).unwrap();
+            }
+        });
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v6-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        expected.schema_version = SCHEMA_VERSION;
+        assert_same(&s.load_data("eva").unwrap(), &expected, "données d'avant, lues au format 7");
+        assert!(s.load_data("eva").unwrap().accounts.iter().all(|a| !a.abroad));
+        let years: Vec<_> = s.households().unwrap().households[0].declarants.iter().map(|d| d.ceiling_year).collect();
+        // regis (plafond saisi) : 2026 ; eva (aucun) : rien ; ghost (estimé, montant gardé) : 2026.
+        assert_eq!(years, [Some(2026), None, Some(2026)]);
+        assert_eq!(s.profiles().unwrap()[0].birth_year, None);
+        let eva = s.load_data("eva").unwrap();
+        assert!(!eva.pace_overrides.is_empty() && eva.pace_overrides.iter().all(|o| o.rule.is_none()));
+        assert!(eva.allocation_targets.is_empty());
+        // Lot F : aucun taux de fonds euros, aucun cours saisi ; un taux s'écrit ensuite.
+        assert!(eva.manual_quotes.is_empty() && eva.accounts.iter().all(|a| a.euro_fund_rate.is_none()));
+        let per = eva.accounts.iter().find(|a| a.envelope_type == crate::storage::EnvelopeType::Per).unwrap().id.clone();
+        ops::set_account_euro_rate(&s, "eva", &per, Some(0.025)).unwrap();
+        drop(s);
+        let reopened = SqliteStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.load_data("eva").unwrap().accounts.iter().find(|a| a.id == per).unwrap().euro_fund_rate, Some(0.025));
+        assert_eq!(upgrade_copies(dir.path()).len(), 1);
+    }
+
     /// Relecture C–D : la prod en json avec une scrat.db migrée par l'image
     /// d'avant (DDL v1, pas encore basculée). Démarrer en json ou vérifier
     /// la lit sans la mettre à niveau : l'image d'avant la relit ensuite.
@@ -2757,7 +3077,7 @@ mod tests {
         let data = pre_loans(rich_data());
         v1_base(dir.path(), &data);
         let json = crate::storage::JsonStore::new(dir.path());
-        ops::add_profile(&json, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(&json, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         ops::replace_data(&json, "eva", data).unwrap();
         let fp = migrate::json_fingerprint(dir.path()).unwrap();
         let raw = || Connection::open(dir.path().join(DB_FILE)).unwrap();
@@ -2799,7 +3119,7 @@ mod tests {
     #[test]
     fn a_failed_upgrade_leaves_the_v1_base_untouched() {
         let dir = TempDir::new("sqlite-upgrade-fails");
-        v1_base(dir.path(), &rich_data());
+        v1_base(dir.path(), &pre_v7(rich_data()));
         // Une table du même nom fait échouer l'étape v2 au milieu.
         Connection::open(dir.path().join(DB_FILE)).unwrap().execute_batch("CREATE TABLE operations (x TEXT)").unwrap();
         let before = db_dump(&Connection::open(dir.path().join(DB_FILE)).unwrap());
@@ -2898,7 +3218,7 @@ mod tests {
         assert_eq!(h.fingerprint(), before);
         let (config, _) = s.config_or_init().unwrap();
         assert_eq!(s.config().unwrap().unwrap().web_token, config.web_token);
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::replace_data(s, "zoe", small_data()).unwrap();
         ops::replace_data(s, "eva", small_data()).unwrap();
         assert_eq!(s.data_profiles().unwrap(), ["eva", "zoe"], "profils avec données, triés (regis n'en a pas)");

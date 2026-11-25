@@ -211,8 +211,9 @@ mod tests {
             id: "a1".into(), label: "Test".into(), initial_balance: initial,
             target: 0.0, color: "#fff".into(), target_history: StdHashMap::new(),
             total_deposits: None, envelope_type: envelope, opening_date: None,
-            needs_typing: false, legacy_category: None, asset_class: None,
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            abroad: false,
         }
     }
 
@@ -405,8 +406,9 @@ mod tests {
             id: id.into(), label: "X".into(), initial_balance: 0.0, target: 0.0,
             color: "#fff".into(), target_history: StdHashMap::new(),
             total_deposits: None, envelope_type: env, opening_date: opened,
-            needs_typing: false, legacy_category: None, asset_class: None,
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            abroad: false,
         }
     }
 

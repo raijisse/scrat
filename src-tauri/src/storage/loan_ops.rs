@@ -374,7 +374,7 @@ mod tests {
     }
 
     fn property(id: &str, share: f64) -> Property {
-        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share, modified_at: epoch() }
+        Property { id: id.into(), label: "Maison".into(), purchase_price: 300_000.0, share, modified_at: epoch(), purchase_date: None, usage: None }
     }
 
     fn statement(id: &str, property_id: &str, date: &str, value: f64, crd: f64) -> PropertyUpdate {
@@ -392,8 +392,8 @@ mod tests {
     /// Régis et Eva ont chacun leur copie de la maison (moitié chacun, CRD
     /// saisis à la main) ; Régis a aussi un garage sans relevé.
     fn setup(s: &dyn Store) {
-        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::add_profile(s, Profile { id: "regis".into(), name: "Régis".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into(), birth_year: None }).unwrap();
         let mut garage = property("garage", 1.0);
         garage.purchase_price = 20_000.0;
         let regis = AppData {

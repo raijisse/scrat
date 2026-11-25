@@ -21,6 +21,21 @@ const RATES: Record<RatedEnvelope, RatePeriod[]> = rules.rates;
 /** Livret dont le taux est fixé par l'État (le PEL a le taux de son ouverture). */
 export const isRated = (t: EnvelopeType): t is RatedEnvelope => t in RATES;
 
+/** Assurance-vie ou PER dont le taux du fonds euros est renseigné (lot F). */
+export function euroFundRate(a: Pick<Account, "envelope_type" | "euro_fund_rate">): number | null {
+  const r = a.euro_fund_rate;
+  return (a.envelope_type === "assurance_vie" || a.envelope_type === "per") && r != null && r >= 0 ? r : null;
+}
+
+/**
+ * Taux qui fait courir les intérêts d'un compte le jour `iso` : celui d'un
+ * livret réglementé, ou celui du fonds euros saisi (constant). null : aucun.
+ */
+export function accountRate(a: Pick<Account, "envelope_type" | "euro_fund_rate">, iso: string): number | null {
+  if (isRated(a.envelope_type)) return regulatedRate(a.envelope_type, iso)?.rate ?? null;
+  return euroFundRate(a);
+}
+
 export interface RateAt {
   /** Taux annuel (0.017 = 1,7 %). */
   rate: number;
@@ -89,38 +104,43 @@ function movements(account: Pick<Account, "id" | "initial_balance" | "opening_da
 }
 
 /** Intérêts d'une quinzaine : solde en valeur à son début × taux / 24. */
-function quinzaineInterest(t: RatedEnvelope, moves: Movement[], start: string): number {
-  const r = regulatedRate(t, start);
-  if (!r) return 0;
+function quinzaineInterest(account: LivretAccount, moves: Movement[], start: string): number {
+  const rate = accountRate(account, start);
+  if (rate == null) return 0;
   let balance = 0;
   for (const m of moves) {
     if (m.date > start) break;
     balance += m.amount;
   }
-  return (Math.max(0, balance) * r.rate) / 24;
+  return (Math.max(0, balance) * rate) / 24;
 }
 
-type LivretAccount = Pick<Account, "id" | "initial_balance" | "opening_date" | "envelope_type">;
+type LivretAccount = Pick<Account, "id" | "initial_balance" | "opening_date" | "envelope_type" | "euro_fund_rate">;
+
+/** Le compte porte des intérêts estimables : livret réglementé, ou fonds euros
+ *  dont le taux est renseigné (la part en euros d'une AV ou d'un PER : ses
+ *  saisies d'espèces). */
+const bearsInterest = (a: Pick<Account, "envelope_type" | "euro_fund_rate">) => isRated(a.envelope_type) || euroFundRate(a) != null;
 
 /**
  * Intérêts courus de chaque mois « AAAA-MM » (ses deux quinzaines). Au-delà du
  * dernier relevé, le solde est tenu et le dernier taux connu prolongé. Zéros
- * hors livret réglementé.
+ * hors livret réglementé et fonds euros sans taux.
  */
 export function monthlyInterest(account: LivretAccount, entries: Entry[], months: string[]): number[] {
-  const t = account.envelope_type;
-  if (!isRated(t)) return months.map(() => 0);
+  if (!bearsInterest(account)) return months.map(() => 0);
   const moves = movements(account, entries);
   return months.map((ym) => {
     const y = +ym.slice(0, 4);
     const m = +ym.slice(5, 7);
-    return quinzaineInterest(t, moves, qStart(y, m, 0)) + quinzaineInterest(t, moves, qStart(y, m, 1));
+    return quinzaineInterest(account, moves, qStart(y, m, 0)) + quinzaineInterest(account, moves, qStart(y, m, 1));
   });
 }
 
-/** Intérêts estimés de l'année `year`, versés le 31/12 ; null hors livret réglementé. */
+/** Intérêts estimés de l'année `year`, crédités le 31/12 ; null hors livret
+ *  réglementé et fonds euros sans taux. */
 export function yearInterest(account: LivretAccount, entries: Entry[], year: number): number | null {
-  if (!isRated(account.envelope_type)) return null;
+  if (!bearsInterest(account)) return null;
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${pad2(i + 1)}`);
   return monthlyInterest(account, entries, months).reduce((t, v) => t + v, 0);
 }
@@ -157,7 +177,7 @@ export function incomeByMonth(
     if (i != null && ids.has(d.account_id)) rows[i].dividends += d.amount;
   }
   for (const a of accounts) {
-    if (!isRated(a.envelope_type)) continue;
+    if (!bearsInterest(a)) continue;
     monthlyInterest(a, entries, months).forEach((v, i) => (rows[i].interest += v));
   }
   return rows;
@@ -178,15 +198,26 @@ export interface LivretStream {
 }
 
 export function livretStreams(
-  accounts: Pick<Account, "id" | "envelope_type">[],
+  accounts: Pick<Account, "id" | "envelope_type" | "euro_fund_rate">[],
   projection: Projection | null,
   summaries: Pick<EnvelopeSummary, "account_id" | "plafond">[],
   today: string,
+  /** Espèces d'un compte (dernier relevé) : la part en fonds euros d'une AV ou
+   *  d'un PER à lignes. Absent : tout le solde. */
+  cashOf?: (accountId: string) => number,
 ): LivretStream[] {
   const out: LivretStream[] = [];
   for (const a of accounts) {
-    const r = regulatedRate(a.envelope_type, today);
     const p = projection?.per_account.find((x) => x.account_id === a.id);
+    // Fonds euros (lot F) : sa part du contrat capitalise à son taux ; les
+    // versements, faute de répartition connue, restent au rendement supposé.
+    const euro = euroFundRate(a);
+    if (euro != null && p) {
+      const balance = Math.max(0, Math.min(p.current_balance, cashOf ? cashOf(a.id) : p.current_balance));
+      if (balance > 0) out.push({ balance, monthly: 0, rate: euro, ceiling: null });
+      continue;
+    }
+    const r = regulatedRate(a.envelope_type, today);
     if (!r || !p) continue;
     const ceiling = summaries.find((s) => s.account_id === a.id)?.plafond ?? null;
     out.push({ balance: p.current_balance, monthly: p.monthly_avg_contribution, rate: r.rate, ceiling: ceiling && ceiling > 0 ? ceiling : null });

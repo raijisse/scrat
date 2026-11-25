@@ -59,6 +59,10 @@ struct AddPropertyPayload {
     share: Option<f64>,
     #[serde(default)]
     owners: Option<Vec<storage::property_ops::PropertyOwner>>,
+    #[serde(default)]
+    purchase_date: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    usage: Option<storage::PropertyUsage>,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +76,14 @@ struct SetPaceOverridePayload {
     account_id: String,
     month: String,
     included: bool,
+    /// Règle choisie à la main (lot D, P3) : chaque mois, chaque année, une fois.
+    #[serde(default)]
+    rule: Option<storage::PaceRule>,
+}
+
+#[derive(Deserialize)]
+struct SetAllocationTargetsPayload {
+    targets: Vec<storage::AllocationTarget>,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +131,12 @@ struct SetAccountAssetClassPayload {
 }
 
 #[derive(Deserialize)]
+struct SetAccountEuroRatePayload {
+    account_id: String,
+    rate: Option<f64>,
+}
+
+#[derive(Deserialize)]
 struct AddAccountPayload {
     label: String,
     envelope_type: storage::EnvelopeType,
@@ -137,6 +155,9 @@ struct UpdateAccountPayload {
     initial_balance: f64,
     #[serde(default)]
     total_deposits: Option<f64>,
+    /// Compte hors de France (3916) ; absent : inchangé.
+    #[serde(default)]
+    abroad: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -503,6 +524,24 @@ async fn put_profile(
     Ok(Json(profile))
 }
 
+#[derive(Deserialize)]
+struct BirthYearPayload {
+    #[serde(default)]
+    birth_year: Option<i32>,
+}
+
+/// Année de naissance d'un profil (Réglages › Profils) ; `null` l'efface.
+async fn put_profile_birth_year(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(id): Path<String>,
+    Json(payload): Json<BirthYearPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let profile = storage::ops::set_profile_birth_year(&*ctx.store, &id, payload.birth_year).map_err(storage_err)?;
+    Ok(Json(profile))
+}
+
 async fn delete_profile_handler(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
@@ -555,7 +594,8 @@ async fn get_simulate_per(
     // so the profile path segment is accepted for URL consistency but unused.
     // Un lien limité ne simule que pour le foyer qu'il partage (le résultat
     // dépend des revenus de chaque déclarant).
-    if perimeter.is_limited() && perimeter.household.as_deref() != Some(q.household_id.as_str()) {
+    // Foyer fiscal d'un couple « en couple » : « <foyer>/<profil> », dans le foyer partagé.
+    if perimeter.is_limited() && perimeter.household.as_deref() != Some(crate::foyer_fiscal::household_of(&q.household_id)) {
         return Err((StatusCode::FORBIDDEN, "hors du périmètre de ce lien".into()));
     }
     let sim = crate::commands::tax::simulate_per(&*ctx.store, &q.household_id, q.extra)
@@ -586,7 +626,13 @@ async fn post_property(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let property = match (payload.owners, payload.share) {
         (Some(owners), _) => {
-            let fields = storage::property_ops::PropertyFields { label: payload.label, purchase_price: payload.purchase_price, owners };
+            let fields = storage::property_ops::PropertyFields {
+                label: payload.label,
+                purchase_price: payload.purchase_price,
+                owners,
+                purchase_date: Some(payload.purchase_date),
+                usage: Some(payload.usage),
+            };
             storage::property_ops::create_property(&*ctx.store, &profile, fields)
         }
         (None, Some(share)) => storage::property_ops::add_own_copy(&*ctx.store, &profile, payload.label, payload.purchase_price, share),
@@ -634,8 +680,23 @@ async fn post_pace_override(
     Path(profile): Path<String>,
     Json(payload): Json<SetPaceOverridePayload>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
-    storage::ops::set_pace_override(&*ctx.store, &profile, &payload.account_id, &payload.month, payload.included)
-        .map_err(storage_err)?;
+    match payload.rule {
+        Some(rule) => storage::ops::set_pace_rule(&*ctx.store, &profile, &payload.account_id, &payload.month, rule),
+        None => storage::ops::set_pace_override(&*ctx.store, &profile, &payload.account_id, &payload.month, payload.included),
+    }
+    .map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+/// Allocation cible du profil (lot D, P5), remplacée en entier.
+async fn post_allocation_targets(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(payload): Json<SetAllocationTargetsPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::ops::set_allocation_targets(&*ctx.store, &profile, payload.targets).map_err(storage_err)?;
     Ok(Json(true))
 }
 
@@ -713,6 +774,16 @@ async fn post_account_asset_class(
     Ok(Json(updated))
 }
 
+async fn post_account_euro_rate(
+    AxumState(ctx): AxumState<AppCtx>,
+    Path(profile): Path<String>,
+    Json(payload): Json<SetAccountEuroRatePayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let updated = storage::ops::set_account_euro_rate(&*ctx.store, &profile, &payload.account_id, payload.rate)
+        .map_err(storage_err)?;
+    Ok(Json(updated))
+}
+
 async fn post_account(
     AxumState(ctx): AxumState<AppCtx>,
     Path(profile): Path<String>,
@@ -732,7 +803,7 @@ async fn put_account(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let updated = storage::ops::update_account(&*ctx.store, 
         &profile, &id, payload.label, payload.envelope_type,
-        payload.opening_date, payload.initial_balance, payload.total_deposits,
+        payload.opening_date, payload.initial_balance, payload.total_deposits, payload.abroad,
     ).map_err(storage_err)?;
     Ok(Json(updated))
 }
@@ -823,11 +894,13 @@ async fn post_operation(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     Path(profile): Path<String>,
-    Json(batch): Json<storage::operations::Batch>,
+    Json(request): Json<storage::plan_ops::BatchRequest>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
     let today = Local::now().date_naive();
-    let created = storage::operations::apply_batch(&*ctx.store, &profile, batch, today).map_err(storage_err)?;
+    let prices = ctx.prices.load();
+    let created =
+        storage::plan_ops::apply_with_confirms(&*ctx.store, &profile, request, &prices, today).map_err(storage_err)?;
     Ok(Json(created))
 }
 
@@ -1077,7 +1150,7 @@ async fn get_portfolio_handler(
     let data = ctx.store.load_data(&profile).map_err(storage_err)?;
     let positions: Vec<_> = data.positions.into_iter().filter(|p| p.account_id == account_id).collect();
     let cache_read = ctx.quotes.read().await;
-    let portfolio = crate::commands::portfolio::build_portfolio_from_cache(positions, &cache_read.quotes, &data.currency);
+    let portfolio = crate::commands::portfolio::build_portfolio(positions, &cache_read.quotes, &data.manual_quotes, &data.currency);
     Ok(Json(portfolio))
 }
 
@@ -1291,6 +1364,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/profiles", post(post_profile))
         .route("/api/whoami", get(get_whoami))
         .route("/api/profiles/{id}", axum::routing::put(put_profile).delete(delete_profile_handler))
+        .route("/api/profiles/{id}/birth-year", axum::routing::put(put_profile_birth_year))
         .route("/api/accounts/{profile}", get(get_accounts))
         .route("/api/projection/{profile}", get(get_projection_handler))
         .route("/api/snapshots/{profile}", get(get_snapshots))
@@ -1316,12 +1390,14 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/property/{profile}/{id}", get(get_property_owners).put(put_property))
         .route("/api/account-target/{profile}", post(post_account_target))
         .route("/api/pace-override/{profile}", post(post_pace_override))
+        .route("/api/allocation-targets/{profile}", post(post_allocation_targets))
         .route("/api/ticker-zones/{profile}", post(post_ticker_zones))
         .route("/api/seen-insights/{profile}", get(get_seen_insights).post(post_seen_insights))
         .route("/api/projection-interest/{profile}", post(post_projection_interest))
         .route("/api/account-envelope/{profile}", post(post_account_envelope))
         .route("/api/position-asset-class/{profile}", post(post_position_asset_class))
         .route("/api/account-asset-class/{profile}", post(post_account_asset_class))
+        .route("/api/account-euro-rate/{profile}", post(post_account_euro_rate))
         .route("/api/ultimate-target/{profile}", post(post_ultimate_target))
         .route("/api/ultimate-target/{profile}", axum::routing::delete(delete_ultimate_target))
         .route("/api/yearly-targets/{profile}", post(post_yearly_targets))
@@ -1568,7 +1644,7 @@ mod tests {
     /// Registers a profile the way the onboarding does: a fresh install has
     /// none, and profile_guard answers 404 for any unknown {profile}.
     fn known_profile(t: &TestServer, id: &str) {
-        ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
     }
 
     /// Un lien d'avant le périmètre (ni profil ni foyer), tel qu'il existe
@@ -1604,7 +1680,7 @@ mod tests {
     }
 
     fn decl(p: &str) -> storage::Declarant {
-        storage::Declarant { profile_id: p.into(), taxable_income: 42_000.0, ceiling_mode: Default::default(), ceiling_amount: None }
+        storage::Declarant { profile_id: p.into(), taxable_income: 42_000.0, ceiling_mode: Default::default(), ceiling_amount: None, ..Default::default() }
     }
 
     /// Trois profils ; eva et regis forment le foyer « f ».
@@ -1615,6 +1691,7 @@ mod tests {
         ops::set_household(t.store(), storage::Household {
             id: "f".into(), label: "Foyer".into(), parts: 2.0, declarants: vec![decl("eva"), decl("regis")],
             mutualize_ceilings: false, modified_at: chrono::Utc::now(),
+            ..Default::default()
         }).unwrap();
     }
 
@@ -1689,6 +1766,16 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
         let resp = router.clone().oneshot(get_as("/api/simulate-per/eva?household_id=other&extra=1", &share.token)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN, "simulation d'un autre foyer");
+        let resp = router.clone().oneshot(get_as("/api/simulate-per/eva?household_id=other%2Feva&extra=1", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "foyer fiscal d'un autre foyer");
+        // En couple : le foyer fiscal de chacun (« f/eva ») est dans le foyer partagé.
+        let mut f = t.store().households().unwrap().households.remove(0);
+        f.status = storage::CoupleStatus::Cohabiting;
+        ops::set_household(t.store(), f).unwrap();
+        let resp = router.clone().oneshot(get_as("/api/simulate-per/eva?household_id=f%2Feva&extra=1000", &share.token)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "foyer fiscal d'un déclarant du foyer partagé");
+        let sim: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        assert_eq!(sim["marginal_rate"], 0.30, "42 000 € sur une part");
 
         let resp = router.oneshot(get_as("/api/profiles", &share.token)).await.unwrap();
         let profiles: serde_json::Value = serde_json::from_str(&body_text(resp).await).unwrap();
@@ -2008,7 +2095,7 @@ mod tests {
 
         // Profil créé par l'onboarding, sans données : aucun compte semé, rien d'écrit
         // à la lecture (seul profiles.json existe).
-        ops::add_profile(t.store(), storage::Profile { id: "camille".into(), name: "Camille".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "camille".into(), name: "Camille".into(), color: "#000".into(), birth_year: None }).unwrap();
         let resp = accounts(router).await;
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
@@ -2155,6 +2242,7 @@ mod tests {
             taxable_income: 0.0,
             ceiling_mode: storage::CeilingMode::Disabled,
             ceiling_amount: None,
+            ..Default::default()
         };
         ops::set_household(
             t.store(),
@@ -2165,6 +2253,7 @@ mod tests {
                 declarants: vec![declarant("regis"), declarant("eva")],
                 mutualize_ceilings: false,
                 modified_at: chrono::Utc::now(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2298,6 +2387,48 @@ mod tests {
         let (status, _) = call(owner_req("POST", "/api/ticker-zones/regis", r#"{"ticker":"DCAM.PA","zones":[]}"#)).await;
         assert_eq!(status, StatusCode::OK);
         assert!(t.store().load_data("regis").unwrap().ticker_zones.is_empty(), "liste vide : zones effacées");
+    }
+
+    #[tokio::test]
+    async fn allocation_targets_and_pace_rules_are_written_by_the_owner_only() {
+        let t = TestServer::new("lot-d-http");
+        known_profile(&t, "regis");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let body = r#"{"targets":[{"asset_class":"stocks","pct":60},{"asset_class":"money_market","pct":40}]}"#;
+        let (status, text) = call(owner_req("POST", "/api/allocation-targets/regis", body)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let (status, text) = call(get_as("/api/all/regis", &share.token)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(all["allocation"]["rebalance"].is_object(), "l'écart à la cible arrive avec la répartition");
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/allocation-targets/regis")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", share.token))
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "lien en lecture seule");
+        let bad = r#"{"targets":[{"asset_class":"stocks","pct":60}]}"#;
+        assert_eq!(call(owner_req("POST", "/api/allocation-targets/regis", bad)).await.0, StatusCode::BAD_REQUEST, "pas 100 %");
+        let (status, _) = call(owner_req("POST", "/api/allocation-targets/regis", r#"{"targets":[]}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(t.store().load_data("regis").unwrap().allocation_targets.is_empty(), "liste vide : cible effacée");
+
+        let rule = r#"{"account_id":"pee","month":"2026-04","included":false,"rule":"yearly"}"#;
+        assert_eq!(call(owner_req("POST", "/api/pace-override/regis", rule)).await.0, StatusCode::OK);
+        let o = t.store().load_data("regis").unwrap().pace_overrides;
+        assert_eq!(o.len(), 1);
+        assert_eq!(o[0].effective_rule(), storage::PaceRule::Yearly);
     }
 
     #[tokio::test]
@@ -2738,11 +2869,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn birth_year_route_sets_and_clears_the_year() {
+        let t = TestServer::new("profiles-birth-year");
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
+        let router = t.router("owner-token");
+
+        let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice/birth-year", r#"{"birth_year":1955}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(t.store().profiles().unwrap()[0].birth_year, Some(1955));
+        // Renommer garde l'année.
+        router.clone().oneshot(owner_req("PUT", "/api/profiles/alice", r#"{"name":"Alice M."}"#)).await.unwrap();
+        assert_eq!(t.store().profiles().unwrap()[0].birth_year, Some(1955));
+
+        let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice/birth-year", r#"{"birth_year":1850}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let resp = router.oneshot(owner_req("PUT", "/api/profiles/alice/birth-year", r#"{"birth_year":null}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(t.store().profiles().unwrap()[0].birth_year, None);
+    }
+
+    #[tokio::test]
     async fn put_and_delete_profile_routes() {
         let t = TestServer::new("profiles-put-delete");
         let dir = t.data_dir();
-        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into(), birth_year: None }).unwrap();
         let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice", r#"{"name":"Alice M."}"#)).await.unwrap();
@@ -2765,7 +2916,7 @@ mod tests {
     #[tokio::test]
     async fn export_is_a_download_and_import_restores_it() {
         let t = TestServer::new("export-import");
-        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::add_account(t.store(), "alice", "PEA".into(), storage::EnvelopeType::Pea, 100.0, 0.0, None, None).unwrap();
         let router = t.router("owner-token");
 
@@ -2887,8 +3038,8 @@ mod tests {
     #[tokio::test]
     async fn readonly_token_cannot_rename_or_delete_profiles() {
         let t = TestServer::new("profiles-ro");
-        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into(), birth_year: None }).unwrap();
         let share = legacy_share(&t, "Marie".to_string(), None);
         let router = t.router("owner-token");
         for (method, body) in [("PUT", r#"{"name":"X"}"#), ("DELETE", "")] {

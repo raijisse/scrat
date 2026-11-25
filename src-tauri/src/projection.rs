@@ -1,5 +1,5 @@
 use crate::aggregation::{compute_monthly_snapshots, MonthlySnapshot};
-use crate::storage::AppData;
+use crate::storage::{AppData, PaceRule};
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -11,6 +11,8 @@ const OUTLIER_K: f64 = 3.5;
 /// mois qui dépasse ce multiple de la médiane. Couvre le cas « épargne stable
 /// + prime annuelle ».
 const OUTLIER_RELATIVE: f64 = 2.0;
+/// « Chaque année » deviné : un pic de même sens 11 à 13 mois plus tôt.
+const YEARLY_LAG: std::ops::RangeInclusive<i32> = 11..=13;
 
 /// Médiane d'une tranche (n'a pas besoin d'être pré-triée).
 fn median(values: &[f64]) -> f64 {
@@ -47,12 +49,91 @@ fn is_high_outlier(value: f64, med: f64, mad_val: f64, k: f64) -> bool {
     }
 }
 
+/// Un RETRAIT hors norme (lot D, P3) : négatif, et aussi loin sous la médiane
+/// qu'un pic au-dessus. MAD nul : sous la médiane d'au moins deux fois sa
+/// valeur absolue (médiane nulle : tout retrait). Un mois sans versement
+/// (zéro) n'est jamais repéré : il ne doit pas gonfler le rythme.
+fn is_low_outlier(value: f64, med: f64, mad_val: f64, k: f64) -> bool {
+    if value >= 0.0 {
+        return false;
+    }
+    if mad_val > 0.0 {
+        (med - value) / (1.4826 * mad_val) > k
+    } else {
+        value < med - OUTLIER_RELATIVE * med.abs()
+    }
+}
+
+/// Le mois repéré : un pic, un retrait hors norme, ou le seul versement d'une
+/// fenêtre où l'on ne verse rien d'habitude (une prime annuelle sur un PEE).
+fn is_spotted(value: f64, med: f64, mad_val: f64, positives: usize) -> bool {
+    if value > 0.0 {
+        is_high_outlier(value, med, mad_val, OUTLIER_K) || (med == 0.0 && mad_val == 0.0 && positives == 1)
+    } else {
+        is_low_outlier(value, med, mad_val, OUTLIER_K)
+    }
+}
+
+/// Un mois d'avant qui fait écho au mois repéré `value` : même sens, au moins
+/// la moitié de son ampleur, et hors norme lui aussi par rapport à la fenêtre
+/// (sur un compte où l'on ne verse rien d'habitude, tout versement l'est).
+fn echoes(earlier: f64, value: f64, med: f64, mad_val: f64) -> bool {
+    if earlier == 0.0 || earlier.signum() != value.signum() || earlier.abs() < value.abs() / 2.0 {
+        return false;
+    }
+    if earlier > 0.0 {
+        (med == 0.0 && mad_val == 0.0) || is_high_outlier(earlier, med, mad_val, OUTLIER_K)
+    } else {
+        is_low_outlier(earlier, med, mad_val, OUTLIER_K)
+    }
+}
+
+/// Rang d'un mois « AAAA-MM » (année × 12 + mois − 1).
+fn month_index(month: &str) -> i32 {
+    let y: i32 = month.get(0..4).and_then(|x| x.parse().ok()).unwrap_or(0);
+    let m: i32 = month.get(5..7).and_then(|x| x.parse().ok()).unwrap_or(1);
+    y * 12 + m - 1
+}
+
+fn month_key(index: i32) -> String {
+    format!("{}-{:02}", index.div_euclid(12), index.rem_euclid(12) + 1)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaceMonth {
     pub month: String,       // "2026-05"
     pub contribution: f64,
-    pub excluded: bool,      // état effectif (auto ∪ override utilisateur)
-    pub auto: bool,          // ce que l'auto-détection seule a décidé
+    pub excluded: bool,      // état effectif : hors moyenne mensuelle (règle ≠ chaque mois)
+    pub auto: bool,          // repéré par la détection seule (pic ou retrait hors norme)
+    /// Règle effective : le choix fait à la main, sinon `guess` (lot D, P3).
+    pub rule: PaceRule,
+    /// Règle devinée : chaque mois s'il n'est pas repéré ; repéré, chaque année
+    /// si un pic semblable tombe 11 à 13 mois plus tôt, sinon une fois.
+    pub guess: PaceRule,
+    /// La règle a été choisie à la main (et stockée).
+    pub manual: bool,
+}
+
+/// Versement mensuel des mois de la fenêtre (lot D, P3) : la moyenne des mois
+/// « chaque mois », plus, pour chaque mois « chaque année », son excédent sur
+/// cette moyenne réparti sur 12 mois (le mois de la prime porte aussi le
+/// versement habituel : 11 × moyenne + prime = l'année réelle). Deux mois
+/// « chaque année » distants de 11 à 13 mois sont la même prime : seule la
+/// plus récente compte. Les mois « une fois » ne comptent pas.
+fn pace_of(months: &[PaceMonth]) -> f64 {
+    let monthly: Vec<f64> = months.iter().filter(|p| p.rule == PaceRule::Monthly).map(|p| p.contribution).collect();
+    let base = if monthly.is_empty() { 0.0 } else { monthly.iter().sum::<f64>() / monthly.len() as f64 };
+    let mut kept: Vec<i32> = Vec::new();
+    let mut yearly = 0.0;
+    for p in months.iter().rev().filter(|p| p.rule == PaceRule::Yearly) {
+        let i = month_index(&p.month);
+        if kept.iter().any(|k| YEARLY_LAG.contains(&(k - i))) {
+            continue;
+        }
+        kept.push(i);
+        yearly += (p.contribution - base) / 12.0;
+    }
+    base + yearly
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,51 +232,55 @@ pub fn compute_projection(data: &AppData, today: NaiveDate, portfolio_values: &H
         } else {
             (0.0, 0.0)
         };
+        let positives = contribs.iter().filter(|c| **c > 0.0).count();
+        let first_index = first_month.map(month_index).unwrap_or(i32::MAX);
 
-        // Métadonnée par mois. `excluded` = override utilisateur si présent, sinon `auto`.
+        // Métadonnée par mois : repéré (`auto`), règle devinée, règle effective
+        // (le choix fait à la main gagne). Deviner « chaque année » demande
+        // l'historique de 11 à 13 mois plus tôt ; sans lui, « une fois ».
         let mut pace_months: Vec<PaceMonth> = window
             .iter()
             .map(|month| {
                 let contribution = contribution_of(month);
-                let auto = detect && is_high_outlier(contribution, med, mad_val, OUTLIER_K);
-                let override_incl = data
+                let auto = detect && is_spotted(contribution, med, mad_val, positives);
+                let guess = if !auto {
+                    PaceRule::Monthly
+                } else {
+                    let i = month_index(month);
+                    let yearly = YEARLY_LAG.clone().any(|lag| {
+                        i - lag >= first_index && echoes(contribution_of(&month_key(i - lag)), contribution, med, mad_val)
+                    });
+                    if yearly { PaceRule::Yearly } else { PaceRule::Once }
+                };
+                let chosen = data
                     .pace_overrides
                     .iter()
                     .find(|o| o.account_id == account.id && &o.month == month)
-                    .map(|o| o.included);
-                let excluded = match override_incl {
-                    Some(included) => !included, // l'override gagne
-                    None => auto,
-                };
+                    .map(|o| o.effective_rule());
+                let rule = chosen.unwrap_or(guess);
                 PaceMonth {
                     month: month.clone(),
                     contribution,
-                    excluded,
+                    excluded: rule != PaceRule::Monthly,
                     auto,
+                    rule,
+                    guess,
+                    manual: chosen.is_some(),
                 }
             })
             .collect();
 
-        // Garde-fou : si tout est exclu, on n'exclut rien (évite un rythme nul).
-        if !pace_months.is_empty() && pace_months.iter().all(|p| p.excluded) {
+        // Garde-fou : si tout est écarté une fois, on n'écarte rien (évite un rythme nul).
+        if !pace_months.is_empty() && pace_months.iter().all(|p| p.rule == PaceRule::Once) {
             for p in pace_months.iter_mut() {
                 p.excluded = false;
+                p.rule = PaceRule::Monthly;
             }
         }
 
-        let excluded_set: std::collections::HashSet<String> = pace_months
-            .iter()
-            .filter(|p| p.excluded)
-            .map(|p| p.month.clone())
-            .collect();
+        let retained: Vec<&String> = pace_months.iter().filter(|p| p.rule == PaceRule::Monthly).map(|p| &p.month).collect();
 
-        let retained: Vec<&String> = window.iter().filter(|m| !excluded_set.contains(*m)).collect();
-
-        let monthly_avg_contribution = if retained.is_empty() {
-            0.0
-        } else {
-            retained.iter().map(|m| contribution_of(m)).sum::<f64>() / retained.len() as f64
-        };
+        let monthly_avg_contribution = pace_of(&pace_months);
 
         // Gain moyen sur les mois où il est observé : le 1er snapshot mesure l'écart
         // à initial_balance, non daté (durée inconnue) — pas un gain mensuel (PER
@@ -267,8 +352,9 @@ mod tests {
             accounts: vec![Account {
                 id: "pea".into(), label: "PEA".into(),
                 initial_balance: 12500.0, target: 23000.0, color: "#00d4ff".into(),
-                target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, asset_class: None,
+                target_history: HashMap::new(), total_deposits: None, envelope_type: EnvelopeType::Pea, opening_date: None, needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
                 modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+                abroad: false,
             }],
             entries,
             properties: vec![],
@@ -292,6 +378,8 @@ mod tests {
             plan_occurrences: vec![],
             ticker_zones: Default::default(),
             seen_insights: Default::default(),
+            allocation_targets: Default::default(),
+            manual_quotes: Default::default(),
         }
     }
 
@@ -401,7 +489,7 @@ mod tests {
             Entry { id: "5".into(), account_id: "pea".into(), date: NaiveDate::from_ymd_opt(2026, 5, 15).unwrap(), contribution: 500.0, balance: 19500.0, deductible: false, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(), operation_id: None },
         ]);
         data.pace_overrides = vec![crate::storage::PaceOverride {
-            account_id: "pea".into(), month: "2026-04".into(), included: true,
+            account_id: "pea".into(), month: "2026-04".into(), included: true, rule: None,
         }];
         let today = NaiveDate::from_ymd_opt(2026, 6, 5).unwrap();
         let proj = compute_projection(&data, today, &HashMap::new());
@@ -473,8 +561,9 @@ mod tests {
         Account {
             id: id.into(), label: id.into(), initial_balance, target: 0.0, color: "#fff".into(),
             target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
-            needs_typing: false, legacy_category: None, asset_class: None,
+            needs_typing: false, legacy_category: None, euro_fund_rate: None, asset_class: None,
             modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+            abroad: false,
         }
     }
 
@@ -506,8 +595,8 @@ mod tests {
 
     #[test]
     fn pace_window_starts_at_first_observed_month() {
-        // Régis's Livret A: −900 en mai, −300 en juin, rien après → −1 200 € sur
-        // 6 mois (mai → octobre) = −200 €/mois, pas −400 (3 mois saisis).
+        // Régis's Livret A: −900 en mai, −300 en juin, rien après. La fenêtre
+        // part du 1er mois observé : 6 mois (mai → octobre), pas 12.
         let mut data = make_data(vec![
             entry("1", "livret", "2026-05-30", -900.0, 17_800.0),
             entry("2", "livret", "2026-06-23", -300.0, 17_500.0),
@@ -516,9 +605,21 @@ mod tests {
         data.accounts = vec![account("livret", EnvelopeType::LivretA, 18_700.0)];
         let proj = compute_projection(&data, ymd("2026-11-11"), &HashMap::new());
         let ap = pace_of(&proj, "livret");
-        assert!((ap.monthly_avg_contribution - (-200.0)).abs() < 1e-9, "{}", ap.monthly_avg_contribution);
         assert_eq!(ap.pace_months.first().unwrap().month, "2026-05");
         assert_eq!(ap.pace_months.len(), 6);
+        // Lot D (P3) : deux retraits sur un livret où l'on ne verse rien
+        // d'habitude sont repérés, « une fois » par défaut (pas d'historique
+        // un an plus tôt) : ils ne se prolongent plus à −200 €/mois.
+        assert!(ap.pace_months[..2].iter().all(|p| p.auto && p.rule == PaceRule::Once));
+        assert_eq!(ap.monthly_avg_contribution, 0.0);
+        // « Chaque mois », choisi à la main : −1 200 € sur 6 mois calendaires = −200 €/mois.
+        for month in ["2026-05", "2026-06"] {
+            data.pace_overrides.push(crate::storage::PaceOverride {
+                account_id: "livret".into(), month: month.into(), included: true, rule: Some(PaceRule::Monthly),
+            });
+        }
+        let proj = compute_projection(&data, ymd("2026-11-11"), &HashMap::new());
+        assert!((pace_of(&proj, "livret").monthly_avg_contribution - (-200.0)).abs() < 1e-9);
     }
 
     #[test]
@@ -569,10 +670,142 @@ mod tests {
         assert!((c("livret") - 1_460.0 / 9.0).abs() < 1e-9);
         assert!((c("pea") - 1_920.0 / 8.0).abs() < 1e-9, "PEA {}", c("pea")); // juillet exclu (pic)
         assert!(pace_of(&proj, "pea").pace_months.iter().any(|p| p.month == "2026-07" && p.excluded));
-        assert!((c("pee") - 1_400.0 / 6.0).abs() < 1e-9);
+        // Lot D (P3) : la prime PEE de mai, seul versement de la fenêtre, est
+        // repérée ; sans historique un an plus tôt, « une fois » (plus 1 400 / 6).
+        let pee = pace_of(&proj, "pee");
+        assert!(pee.pace_months.iter().any(|p| p.month == "2026-05" && p.auto && p.rule == PaceRule::Once));
+        assert_eq!(c("pee"), 0.0);
         assert_eq!(c("per"), 0.0);
         let total: f64 = proj.per_account.iter().map(|a| a.monthly_avg_contribution).sum();
-        assert!((total - 635.56).abs() < 0.01, "total {total}");
+        assert!((total - 402.22).abs() < 0.01, "total {total}");
+    }
+
+    // --- versements annuels et ponctuels (lot D, P3) ---
+
+    fn override_rule(account_id: &str, month: &str, rule: PaceRule) -> crate::storage::PaceOverride {
+        crate::storage::PaceOverride { account_id: account_id.into(), month: month.into(), included: rule == PaceRule::Monthly, rule: Some(rule) }
+    }
+
+    /// Un compte PEE : rien chaque mois, une prime chaque avril depuis `from`.
+    fn pee_with_primes(from: &str, primes: &[(&str, f64)]) -> AppData {
+        let mut entries = vec![entry("start", "pee", from, 0.0, 5_000.0)];
+        let mut balance = 5_000.0;
+        for (i, (date, amount)) in primes.iter().enumerate() {
+            balance += amount;
+            entries.push(entry(&format!("p{i}"), "pee", date, *amount, balance));
+        }
+        let mut data = make_data(entries);
+        data.accounts = vec![account("pee", EnvelopeType::Pee, 5_000.0)];
+        data
+    }
+
+    #[test]
+    fn a_prime_seen_a_year_earlier_counts_once_a_year() {
+        // Sam's PEE: 1 800 € each April. April 2026 is the only deposit of the
+        // window; April 2025 echoes it → « chaque année » → 1 800 / 12.
+        let data = pee_with_primes("2025-01-10", &[("2025-04-20", 1_800.0), ("2026-04-20", 1_800.0)]);
+        let proj = compute_projection(&data, ymd("2026-11-25"), &HashMap::new());
+        let ap = pace_of(&proj, "pee");
+        let april = ap.pace_months.iter().find(|p| p.month == "2026-04").unwrap();
+        assert!(april.auto && !april.manual);
+        assert_eq!((april.guess, april.rule), (PaceRule::Yearly, PaceRule::Yearly));
+        assert!(april.excluded, "hors de la moyenne mensuelle");
+        assert!((ap.monthly_avg_contribution - 150.0).abs() < 1e-9, "{}", ap.monthly_avg_contribution);
+    }
+
+    #[test]
+    fn a_yearly_prime_no_longer_depends_on_the_tracking_start() {
+        // Entered in tracking in March 2025 or in February 2026 (window of 12
+        // or 9 months): same prime, same pace once it is « chaque année »
+        // (was 1 800 / 12 or 1 800 / 9).
+        let paces: Vec<f64> = ["2025-03-01", "2026-02-01"]
+            .iter()
+            .map(|from| {
+                let mut data = pee_with_primes(from, &[("2026-04-20", 1_800.0)]);
+                let guessed = compute_projection(&data, ymd("2026-11-25"), &HashMap::new());
+                let april = pace_of(&guessed, "pee").pace_months.iter().find(|p| p.month == "2026-04").cloned().unwrap();
+                // Sans historique un an plus tôt : « une fois », rien au rythme.
+                assert_eq!(april.rule, PaceRule::Once);
+                assert_eq!(pace_of(&guessed, "pee").monthly_avg_contribution, 0.0);
+                data.pace_overrides.push(override_rule("pee", "2026-04", PaceRule::Yearly));
+                let proj = compute_projection(&data, ymd("2026-11-25"), &HashMap::new());
+                let april = pace_of(&proj, "pee").pace_months.iter().find(|p| p.month == "2026-04").cloned().unwrap();
+                assert!(april.manual && april.rule == PaceRule::Yearly && april.guess == PaceRule::Once);
+                pace_of(&proj, "pee").monthly_avg_contribution
+            })
+            .collect();
+        assert!((paces[0] - 150.0).abs() < 1e-9 && (paces[1] - 150.0).abs() < 1e-9, "{paces:?}");
+    }
+
+    #[test]
+    fn a_one_off_withdrawal_is_not_projected_forever() {
+        // 300 €/mois, and a 6 000 € withdrawal in June: −500 €/mois forever
+        // before; now spotted, « une fois », the pace stays 300 €/mois.
+        let mut entries = Vec::new();
+        let mut balance = 10_000.0;
+        for m in 1..=10 {
+            let c = if m == 6 { -6_000.0 } else { 300.0 };
+            balance += c;
+            entries.push(entry(&format!("{m}"), "livret", &format!("2026-{m:02}-15"), c, balance));
+        }
+        let mut data = make_data(entries);
+        data.accounts = vec![account("livret", EnvelopeType::LivretA, 10_000.0)];
+        let proj = compute_projection(&data, ymd("2026-11-25"), &HashMap::new());
+        let ap = pace_of(&proj, "livret");
+        let june = ap.pace_months.iter().find(|p| p.month == "2026-06").unwrap();
+        assert!(june.auto && june.rule == PaceRule::Once);
+        assert!((ap.monthly_avg_contribution - 300.0).abs() < 1e-9, "{}", ap.monthly_avg_contribution);
+        // Chaque année : 11 × 300 − 6 000 = −2 700 € par an.
+        data.pace_overrides.push(override_rule("livret", "2026-06", PaceRule::Yearly));
+        let proj = compute_projection(&data, ymd("2026-11-25"), &HashMap::new());
+        assert!((pace_of(&proj, "livret").monthly_avg_contribution * 12.0 - (-2_700.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_yearly_month_adds_only_its_excess_over_the_monthly_pace() {
+        // 500 €/mois, 2 300 € en avril (500 + une prime de 1 800) : l'année
+        // réelle fait 11 × 500 + 2 300 = 7 800 €, soit 650 €/mois.
+        let mut entries = Vec::new();
+        let mut balance = 10_000.0;
+        for (i, m) in (1..=12).enumerate() {
+            let c = if m == 4 { 2_300.0 } else { 500.0 };
+            balance += c;
+            entries.push(entry(&format!("{i}"), "pea", &format!("2025-{m:02}-15"), c, balance));
+        }
+        let mut data = make_data(entries);
+        data.pace_overrides.push(override_rule("pea", "2025-04", PaceRule::Yearly));
+        let proj = compute_projection(&data, ymd("2026-01-10"), &HashMap::new());
+        let ap = pace_of(&proj, "pea");
+        assert!(ap.pace_months.iter().any(|p| p.month == "2025-04" && p.auto));
+        assert!((ap.monthly_avg_contribution - 650.0).abs() < 1e-9, "{}", ap.monthly_avg_contribution);
+    }
+
+    #[test]
+    fn two_yearly_months_a_year_apart_are_one_prime() {
+        // Prime in Nov. 2025 and again in Oct. 2026 (11 months apart), both in
+        // the window, both « chaque année » : counted once (the latest).
+        let mut data = pee_with_primes("2024-01-10", &[("2024-11-20", 1_200.0), ("2025-11-20", 1_200.0), ("2026-10-20", 1_200.0)]);
+        data.pace_overrides.push(override_rule("pee", "2025-11", PaceRule::Yearly));
+        data.pace_overrides.push(override_rule("pee", "2026-10", PaceRule::Yearly));
+        let proj = compute_projection(&data, ymd("2026-11-25"), &HashMap::new());
+        assert!((pace_of(&proj, "pee").monthly_avg_contribution - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_quarterly_deposit_is_a_rhythm_not_a_spike() {
+        // Camille's PER: 200 € every quarter, nothing in between → not spotted.
+        let mut data = make_data(
+            ["2025-03-15", "2025-06-15", "2025-09-15", "2025-12-15", "2026-03-15", "2026-06-15", "2026-09-15"]
+                .iter()
+                .enumerate()
+                .map(|(i, d)| entry(&format!("{i}"), "per", d, 200.0, 3_600.0 + 200.0 * (i as f64 + 1.0)))
+                .collect(),
+        );
+        data.accounts = vec![account("per", EnvelopeType::Per, 3_600.0)];
+        let proj = compute_projection(&data, ymd("2026-11-25"), &HashMap::new());
+        let ap = pace_of(&proj, "per");
+        assert!(ap.pace_months.iter().all(|p| !p.auto && p.rule == PaceRule::Monthly));
+        assert!((ap.monthly_avg_contribution - 800.0 / 12.0).abs() < 1e-9);
     }
 
     #[test]

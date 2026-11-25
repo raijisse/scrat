@@ -5,12 +5,16 @@ import { roundParts } from "../utils/growth";
 const joinLabels = (l: string[]) => (l.length <= 1 ? l[0] ?? "" : `${l.slice(0, -1).join(", ")} et ${l[l.length - 1]}`);
 import { fmtDate, fmtPct } from "../utils/format";
 import { Card, CardFoot, CardHeader, EmptyState, Gauge, Legend, Money, StackedBar, withPct } from "./ui";
+import { EffortTable } from "./couple/EffortTable";
+import type { EffortRow } from "../utils/effort";
 import "./AnnualTargetCard.css";
 
 interface Props {
   total: AnnualSummary["total"];
   currency: string;
   year: number;
+  /** Vue foyer : l'effort d'épargne de chacun cette année, tous comptes et prêts. */
+  effort?: EffortRow[] | null;
 }
 
 /**
@@ -19,7 +23,8 @@ interface Props {
  * est un SOLDE à atteindre au 31 décembre : versements et marchés y
  * contribuent, d'où « pour atteindre l'objectif » et non « à épargner ».
  */
-export function AnnualTargetCard({ total, currency, year }: Props) {
+export function AnnualTargetCard({ total, currency, year, effort }: Props) {
+  const perPerson = effort && <EffortTable rows={effort} currency={currency} showPct className="annual-effort" />;
   if (!total) {
     return (
       <Card stretch className="annual-card">
@@ -29,6 +34,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
           icon="target"
           title="Pas d'objectif cette année"
         />
+        {perPerson}
       </Card>
     );
   }
@@ -104,6 +110,7 @@ export function AnnualTargetCard({ total, currency, year }: Props) {
           ]}
         />
       </div>
+      {perPerson}
       <CardFoot>
         <p className="annual-caption">
           {remaining > 0 ? (

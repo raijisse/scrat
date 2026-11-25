@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
-import { Avatar, Button, EmptyState, Glyph, PageHeader, Segmented } from "../components/ui";
+import { Avatar, Button, EmptyState, Glyph, Money, PageHeader, Segmented } from "../components/ui";
 import { patrimoinePath, readPatrimoineFilters, type PatrimoineFilters } from "../components/shell/routes";
 import { AccountForm } from "../components/AccountForm";
 import { NewPropertySheet } from "../components/patrimoine/PropertySheets";
@@ -10,7 +10,7 @@ import { buildPatrimoine, GROUP_META, type PatrimoineData } from "../components/
 import { ClassGroupCard, EnvelopeGroupCard } from "../components/patrimoine/AccountGroupCard";
 import { PatrimoineSummary } from "../components/patrimoine/PatrimoineSummary";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
-import { incomeByMonth, lastMonths } from "../utils/livrets";
+import { euroFundRate, incomeByMonth, lastMonths } from "../utils/livrets";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { periodStart, type GrowthPeriod } from "../utils/growth";
 import { todayLocalIso } from "../utils/dates";
@@ -113,6 +113,19 @@ export function PatrimoinePage() {
     <Button variant="ghost" icon="plus" onClick={() => (write.canWrite ? setAdding("property") : write.chooseProfile())} disabled={write.blocked}>
       Ajouter un bien
     </Button>
+  );
+  // IFI : dû par le foyer entier (couple compris) ; une vue partielle le sous-estimerait.
+  const coDeclarant = app.households.some((h) => h.declarants.length > 1 && h.declarants.some((d) => d.profile_id === app.currentProfile));
+  const ifiShown = view.ifi && (isFoyer ? qui === "tous" : !coDeclarant) ? view.ifi : null;
+  const immoFooter = (
+    <>
+      {addPropertyButton}
+      {ifiShown && (
+        <span className="pat-ifi">
+          IFI {year} estimé <Money value={ifiShown.tax} currency={app.currency} />
+        </span>
+      )}
+    </>
   );
 
   return (
@@ -218,13 +231,13 @@ export function PatrimoinePage() {
                   period={periodLabel}
                   year={year}
                   taxSavingOf={taxSavingOf}
-                  footer={g.key === "immo" ? addPropertyButton : undefined}
+                  footer={g.key === "immo" ? immoFooter : undefined}
                 />
               ))}
           {showAddProperty && !view.groups.some((g) => g.key === "immo") && (
             <div>{addPropertyButton}</div>
           )}
-          <IncomeCard rows={income} currency={app.currency} />
+          <IncomeCard rows={income} currency={app.currency} interestLabel={app.accounts.some((a) => euroFundRate(a) != null) ? "Intérêts" : undefined} />
         </>
       )}
 

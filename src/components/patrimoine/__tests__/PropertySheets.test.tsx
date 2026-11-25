@@ -55,9 +55,32 @@ describe("propriétaires d'un bien", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("add_property", {
         label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "regis", share: 0.55 }, { profile_id: "eva", share: 0.45 }],
+        purchaseDate: null, usage: "principale",
       }),
     );
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
+  });
+
+  it("date d'achat et usage : envoyés avec le bien, relus à la modification", async () => {
+    invokeMock.mockResolvedValue({ id: "x" });
+    const { unmount } = render(<NewPropertySheet onClose={vi.fn()} onCreated={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Nom du bien"), { target: { value: "Studio" } });
+    fireEvent.change(screen.getByLabelText("Prix d'achat"), { target: { value: "150 000" } });
+    fireEvent.change(screen.getByLabelText("Date d'achat"), { target: { value: "2012-06-01" } });
+    fireEvent.change(screen.getByLabelText("Usage"), { target: { value: "locatif" } });
+    fireEvent.click(screen.getByRole("button", { name: "Créer" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("add_property", expect.objectContaining({ purchaseDate: "2012-06-01", usage: "locatif" })),
+    );
+    unmount();
+
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(async (cmd: string) =>
+      cmd === "get_property_owners" ? { ...read([copy("regis", 1)]), purchase_date: "2012-06-01", usage: "secondaire" } : { id: "p-regis" },
+    );
+    render(<EditPropertySheet profileId="regis" propertyId="p-regis" label="Maison" purchasePrice={300000} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await waitFor(() => expect((screen.getByLabelText("Date d'achat") as HTMLInputElement).value).toBe("2012-06-01"));
+    expect((screen.getByLabelText("Usage") as HTMLSelectElement).value).toBe("secondaire");
   });
 
   it("modifier : parts préremplies ; retirer Eva demande une confirmation qui dit ce qui part", async () => {
@@ -79,7 +102,7 @@ describe("propriétaires d'un bien", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("update_property", {
         profileId: "regis", propertyId: "p-regis", label: "Maison", purchasePrice: 300000, owners: [{ profile_id: "regis", share: 1 }],
-        seen: seenOf([copy("regis", 0.55), copy("eva", 0.45)]), detach: false,
+        seen: seenOf([copy("regis", 0.55), copy("eva", 0.45)]), detach: false, purchaseDate: null, usage: null,
       }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ mine: { id: "p-regis", share: 1 }, kept: [copy("regis", 0.55)], touched: ["regis", "eva"] }));
@@ -162,6 +185,7 @@ describe("propriétaires d'un bien", () => {
       expect(invokeMock).toHaveBeenLastCalledWith("update_property", {
         profileId: "regis", propertyId: "p-regis", label: "Maison de Nantes", purchasePrice: 300000,
         owners: [{ profile_id: "regis", share: 0.55 }, { profile_id: "eva", share: 0.45 }], seen: seenOf(now, T2), detach: false,
+        purchaseDate: null, usage: null,
       }),
     );
   });
@@ -225,7 +249,7 @@ describe("propriétaires d'un bien", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenLastCalledWith("update_property", {
         profileId: "regis", propertyId: "p-regis", label: "Parking Nantes", purchasePrice: 300000,
-        owners: [{ profile_id: "regis", share: 1 }], seen: seenOf(both), detach: true,
+        owners: [{ profile_id: "regis", share: 1 }], seen: seenOf(both), detach: true, purchaseDate: null, usage: null,
       }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ mine: { id: "p-regis", share: 1 }, kept: both, touched: ["regis", "eva"] }));
