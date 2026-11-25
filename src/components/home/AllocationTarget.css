@@ -1,0 +1,132 @@
+/* Allocation cible (lot D, P5), sous la répartition par classes. */
+.alloc-target {
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+.alloc-target-define {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-3);
+}
+.alloc-target-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.alloc-target-title {
+  font-size: var(--fs-3);
+  font-weight: var(--fw-strong);
+  color: var(--text-primary);
+}
+.alloc-target-edit {
+  margin-left: auto;
+}
+.alloc-target-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Libellé | parts | écart. */
+.alloc-target-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: var(--fs-3);
+}
+.alloc-target-label {
+  min-width: 0;
+  color: var(--text-label);
+  overflow-wrap: anywhere;
+}
+.alloc-target-pcts {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.alloc-target-gap {
+  text-align: right;
+  color: var(--text-bright);
+}
+.alloc-target-foot {
+  margin: 6px 0 0;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+
+/* Formulaire */
+.alloc-target-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.alloc-target-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px var(--sp-4);
+}
+.alloc-target-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.alloc-target-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-tertiary);
+}
+.alloc-target-input input {
+  width: 64px;
+  text-align: right;
+}
+.alloc-target-total {
+  margin: 0;
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.alloc-target-total--off {
+  color: var(--warn);
+}
+.alloc-target-error {
+  margin: 0;
+  font-size: var(--fs-2);
+  color: var(--warn);
+}
+.alloc-target-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+@media (pointer: coarse) {
+  .alloc-target-input input {
+    min-height: var(--tap);
+    font-size: 16px;
+  }
+}
+
+/* Téléphone : les parts passent sous le libellé, l'écart reste à droite. */
+@media (max-width: 599px) {
+  .alloc-target-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+  }
+  .alloc-target-pcts {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .alloc-target-gap {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .alloc-target-fields {
+    grid-template-columns: 1fr;
+  }
+}

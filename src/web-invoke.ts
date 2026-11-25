@@ -87,8 +87,10 @@ export function createWebApiInvoke(
     set_ultimate_target: (args) => api.setUltimateTarget(_currentProfile, args.amount, args.targetDate ?? null),
     clear_ultimate_target: () => api.clearUltimateTarget(_currentProfile),
     set_account_target: (args) => api.setAccountTarget(args.profileId || _currentProfile, args.accountId, args.target),
-    set_projection_interest: (args) => api.setProjectionInterest(_currentProfile, args.enabled, args.rate),
-    set_pace_override: (args) => api.setPaceOverride(_currentProfile, args.accountId, args.month, args.included),
+    set_projection_interest: (args) => api.setProjectionInterest(args.profileId || _currentProfile, args.enabled, args.rate),
+    set_pace_override: (args) =>
+      api.setPaceOverride(args.profileId || _currentProfile, args.accountId, args.month, args.included, args.rule),
+    set_allocation_targets: (args) => api.setAllocationTargets(args.profileId || _currentProfile, args.targets),
     set_ticker_zones: (args) => api.setTickerZones(args.profileId || _currentProfile, args.ticker, args.zones),
     get_seen_insights: (args) => api.getSeenInsights(args.profileId),
     mark_insights_seen: (args) => api.markInsightsSeen(args.profileId, args.add ?? [], args.remove ?? []),

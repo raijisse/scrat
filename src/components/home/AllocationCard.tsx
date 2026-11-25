@@ -2,13 +2,14 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { invoke } from "../../invoke-adapter";
 import { splitScopedId, useWriteProfile } from "../../ScopeContext";
-import type { AssetClass, UnclassifiedItem } from "../../types";
+import type { AllocationSlice, AssetClass, Rebalance, UnclassifiedItem } from "../../types";
 import { CLASS_LABELS } from "../../utils";
 import { fmtPct } from "../../utils/format";
 import { useMoney } from "../../utils/money";
 import { Card, CardHeader, Money, Segmented, StackedBar, type BarKind } from "../ui";
 import { patrimoinePath, type PatrimoineGroup } from "../shell/routes";
 import { UNCLASSIFIED_KEY, type AllocationRow } from "./homeModel";
+import { AllocationTarget } from "./AllocationTarget";
 import "./AllocationCard.css";
 
 /**
@@ -23,6 +24,11 @@ interface Props {
   envelopes: AllocationRow[];
   classes: AllocationRow[];
   unclassified: UnclassifiedItem[];
+  /** Écart à l'allocation cible (lot D) ; null sans cible. */
+  rebalance?: Rebalance | null;
+  /** Répartition du serveur : point de départ d'une première cible. */
+  slices?: AllocationSlice[];
+  isFoyer?: boolean;
   currency: string;
   /** Recharge après un classement. */
   onChanged: () => void;
@@ -45,7 +51,7 @@ function kindOf(row: AllocationRow, rank: number): BarKind {
   return `seq-${Math.min(rank + 1, 6)}` as BarKind;
 }
 
-export function AllocationCard({ envelopes, classes, unclassified, currency, onChanged, phone, className }: Props) {
+export function AllocationCard({ envelopes, classes, unclassified, rebalance, slices = [], isFoyer, currency, onChanged, phone, className }: Props) {
   const [view, setViewState] = useState<AllocationView>(readView);
   const setView = (v: AllocationView) => {
     setViewState(v);
@@ -96,6 +102,7 @@ export function AllocationCard({ envelopes, classes, unclassified, currency, onC
           </li>
         ))}
       </ul>
+      {isClasses && <AllocationTarget rebalance={rebalance} slices={slices} currency={currency} onChanged={onChanged} isFoyer={isFoyer} />}
       {isClasses && unclassified.length > 0 && <Unclassified items={unclassified} currency={currency} onChanged={onChanged} />}
     </Card>
   );

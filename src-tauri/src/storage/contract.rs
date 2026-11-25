@@ -362,8 +362,10 @@ pub(crate) fn rich_data() -> AppData {
             Tombstone { id: "pea".into(), deleted_at: ts("2026-06-22T21:06:09.488921Z") },
         ],
         pace_overrides: vec![
-            PaceOverride { account_id: "pea".into(), month: "2026-05".into(), included: true },
-            PaceOverride { account_id: "gone".into(), month: "2026-04".into(), included: false },
+            PaceOverride { account_id: "pea".into(), month: "2026-05".into(), included: true, rule: None },
+            PaceOverride { account_id: "gone".into(), month: "2026-04".into(), included: false, rule: None },
+            PaceOverride { account_id: "pee".into(), month: "2026-04".into(), included: false, rule: Some(PaceRule::Yearly) },
+            PaceOverride { account_id: "pea".into(), month: "2026-07".into(), included: false, rule: Some(PaceRule::Once) },
         ],
         projection_interest_enabled: true,
         projection_interest_rate: 0.045,
@@ -509,6 +511,11 @@ pub(crate) fn rich_data() -> AppData {
         ]
         .into_iter()
         .collect(),
+        allocation_targets: vec![
+            AllocationTarget { asset_class: AssetClass::Stocks, pct: 60.0 },
+            AllocationTarget { asset_class: AssetClass::FundsEuro, pct: 25.5 },
+            AllocationTarget { asset_class: AssetClass::MoneyMarket, pct: 14.5 },
+        ],
     }
 }
 
@@ -530,6 +537,7 @@ pub(crate) fn small_data() -> AppData {
     d.projection_interest_enabled = false;
     d.tombstones.clear();
     d.pace_overrides.clear();
+    d.allocation_targets.truncate(1);
     d
 }
 
@@ -1360,6 +1368,11 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     ops::set_pace_override(s, "regis", &pea.id, "2026-05", true).unwrap();
     ops::set_pace_override(s, "regis", &pea.id, "2026-05", false).unwrap();
     ops::set_pace_override(s, "regis", "gone", "2026-04", true).unwrap();
+    ops::set_pace_rule(s, "regis", &pea.id, "2026-04", PaceRule::Yearly).unwrap();
+    ops::set_allocation_targets(s, "regis", vec![
+        AllocationTarget { asset_class: AssetClass::Stocks, pct: 70.0 },
+        AllocationTarget { asset_class: AssetClass::MoneyMarket, pct: 30.0 },
+    ]).unwrap();
     ops::set_projection_interest(s, "regis", true, 0.045).unwrap();
     ops::mark_insights(s, "regis", vec!["pace:pea".into(), "plafond".into()], vec!["plafond".into()], d).unwrap();
     step("réglages", json!(null), &mut check);

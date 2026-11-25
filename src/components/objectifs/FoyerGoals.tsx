@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { DashboardData, Profile } from "../../types";
-import { goalModel } from "../../utils/objectives";
+import { goalModel, monthLabel } from "../../utils/objectives";
+import { jointMonthsToTarget } from "../../utils/projections";
 import { livretStreams } from "../../utils/livrets";
 import { withPlans } from "../../utils/plans";
 import { localIsoDate } from "../../utils/dates";
 import { fmtDate } from "../../utils/format";
-import { GoalCheckpoints, GoalLine } from "../UltimateTargetCard";
+import { GoalCheckpoints, GoalEffort, GoalLine } from "../UltimateTargetCard";
 import { Avatar, Button, Callout, Card, CardHeader, Gauge, Money, Pct } from "../ui";
 import "./FoyerGoals.css";
 
@@ -13,22 +14,29 @@ interface Props {
   members: Profile[];
   /** Données brutes de chaque membre (useMemberData) ; absent = pas encore lu. */
   data: Record<string, DashboardData>;
+  /** Rendement supposé de chacun (réglé sur la carte Projection) ; absent : le sien, stocké. */
+  rates?: Record<string, number | null>;
   currency: string;
   chooseLabel: string;
   onChoose: (profileId: string) => void;
 }
 
+/** Rendement stocké d'un profil ; null : rythme actuel. */
+export const storedRate = (d: Pick<DashboardData, "projection_interest_enabled" | "projection_interest_rate"> | undefined): number | null =>
+  d?.projection_interest_enabled && (d.projection_interest_rate ?? 0) > 0 ? d.projection_interest_rate! : null;
+
 /**
  * Objectifs long terme du foyer : une ligne par personne (chacun garde son
  * objectif et son hypothèse de rendement), puis la somme dans un encadré, en
- * attendant un objectif de foyer. L'édition se fait dans le profil.
+ * attendant un objectif de foyer : où en est l'ensemble et quand la somme des
+ * deux projections atteint la somme des cibles. L'édition se fait dans le profil.
  */
-export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: Props) {
+export function FoyerGoals({ members, data, rates, currency, chooseLabel, onChoose }: Props) {
   const [now] = useState(() => new Date());
   const lines = members.map((m, i) => {
     const d = data[m.id];
     const t = d?.ultimate_target ?? null;
-    const rate = d?.projection_interest_enabled && (d.projection_interest_rate ?? 0) > 0 ? d.projection_interest_rate! : null;
+    const rate = rates && m.id in rates ? rates[m.id] : storedRate(d);
     const projection = d ? withPlans(d.projection, d.plans ?? [], localIsoDate(now), d.positions ?? []).projection : null;
     const model = d && t
       ? goalModel({
@@ -41,6 +49,7 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
   const withGoal = lines.filter((l) => l.model);
   const sumCurrent = withGoal.reduce((s, l) => s + l.model!.current, 0);
   const sumTarget = withGoal.reduce((s, l) => s + l.model!.target, 0);
+  const joint = withGoal.length > 1 ? jointMonthsToTarget(withGoal.map((l) => l.model!.streams), sumTarget) : null;
 
   return (
     <Card className="fg-card" data-tour="objectif-lt">
@@ -74,7 +83,10 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
                 label={`Objectif long terme de ${m.name}`}
                 start={<><Pct value={model.pct} />{t.target_date ? ` · échéance ${fmtDate(t.target_date, "long")}` : ""}</>}
               />
-              <GoalLine model={model} rate={rate} now={now} />
+              <div className="goal-lines">
+                <GoalLine model={model} rate={rate} now={now} />
+                <GoalEffort model={model} currency={currency} who={m.name} />
+              </div>
               <GoalCheckpoints model={model} currency={currency} max={4} />
             </>
           )}
@@ -84,6 +96,7 @@ export function FoyerGoals({ members, data, currency, chooseLabel, onChoose }: P
         <Callout icon="users">
           Ensemble : <Money value={sumCurrent} currency={currency} /> sur <Money value={sumTarget} currency={currency} /> ·{" "}
           <Pct value={sumTarget > 0 ? (sumCurrent / sumTarget) * 100 : 0} decimals={0} />
+          {joint === 0 ? " · atteint" : joint != null ? ` · atteint vers ${monthLabel(now, joint)}` : ""}
         </Callout>
       )}
       <div className="fg-foot">

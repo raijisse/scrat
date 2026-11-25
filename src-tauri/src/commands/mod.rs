@@ -416,7 +416,8 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         maturities.iter().filter(|m| m.matured).map(|m| m.account_id.clone()).collect();
     let mut net_worth = compute_net_worth(&data, &portfolio_values, today);
 
-    let allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
+    let mut allocation = crate::allocation::compute_allocation(&data, &portfolios, net_worth.total_equity);
+    allocation.rebalance = crate::allocation::rebalance(&data, &portfolios, &gain_by_account);
 
     // Foyers fiscaux : seulement ceux dont ce profil est déclarant. Le fichier
     // est global à l'instance ; sans ce filtre, le payload d'un profil exposait

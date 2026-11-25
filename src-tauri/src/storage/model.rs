@@ -279,11 +279,40 @@ pub struct UltimateTarget {
     pub target_date: Option<NaiveDate>,
 }
 
+/// Ce que vaut un mois repéré du rythme (lot D, P3) : versé chaque mois (il
+/// compte dans la moyenne), chaque année (son excédent sur la moyenne, ÷ 12)
+/// ou une seule fois (hors rythme).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaceRule {
+    Monthly,
+    Yearly,
+    Once,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaceOverride {
     pub account_id: String,
     pub month: String,   // "2026-05"
     pub included: bool,  // true = force-inclure un mois que l'auto-détection exclut
+    /// Règle choisie à la main (v7). Absente : `included` (vrai = chaque mois,
+    /// faux = une fois), comme avant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<PaceRule>,
+}
+
+impl PaceOverride {
+    pub fn effective_rule(&self) -> PaceRule {
+        self.rule.unwrap_or(if self.included { PaceRule::Monthly } else { PaceRule::Once })
+    }
+}
+
+/// Part visée d'une classe d'actifs dans le patrimoine financier classé (lot
+/// D, P5), en % ; les cibles d'un profil somment à 100.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AllocationTarget {
+    pub asset_class: AssetClass,
+    pub pct: f64,
 }
 
 /// Part d'une zone géographique dans un actif (v5). Les parts d'un ticker
@@ -410,9 +439,11 @@ pub struct Operation {
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
-/// v7 : lot A, fiscalité — compte hors de France (`abroad`), année du plafond
-/// PER (`ceiling_year`), année de naissance d'un profil (`birth_year`) ; lot E,
-/// foyer — enfants à charge, statut du couple, enfants de chaque déclarant.
+/// v7 : périmètre 0.4. Lot A, fiscalité : compte hors de France (`abroad`),
+/// année du plafond PER (`ceiling_year`), année de naissance d'un profil
+/// (`birth_year`). Lot D, projection : règle d'un mois repéré du rythme
+/// (`pace_overrides.rule`), allocation cible (`allocation_targets`). Lot E,
+/// foyer : enfants à charge, statut du couple, enfants de chaque déclarant.
 pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -472,6 +503,9 @@ pub struct AppData {
     /// stable de l'alerte → date de première ouverture (`AAAA-MM-JJ`).
     #[serde(default)]
     pub seen_insights: BTreeMap<String, String>,
+    /// Allocation cible par classe d'actifs (v7, lot D) ; vide = pas de cible.
+    #[serde(default)]
+    pub allocation_targets: Vec<AllocationTarget>,
 }
 
 fn default_property_share() -> f64 {
@@ -522,6 +556,7 @@ impl AppData {
             plan_occurrences: vec![],
             ticker_zones: BTreeMap::new(),
             seen_insights: BTreeMap::new(),
+            allocation_targets: vec![],
         }
     }
 
@@ -561,7 +596,8 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 5 → 6: no alert seen yet (serde defaults).
     // 6 → 7: no account abroad (serde default) ; the PER ceiling, the birth
     //        year, the children and the couple status live in households.json
-    //        / profiles.json (read as 2026 / none / married).
+    //        / profiles.json (read as 2026 / none / none / married) ; pace
+    //        overrides keep `included` (rule None), no allocation target.
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1204,6 +1240,20 @@ mod tests {
         migrate_schema(&mut d).unwrap();
         assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.seen_insights.is_empty());
+    }
+
+    #[test]
+    fn a_v6_data_file_reads_as_v7_keeping_its_pace_overrides() {
+        // Lot D : un override d'avant la règle garde son sens (inclus = chaque mois).
+        let v6 = r#"{"schema_version":6,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "pace_overrides":[{"account_id":"pea","month":"2026-05","included":true},{"account_id":"pea","month":"2026-07","included":false}]}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
+        assert!(d.allocation_targets.is_empty());
+        let rules: Vec<PaceRule> = d.pace_overrides.iter().map(|o| o.effective_rule()).collect();
+        assert_eq!(rules, [PaceRule::Monthly, PaceRule::Once]);
+        assert!(serde_json::to_value(&d.pace_overrides[0]).unwrap().get("rule").is_none(), "rien d'écrit sans choix");
     }
 
     #[test]

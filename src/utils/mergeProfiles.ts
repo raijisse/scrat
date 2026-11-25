@@ -15,6 +15,7 @@ import { deaccent } from "./profileId";
 import { sumStepHold } from "./stepHold";
 import { computePeriodPerf } from "./householdPerf";
 import { mergeLevels } from "./benchmark";
+import { mergeRebalance } from "./rebalance";
 
 export type ProfilePart = { profileId: string; data: DashboardData };
 
@@ -186,7 +187,7 @@ function mergeAllocation(parts: DashboardData[]): Allocation | undefined {
   const slices = [...amounts.entries()]
     .map(([asset_class, amount]) => ({ asset_class, amount, pct: total > 0 ? (amount / total) * 100 : 0 }))
     .sort((a, b) => b.amount - a.amount);
-  return { slices, unclassified: allocs.flatMap((a) => a.unclassified), total };
+  return { slices, unclassified: allocs.flatMap((a) => a.unclassified), total, rebalance: mergeRebalance(allocs) };
 }
 
 /** Repli quand le XIRR du foyer n'est pas calculable (cf. computePeriodPerf) :

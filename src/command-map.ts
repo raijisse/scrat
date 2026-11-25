@@ -1,6 +1,6 @@
 import type {
-  AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields,
-  PlanOverrides, PropertyOwner, PropertySeen,
+  AllocationTarget, AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields,
+  PaceRule, PlanOverrides, PropertyOwner, PropertySeen,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -78,8 +78,12 @@ export interface CommandMap {
   };
   /** profileId : le titulaire (vue foyer) ; sinon le profil ouvert. */
   set_account_target: { profileId?: string; accountId: string; target: number };
-  set_projection_interest: { enabled: boolean; rate: number };
-  set_pace_override: { accountId: string; month: string; included: boolean };
+  /** profileId : le titulaire (vue foyer) ; sinon le profil ouvert. */
+  set_projection_interest: { profileId?: string; enabled: boolean; rate: number };
+  /** `rule` : choix fait à la main sur un mois repéré (chaque mois, chaque année, une fois). */
+  set_pace_override: { profileId?: string; accountId: string; month: string; included: boolean; rule?: PaceRule };
+  /** Allocation cible du profil, remplacée en entier ; `targets: []` l'efface. */
+  set_allocation_targets: { profileId?: string; targets: AllocationTarget[] };
   /** Zones d'un ticker pour le profil ; `zones: []` les efface (table par défaut). */
   set_ticker_zones: { profileId?: string; ticker: string; zones: ZoneWeight[] };
   /** Alertes « À surveiller » déjà ouvertes par une personne : clé → date. */
@@ -216,6 +220,7 @@ export const WEB_COMMANDS = [
   "set_account_target",
   "set_projection_interest",
   "set_pace_override",
+  "set_allocation_targets",
   "set_ticker_zones",
   "get_seen_insights",
   "mark_insights_seen",

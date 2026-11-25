@@ -21,8 +21,7 @@ function renderCard(onTargetSet = vi.fn()) {
       propertyUpdates={[]}
       onTargetSet={onTargetSet}
       currency="EUR"
-      interestEnabled={false}
-      interestRate={0.03}
+      rate={null}
     />
   );
 }
@@ -64,8 +63,7 @@ describe("UltimateTargetCard — une phrase, des jalons honnêtes (calc09)", () 
       propertyUpdates={[]}
       onTargetSet={vi.fn()}
       currency="EUR"
-      interestEnabled={false}
-      interestRate={0.03}
+      rate={null}
       title="Objectif long terme"
     />,
   );
@@ -81,10 +79,26 @@ describe("UltimateTargetCard — une phrase, des jalons honnêtes (calc09)", () 
     expect(screen.getByText("Objectif atteint.")).toBeInTheDocument();
   });
 
+  it("sous la phrase, l'effort qui tient l'échéance (lot D, P1)", () => {
+    const year = new Date().getFullYear();
+    // 2 000 €/mois tiennent largement 130 000 € dans dix ans ; pas assez pour 1 M€ dans deux ans.
+    const { unmount } = card({ amount: 130000, target_date: `${year + 10}-12-31` });
+    const line = (re: RegExp) => screen.getByText((_, el) => el?.classList.contains("goal-effort") === true && re.test((el.textContent ?? "").replace(/[\s  ]/g, "")));
+    expect(line(/^\d+€\/moissuffisent·tuverses2000€$/)).toBeInTheDocument();
+    unmount();
+    card({ amount: 1_000_000, target_date: `${year + 2}-12-31` });
+    expect(line(/^Ilmanque\d+€\/mois$/)).toBeInTheDocument();
+  });
+
+  it("sans échéance, pas d'effort", () => {
+    card({ amount: 130000, target_date: null });
+    expect(document.querySelector(".goal-effort")).toBeNull();
+  });
+
   it("sans objectif : « Définir », accentué (ux-d18)", () => {
     render(
       <UltimateTargetCard ultimateTarget={null} netWorth={netWorth} projection={null} properties={[]} propertyUpdates={[]}
-        onTargetSet={vi.fn()} currency="EUR" interestEnabled={false} interestRate={0.03} />,
+        onTargetSet={vi.fn()} currency="EUR" rate={null} />,
     );
     expect(screen.getByRole("button", { name: /Définir un objectif long terme/ })).toBeInTheDocument();
   });

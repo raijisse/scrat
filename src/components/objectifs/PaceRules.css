@@ -1,0 +1,37 @@
+/* Versements hors rythme (lot D, P3) : un mois, et sa règle. */
+.pace-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pace-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.pace-rule-what {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.pace-rule-amount {
+  color: var(--text-primary);
+}
+/* Au téléphone : trois colonnes égales, pleine largeur (cf. .ui-seg--block). */
+@media (max-width: 599px) {
+  .pace-rule-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .pace-rule-seg.ui-seg--ui .ui-seg-opt {
+    padding: 0 2px;
+    font-size: var(--fs-2);
+    white-space: normal;
+    line-height: 1.15;
+  }
+}
