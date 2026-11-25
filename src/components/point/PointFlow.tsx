@@ -13,15 +13,16 @@ import { openLayer, unwindLayers, type HistoryLayer } from "../ui/historyLayers"
 import { coDeclarantIds, fetchCoOwnerData, type CoOwnerData } from "../patrimoine/coOwners";
 import { coOwnerTargets } from "../patrimoine/loanModel";
 import {
-  buildPointSteps, monthName, pointTitle, stepLabels, type OwnerCtx, type PointStep,
+  buildPointSteps, monthName, pointTitle, stepLabels, withDues, type OwnerCtx, type PointStep,
 } from "./pointModel";
-import { saveStep, undoStep, type SavedStep, type StepValues } from "./pointWrites";
+import { saveStep, undoStep, type SavedPart, type SavedStep, type StepValues } from "./pointWrites";
 import { PointActions, PointFrame, PointProgress, PointTop, StepMark, type StepState } from "./PointChrome";
 import { CashForm, initialDraft, isDirty, PortfolioForm, PropertyForm, readDraft, type StepDraft } from "./PointStepForms";
 import { PointIntro } from "./PointIntro";
 import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
 import { useMemberData } from "./useMemberData";
-import { duesOfStep, rebaseDraft, refreshedStep } from "./pointDues";
+import { rebaseDraft } from "./pointDues";
+import { dueKey, dueReady, dueRow, type DueEdit } from "../home/dueRows";
 import { DueCard } from "../home/DueCard";
 import { useIsPhone } from "../../platform";
 import { STEP_GUARD_MS, stepClock } from "./stepGuard";
@@ -42,6 +43,8 @@ interface Before {
 interface Version {
   saved: SavedStep;
   draft: StepDraft;
+  /** L'étape telle que saisie (échéances comptées) : refaite ou rétablie, elle s'écrit pareil. */
+  step: PointStep;
 }
 
 /**
@@ -86,34 +89,42 @@ export function PointFlow() {
   const [all, setAll] = useState(false);
   const [steps, setSteps] = useState<PointStep[] | null>(null);
   const [lastPoint, setLastPoint] = useState<string | null>(null);
+  const pointInput = useCallback(
+    () => ({ accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, dues: dueOccurrences }),
+    [accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, dueOccurrences],
+  );
   useEffect(() => {
     if (!everLoaded || steps) return;
-    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
-    setSteps(buildPointSteps(input, ctx, now, all));
+    setSteps(buildPointSteps(pointInput(), ctx, now, all));
     setLastPoint(lastPointDate(entries, propertyUpdates, localIsoDate(now)));
-  }, [everLoaded, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now, all]);
+  }, [everLoaded, steps, pointInput, entries, propertyUpdates, ctx, now, all]);
 
   const [phase, setPhase] = useState<Phase>("intro");
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, StepDraft>>({});
+  // Corrections des échéances comptées dans une étape (cours, parts, frais), par échéance.
+  const [dueEdits, setDueEdits] = useState<Record<string, DueEdit>>({});
+  const dueCtx = { accounts, positions: allPositions, plans, isFoyer };
+  /** L'étape telle que la saisie la voit : ses échéances comptées, corrections comprises (D1). */
+  const shownOf = (s: PointStep, edits = dueEdits): PointStep =>
+    s.kind === "property" ? s : withDues(s, (s.dues ?? []).map((d) => dueRow(d, edits[dueKey(d)], dueCtx)));
 
-  // Échéance confirmée (ou annulée) à une étape : cette étape seule repart des
-  // données relues (pointDues), sa saisie garde ce qui a été tapé.
+  // « Pas cette fois » (ou son annulation) à une étape : cette étape seule
+  // repart des données relues, sa saisie garde ce qui a été tapé.
   const [refreshing, setRefreshing] = useState<string | null>(null);
   useEffect(() => {
     if (!refreshing || !steps) return;
     setRefreshing(null);
-    const input = { accounts, entries, positions: allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection };
-    const found = buildPointSteps(input, ctx, now, true).find((s) => s.key === refreshing);
+    const found = buildPointSteps(pointInput(), ctx, now, true).find((s) => s.key === refreshing);
     const old = steps.find((s) => s.key === refreshing);
     if (!found || !old) return;
-    const fresh = refreshedStep(found, now);
-    setSteps(steps.map((s) => (s.key === refreshing ? fresh : s)));
+    setSteps(steps.map((s) => (s.key === refreshing ? found : s)));
     setDrafts(({ [refreshing]: draft, ...rest }) => {
-      const next = rebaseDraft(old, fresh, draft);
+      const next = rebaseDraft(shownOf(old), shownOf(found), draft);
       return next ? { ...rest, [refreshing]: next } : rest;
     });
-  }, [refreshing, steps, accounts, entries, allPositions, portfolios, properties, propertyUpdates, loans, envelopeSummaries, projection, ctx, now]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- shownOf lit les corrections du moment
+  }, [refreshing, steps, pointInput, ctx, now]);
   const [states, setStates] = useState<Record<string, "done" | "skipped">>({});
   // Ce que chaque étape a écrit, version par version (ref : relu juste après
   // l'écriture, avant le rendu). La dernière fait foi.
@@ -132,12 +143,15 @@ export function PointFlow() {
 
   const list = steps ?? [];
   const labels = useMemo(() => stepLabels(list, isFoyer, names), [list, isFoyer, names]);
-  const step: PointStep | undefined = list[index];
-  const draft = step ? drafts[step.key] ?? initialDraft(step) : undefined;
   const latest = (key: string): Version | undefined => {
     const stack = versions.current[key] ?? [];
     return stack[stack.length - 1];
   };
+  const frozen: PointStep | undefined = list[index];
+  // Une étape enregistrée se revoit telle qu'elle a été saisie (ses échéances,
+  // confirmées depuis, ne sont plus « à confirmer » dans les données relues).
+  const step: PointStep | undefined = frozen && (latest(frozen.key)?.step ?? shownOf(frozen));
+  const draft = step ? drafts[step.key] ?? initialDraft(step) : undefined;
 
   // Garde-fou : l'instant où l'étape (ou la phase) est apparue (stepGuard.ts).
   const shownAt = useRef(0);
@@ -159,7 +173,7 @@ export function PointFlow() {
   }, [coKey]);
   const coOwnersOf = async (s: PointStep): Promise<ValuationTarget[] | undefined> =>
     s.kind === "property" && coKey ? coOwnerTargets(s.label, await coData.current) : undefined;
-  const write = async (s: PointStep, values: StepValues, replaces?: string[]) =>
+  const write = async (s: PointStep, values: StepValues, replaces?: SavedPart[]) =>
     saveStep(s, values, { current: currentProfile, today, replaces, coOwners: await coOwnersOf(s) });
 
   const annualPct = useCallback(
@@ -267,10 +281,9 @@ export function PointFlow() {
     if (latest(key)?.saved !== res) throw new ApiError(409, "Ce relevé a été modifié depuis.");
     const label = labels[list.findIndex((s) => s.key === key)] ?? key;
     const prev: Version | undefined = stack[stack.length - 2];
-    const s = list.find((x) => x.key === key);
-    if (prev && s) {
-      const back = await write(s, prev.saved.values, res.operationIds);
-      versions.current = { ...versions.current, [key]: [...stack.slice(0, -2), { saved: back, draft: prev.draft }] };
+    if (prev) {
+      const back = await write(prev.step, prev.saved.values, res.parts);
+      versions.current = { ...versions.current, [key]: [...stack.slice(0, -2), { ...prev, saved: back }] };
       setDrafts((d) => ({ ...d, [key]: prev.draft }));
       return `${label} : relevé précédent rétabli`;
     }
@@ -309,16 +322,28 @@ export function PointFlow() {
     // Un geste qui suit de trop près l'apparition de l'étape visait l'écran
     // d'avant : il n'enregistre pas une étape jamais vue.
     if (!step || !draft || writing.current || tooSoon()) return;
-    const values = readDraft(step, draft, today);
-    if (!values) {
+    const read = readDraft(step, draft, today);
+    if (!read) {
       setError("Un montant est illisible : corrige-le pour continuer.");
       return;
     }
+    // Les échéances comptées dans la saisie : confirmées avec le relevé (D1).
+    const due = step.kind === "property" ? [] : (step.dues ?? []).map((d) => dueRow(d, dueEdits[dueKey(d)], dueCtx));
+    const waiting = due.find((r) => !dueReady(r));
+    if (waiting) {
+      setError(`Échéance du ${fmtDate(waiting.due.date)} : ${waiting.error ?? "cours à saisir"}.`);
+      return;
+    }
+    const redo = latest(step.key);
+    const values: StepValues =
+      read.kind === "property" ? read
+      : redo && redo.saved.values.kind !== "property" ? { ...read, confirms: redo.saved.values.confirms }
+      : { ...read, confirms: due.map((r) => ({ plan_id: r.due.plan_id, date: r.due.date, overrides: r.sent })) };
     writing.current = true;
     setBusy(true);
     try {
-      const res = await write(step, values, latest(step.key)?.saved.operationIds);
-      versions.current = { ...versions.current, [step.key]: [...(versions.current[step.key] ?? []), { saved: res, draft }] };
+      const res = await write(step, values, redo?.saved.parts);
+      versions.current = { ...versions.current, [step.key]: [...(versions.current[step.key] ?? []), { saved: res, draft, step }] };
       const key = step.key;
       toast.show(writtenToast(`${labels[index]} : relevé du ${fmtDate(today)} enregistré`, () => undoFromToast(key, res), reload));
       advance(key, "done");
@@ -476,7 +501,7 @@ export function PointFlow() {
         <PointRecap
           eyebrow={eyebrow}
           breakdown={breakdown}
-          steps={list}
+          steps={list.map((s) => latest(s.key)?.step ?? s)}
           savedKeys={savedKeys}
           recorded={Object.fromEntries(Object.entries(versions.current).flatMap(([k, v]) => (v.length ? [[k, v[v.length - 1].saved.values]] : [])))}
           onUndo={(key) => void undoFromRecap(key)}
@@ -556,12 +581,13 @@ export function PointFlow() {
             {sub && <div className="pt-acct-sub">{sub}</div>}
           </div>
         </div>
-        {/* Échéances programmées du compte, avant les champs : même écriture que
-            l'accueil ; l'étape repart ensuite des données relues. Pas sur une
-            étape enregistrée : son relevé contient déjà l'échéance. */}
-        {states[step.key] !== "done" && (
+        {/* Échéances programmées du compte, avant les champs : déjà comptées
+            dans la saisie, confirmées avec le relevé (D1). « Pas cette fois »
+            l'écrit tout de suite, l'étape repart des données relues. Pas sur
+            une étape enregistrée : son relevé les a confirmées. */}
+        {states[step.key] !== "done" && step.kind !== "property" && (
           <DueCard
-            due={duesOfStep(step, dueOccurrences)}
+            due={step.dues ?? []}
             accounts={accounts}
             positions={allPositions}
             plans={plans}
@@ -574,6 +600,18 @@ export function PointFlow() {
             }}
             phone={isPhone}
             className="pt-due"
+            included
+            edits={dueEdits}
+            onEdits={(next) => {
+              // Une correction change le pré-rempli : ce qui n'a pas été tapé le suit.
+              const old = step;
+              const fresh = shownOf(frozen!, next);
+              setDueEdits(next);
+              setDrafts(({ [old.key]: d, ...rest }) => {
+                const rebased = rebaseDraft(old, fresh, d);
+                return rebased ? { ...rest, [old.key]: rebased } : rest;
+              });
+            }}
           />
         )}
         {step.kind === "cash" && draft.kind === "cash" && (

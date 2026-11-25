@@ -823,11 +823,13 @@ async fn post_operation(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
     Path(profile): Path<String>,
-    Json(batch): Json<storage::operations::Batch>,
+    Json(request): Json<storage::plan_ops::BatchRequest>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     require_owner(scope)?;
     let today = Local::now().date_naive();
-    let created = storage::operations::apply_batch(&*ctx.store, &profile, batch, today).map_err(storage_err)?;
+    let prices = ctx.prices.load();
+    let created =
+        storage::plan_ops::apply_with_confirms(&*ctx.store, &profile, request, &prices, today).map_err(storage_err)?;
     Ok(Json(created))
 }
 

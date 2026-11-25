@@ -129,7 +129,7 @@ export function createWebApiInvoke(
     get_isin: (args) => api.getIsin(args.ticker),
     set_currency: (args) => api.setCurrency(_currentProfile, args.currency),
     apply_operation: (args) =>
-      api.applyOperation(args.profileId || _currentProfile, args.ops, args.replaces ?? [], args.expectedCash ?? null),
+      api.applyOperation(args.profileId || _currentProfile, args.ops, args.replaces ?? [], args.expectedCash ?? null, args.confirms ?? []),
     update_operation: (args) =>
       api.updateOperation(args.profileId || _currentProfile, args.operationId, args.op, args.expectedCash ?? null),
     delete_operation: (args) => api.deleteOperation(args.profileId || _currentProfile, args.operationId),

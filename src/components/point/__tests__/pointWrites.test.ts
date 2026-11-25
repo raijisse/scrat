@@ -5,10 +5,12 @@ const calls: [string, Record<string, unknown> | undefined][] = [];
 vi.mock("../../../invoke-adapter", () => ({
   invoke: async (cmd: string, args?: Record<string, unknown>) => {
     calls.push([cmd, args]);
-    return [{ id: `op-${calls.length}` }];
+    // Une opération par échéance confirmée, puis une par opération envoyée.
+    const n = ((args?.confirms as unknown[]) ?? []).length + Math.max(1, ((args?.ops as unknown[]) ?? []).length);
+    return Array.from({ length: n }, (_, i) => ({ id: `op-${calls.length}${i ? `-${i}` : ""}` }));
   },
 }));
-import { saveStep } from "../pointWrites";
+import { saveStep, undoStep } from "../pointWrites";
 
 beforeEach(() => {
   calls.length = 0;
@@ -30,7 +32,7 @@ describe("saveStep : une étape = une requête", () => {
         ops: [{ kind: "releve", account_id: "livret-a", date: "2026-11-12", balance: 400, contribution: 300, deductible: false }],
       }],
     ]);
-    expect(res.operationIds).toEqual(["op-1"]);
+    expect(res.parts).toEqual([{ profileId: "sam", operationIds: ["op-1"] }]);
   });
 
   it("PER : un versement est déductible par défaut, comme dans la feuille « Opération »", async () => {
@@ -47,7 +49,7 @@ describe("saveStep : une étape = une requête", () => {
   it("revalider une étape remplace son opération dans la même requête (pas de versement compté deux fois)", async () => {
     const first = await saveStep(cash, { kind: "cash", balance: 400, contribution: 300 }, ctx);
     calls.length = 0;
-    await saveStep(cash, { kind: "cash", balance: 450, contribution: 300 }, { ...ctx, replaces: first.operationIds });
+    await saveStep(cash, { kind: "cash", balance: 450, contribution: 300 }, { ...ctx, replaces: first.parts });
     expect(calls).toHaveLength(1);
     expect(calls[0][1]).toMatchObject({ profileId: "sam", replaces: ["op-1"] });
   });
@@ -92,6 +94,29 @@ describe("saveStep : une étape = une requête", () => {
         }],
       }],
     ]);
+  });
+
+  it("D1 : l'échéance comptée dans l'étape est confirmée avec le relevé, en une requête, ids du titulaire", async () => {
+    const pf: PortfolioStep = {
+      kind: "portfolio", key: "camille:pea", label: "PEA", owners: ["camille"], lastDate: "2026-10-03", value: 0,
+      accountId: "camille:pea", localId: "pea", profileId: "camille", envelope: "pea", lastCash: 166.29,
+      positions: [{ id: "camille:cw8", localId: "cw8", ticker: "CW8", label: "", shares: 26, avgCost: 478, price: 711.81 }],
+    };
+    const confirms = [{ plan_id: "camille:dca", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } }];
+    const res = await saveStep(pf, { kind: "portfolio", cash: 166.29, contribution: 0, shares: [26], confirms }, ctx);
+    expect(calls).toEqual([
+      ["apply_operation", {
+        profileId: "camille",
+        ops: [{ kind: "releve", account_id: "pea", date: "2026-11-12", balance: 166.29, contribution: 0, deductible: false }],
+        confirms: [{ plan_id: "dca", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } }],
+      }],
+    ]);
+
+    // « Annuler » : une seule requête défait l'achat et le relevé (l'échéance redevient due).
+    calls.length = 0;
+    await undoStep(res);
+    expect(res.parts).toEqual([{ profileId: "camille", operationIds: ["op-1", "op-1-1"] }]);
+    expect(calls).toEqual([["apply_operation", { profileId: "camille", ops: [], replaces: ["op-1", "op-1-1"] }]]);
   });
 
   it("bien commun en vue profil : les copies des co-propriétaires sont visées aussi (incident du 12/11/2026)", async () => {

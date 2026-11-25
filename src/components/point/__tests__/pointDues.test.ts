@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import type { DueOccurrence } from "../../../types";
-import type { CashStep, PortfolioStep, PropertyStep } from "../pointModel";
-import { initialDraft, type StepDraft } from "../PointStepForms";
-import { duesOfStep, rebaseDraft, refreshedStep } from "../pointDues";
+import type { Account, DueOccurrence } from "../../../types";
+import { buildPointSteps, withDues, type CashStep, type PortfolioStep } from "../pointModel";
+import { initialDraft, readDraft, type StepDraft } from "../PointStepForms";
+import { rebaseDraft } from "../pointDues";
 
 const NOW = new Date(2026, 10, 23);
 
@@ -24,21 +24,42 @@ const due = (account_id: string, covered = false): DueOccurrence => ({
   ...(covered ? { covered_by: { kind: "statement" as const, date: "2026-11-12" } } : {}),
 });
 
-describe("duesOfStep", () => {
-  it("les échéances à confirmer du compte de l'étape, pas celles déjà dans un relevé ni d'un autre compte", () => {
-    const list = [due("av"), due("av", true), due("pea")];
-    expect(duesOfStep(cash(), list).map((d) => d.account_id)).toEqual(["av"]);
-    expect(duesOfStep({ kind: "property" } as PropertyStep, list)).toEqual([]);
+describe("D1 : l'étape compte ses échéances", () => {
+  const account = (id: string, envelope_type: Account["envelope_type"]): Account => ({
+    id, label: id.toUpperCase(), initial_balance: 0, target: 0, color: "#000", target_history: {}, envelope_type,
   });
-});
+  const input = (dues: DueOccurrence[]) => ({
+    accounts: [account("av", "assurance_vie"), account("pea", "pea")], entries: [], positions: [], portfolios: {},
+    properties: [], propertyUpdates: [], dues,
+  });
 
-describe("refreshedStep", () => {
-  it("une écriture de ce mois (l'échéance confirmée) : le versement régulier ne se propose plus en plus", () => {
-    const s = refreshedStep(cash({ lastDate: "2026-11-10", lastCash: 10150 }), NOW);
-    expect(s).toMatchObject({ regularMonthly: 0, habitualMonthly: 0, lastCash: 10150 });
+  it("celles du compte, pas celles déjà dans un relevé ni d'un autre compte", () => {
+    const steps = buildPointSteps(input([due("av"), due("av", true), due("pea")]), { isFoyer: false, profileId: "c", memberOrder: ["c"] }, NOW);
+    expect(steps.map((s) => [s.key, s.kind === "property" ? [] : (s.dues ?? []).map((d) => d.account_id)])).toEqual([["pea", ["pea"]], ["av", ["av"]]]);
   });
-  it("échéance annulée (rien ce mois-ci) : l'étape d'origine, versement régulier compris", () => {
-    expect(refreshedStep(cash(), NOW)).toMatchObject({ regularMonthly: 150, habitualMonthly: 150 });
+
+  it("achat : les parts à la ligne, le reste du montant aux liquidités, PRU frais compris ; le dernier relevé reste affiché", () => {
+    const buy: DueOccurrence = {
+      plan_id: "dca", account_id: "pea", kind: "buy", date: "2026-11-05", amount: 750,
+      proposal: { position_id: "l0", price: 711.81, price_date: "2026-11-05", shares: 1, fees: 1.9, cost: 713.71, remainder: 36.29 },
+    };
+    const s = withDues(pea([25, 4], 130), [{ due: buy, view: buy.proposal }]);
+    expect(s.positions.map((p) => p.shares)).toEqual([26, 4]);
+    expect(s.positions[0].avgCost).toBeCloseTo((25 * 10 + 713.71) / 26, 9);
+    expect([s.lastCash, s.recordedCash]).toEqual([166.29, 130]);
+    // Enregistrer sans rien toucher : liquidités et parts comptent l'achat, rien n'est « versé » en plus.
+    expect(readDraft(s, initialDraft(s), "2026-11-25")).toEqual({ kind: "portfolio", cash: 166.29, contribution: 0, shares: [26, 4] });
+  });
+
+  it("versement (AV) : le montant aux espèces, le versement régulier ne se propose plus en plus", () => {
+    const s = withDues(cash(), [{ due: due("av"), view: due("av").proposal }]);
+    expect(s).toMatchObject({ lastCash: 10150, recordedCash: 10000, regularMonthly: 0, habitualMonthly: 0 });
+    expect(readDraft(s, initialDraft(s), "2026-11-25")).toEqual({ kind: "cash", balance: 10150, contribution: 0 });
+  });
+
+  it("correction illisible : rien n'est compté", () => {
+    expect(withDues(cash(), [{ due: due("av"), view: null }])).toMatchObject({ lastCash: 10000 });
+    expect(withDues(cash(), [])).toEqual(cash());
   });
 });
 

@@ -1,6 +1,6 @@
 import { invoke } from "../invoke-adapter";
 import { ApiError } from "../api-error";
-import type { AssetClass, Entry, Op, OperationRecord, Position, ValuationTarget } from "../types";
+import type { AssetClass, ConfirmItem, Entry, Op, OperationRecord, Position, ValuationTarget } from "../types";
 import type { ToastOptions } from "../components/ui/Toast";
 
 /**
@@ -147,16 +147,20 @@ export interface WriteTarget {
   profileId?: string;
 }
 
-/** Un geste = une requête : `replaces` (étape refaite) est défait dans la même écriture. */
+/** Un geste = une requête : `replaces` (étape refaite) est défait dans la même écriture ;
+ *  `confirms` (échéances du titulaire) sont confirmées avant `ops` (Faire le point). */
 export function applyOps(
   ops: Op[],
-  o: WriteTarget & { replaces?: string[]; expectedCash?: number | null } = {},
+  o: WriteTarget & { replaces?: string[]; expectedCash?: number | null; confirms?: ConfirmItem[] } = {},
 ): Promise<OperationRecord[]> {
   return invoke<OperationRecord[]>("apply_operation", {
     ...(o.profileId ? { profileId: o.profileId } : {}),
     ops: ops.map((op) => localizeOp(op, o.profileId)),
     ...(o.replaces?.length ? { replaces: o.replaces.map((id) => localId(id, o.profileId)) } : {}),
     ...(o.expectedCash != null ? { expectedCash: o.expectedCash } : {}),
+    ...(o.confirms?.length
+      ? { confirms: o.confirms.map(({ profile_id: _p, ...c }) => ({ ...c, plan_id: localId(c.plan_id, o.profileId) })) }
+      : {}),
   });
 }
 

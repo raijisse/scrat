@@ -1621,10 +1621,12 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     },
 
     // --- opérations atomiques
-    apply_operation: ({ profileId, ops, replaces, expectedCash }) => {
+    apply_operation: ({ profileId, ops, replaces, expectedCash, confirms = [] }) => {
       const pid = profileId || current;
       profileData(pid);
-      if (ops.length === 0 && !replaces?.length) throw invalid("Aucune opération");
+      if (ops.length === 0 && !replaces?.length && confirms.length === 0) throw invalid("Aucune opération");
+      const other = confirms.find((c) => c.profile_id && c.profile_id !== pid);
+      if (other) throw invalid(`Échéance d'un autre profil (« ${other.profile_id} ») : une requête par profil`);
       return clone(atomically(() => {
         checkExpectedCash(pid, ops, expectedCash);
         const order = (replaces ?? []).map((id) => {
@@ -1636,7 +1638,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           undoOp(pid, id);
           releaseOccurrence(pid, id);
         }
-        const created = ops.map((op) => applyOp(pid, op, newId()));
+        // Les échéances d'abord (plan_ops.rs::apply_with_confirms), puis le relevé qui les contient.
+        const confirmed = confirms.map((c) => confirmIn(pid, c.plan_id, c.date, c.overrides).operation);
+        const created = [...confirmed, ...ops.map((op) => applyOp(pid, op, newId()))];
         dropPlansOfGoneLines(pid);
         return created;
       }));

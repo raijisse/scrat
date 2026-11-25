@@ -456,8 +456,10 @@ export function applyOperation(
   ops: Op[],
   replaces: string[],
   expectedCash: number | null,
+  /** Échéances confirmées d'abord, dans la même écriture (Faire le point). */
+  confirms: ConfirmItem[] = [],
 ): Promise<OperationRecord[]> {
-  return postJson(`/api/operation/${profile}`, { ops, replaces, expected_cash: expectedCash });
+  return postJson(`/api/operation/${profile}`, { ops, replaces, expected_cash: expectedCash, ...(confirms.length ? { confirms } : {}) });
 }
 
 /** Modifie une opération : défaite puis rejouée sous le même id, en une écriture. */

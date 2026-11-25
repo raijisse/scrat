@@ -1,5 +1,6 @@
 import type {
-  Account, DashboardLoan, EnvelopeSummary, EnvelopeType, Entry, Portfolio, Position, Projection, Property, PropertyUpdate,
+  Account, DashboardLoan, DueOccurrence, EnvelopeSummary, EnvelopeType, Entry, PlanProposal, Portfolio, Position, Projection,
+  Property, PropertyUpdate,
 } from "../../types";
 import { splitScopedId } from "../../ScopeContext";
 import { normalizeLabel } from "../../utils/mergeProfiles";
@@ -24,6 +25,9 @@ export interface PointInput {
   loans?: DashboardLoan[];
   envelopeSummaries?: EnvelopeSummary[];
   projection?: Projection | null;
+  /** Échéances des versements programmés (serveur) : celles du compte, pas
+   *  déjà dans un relevé, sont comptées dans son étape (D1). */
+  dues?: DueOccurrence[];
 }
 
 /** À qui appartient un id : en foyer, préfixé « profil:id » ; sinon le profil affiché. */
@@ -73,7 +77,16 @@ interface StepBase {
   value: number;
 }
 
-export interface CashStep extends StepBase {
+/** Ce qu'un compte attend en plus de son relevé : compté dans la saisie
+ *  pré-remplie, enregistré avec le relevé (Enregistrer). */
+interface Awaited {
+  /** Échéances programmées à confirmer (D1), figées à l'arrivée. */
+  dues?: DueOccurrence[];
+  /** Espèces du dernier relevé, quand `lastCash` compte déjà ce qui est attendu. */
+  recordedCash?: number;
+}
+
+export interface CashStep extends StepBase, Awaited {
   kind: "cash";
   accountId: string;
   localId: string;
@@ -96,7 +109,7 @@ export interface CashStep extends StepBase {
   ceiling?: { plafond: number; basis: "balance" | "deposits"; amount: number } | null;
 }
 
-export interface PortfolioStep extends StepBase {
+export interface PortfolioStep extends StepBase, Awaited {
   kind: "portfolio";
   accountId: string;
   localId: string;
@@ -199,7 +212,11 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
         avgCost: p.avg_cost,
         price: lines.find((l) => l.position.id === p.id)?.current_price ?? null,
       }));
-    const base = { key: a.id, label: a.label, owners: [owner.profileId], lastDate: last, accountId: a.id, localId: owner.localId, profileId: owner.profileId, envelope: a.envelope_type };
+    const dues = (input.dues ?? []).filter((d) => d.account_id === a.id && !d.covered_by);
+    const base = {
+      key: a.id, label: a.label, owners: [owner.profileId], lastDate: last, accountId: a.id, localId: owner.localId, profileId: owner.profileId,
+      envelope: a.envelope_type, ...(dues.length ? { dues } : {}),
+    };
     if (positions.length > 0) {
       return { ...base, kind: "portfolio", lastCash: cash, positions, value: portfolioValue(cash, positions, positions.map((p) => p.shares)) };
     }
@@ -267,6 +284,51 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
     });
   }
   return steps;
+}
+
+// ─── Ce qui est attendu ──────────────────────────────────────────────────────
+
+/** Une échéance de l'étape et la proposition affichée (corrections comprises) ;
+ *  `view` null : correction illisible, rien n'est compté. */
+export interface DueView {
+  due: DueOccurrence;
+  view: PlanProposal | null;
+}
+
+/**
+ * L'étape telle que la saisie la voit, échéances comptées (D1) : un versement
+ * ajoute son montant aux espèces ; un achat, ses parts à la ligne et le reste
+ * du montant aux espèces (PRU frais compris). Enregistrer confirme ces
+ * échéances puis écrit le relevé : « dont versé » ne compte que ce qui s'y
+ * ajoute, l'échéance étant versée par sa propre opération. Un compte au versé
+ * ambigu (AV, PER) ne propose plus son versement régulier : c'est le programme.
+ */
+export function withDues<S extends PointStep>(step: S, views: DueView[]): S {
+  if (step.kind === "property" || views.length === 0) return step;
+  let cash = 0;
+  const bought = new Map<string, { shares: number; cost: number }>();
+  for (const { due, view } of views) {
+    if (!view) continue;
+    const shares = view.shares ?? 0;
+    if (due.kind === "buy" && shares > 0 && view.price != null && view.position_id) {
+      const b = bought.get(view.position_id) ?? { shares: 0, cost: 0 };
+      bought.set(view.position_id, { shares: b.shares + shares, cost: b.cost + view.cost });
+      cash += due.amount - view.cost;
+    } else {
+      cash += due.amount;
+    }
+  }
+  const lastCash = round2(step.lastCash + cash);
+  if (step.kind === "cash") {
+    return { ...step, lastCash, value: lastCash, recordedCash: step.lastCash, regularMonthly: 0, habitualMonthly: 0 };
+  }
+  const positions = step.positions.map((p) => {
+    const b = bought.get(p.id);
+    if (!b) return p;
+    const shares = Math.round((p.shares + b.shares) * 1e6) / 1e6;
+    return { ...p, shares, avgCost: (p.shares * p.avgCost + b.cost) / shares };
+  });
+  return { ...step, lastCash, positions, recordedCash: step.lastCash, value: portfolioValue(lastCash, positions, positions.map((p) => p.shares)) };
 }
 
 // ─── Pré-remplissages ────────────────────────────────────────────────────────

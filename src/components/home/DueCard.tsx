@@ -1,12 +1,11 @@
 import { Fragment, useState, type ReactNode } from "react";
-import type { Account, DueCoverage, DueOccurrence, PlanOverrides, Position, RecurringPlan } from "../../types";
+import type { Account, DueCoverage, DueOccurrence, Position, RecurringPlan } from "../../types";
 import { AmountInput, Badge, Button, Card, CardHeader, IconButton, Money, useToast, type ToastOptions } from "../ui";
 import { OwnerAvatar } from "../patrimoine/AccountCells";
-import { splitScopedId } from "../../ScopeContext";
-import { confirmAllDue, confirmDue, propose, skipDue, unskipDue } from "../../utils/plans";
+import { confirmAllDue, confirmDue, skipDue, unskipDue } from "../../utils/plans";
 import { deleteOp, inputValue, operationError, writtenToast } from "../../utils/operations";
-import { parseAmount } from "../../utils/parseAmount";
 import { fmtDate, fmtNumber } from "../../utils/format";
+import { dueKey, dueReady, dueRow, type DueEdit, type DueField, type DueRow } from "./dueRows";
 import "../patrimoine/patrimoine.css";
 import "./DueCard.css";
 
@@ -17,14 +16,6 @@ import "./DueCard.css";
  * et frais d'un achat se corrigent sur la ligne avant de confirmer. Une
  * échéance déjà dans un relevé (ou avant l'historique des parts) se passe.
  */
-
-type Field = "price" | "shares" | "fees";
-
-interface Edit {
-  open: boolean;
-  /** Ce que l'utilisateur a tapé ; un champ non touché suit la proposition. */
-  typed: Partial<Record<Field, string>>;
-}
 
 interface Props {
   due: DueOccurrence[];
@@ -40,53 +31,20 @@ interface Props {
   onDone: () => void | Promise<void>;
   phone?: boolean;
   className?: string;
+  /**
+   * Étape du point : les échéances sont comptées dans la saisie et confirmées
+   * avec le relevé (Enregistrer). Ni « Confirmer » ni « Tout confirmer » ;
+   * corriger et « Pas cette fois » restent. Les corrections sont tenues par
+   * l'étape (`edits`), qui en tire son pré-rempli.
+   */
+  included?: boolean;
+  edits?: Record<string, DueEdit>;
+  onEdits?: (next: Record<string, DueEdit>) => void;
 }
 
-const key = (d: DueOccurrence) => `${d.plan_id}|${d.date}`;
-
-interface Row {
-  due: DueOccurrence;
-  account?: Account;
-  line?: Position;
-  /** Ce que Confirmer envoie : cours, parts et frais affichés. */
-  sent: PlanOverrides;
-  /** Proposition après corrections ; null : correction invalide. */
-  view: DueOccurrence["proposal"] | null;
-  error: string | null;
-  /** Achat sans cours connu ni saisi : rien à confirmer encore. */
-  needsPrice: boolean;
-  owner?: string;
-}
-
-function rowOf(due: DueOccurrence, edit: Edit | undefined, o: Pick<Props, "accounts" | "positions" | "plans" | "isFoyer">): Row {
-  const account = o.accounts.find((a) => a.id === due.account_id);
-  const plan = o.plans.find((p) => p.id === due.plan_id);
-  const line = due.proposal.position_id ? o.positions.find((p) => p.id === due.proposal.position_id) : undefined;
-  const typed: PlanOverrides = {};
-  for (const f of ["price", "shares", "fees"] as const) {
-    const raw = edit?.typed[f];
-    if (raw != null && raw.trim() !== "") typed[f] = parseAmount(raw);
-  }
-  let view: Row["view"] = due.proposal;
-  let error: string | null = null;
-  if (due.kind === "buy" && plan && account && Object.keys(typed).length > 0) {
-    const p = due.proposal;
-    const close = p.price != null && p.price_date ? { date: p.price_date, price: p.price } : null;
-    try {
-      view = propose(plan, account.envelope_type, close, typed);
-    } catch (e) {
-      view = null;
-      error = (e as Error).message;
-    }
-  }
-  const needsPrice = due.kind === "buy" && view != null && view.price == null && !(view.shares === 0);
-  // Le serveur recalculerait sur son cache du moment (une clôture arrivée
-  // depuis l'affichage) : on envoie ce qui est affiché.
-  const sent = due.kind === "buy" && view?.price != null && view.shares != null
-    ? { price: view.price, shares: view.shares, fees: view.fees }
-    : typed;
-  return { due, account, line, sent, view, error, needsPrice, owner: o.isFoyer ? splitScopedId(due.plan_id)?.profileId : undefined };
-}
+const key = dueKey;
+type Row = DueRow;
+type Field = DueField;
 
 function coveredText(c: DueCoverage): string {
   if (c.kind === "statement" && c.date) return `dans le relevé du ${fmtDate(c.date)}`;
@@ -114,16 +72,20 @@ function details(r: Row, currency: string): ReactNode[] {
   ];
 }
 
-export function DueCard({ due, accounts, positions, plans, currency, isFoyer, disabled, onDone, phone, className }: Props) {
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
+export function DueCard({
+  due, accounts, positions, plans, currency, isFoyer, disabled, onDone, phone, className, included = false, edits: held, onEdits,
+}: Props) {
+  const [own, setOwn] = useState<Record<string, DueEdit>>({});
+  const edits = held ?? own;
+  const setEdits = (f: (e: Record<string, DueEdit>) => Record<string, DueEdit>) => (onEdits ? onEdits(f(edits)) : setOwn(f));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   if (due.length === 0) return null;
 
-  const rows = due.map((d) => rowOf(d, edits[key(d)], { accounts, positions, plans, isFoyer }));
+  const rows = due.map((d) => dueRow(d, edits[key(d)], { accounts, positions, plans, isFoyer }));
   const toConfirm = rows.filter((r) => !r.due.covered_by);
-  const ready = (r: Row) => r.view != null && !r.needsPrice;
+  const ready = dueReady;
   const run = async <T,>(write: () => Promise<T>, said: (result: T) => ToastOptions) => {
     if (busy) return;
     setBusy(true);
@@ -173,7 +135,7 @@ export function DueCard({ due, accounts, positions, plans, currency, isFoyer, di
         ),
     );
 
-  const all = toConfirm.length >= 2 && (
+  const all = !included && toConfirm.length >= 2 && (
     <Button variant="primary" icon="check" disabled={disabled || busy || !toConfirm.every(ready)} onClick={() => void confirmAll()}>
       Tout confirmer
     </Button>
@@ -182,7 +144,7 @@ export function DueCard({ due, accounts, positions, plans, currency, isFoyer, di
   return (
     <Card className={["due-card", phone && "due-card--phone", className].filter(Boolean).join(" ")} aria-busy={busy || undefined}>
       <CardHeader
-        title={<>À confirmer {toConfirm.length > 0 && <Badge variant="soft">{toConfirm.length}</Badge>}</>}
+        title={included ? "Inclus au relevé" : <>À confirmer {toConfirm.length > 0 && <Badge variant="soft">{toConfirm.length}</Badge>}</>}
         action={all || undefined}
       />
       <ul className="due-list">
@@ -197,7 +159,12 @@ export function DueCard({ due, accounts, positions, plans, currency, isFoyer, di
               <div className="due-main">
                 <div className="due-title">
                   {r.owner && <OwnerAvatar profileId={r.owner} size={22} />}
-                  <span>{r.account?.label ?? "Compte"}</span>
+                  {/* Dans l'étape d'un compte, le compte est dit : la ligne nomme le programme. */}
+                  <span>
+                    {included
+                      ? plans.find((p) => p.id === r.due.plan_id)?.label || (r.due.kind === "buy" ? "Achat programmé" : "Versement programmé")
+                      : r.account?.label ?? "Compte"}
+                  </span>
                 </div>
                 <div className="due-detail">
                   {[fmtDate(r.due.date), ...details(r, currency)].map((part, i) => (
@@ -219,7 +186,7 @@ export function DueCard({ due, accounts, positions, plans, currency, isFoyer, di
                 <Button variant="ghost" disabled={disabled || busy} onClick={() => void skipOne(r)}>
                   Pas cette fois
                 </Button>
-                {covered ? (
+                {included ? null : covered ? (
                   // Déjà comptée : rien à confirmer ; la place reste, les montants restent alignés.
                   <span className="due-placeholder" aria-hidden="true">
                     <Button variant="secondary" icon="check" disabled tabIndex={-1}>Confirmer</Button>

@@ -1367,10 +1367,24 @@ fn check_expected_cash(data: &AppData, ops: &[Op], expected: Option<f64>) -> Res
 /// d'abord), puis chaque opération de `ops`. Une seule erreur et rien n'est
 /// écrit. Rend les opérations créées.
 pub fn apply_batch(store: &dyn Store, profile: &str, batch: Batch, today: NaiveDate) -> Result<Vec<Operation>, StorageError> {
-    validate_profile_id(profile)?;
     if batch.ops.is_empty() && batch.replaces.is_empty() {
+        validate_profile_id(profile)?;
         return Err(invalid("Aucune opération"));
     }
+    apply_batch_with(store, profile, batch, today, |_| Ok(Vec::new()))
+}
+
+/// `apply_batch`, avec `first` appliqué dans la même écriture après les
+/// `replaces` et avant `ops` (Faire le point : les échéances confirmées, puis
+/// le relevé qui les contient). Rend les opérations de `first`, puis celles de `ops`.
+pub(crate) fn apply_batch_with(
+    store: &dyn Store,
+    profile: &str,
+    batch: Batch,
+    today: NaiveDate,
+    first: impl FnOnce(&mut Uow<'_>) -> Result<Vec<Operation>, StorageError>,
+) -> Result<Vec<Operation>, StorageError> {
+    validate_profile_id(profile)?;
     write_with(store, |uow| {
         let now = Utc::now();
         check_expected_cash(uow.data(profile)?, &batch.ops, batch.expected_cash)?;
@@ -1386,11 +1400,10 @@ pub fn apply_batch(store: &dyn Store, profile: &str, batch: Batch, today: NaiveD
             undo(uow, profile, id, true)?;
             release_occurrence(uow, profile, id)?;
         }
-        let created = batch
-            .ops
-            .iter()
-            .map(|op| apply_op(uow, profile, Uuid::new_v4().to_string(), op, today, now, None))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut created = first(uow)?;
+        for op in &batch.ops {
+            created.push(apply_op(uow, profile, Uuid::new_v4().to_string(), op, today, now, None)?);
+        }
         drop_plans_of_gone_lines(uow, profile)?;
         Ok(created)
     })

@@ -7,6 +7,7 @@ import type {
   PropertySeen, RecurringPlan,
 } from "../../types";
 import { loanView } from "../../utils/loans";
+import { round2 } from "../../utils/operations";
 import { ApiError } from "../../api-error";
 import camille from "../fixtures/camille.json";
 import sam from "../fixtures/sam.json";
@@ -804,6 +805,27 @@ describe("démo : versements programmés", () => {
     });
     expect(done.map((c) => c.operation.kind)).toEqual(["buy", "deposit"]);
     expect((await all(invoke)).due_occurrences).toEqual([]);
+  });
+
+  // D1, comme plan_ops.rs::apply_with_confirms : le point confirme l'échéance puis écrit le relevé.
+  it("faire le point : l'achat confirmé avec le relevé qui le contient, en une requête ; Annuler défait les deux", async () => {
+    const invoke = withPlans();
+    const before = await all(invoke);
+    const cash = round2(cashOf(before, "pea") + 36.29);
+    const releve = { kind: "releve", account_id: "pea", date: TODAY, balance: cash, contribution: 0, deductible: false };
+    const confirms = [{ plan_id: DCA, date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } }];
+    const created: OperationRecord[] = await invoke("apply_operation", { ops: [releve], confirms });
+    expect(created.map((o) => o.kind)).toEqual(["buy", "releve"]);
+    const d = await all(invoke);
+    expect(sharesOf(d)).toBe(sharesOf(before) + 1);
+    expect(d.due_occurrences!.map((o) => o.plan_id)).toEqual([AV]);
+    await invoke("apply_operation", { ops: [], replaces: created.map((o) => o.id) });
+    const back = await all(invoke);
+    expect(sharesOf(back)).toBe(sharesOf(before));
+    expect(back.due_occurrences!.map((o) => o.plan_id)).toEqual([DCA, AV]);
+    // Une échéance d'un autre profil : refusée, rien d'écrit.
+    await expect(invoke("apply_operation", { ops: [releve], confirms: [{ ...confirms[0], profile_id: "sam" }] })).rejects.toMatchObject({ status: 400 });
+    expect(sharesOf(await all(invoke))).toBe(sharesOf(before));
   });
 
   // Revue lot 5, comme plan_ops.rs : déjà comptée, l'échéance se passe ; « Annuler » la remet.

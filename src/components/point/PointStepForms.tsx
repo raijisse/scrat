@@ -185,7 +185,7 @@ export function CashForm({ step, draft, onDraft, today, currency }: FormProps<Ca
         id={`pt-${step.key}-bal`}
         main
         label={`Solde au ${fmtDate(today)}`}
-        aside={<>{was(step.lastDate)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        aside={<>{was(step.lastDate)} : <Money value={step.recordedCash ?? step.lastCash} decimals={2} currency={currency} /></>}
         value={draft.balance}
         onChange={(raw) => onDraft({ ...draft, balance: raw })}
         inputRef={ref}
@@ -301,7 +301,7 @@ export function PortfolioForm({ step, draft, onDraft, today, currency }: FormPro
         id={`pt-${step.key}-cash`}
         main
         label={`Liquidités au ${fmtDate(today)}`}
-        aside={<>{was(step.lastDate)} : <Money value={step.lastCash} decimals={2} currency={currency} /></>}
+        aside={<>{was(step.lastDate)} : <Money value={step.recordedCash ?? step.lastCash} decimals={2} currency={currency} /></>}
         value={draft.cash}
         onChange={(raw) => onDraft({ ...draft, cash: raw })}
         inputRef={ref}

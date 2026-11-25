@@ -138,7 +138,8 @@ export interface CommandMap {
   // serveur. `profileId` : le titulaire (vue foyer) ; profil courant sinon.
   /** `replaces` : opérations défaites dans la même écriture (étape refaite).
    *  `expectedCash` : espèces vues par le client ; périmées → 409. */
-  apply_operation: { profileId?: string; ops: Op[]; replaces?: string[]; expectedCash?: number | null };
+  /** `confirms` : échéances du même profil confirmées d'abord, dans la même écriture (Faire le point). */
+  apply_operation: { profileId?: string; ops: Op[]; replaces?: string[]; expectedCash?: number | null; confirms?: ConfirmItem[] };
   update_operation: { profileId?: string; operationId: string; op: Op; expectedCash?: number | null };
   delete_operation: { profileId?: string; operationId: string };
 

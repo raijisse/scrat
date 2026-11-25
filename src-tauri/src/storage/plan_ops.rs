@@ -4,7 +4,7 @@
 //! `crate::plans` (pur).
 
 use super::model::{validate_profile_id, AppData, EnvelopeType, Operation, StorageError};
-use super::operations::{apply_in_write, Op};
+use super::operations::{apply_batch, apply_batch_with, apply_in_write, Batch, Op};
 use super::store::{write_with, Store, Uow};
 use crate::plans::{
     close_for, covered_by, due_dates, month_recorded, preset, propose, CoveredKind, FeeModel, OccurrenceStatus,
@@ -265,6 +265,47 @@ pub fn confirm_occurrences(
             .map(|item| {
                 let request = ConfirmRequest { date: item.date, overrides: item.overrides.clone() };
                 confirm_in(uow, item.profile_id.as_deref().unwrap_or(profile), &item.plan_id, &request, prices, today)
+            })
+            .collect()
+    })
+}
+
+/// `POST /api/operation/{profile}` : le lot, et les échéances du même profil
+/// qu'il confirme d'abord (Faire le point : l'achat programmé, puis le relevé
+/// qui le contient — sans quoi le relevé « contiendrait » l'achat et l'achat
+/// serait perdu).
+#[derive(Debug, Clone, Deserialize)]
+pub struct BatchRequest {
+    #[serde(flatten)]
+    pub batch: Batch,
+    #[serde(default)]
+    pub confirms: Vec<ConfirmItem>,
+}
+
+/// Applique `request` en une écriture : `replaces` défaits (une échéance
+/// confirmée par une opération défaite redevient due), puis chaque échéance
+/// de `confirms` confirmée, puis `ops`. Tout ou rien ; rend les opérations
+/// des échéances, puis celles de `ops`.
+pub fn apply_with_confirms(
+    store: &dyn Store,
+    profile: &str,
+    request: BatchRequest,
+    prices: &PriceHistory,
+    today: NaiveDate,
+) -> Result<Vec<Operation>, StorageError> {
+    let BatchRequest { batch, confirms } = request;
+    if confirms.is_empty() {
+        return apply_batch(store, profile, batch, today);
+    }
+    if let Some(other) = confirms.iter().find_map(|c| c.profile_id.as_deref().filter(|p| *p != profile)) {
+        return Err(invalid(format!("Échéance d'un autre profil (« {other} ») : une requête par profil")));
+    }
+    apply_batch_with(store, profile, batch, today, |uow| {
+        confirms
+            .iter()
+            .map(|item| {
+                let request = ConfirmRequest { date: item.date, overrides: item.overrides.clone() };
+                confirm_in(uow, profile, &item.plan_id, &request, prices, today).map(|c| c.operation)
             })
             .collect()
     })
@@ -532,7 +573,107 @@ mod tests {
         a_plan_does_not_outlive_its_line,
         confirm_records_what_was_shown,
         a_skipped_due_date_can_be_put_back,
+        the_point_confirms_the_due_dates_then_writes_the_statement_in_one_write,
+        the_point_redo_and_undo_keep_the_due_dates_and_refusals_write_nothing,
     );
+
+    #[test]
+    fn the_operation_route_reads_its_confirms_beside_the_batch() {
+        let plain: BatchRequest = serde_json::from_str(r#"{"ops":[],"replaces":["o1"],"expected_cash":null}"#).unwrap();
+        assert_eq!((plain.batch.replaces.len(), plain.confirms.len()), (1, 0));
+        let point: BatchRequest = serde_json::from_str(
+            r#"{"ops":[],"confirms":[{"plan_id":"dca","date":"2026-11-05","overrides":{"price":711.81,"shares":1,"fees":1.9}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(point.confirms[0].plan_id, "dca");
+        assert_eq!(point.confirms[0].overrides.shares, Some(1.0));
+    }
+
+    fn releve(balance: f64, contribution: f64) -> Op {
+        Op::Releve { account_id: "pea".into(), date: today(), balance, contribution, deductible: false, positions: vec![] }
+    }
+
+    fn point(s: &dyn Store, confirms: &[(&str, &str)], ops: Vec<Op>, replaces: Vec<String>) -> Result<Vec<Operation>, StorageError> {
+        // Le point envoie ce qu'il affiche : cours, parts et frais de chaque échéance.
+        let shown = Overrides { price: Some(100.0), shares: Some(4.0), fees: Some(1.0) };
+        let request = BatchRequest {
+            batch: Batch { ops, replaces, expected_cash: None },
+            confirms: confirms
+                .iter()
+                .map(|(plan_id, date)| ConfirmItem {
+                    profile_id: None,
+                    plan_id: plan_id.to_string(),
+                    date: d(date),
+                    overrides: shown.clone(),
+                })
+                .collect(),
+        };
+        apply_with_confirms(s, "regis", request, &prices(), today())
+    }
+
+    /// D1 : enregistrer le relevé du point sans avoir touché « Confirmer »
+    /// faisait passer l'achat programmé « dans le relevé » : il disparaissait.
+    /// Le point confirme d'abord les échéances, puis écrit le relevé qui les
+    /// contient, dans la même écriture.
+    fn the_point_confirms_the_due_dates_then_writes_the_statement_in_one_write(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let plan = dca(s);
+        // Deux échéances : 4 parts à 100 € + 1 € de frais chacune, 99 € restent ;
+        // le relevé : 218 € de liquidités, dont 20 € versés en plus.
+        let created = point(s, &[(&plan.id, "2026-09-05"), (&plan.id, "2026-10-05")], vec![releve(218.0, 20.0)], vec![]).unwrap();
+        let kinds: Vec<(OpKind, NaiveDate)> = created.iter().map(|o| (o.kind, o.date)).collect();
+        assert_eq!(kinds, [(OpKind::Buy, d("2026-09-05")), (OpKind::Buy, d("2026-10-05")), (OpKind::Releve, today())]);
+        let data = regis(s);
+        assert_eq!(data.positions.iter().find(|p| p.id == "cw8").unwrap().shares, 18.0, "10 + 2 × 4 parts");
+        assert_eq!(cash(&data, "pea"), 218.0);
+        assert_eq!(data.accounts[0].total_deposits, Some(1020.0), "deux échéances de 500 € et 20 € versés au relevé");
+        let confirmed: Vec<(NaiveDate, Option<&str>)> =
+            data.plan_occurrences.iter().map(|o| (o.date, o.operation_id.as_deref())).collect();
+        assert_eq!(confirmed, [(d("2026-09-05"), Some(created[0].id.as_str())), (d("2026-10-05"), Some(created[1].id.as_str()))]);
+        let left: Vec<NaiveDate> = due(s).into_iter().map(|(_, date)| date).collect();
+        assert_eq!(left, [d("2026-11-05")], "seule novembre, non envoyée, reste (contenue dans le relevé : à passer)");
+    }
+
+    fn the_point_redo_and_undo_keep_the_due_dates_and_refusals_write_nothing(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let plan = dca(s);
+        let before = state(s);
+        let first = point(s, &[(&plan.id, "2026-10-05")], vec![releve(99.0, 0.0)], vec![]).unwrap();
+        let ids = |ops: &[Operation]| ops.iter().map(|o| o.id.clone()).collect::<Vec<_>>();
+
+        // Étape refaite (Retour) : l'ancienne version défaite, l'échéance reconfirmée, une seule fois.
+        let again = point(s, &[(&plan.id, "2026-10-05")], vec![releve(149.0, 50.0)], ids(&first)).unwrap();
+        let data = regis(s);
+        assert_eq!(data.operations.len(), 2);
+        assert_eq!(data.plan_occurrences.len(), 1);
+        assert_eq!(data.plan_occurrences[0].operation_id.as_deref(), Some(again[0].id.as_str()));
+        assert_eq!(cash(&data, "pea"), 149.0);
+
+        // « Annuler » (toast) : une requête défait le relevé et l'achat ; l'échéance revient.
+        point(s, &[], vec![], ids(&again)).unwrap();
+        assert_eq!(state(s), before, "l'état d'avant le point");
+        assert!(due(s).iter().any(|(_, date)| *date == d("2026-10-05")));
+
+        // Refus : rien d'écrit (relevé illisible, échéance déjà réglée, autre profil).
+        let refused = |r: Result<Vec<Operation>, StorageError>| assert!(r.is_err(), "{r:?}");
+        refused(point(s, &[(&plan.id, "2026-10-05")], vec![releve(f64::NAN, 0.0)], vec![]));
+        skip_occurrence(s, "regis", &plan.id, d("2026-09-05"), today()).unwrap();
+        let skipped = state(s);
+        refused(point(s, &[(&plan.id, "2026-09-05")], vec![releve(99.0, 0.0)], vec![]));
+        let other = BatchRequest {
+            batch: Batch { ops: vec![releve(99.0, 0.0)], replaces: vec![], expected_cash: None },
+            confirms: vec![ConfirmItem {
+                profile_id: Some("eva".into()),
+                plan_id: plan.id.clone(),
+                date: d("2026-10-05"),
+                overrides: Overrides::default(),
+            }],
+        };
+        refused(apply_with_confirms(s, "regis", other, &prices(), today()));
+        assert_eq!(state(s), skipped, "refus : rien d'écrit");
+    }
 
     /// Revue lot 5 : un relevé contient les versements d'avant lui ; chaque
     /// échéance proposée se confirme, ou se dit déjà comptée.
