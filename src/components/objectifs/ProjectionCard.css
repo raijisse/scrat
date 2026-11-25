@@ -34,7 +34,7 @@
   height: 10px;
   border: 0;
   border-radius: 3px;
-  background: var(--band-gain);
+  background: var(--violet-tint);
 }
 .proj-headline {
   margin: 0;

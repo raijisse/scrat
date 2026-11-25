@@ -1,11 +1,10 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "../invoke-adapter";
 import type { DashboardLoan, UltimateTarget, NetWorth, Projection, Property, PropertyUpdate } from "../types";
-import { AmountInput, Button, Card, CardHeader, EmptyState, Field, Gauge, Glyph, IconButton, InfoTip, Money, withPct } from "./ui";
-import { PaceExclusionChip, type PaceExclusionItem } from "./PaceExclusionChip";
+import { AmountInput, Button, Card, CardHeader, EmptyState, Field, Gauge, Glyph, IconButton, Money, RichText, withPct } from "./ui";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
-import { goalModel, goalSentence, type GoalModel } from "../utils/objectives";
+import { effortParts, goalModel, goalSentence, type GoalModel } from "../utils/objectives";
 import type { LivretStream } from "../utils/livrets";
 import "./UltimateTargetCard.css";
 
@@ -20,8 +19,8 @@ interface Props {
   livrets?: LivretStream[];
   onTargetSet: () => void;
   currency: string;
-  interestEnabled: boolean;
-  interestRate: number;
+  /** Rendement supposé (null : rythme actuel) ; il se règle sur la carte Projection. */
+  rate: number | null;
   /** Écriture impossible (hors ligne) : les contrôles se désactivent. */
   readOnly?: boolean;
   /** Titre de la carte ; absent quand la page le porte déjà (intercalaire de l'accueil). */
@@ -63,6 +62,16 @@ export function GoalLine({ model, rate, now }: { model: GoalModel; rate: number 
     <p className={`goal-line goal-line--${s.tone}`}>
       <Glyph name={s.tone === "late" || s.tone === "none" ? "alert" : s.tone === "reached" ? "checkc" : "clock"} size={16} />
       <span>{rate ? withPct(s.text, rate, { ratio: true }) : s.text}</span>
+    </p>
+  );
+}
+
+/** Sous la phrase : l'effort mensuel qui tient l'échéance (lot D, P1). `who` : le prénom en foyer. */
+export function GoalEffort({ model, currency, who }: { model: GoalModel; currency: string; who?: string }) {
+  if (!model.effort) return null;
+  return (
+    <p className="goal-effort">
+      <RichText parts={effortParts(model.effort, who)} currency={currency} />
     </p>
   );
 }
@@ -119,22 +128,13 @@ function TargetForm({
  * l'hypothèse de rendement — celle que suit aussi la courbe de projection.
  */
 export function UltimateTargetCard({
-  ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, livrets, onTargetSet, currency, interestEnabled, interestRate, readOnly, title,
+  ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, livrets, onTargetSet, currency, rate, readOnly, title,
 }: Props) {
-  const [interestOn, setInterestOn] = useState(interestEnabled);
-  const [rate, setRate] = useState(interestRate);
   const [editing, setEditing] = useState(false);
   // Suppression en deux temps : le ✕ demande confirmation dans la carte.
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [now] = useState(() => new Date());
-
-  // Re-synchronise sur les props (valeurs persistées) : changer de profil
-  // recharge les données sans remonter la carte.
-  useEffect(() => {
-    setInterestOn(interestEnabled);
-    setRate(interestRate);
-  }, [interestEnabled, interestRate]);
 
   const head = (action?: ReactNode) =>
     title ? <CardHeader title={title} action={action} /> : action ? <div className="goal-head-actions">{action}</div> : null;
@@ -170,14 +170,8 @@ export function UltimateTargetCard({
     );
   }
 
-  const effectiveRate = interestOn && rate > 0 ? rate : null;
+  const effectiveRate = rate && rate > 0 ? rate : null;
   const model = goalModel({ target: ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, rate: effectiveRate, livrets, now });
-  const paceItems: PaceExclusionItem[] = (projection?.per_account ?? []).flatMap((a) =>
-    (a.pace_months ?? []).map((pm) => ({ accountId: a.account_id, pm })),
-  );
-  const persistInterest = (enabled: boolean, r: number) => {
-    void invoke("set_projection_interest", { enabled, rate: r }).then(() => onTargetSet());
-  };
 
   return (
     <Card className="goal-card" data-tour="objectif-lt">
@@ -237,54 +231,9 @@ export function UltimateTargetCard({
         <span className="goal-pct num">{fmtPct(model.pct)}</span>
       </div>
       <Gauge value={model.pct} size={10} label="Progression vers l'objectif long terme" />
-      <GoalLine model={model} rate={effectiveRate} now={now} />
-      <PaceExclusionChip items={paceItems} currency={currency} onChange={onTargetSet} />
-
-      <div className="goal-rate">
-        <span className="goal-switch-line">
-          <label className="goal-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={interestOn}
-              disabled={readOnly}
-              onChange={(e) => {
-                const on = e.target.checked;
-                setInterestOn(on);
-                persistInterest(on, rate);
-              }}
-            />
-            <span className="goal-switch-track" aria-hidden="true" />
-            Rendement supposé
-          </label>
-          <InfoTip
-            label="Rendement supposé"
-            text={
-              interestOn
-                ? livrets?.length
-                  ? "Placements au taux choisi, livrets à leur taux, hors immobilier."
-                  : "Versements capitalisés au taux choisi, hors immobilier."
-                : "Sans : rythme des 12 derniers mois, sans hypothèse de rendement."
-            }
-          />
-        </span>
-        {interestOn && (
-          <span className="goal-slider">
-            <input
-              type="range"
-              aria-label="Rendement annuel supposé des placements"
-              min={0}
-              max={8}
-              step={0.5}
-              value={rate * 100}
-              disabled={readOnly}
-              onChange={(e) => setRate(Number(e.target.value) / 100)}
-              onPointerUp={() => persistInterest(true, rate)}
-              onKeyUp={() => persistInterest(true, rate)}
-            />
-            <span className="goal-slider-val num">{fmtPct(rate, { ratio: true })}/an</span>
-          </span>
-        )}
+      <div className="goal-lines">
+        <GoalLine model={model} rate={effectiveRate} now={now} />
+        <GoalEffort model={model} currency={currency} />
       </div>
       <GoalCheckpoints model={model} currency={currency} />
     </Card>

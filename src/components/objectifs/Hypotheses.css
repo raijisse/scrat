@@ -1,0 +1,161 @@
+/* Hypothèses de la projection (lot D, P4) : une ligne repliée, un panneau. */
+.hyp {
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--bg-soft);
+}
+.hyp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-2);
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.hyp-toggle:hover {
+  color: var(--text-bright);
+}
+.hyp-toggle .ui-glyph {
+  flex: none;
+  color: var(--text-tertiary);
+}
+.hyp-sum {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+}
+.hyp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: 4px 12px 12px;
+}
+.hyp-member {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+.hyp-name {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-strong);
+  color: var(--text-primary);
+}
+.hyp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--sp-4);
+}
+.hyp-label {
+  min-width: 64px;
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+}
+.hyp-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hyp-input {
+  width: 112px;
+}
+.hyp-unit {
+  font-size: var(--fs-2);
+  color: var(--text-secondary);
+}
+.hyp-was {
+  flex-basis: 100%;
+  margin: -4px 0 0;
+}
+
+/* Interrupteur et curseur (venus de la carte objectif). */
+.hyp-switch-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hyp-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.hyp-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.hyp-switch-track {
+  position: relative;
+  width: 36px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--border-strong);
+  transition: background-color var(--d-fast) var(--ease);
+}
+.hyp-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform var(--d-fast) var(--ease);
+}
+.hyp-switch input:checked + .hyp-switch-track {
+  background: var(--violet);
+}
+.hyp-switch input:checked + .hyp-switch-track::after {
+  transform: translateX(14px);
+}
+.hyp-switch input:focus-visible + .hyp-switch-track {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.hyp-switch input:disabled + .hyp-switch-track {
+  opacity: 0.5;
+}
+.hyp-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 180px;
+}
+.hyp-slider input[type="range"] {
+  flex: 1;
+  accent-color: var(--violet);
+}
+.hyp-slider-val {
+  min-width: 64px;
+  text-align: right;
+  font-size: var(--fs-3);
+  color: var(--text-bright);
+}
+
+/* Au doigt : le curseur de rendement a une piste de 44 px de haut. */
+@media (pointer: coarse) {
+  .hyp-slider input[type="range"] {
+    height: var(--tap);
+  }
+}
