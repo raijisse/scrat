@@ -202,8 +202,9 @@ export function jointMonthsToTarget(streams: Omit<ProjectionStreams, "target">[]
 export const RANGE_POINTS = 0.02;
 
 /** « Euros d'aujourd'hui » : la projection divisée par une inflation de 2 %/an,
- *  la cible de stabilité des prix de la BCE (stratégie de politique monétaire,
- *  ecb.europa.eu, revue de 2021, réaffirmée en 2025 ; consultée le 2026-11-25). */
+ *  la cible symétrique à moyen terme de la BCE, réaffirmée par l'évaluation de
+ *  sa stratégie du 30/06/2025 (consultée le 2026-11-25) :
+ *  https://www.ecb.europa.eu/mopo/strategy/strategy-review/ecb.strategyreview202506_strategy_statement.en.html */
 export const INFLATION_RATE = 0.02;
 
 /** Ramène un montant du mois `k` (à venir) en euros d'aujourd'hui. */
