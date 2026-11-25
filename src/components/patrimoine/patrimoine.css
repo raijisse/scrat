@@ -391,6 +391,13 @@
   align-items: flex-end;
   gap: 10px;
 }
+/* CTO : « +X € / −Y € » réalisés dans l'année, sur une ligne si la place le permet. */
+.acct-realized {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+}
 .acct-value {
   font-size: var(--fs-7);
   line-height: 1;

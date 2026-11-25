@@ -27,6 +27,7 @@ import {
   maturityOf, perfViewOf, versedNet, type PerfView,
 } from "../utils/accountRows";
 import { SOCIAL_RATE, avAllowanceOf, exitTaxes, exitTexts, versedUnknown } from "../utils/exitTax";
+import { lossCarryForward, realizedByAccount } from "../utils/realized";
 import { buildOperations, type Operation } from "../utils/accountHistory";
 import { incomeByMonth, lastMonths, yearInterest } from "../utils/livrets";
 import { accountApportsSeries, frenchDay, periodStart } from "../utils/growth";
@@ -308,6 +309,29 @@ export function ComptesDetailPage() {
       sub: `crédités le 31 déc. ${year}`,
       info: "Règle des quinzaines, sur les soldes saisis et le taux en vigueur.",
     });
+  }
+
+  // Compte-titres : ventes et dividendes de l'année (journal), moins-values en report du foyer.
+  if (account.envelope_type === "cto") {
+    const r = realizedByAccount([account], app.operations ?? [], year, app.allPositions).get(id);
+    const carry = lossCarryForward(app.accounts, app.operations ?? [], +year, app.allPositions);
+    if (r || carry > 0) {
+      const subs = [
+        r && r.dividends > 0 && <span key="d">dividendes <Money value={r.dividends} currency={app.currency} /></span>,
+        carry >= 0.5 && <span key="c">report <Money value={-carry} currency={app.currency} signed /></span>,
+      ].filter(Boolean);
+      kpis.push({
+        label: `Réalisé ${year}`,
+        value: (
+          <span className="acct-realized">
+            <Money value={r?.gains ?? 0} currency={app.currency} size="lg" signed />
+            <span aria-hidden="true"> / </span>
+            <Money value={-(r?.losses ?? 0)} currency={app.currency} size="lg" signed />
+          </span>
+        ),
+        sub: subs.length ? <>{subs.flatMap((s, i) => (i ? [" · ", s] : [s]))}</> : undefined,
+      });
+    }
   }
 
   // ── Cartes ──

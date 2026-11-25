@@ -115,10 +115,12 @@ export function DashboardPage() {
         {
           accounts, entries, positions: allPositions, envelope_summaries: envelopeSummaries, maturities,
           ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION, plans,
+          portfolios: app.portfolios, operations: app.operations,
         },
         { today, profiles, profileId: currentProfile },
       ),
-    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile, app.portfolios, app.operations],
   );
   const seenInsights = useSeenInsights();
   useForgetEndedInsights(allInsights, seenInsights);

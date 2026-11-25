@@ -571,6 +571,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
         const p = lineOf(d, op.position_id, accountId);
         checkCoverage(d, accountId, op.date);
         effects.push(changeShares(d, p, op.date, -n));
+        // Une vente garde le PRU : l'effet le note, comme le serveur (plus-value réalisée).
+        effects.push(setAvg(p, p.avg_cost));
         if (!(anchor != null && op.date < anchor)) effects.push(opEntry(d, id, accountId, op.date, 0, false, { delta: round2(n * price) }));
         break;
       }
