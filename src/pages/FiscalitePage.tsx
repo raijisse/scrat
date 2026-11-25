@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, useScope } from "../ScopeContext";
 import { useIsPhone } from "../platform";
@@ -9,7 +10,7 @@ import { fmtNumber, fmtPct } from "../utils/format";
 import { useMoney } from "../utils/money";
 import { useWritesLocked } from "../utils/offline";
 import type { DashboardData, Household } from "../types";
-import { HouseholdModal } from "../components/HouseholdModal";
+import { HouseholdModal, type HouseholdFocus } from "../components/HouseholdModal";
 import { PrivacyToggle } from "../components/PrivacyToggle";
 import { Button, Card, CardHeader, InsightList, PageHeader } from "../components/ui";
 import { CeilingsCard } from "../components/fiscal/CeilingsCard";
@@ -22,7 +23,7 @@ import {
   ceilingRows, deadlines, exitTax, exitTaxByType, householdShares, notOpened,
   perModel, propertyRowLabel, timeline, type FiscalData, type Member,
 } from "../components/fiscal/fiscalModel";
-import { FISCALITE_CARD } from "../components/shell/routes";
+import { FISCALITE_CARD, readFoyerField } from "../components/shell/routes";
 import "../components/fiscal/fiscal.css";
 
 const EMPTY_PROJECTION: DashboardData["projection"] = { per_account: [], total_current: 0, total_target: 0, estimated_target_date: null };
@@ -41,6 +42,8 @@ export function FiscalitePage() {
   const offline = useWritesLocked();
   const money = useMoney();
   const [editing, setEditing] = useState(false);
+  const [focus, setFocus] = useState<HouseholdFocus | undefined>(undefined);
+  const [params, setParams] = useSearchParams();
   const today = todayLocalIso();
   const year = today.slice(0, 4);
 
@@ -100,7 +103,23 @@ export function FiscalitePage() {
     .join(" · ");
 
   // Le foyer est global (pas un profil) : modifiable aussi en vue foyer, pas hors ligne.
-  const openEditor = offline ? undefined : () => setEditing(true);
+  const openEditor = offline ? undefined : () => { setFocus(undefined); setEditing(true); };
+
+  // ?foyer=revenus|plafond&qui= (alertes « À compléter », « Avis d'impôt ») :
+  // la feuille s'ouvre sur le champ ; le paramètre part en replace avant.
+  const asked = readFoyerField(params);
+  useEffect(() => {
+    if (!asked || !everLoaded) return;
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("foyer");
+      next.delete("qui");
+      return next;
+    }, { replace: true });
+    if (offline) return;
+    setFocus({ field: asked.field, profileId: asked.profileId });
+    setEditing(true);
+  }, [asked?.field, asked?.profileId, everLoaded, offline, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const myFoyer = !isFoyer ? foyers.find((h) => h.declarants.some((d) => d.profile_id === profileId)) : undefined;
 
   if (!everLoaded) {
@@ -183,6 +202,7 @@ export function FiscalitePage() {
           profiles={profiles}
           household={household}
           preselect={members.map((m) => m.id)}
+          focus={focus}
           onClose={() => setEditing(false)}
           onSaved={() => void reload()}
         />
