@@ -109,6 +109,70 @@
   color: var(--text-secondary);
 }
 
+/* Revenus attendus (intérêts du 31/12, dividendes) : une puce cochée par
+   revenu, montant modifiable ; décochée, elle s'éteint. */
+.pt-incomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pt-income {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--violet-soft-border);
+  border-radius: var(--r-pill);
+  background: var(--violet-soft-bg);
+  font-size: var(--fs-3);
+  color: var(--text-bright);
+}
+.pt-income--off {
+  background: none;
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+.pt-income-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.pt-income-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--violet);
+}
+.pt-income-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-num);
+}
+.pt-income-amount .amount-input {
+  width: 92px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg-primary);
+  font: inherit;
+  font-size: var(--fs-3);
+  text-align: right;
+  color: inherit;
+}
+.pt-income-amount .amount-input:disabled {
+  opacity: 0.5;
+}
+.pt-income-cur {
+  padding-right: 6px;
+  font-family: var(--font-family);
+  color: var(--text-secondary);
+}
+
 /* Lignes sous le titre de l'intro (répartition du foyer…). Vide : rien. */
 .pt-intro-lines {
   display: flex;

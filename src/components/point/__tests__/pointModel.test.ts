@@ -109,6 +109,11 @@ describe("buildPointSteps", () => {
     expect((steps.find((s) => s.key === "camille:av") as CashStep).ambiguous).toBe(true);
     const jan = buildPointSteps(foyerInput(), FOYER, new Date(2027, 0, 8));
     expect((jan.find((s) => s.key === "camille:livret-a") as CashStep).ambiguous).toBe(true);
+    // S2 : les intérêts confirmés au 31/12 (une saisie ce jour-là) sont dans le solde : plus d'ambiguïté.
+    const paid = foyerInput();
+    paid.entries.push(entry("camille:livret-a", "2026-12-31", 21000));
+    const after = buildPointSteps(paid, FOYER, new Date(2027, 0, 8));
+    expect((after.find((s) => s.key === "camille:livret-a") as CashStep).ambiguous).toBe(false);
   });
 
   it("bien commun : reste à faire tant qu'une des copies n'a pas son relevé du mois, et s'écrit chez chacun", () => {

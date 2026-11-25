@@ -1,6 +1,6 @@
 import type { CommandMap, WebCommand } from "../command-map";
 import type {
-  Account, ConfirmedOccurrence, DailyPoint, DashboardData, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
+  Account, ConfirmedOccurrence, DailyPoint, DashboardData, DividendReceived, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
   PortfolioLine, Position, Profile, Property, PropertyOwner, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
   SearchResult, ShareLink, SimResult,
@@ -47,6 +47,8 @@ export interface DemoSeed {
   plans?: DemoPlan[];
   /** Biens fictifs ajoutés au démarrage, avec leurs relevés (une copie par propriétaire). */
   properties?: DemoProperty[];
+  /** Dividendes estimés ajoutés au démarrage (brut, comme le serveur) ; rendus une fois leur date passée. */
+  dividends?: (DividendReceived & { profile_id: string })[];
 }
 
 /** Sans `start_date`, le plan part de sa dernière date passée : une échéance due à l'ouverture. */
@@ -1241,6 +1243,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   for (const l of seed.loans ?? []) {
     addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
+  for (const { profile_id, ...d } of seed.dividends ?? []) profileData(profile_id).dividends_received.push(d);
   for (const s of seed.plans ?? []) {
     const t = today();
     const [y, m] = [+t.slice(0, 4), +t.slice(5, 7)];
@@ -1284,7 +1287,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     get_all_data: (args) => {
       const pid = args?.profileId ?? current;
       const d = profileData(pid);
-      return clone({ ...d, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
+      // Comme le serveur : un dividende n'est connu qu'une fois sa date passée.
+      const dividends_received = d.dividends_received.filter((x) => x.date <= today());
+      return clone({ ...d, dividends_received, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
     },
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
@@ -1736,10 +1741,19 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       occurrencesOf(pid).splice(at, 1);
       return true;
     },
-    confirm_plan_occurrences: ({ profileId, items }) => {
-      if (items.length === 0) throw invalid("Aucune échéance à confirmer");
+    confirm_plan_occurrences: ({ profileId, items, interest = [] }) => {
+      if (items.length === 0 && interest.length === 0) throw invalid("Aucune échéance à confirmer");
       const pid = profileId || current;
-      return clone(atomically(() => items.map((i) => confirmIn(i.profile_id || pid, i.plan_id, i.date, i.overrides))));
+      return clone(atomically((): ConfirmedOccurrence[] => [
+        ...items.map((i) => confirmIn(i.profile_id || pid, i.plan_id, i.date, i.overrides)),
+        // Intérêts de fin d'année (plan_ops.rs::interest_in) : une opération au 31/12, sur un livret réglementé.
+        ...interest.map((i) => {
+          const owner = i.profile_id || pid;
+          const envelope = accountOf(profileData(owner), i.account_id).envelope_type;
+          if (!["livret_a", "ldds", "lep"].includes(envelope)) throw invalid("Intérêts de fin d'année : un Livret A, un LDDS ou un LEP");
+          return { operation: applyOp(owner, { kind: "interest", account_id: i.account_id, date: `${i.year}-12-31`, amount: i.amount }, newId()) };
+        }),
+      ]));
     },
 
     // --- fiscalité et foyer (le foyer est commun à l'instance)

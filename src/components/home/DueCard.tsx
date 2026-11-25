@@ -3,7 +3,10 @@ import type { Account, DueCoverage, DueOccurrence, Position, RecurringPlan } fro
 import { AmountInput, Badge, Button, Card, CardHeader, IconButton, Money, useToast, type ToastOptions } from "../ui";
 import { OwnerAvatar } from "../patrimoine/AccountCells";
 import { confirmAllDue, confirmDue, skipDue, unskipDue } from "../../utils/plans";
-import { deleteOp, inputValue, operationError, writtenToast } from "../../utils/operations";
+import { applyOps, cashOp, deleteOp, inputValue, operationError, writtenToast } from "../../utils/operations";
+import { parseAmount } from "../../utils/parseAmount";
+import { splitScopedId } from "../../ScopeContext";
+import type { InterestDue } from "../../utils/interestDues";
 import { fmtDate, fmtNumber } from "../../utils/format";
 import { dueKey, dueReady, dueRow, type DueEdit, type DueField, type DueRow } from "./dueRows";
 import { useDeviceOwner } from "../../utils/seenInsights";
@@ -41,6 +44,18 @@ interface Props {
   included?: boolean;
   edits?: Record<string, DueEdit>;
   onEdits?: (next: Record<string, DueEdit>) => void;
+  /** Intérêts de l'année passée des livrets, à écrire au 31/12 (S2, accueil). */
+  interest?: InterestDue[];
+}
+
+/** Une ligne d'intérêts : l'estimation, ou le chiffre de la banque tapé. */
+interface YearRow {
+  due: InterestDue;
+  account?: Account;
+  owner?: string;
+  amount: number;
+  /** Montant tapé (chiffre de la banque) : plus d'« ≈ ». */
+  typed: boolean;
 }
 
 const key = dueKey;
@@ -75,6 +90,7 @@ function details(r: Row, currency: string): ReactNode[] {
 
 export function DueCard({
   due, accounts, positions, plans, currency, isFoyer, disabled, onDone, phone, className, included = false, edits: held, onEdits,
+  interest = [],
 }: Props) {
   const [own, setOwn] = useState<Record<string, DueEdit>>({});
   const edits = held ?? own;
@@ -83,13 +99,27 @@ export function DueCard({
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const { owner: me } = useDeviceOwner();
-  if (due.length === 0) return null;
+  // Intérêts : montant tapé (chiffre de la banque), et la correction ouverte.
+  const [years, setYears] = useState<Record<string, { open: boolean; raw?: string }>>({});
+  if (due.length === 0 && interest.length === 0) return null;
 
   // Foyer : les échéances de la personne de l'appareil d'abord (C2), chacune dans l'ordre des dates.
   const mine = (r: Row) => (r.owner && r.owner !== me ? 1 : 0);
   const rows = due.map((d) => dueRow(d, edits[key(d)], { accounts, positions, plans, isFoyer })).sort((a, b) => mine(a) - mine(b));
   const toConfirm = rows.filter((r) => !r.due.covered_by);
   const ready = dueReady;
+  const yearRows: YearRow[] = interest
+    .map((i) => {
+      const raw = years[i.key]?.raw;
+      const typed = raw != null && raw.trim() !== "";
+      return {
+        due: i, account: accounts.find((a) => a.id === i.accountId), owner: isFoyer ? splitScopedId(i.accountId)?.profileId : undefined,
+        amount: typed ? parseAmount(raw) : i.amount, typed,
+      };
+    })
+    .sort((a, b) => (a.owner && a.owner !== me ? 1 : 0) - (b.owner && b.owner !== me ? 1 : 0));
+  const yearReady = (y: YearRow) => Number.isFinite(y.amount) && y.amount > 0;
+  const count = toConfirm.length + yearRows.length;
   const run = async <T,>(write: () => Promise<T>, said: (result: T) => ToastOptions) => {
     if (busy) return;
     setBusy(true);
@@ -109,7 +139,7 @@ export function DueCard({
       setBusy(false);
     }
   };
-  const target = (r: Row) => (r.owner ? { profileId: r.owner } : {});
+  const target = (r: Pick<Row, "owner">) => (r.owner ? { profileId: r.owner } : {});
   const toggle = (k: string) => setEdits((e) => ({ ...e, [k]: { open: !e[k]?.open, typed: e[k]?.typed ?? {} } }));
   const type = (k: string, f: Field, raw: string) =>
     setEdits((e) => ({ ...e, [k]: { open: true, typed: { ...e[k]?.typed, [f]: raw } } }));
@@ -125,22 +155,36 @@ export function DueCard({
       () => skipDue(r.due, target(r)),
       () => writtenToast(`${when(r)} passée`, () => unskipDue(r.due, target(r)), onDone),
     );
+  const confirmYear = (y: YearRow) =>
+    run(
+      () => applyOps([cashOp("interets", { accountId: y.due.accountId, date: y.due.date, amount: y.amount })], target(y)),
+      (done) => writtenToast(`Intérêts ${y.due.year} confirmés`, () => deleteOp(done[0].id, target(y)), onDone),
+    );
   const confirmAll = () =>
     run(
-      () => confirmAllDue(toConfirm.map((r) => ({ due: r.due, overrides: r.sent, profileId: r.owner }))),
+      () => confirmAllDue(
+        toConfirm.map((r) => ({ due: r.due, overrides: r.sent, profileId: r.owner })),
+        yearRows.map((y) => ({ accountId: y.due.accountId, year: y.due.year, amount: y.amount, profileId: y.owner })),
+      ),
       (done) =>
         writtenToast(
-          `${toConfirm.length} échéances confirmées`,
+          `${count} échéances confirmées`,
           async () => {
-            // Les confirmées reviennent dans l'ordre des lignes envoyées.
-            for (const [i, c] of [...done.entries()].reverse()) await deleteOp(c.operation.id, target(toConfirm[i]));
+            // Les confirmées reviennent dans l'ordre envoyé : les échéances, puis les intérêts.
+            const sent = [...toConfirm, ...yearRows];
+            for (const [i, c] of [...done.entries()].reverse()) await deleteOp(c.operation.id, target(sent[i]));
           },
           onDone,
         ),
     );
 
-  const all = !included && toConfirm.length >= 2 && (
-    <Button variant="primary" icon="check" disabled={disabled || busy || !toConfirm.every(ready)} onClick={() => void confirmAll()}>
+  const all = !included && count >= 2 && (
+    <Button
+      variant="primary"
+      icon="check"
+      disabled={disabled || busy || !toConfirm.every(ready) || !yearRows.every(yearReady)}
+      onClick={() => void confirmAll()}
+    >
       Tout confirmer
     </Button>
   );
@@ -148,10 +192,60 @@ export function DueCard({
   return (
     <Card className={["due-card", phone && "due-card--phone", className].filter(Boolean).join(" ")} aria-busy={busy || undefined}>
       <CardHeader
-        title={included ? "Inclus au relevé" : <>À confirmer {toConfirm.length > 0 && <Badge variant="soft">{toConfirm.length}</Badge>}</>}
+        title={included ? "Inclus au relevé" : <>À confirmer {count > 0 && <Badge variant="soft">{count}</Badge>}</>}
         action={all || undefined}
       />
       <ul className="due-list">
+        {yearRows.map((y) => {
+          const k = y.due.key;
+          const open = !!years[k]?.open;
+          return (
+            <li key={k} className={open ? "due-row due-row--open" : "due-row"}>
+              <div className="due-main">
+                <div className="due-title">
+                  {y.owner && <OwnerAvatar profileId={y.owner} size={22} />}
+                  <span>{y.account?.label ?? "Livret"}</span>
+                </div>
+                <div className="due-detail">
+                  <span>{fmtDate(y.due.date)}</span> · <span>Intérêts {y.due.year}</span>
+                </div>
+              </div>
+              <span className="due-amount">
+                {!y.typed && <span className="due-approx">≈ </span>}
+                {Number.isFinite(y.amount) ? <Money value={y.amount} currency={currency} decimals={2} /> : "—"}
+              </span>
+              <div className="due-actions">
+                <IconButton
+                  icon="pencil"
+                  variant="ghost"
+                  label="Corriger le montant"
+                  pressed={open}
+                  onClick={() => setYears((e) => ({ ...e, [k]: { ...e[k], open: !e[k]?.open } }))}
+                />
+                {/* Pas de « Pas cette fois » : le prochain relevé les contiendra. La place reste. */}
+                <span className="due-placeholder" aria-hidden="true">
+                  <Button variant="ghost" disabled tabIndex={-1}>Pas cette fois</Button>
+                </span>
+                <Button variant="secondary" icon="check" disabled={disabled || busy || !yearReady(y)} onClick={() => void confirmYear(y)}>
+                  Confirmer
+                </Button>
+              </div>
+              {open && (
+                <div className="due-edit">
+                  <label className="pat-field">
+                    <span>Montant</span>
+                    <AmountInput
+                      className="ui-input"
+                      value={years[k]?.raw ?? inputValue(y.due.amount, 2)}
+                      onChange={(raw) => setYears((e) => ({ ...e, [k]: { open: true, raw } }))}
+                      data-autofocus
+                    />
+                  </label>
+                </div>
+              )}
+            </li>
+          );
+        })}
         {rows.map((r) => {
           const k = key(r.due);
           const edit = edits[k];

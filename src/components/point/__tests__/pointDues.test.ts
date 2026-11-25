@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Account, DueOccurrence } from "../../../types";
-import { buildPointSteps, withDues, type CashStep, type PortfolioStep } from "../pointModel";
+import { awaitedDividends, buildPointSteps, withDues, withIncome, type CashStep, type PortfolioStep } from "../pointModel";
 import { initialDraft, readDraft, type StepDraft } from "../PointStepForms";
 import { rebaseDraft } from "../pointDues";
 
@@ -87,5 +87,50 @@ describe("rebaseDraft", () => {
     const next = rebaseDraft(old, fresh, draft) as Extract<StepDraft, { kind: "portfolio" }>;
     const now = initialDraft(fresh) as Extract<StepDraft, { kind: "portfolio" }>;
     expect(next).toEqual({ ...now, open: true, shares: [now.shares[0], "7"] });
+  });
+});
+
+describe("S4 : les dividendes non saisis, reconnus dans le point", () => {
+  const cto = { id: "cto", envelope_type: "cto" as const };
+  const releve = (date: string) => ({ id: `r@${date}`, account_id: "cto", date, balance: 75, contribution: 0 });
+  const div = (date: string, amount = 22.5) => ({ account_id: "cto", ticker: "MC.PA", date, amount });
+
+  it("depuis le dernier relevé, net du PFU sur un CTO : « Dividende MC.PA · 15,44 € net »", () => {
+    const got = awaitedDividends(cto, { entries: [releve("2026-10-03")], dividends: [div("2026-04-28"), div("2026-11-04"), div("2026-12-02")] }, "2026-11-25");
+    expect(got).toEqual([{ key: "dividende:cto:MC.PA:2026-11-04", kind: "dividend", label: "Dividende MC.PA", date: "2026-11-04", amount: 15.44 }]);
+    // PEA : le brut arrive sur le compte.
+    expect(awaitedDividends({ id: "cto", envelope_type: "pea" }, { entries: [releve("2026-10-03")], dividends: [div("2026-11-04")] }, "2026-11-25")[0].amount).toBe(22.5);
+  });
+
+  it("déjà saisi (bouton « Dividende ») : rien ; un seul saisi pour deux attendus : le second reste", () => {
+    const op = (id: string, date: string) => ({ id, kind: "dividend" as const, date, account_id: "cto" });
+    const input = { entries: [releve("2026-10-03")], dividends: [div("2026-11-04")] };
+    expect(awaitedDividends(cto, { ...input, operations: [op("d1", "2026-11-06")] }, "2026-11-25")).toEqual([]);
+    const two = { entries: [releve("2026-10-03")], dividends: [div("2026-10-20", 10), div("2026-11-04")], operations: [op("d1", "2026-10-22")] };
+    expect(awaitedDividends(cto, two, "2026-11-25").map((d) => d.date)).toEqual(["2026-11-04"]);
+    // Jamais relevé : pas de point de départ, rien.
+    expect(awaitedDividends(cto, { entries: [], dividends: [div("2026-11-04")] }, "2026-11-25")).toEqual([]);
+  });
+
+  it("coché, il est compté dans les liquidités : le versé n'en compte rien ; décoché, il redevient du versé", () => {
+    const item = { key: "d", kind: "dividend" as const, label: "Dividende MC.PA", date: "2026-11-04", amount: 15.44 };
+    const step = { ...pea([3], 75), income: [item] };
+    const on = withIncome(step, [{ item, amount: 15.44 }]);
+    expect([on.lastCash, on.recordedCash]).toEqual([90.44, 75]);
+    expect(readDraft(on, { ...initialDraft(on), cash: "90,44" } as StepDraft, "2026-11-25")).toMatchObject({ contribution: 0 });
+    const off = withIncome(step, [{ item, amount: null }]);
+    expect(readDraft(off, { ...initialDraft(off), cash: "90,44" } as StepDraft, "2026-11-25")).toMatchObject({ contribution: 15.44 });
+  });
+});
+
+describe("S2 : les intérêts du 31/12 dans l'étape du livret", () => {
+  it("comptés, l'écart n'est plus ambigu : tout le reste est versé ; décochés, rien n'est pris pour un versement", () => {
+    const item = { key: "i", kind: "interest" as const, label: "Intérêts 2026", date: "2026-12-31", amount: 259.12 };
+    const lep = cash({ envelope: "lep", valuation: "livrets", lastDate: "2026-10-03", lastCash: 10300, ambiguous: true, regularMonthly: 0, habitualMonthly: 0 });
+    const on = withIncome({ ...lep, income: [item] }, [{ item, amount: 259.12 }]);
+    expect(on).toMatchObject({ lastCash: 10559.12, recordedCash: 10300, ambiguous: false });
+    expect(readDraft(on, { ...initialDraft(on), balance: "10 659,12" } as StepDraft, "2027-01-05")).toEqual({ kind: "cash", balance: 10659.12, contribution: 100 });
+    const off = withIncome({ ...lep, income: [item] }, [{ item, amount: null }]);
+    expect(readDraft(off, { ...initialDraft(off), balance: "10 659,12" } as StepDraft, "2027-01-05")).toMatchObject({ contribution: 0 });
   });
 });

@@ -603,9 +603,19 @@ export interface ConfirmItem {
   overrides?: PlanOverrides;
 }
 
+/** Une échéance confirmée et son opération ; des intérêts de fin d'année
+ *  (« Tout confirmer ») n'ont que leur opération. */
 export interface ConfirmedOccurrence {
-  occurrence: PlanOccurrence;
+  occurrence?: PlanOccurrence;
   operation: OperationRecord;
+}
+
+/** Intérêts d'un livret réglementé pour l'année `year`, écrits au 31/12 (S2). */
+export interface InterestItem {
+  profile_id?: string;
+  account_id: string;
+  year: number;
+  amount: number;
 }
 
 // ─── Opérations atomiques (src-tauri/src/storage/operations.rs) ──────────────

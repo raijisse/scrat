@@ -2,7 +2,11 @@ import type {
   Account, DashboardLoan, DueOccurrence, EnvelopeSummary, EnvelopeType, Entry, PlanProposal, Portfolio, Position, Projection,
   Property, PropertyUpdate,
 } from "../../types";
+import type { DividendReceived, OperationRecord } from "../../types";
 import { splitScopedId } from "../../ScopeContext";
+import type { InterestDue } from "../../utils/interestDues";
+import { PFU_RATE } from "../../utils/exitTax";
+import { statementDays } from "../../utils/operations";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { localIsoDate } from "../../utils/dates";
 import { lastCash } from "../../utils/cash";
@@ -28,6 +32,12 @@ export interface PointInput {
   /** Échéances des versements programmés (serveur) : celles du compte, pas
    *  déjà dans un relevé, sont comptées dans son étape (D1). */
   dues?: DueOccurrence[];
+  /** Intérêts de l'année passée des livrets, à confirmer dès janvier (S2). */
+  interest?: InterestDue[];
+  /** Dividendes estimés par le serveur (brut, ligne × date de détachement) (S4). */
+  dividends?: DividendReceived[];
+  /** Journal : un dividende déjà saisi ne se propose pas (S4). */
+  operations?: Pick<OperationRecord, "id" | "kind" | "date" | "account_id">[];
 }
 
 /** À qui appartient un id : en foyer, préfixé « profil:id » ; sinon le profil affiché. */
@@ -102,6 +112,8 @@ interface StepBase {
 interface Awaited {
   /** Échéances programmées à confirmer (D1), figées à l'arrivée. */
   dues?: DueOccurrence[];
+  /** Intérêts (S2), dividendes (S4) arrivés depuis le dernier relevé, non saisis. */
+  income?: AwaitedIncome[];
   /** Espèces du dernier relevé, quand `lastCash` compte déjà ce qui est attendu. */
   recordedCash?: number;
 }
@@ -240,12 +252,20 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
       envelope: a.envelope_type, ...(dues.length ? { dues } : {}),
     };
     if (positions.length > 0) {
-      return { ...base, kind: "portfolio", lastCash: cash, positions, value: portfolioValue(cash, positions, positions.map((p) => p.shares)) };
+      const dividends = awaitedDividends(a, input, today);
+      return {
+        ...base, kind: "portfolio", lastCash: cash, positions, value: portfolioValue(cash, positions, positions.map((p) => p.shares)),
+        ...(dividends.length ? { income: dividends } : {}),
+      };
     }
     const valuation = valuationKind(a);
     const ceiling = input.envelopeSummaries?.find((e) => e.account_id === a.id && e.plafond != null);
+    const interest: AwaitedIncome[] = (input.interest ?? [])
+      .filter((i) => i.accountId === a.id)
+      .map((i) => ({ key: i.key, kind: "interest", label: `Intérêts ${i.year}`, date: i.date, amount: i.amount }));
     return {
       ...base,
+      ...(interest.length ? { income: interest } : {}),
       kind: "cash",
       valuation,
       lastCash: cash,
@@ -310,6 +330,91 @@ export function buildPointSteps(input: PointInput, ctx: OwnerCtx, now: Date, all
 
 // ─── Ce qui est attendu ──────────────────────────────────────────────────────
 
+/** Un revenu arrivé depuis le dernier relevé et pas encore saisi : intérêts
+ *  du 31/12 d'un livret (S2), dividende d'une ligne (S4). Coché, il est compté
+ *  dans la saisie et enregistré avant le relevé (une opération Intérêts ou
+ *  Dividende) ; son montant se corrige. */
+export interface AwaitedIncome {
+  key: string;
+  kind: "interest" | "dividend";
+  /** « Intérêts 2026 », « Dividende MC.PA ». */
+  label: string;
+  /** Jour de l'opération : le 31/12, ou la date de détachement. */
+  date: string;
+  /** Proposé, au centime : l'estimation (intérêts), le net (dividende). */
+  amount: number;
+}
+
+/** Enveloppes dont la banque prélève le PFU sur un dividende (12,8 % + PS) :
+ *  ce qui arrive sur le compte est le net. PEA, PEA-PME : le brut. */
+const DIVIDEND_TAXED: EnvelopeType[] = ["cto", "other"];
+
+/** Le net au centime, calculé en centimes et millièmes (22,50 × 0,686 = 15,435 → 15,44 € ; en
+ *  flottants, 15,434999… s'arrondirait à 15,43). */
+function netDividend(gross: number, rate: number): number {
+  return Math.round((Math.round(gross * 100) * Math.round(rate * 1000)) / 1000) / 100;
+}
+
+/** Un dividende saisi peut tomber quelques jours avant la date de détachement estimée. */
+const DIVIDEND_SLACK_DAYS = 10;
+
+/**
+ * Les dividendes estimés par le serveur depuis le dernier relevé du compte
+ * (date de détachement après lui, jusqu'à aujourd'hui), sauf ceux déjà saisis
+ * (bouton « Dividende » de la fiche : une opération Dividende du compte, au
+ * plus tôt quelques jours avant la date). Montant net : PFU déduit sur un CTO.
+ */
+export function awaitedDividends(
+  account: Pick<Account, "id" | "envelope_type">,
+  input: Pick<PointInput, "dividends" | "operations" | "entries">,
+  today: string,
+): AwaitedIncome[] {
+  const operations = input.operations ?? [];
+  const days = statementDays(account.id, input.entries, operations);
+  const anchor = days[days.length - 1];
+  if (!anchor) return [];
+  const expected = (input.dividends ?? [])
+    .filter((d) => d.account_id === account.id && d.date > anchor && d.date <= today && d.amount > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const recorded = operations.filter((o) => o.kind === "dividend" && o.account_id === account.id);
+  const used = new Set<string>();
+  const net = DIVIDEND_TAXED.includes(account.envelope_type) ? 1 - PFU_RATE : 1;
+  const out: AwaitedIncome[] = [];
+  for (const d of expected) {
+    const earliest = localIsoDate(new Date(+d.date.slice(0, 4), +d.date.slice(5, 7) - 1, +d.date.slice(8, 10) - DIVIDEND_SLACK_DAYS));
+    const match = recorded.find((o) => !used.has(o.id) && o.date >= earliest);
+    if (match) {
+      used.add(match.id);
+      continue;
+    }
+    out.push({ key: `dividende:${account.id}:${d.ticker}:${d.date}`, kind: "dividend", label: `Dividende ${d.ticker}`, date: d.date, amount: netDividend(d.amount, net) });
+  }
+  return out;
+}
+
+/** Un revenu attendu tel que choisi : `amount` null s'il est décoché (ou illisible). */
+export interface IncomeView {
+  item: AwaitedIncome;
+  amount: number | null;
+}
+
+/**
+ * L'étape avec ses revenus cochés comptés : les espèces les contiennent, donc
+ * « dont versé » ne les prend pas pour un versement ; un livret dont les
+ * intérêts sont comptés n'a plus d'écart ambigu (tout le reste est versé).
+ */
+export function withIncome<S extends PointStep>(step: S, views: IncomeView[]): S {
+  if (step.kind === "property" || views.length === 0) return step;
+  const counted = views.filter((v) => v.amount != null);
+  const lastCash = round2(counted.reduce((t, v) => t + (v.amount ?? 0), step.lastCash));
+  const recordedCash = step.recordedCash ?? step.lastCash;
+  if (step.kind === "cash") {
+    const interest = counted.some((v) => v.item.kind === "interest");
+    return { ...step, lastCash, value: lastCash, recordedCash, ...(interest ? { ambiguous: false } : {}) };
+  }
+  return { ...step, lastCash, recordedCash, value: portfolioValue(lastCash, step.positions, step.positions.map((p) => p.shares)) };
+}
+
 /** Une échéance de l'étape et la proposition affichée (corrections comprises) ;
  *  `view` null : correction illisible, rien n'est compté. */
 export interface DueView {
@@ -357,12 +462,14 @@ export function withDues<S extends PointStep>(step: S, views: DueView[]): S {
 
 /**
  * L'écart d'un compte sans positions peut-il contenir des intérêts ou de
- * l'effet marché ? AV, PER, PEE, crypto, et un livret relevé avant le 1er
- * janvier (ses intérêts y sont crédités). Même règle dans « Mettre à jour ».
+ * l'effet marché ? AV, PER, PEE, crypto, et un livret relevé avant le 31
+ * décembre de l'an passé (ses intérêts, versés ce jour-là, sont dans
+ * l'écart) ; une saisie du 31/12 (les intérêts confirmés, S2) les contient.
+ * Même règle dans « Mettre à jour ».
  */
 export function cashGapAmbiguous(valuation: ValuationKind, last: string | null, today: string): boolean {
-  const yearStart = `${today.slice(0, 4)}-01-01`;
-  return valuation === "placements" || valuation === "crypto" || (valuation === "livrets" && last !== null && last < yearStart);
+  const paid = `${+today.slice(0, 4) - 1}-12-31`;
+  return valuation === "placements" || valuation === "crypto" || (valuation === "livrets" && last !== null && last < paid);
 }
 
 /** Ce que « dont versé » lit d'un compte sans positions (étape du point ou « Mettre à jour »). */

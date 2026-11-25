@@ -32,6 +32,7 @@ import {
 import { buildInsights, unseenInsights } from "../utils/alerts";
 import { useForgetEndedInsights, useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
+import { interestDues } from "../utils/interestDues";
 import {
   apportsSeries,
   decompose,
@@ -259,6 +260,7 @@ export function DashboardPage() {
   const dueCard = !reader && (
     <DueCard
       due={dueOccurrences}
+      interest={interestDues({ accounts, entries, operations: app.operations ?? [] }, today)}
       accounts={accounts}
       positions={allPositions}
       plans={plans}

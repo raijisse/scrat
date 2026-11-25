@@ -1,4 +1,4 @@
-import type { Account, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
+import type { Account, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, InterestItem, Entry, Household, InsuranceFields, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -564,8 +564,8 @@ export function unskipPlanOccurrence(profile: string, planId: string, date: stri
 }
 
 /** « Tout confirmer » : les échéances en une écriture, tout ou rien. */
-export function confirmPlanOccurrences(profile: string, items: ConfirmItem[]): Promise<ConfirmedOccurrence[]> {
-  return postJson(`/api/plan-confirmations/${profile}`, { items });
+export function confirmPlanOccurrences(profile: string, items: ConfirmItem[], interest: InterestItem[] = []): Promise<ConfirmedOccurrence[]> {
+  return postJson(`/api/plan-confirmations/${profile}`, { items, ...(interest.length ? { interest } : {}) });
 }
 
 export function setHousehold(household: Household): Promise<boolean> {

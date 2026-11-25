@@ -49,10 +49,12 @@ pub struct SkipRequest {
     pub date: NaiveDate,
 }
 
-/// Une échéance confirmée et l'opération qu'elle a enregistrée.
+/// Une échéance confirmée et l'opération qu'elle a enregistrée. Les intérêts
+/// de fin d'année de « Tout confirmer » n'ont que leur opération.
 #[derive(Debug, Clone, Serialize)]
 pub struct Confirmed {
-    pub occurrence: PlanOccurrence,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<PlanOccurrence>,
     pub operation: Operation,
 }
 
@@ -233,10 +235,36 @@ pub struct ConfirmItem {
     pub overrides: Overrides,
 }
 
+/// Les intérêts d'un livret réglementé pour l'année `year`, versés le 31/12
+/// (« À confirmer » dès le 1er janvier, S2) : `amount` = l'estimation à la
+/// quinzaine, ou le chiffre de la banque. `profile_id` absent = la route.
+#[derive(Debug, Clone, Deserialize)]
+pub struct InterestItem {
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    pub account_id: String,
+    pub year: i32,
+    pub amount: f64,
+}
+
 /// `POST /api/plan-confirmations/{profile}`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ConfirmBatch {
     pub items: Vec<ConfirmItem>,
+    #[serde(default)]
+    pub interest: Vec<InterestItem>,
+}
+
+/// Les intérêts `item` : une opération Intérêts au 31/12 de l'année, sur un
+/// livret réglementé (Livret A, LDDS, LEP), dans l'écriture en cours.
+fn interest_in(uow: &mut Uow<'_>, profile: &str, item: &InterestItem, today: NaiveDate) -> Result<Confirmed, StorageError> {
+    let envelope = envelope_of(uow.data(profile)?, &item.account_id)?;
+    if !matches!(envelope, EnvelopeType::LivretA | EnvelopeType::Ldds | EnvelopeType::Lep) {
+        return Err(invalid("Intérêts de fin d'année : un Livret A, un LDDS ou un LEP"));
+    }
+    let date = NaiveDate::from_ymd_opt(item.year, 12, 31).ok_or_else(|| invalid("Année invalide"))?;
+    let op = Op::Interest { account_id: item.account_id.clone(), date, amount: item.amount };
+    Ok(Confirmed { occurrence: None, operation: apply_in_write(uow, profile, &op, today)? })
 }
 
 /// « Tout confirmer » : chaque échéance comme `confirm_occurrence`, toutes
@@ -250,23 +278,23 @@ pub fn confirm_occurrences(
     today: NaiveDate,
 ) -> Result<Vec<Confirmed>, StorageError> {
     validate_profile_id(profile)?;
-    if batch.items.is_empty() {
+    if batch.items.is_empty() && batch.interest.is_empty() {
         return Err(invalid("Aucune échéance à confirmer"));
     }
-    for item in &batch.items {
-        if let Some(p) = item.profile_id.as_deref() {
-            validate_profile_id(p)?;
-        }
+    let routed = batch.items.iter().map(|i| &i.profile_id).chain(batch.interest.iter().map(|i| &i.profile_id));
+    for p in routed.flatten() {
+        validate_profile_id(p)?;
     }
     write_with(store, |uow| {
-        batch
-            .items
-            .iter()
-            .map(|item| {
-                let request = ConfirmRequest { date: item.date, overrides: item.overrides.clone() };
-                confirm_in(uow, item.profile_id.as_deref().unwrap_or(profile), &item.plan_id, &request, prices, today)
-            })
-            .collect()
+        let mut done = Vec::new();
+        for item in &batch.items {
+            let request = ConfirmRequest { date: item.date, overrides: item.overrides.clone() };
+            done.push(confirm_in(uow, item.profile_id.as_deref().unwrap_or(profile), &item.plan_id, &request, prices, today)?);
+        }
+        for item in &batch.interest {
+            done.push(interest_in(uow, item.profile_id.as_deref().unwrap_or(profile), item, today)?);
+        }
+        Ok(done)
     })
 }
 
@@ -373,7 +401,7 @@ fn confirm_in(
         operation_id: Some(operation.id.clone()),
     };
     uow.data_mut(profile)?.plan_occurrences.push(occurrence.clone());
-    Ok(Confirmed { occurrence, operation })
+    Ok(Confirmed { occurrence: Some(occurrence), operation })
 }
 
 /// « Pas cette fois » : l'échéance `date` est enregistrée comme passée.
@@ -566,6 +594,7 @@ mod tests {
         invalid_plans_are_refused_and_write_nothing,
         deleting_a_plan_its_account_or_its_line_drops_its_occurrences_only,
         confirming_all_is_one_write_across_profiles_and_all_or_nothing,
+        confirming_all_writes_last_year_interest_on_the_31st_of_december,
         due_dates_inside_a_statement_are_flagged_and_only_skipped,
         a_statement_on_the_due_day_is_flagged_and_confirming_stays_possible,
         due_dates_before_the_shares_history_are_flagged,
@@ -697,7 +726,7 @@ mod tests {
             .filter(|o| o.covered_by.is_none())
             .map(|o| ConfirmItem { profile_id: None, plan_id: o.plan_id.clone(), date: o.date, overrides: Overrides::default() })
             .collect();
-        confirm_occurrences(s, "regis", ConfirmBatch { items }, &prices(), today()).unwrap();
+        confirm_occurrences(s, "regis", ConfirmBatch { items, interest: vec![] }, &prices(), today()).unwrap();
         // L'échéance couverte : refusée sans écriture, passée d'un geste.
         let before = state(s);
         let err = confirm(s, &plan.id, "2026-09-05", Overrides::default()).unwrap_err();
@@ -895,8 +924,9 @@ mod tests {
         // 500 € : frais Découverte 1,99 € (sous le plafond PEA de 2,50 €), clôture
         // du 4 septembre (le 5 sans cours), 5 parts à 98,50 € ; 5,51 € restent.
         let done = confirm(s, &plan.id, "2026-09-05", Overrides::default()).unwrap();
-        assert_eq!(done.occurrence.status, OccurrenceStatus::Confirmed);
-        assert_eq!(done.occurrence.operation_id.as_deref(), Some(done.operation.id.as_str()));
+        let occurrence = done.occurrence.clone().unwrap();
+        assert_eq!(occurrence.status, OccurrenceStatus::Confirmed);
+        assert_eq!(occurrence.operation_id.as_deref(), Some(done.operation.id.as_str()));
         assert_eq!(done.operation.date, d("2026-09-05"));
         let r = &done.operation.request;
         assert_eq!(
@@ -912,11 +942,11 @@ mod tests {
         let cw8 = data.positions.iter().find(|p| p.id == "cw8").unwrap();
         assert_eq!(cw8.shares, 15.0);
         assert_eq!(cw8.avg_cost, ((900.0 + 492.5 + 1.99) / 15.0 * 1e6_f64).round() / 1e6, "PRU frais compris");
-        assert_eq!(data.plan_occurrences, std::slice::from_ref(&done.occurrence));
+        assert_eq!(data.plan_occurrences, std::slice::from_ref(&occurrence));
         assert_eq!(due(s).len(), 2, "septembre n'est plus proposé");
         let reopened = h.reopen();
         let again = reopened.load_data("regis").unwrap().plan_occurrences;
-        assert_eq!(again, std::slice::from_ref(&done.occurrence), "relu après redémarrage");
+        assert_eq!(again, std::slice::from_ref(&occurrence), "relu après redémarrage");
 
         // Supprimer l'opération retire l'échéance dans la même écriture.
         delete_operation(s, "regis", &done.operation.id).unwrap();
@@ -935,7 +965,7 @@ mod tests {
             *fees = 1.5;
         }
         update_operation(s, "regis", &done.operation.id, Replay { op: edited, expected_cash: None }, today()).unwrap();
-        assert_eq!(regis(s).plan_occurrences, std::slice::from_ref(&done.occurrence));
+        assert_eq!(regis(s).plan_occurrences, done.occurrence.as_slice());
         // La remplacer (étape refaite) la retire : l'échéance revient.
         let batch = Batch { ops: vec![], replaces: vec![done.operation.id.clone()], expected_cash: None };
         apply_batch(s, "regis", batch, today()).unwrap();
@@ -1121,7 +1151,7 @@ mod tests {
             date: d(date),
             overrides: Overrides::default(),
         };
-        let all = |items: Vec<ConfirmItem>| confirm_occurrences(s, "regis", ConfirmBatch { items }, &prices(), today());
+        let all = |items: Vec<ConfirmItem>| confirm_occurrences(s, "regis", ConfirmBatch { items, interest: vec![] }, &prices(), today());
         let both = || (state(s), serde_json::to_string(&s.load_data("eva").unwrap()).unwrap());
         let before = both();
 
@@ -1150,9 +1180,46 @@ mod tests {
             done[..2].iter().map(|c| Some(c.operation.id.clone())).collect::<Vec<_>>()
         );
         let eva_data = s.load_data("eva").unwrap();
-        assert_eq!(eva_data.plan_occurrences, std::slice::from_ref(&done[2].occurrence));
+        assert_eq!(eva_data.plan_occurrences, done[2].occurrence.as_slice());
         assert_eq!(cash(&eva_data, "livret"), 500.0);
         assert_eq!(due(s), [(plan.id.clone(), d("2026-11-05"))]);
+    }
+
+    /// S2 : « Tout confirmer » écrit aussi les intérêts de l'année passée des
+    /// livrets, au 31/12, dans la même écriture que les échéances.
+    fn confirming_all_writes_last_year_interest_on_the_31st_of_december(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        ops::add_profile(s, Profile { id: "eva".into(), name: "Eva".into(), color: "#111".into() }).unwrap();
+        ops::replace_data(s, "eva", AppData { accounts: vec![account("lep", EnvelopeType::Lep)], ..AppData::empty() }).unwrap();
+        let plan = dca(s);
+        let interest = |profile: Option<&str>, account_id: &str, year: i32| InterestItem {
+            profile_id: profile.map(String::from),
+            account_id: account_id.into(),
+            year,
+            amount: 259.12,
+        };
+        let item = ConfirmItem { profile_id: None, plan_id: plan.id.clone(), date: d("2026-10-05"), overrides: Overrides::default() };
+        let run = |items: Vec<ConfirmItem>, interest: Vec<InterestItem>| {
+            confirm_occurrences(s, "regis", ConfirmBatch { items, interest }, &prices(), today())
+        };
+        let both = || (state(s), serde_json::to_string(&s.load_data("eva").unwrap()).unwrap());
+        let before = both();
+
+        // Refus, rien d'écrit : un PEA n'a pas d'intérêts de fin d'année, le 31/12/2026 n'est pas passé.
+        assert!(run(vec![item.clone()], vec![interest(None, "pea", 2025)]).is_err());
+        assert!(run(vec![item.clone()], vec![interest(Some("eva"), "lep", 2026)]).is_err());
+        assert_eq!(both(), before);
+
+        let done = run(vec![item], vec![interest(Some("eva"), "lep", 2025)]).unwrap();
+        assert_eq!(done.len(), 2);
+        assert!(done[0].occurrence.is_some() && done[1].occurrence.is_none(), "les intérêts n'ont pas d'échéance");
+        assert_eq!((done[1].operation.kind, done[1].operation.date), (OpKind::Interest, d("2025-12-31")));
+        let eva = s.load_data("eva").unwrap();
+        assert_eq!(cash(&eva, "lep"), 259.12);
+        assert_eq!(eva.accounts[0].total_deposits, Some(0.0), "des intérêts ne sont pas un versement");
+        // Le JSON n'écrit pas d'échéance vide.
+        assert!(serde_json::to_value(&done[1]).unwrap().get("occurrence").is_none());
     }
 
     fn deleting_a_plan_its_account_or_its_line_drops_its_occurrences_only(h: &dyn Harness) {

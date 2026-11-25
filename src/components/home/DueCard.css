@@ -75,6 +75,11 @@
   grid-area: amount;
   font-size: var(--fs-4);
   color: var(--text-bright);
+  white-space: nowrap;
+}
+/* Intérêts estimés : « ≈ » tant que le chiffre de la banque n'est pas tapé. */
+.due-approx {
+  color: var(--text-secondary);
 }
 
 .due-actions {

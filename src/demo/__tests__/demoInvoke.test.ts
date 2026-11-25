@@ -807,6 +807,19 @@ describe("démo : versements programmés", () => {
     expect((await all(invoke)).due_occurrences).toEqual([]);
   });
 
+  // S2, comme plan_ops.rs::interest_in : les intérêts de l'année passée au 31/12, dans « Tout confirmer ».
+  it("tout confirmer en janvier : les intérêts 2026 du LEP de Sam au 31/12 ; refusés sur un PEA", async () => {
+    const invoke = withPlans("2027-01-02");
+    const before = cashOf(await invoke("get_all_data", { profileId: "sam" }), "lep");
+    const done: ConfirmedOccurrence[] = await invoke("confirm_plan_occurrences", {
+      items: [], interest: [{ profile_id: "sam", account_id: "lep", year: 2026, amount: 259.12 }],
+    });
+    expect(done.map((c) => [c.occurrence, c.operation.kind, c.operation.date])).toEqual([[undefined, "interest", "2026-12-31"]]);
+    expect(cashOf(await invoke("get_all_data", { profileId: "sam" }), "lep")).toBeCloseTo(before + 259.12, 6);
+    await expect(invoke("confirm_plan_occurrences", { items: [], interest: [{ account_id: "pea", year: 2026, amount: 10 }] }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
   // D1, comme plan_ops.rs::apply_with_confirms : le point confirme l'échéance puis écrit le relevé.
   it("faire le point : l'achat confirmé avec le relevé qui le contient, en une requête ; Annuler défait les deux", async () => {
     const invoke = withPlans();

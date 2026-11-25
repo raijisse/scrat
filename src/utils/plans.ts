@@ -1,7 +1,7 @@
 import rules from "../rules/broker_fees.json";
 import { invoke } from "../invoke-adapter";
 import type {
-  Account, AccountProjection, ConfirmedOccurrence, ConfirmItem, DashboardData, DueCoverage, DueOccurrence, EnvelopeType, FeeModel,
+  Account, AccountProjection, ConfirmedOccurrence, ConfirmItem, DashboardData, DueCoverage, DueOccurrence, EnvelopeType, FeeModel, InterestItem,
   PlanFields, PlanKind, PlanOccurrence, PlanOverrides, PlanProposal, Position, Projection, RecurringPlan,
 } from "../types";
 import { addMonths } from "./loans";
@@ -312,14 +312,23 @@ export function unskipDue(due: Pick<DueOccurrence, "plan_id" | "date">, o: Write
   return invoke<boolean>("unskip_plan_occurrence", { ...target(o), planId: localId(due.plan_id, o.profileId), date: due.date });
 }
 
-/** « Tout confirmer » : une requête pour toutes, chacune vers son titulaire (vue foyer). */
-export function confirmAllDue(items: { due: DueOccurrence; overrides?: PlanOverrides; profileId?: string }[]): Promise<ConfirmedOccurrence[]> {
-  const route = items.find((i) => i.profileId)?.profileId;
+/** « Tout confirmer » : une requête pour toutes, chacune vers son titulaire (vue foyer) ;
+ *  `interest` : les intérêts de fin d'année des livrets (S2), rendus après les échéances. */
+export function confirmAllDue(
+  items: { due: DueOccurrence; overrides?: PlanOverrides; profileId?: string }[],
+  interest: { accountId: string; year: number; amount: number; profileId?: string }[] = [],
+): Promise<ConfirmedOccurrence[]> {
+  const route = items.find((i) => i.profileId)?.profileId ?? interest.find((i) => i.profileId)?.profileId;
   const payload: ConfirmItem[] = items.map(({ due, overrides, profileId }) => ({
     ...(profileId ? { profile_id: profileId } : {}),
     plan_id: localId(due.plan_id, profileId),
     date: due.date,
     ...(hasOverrides(overrides) ? { overrides } : {}),
   }));
-  return invoke<ConfirmedOccurrence[]>("confirm_plan_occurrences", { ...(route ? { profileId: route } : {}), items: payload });
+  const years: InterestItem[] = interest.map(({ accountId, year, amount, profileId }) => ({
+    ...(profileId ? { profile_id: profileId } : {}), account_id: localId(accountId, profileId), year, amount,
+  }));
+  return invoke<ConfirmedOccurrence[]>("confirm_plan_occurrences", {
+    ...(route ? { profileId: route } : {}), items: payload, ...(years.length ? { interest: years } : {}),
+  });
 }

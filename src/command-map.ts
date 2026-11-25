@@ -1,5 +1,5 @@
 import type {
-  AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields,
+  AssetClass, ConfirmItem, EnvelopeType, InterestItem, Household, InsuranceFields, LoanFields, LoanTarget, Op, PlanFields,
   PlanOverrides, PropertyOwner, PropertySeen,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
@@ -167,7 +167,8 @@ export interface CommandMap {
   /** « Annuler » après « Pas cette fois » : l'échéance redevient due. */
   unskip_plan_occurrence: { profileId?: string; planId: string; date: string };
   /** « Tout confirmer » : une requête, tout ou rien (foyer : `items[].profile_id`). */
-  confirm_plan_occurrences: { profileId?: string; items: ConfirmItem[] };
+  /** `interest` : intérêts de fin d'année des livrets, dans la même écriture (S2). */
+  confirm_plan_occurrences: { profileId?: string; items: ConfirmItem[]; interest?: InterestItem[] };
 
   // tax / households
   set_household: { household: Household };
