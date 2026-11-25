@@ -316,22 +316,28 @@ export function CashForm({
           </div>
         )}
       </Field>
-      {over > 0 && step.ceiling && (
-        <Callout tone="warn" icon="alert">
-          {step.ceiling.basis === "deposits" ? (
-            <>
-              Versement au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
-              <Money value={over} currency={currency} />) : vérifie le montant.
-            </>
-          ) : (
-            <>
-              Solde au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
-              <Money value={over} currency={currency} />) : seuls les intérêts peuvent le dépasser.
-            </>
-          )}
-        </Callout>
-      )}
+      <CeilingWarning step={step} over={over} currency={currency} />
     </>
+  );
+}
+
+/** Versement au-delà du plafond réglementaire : averti, jamais bloqué (étape d'un compte, « Sans mouvement »). */
+function CeilingWarning({ step, over, currency }: { step: Pick<CashStep, "ceiling">; over: number; currency: string }) {
+  if (!(over > 0) || !step.ceiling) return null;
+  return (
+    <Callout tone="warn" icon="alert">
+      {step.ceiling.basis === "deposits" ? (
+        <>
+          Versement au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+          <Money value={over} currency={currency} />) : vérifie le montant.
+        </>
+      ) : (
+        <>
+          Solde au-delà du plafond de <Money value={step.ceiling.plafond} currency={currency} /> (de{" "}
+          <Money value={over} currency={currency} />) : seuls les intérêts peuvent le dépasser.
+        </>
+      )}
+    </Callout>
   );
 }
 
@@ -506,6 +512,8 @@ export function QuietForm({
         const edited = raw != null;
         const balance = edited ? num(raw) : l.lastCash;
         const ecart = Number.isFinite(balance) ? round2(balance - l.lastCash) : 0;
+        // Corrigée, la ligne est un relevé comme un autre : l'écart est versé, le plafond se vérifie.
+        const over = edited && Number.isFinite(balance) ? ceilingOverflow(l, suggestCashContribution(l, balance, today).contribution) : 0;
         const id = `pt-quiet-${l.key}`;
         return (
           <li key={l.key} className={edited ? "pt-quiet-row pt-quiet-row--open" : "pt-quiet-row"}>
@@ -543,6 +551,7 @@ export function QuietForm({
                     <span>{ecart > 0 ? "versés" : "retirés"}</span>
                   </div>
                 )}
+                <CeilingWarning step={l} over={over} currency={currency} />
               </div>
             )}
           </li>

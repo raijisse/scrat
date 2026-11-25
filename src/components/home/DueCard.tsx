@@ -8,7 +8,7 @@ import { parseAmount } from "../../utils/parseAmount";
 import { splitScopedId } from "../../ScopeContext";
 import type { InterestDue } from "../../utils/interestDues";
 import { fmtDate, fmtNumber } from "../../utils/format";
-import { dueKey, dueReady, dueRow, type DueEdit, type DueField, type DueRow } from "./dueRows";
+import { confirmedAll, dueKey, dueReady, dueRow, type DueEdit, type DueField, type DueRow } from "./dueRows";
 import { useDeviceOwner } from "../../utils/seenInsights";
 import "../patrimoine/patrimoine.css";
 import "./DueCard.css";
@@ -59,6 +59,7 @@ interface YearRow {
 }
 
 const key = dueKey;
+
 type Row = DueRow;
 type Field = DueField;
 
@@ -168,7 +169,7 @@ export function DueCard({
       ),
       (done) =>
         writtenToast(
-          `${count} échéances confirmées`,
+          confirmedAll(toConfirm.length, yearRows.map((y) => y.due.year)),
           async () => {
             // Les confirmées reviennent dans l'ordre envoyé : les échéances, puis les intérêts.
             const sent = [...toConfirm, ...yearRows];

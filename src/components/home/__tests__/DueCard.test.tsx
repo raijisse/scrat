@@ -12,6 +12,7 @@ vi.mock("../../../AppDataContext", () => ({
 }));
 
 import { DueCard } from "../DueCard";
+import { confirmedAll } from "../dueRows";
 import type { InterestDue } from "../../../utils/interestDues";
 
 beforeEach(() => {
@@ -237,6 +238,13 @@ describe("S2 — intérêts du 31/12 à confirmer", () => {
       items: [{ profile_id: "camille", plan_id: "p2", date: "2026-11-10" }],
       interest: [{ profile_id: "sam", account_id: "lep", year: 2026, amount: 259.12 }],
     });
+  });
+
+  it("le toast de « Tout confirmer » dit ce qui a été confirmé, intérêts compris", () => {
+    expect(confirmedAll(2, [])).toBe("2 échéances confirmées");
+    expect(confirmedAll(2, [2026])).toBe("2 échéances et intérêts 2026 confirmés");
+    expect(confirmedAll(1, [2026, 2026])).toBe("1 échéance et intérêts 2026 confirmés");
+    expect(confirmedAll(0, [2026, 2026, 2026, 2026])).toBe("Intérêts 2026 confirmés (4 livrets)");
   });
 });
 

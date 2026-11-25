@@ -73,3 +73,13 @@ export function dueRow(due: DueOccurrence, edit: DueEdit | undefined, o: DueRowC
 
 /** Prête à confirmer : correction lisible, cours connu. */
 export const dueReady = (r: Pick<DueRow, "view" | "needsPrice">) => r.view != null && !r.needsPrice;
+
+/** Ce que dit « Tout confirmer » : « 2 échéances confirmées », « Intérêts 2026 confirmés
+ *  (4 livrets) », « 2 échéances et intérêts 2026 confirmés ». */
+export function confirmedAll(plans: number, years: number[]): string {
+  const dues = `${plans} ${plans > 1 ? "échéances" : "échéance"}`;
+  if (years.length === 0) return `${dues} confirmée${plans > 1 ? "s" : ""}`;
+  const which = [...new Set(years)].sort().join(", ");
+  if (plans > 0) return `${dues} et intérêts ${which} confirmés`;
+  return `Intérêts ${which} confirmés${years.length > 1 ? ` (${years.length} livrets)` : ""}`;
+}

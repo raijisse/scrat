@@ -52,7 +52,10 @@ beforeEach(() => {
       entry("camille:ldds", "2026-01-03", 6553.6),
       entry("sam:lep", "2026-01-03", 10300),
     ],
-    allPositions: [], portfolios: {}, properties: [], propertyUpdates: [], envelopeSummaries: [], operations: [], dividendsReceived: [],
+    allPositions: [], portfolios: {}, properties: [], propertyUpdates: [], operations: [], dividendsReceived: [],
+    envelopeSummaries: [{
+      account_id: "sam:lep", envelope_type: "lep", label: "LEP", plafond: 10000, basis: "balance", basis_amount: 10300, remaining: 0, pct: 100, near_limit: true,
+    }],
     projection: null, history: [], accountHistory: {}, netWorth: { total: 37000 }, ultimateTarget: null,
     plans: [], dueOccurrences: [], households: [],
     reload: vi.fn().mockResolvedValue({}),
@@ -103,6 +106,8 @@ describe("S3 — « Sans mouvement »", () => {
     fireEvent.click(screen.getByRole("button", { name: /LEP/ }));
     fireEvent.change(screen.getByLabelText(/Solde au 25 nov/), { target: { value: "10 500" } });
     expect(screen.queryByRole("button", { name: "Rien n'a bougé" })).toBeNull();
+    // Le LEP est plein : un versement le ferait dépasser, averti comme ailleurs.
+    expect(screen.getByText(/Solde au-delà du plafond de/)).toHaveTextContent(/10\s000.*de 500/);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Enregistrer" })));
     expect(writes()[1]).toEqual({
       profileId: "sam", ops: [{ kind: "releve", account_id: "lep", date: "2026-11-25", balance: 10500, contribution: 200, deductible: false }],
