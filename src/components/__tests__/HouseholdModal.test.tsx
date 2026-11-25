@@ -106,7 +106,7 @@ describe("HouseholdModal", () => {
     expect(cmd).toBe("set_household");
     expect(args.household.parts).toBe(1);
     expect(args.household.declarants).toEqual([
-      { profile_id: "regis", taxable_income: 46000.5, ceiling_mode: "estimated", ceiling_amount: null },
+      { profile_id: "regis", taxable_income: 46000.5, ceiling_mode: "estimated", ceiling_amount: null, ceiling_year: null },
     ]);
     expect(args.household.mutualize_ceilings).toBe(false);
   });

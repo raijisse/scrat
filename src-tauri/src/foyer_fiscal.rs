@@ -89,7 +89,7 @@ mod tests {
             label: "Foyer".into(),
             parts: 2.0,
             declarants: vec![
-                Declarant { profile_id: "a".into(), taxable_income: 60_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(8_000.0), children: Some(1) },
+                Declarant { profile_id: "a".into(), taxable_income: 60_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(8_000.0), children: Some(1), ..Default::default() },
                 Declarant { profile_id: "b".into(), taxable_income: 20_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_000.0), ..Default::default() },
             ],
             mutualize_ceilings: true,
@@ -143,6 +143,36 @@ mod tests {
             })
             .collect();
         assert_eq!(rates, [("foyer/a".to_string(), 0.30, true), ("foyer/b".to_string(), 0.11, true)]);
+    }
+
+    /// Le calcul d'un foyer fiscal (tax.rs, lot A : plafonnement du quotient
+    /// familial, décote) s'applique à chacun en couple, avec les règles d'une
+    /// personne seule : 1 part de base, décote « célibataire ».
+    #[test]
+    fn cohabiting_households_get_the_single_quotient_cap_and_decote() {
+        use crate::tax::{base_parts_of, impot_bareme, impot_foyer};
+        let units = tax_units(&couple(CoupleStatus::Cohabiting));
+        let (a, b) = (&units[0], &units[1]);
+        assert_eq!((base_parts_of(a), base_parts_of(b)), (1.0, 1.0));
+        // a : 60 000 € sur 1,5 part, la demi-part de l'enfant est plafonnée.
+        assert!(impot_foyer(60_000.0, a.parts, base_parts_of(a)) > impot_bareme(60_000.0, a.parts) + 1.0);
+        // b : 20 000 € sur 1 part, sous le seuil de la décote d'une personne seule.
+        assert!(impot_foyer(20_000.0, b.parts, base_parts_of(b)) < impot_bareme(20_000.0, b.parts) - 1.0);
+        // Mariés : 2 parts de base pour le même couple.
+        assert_eq!(base_parts_of(&tax_units(&couple(CoupleStatus::Married))[0]), 2.0);
+    }
+
+    /// Ni 6QR ni cases partagées en couple : la déclaration de chacun ne porte
+    /// que ses versements (sa case 6NS).
+    #[test]
+    fn cohabiting_declarations_are_one_per_person_without_6qr() {
+        use crate::tax::per_declaration;
+        let data: HashMap<String, AppData> = HashMap::new();
+        for u in tax_units(&couple(CoupleStatus::Cohabiting)) {
+            let d = per_declaration(&u, &data, 2027);
+            assert_eq!(d.per_declarant.len(), 1, "{}", u.id);
+            assert!(!d.mutualize, "{}", u.id);
+        }
     }
 
     /// Pas de 6QR hors imposition commune : chacun son plafond, même si le

@@ -43,13 +43,16 @@ export function FiscalKpis({ year, currency, gross, latentTax, taxByType, per, o
           <Money value={per.deductible} currency={currency} /> versés sur le PER
         </>
       ),
-      info: `Versements déductibles × ${per.tmi != null ? `TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}` : "TMI de chacun"}, hors décote, plafonnement du quotient familial et contribution sur les hauts revenus.`,
+      // Le serveur calcule l'impôt avec et sans les versements (barème, plafonnement du quotient familial, décote).
+      info: `Impôt ${per.units.length > 1 ? "de chacun" : "du foyer"} avec et sans les versements déductibles, ${per.tmi != null ? `TMI ${fmtPct(per.tmi, { ratio: true, decimals: 0 })}` : "TMI de chacun"}. Hors contribution sur les hauts revenus.`,
     };
 
   // Le rappel « plafond non renseigné » ne vit qu'ici, en haut de la page ;
   // la carte PER ne le redit pas.
   let room: { value: ReactNode; sub: ReactNode; info?: string };
   if (!per) room = { value: DASH, sub: "plafond lié au foyer fiscal" };
+  // LF 2026 : plus de déduction à 70 ans.
+  else if (per.allClosed) room = { value: DASH, sub: "70 ans et plus" };
   else if (per.remaining == null)
     room = {
       value: DASH,

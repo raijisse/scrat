@@ -137,6 +137,9 @@ struct UpdateAccountPayload {
     initial_balance: f64,
     #[serde(default)]
     total_deposits: Option<f64>,
+    /// Compte hors de France (3916) ; absent : inchangé.
+    #[serde(default)]
+    abroad: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -503,6 +506,24 @@ async fn put_profile(
     Ok(Json(profile))
 }
 
+#[derive(Deserialize)]
+struct BirthYearPayload {
+    #[serde(default)]
+    birth_year: Option<i32>,
+}
+
+/// Année de naissance d'un profil (Réglages › Profils) ; `null` l'efface.
+async fn put_profile_birth_year(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(id): Path<String>,
+    Json(payload): Json<BirthYearPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let profile = storage::ops::set_profile_birth_year(&*ctx.store, &id, payload.birth_year).map_err(storage_err)?;
+    Ok(Json(profile))
+}
+
 async fn delete_profile_handler(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
@@ -733,7 +754,7 @@ async fn put_account(
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let updated = storage::ops::update_account(&*ctx.store, 
         &profile, &id, payload.label, payload.envelope_type,
-        payload.opening_date, payload.initial_balance, payload.total_deposits,
+        payload.opening_date, payload.initial_balance, payload.total_deposits, payload.abroad,
     ).map_err(storage_err)?;
     Ok(Json(updated))
 }
@@ -1292,6 +1313,7 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/profiles", post(post_profile))
         .route("/api/whoami", get(get_whoami))
         .route("/api/profiles/{id}", axum::routing::put(put_profile).delete(delete_profile_handler))
+        .route("/api/profiles/{id}/birth-year", axum::routing::put(put_profile_birth_year))
         .route("/api/accounts/{profile}", get(get_accounts))
         .route("/api/projection/{profile}", get(get_projection_handler))
         .route("/api/snapshots/{profile}", get(get_snapshots))
@@ -1569,7 +1591,7 @@ mod tests {
     /// Registers a profile the way the onboarding does: a fresh install has
     /// none, and profile_guard answers 404 for any unknown {profile}.
     fn known_profile(t: &TestServer, id: &str) {
-        ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
     }
 
     /// Un lien d'avant le périmètre (ni profil ni foyer), tel qu'il existe
@@ -2020,7 +2042,7 @@ mod tests {
 
         // Profil créé par l'onboarding, sans données : aucun compte semé, rien d'écrit
         // à la lecture (seul profiles.json existe).
-        ops::add_profile(t.store(), storage::Profile { id: "camille".into(), name: "Camille".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "camille".into(), name: "Camille".into(), color: "#000".into(), birth_year: None }).unwrap();
         let resp = accounts(router).await;
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
@@ -2752,11 +2774,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn birth_year_route_sets_and_clears_the_year() {
+        let t = TestServer::new("profiles-birth-year");
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
+        let router = t.router("owner-token");
+
+        let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice/birth-year", r#"{"birth_year":1955}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(t.store().profiles().unwrap()[0].birth_year, Some(1955));
+        // Renommer garde l'année.
+        router.clone().oneshot(owner_req("PUT", "/api/profiles/alice", r#"{"name":"Alice M."}"#)).await.unwrap();
+        assert_eq!(t.store().profiles().unwrap()[0].birth_year, Some(1955));
+
+        let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice/birth-year", r#"{"birth_year":1850}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let resp = router.oneshot(owner_req("PUT", "/api/profiles/alice/birth-year", r#"{"birth_year":null}"#)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(t.store().profiles().unwrap()[0].birth_year, None);
+    }
+
+    #[tokio::test]
     async fn put_and_delete_profile_routes() {
         let t = TestServer::new("profiles-put-delete");
         let dir = t.data_dir();
-        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into(), birth_year: None }).unwrap();
         let router = t.router("owner-token");
 
         let resp = router.clone().oneshot(owner_req("PUT", "/api/profiles/alice", r#"{"name":"Alice M."}"#)).await.unwrap();
@@ -2779,7 +2821,7 @@ mod tests {
     #[tokio::test]
     async fn export_is_a_download_and_import_restores_it() {
         let t = TestServer::new("export-import");
-        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::add_account(t.store(), "alice", "PEA".into(), storage::EnvelopeType::Pea, 100.0, 0.0, None, None).unwrap();
         let router = t.router("owner-token");
 
@@ -2901,8 +2943,8 @@ mod tests {
     #[tokio::test]
     async fn readonly_token_cannot_rename_or_delete_profiles() {
         let t = TestServer::new("profiles-ro");
-        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into() }).unwrap();
-        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "alice".into(), name: "Alice".into(), color: "#000".into(), birth_year: None }).unwrap();
+        ops::add_profile(t.store(), storage::Profile { id: "bob".into(), name: "Bob".into(), color: "#000".into(), birth_year: None }).unwrap();
         let share = legacy_share(&t, "Marie".to_string(), None);
         let router = t.router("owner-token");
         for (method, body) in [("PUT", r#"{"name":"X"}"#), ("DELETE", "")] {

@@ -384,7 +384,7 @@ mod tests {
 
     #[cfg(feature = "sqlite")]
     fn profile(id: &str) -> Profile {
-        Profile { id: id.into(), name: id.into(), color: "#000".into() }
+        Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }
     }
 
     fn listing(dir: &Path) -> Vec<String> {

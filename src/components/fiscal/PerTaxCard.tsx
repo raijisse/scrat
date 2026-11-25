@@ -99,7 +99,8 @@ export function PerSimulator({ per, year = todayLocalIso().slice(0, 4), currency
 function noteInfo(state: PerModel["ceilingState"], mutualized: boolean): string | null {
   const parts = [
     state === "estimated" && "10\u00a0% des revenus, au moins 4\u00a0710\u00a0€ (10\u00a0% du PASS). Le montant exact figure sur l'avis d'impôt.",
-    state === "known" && "Reports des trois années précédentes inclus.",
+    // LF 2026 art. 10 : 5 ans de report pour les plafonds nés à partir de 2026, 3 avant.
+    state === "known" && "Reports des années précédentes inclus.",
     mutualized && "Mutualisés : chacun peut verser sur la part inutilisée de l'autre.",
   ].filter((s): s is string => !!s);
   return parts.length ? parts.join(" ") : null;
@@ -192,7 +193,9 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
                     {" "}· TMI <Pct value={tmiOf(d.id)!} ratio decimals={0} />
                   </>
                 )}
-                {d.ceiling != null && (
+                {d.closed ? (
+                  " · non déductible"
+                ) : d.ceiling != null && (
                   <>
                     {" "}· plafond <Money value={d.ceiling} currency={currency} />
                   </>
@@ -206,7 +209,8 @@ export function PerTaxCard({ per, year, currency, onEditHousehold, className }: 
         </ul>
       )}
 
-      {per.complete && <PerSimulator per={per} year={year} currency={currency} />}
+      {/* 70 ans et plus pour tous : plus rien à simuler. */}
+      {per.complete && !per.allClosed && <PerSimulator per={per} year={year} currency={currency} />}
 
       {label && (
         <p className="u-note fisc-per-note">

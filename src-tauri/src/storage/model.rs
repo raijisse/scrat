@@ -158,6 +158,9 @@ pub struct Account {
     /// (= tout le compte s'il n'a pas de positions). None = dérivation auto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_class: Option<AssetClass>,
+    /// Compte tenu hors de France : à déclarer chaque printemps (formulaire 3916).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub abroad: bool,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
 }
@@ -407,7 +410,9 @@ pub struct Operation {
 /// v4 : versements programmés (`plans`, `plan_occurrences`).
 /// v5 : zones géographiques des actifs (`ticker_zones`).
 /// v6 : alertes « À surveiller » déjà ouvertes (`seen_insights`).
-/// v7 : foyer (lot E) : enfants à charge, statut du couple.
+/// v7 : lot A, fiscalité — compte hors de France (`abroad`), année du plafond
+/// PER (`ceiling_year`), année de naissance d'un profil (`birth_year`) ; lot E,
+/// foyer — enfants à charge, statut du couple, enfants de chaque déclarant.
 pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -527,7 +532,7 @@ impl AppData {
         let acc = |id: &str, label: &str, initial: f64, target: f64, color: &str, envelope_type: EnvelopeType| Account {
             id: id.into(), label: label.into(), initial_balance: initial, target, color: color.into(),
             target_history: HashMap::new(), total_deposits: None, envelope_type, opening_date: None,
-            needs_typing: false, legacy_category: None, asset_class: None, modified_at: epoch(),
+            needs_typing: false, legacy_category: None, asset_class: None, abroad: false, modified_at: epoch(),
         };
         AppData {
             accounts: vec![
@@ -554,7 +559,9 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 3 → 4: no recurring plan yet (serde defaults).
     // 4 → 5: no zone entered yet (serde defaults).
     // 5 → 6: no alert seen yet (serde defaults).
-    // 6 → 7: households.json only (children, couple status : serde defaults).
+    // 6 → 7: no account abroad (serde default) ; the PER ceiling, the birth
+    //        year, the children and the couple status live in households.json
+    //        / profiles.json (read as 2026 / none / married).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -591,12 +598,19 @@ pub struct Declarant {
     pub ceiling_mode: CeilingMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ceiling_amount: Option<f64>,
+    /// Année des versements que `ceiling_amount` plafonne (celle de l'avis qui
+    /// le donne). Absente sur un plafond saisi avant : 2026 (`LEGACY_CEILING_YEAR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ceiling_year: Option<i32>,
     /// Couple « en couple » : enfants rattachés à ce déclarant, qui fixent les
     /// parts de son foyer fiscal. Absent : aucun (ou couple marié, dont les
     /// enfants sont ceux du foyer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<u32>,
 }
+
+/// Année prêtée à un plafond PER saisi avant que l'année soit enregistrée.
+pub const LEGACY_CEILING_YEAR: i32 = 2026;
 
 /// Statut d'un couple de déclarants. Mariés ou pacsés : imposition commune,
 /// un seul foyer fiscal (le calcul est le même pour les deux, d'où un seul
@@ -651,6 +665,10 @@ pub struct Profile {
     pub id: String,
     pub name: String,
     pub color: String,
+    /// Année de naissance, facultative : un versement PER après 70 ans n'est
+    /// plus déductible (LF 2026).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_year: Option<i32>,
 }
 
 // --- Read-only profile sharing ---
@@ -949,6 +967,7 @@ mod tests {
             color: "#fff".into(), target_history: HashMap::new(), total_deposits: None,
             envelope_type: EnvelopeType::Other, opening_date: None, needs_typing: false,
             legacy_category: Some(category.into()), asset_class: None, modified_at: epoch(),
+            abroad: false,
         }
     }
 
@@ -1188,6 +1207,22 @@ mod tests {
     }
 
     #[test]
+    fn a_v6_data_file_reads_as_v7_without_accounts_abroad() {
+        let v6 = r#"{"schema_version":6,"accounts":[{"id":"cto","label":"CTO","initial_balance":0,"target":0,"color":"","envelope_type":"cto"}],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let mut d: AppData = serde_json::from_str(v6).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 7);
+        assert!(!d.accounts[0].abroad);
+        // Faux n'est pas écrit : un fichier sans compte à l'étranger reste celui d'avant.
+        assert!(!serde_json::to_string(&d.accounts[0]).unwrap().contains("abroad"));
+        // Plafond PER d'avant (sans année) et profil sans année de naissance : relus.
+        let decl: Declarant = serde_json::from_str(r#"{"profile_id":"eva","taxable_income":1,"ceiling_mode":"exact","ceiling_amount":5000}"#).unwrap();
+        assert_eq!((decl.ceiling_amount, decl.ceiling_year), (Some(5000.0), None));
+        let p: Profile = serde_json::from_str(r##"{"id":"eva","name":"Eva","color":"#000"}"##).unwrap();
+        assert_eq!(p.birth_year, None);
+    }
+
+    #[test]
     fn a_plan_and_its_occurrences_round_trip_with_optional_fields_left_out() {
         let json = r#"{"id":"p","account_id":"pea","kind":"buy","amount":100.0,"day_of_month":0,"start_date":"2026-01-31"}"#;
         let plan: RecurringPlan = serde_json::from_str(json).unwrap();
@@ -1344,6 +1379,7 @@ mod tests {
             total_deposits: None, envelope_type: EnvelopeType::Other,
             opening_date: None, needs_typing: false,
             legacy_category: Some("safe".into()), asset_class: None, modified_at: epoch(),
+            abroad: false,
         };
 
         // Step 1: serialize as save_data would (intermediate save, no migration).

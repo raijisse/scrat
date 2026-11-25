@@ -39,6 +39,8 @@ export interface Profile {
   id: string;
   name: string;
   color: string;
+  /** Année de naissance, facultative (PER : plus de déduction à 70 ans). */
+  birth_year?: number | null;
 }
 
 export interface Account {
@@ -53,6 +55,8 @@ export interface Account {
   opening_date?: string | null;
   needs_typing?: boolean;
   asset_class?: AssetClass | null;
+  /** Compte tenu hors de France : à déclarer au printemps (3916). */
+  abroad?: boolean;
 }
 
 export interface Entry {
@@ -350,6 +354,8 @@ export interface DeclarantCeiling {
   used: number;
   remaining: number | null;
   estimated: boolean;
+  /** 70 ans ou plus cette année : versements non déductibles. Absent des serveurs d'avant. */
+  closed?: boolean;
 }
 
 export interface CeilingStatus {
@@ -376,6 +382,8 @@ export interface Declarant {
   taxable_income: number;
   ceiling_mode?: CeilingMode;
   ceiling_amount?: number | null;
+  /** Année des versements que plafonne `ceiling_amount` ; absente : 2026. */
+  ceiling_year?: number | null;
   /** Couple « en couple » : enfants rattachés à ce déclarant (ses parts). */
   children?: number | null;
 }
@@ -409,6 +417,16 @@ export interface TaxSaving {
   per_declarant: DeclarantSaving[];
   marginal_rate: number;
   complete: boolean;
+  /** Cases PER de la déclaration de printemps (revenus de l'an passé). Absent des serveurs d'avant. */
+  declaration?: PerDeclaration;
+}
+
+/** Déclaration de printemps : versements PER déductibles de `income_year`,
+ *  dans l'ordre des déclarants (6NS, 6NT, 6NU), et 6QR quand elle sert. */
+export interface PerDeclaration {
+  income_year: number;
+  per_declarant: { profile_id: string; deductible: number }[];
+  mutualize: boolean;
 }
 
 export interface SimResult {

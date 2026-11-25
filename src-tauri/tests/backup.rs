@@ -9,7 +9,7 @@ use scrat_lib::backup::{self, ExportBundle, EXPORT_FORMAT};
 use scrat_lib::storage::{self, Declarant, EnvelopeType, Household, Profile, StorageError, SCHEMA_VERSION};
 
 fn profile(id: &str, name: &str) -> Profile {
-    Profile { id: id.into(), name: name.into(), color: "#7c3aed".into() }
+    Profile { id: id.into(), name: name.into(), color: "#7c3aed".into(), birth_year: None }
 }
 
 /// Instance « Camille & Sam » : 2 profils, des comptes, une saisie, un foyer,

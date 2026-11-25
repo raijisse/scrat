@@ -620,7 +620,7 @@ mod tests {
     /// (deux relevés) et un garage ; Eva un studio.
     fn setup(s: &dyn Store) {
         for (id, name) in [("regis", "Régis"), ("eva", "Eva"), ("zoe", "Zoé")] {
-            ops::add_profile(s, Profile { id: id.into(), name: name.into(), color: "#000".into() }).unwrap();
+            ops::add_profile(s, Profile { id: id.into(), name: name.into(), color: "#000".into(), birth_year: None }).unwrap();
         }
         ops::set_household(
             s,

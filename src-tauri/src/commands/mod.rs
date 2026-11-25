@@ -145,7 +145,7 @@ pub struct DashboardInputs {
     /// (vide si illisible).
     pub households: Vec<Household>,
     /// Données des déclarants des foyers du profil.
-    pub declarants: HashMap<String, AppData>,
+    pub declarants: crate::tax::Declarants,
     /// Échéances dues, proposées sur le cache des clôtures.
     pub due: Vec<crate::plans::DueOccurrence>,
 }
@@ -500,7 +500,7 @@ mod tests {
         let dir = TempDir::new("assemble-pure");
         let s = JsonStore::new(dir.path());
         for id in ["eva", "regis", "bianca"] {
-            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
         }
         let pea = ops::add_account(&s, "eva", "PEA".into(), EnvelopeType::Pea, 1000.0, 0.0, None, Some(1000.0)).unwrap();
         let per = ops::add_account(&s, "eva", "PER".into(), EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
@@ -536,7 +536,7 @@ mod tests {
         let dir = TempDir::new("dashboard-cohabiting");
         let s = JsonStore::new(dir.path());
         for id in ["eva", "regis"] {
-            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into() }).unwrap();
+            ops::add_profile(&s, Profile { id: id.into(), name: id.into(), color: "#000".into(), birth_year: None }).unwrap();
         }
         let per = ops::add_account(&s, "eva", "PER".into(), EnvelopeType::Per, 0.0, 0.0, None, None).unwrap();
         ops::add_entry(&s, "eva", per.id.clone(), d("2026-06-30"), 1000.0, 1000.0, true).unwrap();
@@ -567,7 +567,7 @@ mod tests {
     fn the_dashboard_lists_plans_and_their_due_dates_with_the_proposal() {
         let dir = TempDir::new("dashboard-plans");
         let s = JsonStore::new(dir.path());
-        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into() }).unwrap();
+        ops::add_profile(&s, Profile { id: "eva".into(), name: "Eva".into(), color: "#000".into(), birth_year: None }).unwrap();
         ops::replace_data(&s, "eva", crate::storage::contract::rich_data()).unwrap();
         let mut prices = PriceHistory::default();
         prices.merge_prices("CW8.PA", [(d("2026-01-30"), 50.0), (d("2026-04-29"), 60.0)].into_iter().collect());

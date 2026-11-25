@@ -229,6 +229,7 @@ contract!(
     households_and_shares_persist,
     ticker_zones_persist,
     seen_insights_persist,
+    lot_a_fields_persist,
 );
 
 // ---------------------------------------------------------------------------
@@ -262,6 +263,7 @@ pub(crate) fn rich_data() -> AppData {
         legacy_category: None,
         asset_class: None,
         modified_at: epoch(),
+        abroad: false,
     };
     let entry = |id: &str, account_id: &str, date: NaiveDate, contribution: f64, balance: f64| Entry {
         id: id.into(),
@@ -281,6 +283,7 @@ pub(crate) fn rich_data() -> AppData {
     pea.envelope_type = EnvelopeType::Pea;
     pea.opening_date = Some(day(2019, 3, 31));
     pea.asset_class = Some(AssetClass::Stocks);
+    pea.abroad = true;
     pea.modified_at = ts("2026-10-30T21:36:35.920643179Z");
     let mut livret = account("livret-a", "Livret A");
     livret.needs_typing = true;
@@ -538,7 +541,7 @@ pub(crate) fn households_fixture() -> Households {
                 label: "Foyer".into(),
                 parts: 2.5,
                 declarants: vec![
-                    Declarant { profile_id: "regis".into(), taxable_income: 52_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_399.0), ..Default::default() },
+                    Declarant { profile_id: "regis".into(), taxable_income: 52_000.0, ceiling_mode: CeilingMode::Exact, ceiling_amount: Some(4_399.0), ceiling_year: Some(2027), ..Default::default() },
                     Declarant { profile_id: "eva".into(), taxable_income: 0.0, ceiling_mode: CeilingMode::Disabled, ceiling_amount: None, ..Default::default() },
                     Declarant { profile_id: "ghost".into(), taxable_income: -0.0, ceiling_mode: CeilingMode::Estimated, ceiling_amount: Some(0.1 + 0.2), ..Default::default() },
                 ],
@@ -565,7 +568,7 @@ pub(crate) fn households_fixture() -> Households {
 }
 
 fn profile(id: &str, name: &str) -> Profile {
-    Profile { id: id.into(), name: name.into(), color: format!("#{:06x}", id.len() * 1_234_567 % 0xffffff) }
+    Profile { id: id.into(), name: name.into(), color: format!("#{:06x}", id.len() * 1_234_567 % 0xffffff), birth_year: None }
 }
 
 /// Égalité par la sérialisation (celle du JSON et de l'export).
@@ -1057,6 +1060,50 @@ fn seen_insights_persist(h: &dyn Harness) {
     assert_eq!(ops::mark_insights(s, "eva", max, vec![], day(2026, 11, 24)).unwrap().len(), 202);
 }
 
+/// Lot A : compte hors de France, année du plafond PER, année de naissance.
+fn lot_a_fields_persist(h: &dyn Harness) {
+    let s = h.store();
+    ops::add_profile(s, profile("eva", "Eva")).unwrap();
+    ops::add_profile(s, profile("regis", "Régis")).unwrap();
+
+    // Année de naissance : posée, gardée par un renommage, relue après redémarrage, effacée.
+    assert_eq!(ops::set_profile_birth_year(s, "eva", Some(1956)).unwrap().birth_year, Some(1956));
+    ops::rename_profile(s, "eva", "Éva").unwrap();
+    let years = |s: &dyn Store| s.profiles().unwrap().into_iter().map(|p| (p.id, p.birth_year)).collect::<Vec<_>>();
+    assert_eq!(years(&*h.reopen()), [("eva".to_string(), Some(1956)), ("regis".to_string(), None)]);
+    let before = h.fingerprint();
+    for bad in [1899, 3000] {
+        assert!(matches!(ops::set_profile_birth_year(s, "eva", Some(bad)), Err(StorageError::Invalid(_))));
+    }
+    assert!(matches!(ops::set_profile_birth_year(s, "zoe", Some(1980)), Err(StorageError::NotFound(_))));
+    assert_eq!(h.fingerprint(), before, "refus sans écriture");
+    ops::set_profile_birth_year(s, "eva", None).unwrap();
+    assert_eq!(years(&*h.reopen())[0], ("eva".to_string(), None));
+
+    // Hors de France : posé par la modification du compte ; absent, inchangé.
+    let cto = ops::add_account(s, "eva", "CTO".into(), EnvelopeType::Cto, 0.0, 0.0, None, None).unwrap();
+    assert!(!cto.abroad);
+    let update = |abroad: Option<bool>| {
+        ops::update_account(s, "eva", &cto.id, "CTO".into(), EnvelopeType::Cto, None, 0.0, None, abroad).unwrap()
+    };
+    update(Some(true));
+    assert!(h.reopen().load_data("eva").unwrap().accounts[0].abroad);
+    update(None);
+    assert!(h.reopen().load_data("eva").unwrap().accounts[0].abroad, "client d'avant : inchangé");
+    update(Some(false));
+    assert!(!h.reopen().load_data("eva").unwrap().accounts[0].abroad);
+
+    // Année du plafond PER, avec le montant.
+    let mut hh = households_fixture().households[0].clone();
+    hh.declarants[1].ceiling_mode = CeilingMode::Exact;
+    hh.declarants[1].ceiling_amount = Some(5_000.0);
+    hh.declarants[1].ceiling_year = Some(2026);
+    ops::set_household(s, hh.clone()).unwrap();
+    let loaded = h.reopen().households().unwrap().households;
+    let years: Vec<_> = loaded[0].declarants.iter().map(|d| d.ceiling_year).collect();
+    assert_eq!(years, [Some(2027), Some(2026), None]);
+}
+
 fn households_and_shares_persist(h: &dyn Harness) {
     let s = h.store();
     ops::add_profile(s, profile("eva", "Eva")).unwrap();
@@ -1241,7 +1288,7 @@ fn journey(s: &dyn Store, mut check: impl FnMut(&str)) -> Vec<serde_json::Value>
     step("enveloppe", json!(ops::set_account_envelope(s, "regis", &livret.id, EnvelopeType::Ldds, Some(d)).unwrap()), &mut check);
     step(
         "compte modifié",
-        json!(ops::update_account(s, "regis", &pea.id, "PEA Bourso".into(), EnvelopeType::Pea, None, 1000.0, Some(1000.0)).unwrap()),
+        json!(ops::update_account(s, "regis", &pea.id, "PEA Bourso".into(), EnvelopeType::Pea, None, 1000.0, Some(1000.0), Some(true)).unwrap()),
         &mut check,
     );
     let cw8 = ops::add_position(s, "regis", pea.id.clone(), "CW8.PA".into(), "World".into(), 10.0, 400.0).unwrap();

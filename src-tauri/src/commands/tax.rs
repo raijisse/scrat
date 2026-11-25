@@ -1,13 +1,14 @@
 use crate::foyer_fiscal::{find_unit, tax_units};
-use crate::storage::{AppData, CeilingMode, Household, StorageError, Store};
-use crate::tax::{ceiling_status, compute_tax_saving, simulate, CeilingStatus, SimResult, TaxSaving};
+use crate::storage::{CeilingMode, Household, StorageError, Store};
+use crate::tax::{ceiling_status, compute_tax_saving, simulate, CeilingStatus, Declarants, SimResult, TaxSaving};
 use chrono::{Datelike, Local};
 use std::collections::HashMap;
 
 fn se(e: StorageError) -> String { e.to_string() }
 
-/// Load each declarant's AppData once, keyed by profile_id (deduplicated across households).
-pub fn load_declarant_data(store: &dyn Store, households: &[Household]) -> HashMap<String, AppData> {
+/// Load each declarant's AppData once, keyed by profile_id (deduplicated across
+/// households), with the birth years entered in Réglages › Profils.
+pub fn load_declarant_data(store: &dyn Store, households: &[Household]) -> Declarants {
     let mut map = HashMap::new();
     for h in households {
         for d in &h.declarants {
@@ -19,7 +20,18 @@ pub fn load_declarant_data(store: &dyn Store, households: &[Household]) -> HashM
             }
         }
     }
-    map
+    let birth_years = match store.profiles() {
+        Ok(profiles) => profiles
+            .into_iter()
+            .filter(|p| map.contains_key(&p.id))
+            .filter_map(|p| p.birth_year.map(|y| (p.id, y)))
+            .collect(),
+        Err(e) => {
+            eprintln!("[scrat] tax: failed to read profiles: {e} — ages unknown");
+            HashMap::new()
+        }
+    };
+    Declarants { data: map, birth_years }
 }
 
 /// Compute savings for all tax households (one per couple « en couple » member).
