@@ -694,6 +694,20 @@ body {
   border: 0;
 }
 
+/* La page recule derrière une feuille (Sheet recede) : au téléphone seulement,
+   où la feuille monte du bas comme une carte posée sur l'app. */
+@media (max-width: 599px) {
+  #root {
+    transform-origin: 50% 0;
+    transition: transform var(--d-ui) var(--ease), border-radius var(--d-ui) var(--ease);
+  }
+  #root.is-receded {
+    transform: scale(0.94);
+    border-radius: var(--r-sheet);
+    overflow: hidden;
+  }
+}
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--bg-primary); }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }

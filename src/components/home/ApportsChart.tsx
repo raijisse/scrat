@@ -30,6 +30,12 @@ interface Props {
   compact?: boolean;
   currency?: string;
   legend?: boolean;
+  /** Lecture au doigt partagée : l'indice pointé (null au relâché). Le héros
+   *  de l'accueil suit la date pointée. */
+  onActiveChange?: (index: number | null) => void;
+  /** Faux : pas de bulle (le héros affiche déjà les valeurs) ; la date et la
+   *  valeur restent annoncées aux lecteurs d'écran. */
+  tip?: boolean;
 }
 
 const LAYOUT = {
@@ -44,7 +50,7 @@ const FALLBACK_WIDTH = 640; // jsdom, premier rendu
 /** La couche « Apports », définie une fois derrière l.icône de la légende. */
 const APPORTS_DEF = "Versements, capital remboursé et comptes ajoutés au suivi : ce que tu as mis, pas ce que ton argent a rapporté.";
 
-export function ApportsChart({ series, events = [], height = 250, compact, currency, legend = true }: Props) {
+export function ApportsChart({ series, events = [], height = 250, compact, currency, legend = true, onActiveChange, tip = true }: Props) {
   const money = useMoney();
   const { hidden } = usePrivacy();
   const wrap = useRef<HTMLDivElement>(null);
@@ -74,6 +80,12 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
     () => (series.length >= 2 ? timeTicks(series[0].date, series[series.length - 1].date, plotW - L.inset, compact) : []),
     [series, plotW, L.inset, compact],
   );
+
+  const onActiveRef = useRef(onActiveChange);
+  onActiveRef.current = onActiveChange;
+  useEffect(() => {
+    onActiveRef.current?.(active);
+  }, [active]);
 
   // Au toucher, l'info-bulle reste affichée jusqu'au prochain toucher ailleurs.
   useEffect(() => {
@@ -220,7 +232,12 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
             onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
           />
         </svg>
-        {a && active !== null && (
+        {a && active !== null && !tip && (
+          <div className="sr-only" aria-live="polite">
+            {fmtDate(a.date, "long")} : {money(a.value, currency, { text: true })}
+          </div>
+        )}
+        {a && active !== null && tip && (
           <div
             className={`apc-tip${g.xs[active] > plotW / 2 ? " apc-tip--left" : ""}`}
             style={{ left: g.xs[active] }}

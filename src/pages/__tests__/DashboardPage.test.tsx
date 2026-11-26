@@ -141,7 +141,9 @@ describe("Accueil — héros", () => {
     renderHome();
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
     expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
-    expect(norm(hero.querySelector(".nwh-delta-num")?.textContent)).toBe("+48 926 €");
+    // Compteur à rouleaux : le texte lisible est dans .odo-text, le symbole à part.
+    expect(norm(hero.querySelector(".nwh-delta-num .odo-text")?.textContent)).toBe("+48 926");
+    expect(hero.querySelector(".nwh-delta-num .cur")?.textContent).toBe("€");
     expect(hero.querySelector(".nwh-delta-num.money-pos")).toBeNull();
     expect(within(hero).getByText("depuis le 1er janvier 2026")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
@@ -149,6 +151,25 @@ describe("Accueil — héros", () => {
     expect(legend).toContain("Prêt remboursé6 210 €");
     expect(legend).toContain("Comptes ajoutés16 853 €");
     expect(legend).toContain("Valorisation+11 319 €");
+  });
+
+  it("lecture au doigt : le grand chiffre et la barre suivent la date pointée, puis reviennent", () => {
+    renderHome();
+    const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
+    const big = () => norm(hero.querySelector(".nwh-num .odo-text")?.textContent);
+    const label = () => norm(hero.querySelector(".label-micro")?.textContent);
+    const today = big();
+    const plot = screen.getByRole("group", { name: /Évolution du patrimoine/ });
+    fireEvent.keyDown(plot, { key: "End" });
+    fireEvent.keyDown(plot, { key: "PageDown" });
+    fireEvent.keyDown(plot, { key: "PageDown" });
+    expect(big()).not.toBe(today);
+    expect(label()).toMatch(/Patrimoine du foyer · \d{1,2}(er)? \S+ 2026/);
+    // Pas de bulle : le héros porte les valeurs.
+    expect(document.querySelector(".apc-tip")).toBeNull();
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(big()).toBe(today);
+    expect(label()).toBe("Patrimoine du foyer");
   });
 
   it("pas de phrase récit sous le chiffre : le récit vit dans le récap du point", () => {
@@ -226,6 +247,26 @@ describe("Accueil — cartes", () => {
     const pea = tiles.find((t) => /^PEA/.test(t.getAttribute("aria-label") ?? ""))!;
     expect(pea.getAttribute("aria-label")).toMatch(/, C : \d/);
     expect(pea.getAttribute("href")).toMatch(/patrimoine/);
+  });
+
+  it("une tuile de la mosaïque ouvre une feuille ; la page recule ; la feuille mène à la fiche", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.appendChild(root);
+    try {
+      renderHome();
+      const mz = screen.getByRole("region", { name: "Répartition du patrimoine" });
+      const pea = [...mz.querySelectorAll<HTMLAnchorElement>("a.mz-tile")].find((t) => /^PEA/.test(t.getAttribute("aria-label") ?? ""))!;
+      fireEvent.click(pea);
+      const sheet = screen.getByRole("dialog");
+      expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toMatch(/^PEA/);
+      expect(root.classList.contains("is-receded")).toBe(true);
+      fireEvent.click(within(sheet).getByRole("link", { name: /Ouvrir la fiche/ }));
+      expect(screen.getByTestId("where").textContent).toMatch(/patrimoine/);
+      expect(root.classList.contains("is-receded")).toBe(false);
+    } finally {
+      root.remove();
+    }
   });
 
   it("le bloc du point compte les relevés à faire et mène à /point", () => {

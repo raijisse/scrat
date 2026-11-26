@@ -58,3 +58,51 @@
 .money-neg .cur {
   color: inherit;
 }
+
+/* Compteur à rouleaux (<Money roll>) : une colonne 0-9 par chiffre, posée sur
+   le bon. Chiffres à chasse fixe (mono, ou tabulaires d'Instrument Sans) : la
+   colonne a la largeur d'un chiffre. Le texte reste dans le flux pour les
+   lecteurs d'écran ; sous prefers-reduced-motion, la durée tombe à 0. */
+.odo {
+  display: inline-flex;
+}
+.odo-d {
+  display: inline-block;
+  height: 1lh;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.odo-strip {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(var(--d) * -1lh));
+  transition: transform var(--d-route) var(--ease);
+}
+.odo-strip > i {
+  display: block;
+  height: 1lh;
+  font-style: normal;
+}
+.odo-s {
+  white-space: pre;
+}
+.odo-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+/* Journal : la serif n'a pas de chiffres à chasse fixe, les colonnes
+   espaceraient le nombre. Le texte s'affiche tel quel, sans rouleaux. */
+:root[data-style="journal"] .odo {
+  display: none;
+}
+:root[data-style="journal"] .odo-text {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+}

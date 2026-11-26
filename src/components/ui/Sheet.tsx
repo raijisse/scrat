@@ -26,6 +26,9 @@ interface Props {
   size?: "md" | "lg";
   /** Désactive la fermeture par le voile (formulaire en cours). */
   dismissible?: boolean;
+  /** La page recule derrière la feuille (geste natif, téléphone) : #root se
+   *  réduit légèrement le temps qu'elle est ouverte. */
+  recede?: boolean;
 }
 
 const TOUCH_QUERY = "(pointer: coarse)";
@@ -33,7 +36,7 @@ const TOUCH_QUERY = "(pointer: coarse)";
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Sheet({ open, onClose, title, description, children, footer, size = "md", dismissible = true }: Props) {
+export function Sheet({ open, onClose, title, description, children, footer, size = "md", dismissible = true, recede = false }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
@@ -88,6 +91,13 @@ export function Sheet({ open, onClose, title, description, children, footer, siz
       previous?.focus?.();
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !recede) return;
+    const root = document.getElementById("root");
+    root?.classList.add("is-receded");
+    return () => root?.classList.remove("is-receded");
+  }, [open, recede]);
 
   // Clavier virtuel : la hauteur qu'il masque devient un décalage du panneau.
   useEffect(() => {

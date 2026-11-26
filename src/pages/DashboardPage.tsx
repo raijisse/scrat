@@ -94,6 +94,8 @@ export function DashboardPage() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<AddSection | null>(null);
   const [cascadeOpen, setCascadeOpen] = useState(false);
+  // Lecture au doigt de la courbe : l'indice pointé, partagé avec le héros.
+  const [scrub, setScrub] = useState<number | null>(null);
 
   const firstDate = history[0]?.date;
   const data = useMemo(
@@ -254,11 +256,33 @@ export function DashboardPage() {
     );
   }
 
-  const parts = b ? splitParts(b) : null;
+  const pointed = scrub !== null && series[scrub] ? series[scrub] : null;
+  // Au point pointé, la barre se recompose avec les couches de ce jour-là.
+  const parts = pointed
+    ? splitParts({
+        epargne: pointed.epargne,
+        capitalRembourse: pointed.pret,
+        ajoutes: pointed.ajoutes,
+        valorisation: pointed.value - pointed.apports,
+        residu: 0,
+        delta: pointed.value - series[0].value,
+      })
+    : b
+      ? splitParts(b)
+      : null;
   const ctx = { accounts, properties, propertyUpdates, loans, profiles, historyStart: firstDate };
   const chart =
     series.length >= 2 ? (
-      <ApportsChart series={series} events={events} height={isPhone ? 200 : 300} compact={isPhone} currency={currency} />
+      <ApportsChart
+        key={period}
+        series={series}
+        events={events}
+        height={isPhone ? 200 : 300}
+        compact={isPhone}
+        currency={currency}
+        onActiveChange={setScrub}
+        tip={false}
+      />
     ) : (
       <EmptyState
         compact
@@ -273,9 +297,10 @@ export function DashboardPage() {
     );
   const hero = (
     <NetWorthHero
-      total={total}
+      total={pointed ? pointed.value : total}
       currency={currency}
       isFoyer={isFoyer}
+      pointedAt={pointed?.date ?? null}
       period={period}
       onPeriodChange={setPeriod}
       parts={parts}

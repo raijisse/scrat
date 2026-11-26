@@ -181,3 +181,45 @@
     padding-block: 6px;
   }
 }
+
+/* ─── Téléphone : le grand titre se replie en barre compacte ─────────────────
+   Le dock est collant et sans hauteur (aucun décalage de la page) ; la barre
+   y est posée en absolu, sous la barre du haut, et n'apparaît qu'une fois le
+   chiffre passé dessous. */
+.nwh-mini-dock {
+  position: sticky;
+  top: calc(56px + env(safe-area-inset-top));
+  z-index: var(--z-sticky);
+  height: 0;
+  margin-bottom: calc(-1 * var(--grid-gap));
+}
+.nwh-mini {
+  position: absolute;
+  inset: 0 calc(-1 * var(--page-pad-x)) auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--page-pad-x);
+  background: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: var(--t-surface);
+}
+.nwh-mini.is-shown {
+  opacity: 1;
+  transform: none;
+}
+.nwh-mini-k {
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+.nwh-mini-v {
+  font-size: var(--fs-l);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}

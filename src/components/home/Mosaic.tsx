@@ -1,5 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
+import { fmtDate } from "../../utils/format";
+import { Sheet } from "../ui";
 import type { Group, PatrimoineLine } from "../patrimoine/patrimoineModel";
 import { accountPath, propertyPath } from "../shell/routes";
 import { useMoney } from "../../utils/money";
@@ -35,6 +37,7 @@ const pct = (share: number) => `${share.toLocaleString("fr-FR", { minimumFractio
 export function Mosaic({ groups, total, currency, initialOf, phone }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [open, setOpen] = useState<{ line: PatrimoineLine; group: Group } | null>(null);
   const money = useMoney();
 
   useLayoutEffect(() => {
@@ -103,6 +106,12 @@ export function Mosaic({ groups, total, currency, initialOf, phone }: Props) {
                 className={["mz-tile", `mz-tile--seq${SEQ[g.key] ?? 3}`, roomy ? "" : "mz-tile--slim", big ? "mz-tile--big" : "", tiny ? "mz-tile--tiny" : ""].filter(Boolean).join(" ")}
                 style={{ left: x, top: y, width: tw, height: th }}
                 aria-label={`${name}${who ? `, ${who}` : ""} : ${money(line.balance, currency, { text: true })}`}
+                onClick={(e: MouseEvent) => {
+                  // ⌘/Ctrl-clic : la fiche dans un nouvel onglet, comme un lien.
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                  e.preventDefault();
+                  setOpen({ line, group: g });
+                }}
               >
                 <span className="mz-nm">
                   <span className="mz-name">{name}</span>
@@ -123,6 +132,22 @@ export function Mosaic({ groups, total, currency, initialOf, phone }: Props) {
           }),
         )}
       </div>
+      {open && (
+        <Sheet
+          open
+          recede
+          onClose={() => setOpen(null)}
+          title={lineLabel(open.line)}
+          description={[open.group.label, owners(open.line)].filter(Boolean).join(" · ")}
+          footer={
+            <Link to={lineHref(open.line)} className="btn-primary ui-btn ui-btn--block mz-open" onClick={() => setOpen(null)}>
+              Ouvrir la fiche
+            </Link>
+          }
+        >
+          <TileDetail line={open.line} currency={currency} />
+        </Sheet>
+      )}
       {feet.length > 0 && (
         <ul className="mz-feet">
           {feet.map(({ g }) => (
@@ -134,5 +159,50 @@ export function Mosaic({ groups, total, currency, initialOf, phone }: Props) {
         </ul>
       )}
     </section>
+  );
+}
+
+/** Le contenu de la feuille d'une tuile : la valeur, sa part du patrimoine,
+ *  sa variation sur la période, le dernier relevé ; pour un bien, la valeur
+ *  et le prêt qui font la part nette. */
+function TileDetail({ line, currency }: { line: PatrimoineLine; currency?: string }) {
+  return (
+    <div className="mz-detail">
+      <Money value={line.balance} currency={currency} size="lg" />
+      <dl className="mz-facts">
+        <dt>Part du patrimoine</dt>
+        <dd className="num">{pct(line.weight)}</dd>
+        {line.kind === "property" && (
+          <>
+            <dt>Valeur estimée</dt>
+            <dd><Money value={line.share * line.value} currency={currency} /></dd>
+            {line.crd > 0 && (
+              <>
+                <dt>Prêt restant</dt>
+                <dd><Money value={line.share * line.crd} currency={currency} /></dd>
+              </>
+            )}
+          </>
+        )}
+        {line.variation && (
+          <>
+            <dt>{line.variation.added ? "Ajouté pendant la période" : "Variation de la période"}</dt>
+            <dd><Money value={line.variation.delta} currency={currency} signed /></dd>
+          </>
+        )}
+        {line.kind === "account" && line.variation && line.variation.versements !== 0 && (
+          <>
+            <dt>dont versé</dt>
+            <dd><Money value={line.variation.versements} currency={currency} signed /></dd>
+          </>
+        )}
+        {line.reading && (
+          <>
+            <dt>Dernier relevé</dt>
+            <dd>{fmtDate(line.reading, "court")}</dd>
+          </>
+        )}
+      </dl>
+    </div>
   );
 }

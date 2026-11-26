@@ -144,3 +144,30 @@
   border: 0;
   padding: 0;
 }
+
+/* Feuille d'une tuile : le montant, puis les faits en deux colonnes. */
+.mz-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.mz-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-m);
+}
+.mz-facts dt {
+  color: var(--text-secondary);
+}
+.mz-facts dd {
+  margin: 0;
+  text-align: right;
+  font-weight: var(--fw-strong);
+}
+
+/* Le lien « Ouvrir la fiche » a l'allure d'un bouton, pas d'un lien souligné. */
+.mz-open {
+  text-decoration: none;
+}

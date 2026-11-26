@@ -1,9 +1,10 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { PerfStat as PerfStatData } from "../../types";
 import type { GrowthPeriod, SplitParts } from "../../utils/growth";
 import { BenchmarkLine, Card, DeltaChip, Glyph, GrowthSplit, Money, PerfStat, Segmented, type SegmentedOption } from "../ui";
 import { fiscalitePath } from "../shell/routes";
+import { fmtDate } from "../../utils/format";
 import { HOME_PERIODS } from "./homeModel";
 import "./NetWorthHero.css";
 
@@ -39,18 +40,41 @@ interface Props {
   phone?: boolean;
   /** Téléphone : toucher la barre ouvre la cascade. */
   onSplitOpen?: () => void;
+  /** Date pointée sur la courbe (lecture au doigt) : le chiffre et la barre
+   *  sont ceux de ce jour-là ; le net de sortie, qui n'existe qu'aujourd'hui,
+   *  s'efface. */
+  pointedAt?: string | null;
+}
+
+/** Téléphone : vrai quand le grand chiffre est passé sous la barre du haut. */
+function useScrolledPast(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el || typeof IntersectionObserver === "undefined") return;
+    // 64 px : la barre du haut (56 px) et un peu d'air.
+    const io = new IntersectionObserver(([e]) => setPast(!e.isIntersecting && e.boundingClientRect.top < 64), {
+      rootMargin: "-64px 0px 0px 0px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [enabled]);
+  return [ref, past] as const;
 }
 
 export function NetWorthHero(p: Props) {
+  const [numRef, collapsed] = useScrolledPast(!!p.phone);
   const year = p.asOf.slice(0, 4);
   const options: SegmentedOption<GrowthPeriod>[] = HOME_PERIODS.map((v) => ({ value: v, label: v === "YTD" ? year : v }));
   const segmented = (
     <Segmented options={options} value={p.period} onChange={p.onPeriodChange} label="Période" block={p.phone} className="nwh-seg" />
   );
-  const eyebrow = p.isFoyer ? "Patrimoine du foyer" : "Patrimoine";
+  const scope = p.isFoyer ? "Patrimoine du foyer" : "Patrimoine";
+  const eyebrow = p.pointedAt ? `${scope} · ${fmtDate(p.pointedAt, "court")}` : scope;
   const hasSplit = p.parts !== null && (p.parts.delta !== 0 || p.parts.epargne !== 0 || p.parts.pret !== 0 || p.parts.ajoutes !== 0 || p.parts.valorisation !== 0);
 
-  const netLink = p.netExit === "unknown" ? (
+  const netLink = p.pointedAt ? null : p.netExit === "unknown" ? (
     <Link to={fiscalitePath("sortie")} className="nwh-net">
       Net de sortie <span className="u-faint">—</span>
       <span className="nwh-net-end">
@@ -103,7 +127,9 @@ export function NetWorthHero(p: Props) {
   const head = (
     <div className="nwh-main">
       <div className="label-micro">{eyebrow}</div>
-      <Money value={p.total} currency={p.currency} size="hero" className="nwh-num" />
+      <div ref={numRef}>
+        <Money value={p.total} currency={p.currency} size="hero" className="nwh-num" roll />
+      </div>
       {split}
     </div>
   );
@@ -111,7 +137,16 @@ export function NetWorthHero(p: Props) {
   if (p.phone) {
     return (
       <>
-        <section className="nwh-phone" data-tour="dashboard-perf" aria-label={eyebrow}>
+        {/* Le grand titre replié : une barre compacte collée sous celle du haut
+            quand le chiffre est sorti de l'écran. Décorative : le chiffre reste
+            dans la page pour les lecteurs d'écran. */}
+        <div className="nwh-mini-dock" aria-hidden="true">
+          <div className={collapsed ? "nwh-mini is-shown" : "nwh-mini"}>
+            <span className="nwh-mini-k">{scope}</span>
+            <Money value={p.total} currency={p.currency} className="nwh-mini-v" roll />
+          </div>
+        </div>
+        <section className="nwh-phone" data-tour="dashboard-perf" aria-label={scope}>
           {head}
           {netLink}
         </section>
@@ -131,18 +166,18 @@ export function NetWorthHero(p: Props) {
   }
 
   return (
-    <Card variant="hero" className="nwh" data-tour="dashboard-perf" aria-label={eyebrow}>
+    <Card variant="hero" className="nwh" data-tour="dashboard-perf" aria-label={scope}>
       <div className="nwh-top">
         <div className="nwh-main">
           <div className="label-micro">{eyebrow}</div>
-          <Money value={p.total} currency={p.currency} size="hero" className="nwh-num" />
+          <Money value={p.total} currency={p.currency} size="hero" className="nwh-num" roll />
           {netLink}
         </div>
         <div className="nwh-side">
           <div className="nwh-delta-head">
             {hasSplit && p.parts && (
               <div className="nwh-delta-big">
-                <Money value={p.parts.delta} currency={p.currency} size="lg" signed className="nwh-delta-num" />
+                <Money value={p.parts.delta} currency={p.currency} size="lg" signed className="nwh-delta-num" roll />
                 <span className="nwh-since">{p.sinceText}</span>
               </div>
             )}
