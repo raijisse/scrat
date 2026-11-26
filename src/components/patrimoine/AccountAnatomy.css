@@ -1,0 +1,164 @@
+/* Anatomie du compte : libellés posés en % de la barre (au-dessus et
+   au-dessous), accolades entre les libellés et la barre, segments absolus.
+   Au téléphone, une légende en liste prend la place des libellés posés. */
+.ana {
+  min-width: 0;
+}
+
+.ana-top,
+.ana-bot {
+  position: relative;
+  height: 40px;
+}
+.ana-lab {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+.ana-top .ana-lab {
+  bottom: 4px;
+}
+.ana-bot .ana-lab {
+  top: 8px;
+}
+.ana-lab .num,
+.ana-lab b {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.ana-lab--r {
+  right: 0;
+  align-items: flex-end;
+  text-align: right;
+}
+/* Impôt trop près de l'objectif : son libellé s'appuie à gauche de sa borne. */
+.ana-lab--mid {
+  transform: translateX(-100%);
+  align-items: flex-end;
+  text-align: right;
+  padding-right: var(--sp-2);
+}
+.ana-note {
+  color: var(--text-tertiary);
+}
+.ana-goal {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ana-goal:hover .num,
+.ana-goal:hover span {
+  color: var(--violet);
+}
+
+.ana-brackets {
+  position: relative;
+  height: 8px;
+}
+.ana-br {
+  position: absolute;
+  top: 0;
+  height: 8px;
+  border: 1px solid var(--text-tertiary);
+  border-bottom: 0;
+}
+.ana-br--tax {
+  border-color: var(--red);
+}
+
+.ana-bar {
+  position: relative;
+  height: 56px;
+  margin-top: 4px;
+  border-radius: var(--r-control);
+  overflow: hidden;
+}
+.ana-seg {
+  position: absolute;
+  font-style: normal;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  /* Joint de 2 px entre deux segments. */
+  border-right: 2px solid var(--bg-card);
+}
+.ana-seg--verse { background: var(--violet); color: var(--violet-on); }
+.ana-seg--gain { background: var(--green); }
+.ana-seg--tax {
+  background: repeating-linear-gradient(-45deg, var(--green) 0 3px, var(--bg-card) 3px 6px);
+}
+.ana-seg--loss {
+  background: repeating-linear-gradient(-45deg, var(--red) 0 3px, var(--bg-card) 3px 6px);
+}
+.ana-seg--rest {
+  border: 1.5px dashed var(--border-strong);
+  border-left: 0;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+  background: transparent;
+}
+.ana-in {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding-inline: var(--sp-4);
+  font-size: var(--fs-m);
+  white-space: nowrap;
+}
+.ana-in .num {
+  font-weight: var(--fw-strong);
+}
+.ana-in .num .cur {
+  color: inherit;
+}
+.ana-in > span:last-child {
+  color: color-mix(in srgb, currentColor 85%, transparent);
+}
+
+.ana-legend {
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ana-legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-block: 6px;
+  font-size: var(--fs-m);
+  color: var(--text-secondary);
+}
+.ana-legend .num {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.ana-sw {
+  position: static;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong);
+}
+
+@media (max-width: 599px) {
+  .ana-bar {
+    height: 14px;
+  }
+  .ana-in {
+    display: none;
+  }
+}
+
+/* L'icône de définition posée sur le violet prend la couleur du segment. */
+.ana-in .ui-info {
+  color: inherit;
+}

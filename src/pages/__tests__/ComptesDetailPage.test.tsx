@@ -59,6 +59,8 @@ function renderAt(id: string, s: ScopeValue = scope()) {
 
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
 const kpi = (label: string) => flat(screen.getByText(label, { selector: "dt" }).closest(".ui-kpi")?.textContent);
+/** Un libellé de l'anatomie du compte (au-dessus, dans ou sous la barre). */
+const lab = (text: string) => flat([...document.querySelectorAll(".ana-lab, .ana-in")].map((e) => e.textContent).find((t) => flat(t).includes(text)));
 /** Le journal est replié par défaut sur ordinateur : on l'ouvre. */
 const openJournal = () => fireEvent.click(screen.getByRole("button", { name: /^Opérations/ }));
 
@@ -81,28 +83,26 @@ describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {
     for (const t of ["Plan d'épargne en actions", "Ouvert le 15 mars 2021", "Plus de 5 ans"]) expect(screen.getByText(t)).toBeInTheDocument();
   });
 
-  it("indicateurs : versé net, plus-value latente, impôt si retrait total, net de sortie", () => {
+  it("anatomie : versé net, plus-value, impôt si retrait total et net de sortie sur une barre ; ils quittent la bande", () => {
     renderAt("pea");
-    expect(kpi("Versé net")).toContain("17 674");
-    expect(kpi("Plus-value latente")).toContain("+5 928");
-    expect(kpi("Plus-value latente")).toContain("+33,5 % des versements");
-    expect(kpi("Impôt si retrait total")).toContain("1 103");
-    // Le taux et son assiette ; « estimé » est dans l'icône d'info.
-    expect(kpi("Impôt si retrait total")).toMatch(/18,6 % sur les gains$/);
-    expect(kpi("Valeur nette de sortie")).toContain("22 500");
+    expect(lab("Versé net")).toContain("17 674");
+    expect(lab("Plus-value")).toMatch(/\+5 928 ?€ ?Plus-value · \+33,5 %/);
+    expect(lab("Impôt ·")).toMatch(/1 103 ?€ ?Impôt · 18,6 % sur les gains/);
+    expect(lab("Net de sortie")).toContain("22 500");
     // Les définitions passent dans l'icône d'info, plus sous le chiffre.
     expect(screen.getByRole("button", { name: "Versé net : définition" })).toHaveAttribute("title", "Versements moins retraits, depuis l'ouverture.");
-    expect(kpi("Versé net")).not.toMatch(/depuis l'ouverture/);
-    expect(kpi("Valeur nette de sortie")).not.toMatch(/toucherait/);
+    expect(flat(document.querySelector(".ana")?.textContent)).not.toMatch(/depuis l'ouverture|toucherait/);
+    expect(screen.queryByText("Versé net", { selector: "dt" })).toBeNull();
+    expect(screen.queryByText("Valeur nette de sortie", { selector: "dt" })).toBeNull();
   });
 
-  it("PEA de moins de 5 ans : l'impôt d'aujourd'hui, et celui dès l'échéance sur une ligne", () => {
+  it("PEA de moins de 5 ans : l'impôt d'aujourd'hui, et celui dès l'échéance sous chacun", () => {
     app = { ...app, maturities: app.maturities.map((m) => (m.account_id === "pea" ? { ...m, matured: false, maturity_date: "2027-03-15", months_remaining: 16 } : m)) };
     renderAt("pea");
-    expect(kpi("Impôt si retrait total")).toMatch(/1 86[12]/);
-    expect(kpi("Impôt si retrait total")).toMatch(/1 103 ?€ dès le 15 mars 2027/);
+    expect(lab("Impôt ·")).toMatch(/1 86[12]/);
+    expect(lab("Impôt ·")).toMatch(/1 103 ?€ dès le 15 mars 2027/);
     // Valeur nette de sortie : 23 603 € de solde − 1 103 € de prélèvements sociaux.
-    expect(kpi("Valeur nette de sortie")).toMatch(/22 500 ?€ dès le 15 mars 2027/);
+    expect(lab("Net de sortie")).toMatch(/22 500 ?€ dès le 15 mars 2027/);
     expect(flat(screen.getByRole("button", { name: "Impôt si retrait total : définition" }).getAttribute("title"))).toMatch(/Dès le 15 mars 2027 \(5 ans\) : prélèvements sociaux seuls, 18,6 %/);
   });
 
@@ -270,14 +270,15 @@ describe("Fiche compte — programmés", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 12, 12));
     try {
-      const goal = () => flat(screen.getByRole("heading", { name: "Objectif du compte" }).closest("section")?.textContent);
+      // L'objectif fixé se lit sur l'anatomie : le mois estimé et l'effort mensuel.
+      const goal = () => flat(document.querySelector(".ana-bot .ana-lab--r")?.textContent);
       const { unmount } = renderAt("pea");
-      expect(goal()).toMatch(/vers oct\. 2030 à 355 ?€\/mois/);
+      expect(goal()).toMatch(/oct\. 2030 355 ?€\/mois/);
       unmount();
       app = { ...appFrom(camille), plans: [dca] } as typeof app;
       renderAt("pea");
       // (40 000 − 23 602) / 750 → 22 mois.
-      expect(goal()).toMatch(/vers sept\. 2028 à 750 ?€\/mois/);
+      expect(goal()).toMatch(/sept\. 2028 750 ?€\/mois/);
     } finally {
       vi.useRealTimers();
     }
@@ -345,9 +346,9 @@ describe("Fiche compte — autres enveloppes", () => {
   it("assurance-vie de moins de 8 ans : 12,8 % + PS 17,2 % sur le gain, estimé", () => {
     renderAt("av");
     // Gain 19 959,99 − (15 800 + 3 300) = 859,99 ; × 30 % = 258.
-    expect(kpi("Impôt si retrait total")).toContain("258");
-    expect(kpi("Impôt si retrait total")).toMatch(/30 % sur les gains$/);
-    expect(kpi("Valeur nette de sortie")).toContain("19 702");
+    expect(lab("Impôt ·")).toContain("258");
+    expect(lab("Impôt ·")).toMatch(/30 % sur les gains/);
+    expect(lab("Net de sortie")).toContain("19 702");
     expect(screen.getByText("8 ans le 1er juin 2027")).toBeInTheDocument();
     // Avant 8 ans, la note dit ce qui change à l'échéance (plus de « 7,5 % jusqu'à 150 000 € » hors sujet).
     expect(flat(document.querySelector(".acct-note")?.textContent)).toMatch(/^Après 8 ans : abattement de \d[\d ]* ?€\/an sur les gains, puis 7,5 %$/);
@@ -359,14 +360,15 @@ describe("Fiche compte — autres enveloppes", () => {
     renderAt("per");
     // 5 000 versés réputés déduits × 30 % + 225,21 de gain × 31,4 % = 1 571.
     // Un PER est bloqué jusqu'à la retraite : « à la sortie », pas « retrait total ».
-    expect(screen.queryByText("Impôt si retrait total", { selector: "dt" })).toBeNull();
-    expect(kpi("Impôt à la sortie")).toContain("1 571");
-    expect(kpi("Impôt à la sortie")).toMatch(/30 % sur les versements · 31,4 % sur les gains$/);
+    expect(screen.queryByText(/Impôt si retrait total/)).toBeNull();
+    expect(lab("Impôt à la sortie")).toContain("1 571");
+    expect(lab("Impôt à la sortie")).toMatch(/30 % sur les versements · 31,4 % sur les gains/);
     cleanup();
     app = { ...appFrom(camille), taxSavings: camille.tax_savings.map((s) => ({ ...s, complete: false })) };
     renderAt("per");
     expect(kpi("Impôt à la sortie")).toMatch(/— ?TMI inconnue$/);
     expect(screen.queryByText("Valeur nette de sortie", { selector: "dt" })).toBeNull();
+    expect(flat(document.querySelector(".ana")?.textContent)).not.toMatch(/Net de sortie/);
   });
 
   it("placement jamais réévalué : « — · non réévalué depuis le … » (rend06)", () => {
