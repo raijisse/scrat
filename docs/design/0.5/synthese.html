@@ -56,6 +56,7 @@
 :root{
   --font-ui:'Instrument Sans',system-ui,sans-serif;
   --font-display:'Instrument Sans',system-ui,sans-serif;
+  --font-hero:'Instrument Sans',system-ui,sans-serif; --hero-w:600;
   --fs-s:12px; --fs-m:14px; --fs-l:20px; --fs-xl:32px; --fs-xxl:72px;
   --display-w:600; --display-ls:-.03em;
   --title-w:600; --title-ls:-.015em;
@@ -70,10 +71,9 @@
   --top-rule:1px solid var(--line); --sect-sep:1px solid var(--line);
 }
 :root[data-style="journal"]{
-  --font-display:'Instrument Serif',Georgia,serif;
-  --fs-l:24px; --fs-xl:38px; --fs-xxl:84px;
-  --display-w:400; --display-ls:-.02em;
-  --title-w:400; --title-ls:-.01em;
+  --font-hero:'Instrument Serif',Georgia,serif; --hero-w:400;
+  --fs-xxl:84px;
+  --display-ls:-.02em;
   --r-panel:0px; --r-ctl:3px; --r-tm:2px; --r-bar:0px; --r-chip:3px; --r-sheet:6px;
   --panel-bg:transparent; --panel-pad:12px 0 0; --panel-rule:1px;
   --chip-bg:transparent; --chip-bd:var(--line-2);
@@ -188,6 +188,7 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
 /* ══ 6. Accueil ══ */
 #s-accueil.on{display:flex;flex-direction:column}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) 560px;gap:40px;align-items:end;margin-bottom:28px}
+.big.disp{font-family:var(--font-hero);font-weight:var(--hero-w)}
 .big{font-size:var(--fs-xxl);line-height:1;margin:12px 0 14px;transform-origin:0 100%}
 .big .cur{font-size:var(--fs-xl);margin-left:.15em}
 .exit{display:flex;align-items:center;gap:10px;color:var(--ink-2)}
@@ -336,7 +337,7 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
   .ph-only{display:block}
   .dk-only{display:none!important}
   :root{--fs-m:15px; --fs-xl:28px; --fs-xxl:52px}
-  :root[data-style="journal"]{--fs-xl:32px; --fs-xxl:60px}
+  :root[data-style="journal"]{--fs-xxl:60px}
   .top{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;height:auto;padding:max(env(safe-area-inset-top),12px) 12px 8px 16px;border-bottom:1px solid transparent;background:var(--page);backdrop-filter:none;transition:background var(--d-ui),box-shadow var(--d-ui),border-color var(--d-ui)}
   .top.scrolled{background:color-mix(in srgb,var(--page) 80%,transparent);backdrop-filter:blur(22px) saturate(180%);border-bottom:var(--top-rule)}
   :root:not([data-style="journal"]) .top.scrolled{border-bottom-color:var(--line)}
