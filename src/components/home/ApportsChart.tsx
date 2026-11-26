@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import type { ApportsPoint } from "../../utils/growth";
+import type { ApportsPoint, LayeredPoint } from "../../utils/growth";
 import { useMoney } from "../../utils/money";
 import { usePrivacy } from "../../PrivacyContext";
 import { fmtDate } from "../../utils/format";
 import { Money } from "../Money";
 import { WithInfo } from "../ui/InfoTip";
-import { axisLabel, chartGeometry, nearestIndex, timeTicks } from "./apportsGeometry";
+import { axisLabel, chartGeometry, layerGeometry, nearestIndex, spreadLabels, timeTicks } from "./apportsGeometry";
 import type { ChartEvent } from "./homeModel";
 import "./ApportsChart.css";
 
@@ -15,6 +15,11 @@ import "./ApportsChart.css";
  * remboursé, comptes ajoutés). La bande entre les deux est la valorisation,
  * verte si elle est positive, rouge sinon. Les ajouts de comptes sont annotés
  * sur la courbe, parce qu'une marche n'est pas un gain.
+ *
+ * Avec une série en couches (apportsSeries, accueil), les apports se lisent en
+ * trois couches empilées sur la valeur de départ, aux couleurs de la barre du
+ * héros : épargne versée, prêt remboursé, comptes ajoutés. Leurs noms sont
+ * posés à droite à l'ordinateur ; la légende du dessous disparaît.
  */
 interface Props {
   series: ApportsPoint[];
@@ -31,6 +36,9 @@ const LAYOUT = {
   wide: { gutter: 56, xAxis: 30, inset: 8, top: 18 },
   compact: { gutter: 40, xAxis: 26, inset: 8, top: 14 },
 };
+/** Colonne des noms de couches, à droite de l'axe (ordinateur). */
+const LABELS_W = 128;
+const LAYER_NAMES = { valorisation: "Valorisation", ajoutes: "Comptes ajoutés", pret: "Prêt remboursé", epargne: "Épargne versée" } as const;
 const FALLBACK_WIDTH = 640; // jsdom, premier rendu
 
 /** La couche « Apports », définie une fois derrière l.icône de la légende. */
@@ -57,7 +65,9 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
   }, []);
 
   const w = width || FALLBACK_WIDTH;
-  const plotW = Math.max(40, w - L.gutter);
+  const layered = series.length > 0 && "epargne" in series[0];
+  const named = layered && !compact;
+  const plotW = Math.max(40, w - L.gutter - (named ? LABELS_W : 0));
   const plotH = height - L.xAxis;
   const g = useMemo(() => chartGeometry(series, { width: plotW, height: plotH, inset: L.inset, top: L.top }), [series, plotW, plotH, L.inset, L.top]);
   const ticks = useMemo(
@@ -75,6 +85,7 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
     return () => document.removeEventListener("pointerdown", onDown);
   }, [active]);
 
+  const layers = g && layered ? layerGeometry(series, g, plotH) : null;
   if (!g) return null;
   const last = series.length - 1;
   const first = series[0];
@@ -97,9 +108,18 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
 
   const shownEvents = compact ? [] : layoutEvents(events, g, plotW);
   const a = active !== null ? series[active] : null;
+  const al = a && layered ? (a as LayeredPoint) : null;
+  const axisX = named ? plotW + L.gutter - 4 : w;
+  const labels = layers && named ? layerLabels(layers.ends, L.top, plotH - 4) : [];
+  const startLabel = layers && (
+    <text className="apc-start" x={8} y={Math.min(plotH - 8, layers.yStart + 16)}>
+      {fmtDate(first.date, "court")}
+      {!hidden && ` · ${money(first.value, currency, { text: true })}`}
+    </text>
+  );
 
   return (
-    <div className={compact ? "apc apc--compact" : "apc"}>
+    <div className={["apc", compact && "apc--compact", layered && "apc--layered"].filter(Boolean).join(" ")}>
       <div
         ref={wrap}
         className="apc-plot"
@@ -127,18 +147,45 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
                 <line className="apc-grid" x1={0} x2={plotW} y1={y} y2={y} />
                 {/* Masqué en mode confidentialité : l'échelle trahirait l'ordre de grandeur. */}
                 {!hidden && (
-                  <text className="apc-y" x={w} y={y + 4} textAnchor="end">
+                  <text className="apc-y" x={axisX} y={y + 4} textAnchor="end">
                     {axisLabel(t, g.scale.step)}
                   </text>
                 )}
               </g>
             );
           })}
-          <path className="apc-apports-area" d={g.apportsArea} />
-          <path className="apc-band-gain" d={g.valueArea} clipPath={`url(#${uid}-above-apports)`} />
-          <path className="apc-band-loss" d={g.apportsArea} clipPath={`url(#${uid}-above-value)`} />
-          <path className="apc-apports-line" d={g.apportsLine} />
-          <path className="apc-value-line" d={g.valueLine} />
+          {layers ? (
+            <>
+              <defs>
+                <pattern id={`${uid}-hatch`} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <rect className="apc-hatch-bg" width={6} height={6} />
+                  <line className="apc-hatch-line" x1={0} y1={0} x2={0} y2={6} />
+                </pattern>
+              </defs>
+              <path className="apc-l-base" d={layers.base} />
+              <path className="apc-l-epargne" d={layers.epargne} />
+              <path className="apc-l-pret" d={layers.pret} />
+              <path className="apc-l-ajoutes" d={layers.ajoutes} fill={`url(#${uid}-hatch)`} />
+              <path className="apc-band-gain apc-band-gain--solid" d={g.valueArea} clipPath={`url(#${uid}-above-apports)`} />
+              <path className="apc-band-loss apc-band-loss--solid" d={g.apportsArea} clipPath={`url(#${uid}-above-value)`} />
+              <line className="apc-start-line" x1={0} x2={g.xs[last]} y1={layers.yStart} y2={layers.yStart} />
+              {startLabel}
+              <path className="apc-value-line apc-value-line--ink" d={g.valueLine} />
+            </>
+          ) : (
+            <>
+              <path className="apc-apports-area" d={g.apportsArea} />
+              <path className="apc-band-gain" d={g.valueArea} clipPath={`url(#${uid}-above-apports)`} />
+              <path className="apc-band-loss" d={g.apportsArea} clipPath={`url(#${uid}-above-value)`} />
+              <path className="apc-apports-line" d={g.apportsLine} />
+              <path className="apc-value-line" d={g.valueLine} />
+            </>
+          )}
+          {labels.map((lb) => (
+            <text key={lb.key} className="apc-lab" x={w} y={lb.y + 4} textAnchor="end">
+              {LAYER_NAMES[lb.key]}
+            </text>
+          ))}
           {shownEvents.map((ev) => (
             <g key={ev.date} className="apc-event">
               <line className="apc-ev-line" x1={ev.x} x2={ev.x} y1={ev.lineFrom} y2={ev.lineTo} />
@@ -180,18 +227,31 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
             aria-live="polite"
           >
             <div className="apc-tip-date">{fmtDate(a.date, "long")}</div>
-            <dl>
-              <dt>Patrimoine</dt>
-              <dd><Money value={a.value} currency={currency} /></dd>
-              <dt>Apports</dt>
-              <dd><Money value={a.apports} currency={currency} /></dd>
-              <dt>Valorisation</dt>
-              <dd><Money value={a.value - a.apports} currency={currency} signed tone="auto" /></dd>
-            </dl>
+            {al ? (
+              <dl>
+                <dt>Patrimoine</dt>
+                <dd><Money value={al.value} currency={currency} /></dd>
+                <dt>Épargne versée</dt>
+                <dd><Money value={al.epargne} currency={currency} signed /></dd>
+                {al.pret !== 0 && <><dt>Prêt remboursé</dt><dd><Money value={al.pret} currency={currency} signed /></dd></>}
+                {al.ajoutes !== 0 && <><dt>Comptes ajoutés</dt><dd><Money value={al.ajoutes} currency={currency} signed /></dd></>}
+                <dt>Valorisation</dt>
+                <dd><Money value={al.value - al.apports} currency={currency} signed tone="auto" /></dd>
+              </dl>
+            ) : (
+              <dl>
+                <dt>Patrimoine</dt>
+                <dd><Money value={a.value} currency={currency} /></dd>
+                <dt>Apports</dt>
+                <dd><Money value={a.apports} currency={currency} /></dd>
+                <dt>Valorisation</dt>
+                <dd><Money value={a.value - a.apports} currency={currency} signed tone="auto" /></dd>
+              </dl>
+            )}
           </div>
         )}
       </div>
-      {legend && (
+      {legend && !layered && (
         <ul className="apc-legend">
           <li><i className="apc-sw apc-sw--line" aria-hidden="true" />Patrimoine</li>
           <li>
@@ -202,6 +262,20 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
       )}
     </div>
   );
+}
+
+/** Le nom de chaque couche visible, à hauteur de son milieu au dernier point,
+ *  écartés pour ne pas se chevaucher. Une couche vide (aucun prêt) n'a pas de
+ *  nom. */
+function layerLabels(
+  ends: NonNullable<ReturnType<typeof layerGeometry>>["ends"],
+  lo: number,
+  hi: number,
+): { key: keyof typeof LAYER_NAMES; y: number }[] {
+  const keys = (Object.keys(LAYER_NAMES) as (keyof typeof LAYER_NAMES)[]).filter((k) => Math.abs(ends[k].top - ends[k].bottom) >= 1);
+  const items = keys.map((k) => ({ key: k, y: (ends[k].top + ends[k].bottom) / 2 })).sort((x, y) => x.y - y.y);
+  const ys = spreadLabels(items.map((i) => i.y), 16, lo, hi);
+  return items.map((it, i) => ({ key: it.key, y: ys[i] }));
 }
 
 interface PlacedEvent {

@@ -141,8 +141,8 @@ describe("Accueil — héros", () => {
     renderHome();
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
     expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
-    expect(norm(hero.querySelector(".ui-delta-chip")?.textContent)).toBe("+48 926 €");
-    expect(hero.querySelector(".ui-delta-chip .money-pos")).toBeNull();
+    expect(norm(hero.querySelector(".nwh-delta-num")?.textContent)).toBe("+48 926 €");
+    expect(hero.querySelector(".nwh-delta-num.money-pos")).toBeNull();
     expect(within(hero).getByText("depuis le 1er janvier 2026")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
     expect(legend).toContain("Épargne versée14 544 €");
@@ -165,7 +165,8 @@ describe("Accueil — héros", () => {
     expect(within(hero).getByText("depuis le 3 janvier 2025")).toBeInTheDocument();
     expect(localStorage.getItem("scrat.home.period")).toBe("Tout");
     // Le rendement dit toujours sa période réelle, jamais « depuis l'origine ».
-    expect(hero.querySelector(".ui-perf")?.textContent).toMatch(/depuis le \d/);
+    // À l'ordinateur, le rendement vit dans le détail de la valorisation.
+    expect(document.querySelector(".vd .ui-perf")?.textContent).toMatch(/depuis le \d/);
     expect(hero.textContent).not.toMatch(/origine/);
   });
 
@@ -197,14 +198,34 @@ describe("Accueil — héros", () => {
 });
 
 describe("Accueil — cartes", () => {
-  it("la cascade reprend les mêmes totaux que la barre du héros", () => {
+  it("la cascade s'ouvre au toucher de la barre et reprend les mêmes totaux", () => {
     renderHome();
-    const card = document.querySelector(".gb-card") as HTMLElement;
-    expect(norm(card.querySelector(".ui-card-title")?.textContent)).toBe("D'où vient la hausse de 2026 ?");
+    fireEvent.click(screen.getByRole("button", { name: "Voir d'où vient la variation" }));
+    const card = screen.getByRole("dialog");
+    expect(norm(within(card).getByRole("heading", { level: 2 }).textContent)).toBe("D'où vient la hausse de 2026 ?");
     expect(within(card).getByText("Comptes ajoutés")).toBeInTheDocument();
     expect(within(card).getByText("LDDS de Camille, LEP de Sam")).toBeInTheDocument();
     expect(norm(card.textContent)).toContain("+48 926 €");
     expect(card.querySelector(".gb-foot")).toBeNull();
+  });
+
+  it("le détail de la valorisation reprend la part « Valorisation » de la barre, source par source", () => {
+    renderHome();
+    const vd = document.querySelector(".vd") as HTMLElement;
+    const legend = norm(document.querySelector('[data-tour="dashboard-perf"] .ui-legend')?.textContent);
+    const total = norm(vd.querySelector(".vd-total")?.textContent);
+    expect(legend).toContain(`Valorisation${total}`);
+    expect(within(vd).getByText("Marchés")).toBeInTheDocument();
+  });
+
+  it("la mosaïque montre chaque compte et bien, avec son titulaire, et mène à sa fiche", () => {
+    renderHome();
+    const mz = screen.getByRole("region", { name: "Répartition du patrimoine" });
+    const tiles = [...mz.querySelectorAll<HTMLAnchorElement>("a.mz-tile")];
+    expect(tiles.length).toBeGreaterThan(5);
+    const pea = tiles.find((t) => /^PEA/.test(t.getAttribute("aria-label") ?? ""))!;
+    expect(pea.getAttribute("aria-label")).toMatch(/, C : \d/);
+    expect(pea.getAttribute("href")).toMatch(/patrimoine/);
   });
 
   it("le bloc du point compte les relevés à faire et mène à /point", () => {

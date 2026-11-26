@@ -1,5 +1,5 @@
 import { fmtNumber, NNBSP } from "../../utils/format";
-import type { ApportsPoint } from "../../utils/growth";
+import type { ApportsPoint, LayeredPoint } from "../../utils/growth";
 
 /**
  * Géométrie de la courbe « valeur + apports » (SVG fait main, sans recharts :
@@ -183,7 +183,19 @@ function poly(points: [number, number][]): string {
  */
 export function chartGeometry(series: ApportsPoint[], box: ChartBox): ChartGeometry | null {
   if (series.length < 2) return null;
-  const scale = yScale(series.flatMap((p) => [p.value, p.apports]));
+  // Courbe en couches : l'échelle couvre aussi le départ et chaque frontière
+  // (un retrait fait passer la couche d'épargne sous le départ).
+  const start = series[0].value;
+  const values = series.flatMap((p) =>
+    isLayered(p) ? [p.value, p.apports, start, start + p.epargne, start + p.epargne + p.pret] : [p.value, p.apports],
+  );
+  // Sous le départ, une marge : la couche de base porte l'étiquette « 1er janv.
+  // 2026 · 266 258 € » sans qu'elle chevauche l'épargne.
+  if (isLayered(series[0])) {
+    const lo = Math.min(...values);
+    values.push(lo - (Math.max(...values) - lo) * 0.22);
+  }
+  const scale = yScale(values);
   const plotW = box.width - box.inset;
   const d0 = dayNum(series[0].date);
   const span = Math.max(1, dayNum(series[series.length - 1].date) - d0);
@@ -230,4 +242,77 @@ export function nearestIndex(xs: number[], x: number): number {
     else hi = mid;
   }
   return Math.abs(xs[hi] - x) < Math.abs(xs[lo] - x) ? hi : lo;
+}
+
+// ─── Couches de l'accueil ────────────────────────────────────────────────────
+
+const isLayered = (p: ApportsPoint): p is LayeredPoint => "epargne" in p;
+
+type LayerKey = "epargne" | "pret" | "ajoutes" | "valorisation";
+
+export interface LayerGeometry {
+  /** Ordonnée de la valeur de départ. */
+  yStart: number;
+  /** Sous le départ : ce qu'il y avait déjà. */
+  base: string;
+  epargne: string;
+  pret: string;
+  ajoutes: string;
+  /** Bas et haut de chaque couche au dernier point, pour les libellés. */
+  ends: Record<LayerKey, { top: number; bottom: number }>;
+}
+
+/** Escalier « après » d'une frontière : elle saute le jour du flux. */
+function steps(xs: number[], ys: number[]): [number, number][] {
+  const pts: [number, number][] = [[xs[0], ys[0]]];
+  for (let i = 1; i < xs.length; i++) pts.push([xs[i], ys[i - 1]], [xs[i], ys[i]]);
+  return pts;
+}
+
+/**
+ * Les couches de la courbe de l'accueil, empilées sur la valeur de départ :
+ * épargne versée, prêt remboursé, comptes ajoutés. Au-dessus, la bande de
+ * valorisation (chartGeometry) jusqu'à la valeur. null sans couches.
+ */
+export function layerGeometry(series: ApportsPoint[], g: ChartGeometry, bottom: number): LayerGeometry | null {
+  if (series.length < 2 || !series.every(isLayered)) return null;
+  const pts = series as LayeredPoint[];
+  const start = pts[0].value;
+  const b0 = pts.map(() => g.yOf(start));
+  const b1 = pts.map((p) => g.yOf(start + p.epargne));
+  const b2 = pts.map((p) => g.yOf(start + p.epargne + p.pret));
+  const b3 = g.yApports;
+  const between = (lo: number[], hi: number[]) => {
+    const up = steps(g.xs, hi);
+    const down = steps(g.xs, lo).reverse();
+    return `M${poly(up)} L${poly(down)} Z`;
+  };
+  const x0 = g.xs[0];
+  const xn = g.xs[g.xs.length - 1];
+  const n = pts.length - 1;
+  return {
+    yStart: b0[0],
+    base: `M${f(x0)},${f(b0[0])} L${f(xn)},${f(b0[0])} L${f(xn)},${f(bottom)} L${f(x0)},${f(bottom)} Z`,
+    epargne: between(b0, b1),
+    pret: between(b1, b2),
+    ajoutes: between(b2, b3),
+    ends: {
+      epargne: { bottom: b0[n], top: b1[n] },
+      pret: { bottom: b1[n], top: b2[n] },
+      ajoutes: { bottom: b2[n], top: b3[n] },
+      valorisation: { bottom: b3[n], top: g.yValue[n] },
+    },
+  };
+}
+
+/** Écarte des libellés (ordonnées croissantes) d'au moins `gap`, sans sortir
+ *  de [lo, hi] : on pousse vers le bas, puis on remonte ce qui dépasse. */
+export function spreadLabels(ys: number[], gap: number, lo: number, hi: number): number[] {
+  const out = ys.map((y) => Math.min(hi, Math.max(lo, y)));
+  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1] + gap);
+  if (out.length && out[out.length - 1] > hi) {
+    out[out.length - 1] = hi;
+    for (let i = out.length - 2; i >= 0; i--) out[i] = Math.min(out[i], out[i + 1] - gap);
+  }
+  return out;
 }

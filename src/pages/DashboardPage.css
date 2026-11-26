@@ -9,6 +9,19 @@
   margin-bottom: 4px;
 }
 
+/* En-tête sans titre : la date à gauche, l'œil et « Ajouter un compte » à droite. */
+.home-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.home-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 /* Colonne de droite : le point en haut, « À surveiller » remplit le reste.
    Rien ne rétrécit : le bloc d'action (overflow caché) perdait son bouton. */
 .home-side > * {

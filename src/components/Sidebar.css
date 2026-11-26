@@ -118,7 +118,7 @@
   place-items: center;
   border-radius: var(--r-pill);
   background: var(--violet);
-  color: var(--cta-on);
+  color: var(--violet-on);
   font-family: var(--font-num);
   font-size: var(--fs-s);
   font-weight: var(--fw-strong);

@@ -571,6 +571,8 @@
   --violet-lift: var(--text-secondary);
   --cta-bg: transparent;
   --cta-on: var(--text-primary);
+  --cta-sub: var(--text-secondary);
+  --cta-ink: var(--bg-card);
 }
 @media (max-width: 599px) {
   :root[data-style="journal"] {

@@ -107,8 +107,12 @@
   margin-top: var(--sp-3);
 }
 
-/* Téléphone : le montant reste à droite du compte, les gestes passent dessous. */
-@media (max-width: 599px) {
+/* Carte étroite (téléphone, ou demi-colonne de l'accueil) : le montant reste
+   à droite du compte, les gestes passent dessous. */
+.due-card {
+  container-type: inline-size;
+}
+@container (max-width: 620px) {
   .due-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "title amount" "detail detail" "actions actions" "edit edit";

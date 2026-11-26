@@ -21,6 +21,11 @@
   padding-bottom: var(--sp-4);
 }
 
+/* Journal : le bloc d'action perd son dégradé, donc son reflet aussi. */
+:root[data-style="journal"] .ui-card--cta::after {
+  display: none;
+}
+
 .ui-card--flush {
   padding: 0;
   overflow: hidden;

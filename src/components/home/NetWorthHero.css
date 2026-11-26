@@ -3,11 +3,61 @@
 .nwh.ui-card--hero {
   padding: var(--sp-6) var(--sp-6) var(--sp-5);
 }
+/* Deux colonnes : le chiffre et son net de sortie, puis la variation et sa
+   décomposition, alignés en bas (maquette 0.5). */
+.nwh {
+  container-type: inline-size;
+}
+/* Le chiffre prend sa largeur naturelle (il ne se coupe jamais), la variation
+   le reste ; une seule colonne quand la carte est trop étroite. */
 .nwh-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: end;
   gap: var(--sp-6);
+}
+@container (max-width: 820px) {
+  .nwh-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-5);
+  }
+}
+.nwh-main .nwh-net {
+  display: inline-block;
+  margin-top: var(--sp-3);
+}
+.nwh-delta-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.nwh-delta-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--sp-2);
+  min-width: 0;
+}
+.nwh-since {
+  font-size: var(--fs-m);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+/* La légende de la barre en quatre colonnes : le nom, le montant dessous. */
+.nwh-side .ui-legend {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.nwh-side .ui-legend-item {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  white-space: normal;
+}
+.nwh-side .ui-legend-num {
+  flex-basis: 100%;
+  font-size: var(--fs-m);
 }
 .nwh-main {
   min-width: 0;
@@ -45,12 +95,8 @@
 
 .nwh-side {
   display: flex;
-  flex: none;
   flex-direction: column;
-  align-items: flex-end;
-  gap: var(--sp-4);
-  max-width: 380px;
-  text-align: right;
+  min-width: 0;
 }
 
 /* En ligne : au téléphone la phrase se replie et le chevron suit le dernier mot. */
@@ -85,21 +131,7 @@
 }
 
 /* Rail (900–1199 px) et tablette : la colonne de droite passe sous le chiffre. */
-@media (max-width: 899px) {
-  .nwh-top {
-    flex-direction: column;
-    gap: var(--sp-5);
-  }
-  .nwh-side {
-    align-items: flex-start;
-    max-width: none;
-    text-align: left;
-  }
-  .nwh-side .ui-perf--end {
-    align-items: flex-start;
-    text-align: left;
-  }
-}
+
 
 /* ─── Téléphone : le héros est posé sur le fond, la courbe dans sa carte ─── */
 .nwh-phone {

@@ -142,7 +142,7 @@ describe("apportsSeries", () => {
   it("part de la valeur de départ, finit sur départ + épargne + ajouts", () => {
     const pts = apportsSeries(foyer, "2026-01-01", TODAY);
     const b = decompose(foyer, "2026-01-01", TODAY);
-    expect(pts[0]).toEqual({ date: "2026-01-01", value: b.start, apports: b.start });
+    expect(pts[0]).toEqual({ date: "2026-01-01", value: b.start, apports: b.start, epargne: 0, pret: 0, ajoutes: 0 });
     const last = pts[pts.length - 1];
     expect(last.date).toBe(TODAY);
     expect(last.value).toBeCloseTo(b.end, 6);
@@ -155,6 +155,22 @@ describe("apportsSeries", () => {
     const pts = apportsSeries(camille, "2026-10-01", TODAY);
     const hist = camille.history.filter((p) => p.date > "2026-10-01" && p.date <= TODAY).map((p) => p.date);
     expect(pts.map((p) => p.date)).toEqual(["2026-10-01", ...hist]);
+  });
+
+  // La courbe en couches de l'accueil : chaque part de la décomposition a sa
+  // couche, cumulée depuis le début de la période, et elles somment aux apports.
+  it("sépare les apports en trois couches : épargne versée, prêt remboursé, comptes ajoutés", () => {
+    for (const [data, from] of [[foyer, "2026-01-01"], [sam, "2025-06-01"]] as const) {
+      const pts = apportsSeries(data, from, TODAY);
+      const start = pts[0].value;
+      for (const p of [pts[1], pts[Math.floor(pts.length / 2)], pts[pts.length - 1]]) {
+        const b = decompose(data, from, p.date);
+        expect(p.epargne).toBeCloseTo(b.versements, 6);
+        expect(p.pret).toBeCloseTo(b.capitalRembourse, 6);
+        expect(p.ajoutes).toBeCloseTo(b.ajoutes, 6);
+        expect(start + p.epargne + p.pret + p.ajoutes).toBeCloseTo(p.apports, 6);
+      }
+    }
   });
 
   it("chaque point égale la décomposition à cette date (pas de dérive)", () => {

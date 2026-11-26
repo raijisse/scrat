@@ -176,3 +176,32 @@
   gap: 4px 14px;
   margin-top: 8px;
 }
+
+/* ─── Courbe en couches (accueil) : mêmes teintes que la barre du héros ─── */
+.apc-l-base { fill: var(--bg-soft); }
+.apc-l-epargne { fill: var(--violet); }
+.apc-l-pret { fill: var(--violet); fill-opacity: 0.62; }
+.apc-hatch-bg { fill: var(--bg-row-hover); }
+.apc-hatch-line { stroke: var(--hatch); stroke-width: 3; }
+.apc-band-gain--solid { fill: var(--green); }
+.apc-band-loss--solid { fill: var(--red); }
+.apc-start-line {
+  stroke: var(--text-tertiary);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.apc-start {
+  font-family: var(--font-num);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+  fill: var(--text-secondary);
+}
+.apc-lab {
+  font-family: var(--font-family);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+  fill: var(--text-secondary);
+}
+.apc-value-line--ink { stroke: var(--text-primary); stroke-width: 2; }
+.apc--layered .apc-end,
+.apc--layered .apc-end-halo { fill: var(--text-primary); }

@@ -8,11 +8,12 @@ import { HOME_PERIODS } from "./homeModel";
 import "./NetWorthHero.css";
 
 /**
- * Le héros de l'accueil : le patrimoine net, puis la variation de la période
- * — neutre, et toujours décomposée en
- * épargne · comptes ajoutés · valorisation (règle n° 1). À droite, le rendement
- * des placements (règle n° 3) et le net de sortie, explicite, à la place de
- * l'ancienne bascule Brut/Net*.
+ * Le héros de l'accueil : le patrimoine net et son net de sortie à gauche ; à
+ * droite la variation de la période — neutre, et toujours décomposée en
+ * épargne · prêt remboursé · comptes ajoutés · valorisation (règle n° 1) ;
+ * dessous, en pleine largeur, la courbe en couches. À l'ordinateur, le
+ * rendement des placements (règle n° 3) vit dans le détail de la valorisation ;
+ * au téléphone, en tête de la carte de la courbe.
  */
 interface Props {
   total: number;
@@ -68,13 +69,8 @@ export function NetWorthHero(p: Props) {
     </Link>
   );
 
-  const split = hasSplit && p.parts && (
-    <>
-      <div className="nwh-delta">
-        <DeltaChip value={p.parts.delta} currency={p.currency} />
-        <span>{p.sinceText}</span>
-      </div>
-      {p.onSplitOpen ? (
+  const splitBar = hasSplit && p.parts && (
+    p.onSplitOpen ? (
         <div
           className="nwh-split nwh-split--tap"
           role="button"
@@ -92,7 +88,15 @@ export function NetWorthHero(p: Props) {
         </div>
       ) : (
         <GrowthSplit parts={p.parts} currency={p.currency} className="nwh-split" />
-      )}
+      )
+  );
+  const split = hasSplit && p.parts && (
+    <>
+      <div className="nwh-delta">
+        <DeltaChip value={p.parts.delta} currency={p.currency} />
+        <span>{p.sinceText}</span>
+      </div>
+      {splitBar}
     </>
   );
 
@@ -129,24 +133,22 @@ export function NetWorthHero(p: Props) {
   return (
     <Card variant="hero" className="nwh" data-tour="dashboard-perf" aria-label={eyebrow}>
       <div className="nwh-top">
-        {head}
-        <div className="nwh-side">
-          {segmented}
-          {p.showPerf && (
-            <div className="nwh-perf">
-              <PerfStat
-                stat={p.perf}
-                layout="hero"
-                align="end"
-                label="Rendement des placements"
-                asOf={p.asOf}
-                periodLabel={p.perfPeriodLabel}
-                currency={p.currency}
-              />
-              <BenchmarkLine stat={p.perf} />
-            </div>
-          )}
+        <div className="nwh-main">
+          <div className="label-micro">{eyebrow}</div>
+          <Money value={p.total} currency={p.currency} size="hero" className="nwh-num" />
           {netLink}
+        </div>
+        <div className="nwh-side">
+          <div className="nwh-delta-head">
+            {hasSplit && p.parts && (
+              <div className="nwh-delta-big">
+                <Money value={p.parts.delta} currency={p.currency} size="lg" signed className="nwh-delta-num" />
+                <span className="nwh-since">{p.sinceText}</span>
+              </div>
+            )}
+            {segmented}
+          </div>
+          {splitBar}
         </div>
       </div>
       <div className="nwh-chart">{p.chart}</div>

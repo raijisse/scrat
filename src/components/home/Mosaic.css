@@ -1,0 +1,146 @@
+/* Mosaïque de l'accueil : en-têtes des groupes au-dessus, tuiles absolues
+   (position calculée par squarify), légende des petits groupes dessous. */
+.mz {
+  min-width: 0;
+}
+
+.mz-heads {
+  position: relative;
+  height: 40px;
+}
+.mz-head {
+  position: absolute;
+  bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.mz-head--r {
+  align-items: flex-end;
+  text-align: right;
+}
+.mz-head b {
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
+  color: var(--text-primary);
+}
+.mz-head > span {
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+
+.mz-map {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-surface);
+}
+
+.mz-tile {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-1);
+  padding: 10px 12px;
+  overflow: hidden;
+  /* Le filet de la couleur de la carte fait le joint de 2 px entre deux tuiles. */
+  border: 1px solid var(--bg-card);
+  color: inherit;
+  text-decoration: none;
+  transition: var(--t-interactive), filter var(--d-fast) var(--ease);
+}
+.mz-tile:hover {
+  filter: brightness(1.08);
+}
+.mz-tile:active {
+  transform: scale(0.98);
+  filter: brightness(0.94);
+}
+.mz-tile--slim {
+  flex-direction: row;
+  align-items: center;
+  padding-block: 4px;
+}
+
+.mz-nm {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+}
+.mz-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mz-who {
+  flex: none;
+  color: color-mix(in srgb, currentColor 80%, transparent);
+}
+
+.mz-vl {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
+  line-height: 1.15;
+}
+.mz-tile--big .mz-vl {
+  font-size: var(--fs-l);
+}
+.mz-tile--slim .mz-vl {
+  flex: none;
+  margin-left: auto;
+}
+.mz-tile--tiny > * {
+  display: none;
+}
+.mz-sub {
+  font-size: var(--fs-s);
+  font-weight: var(--fw-regular);
+  color: color-mix(in srgb, currentColor 80%, transparent);
+}
+/* Le « € » suit la couleur de la tuile, un ton en dessous du montant. */
+.mz-tile .num .cur {
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+
+.mz-tile--seq1 { background: var(--seq-1); color: var(--seq-on-1); }
+.mz-tile--seq2 { background: var(--seq-2); color: var(--seq-on-2); }
+.mz-tile--seq3 { background: var(--seq-3); color: var(--seq-on-3); }
+.mz-tile--seq4 { background: var(--seq-4); color: var(--seq-on-4); }
+.mz-tile--seq5 { background: var(--seq-5); color: var(--seq-on-5); }
+.mz-tile--seq6 { background: var(--seq-6); color: var(--seq-on-6); }
+
+.mz-feet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin-top: var(--sp-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+.mz-feet li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mz-feet b {
+  font-weight: var(--fw-strong);
+  color: var(--text-primary);
+}
+.mz-sw {
+  position: static;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-xs);
+  border: 0;
+  padding: 0;
+}
