@@ -17,8 +17,8 @@
   padding: 0 12px 12px;
   border-bottom: 1px solid var(--border);
   font-family: var(--font-num);
-  font-size: var(--fs-1);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   letter-spacing: var(--ls-micro);
   text-align: left;
   text-transform: uppercase;
@@ -28,7 +28,7 @@
 .ui-table td {
   padding: 14px 12px;
   border-bottom: 1px solid var(--border);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   vertical-align: middle;
   color: var(--text-primary);
 }
@@ -118,7 +118,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-family);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   font-weight: var(--fw-regular);
   letter-spacing: 0;
   color: var(--text-tertiary);

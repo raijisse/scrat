@@ -3,7 +3,7 @@
 }
 .pcta-title {
   margin: 8px 0 4px;
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
   letter-spacing: -0.01em;
 }
 .pcta-row {
@@ -18,7 +18,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--cta-sub);
 }
 .pcta .ui-btn--on-accent {

@@ -10,8 +10,8 @@
 .prop-owners > legend {
   padding: 0;
   margin-bottom: 6px;
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   color: var(--text-secondary);
 }
 .prop-owner {
@@ -39,13 +39,13 @@
   justify-content: space-between;
   padding-top: var(--sp-2);
   border-top: 1px solid var(--border);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
 }
 .prop-owner-total .num {
   /* Aligné sur les champs, avant le « % » de chaque ligne. */
   padding-right: 2px;
 }
 .prop-confirm {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--red);
 }

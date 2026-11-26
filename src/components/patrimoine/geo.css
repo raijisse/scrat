@@ -2,33 +2,33 @@
 .geo-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 1.5rem; align-items: center; }
 @media (max-width: 720px) { .geo-grid { grid-template-columns: 1fr; } }
 .geo-legend { list-style: none; padding: 0; margin: 0.75rem 0 0; }
-.geo-legend-row { display: grid; grid-template-columns: 14px 1fr auto auto; gap: 0.5rem; align-items: center; padding: 0.2rem 0; font-size: 0.85rem; }
+.geo-legend-row { display: grid; grid-template-columns: 14px 1fr auto auto; gap: 0.5rem; align-items: center; padding: 0.2rem 0; font-size: var(--fs-m); }
 .geo-legend-swatch { width: 12px; height: 12px; border-radius: 3px; }
 .geo-legend-pct { font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .geo-legend-amount { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.geo-hint { font-size: 0.8rem; color: var(--amber); margin-top: 0.5rem; }
+.geo-hint { font-size: var(--fs-s); color: var(--amber); margin-top: 0.5rem; }
 .geo-empty { color: var(--text-tertiary); padding: 2rem; text-align: center; }
-.geo-donut-tooltip { display: flex; align-items: center; gap: 0.5rem; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.65rem; font-size: 0.82rem; color: var(--text-primary); box-shadow: var(--shadow-card-hover); }
+.geo-donut-tooltip { display: flex; align-items: center; gap: 0.5rem; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.65rem; font-size: var(--fs-m); color: var(--text-primary); box-shadow: var(--shadow-card-hover); }
 .geo-donut-tooltip-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
 .geo-donut-tooltip-pct { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .geo-map { position: relative; }
 .geo-map-svg { width: 100%; height: auto; }
 .geo-map-loading { color: var(--text-tertiary); padding: 2rem; text-align: center; }
-.geo-map-tooltip { position: absolute; top: 8px; right: 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; padding: 0.25rem 0.5rem; font-size: 0.8rem; }
+.geo-map-tooltip { position: absolute; top: 8px; right: 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; padding: 0.25rem 0.5rem; font-size: var(--fs-s); }
 .geo-assets { list-style: none; padding: 0; margin: 1rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .geo-asset-row { position: relative; display: flex; align-items: center; gap: 0.4rem; }
-.geo-asset-ticker { font-size: 0.8rem; color: var(--text-secondary); }
-.geo-asset-badge { background: var(--violet-soft-bg); color: var(--violet); border: 1px solid var(--violet-soft-border); border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.78rem; cursor: pointer; }
+.geo-asset-ticker { font-size: var(--fs-s); color: var(--text-secondary); }
+.geo-asset-badge { background: var(--violet-soft-bg); color: var(--violet); border: 1px solid var(--violet-soft-border); border-radius: 999px; padding: 0.15rem 0.6rem; font-size: var(--fs-s); cursor: pointer; }
 .geo-asset-badge:disabled { cursor: default; }
 .geo-asset-badge--todo { background: var(--amber-soft-bg); color: var(--amber); border-color: currentColor; }
 /* Éditeur de zones (dans un Sheet) : une ligne = zone, part, %, retirer. */
 .geo-editor-rows { display: flex; flex-direction: column; gap: var(--sp-3); }
 .geo-editor-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px auto auto; gap: var(--sp-2); align-items: center; }
 .geo-editor-pct { text-align: right; font-variant-numeric: tabular-nums; }
-.geo-editor-unit { font-size: var(--fs-3); color: var(--text-secondary); }
+.geo-editor-unit { font-size: var(--fs-m); color: var(--text-secondary); }
 /* Total en direct, sous les parts ; rouge tant qu'il ne fait pas 100 %. La
    dernière colonne a la largeur du bouton « Retirer » : les % s'alignent. */
-.geo-editor-total { grid-template-columns: minmax(0, 1fr) auto var(--control-h); font-size: var(--fs-3); color: var(--text-secondary); }
+.geo-editor-total { grid-template-columns: minmax(0, 1fr) auto var(--control-h); font-size: var(--fs-m); color: var(--text-secondary); }
 .geo-editor-total-value { color: var(--text-bright); }
 .geo-editor-total-value[data-off] { color: var(--red); font-weight: var(--fw-strong); }
 .geo-editor-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
@@ -39,4 +39,4 @@
 /* Component-internal geo classes (were never styled, even in PortfolioPage.css) */
 .geo-donut { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .geo-donut-chart { width: 100%; min-height: 180px; }
-.geo-legend-zone { color: var(--text-label); font-size: 0.85rem; }
+.geo-legend-zone { color: var(--text-label); font-size: var(--fs-m); }

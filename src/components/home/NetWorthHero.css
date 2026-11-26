@@ -23,7 +23,7 @@
   align-items: center;
   gap: 10px;
   margin-top: 18px;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-secondary);
 }
 .nwh-split {
@@ -56,13 +56,13 @@
 /* En ligne : au téléphone la phrase se replie et le chevron suit le dernier mot. */
 .nwh-net {
   display: inline;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.45;
   color: var(--text-secondary);
   text-decoration: none;
 }
 .nwh-net .num {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-bright);
 }
 .nwh-net-end {
@@ -131,7 +131,7 @@
   margin-bottom: 10px;
 }
 .nwh-chart-head .ui-perf--inline .ui-perf-pct {
-  font-size: 15px;
+  font-size: var(--fs-m);
 }
 .nwh-chart-head .nwh-bench {
   flex-basis: 100%;

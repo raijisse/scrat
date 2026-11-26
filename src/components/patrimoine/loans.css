@@ -13,7 +13,7 @@
   gap: var(--sp-3);
 }
 .loan-section-title {
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
@@ -25,7 +25,7 @@
   gap: var(--sp-3);
 }
 .loan-empty p {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-secondary);
 }
 
@@ -59,18 +59,18 @@
   color: var(--text-bright);
 }
 .loan-kpis dd .num {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   letter-spacing: var(--ls-num);
 }
 .loan-kpis dd.loan-kpi-sub {
   margin: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.45;
   color: var(--text-tertiary);
 }
 .loan-kpi-text {
-  font-size: var(--fs-4);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
 }
 
 .loan-list {
@@ -85,7 +85,7 @@
   min-height: 44px;
   padding: 6px 0;
   border-bottom: 1px solid var(--border);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-secondary);
 }
 .loan-list-main {
@@ -93,7 +93,7 @@
   overflow-wrap: anywhere;
 }
 .loan-list-main b {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text-primary);
 }
 .loan-list-actions {
@@ -114,8 +114,8 @@
   gap: 6px;
 }
 .loan-schedule-title {
-  font-size: var(--fs-3);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
   color: var(--text-secondary);
 }
 .loan-year {
@@ -162,11 +162,11 @@
   grid-row: 1;
   grid-column: 1;
   font-family: var(--font-num);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .loan-year-count {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .loan-year-paid {
@@ -176,7 +176,7 @@
 .loan-year-crd {
   min-width: 9em;
   text-align: right;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .loan-year .ui-table-wrap {

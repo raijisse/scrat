@@ -28,12 +28,12 @@
   align-items: baseline;
   gap: var(--sp-2);
   margin-top: 6px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .ui-gauge-meta .num {
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   color: var(--text-secondary);
 }
 .ui-gauge-end {

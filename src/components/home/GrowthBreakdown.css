@@ -11,14 +11,14 @@
 }
 .gb-label {
   padding: 9px 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.3;
   color: var(--text-label);
   min-width: 0;
 }
 .gb-label small {
   display: block;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
   overflow-wrap: anywhere;
 }
@@ -50,7 +50,7 @@
 }
 .gb-val {
   text-align: right;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .gb-effort {
   margin-top: -4px;

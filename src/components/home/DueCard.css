@@ -38,8 +38,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: var(--fs-4);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .due-title > span {
@@ -52,7 +52,7 @@
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--ls-num);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .due-detail > span {
@@ -73,7 +73,7 @@
 
 .due-amount {
   grid-area: amount;
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   color: var(--text-bright);
   white-space: nowrap;
 }

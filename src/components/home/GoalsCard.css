@@ -20,7 +20,7 @@
 }
 .goal-pct {
   margin-left: auto;
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   color: var(--text-bright);
 }
 .goal-gauge {
@@ -31,16 +31,16 @@
   justify-content: space-between;
   gap: 12px;
   margin-top: 7px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .goal-meta .num {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .goal-none {
   margin-top: 6px;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-tertiary);
 }
 .goals-sum {

@@ -31,13 +31,13 @@
 .pat-summary-net {
   display: block;
   margin-top: 10px;
-  font-size: var(--fs-7);
+  font-size: var(--fs-xl);
   line-height: 1;
   letter-spacing: var(--ls-num-xl);
   color: var(--text-bright);
 }
 .pat-summary-net .cur {
-  font-size: 0.45em;
+  font-size: inherit;
 }
 .pat-summary-exit {
   text-align: right;
@@ -47,7 +47,7 @@
 .pat-summary-exit .num {
   display: block;
   margin-top: 8px;
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
   color: var(--text-bright);
 }
 .pat-summary-exit:hover .num {
@@ -56,7 +56,7 @@
 .pat-summary-exit small {
   display: block;
   margin-top: 2px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .pat-summary .ui-bar {
@@ -73,7 +73,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
   text-decoration: none;
 }
@@ -127,8 +127,8 @@
   border: 0;
   border-radius: calc(var(--r-control) - 2px);
   background: transparent;
-  font-size: var(--fs-3);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
   color: var(--text-secondary);
   text-decoration: none;
   cursor: pointer;
@@ -173,13 +173,13 @@
 .pat-tile--seq-5 { background: var(--seq-5); color: var(--seq-on-5); }
 .pat-tile--seq-6 { background: var(--seq-6); color: var(--seq-on-6); }
 .pat-group-name {
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .pat-group-desc {
   margin-top: 2px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .pat-group-total {
@@ -189,12 +189,12 @@
   gap: 4px;
 }
 .pat-group-total > .num {
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
   color: var(--text-bright);
 }
 .pat-group-share {
   font-family: var(--font-num);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   letter-spacing: var(--ls-num);
   color: var(--text-tertiary);
 }
@@ -231,7 +231,7 @@
   display: inline-flex;
   gap: 8px;
   align-items: baseline;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 
@@ -258,7 +258,7 @@
    développem… » ou « estimé le 1… » perdaient justement l'information utile
    (les autres colonnes de la ligne font déjà deux ou trois lignes). */
 .pat-acct-sub {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.35;
   color: var(--text-tertiary);
   overflow-wrap: anywhere;
@@ -278,11 +278,11 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .pat-ceiling .ui-gauge-meta {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
 }
 .pat-ceiling-full {
   display: flex;
@@ -295,7 +295,7 @@
   align-items: flex-start;
   gap: 6px;
   min-width: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.35;
   color: var(--text-secondary);
 }
@@ -355,12 +355,12 @@
   gap: 2px;
 }
 .pat-row-right > .num {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-bright);
 }
 .pat-row-perf {
   font-family: var(--font-num);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   letter-spacing: var(--ls-num);
   color: var(--text-tertiary);
 }
@@ -399,13 +399,13 @@
   column-gap: 6px;
 }
 .acct-value {
-  font-size: var(--fs-7);
+  font-size: var(--fs-xl);
   line-height: 1;
   letter-spacing: var(--ls-num-xl);
   color: var(--text-bright);
 }
 .acct-value .cur {
-  font-size: 0.5em;
+  font-size: inherit;
 }
 .acct-head-actions {
   display: flex;
@@ -443,7 +443,7 @@
 }
 .acct-note {
   margin-top: 12px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.5;
   color: var(--text-tertiary);
 }
@@ -465,11 +465,11 @@
   margin: 10px 0 8px;
 }
 .acct-ceiling-row .num {
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   color: var(--text-bright);
 }
 .acct-ceiling-row small {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 
@@ -490,7 +490,7 @@
 .pos-line small {
   overflow-wrap: anywhere;
   line-height: 1.35;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .pos-weight {
@@ -498,7 +498,7 @@
   flex-direction: column;
   gap: 6px;
   font-family: var(--font-num);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   letter-spacing: var(--ls-num);
   color: var(--text-secondary);
 }
@@ -554,7 +554,7 @@
   transform: rotate(45deg);
 }
 .ops-toggle-meta {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   font-weight: var(--fw-regular);
   color: var(--text-tertiary);
 }
@@ -581,7 +581,7 @@
   border-bottom: 1px solid var(--border);
   background: none;
   text-align: left;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -644,7 +644,7 @@
 .ops-month {
   padding: 18px 0 6px;
   font-family: var(--font-num);
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
   letter-spacing: var(--ls-micro);
   text-transform: uppercase;
   color: var(--text-tertiary);
@@ -669,17 +669,17 @@
   min-width: 0;
 }
 .pat-field > span:first-child {
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   color: var(--text-secondary);
 }
 .pat-field-hint {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.4;
   color: var(--text-tertiary);
 }
 .pat-field-error {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--red);
 }
 /* Champs des feuilles : `.ui-input` (ui/Field.css). */
@@ -692,7 +692,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-primary);
 }
 .pat-check input {
@@ -707,7 +707,7 @@
   padding: 12px 14px;
   border-radius: var(--r-control);
   background: var(--bg-soft);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-secondary);
 }
 .pat-sum .num {
@@ -731,7 +731,7 @@
   border-bottom: 1px solid var(--border);
   background: none;
   text-align: left;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -744,7 +744,7 @@
 }
 .pat-results b {
   font-family: var(--font-num);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-bright);
 }
 .pat-results small {
@@ -802,7 +802,7 @@
     gap: var(--sp-3);
   }
   .pat-summary-net {
-    font-size: 34px;
+    font-size: var(--fs-xl);
   }
   .pat-summary-exit {
     text-align: left;
@@ -810,7 +810,7 @@
   .pat-summary-exit .num {
     display: inline;
     margin: 0 6px 0 0;
-    font-size: var(--fs-4);
+    font-size: var(--fs-m);
   }
   .pat-summary-exit small {
     display: inline;
@@ -840,7 +840,7 @@
     gap: 12px;
   }
   .pat-group-total > .num {
-    font-size: var(--fs-4);
+    font-size: var(--fs-m);
   }
   .pat-group-add {
     padding: 12px 20px 16px;
@@ -849,7 +849,7 @@
     align-items: flex-start;
   }
   .acct-value {
-    font-size: 34px;
+    font-size: var(--fs-xl);
   }
   .acct-evo-head {
     flex-direction: column;

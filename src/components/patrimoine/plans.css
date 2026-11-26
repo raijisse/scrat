@@ -44,14 +44,14 @@
   min-width: 0;
 }
 .plans-title {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .plans-sub {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .plans-amount {

@@ -2,7 +2,7 @@
    en mono mais neutre : ce n'est pas ta perf, c'est un repère. */
 .ui-bench {
   margin: 4px 0 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.35;
   color: var(--text-tertiary);
 }

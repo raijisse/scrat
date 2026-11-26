@@ -25,11 +25,11 @@
 }
 .fg-figures {
   margin-left: auto;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .fg-empty {
   margin: 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-secondary);
 }
 .fg-foot {

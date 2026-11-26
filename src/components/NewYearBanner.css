@@ -19,11 +19,11 @@
   min-width: 0;
 }
 .ny-label {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .ny-prev {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 input.ny-input {

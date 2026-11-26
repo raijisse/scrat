@@ -3,7 +3,7 @@
 .foyer-panel-sub,
 .foyer-panel-ceiling {
   margin: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.5;
   color: var(--text-secondary);
 }
@@ -13,7 +13,7 @@
 .foyer-panel-sub .num,
 .foyer-panel-ceiling .num,
 .foyer-panel-list .num {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
 }
 .foyer-panel-list {
   list-style: none;
@@ -26,7 +26,7 @@
   gap: 12px;
   padding: 8px 0;
   border-top: 1px solid var(--border);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .foyer-panel-ceiling {
@@ -44,5 +44,5 @@
 .foyer-panel-more {
   display: inline-block;
   margin-top: 14px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
 }

@@ -15,7 +15,7 @@
   border-radius: var(--r-control);
   background: transparent;
   font: inherit;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   text-align: left;
   color: var(--text-secondary);
   cursor: pointer;
@@ -46,7 +46,7 @@
   border-bottom: 1px solid var(--border);
 }
 .hyp-name {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   font-weight: var(--fw-strong);
   color: var(--text-primary);
 }
@@ -58,8 +58,8 @@
 }
 .hyp-label {
   min-width: 64px;
-  font-size: var(--fs-3);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
   color: var(--text-primary);
 }
 .hyp-amount {
@@ -71,7 +71,7 @@
   width: 112px;
 }
 .hyp-unit {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .hyp-was {
@@ -91,8 +91,8 @@
   align-items: center;
   gap: 10px;
   min-height: var(--tap);
-  font-size: var(--fs-3);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -149,7 +149,7 @@
 .hyp-slider-val {
   min-width: 64px;
   text-align: right;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-bright);
 }
 

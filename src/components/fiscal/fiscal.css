@@ -27,12 +27,12 @@
 /* ─── KPI ─────────────────────────────────────────────────────────────── */
 .fisc-kpis .ui-kpi-sub .num {
   font-size: inherit;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   letter-spacing: var(--ls-num);
   color: var(--text-secondary);
 }
 .fisc-kpis .ui-kpi-sub .cur {
-  font-size: 0.9em;
+  font-size: inherit;
 }
 
 /* ─── Plafonds ────────────────────────────────────────────────────────── */
@@ -58,12 +58,12 @@
 }
 .fisc-ceiling-meta,
 .fisc-ceiling-end {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .fisc-ceiling-meta .num,
 .fisc-ceiling-end .num {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
 }
 .fisc-ceiling-end {
   margin-left: auto;
@@ -92,11 +92,11 @@
   padding: 12px 14px;
   border-radius: 12px;
   background: var(--surface-inset);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .fisc-per-missing .num {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
 }
 .fisc-per-people {
   list-style: none;
@@ -118,7 +118,7 @@
   color: var(--text-secondary);
 }
 .fisc-per-who .num {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .fisc-per-used {
   color: var(--text-secondary);
@@ -145,7 +145,7 @@
   color: var(--text-bright);
 }
 .fisc-sim-sub {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .fisc-sim-in {
@@ -169,7 +169,7 @@
   background: var(--bg-card);
   color: var(--text-bright);
   font-family: var(--font-num);
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   letter-spacing: var(--ls-num);
   outline: none;
 }
@@ -202,7 +202,7 @@
 .fisc-sim-note {
   grid-column: 1 / -1;
   margin: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .fisc-per-note {
@@ -239,7 +239,7 @@
   transform: translateX(-50%);
   white-space: nowrap;
   font-family: var(--font-num);
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
   letter-spacing: -0.02em;
   color: var(--text-tertiary);
 }
@@ -267,7 +267,7 @@
   transform: translateX(-50%);
   white-space: nowrap;
   font-family: var(--font-num);
-  font-size: 10.5px;
+  font-size: var(--fs-s);
   font-weight: var(--fw-strong);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -303,7 +303,7 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.35;
   color: var(--text-secondary);
 }
@@ -311,7 +311,7 @@
   top: 84px;
 }
 .fisc-tl-lab b {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
@@ -360,7 +360,7 @@
 }
 .fisc-ech-d {
   margin-top: 2px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.4;
   color: var(--text-secondary);
 }
@@ -375,7 +375,7 @@
   white-space: normal;
 }
 .fisc-regime {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
 }
 /* Chaque morceau d'un régime reste d'un bloc ; le régime passe à la ligne entre eux. */
 .fisc-regime-part {
@@ -394,8 +394,8 @@
   gap: 8px;
 }
 .fisc-share-pct {
-  font-size: var(--fs-5);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-l);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .fisc-share-bar {
@@ -408,7 +408,7 @@
   width: 100%;
   border-collapse: collapse;
   margin-top: 4px;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .fisc-share-table th,
 .fisc-share-table td {
@@ -445,7 +445,7 @@
 
 .fisc-foyer-lead {
   margin: 0 0 16px;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.5;
 }
 
@@ -473,7 +473,7 @@
   }
   .fisc-kpis .ui-kpi-card .ui-kpi-value {
     margin: 8px 0 4px;
-    font-size: var(--fs-5);
+    font-size: var(--fs-l);
   }
   .fisc-kpis .ui-kpi-card {
     padding: 16px;
@@ -538,7 +538,7 @@
   flex: none;
   min-width: 4ch;
   font-family: var(--font-num);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   letter-spacing: var(--ls-num);
   color: var(--text-tertiary);
 }

@@ -9,7 +9,7 @@
 
 /* Même titre de page partout (cf. .page-title dans styles.css). */
 .section-page-header h1 {
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
   font-weight: var(--fw-strong);
   line-height: 1.25;
   color: var(--text-bright);
@@ -18,14 +18,14 @@
 
 .section-page-empty {
   color: var(--text-tertiary);
-  font-size: 0.9rem;
+  font-size: var(--fs-m);
   padding: 24px 0;
   text-align: center;
 }
 
 .section-page-dividends {
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--fs-m);
   margin: 0 0 8px;
 }
 
@@ -35,7 +35,7 @@
   border: 1px dashed var(--border-highlight);
   color: var(--text-secondary);
   font-family: var(--font-family);
-  font-size: 12px;
+  font-size: var(--fs-s);
   padding: 8px 14px;
   border-radius: 8px;
   cursor: pointer;

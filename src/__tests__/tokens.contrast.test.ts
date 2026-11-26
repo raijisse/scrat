@@ -252,23 +252,29 @@ describe("charte — cohérence entre les deux thèmes", () => {
     expect(Object.keys(GEEK).sort()).toEqual(Object.keys(HALO).sort());
   });
 
-  it("une seule paire de familles typographiques, et la même des deux côtés", () => {
-    expect(GEEK["font-family"]).toBe(HALO["font-family"]);
-    expect(GEEK["font-num"]).toBe(HALO["font-num"]);
+  // Les polices appartiennent au STYLE (Classique, Épuré, Journal), pas au
+  // thème : clair et sombre n'en déclarent aucune, sinon un thème posé plus bas
+  // que <html> écraserait le style choisi.
+  it("les thèmes ne déclarent aucune police ; trois familles en tout, une par style au plus deux", () => {
+    expect(GEEK["font-family"]).toBeUndefined();
+    expect(HALO["font-family"]).toBeUndefined();
+    expect(GEEK["font-num"]).toBeUndefined();
+    expect(HALO["font-num"]).toBeUndefined();
     const families = [...new Set([...css.matchAll(/@font-face\s*\{[^}]*font-family:\s*'([^']+)'/g)].map((m) => m[1]))];
-    expect(families).toEqual(["Instrument Sans", "Martian Mono"]);
+    expect(families.sort()).toEqual(["Instrument Sans", "Instrument Serif", "Martian Mono"]);
   });
 
   // La police déclarée doit être une police CHARGÉE : pendant deux mois le thème
   // nommait une famille qu'aucune @font-face ne fournissait, et tout le texte
   // retombait sur Helvetica sans qu'aucun test ne bronche.
-  it("--font-family et --font-num désignent une @font-face auto-hébergée, fichiers présents", () => {
-    for (const token of ["font-family", "font-num"]) {
-      const first = HALO[token].split(",")[0].replace(/['"]/g, "").trim();
-      expect(css).toMatch(new RegExp(`@font-face\\s*\\{[^}]*font-family:\\s*'${first}'`));
+  it("chaque police nommée par un style a son @font-face auto-hébergée, fichiers présents", () => {
+    const named = [...css.matchAll(/--font-(?:family|num):\s*'([^']+)'/g)].map((m) => m[1]);
+    expect(new Set(named)).toEqual(new Set(["Instrument Sans", "Martian Mono", "Instrument Serif"]));
+    for (const family of named) {
+      expect(css).toMatch(new RegExp(`@font-face\\s*\\{[^}]*font-family:\\s*'${family}'`));
     }
     const urls = [...css.matchAll(/url\('(\/fonts\/[^']+)'\)/g)].map((m) => m[1]);
-    expect(urls.length).toBeGreaterThanOrEqual(2);
+    expect(urls.length).toBeGreaterThanOrEqual(6);
     for (const u of urls) expect(existsSync(resolve(__dirname, "../../public", `.${u}`))).toBe(true);
   });
 

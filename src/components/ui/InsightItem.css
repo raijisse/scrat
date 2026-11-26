@@ -57,14 +57,14 @@
   flex: 1;
 }
 .ui-insight-title {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   line-height: 1.35;
   color: var(--text-label);
 }
 .ui-insight-body {
   margin-top: 3px;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -84,7 +84,7 @@
 }
 .ui-insight-empty {
   padding: var(--sp-3) 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-tertiary);
 }
 

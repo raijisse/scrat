@@ -1,5 +1,6 @@
-/* Deux familles, et seulement deux. Le fichier en importait CINQ (Space Grotesk,
-   Inter, Manrope, DM Sans, IBM Plex Sans) pour n'en utiliser qu'une seule.
+/* Trois familles, une ou deux par STYLE (data-style sur <html>, cf. plus bas).
+   Le fichier en importait CINQ (Space Grotesk, Inter, Manrope, DM Sans,
+   IBM Plex Sans) pour n'en utiliser qu'une seule. En Classique :
    — Martian Mono porte tout ce qui est CHIFFRE, micro-label et onglet. Sa
      largeur, qui la disqualifierait pour du texte courant, est précisément ce
      qui aligne les colonnes de montants.
@@ -31,6 +32,34 @@
   font-weight: 400 700;
   font-display: swap;
   src: url('/fonts/instrument-sans-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* Instrument Serif : style Journal. Une seule graisse (400), pas de fichier
+   variable ; le style coupe la synthèse du gras (font-synthesis). */
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/instrument-serif-latin.woff2') format('woff2');
+  /* U+202F exclue, comme pour Instrument Sans : la serif la dessine presque
+     sans chasse et « 312 264 € » se lisait « 312264 € ». La face suivante la
+     prend dans Times (0,2 em ; Georgia, 0,12 em, ne suffit pas). */
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-202E, U+2030-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  src: local('Times New Roman'), local('Times'), local('DejaVu Serif'), local('Noto Serif'), local('Georgia');
+  unicode-range: U+202F;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/instrument-serif-latin-ext.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
@@ -82,18 +111,18 @@
     border-color var(--d-ui) var(--ease);
 
   /* ─── Échelle typographique ───────────────────────────────────────────────
-     Huit crans, rien entre, plancher 11 px (le micro-label mono seul). La
-     direction « premium » a relevé chaque cran d'un ou deux pixels : à 13 px de
-     base, l'interface se lisait comme un tableur ; --fs-8 n'existe que pour le
-     patrimoine net en tête de l'accueil. */
-  --fs-1: 11px;   /* micro-label mono en capitales espacées                   */
-  --fs-2: 12px;   /* méta, légende, axe, sous-libellé                         */
-  --fs-3: 14px;   /* texte d'interface — la base                              */
-  --fs-4: 16px;   /* titre de ligne, lead                                     */
-  --fs-5: 20px;   /* titre de carte, titre de section mobile                  */
-  --fs-6: 28px;   /* titre de page, KPI                                       */
-  --fs-7: 40px;   /* montant d'une fiche compte                               */
-  --fs-8: 60px;   /* le patrimoine net, et lui seul (44 px sous 600 px)       */
+     Cinq tailles par appareil, deux graisses, rien entre (test anti-dérive).
+     Il y en avait huit, plus 75 tailles en dur : 35 à 40 styles de texte par
+     écran, lus comme « trop de polices ». Chaque STYLE redéfinit ces cinq
+     valeurs (Journal un cran au-dessus : la serif est plus petite à l'œil). */
+  --fs-s: 12px;     /* méta, légende, axe, micro-libellé                       */
+  --fs-m: 14px;     /* texte d'interface, titre de ligne, montant de ligne     */
+  --fs-l: 20px;     /* titre de carte, montant mis en avant                    */
+  --fs-xl: 32px;    /* titre de page, variation, montant d'une fiche           */
+  --fs-xxl: 72px;   /* le chiffre-héros d'un écran, et lui seul                */
+  /* Au doigt, un champ sous 16 px fait zoomer Safari iOS au focus : seule
+     taille hors échelle, réservée aux champs de saisie. */
+  --fs-input-touch: 16px;
 
   /* Interlettrage des chiffres : la mono est large, on la resserre, et plus
      franchement au-delà de 28 px où l'écart entre glyphes se voit. */
@@ -126,9 +155,8 @@
   --r-pill: 999px;
 
   /* ─── Graisses et interlignage ───────────────────────────────────────────
-     Trois graisses : 700 et 800 n'apportent rien qu'un 600 ne dise déjà. */
+     Deux graisses : la hiérarchie passe par la taille et la couleur. */
   --fw-regular: 400;
-  --fw-medium: 500;
   --fw-strong: 600;
   --lh-tight: 1.15;   /* montants */
   --lh-base: 1.5;
@@ -199,15 +227,14 @@
     --grid-gap: 12px;
     --card-pad: 20px;
     --r-surface: 18px;
-    --fs-8: 44px;
+    --fs-m: 15px;
+    --fs-xl: 28px;
+    --fs-xxl: 52px;
   }
 }
 
 :root,
 [data-theme="halo"] {
-  --font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-num: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-
   /* Trois surfaces. En clair l'élévation se lit à l'envers du sombre : le fond
      est le plus gris et on monte vers le blanc. Aucun gris n'est neutre — ils
      portent tous la teinte violette, et c'est ce qui fait tenir la même
@@ -344,9 +371,6 @@
 }
 
 [data-theme="geek"] {
-  --font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-num: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-
   /* Violet-noir : aucun gris pur dans le thème. Les fonds portent la teinte de
      l'accent, et c'est ce qui donne la profondeur — sans un seul dégradé de
      décoration.
@@ -476,6 +500,86 @@
   --text-label: var(--text-bright);
 }
 
+/* ─────────────────────────────────────────────────────────────────────────────
+   Styles : un axe à part du thème clair/sombre (Réglages › Apparence, posé en
+   data-style sur <html> par utils/appearance). Un style ne change QUE des
+   variables — polices, tailles, surfaces — et aucun composant ne sait lequel
+   est actif. Sans attribut : Classique.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Classique : la police historique de Scrat. Instrument Sans pour le texte,
+   Martian Mono pour les chiffres, les axes et les micro-libellés en capitales. */
+:root {
+  --font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-num: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Martian Mono dessine l'espace à pleine chasse : sans resserrage, « 54 645 € »
+     se disloque en trois morceaux. */
+  --ws-num: -0.14em;
+  --micro-font: var(--font-num);
+  --micro-case: uppercase;
+  --micro-ls: var(--ls-micro);
+  --micro-fw: var(--fw-regular);
+}
+
+/* Épuré : tout en Instrument Sans, chiffres tabulaires compris. */
+:root[data-style="epure"] {
+  --font-num: var(--font-family);
+  --ls-num: 0em;
+  --ls-num-xl: -0.03em;
+  --ws-num: 0em;
+  --micro-font: var(--font-family);
+  --micro-case: none;
+  --micro-ls: 0.01em;
+  --micro-fw: var(--fw-strong);
+}
+
+/* Journal : tout en Instrument Serif, un cran plus grand (la serif est plus
+   petite à l'œil), sans gras — la police n'a qu'une graisse et le faux gras
+   synthétisé la salit. Filets d'encre au lieu de cartes, rayons droits, encre
+   au lieu du violet pour l'action principale : la couleur reste aux données.
+   Limite connue : pas de chiffres à chasse fixe, les colonnes de montants
+   s'alignent moins bien. */
+:root[data-style="journal"] {
+  --font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --font-num: var(--font-family);
+  font-synthesis: none;
+  --fs-s: 14px;
+  --fs-m: 17px;
+  --fs-l: 24px;
+  --fs-xl: 38px;
+  --fs-xxl: 84px;
+  --ls-num: 0em;
+  --ls-num-xl: -0.02em;
+  --ws-num: 0em;
+  --micro-font: var(--font-family);
+  --micro-case: none;
+  --micro-ls: 0.01em;
+  --micro-fw: var(--fw-regular);
+
+  --r-xs: 0px;
+  --r-control: 3px;
+  --r-surface: 0px;
+  --r-float: 6px;
+  --r-sheet: 6px;
+  --bg-primary: var(--bg-card);
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --surface-edge: transparent;
+  --halo: none;
+  --accent: var(--text-primary);
+  --accent-on: var(--bg-card);
+  --violet-lift: var(--text-secondary);
+  --cta-bg: transparent;
+  --cta-on: var(--text-primary);
+}
+@media (max-width: 599px) {
+  :root[data-style="journal"] {
+    --fs-m: 18px;
+    --fs-xl: 34px;
+    --fs-xxl: 60px;
+  }
+}
+
 /* Contrôles natifs (cases, listes, sélecteur de date) au thème de l'app et
    non à celui du système. */
 :root,
@@ -504,7 +608,7 @@ body {
   font-family: var(--font-family);
   background-color: var(--bg-primary);
   color: var(--text-primary);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.5;
   overflow: hidden;
 }
@@ -514,34 +618,65 @@ body {
    ils ont leur place ici plutôt que recopiés dans quarante fichiers.
    ───────────────────────────────────────────────────────────────────────────── */
 
-/* Tout ce qui est un CHIFFRE. La mono aligne les colonnes de montants et
-   l'interlettrage négatif rattrape sa largeur — sans lui, « 87 655 € » prend
-   une ligne et demie. */
-.num {
-  font-family: var(--font-num);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--ls-num);
-  /* Un montant ne se coupe jamais en fin de ligne : « 251 » / « 141 € ». */
-  white-space: nowrap;
-  /* Resserrage des espaces : Martian Mono les rend à la chasse pleine, et sans
-     lui « 54 645 € » se disloque en trois morceaux.
-     Il n'est appliqué QU'ICI, sur le span de <Money>, dont le contenu est
-     purement numérique. Posé sur un conteneur mixte il est hérité par les
-     libellés enfants et mange leurs espaces : « Cette année : 500 € épargnés »
-     devenait « Cetteannée:500€épargnés ». */
-  word-spacing: -0.14em;
-}
+/* Les utilitaires de chiffres vivent dans une COUCHE : une règle de composant
+   (non classée) l'emporte toujours sur eux, quel que soit l'ordre d'import.
+   Sans elle, styles.css étant importé après App (main.tsx), `.num` et
+   `.num .cur` écrasaient en silence la taille du € et l'interlettrage posés
+   par les composants à spécificité égale (€ du héros à 43 px au lieu de 25). */
+@layer base {
+  /* Les valeurs par défaut du navigateur sortent de l'échelle : 700 pour th,
+     b, strong et les titres, 2 em pour h1. Une règle de composant (non classée)
+     les redéfinit toujours. */
+  h1, h2, h3, h4, h5, h6, th, b, strong {
+    font-weight: var(--fw-strong);
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-size: inherit;
+  }
 
-/* Le micro-label en capitales espacées : « PATRIMOINE », « COMPTES ».
-   C'est ici que la largeur de la mono devient une qualité. */
-.label-micro,
-.eyebrow {
-  font-family: var(--font-num);
-  font-size: var(--fs-1);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: var(--ls-micro);
-  color: var(--text-tertiary);
+  /* Tout ce qui est un CHIFFRE, dans la police des chiffres du style : la mono
+     en Classique, où l'interlettrage négatif rattrape sa largeur. */
+  .num {
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--ls-num);
+    /* Un montant ne se coupe jamais en fin de ligne : « 251 » / « 141 € ». */
+    white-space: nowrap;
+    /* Resserrage des espaces (Classique seulement, cf. --ws-num). Il n'est
+       appliqué QU'ICI, sur le span de <Money>, dont le contenu est purement
+       numérique. Posé sur un conteneur mixte il est hérité par les libellés
+       enfants et mange leurs espaces : « Cette année : 500 € épargnés »
+       devenait « Cetteannée:500€épargnés ». */
+    word-spacing: var(--ws-num);
+  }
+
+  /* Le micro-label : « PATRIMOINE », « COMPTES ». En Classique, capitales
+     espacées en mono, où sa largeur devient une qualité ; ailleurs, la police
+     du texte en casse normale. */
+  .label-micro,
+  .eyebrow {
+    font-family: var(--micro-font);
+    font-size: var(--fs-s);
+    font-weight: var(--micro-fw);
+    text-transform: var(--micro-case);
+    letter-spacing: var(--micro-ls);
+    color: var(--text-tertiary);
+  }
+
+  /* Le symbole monétaire a la taille et la police du montant : réduit à 72 %
+     dans une autre police, il faisait un style de texte de plus par montant.
+     Il s'efface par la couleur (la rampe de texte, pas l'opacité : à 0.55 le
+     « € » tombait à 2,3:1). Le héros seul le déclasse (--fs-xl, Money.css). */
+  .num .cur {
+    color: var(--text-tertiary);
+    letter-spacing: 0;
+    margin-left: 0.12em;
+  }
+  /* Sur un fond violet pâle (encart, pastille violette, palier atteint), le
+     tertiaire tombe à 4,1:1 en sombre (sous l'AA) : le « € » passe au secondaire. */
+  :is(.ui-callout, .ui-chip--violet, .goal-cp--reached) .num .cur {
+    color: var(--text-secondary);
+  }
 }
 
 /* Présent pour les lecteurs d'écran et le plan du document, invisible à l'œil. */
@@ -555,25 +690,6 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-/* Le symbole monétaire accompagne le montant, il ne le concurrence pas : en
-   police d'interface, à 72 % du chiffre et dans la rampe de texte (pas en
-   opacité : à 0.55 le « € » tombait à 2,3:1). Posé sur la ligne de base — le
-   « € » remonté en exposant se lisait comme une note de bas de page. Le héros
-   le déclasse davantage (0.42 em, cf. Money.css). */
-.num .cur {
-  font-family: var(--font-family);
-  font-size: max(0.72em, 9px);
-  font-weight: 500;
-  color: var(--text-tertiary);
-  letter-spacing: 0;
-  margin-left: 0.18em;
-}
-/* Sur un fond violet pâle (encart, pastille violette, palier atteint), le
-   tertiaire tombe à 4,1:1 en sombre (sous l'AA) : le « € » passe au secondaire. */
-:is(.ui-callout, .ui-chip--violet, .goal-cp--reached) .num .cur {
-  color: var(--text-secondary);
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -643,7 +759,7 @@ textarea:focus-visible,
   border: 1px solid transparent;
   border-radius: var(--r-control);
   font-family: var(--font-family);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   line-height: 1.2;
   letter-spacing: 0;
@@ -784,7 +900,7 @@ textarea:focus-visible,
   align-items: baseline;
   gap: var(--sp-3);
   margin: 28px 4px 12px;
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
   font-weight: var(--fw-strong);
   letter-spacing: -0.01em;
   color: var(--text-bright);
@@ -795,7 +911,7 @@ textarea:focus-visible,
 .u-faint { color: var(--text-tertiary); }
 .u-strong { font-weight: var(--fw-strong); color: var(--text-bright); }
 .u-note {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.5;
   color: var(--text-tertiary);
 }

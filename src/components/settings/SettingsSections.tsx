@@ -8,7 +8,10 @@ import { IS_DEMO } from "../../demo/mode";
 import { getPeer } from "../../utils/peer";
 import { useOffline } from "../../utils/offline";
 import { useThemeChoice, type ThemeChoice } from "../../utils/theme";
-import { applyScale, getStoredScale, setStoredScale, SCALE_LABELS, type UiScale } from "../../utils/appearance";
+import {
+  applyScale, getStoredScale, setStoredScale, SCALE_LABELS, type UiScale,
+  applyStyle, getStoredStyle, setStoredStyle, STYLE_LABELS, STYLE_ORDER, type UiStyle,
+} from "../../utils/appearance";
 import { fmtNumber } from "../../utils/format";
 import { isSeparate, partsLabel } from "../../utils/foyerFiscal";
 import { BENCHMARKS, useBenchmark } from "../../utils/benchmark";
@@ -23,7 +26,7 @@ import "./settings-panels.css";
 const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "CAD", "JPY"];
 const SCALE_ORDER: UiScale[] = ["compact", "normal", "grand"];
 
-/** Thème et taille du texte : propres à cet appareil. */
+/** Thème, style et taille du texte : propres à cet appareil. */
 export function AppearanceSettings() {
   const [theme, setTheme] = useThemeChoice();
   const [scale, setScale] = useState<UiScale>(() => getStoredScale());
@@ -31,6 +34,12 @@ export function AppearanceSettings() {
     setScale(s);
     setStoredScale(s);
     applyScale(s);
+  };
+  const [style, setStyle] = useState<UiStyle>(() => getStoredStyle());
+  const onStyle = (s: UiStyle) => {
+    setStyle(s);
+    setStoredStyle(s);
+    applyStyle(s);
   };
   return (
     <Card>
@@ -47,6 +56,16 @@ export function AppearanceSettings() {
             { value: "geek", label: "Sombre" },
             { value: "auto", label: "Auto" },
           ]}
+        />
+      </SettingRow>
+      <SettingRow label="Style">
+        <Segmented<UiStyle>
+          variant="ui"
+          block
+          label="Style"
+          value={style}
+          onChange={onStyle}
+          options={STYLE_ORDER.map((s) => ({ value: s, label: STYLE_LABELS[s] }))}
         />
       </SettingRow>
       <SettingRow label="Taille de l'interface">

@@ -23,8 +23,8 @@
   border-radius: calc(var(--r-control) - 2px);
   background: transparent;
   font-family: var(--font-num);
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--text-secondary);
@@ -32,7 +32,7 @@
 }
 .ui-seg--ui .ui-seg-opt {
   font-family: var(--font-family);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .ui-seg--block .ui-seg-opt {
   height: 36px;

@@ -20,7 +20,7 @@ import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
 import { initTheme } from "./utils/theme";
-import { applyScale, getStoredScale } from "./utils/appearance";
+import { applyScale, applyStyle, getStoredScale, getStoredStyle } from "./utils/appearance";
 import { PrivacyProvider } from "./PrivacyContext";
 import { PerfUnitProvider } from "./PerfUnitContext";
 import { OnboardingGate } from "./components/OnboardingGate";
@@ -37,6 +37,7 @@ const Router = IS_DEMO ? HashRouter : BrowserRouter;
 // est « auto » : il suit le système, en direct, comme l'écran de connexion qui
 // le précède — un iPhone en sombre ne repasse plus en clair une fois connecté.
 initTheme();
+applyStyle(getStoredStyle());
 applyScale(getStoredScale());
 
 function AppOverlays() {

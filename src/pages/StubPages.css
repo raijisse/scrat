@@ -3,7 +3,7 @@
 .stub-page { display: flex; flex-direction: column; gap: 24px; }
 .stub-head h1 {
   margin: 6px 0 0;
-  font-size: var(--fs-6);
+  font-size: var(--fs-xl);
   line-height: 1.15;
   font-weight: var(--fw-strong);
   color: var(--text-bright);
@@ -11,7 +11,7 @@
 }
 .stub-eyebrow {
   font-family: var(--font-num);
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--text-tertiary);
@@ -36,4 +36,4 @@
   text-decoration: none;
 }
 .stub-row:hover { background: var(--bg-row-hover); }
-.stub-muted { color: var(--text-tertiary); font-size: var(--fs-2); }
+.stub-muted { color: var(--text-tertiary); font-size: var(--fs-s); }

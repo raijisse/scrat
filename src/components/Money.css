@@ -1,41 +1,42 @@
-/* Tailles de <Money size>. Au-delà de 28 px l'écart entre glyphes de la mono
-   se voit : interlettrage --ls-num-xl, et le « € » descend encore (0.5 em,
-   0.42 em sur le héros) pour que le chiffre reste seul au premier plan. */
+/* Tailles de <Money size>, sur l'échelle de cinq. Au-delà de 28 px l'écart
+   entre glyphes de la mono se voit : interlettrage --ls-num-xl. Le « € » a la
+   taille du montant, sauf sur le héros où il descend à --fs-xl pour que le
+   chiffre reste seul au premier plan. */
 .money-hero,
 .money-xl,
 .money-lg,
 .money-md,
 .money-sm {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
   line-height: var(--lh-tight);
 }
 .money-hero {
-  font-size: var(--fs-8);
+  font-size: var(--fs-xxl);
   letter-spacing: var(--ls-num-xl);
   line-height: 1;
 }
 .money-hero .cur {
-  font-size: 0.42em;
+  font-size: var(--fs-xl);
   margin-left: 0.22em;
 }
 .money-xl {
-  font-size: var(--fs-7);
+  font-size: var(--fs-xl);
   letter-spacing: var(--ls-num-xl);
   line-height: 1;
 }
 .money-xl .cur {
-  font-size: 0.5em;
+  font-size: inherit;
 }
 .money-lg {
-  font-size: var(--fs-6);
+  font-size: var(--fs-xl);
   letter-spacing: var(--ls-num-xl);
 }
 .money-md {
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
 }
 .money-sm {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 
 /* Tons. Vert et rouge disent une valorisation ou une perf, rien d'autre : la

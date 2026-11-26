@@ -7,7 +7,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 11px;
+  font-size: var(--fs-s);
   color: var(--text-secondary);
   flex-wrap: wrap;
   margin-bottom: 12px;
@@ -16,8 +16,8 @@
 .envelope-typing-badge {
   background: var(--amber);
   color: var(--amber-on);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   padding: 2px 8px;
   border-radius: 10px;
   flex-shrink: 0;
@@ -27,7 +27,7 @@
 .envelope-typing-text {
   color: var(--text-secondary);
   flex: 1;
-  font-size: 11px;
+  font-size: var(--fs-s);
   min-width: 120px;
 }
 
@@ -42,8 +42,8 @@
   border: 1px solid var(--amber);
   color: var(--amber);
   font-family: var(--font-family);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   padding: 3px 10px;
   border-radius: 4px;
   cursor: pointer;
@@ -57,7 +57,7 @@
 }
 
 .envelope-banner-hint {
-  font-size: 10px;
+  font-size: var(--fs-s);
   font-style: italic;
   /* Pâle par la rampe de texte et non par opacity: 0.7 (sous 4.5:1). */
   color: var(--text-tertiary);

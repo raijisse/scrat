@@ -31,7 +31,7 @@
 }
 .goal-confirm-text {
   margin: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.45;
   color: var(--text-primary);
 }
@@ -48,12 +48,12 @@
   gap: 4px 10px;
 }
 .goal-of {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-secondary);
 }
 .goal-pct {
   margin-left: auto;
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   color: var(--violet);
 }
 
@@ -64,7 +64,7 @@
   align-items: flex-start;
   gap: 8px;
   margin: 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.45;
   color: var(--text-primary);
 }
@@ -87,7 +87,7 @@
 .goal-effort {
   margin: 0;
   padding-left: 24px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -110,12 +110,12 @@
   background: var(--bg-primary);
 }
 .goal-cp-year {
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
   letter-spacing: var(--ls-micro);
 }
 .goal-cp-val {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-bright);
 }
 .goal-cp--reached {

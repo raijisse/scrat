@@ -6,7 +6,7 @@
 }
 .alloc-target-define {
   margin: var(--sp-3) 0 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .alloc-target-head {
   display: flex;
@@ -15,7 +15,7 @@
   margin-bottom: 4px;
 }
 .alloc-target-title {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   color: var(--text-primary);
 }
@@ -34,7 +34,7 @@
   align-items: baseline;
   gap: 12px;
   padding: 6px 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .alloc-target-label {
   min-width: 0;
@@ -42,7 +42,7 @@
   overflow-wrap: anywhere;
 }
 .alloc-target-pcts {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .alloc-target-gap {
@@ -51,7 +51,7 @@
 }
 .alloc-target-foot {
   margin: 6px 0 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 
@@ -71,7 +71,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .alloc-target-input {
@@ -86,7 +86,7 @@
 }
 .alloc-target-total {
   margin: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .alloc-target-total--off {
@@ -94,7 +94,7 @@
 }
 .alloc-target-error {
   margin: 0;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--warn);
 }
 .alloc-target-actions {
@@ -107,7 +107,7 @@
 @media (pointer: coarse) {
   .alloc-target-input input {
     min-height: var(--tap);
-    font-size: 16px;
+    font-size: var(--fs-input-touch);
   }
 }
 

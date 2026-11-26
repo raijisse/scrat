@@ -18,7 +18,7 @@
   margin-bottom: 6px;
 }
 .ui-perf-pct {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .ui-perf-pct--pos {
@@ -32,7 +32,7 @@
   color: var(--text-tertiary);
 }
 .ui-perf-sub {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.35;
   color: var(--text-tertiary);
 }
@@ -41,7 +41,7 @@
 }
 
 .ui-perf--hero .ui-perf-main {
-  font-size: 24px;
+  font-size: var(--fs-l);
   line-height: 1.2;
   letter-spacing: var(--ls-num);
 }
@@ -49,10 +49,10 @@
   letter-spacing: var(--ls-num);
 }
 .ui-perf--cell .ui-perf-main {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .ui-perf--cell .ui-perf-sub {
-  font-size: 11.5px;
+  font-size: var(--fs-s);
   white-space: nowrap;
 }
 .ui-perf--inline .ui-perf-pct {

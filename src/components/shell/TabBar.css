@@ -31,8 +31,8 @@
   min-height: 44px;
   padding-top: 2px;
   color: var(--text-tertiary);
-  font-size: 11px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-regular);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -65,8 +65,8 @@
   background: var(--bg-card);
   color: var(--violet);
   font-family: var(--font-num);
-  font-size: 10px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   box-shadow: 0 0 0 1.5px var(--violet-soft-border);
 }
 
@@ -89,7 +89,7 @@
   background: var(--violet);
   color: var(--cta-on);
   font-family: var(--font-num);
-  font-size: 10px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   box-shadow: 0 0 0 2px var(--bg-card);
 }

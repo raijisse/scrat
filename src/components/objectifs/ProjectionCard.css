@@ -13,7 +13,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .proj-legend li {
@@ -38,7 +38,7 @@
 }
 .proj-headline {
   margin: 0;
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   line-height: 1.5;
   color: var(--text-primary);
 }

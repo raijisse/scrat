@@ -25,8 +25,8 @@
   border-radius: var(--r-pill);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-float), 0 0 0 1px var(--violet-soft-border);
-  font-size: var(--fs-3);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
   pointer-events: auto;
   animation: ui-toast-in var(--d-ui) var(--ease);
