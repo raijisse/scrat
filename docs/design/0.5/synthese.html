@@ -6,11 +6,11 @@
 <title>Scrat 0.5 · Synthèse</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Instrument+Serif&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Instrument+Serif&family=Martian+Mono:wght@400;600&display=swap" rel="stylesheet">
 <script>
-/* paramètres d'URL appliqués avant le premier rendu : ?style=journal|classique&theme=dark|light */
+/* paramètres d'URL appliqués avant le premier rendu : ?style=classique|epure|journal&theme=dark|light */
 (() => { const q = new URLSearchParams(location.search), r = document.documentElement;
-  if (/^(journal|classique)$/.test(q.get('style'))) r.dataset.style = q.get('style');
+  if (/^(classique|epure|journal)$/.test(q.get('style'))) r.dataset.style = q.get('style');
   if (/^(dark|light)$/.test(q.get('theme'))) r.dataset.theme = q.get('theme'); })();
 </script>
 <style>
@@ -57,6 +57,7 @@
   --font-ui:'Instrument Sans',system-ui,sans-serif;
   --font-display:'Instrument Sans',system-ui,sans-serif;
   --font-hero:'Instrument Sans',system-ui,sans-serif; --hero-w:600;
+  --font-num:'Martian Mono',ui-monospace,Menlo,monospace;
   --fs-s:12px; --fs-m:14px; --fs-l:20px; --fs-xl:32px; --fs-xxl:72px;
   --display-w:600; --display-ls:-.03em;
   --title-w:600; --title-ls:-.015em;
@@ -192,13 +193,21 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
 .big.disp{font-family:var(--font-hero);font-weight:var(--hero-w)}
 .big{font-size:var(--fs-xxl);line-height:1;margin:12px 0 14px;transform-origin:0 100%}
 .big .cur{font-size:var(--fs-xl);margin-left:.15em}
+/* Classique = la police actuelle de l'app : Instrument Sans pour le texte, Martian Mono pour les chiffres,
+   les axes et les micro-libellés en capitales. Épuré et Journal : une seule police. */
+/* Comme .num dans src/styles.css : interlettrage négatif, espaces resserrées (la mono les dessine à pleine chasse) */
+:root[data-style="classique"] :is(.num,.amt,.chart .ax){font-family:var(--font-num);letter-spacing:-.035em;word-spacing:-.14em}
+:root[data-style="classique"] :is(.big.num,.big .amt){letter-spacing:-.055em}
+:root[data-style="classique"] .delta small{word-spacing:normal}
+:root[data-style="classique"] .hero{grid-template-columns:minmax(0,1fr) 590px}
+:root[data-style="classique"] .eyebrow{font-family:var(--font-num);font-weight:400;text-transform:uppercase;letter-spacing:.09em}
 .exit{display:flex;align-items:center;gap:10px;color:var(--ink-2)}
 .exit b{color:var(--ink);font-weight:600}
 .exit .bar{width:150px;height:6px;border-radius:var(--r-bar);overflow:hidden;display:flex;gap:2px}
 .exit .bar i{display:block;height:100%}
 .delta-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:12px}
 .delta{font-size:var(--fs-xl);line-height:1}
-.delta small{font-family:var(--font-ui);font-size:var(--fs-m);font-weight:400;color:var(--ink-2);letter-spacing:0;margin-left:8px}
+.delta small{white-space:nowrap;font-family:var(--font-ui);font-size:var(--fs-m);font-weight:400;color:var(--ink-2);letter-spacing:0;margin-left:8px}
 .honest{display:flex;height:16px;gap:2px;border-radius:var(--r-bar);overflow:hidden}
 .honest i{display:block;height:100%;transition:flex-grow var(--d-ui) var(--ease)}
 .hl{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:10px}
@@ -443,7 +452,7 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
 <main>
 <div class="mock-sw" aria-label="Maquette">
   <div><a href="#accueil" data-sw="accueil">Accueil</a><a href="#compte" data-sw="compte">Compte</a></div>
-  <div><button data-st="classique">Classique</button><button data-st="journal">Journal</button></div>
+  <div><button data-st="classique">Classique</button><button data-st="epure">Épuré</button><button data-st="journal">Journal</button></div>
 </div>
 
 <!-- ═════════════ ACCUEIL ═════════════ -->
@@ -580,6 +589,7 @@ const MO = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 
 const dfr = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${d === 1 ? '1er' : d} ${MO[m - 1]} ${y}`; };
 const T = (iso) => Date.parse(iso + 'T00:00:00Z');
 const isPhone = () => innerWidth <= 600;
+const MONO = () => document.documentElement.dataset.style === 'classique';
 const esc = (s) => s.replace(/&/g, '&amp;');
 
 /* ── Compteur à rouleaux : chaque chiffre est une colonne 0-9 qui glisse ── */
@@ -759,7 +769,7 @@ function renderFlow() {
   </g>
   <path class="tot" style="--len:${4 * W}" d="${linePath(P('end'), X, Y)}"/>
   <line x1="0" x2="${W - pr}" y1="${Y(s)}" y2="${Y(s)}" stroke="var(--ink-3)" stroke-dasharray="2 3"/>
-  ${monthTicks(t0, t1, phone ? 4 : 7).map((t, i) => `<text class="ax" x="${X(t)}" y="${H - 6}" text-anchor="${X(t) < 36 ? 'start' : X(t) > W - pr - 36 ? 'end' : 'middle'}">${mlabel(t, i === 0)}</text>`).join('')}
+  ${monthTicks(t0, t1, phone ? (MONO() ? 3 : 4) : 7).map((t, i) => `<text class="ax" x="${X(t)}" y="${H - 6}" text-anchor="${X(t) < 36 ? 'start' : X(t) > W - pr - 36 ? 'end' : 'middle'}">${mlabel(t, i === 0)}</text>`).join('')}
   <text class="ax" x="8" y="${Math.min(H - pb - 8, Y(s) + 16)}" style="font-weight:600">${dfr(f.from)} · <tspan class="amt-svg">${nb(s)} €</tspan></text>
   <line class="cross" x1="0" x2="0" y1="${pt}" y2="${H - pb}"/><circle class="dot" r="4.5" cx="0" cy="0"/>`;
   if (!phone) {
@@ -955,7 +965,7 @@ function renderCtoChart() {
       <line x1="${X(tl)}" x2="${X(tl)}" y1="${pt}" y2="${H - pb}" stroke="var(--line-2)"/>`;
   }
   if (!phone) svg += `<text class="lab" x="${X(tl) - 8}" y="${Y(last.a / 2) + 4}" text-anchor="end" style="fill:var(--on-violet)">Versé net</text>`;
-  svg += `${monthTicks(t0, t1, phone ? 4 : 8).map((t, i) => `<text class="ax" x="${X(t)}" y="${H - 6}" text-anchor="${X(t) < 36 ? 'start' : X(t) > W - pr - 36 ? 'end' : 'middle'}">${mlabel(t, i === 0)}</text>`).join('')}
+  svg += `${monthTicks(t0, t1, phone ? (MONO() ? 3 : 4) : 8).map((t, i) => `<text class="ax" x="${X(t)}" y="${H - 6}" text-anchor="${X(t) < 36 ? 'start' : X(t) > W - pr - 36 ? 'end' : 'middle'}">${mlabel(t, i === 0)}</text>`).join('')}
     <line class="cross" x1="0" x2="0" y1="${pt}" y2="${H - pb}"/><circle class="dot" r="4.5"/></svg><div class="flag"></div>`;
   host.innerHTML = svg;
   scrub(host, pts, X, Y, 'v', (p) => {
