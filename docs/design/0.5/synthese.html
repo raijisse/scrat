@@ -230,7 +230,9 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
 .blk .cur{color:inherit;opacity:.72}
 .blk .own{position:absolute;top:8px;right:8px;font-size:var(--fs-s);font-weight:600;opacity:.75;letter-spacing:.04em}
 
-.row2{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:40px;margin-bottom:40px}
+.row2{margin-bottom:36px}
+.side3 .pt{margin-top:32px}
+.pt .btn.p{max-width:340px}
 .chart{position:relative;touch-action:pan-y}
 .chart svg{display:block;overflow:visible}
 .chart .ax{fill:var(--ink-3);font-size:var(--fs-s);font-family:var(--font-ui)}
@@ -361,7 +363,6 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
   /* ordre : héros, courbe, mosaïque */
   .hero{display:block;margin-bottom:6px;order:1}
   .row2{order:2;display:block;margin-bottom:30px}
-  .row2 .rule-top{border:0;padding-top:4px}
   .tm-wrap{order:3;margin-bottom:28px}
   .row3{order:4}
   .accs-sec{order:5}
@@ -463,22 +464,21 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
     </div>
   </div>
 
-  <div class="tm-wrap rise" style="--i:2">
+  <div class="row2 rise" style="--i:2">
+    <div class="chart" id="flow"></div>
+    <div class="seg-ph ph-only"><div class="seg" id="perPh"></div></div>
+  </div>
+
+  <div class="tm-wrap rise" style="--i:3">
     <div class="tm-heads dk-only" id="tmHeads"></div>
     <div class="tm" id="tm"></div>
     <div class="tm-feet dk-only" id="tmFeet"></div>
     <div class="tm-cap ph-only" id="tmCap"></div>
   </div>
 
-  <div class="row2">
-    <div class="rise rule-top" style="--i:3">
-      <div class="chart" id="flow"></div>
-      <div class="seg-ph ph-only"><div class="seg" id="perPh"></div></div>
-    </div>
-    <div class="vdet rise dk-only" style="--i:4" id="vdet"></div>
-  </div>
 
   <div class="row3">
+    <div class="side3">
     <div class="rise" style="--i:5">
       <div class="sec-h"><h2>À confirmer <span class="badge">2</span></h2><button class="btn o press">Tout confirmer</button></div>
       <div id="conf"></div>
@@ -488,6 +488,8 @@ main{max-width:1280px;margin:0 auto;padding:28px 40px 96px}
       <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <button class="btn p press">Commencer</button>
     </div>
+    </div>
+    <div class="vdet rise dk-only" style="--i:7" id="vdet"></div>
   </div>
 
   <div class="accs-sec rise" style="--i:7">
@@ -735,7 +737,7 @@ const mlabel = (t, y) => { const d = new Date(t), m = MO[d.getUTCMonth()]; retur
 
 function renderFlow() {
   const host = $('#flow'), f = D.flows[PER], W = host.clientWidth, phone = isPhone();
-  const H = phone ? 200 : 330, pr = phone ? 40 : 132, pt = 14, pb = 26, s = f.start;
+  const H = phone ? 200 : 320, pr = phone ? 40 : 150, pt = 14, pb = 26, s = f.start;
   const pts = f.pts.map(([d, end, ep, pret, aj]) => ({ t: T(d), d, end, ep, pret, aj, val: end - s - ep - pret - aj, l1: s + ep, l2: s + ep + pret, l3: s + ep + pret + aj }));
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   let lo = Math.min(s, ...pts.map((p) => Math.min(p.end, p.l3))), hi = Math.max(...pts.map((p) => Math.max(p.end, p.l3)));
@@ -764,7 +766,7 @@ function renderFlow() {
     const mids = [['Épargne versée', s, last.l1], ['Prêt remboursé', last.l1, last.l2], ['Comptes ajoutés', last.l2, last.l3], ['Valorisation', last.l3, last.end]]
       .filter(([, a, b]) => Math.abs(b - a) > 0.5).map(([n, a, b]) => ({ n, y: Y((a + b) / 2) }));
     mids.sort((a, b) => b.y - a.y); for (let i = 1; i < mids.length; i++) if (mids[i - 1].y - mids[i].y < 17) mids[i].y = mids[i - 1].y - 17;
-    svg += mids.map((m) => `<text class="lab" x="${W - pr + 58}" y="${m.y + 4}">${m.n}</text>`).join('');
+    svg += mids.map((m) => `<text class="lab" x="${W}" y="${m.y + 4}" text-anchor="end">${m.n}</text>`).join('');
   }
   host.innerHTML = svg + `</svg><div class="flag"></div>`;
   // lecture au doigt : le grand chiffre suit, en rouleaux, et la barre honnête se recompose
