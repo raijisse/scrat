@@ -8,6 +8,7 @@
 //!   (bien commun : une copie par profil, sous le même id) ;
 //! - `plan_ops` : versements programmés et DCA (créer, confirmer une échéance
 //!   avec son opération en une écriture, la passer) ;
+//! - `subscription_ops` : abonnements de consommation (créer, modifier, supprimer) ;
 //! - `property_ops` : propriétaires d'un bien (copies reliées par le libellé
 //!   normalisé : quote-parts, renommage, propriétaire ajouté ou retiré) ;
 //! - `audit` : données orphelines et identifiants en double (migration et
@@ -30,6 +31,7 @@ pub mod operations;
 pub mod plan_ops;
 pub mod ops;
 pub mod property_ops;
+pub mod subscription_ops;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 pub mod store;

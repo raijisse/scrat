@@ -184,3 +184,23 @@ describe("FiscalitePage — vue profil", () => {
     expect(setScope).toHaveBeenCalledWith({ kind: "foyer", householdId: "foyer" });
   });
 });
+
+describe("FiscalitePage — abonnements", () => {
+  const sub = (id: string, amount: number, every_months: number) => ({
+    id, label: id, amount, every_months, debit_date: "2026-11-05", shared: false, modified_at: "2026-11-01T00:00:00Z",
+  });
+
+  it("leur coût par an et par mois, et le lien vers leur page", () => {
+    appData = { ...foyerData(), subscriptions: [sub("camille:box", 40, 1), sub("sam:prime", 70, 12)] } as typeof appData;
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Abonnements" }).closest(".ui-card") as HTMLElement;
+    expect(card.textContent!.replace(/\s/g, "")).toMatch(/550€paran·46€parmois/);
+    expect(within(card).getByRole("link", { name: "Voir" })).toHaveAttribute("href", "/abonnements");
+  });
+
+  it("sans abonnement : le lien pour en ajouter", () => {
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Abonnements" }).closest(".ui-card") as HTMLElement;
+    expect(within(card).getByRole("link", { name: "Ajouter" })).toHaveAttribute("href", "/abonnements");
+  });
+});

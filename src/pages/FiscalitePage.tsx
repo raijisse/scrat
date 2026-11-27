@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, useScope } from "../ScopeContext";
 import { useIsPhone } from "../platform";
@@ -8,11 +8,12 @@ import { useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
 import { fmtNumber, fmtPct } from "../utils/format";
 import { useMoney } from "../utils/money";
+import { totals } from "../utils/subscriptions";
 import { useWritesLocked } from "../utils/offline";
-import type { DashboardData, Household } from "../types";
+import type { DashboardData, Household, Subscription } from "../types";
 import { HouseholdModal, type HouseholdFocus } from "../components/HouseholdModal";
 import { PrivacyToggle } from "../components/PrivacyToggle";
-import { Button, Card, CardHeader, InsightList, PageHeader } from "../components/ui";
+import { Button, Card, CardHeader, InsightList, Money, PageHeader } from "../components/ui";
 import { CeilingsCard } from "../components/fiscal/CeilingsCard";
 import { DeclarationCard } from "../components/fiscal/DeclarationCard";
 import { DeadlinesCard } from "../components/fiscal/DeadlinesCard";
@@ -210,6 +211,8 @@ export function FiscalitePage() {
         )}
       </div>
 
+      <SubscriptionsCard subscriptions={app.subscriptions ?? []} currency={currency} />
+
       <Card id={FISCALITE_CARD.surveiller}>
         <CardHeader title="À surveiller" />
         <InsightList items={insights} currency={currency} empty="Rien à signaler." onOpen={markSeen} />
@@ -227,5 +230,20 @@ export function FiscalitePage() {
         />
       )}
     </div>
+  );
+}
+
+/** Les abonnements de consommation : leur coût, et la page qui les détaille. */
+function SubscriptionsCard({ subscriptions, currency }: { subscriptions: Subscription[]; currency: string }) {
+  const t = totals(subscriptions);
+  return (
+    <Card className="fisc-subs">
+      <CardHeader title="Abonnements" action={<Link className="ui-link" to="/abonnements">{subscriptions.length ? "Voir" : "Ajouter"}</Link>} />
+      {subscriptions.length > 0 && (
+        <p className="fisc-subs-cost">
+          <Money value={t.yearly} currency={currency} size="lg" /> par an · <Money value={t.monthly} currency={currency} /> par mois
+        </p>
+      )}
+    </Card>
   );
 }

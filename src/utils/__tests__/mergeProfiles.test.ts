@@ -305,4 +305,19 @@ describe("mergeProfiles", () => {
       ["regis:p1", "regis:pea", "2026-11-05", "regis:cw8"],
     ]);
   });
+  it("abonnements : ceux de chacun, ids préfixés par le profil qui les porte", () => {
+    const sub = (id: string, label: string, shared: boolean) => ({
+      id, label, amount: 10, every_months: 1, debit_date: "2026-11-05", shared, modified_at: "2026-11-01T00:00:00Z",
+    });
+    const d = merge(
+      ["regis", fixture({ subscriptions: [sub("s1", "Box", true), sub("s2", "Spotify", false)] })],
+      ["eva", fixture({ subscriptions: [sub("s1", "Deezer", false)] })],
+      ["zoe", fixture({})],
+    );
+    expect(d.subscriptions!.map((s) => [s.id, s.label, s.shared])).toEqual([
+      ["regis:s1", "Box", true],
+      ["regis:s2", "Spotify", false],
+      ["eva:s1", "Deezer", false],
+    ]);
+  });
 });

@@ -10,6 +10,7 @@ import { ComptesDetailPage } from "./pages/ComptesDetailPage";
 import { PatrimoinePage } from "./pages/PatrimoinePage";
 import { PropertyDetailPage } from "./pages/PropertyDetailPage";
 import { FiscalitePage } from "./pages/FiscalitePage";
+import { AbonnementsPage } from "./pages/AbonnementsPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { FaireLePointPage } from "./pages/FaireLePointPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -83,6 +84,7 @@ export function AppRoutes() {
         <Route path="/patrimoine/:accountId" element={<AccountRoute foyerReady><ComptesDetailPage /></AccountRoute>} />
         <Route path="/point" element={<FaireLePointPage />} />
         <Route path="/fiscalite" element={<FiscalitePage />} />
+        <Route path="/abonnements" element={<AbonnementsPage />} />
         <Route path="/objectifs" element={<ObjectifsPage />} />
         <Route path="/reglages" element={<SettingsPage />} />
         <Route path="/bilan/:annee" element={<BilanPage />} />

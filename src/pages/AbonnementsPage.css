@@ -1,0 +1,216 @@
+/* #/abonnements — coût des abonnements, calendrier des prélèvements, liste. */
+
+.abo-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--grid-gap);
+  min-width: 0;
+}
+
+/* ─── Coût ─────────────────────────────────────────────────────────────────── */
+
+.abo-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.abo-hero p {
+  margin: 0;
+}
+.abo-hero-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.abo-hero-unit,
+.abo-hero-sub {
+  font-size: var(--fs-m);
+  color: var(--text-secondary);
+}
+.abo-hero-sub {
+  margin-bottom: var(--sp-2);
+}
+.abo-hero .ui-bar {
+  max-width: 560px;
+}
+.abo-legend {
+  gap: var(--sp-2) var(--sp-5);
+}
+
+.abo-views {
+  align-self: flex-start;
+}
+
+/* ─── Calendrier ───────────────────────────────────────────────────────────── */
+
+.abo-cal-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.abo-cal-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+.abo-cal-title {
+  margin: 0;
+  white-space: nowrap;
+  font-size: var(--fs-l);
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.abo-cal-total {
+  color: var(--text-secondary);
+}
+
+/* Douze mois : une barre par mois, le mois affiché à l'encre. */
+.abo-strip {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--sp-1);
+  margin: var(--sp-4) 0 var(--sp-3);
+}
+.abo-strip-m {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--fs-s);
+  cursor: pointer;
+}
+.abo-strip-m:hover {
+  background: var(--bg-row-hover);
+}
+.abo-strip-m:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+.abo-strip-m.on {
+  color: var(--text-bright);
+  font-weight: var(--fw-strong);
+}
+.abo-strip-year {
+  position: absolute;
+  top: calc(-1 * var(--sp-3));
+  font-size: var(--fs-s);
+  color: var(--text-tertiary);
+  font-weight: var(--fw-regular);
+}
+.abo-strip-track {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 18px;
+  height: 44px;
+}
+.abo-strip-bar {
+  width: 100%;
+  border-radius: 3px;
+  background: var(--violet-soft-border);
+}
+.abo-strip-m.on .abo-strip-bar {
+  background: var(--violet);
+}
+
+/* La grille du mois : décor (la liste dessous porte l'information). */
+.abo-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: var(--sp-1);
+  margin-bottom: var(--sp-4);
+  text-align: center;
+}
+.abo-grid-head {
+  font-size: var(--fs-s);
+  color: var(--text-tertiary);
+  padding-bottom: var(--sp-1);
+}
+.abo-grid-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: var(--sp-1) 0;
+  border-radius: var(--r-xs);
+  color: var(--text-primary);
+}
+.abo-grid-day.is-past {
+  color: var(--text-tertiary);
+}
+.abo-grid-day.is-today {
+  background: var(--violet-soft-bg);
+  color: var(--violet-ink);
+  font-weight: var(--fw-strong);
+}
+.abo-grid-num {
+  font-size: var(--fs-m);
+  font-variant-numeric: tabular-nums;
+}
+.abo-grid-dots {
+  display: flex;
+  gap: 2px;
+  height: 5px;
+}
+.abo-grid-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.abo-days {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.abo-day-title {
+  color: var(--text-secondary);
+  padding-bottom: var(--sp-1);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Ordinateur : le calendrier à gauche, les prélèvements du mois à droite. */
+@media (min-width: 900px) {
+  .abo-cal-body {
+    display: grid;
+    grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+    gap: var(--sp-7);
+    align-items: start;
+  }
+  .abo-grid {
+    margin-bottom: 0;
+  }
+}
+
+/* ─── Lignes ───────────────────────────────────────────────────────────────── */
+
+.abo-row {
+  gap: var(--sp-2);
+}
+.abo-tick {
+  flex: none;
+  align-self: stretch;
+  width: 3px;
+  border-radius: 2px;
+}
+.abo-yearly {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+}
+.abo-yearly-unit {
+  font-size: var(--fs-s);
+  color: var(--text-tertiary);
+}

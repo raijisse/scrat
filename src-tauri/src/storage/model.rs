@@ -357,6 +357,26 @@ pub struct AllocationTarget {
     pub pct: f64,
 }
 
+/// Abonnement de consommation (v8) : téléphone, box, assurance, streaming…
+/// Saisi une fois pour en voir le coût ; jamais une opération ni un compte.
+/// `debit_date` est un jour de prélèvement : il donne le jour du mois, et le
+/// mois des prélèvements quand ils ne sont pas mensuels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Subscription {
+    pub id: String,
+    pub label: String,
+    /// Montant d'un prélèvement.
+    pub amount: f64,
+    /// 1, 2, 3, 6 ou 12 mois entre deux prélèvements.
+    pub every_months: u32,
+    pub debit_date: NaiveDate,
+    /// Payé à deux (compte joint) plutôt que par ce profil seul.
+    #[serde(default)]
+    pub shared: bool,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
+}
+
 /// Part d'une zone géographique dans un actif (v5). Les parts d'un ticker
 /// somment à 1 ; la zone est un libellé du front (`src/utils/tickerGeo.ts`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -499,7 +519,8 @@ pub struct Operation {
 /// Lot E, foyer : enfants à charge, statut du couple, enfants de chaque déclarant.
 /// Lot F, lignes : taux du fonds euros d'un compte (`euro_fund_rate`),
 /// cours saisis des lignes sans cotation (`manual_quotes`).
-pub const SCHEMA_VERSION: u32 = 7;
+/// v8 : abonnements de consommation (`subscriptions`).
+pub const SCHEMA_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -566,6 +587,9 @@ pub struct AppData {
     /// Allocation cible par classe d'actifs (v7, lot D) ; vide = pas de cible.
     #[serde(default)]
     pub allocation_targets: Vec<AllocationTarget>,
+    /// Abonnements de consommation (v8), dans l'ordre de saisie.
+    #[serde(default)]
+    pub subscriptions: Vec<Subscription>,
 }
 
 fn default_property_share() -> f64 {
@@ -618,6 +642,7 @@ impl AppData {
             seen_insights: BTreeMap::new(),
             manual_quotes: BTreeMap::new(),
             allocation_targets: vec![],
+            subscriptions: vec![],
         }
     }
 
@@ -662,6 +687,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     //        pace overrides keep `included` (rule None), no allocation target ;
     //        every recurring plan is monthly (serde default `every_months` = 1) ;
     //        no euro-fund rate nor typed price (lot F).
+    // 7 → 8: no subscription yet (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1315,12 +1341,31 @@ mod tests {
     }
 
     #[test]
+    fn a_v7_data_file_reads_as_v8_without_subscriptions() {
+        let v7 = r#"{"schema_version":7,"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let mut d: AppData = serde_json::from_str(v7).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 8);
+        assert!(d.subscriptions.is_empty());
+    }
+
+    #[test]
+    fn a_subscription_round_trips_and_is_personal_unless_said_shared() {
+        let json = r#"{"id":"s","label":"Netflix","amount":13.49,"every_months":1,"debit_date":"2026-11-17"}"#;
+        let s: Subscription = serde_json::from_str(json).unwrap();
+        assert!(!s.shared);
+        assert_eq!(s.debit_date, NaiveDate::from_ymd_opt(2026, 11, 17).unwrap());
+        let back: Subscription = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+
+    #[test]
     fn a_v6_data_file_reads_as_v7_with_monthly_plans() {
         let v6 = r#"{"schema_version":6,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
             "plans":[{"id":"p","account_id":"per","kind":"deposit","amount":200.0,"day_of_month":3,"start_date":"2026-01-03"}]}"#;
         let mut d: AppData = serde_json::from_str(v6).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 7);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert_eq!(d.plans[0].every_months, 1, "un plan d'avant la cadence : chaque mois");
     }
 
@@ -1329,7 +1374,7 @@ mod tests {
         let v6 = r##"{"schema_version":6,"accounts":[{"id":"av","label":"AV","initial_balance":0,"target":0,"color":"#000","envelope_type":"assurance_vie"}],"entries":[],"objective_deadline":"2026-12-31","seen_insights":{}}"##;
         let mut d: AppData = serde_json::from_str(v6).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 7);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert_eq!(d.accounts[0].euro_fund_rate, None);
         assert!(d.manual_quotes.is_empty());
     }
@@ -1340,7 +1385,7 @@ mod tests {
             "properties":[{"id":"m","label":"Maison","purchase_price":300000.0,"share":1.0}]}"#;
         let mut d: AppData = serde_json::from_str(v6).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 7);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert_eq!((d.properties[0].purchase_date, d.properties[0].usage), (None, None));
         let json = serde_json::to_string(&d.properties[0]).unwrap();
         assert!(!json.contains("purchase_date") && !json.contains("usage"), "{json}");
@@ -1365,7 +1410,7 @@ mod tests {
         let v6 = r#"{"schema_version":6,"accounts":[{"id":"cto","label":"CTO","initial_balance":0,"target":0,"color":"","envelope_type":"cto"}],"entries":[],"objective_deadline":"2026-12-31"}"#;
         let mut d: AppData = serde_json::from_str(v6).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 7);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(!d.accounts[0].abroad);
         // Faux n'est pas écrit : un fichier sans compte à l'étranger reste celui d'avant.
         assert!(!serde_json::to_string(&d.accounts[0]).unwrap().contains("abroad"));

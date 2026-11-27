@@ -129,6 +129,7 @@ mod tests {
             ticker_zones: Default::default(),
             seen_insights: Default::default(),
             allocation_targets: Default::default(),
+            subscriptions: Default::default(),
             manual_quotes: Default::default(),
         }
     }

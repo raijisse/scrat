@@ -112,6 +112,12 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
   skip_plan_occurrence: { profileId: "bob", planId: "p1", date: "2026-11-05" },
   unskip_plan_occurrence: { profileId: "bob", planId: "p1", date: "2026-11-05" },
   confirm_plan_occurrences: { items: [{ plan_id: "p1", date: "2026-11-05" }, { profile_id: "bob", plan_id: "p2", date: "2026-11-10" }] },
+  add_subscription: { subscription: { label: "Netflix", amount: 13.49, every_months: 1, debit_date: "2026-11-17", shared: false } },
+  update_subscription: {
+    profileId: "bob", subscriptionId: "s1",
+    subscription: { label: "Box", amount: 39.99, every_months: 12, debit_date: "2026-12-14", shared: true },
+  },
+  delete_subscription: { subscriptionId: "s1" },
   set_household: {
     household: { id: "h1", label: "Foyer", parts: 2, declarants: [{ profile_id: "alice", taxable_income: 40000 }] },
   },

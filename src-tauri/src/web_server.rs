@@ -1072,6 +1072,38 @@ async fn delete_plan_handler(
     Ok(Json(true))
 }
 
+async fn post_subscription(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(fields): Json<storage::subscription_ops::SubscriptionFields>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let sub = storage::subscription_ops::add_subscription(&*ctx.store, &profile, fields).map_err(storage_err)?;
+    Ok(Json(sub))
+}
+
+async fn put_subscription(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(fields): Json<storage::subscription_ops::SubscriptionFields>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let sub = storage::subscription_ops::update_subscription(&*ctx.store, &profile, &id, fields).map_err(storage_err)?;
+    Ok(Json(sub))
+}
+
+async fn delete_subscription_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::subscription_ops::delete_subscription(&*ctx.store, &profile, &id).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
 async fn post_plan_confirm(
     AxumState(ctx): AxumState<AppCtx>,
     Extension(scope): Extension<Scope>,
@@ -1423,6 +1455,11 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/plans/{profile}/{id}/skip", post(post_plan_skip))
         .route("/api/plans/{profile}/{id}/unskip", post(post_plan_unskip))
         .route("/api/plan-confirmations/{profile}", post(post_plan_confirmations))
+        .route("/api/subscriptions/{profile}", post(post_subscription))
+        .route(
+            "/api/subscriptions/{profile}/{id}",
+            axum::routing::put(put_subscription).delete(delete_subscription_handler),
+        )
         .route("/api/portfolio/{profile}/{account_id}", get(get_portfolio_handler))
         .route("/api/household", post(post_household))
         .route("/api/household/{id}", axum::routing::delete(delete_household_handler))
@@ -2484,6 +2521,88 @@ mod tests {
 
         assert_eq!(call(owner_req("GET", "/api/seen-insights/inconnu", "")).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(owner_req("POST", "/api/seen-insights/inconnu", r#"{"add":["x"]}"#)).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn subscription_routes_write_for_the_owner_only_and_show_in_all_data() {
+        let t = TestServer::new("subscriptions-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("regis".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let body = |label: &str, amount: &str| {
+            format!(r#"{{"label":"{label}","amount":{amount},"every_months":12,"debit_date":"2026-12-14","shared":true}}"#)
+        };
+
+        let (status, text) = call(owner_req("POST", "/api/subscriptions/regis", &body("Prime", "69.9"))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let created: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        assert_eq!((created["every_months"].as_u64(), created["shared"].as_bool()), (Some(12), Some(true)));
+        // Sans rythme ni partage : chaque mois, à ce profil seul.
+        let (status, text) = call(owner_req(
+            "POST",
+            "/api/subscriptions/regis",
+            r#"{"label":"Netflix","amount":13.49,"debit_date":"2026-11-17"}"#,
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let netflix: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((netflix["every_months"].as_u64(), netflix["shared"].as_bool()), (Some(1), Some(false)));
+
+        let (status, text) = call(get_as("/api/all/regis", "owner-token")).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let labels: Vec<&str> = all["subscriptions"].as_array().unwrap().iter().map(|s| s["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["Prime", "Netflix"]);
+
+        // Lien en lecture seule : aucune écriture.
+        for (method, uri) in [
+            ("POST", "/api/subscriptions/regis".to_string()),
+            ("PUT", format!("/api/subscriptions/regis/{id}")),
+            ("DELETE", format!("/api/subscriptions/regis/{id}")),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(body("X", "1")))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+
+        let before = t.store().load_data("regis").unwrap();
+        for (method, uri, payload, status) in [
+            ("POST", "/api/subscriptions/regis".to_string(), body(" ", "1"), StatusCode::BAD_REQUEST),
+            ("POST", "/api/subscriptions/regis".to_string(), body("X", "0"), StatusCode::BAD_REQUEST),
+            ("POST", "/api/subscriptions/zoe".to_string(), body("X", "1"), StatusCode::NOT_FOUND),
+            ("PUT", "/api/subscriptions/regis/zzz".to_string(), body("X", "1"), StatusCode::NOT_FOUND),
+            ("DELETE", "/api/subscriptions/regis/zzz".to_string(), String::new(), StatusCode::NOT_FOUND),
+        ] {
+            let (got, text) = call(owner_req(method, &uri, &payload)).await;
+            assert_eq!(got, status, "{method} {uri} {payload} → {text}");
+        }
+        assert_eq!(
+            serde_json::to_value(t.store().load_data("regis").unwrap()).unwrap(),
+            serde_json::to_value(&before).unwrap(),
+            "refus : rien d'écrit"
+        );
+
+        let (status, text) = call(owner_req("PUT", &format!("/api/subscriptions/regis/{id}"), &body("Prime Video", "6.99"))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let (status, _) = call(owner_req("DELETE", &format!("/api/subscriptions/regis/{id}"), "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let left: Vec<String> = t.store().load_data("regis").unwrap().subscriptions.into_iter().map(|s| s.label).collect();
+        assert_eq!(left, ["Netflix"]);
     }
 
     #[tokio::test]

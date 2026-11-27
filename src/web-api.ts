@@ -1,4 +1,4 @@
-import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Subscription, SubscriptionFields, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -563,6 +563,20 @@ export function updateLoanInsurance(profile: string, periodId: string, period: I
 
 export function deleteLoanInsurance(profile: string, periodId: string): Promise<boolean> {
   return sendJson("DELETE", `/api/loan-insurance/${profile}/${encodeURIComponent(periodId)}`);
+}
+
+// ─── Abonnements de consommation ─────────────────────────────────────────────
+
+export function addSubscription(profile: string, subscription: SubscriptionFields): Promise<Subscription> {
+  return postJson(`/api/subscriptions/${profile}`, subscription);
+}
+
+export function updateSubscription(profile: string, id: string, subscription: SubscriptionFields): Promise<Subscription> {
+  return sendJson("PUT", `/api/subscriptions/${profile}/${encodeURIComponent(id)}`, subscription);
+}
+
+export function deleteSubscription(profile: string, id: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/subscriptions/${profile}/${encodeURIComponent(id)}`);
 }
 
 // ─── Versements programmés : une écriture par geste ──────────────────────────

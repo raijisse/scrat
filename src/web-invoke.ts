@@ -159,6 +159,10 @@ export function createWebApiInvoke(
     skip_plan_occurrence: (args) => api.skipPlanOccurrence(args.profileId || _currentProfile, args.planId, args.date),
     unskip_plan_occurrence: (args) => api.unskipPlanOccurrence(args.profileId || _currentProfile, args.planId, args.date),
     confirm_plan_occurrences: (args) => api.confirmPlanOccurrences(args.profileId || _currentProfile, args.items, args.interest ?? []),
+    add_subscription: (args) => api.addSubscription(args.profileId || _currentProfile, args.subscription),
+    update_subscription: (args) =>
+      api.updateSubscription(args.profileId || _currentProfile, args.subscriptionId, args.subscription),
+    delete_subscription: (args) => api.deleteSubscription(args.profileId || _currentProfile, args.subscriptionId),
     set_household: (args) => api.setHousehold(args.household),
     delete_household: (args) => api.deleteHousehold(args.householdId),
     whoami: () => api.whoami(),

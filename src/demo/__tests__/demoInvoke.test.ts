@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type {
   ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, PropertyOwners,
-  PropertySeen, RecurringPlan,
+  PropertySeen, RecurringPlan, Subscription,
 } from "../../types";
 import { loanView } from "../../utils/loans";
 import { round2 } from "../../utils/operations";
@@ -457,6 +457,9 @@ describe("démo : couverture des commandes", () => {
     const entry = d.entries[0];
     const hh = d.households[0];
     const [existing]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 5 }] });
+    const box: Subscription = await invoke("add_subscription", {
+      subscription: { label: "Box", amount: 39.99, every_months: 1, debit_date: TODAY, shared: true },
+    });
     const loanFields = { ...DEMO_LOANS[0].loan, label: "Second prêt", principal: 20_000, annual_rate: 0 };
     const second = await invoke("add_loan", { loan: loanFields, targets: [{ profile_id: "camille", property_id: DEMO_APARTMENT }] });
     const adj: LoanAdjustment = await invoke("add_loan_adjustment", { loanId: "demo-pret-appartement", date: "2025-01-10", outstanding: 212_000 });
@@ -526,6 +529,12 @@ describe("démo : couverture des commandes", () => {
       skip_plan_occurrence: { planId: planB.id, date: "2026-10-05" },
       unskip_plan_occurrence: { planId: planB.id, date: "2026-10-05" },
       confirm_plan_occurrences: { items: [{ plan_id: planC.id, date: "2026-10-06" }, { plan_id: planC.id, date: "2026-11-06" }] },
+      add_subscription: { subscription: { label: "Canal+", amount: 24.99, every_months: 1, debit_date: TODAY, shared: false } },
+      update_subscription: {
+        subscriptionId: box.id,
+        subscription: { label: "Box fibre", amount: 41.99, every_months: 1, debit_date: TODAY, shared: true },
+      },
+      delete_subscription: { subscriptionId: box.id },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
       simulate_per_contribution: { householdId: hh.id, extra: 100 },
@@ -948,5 +957,37 @@ describe("démo : versements programmés", () => {
     expect(bundle.schema_version).toBe(4);
     expect(bundle.data.camille.plans.map((p: RecurringPlan) => p.id)).toEqual([AV]);
     expect(bundle.data.camille.plan_occurrences).toEqual([]);
+  });
+});
+
+describe("démo : abonnements", () => {
+  const withSubs = () => createDemoInvoke({ ...seed(), subscriptions: DEMO_SUBSCRIPTIONS }, { today: () => TODAY });
+
+  it("ceux du foyer fictif, chacun dans le profil qui l'a saisi", async () => {
+    const invoke = withSubs();
+    const camille: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(camille.subscriptions!.map((s) => s.label)).toContain("Netflix");
+    expect(sam.subscriptions!.map((s) => s.label)).toContain("Amazon Prime");
+    expect(camille.subscriptions!.length + sam.subscriptions!.length).toBe(DEMO_SUBSCRIPTIONS.length);
+    expect(camille.subscriptions!.find((s) => s.id === "demo-abo-box")).toMatchObject({ shared: true, every_months: 1 });
+  });
+
+  it("ajouter, modifier, supprimer : comme le serveur, refus compris", async () => {
+    const invoke = withSubs();
+    const fields = { label: "  Canal+ ", amount: 24.994, every_months: 1, debit_date: TODAY, shared: false };
+    const created: Subscription = await invoke("add_subscription", { profileId: "sam", subscription: fields });
+    expect([created.label, created.amount]).toEqual(["Canal+", 24.99]);
+    await expect(invoke("add_subscription", { subscription: { ...fields, label: " " } })).rejects.toMatchObject({ status: 400 });
+    await expect(invoke("add_subscription", { subscription: { ...fields, amount: 0 } })).rejects.toMatchObject({ status: 400 });
+    await expect(invoke("add_subscription", { subscription: { ...fields, every_months: 5 } })).rejects.toMatchObject({ status: 400 });
+    const edited: Subscription = await invoke("update_subscription", {
+      profileId: "sam", subscriptionId: created.id, subscription: { ...fields, every_months: 12 },
+    });
+    expect(edited.every_months).toBe(12);
+    await invoke("delete_subscription", { profileId: "sam", subscriptionId: created.id });
+    await expect(invoke("delete_subscription", { profileId: "sam", subscriptionId: created.id })).rejects.toMatchObject({ status: 404 });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(sam.subscriptions!.some((s) => s.label === "Canal+")).toBe(false);
   });
 });

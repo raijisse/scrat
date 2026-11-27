@@ -1,6 +1,6 @@
 import type {
   AllocationTarget, AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, InterestItem, LoanFields, LoanTarget, Op,
-  PaceRule, PlanFields, PlanOverrides, PropertyFacts, PropertyOwner, PropertySeen,
+  PaceRule, PlanFields, PlanOverrides, PropertyFacts, PropertyOwner, PropertySeen, SubscriptionFields,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -180,6 +180,11 @@ export interface CommandMap {
   /** `interest` : intérêts de fin d'année des livrets, dans la même écriture (S2). */
   confirm_plan_occurrences: { profileId?: string; items: ConfirmItem[]; interest?: InterestItem[] };
 
+  // abonnements de consommation : rangés dans le profil qui les saisit.
+  add_subscription: { profileId?: string; subscription: SubscriptionFields };
+  update_subscription: { profileId?: string; subscriptionId: string; subscription: SubscriptionFields };
+  delete_subscription: { profileId?: string; subscriptionId: string };
+
   // tax / households
   set_household: { household: Household };
   delete_household: { householdId: string };
@@ -266,6 +271,9 @@ export const WEB_COMMANDS = [
   "skip_plan_occurrence",
   "unskip_plan_occurrence",
   "confirm_plan_occurrences",
+  "add_subscription",
+  "update_subscription",
+  "delete_subscription",
   "set_household",
   "delete_household",
   "simulate_per_contribution",

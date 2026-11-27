@@ -554,3 +554,9 @@
     margin-left: auto;
   }
 }
+
+/* Abonnements : le coût, puis le lien vers leur page. */
+.fisc-subs-cost {
+  margin: 0;
+  color: var(--text-secondary);
+}

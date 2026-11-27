@@ -1,5 +1,5 @@
 import type { DashboardData, Profile } from "../types";
-import type { DemoLoan, DemoPlan, DemoProperty, DemoSeed } from "./demoInvoke";
+import type { DemoLoan, DemoPlan, DemoProperty, DemoSeed, DemoSubscription } from "./demoInvoke";
 
 /** Foyer fictif de la démo publique. Les données (fixtures/*.json) sont des
  *  réponses get_all_data du vrai serveur, calculées sur un foyer généré : les
@@ -91,6 +91,23 @@ export const DEMO_DIVIDENDS: DemoSeed["dividends"] = [
   { profile_id: "sam", account_id: "cto", ticker: "MC.PA", date: "2026-12-02", amount: 16.5 },
 ];
 
+/** Abonnements de consommation du foyer : chacun dans le profil qui l'a saisi ;
+ *  ceux du compte joint (box, assurance habitation, Netflix) sont « partagés ».
+ *  Deux abonnements musicaux, un par personne : le doublon se voit. */
+export const DEMO_SUBSCRIPTIONS: DemoSubscription[] = [
+  { profile_id: "camille", id: "demo-abo-box", fields: { label: "Box fibre", amount: 39.99, every_months: 1, debit_date: "2026-11-05", shared: true } },
+  { profile_id: "camille", id: "demo-abo-mrh", fields: { label: "Assurance habitation", amount: 21.4, every_months: 1, debit_date: "2026-11-10", shared: true } },
+  { profile_id: "camille", id: "demo-abo-netflix", fields: { label: "Netflix", amount: 13.49, every_months: 1, debit_date: "2026-11-17", shared: true } },
+  { profile_id: "camille", id: "demo-abo-mobile-c", fields: { label: "Forfait mobile", amount: 12.99, every_months: 1, debit_date: "2026-11-08", shared: false } },
+  { profile_id: "camille", id: "demo-abo-spotify", fields: { label: "Spotify Famille", amount: 17.99, every_months: 1, debit_date: "2026-11-21", shared: false } },
+  { profile_id: "camille", id: "demo-abo-sport", fields: { label: "Salle de sport", amount: 29.9, every_months: 1, debit_date: "2026-11-01", shared: false } },
+  { profile_id: "sam", id: "demo-abo-mobile-s", fields: { label: "Forfait mobile", amount: 9.99, every_months: 1, debit_date: "2026-11-12", shared: false } },
+  { profile_id: "sam", id: "demo-abo-deezer", fields: { label: "Deezer", amount: 11.99, every_months: 1, debit_date: "2026-11-03", shared: false } },
+  { profile_id: "sam", id: "demo-abo-auto", fields: { label: "Assurance auto", amount: 186, every_months: 3, debit_date: "2026-10-15", shared: false } },
+  { profile_id: "sam", id: "demo-abo-prime", fields: { label: "Amazon Prime", amount: 69.9, every_months: 12, debit_date: "2026-12-14", shared: false } },
+  { profile_id: "sam", id: "demo-abo-antivirus", fields: { label: "Antivirus", amount: 49.99, every_months: 12, debit_date: "2027-03-03", shared: false } },
+];
+
 /** Charge les données à part du bundle principal (un chunk par profil). */
 export async function loadDemoSeed(): Promise<DemoSeed> {
   const [camille, sam] = await Promise.all([
@@ -107,5 +124,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
     plans: DEMO_PLANS,
     properties: DEMO_PROPERTIES,
     dividends: DEMO_DIVIDENDS,
+    subscriptions: DEMO_SUBSCRIPTIONS,
   };
 }
