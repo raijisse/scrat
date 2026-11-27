@@ -31,6 +31,9 @@ function appFrom(d: DashboardData) {
 let app = appFrom(foyerData);
 vi.mock("../../AppDataContext", () => ({ useAppData: () => app }));
 
+let phone = false;
+vi.mock("../../platform", async (orig) => ({ ...(await orig<typeof import("../../platform")>()), useIsPhone: () => phone }));
+
 import { PatrimoinePage } from "../PatrimoinePage";
 
 const foyer = (): ScopeValue => ({
@@ -59,7 +62,7 @@ function renderAt(path: string, s: ScopeValue = foyer()) {
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
 const loc = () => screen.getByTestId("loc").textContent;
 
-beforeEach(() => { app = appFrom(foyerData); });
+beforeEach(() => { app = appFrom(foyerData); phone = false; });
 
 describe("Patrimoine — vue foyer", () => {
   it("en-tête, patrimoine et net de sortie", () => {
@@ -136,6 +139,13 @@ describe("Patrimoine — vue foyer", () => {
       expect(row.querySelector(".ui-perf")?.getAttribute("title")).toMatch(/^Taux en vigueur depuis le /);
       expect(flat(row.textContent)).not.toMatch(/taux réglementé/);
     });
+  });
+
+  it("téléphone : « Enveloppes / Classes d'actifs » sur toute la largeur", () => {
+    phone = true;
+    renderAt("/patrimoine");
+    const seg = screen.getByRole("tab", { name: "Enveloppes" }).closest(".ui-seg");
+    expect(seg).toHaveClass("ui-seg--block");
   });
 
   it("par classe d'actifs : mêmes montants, regroupés autrement", () => {

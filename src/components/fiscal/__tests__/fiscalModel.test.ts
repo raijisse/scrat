@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Account, DashboardData, Entry, EnvelopeSummary, Household, MaturityStatus } from "../../../types";
 import {
-  CEILINGS_2026, PFU_RATE, SOCIAL_RATE, ceilingRows, deadlines, exitTax, exitTaxByType,
-  householdShares, livretRoom, notOpened, ownerOf, perModel, propertyRowLabel, timeline, type FiscalData,
+  CEILINGS_2026, PFU_RATE, SOCIAL_RATE, ceilingRows, deadlines, exitTax,
+  householdShares, livretRoom, notOpened, ownerOf, perModel, propertyRowLabel, type FiscalData,
 } from "../fiscalModel";
 
 const acc = (id: string, label: string, envelope_type: Account["envelope_type"], extra: Partial<Account> = {}): Account => ({
@@ -164,10 +164,22 @@ describe("exitTax", () => {
     expect(s.lines.find((l) => l.accountId === "camille:pea")!.regime).toBe("pfu");
   });
 
-  it("regroupe l'impôt par enveloppe pour la tuile : les trois plus lourdes", () => {
-    const parts = exitTaxByType(exitTax(foyer(), MEMBERS));
-    // PER 1 571 · PEA 1 103 · CTO 749 ; AV 258 et PEE 118 restent dans le tableau.
-    expect(parts.filter((p) => typeof p === "string" && p !== " · ")).toEqual(["PER ", "PEA ", "CTO "]);
+  it("résidence principale : exonérée, une seule ligne pour le bien commun, sa part nette entière", () => {
+    const d = foyer();
+    d.properties = d.properties.map((p) => ({ ...p, usage: "principale" as const }));
+    const s = exitTax(d, MEMBERS);
+    expect(s.properties).toEqual([]);
+    expect(s.otherProperties).toHaveLength(1);
+    expect(s.otherProperties[0]).toMatchObject({ label: "Appartement Lyon 7e", reason: "principale" });
+    expect(s.otherProperties[0].net).toBeCloseTo(322500 - 199510, 2);
+    // Exonérée : rien de plus dans l'impôt latent.
+    expect(s.totalTax).toBeCloseTo(exitTax(foyer(), MEMBERS).totalTax, 6);
+  });
+
+  it("bien sans usage renseigné : une ligne quand même, plus-value non estimée", () => {
+    const s = exitTax(foyer(), MEMBERS);
+    expect(s.otherProperties).toHaveLength(1);
+    expect(s.otherProperties[0]).toMatchObject({ label: "Appartement Lyon 7e", reason: "usage" });
   });
 });
 
@@ -203,12 +215,12 @@ describe("plafonds", () => {
 describe("échéances", () => {
   const TODAY = "2026-11-12";
 
-  it("PEA atteint, AV dans 6 mois, PEE sans date à renseigner, PER bloqué", () => {
+  it("PEA atteint, AV dans 6 mois, PEE sans date à renseigner ; le PER bloqué n'est pas une date", () => {
     const list = deadlines(foyer(), MEMBERS, TODAY, true);
-    expect(list.map((d) => d.tone)).toEqual(["done", "soon", "missing", "locked"]);
+    expect(list.map((d) => d.tone)).toEqual(["done", "soon", "missing"]);
     expect(list[0].title).toBe("PEA de Camille · 5 ans");
     expect(list[0].chip).toBe("Atteint");
-    // Échéance atteinte : la date est sur la frise, le texte dit ce qui change.
+    // Échéance atteinte : le texte dit ce qui change.
     expect(list[0].body).toBe("Retraits sans fermer le plan · gains exonérés d'impôt sur le revenu");
     expect(list[1].chip).toBe("dans 6 mois");
     expect(list[1].body).toContain("1er juin 2027");
@@ -220,11 +232,7 @@ describe("échéances", () => {
     expect(list[2].body).toBe("Date d'adhésion manquante");
     // Une ligne par échéance.
     for (const d of list) expect(d.body).not.toMatch(/[.;]\s+[A-ZÀÂÉÈÊ]/);
-    expect(list[3].title).toBe("PER de Camille · bloqué jusqu'à la retraite");
-    // Pas de pastille « retraite » : le titre le dit.
-    expect(list[3].chip).toBeUndefined();
-    // Revue lot 5 : les cas de déblocage (projet immo en cours) restent lisibles, derrière « i ».
-    expect(list[3].info).toMatch(/résidence principale.*accident de la vie/);
+    expect(list.some((d) => /retraite/.test(d.title))).toBe(false);
   });
 
   it("hors foyer, le compte garde son libellé", () => {
@@ -236,19 +244,6 @@ describe("échéances", () => {
     expect(list[0].tone).toBe("missing");
   });
 
-  it("frise : fenêtre −12/+15 mois, repère du jour, date limite PER, libellés décalés quand ils se touchent", () => {
-    const list = deadlines(foyer(), MEMBERS, TODAY, true);
-    const t = timeline(list, TODAY, true);
-    expect(t.ticks.map((x) => x.label)).toEqual(["janv. 26", "juil. 26", "janv. 27", "juil. 27", "janv. 28"]);
-    expect(t.todayPct).toBeGreaterThan(40);
-    expect(t.todayPct).toBeLessThan(50);
-    expect(t.events.map((e) => e.id)).toEqual(["maturity:camille:pea", "per-deadline", "maturity:camille:av"]);
-    expect(t.events[0].done).toBe(true);
-    expect(t.events[1].row).toBe(0);
-    expect(t.events[2].row).toBe(0);
-    const close = timeline([{ ...list[0], date: "2026-12-20" }], TODAY, true);
-    expect(close.events.map((e) => e.row)).toEqual([0, 1]);
-  });
 });
 
 describe("PER", () => {
@@ -308,13 +303,11 @@ describe("PER", () => {
 
 describe("parts du foyer", () => {
   it("épargne + quote-part du bien = net de chacun ; % du foyer", () => {
-    const rows = householdShares(foyer(), MEMBERS, HH, "2026");
+    const rows = householdShares(foyer(), MEMBERS, HH);
     const [c, s] = rows;
     expect(c.savings).toBeCloseTo(20654.8 + 23602.38 + 19959.99 + 5225.21, 2);
     expect(c.property).toBeCloseTo(0.5 * (322500 - 199510), 2);
     expect(c.net).toBeCloseTo(c.savings + c.property, 6);
-    expect(c.versedYear).toBe(9474 + 500);
-    expect(s.versedYear).toBe(0);
     expect(c.income).toBe(46000);
     expect(c.pct + s.pct).toBeCloseTo(100, 6);
   });

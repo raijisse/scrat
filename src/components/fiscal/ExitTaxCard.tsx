@@ -6,7 +6,7 @@ import type { ExitTaxSummary, Member } from "./fiscalModel";
 
 type Row =
   | { kind: "line" | "property"; id: string; label: string; sub: string; gain: number; regime: string; tax: number; net: number }
-  | { kind: "exempt"; id: string; label: string; sub: string; net: number }
+  | { kind: "exempt" | "residence" | "unestimated"; id: string; label: string; sub: string; net: number }
   | { kind: "other"; id: string; label: string; sub: string };
 
 const DASH = <span className="u-faint">—</span>;
@@ -38,12 +38,11 @@ function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
       onRowClick={(r) =>
         navigate(
           r.kind === "line" ? accountPath(r.id)
-            : r.kind === "property" ? propertyPath(r.id)
+            : r.kind === "property" || r.kind === "residence" || r.kind === "unestimated" ? propertyPath(r.id)
             : r.kind === "exempt" ? patrimoinePath({ groupe: "livrets" }) : "/patrimoine",
         )
       }
       rowLabel={(r) => `Ouvrir ${r.label}`}
-      showTotal
     />
   );
 }
@@ -52,10 +51,18 @@ function NavTable({ rows, columns }: { rows: Row[]; columns: Column<Row>[] }) {
 const EXIT_TAX_INFO =
   "Si tout était retiré aujourd'hui, estimé. Taux 2026. Flat tax (PFU) : 12,8 % d'impôt + 18,6 % de prélèvements sociaux (PS). PEA : PS seuls après 5 ans. Assurance-vie : 12,8 % + PS 17,2 % ; après 8 ans, abattement puis 7,5 %. PER : versements déduits à la TMI, gains à la flat tax. PEE : PS seuls. Crypto : flat tax. Résidence secondaire ou locatif : 19 % + PS 17,2 % sur la plus-value, après abattement pour durée de détention. PEL : non estimé.";
 
+/**
+ * Si tout était retiré aujourd'hui : le net de sortie et l'impôt latent en
+ * tête (seule place de ces deux chiffres sur la page), puis le détail par
+ * compte et par bien. La résidence principale y figure, exonérée : les nets
+ * du tableau retombent sur le net de sortie.
+ */
 export function ExitTaxCard({
   summary,
   members,
   foyer,
+  gross,
+  latentTax,
   currency,
   className,
   id,
@@ -63,6 +70,10 @@ export function ExitTaxCard({
   summary: ExitTaxSummary;
   members: Member[];
   foyer: boolean;
+  /** Patrimoine avant impôt. */
+  gross: number;
+  /** null : un versé inconnu, « — ». */
+  latentTax: number | null;
   currency: string;
   className?: string;
   /** Ancre visée par les liens « Net de sortie › ». */
@@ -86,6 +97,13 @@ export function ExitTaxCard({
       gain: p.gain, regime: "PV immobilière", tax: p.tax, net: p.net,
     });
   }
+  for (const r of summary.otherProperties) {
+    rows.push(
+      r.reason === "principale"
+        ? { kind: "residence", id: r.propertyId, label: r.label, sub: "résidence principale", net: r.net }
+        : { kind: "unestimated", id: r.propertyId, label: r.label, sub: r.reason === "usage" ? "usage à renseigner" : "date d'achat à renseigner", net: r.net },
+    );
+  }
   if (summary.exempt.count > 0) {
     rows.push({
       kind: "exempt",
@@ -105,7 +123,6 @@ export function ExitTaxCard({
       header: "Compte",
       width: "26%",
       render: (r) => <Cell2 main={r.label} sub={r.sub} strong />,
-      total: <span className="u-strong">Total estimé</span>,
     },
     {
       key: "gain",
@@ -122,7 +139,8 @@ export function ExitTaxCard({
       hideBelow: "sm",
       render: (r) => (
         <span className="u-muted fisc-regime">
-          {r.kind === "line" || r.kind === "property" ? <RegimeText text={r.regime} /> : r.kind === "exempt" ? "exonérés" : "non estimé"}
+          {r.kind === "line" || r.kind === "property" ? <RegimeText text={r.regime} />
+            : r.kind === "exempt" ? "exonérés" : r.kind === "residence" ? "exonérée" : "non estimé"}
         </span>
       ),
     },
@@ -131,8 +149,8 @@ export function ExitTaxCard({
       header: "Impôt",
       numeric: true,
       width: "16%",
-      render: (r) => (r.kind === "other" ? DASH : <Money value={r.kind === "exempt" ? 0 : r.tax} currency={currency} />),
-      total: summary.unknown ? DASH : <Money value={summary.totalTax} currency={currency} />,
+      render: (r) =>
+        r.kind === "other" || r.kind === "unestimated" ? DASH : <Money value={r.kind === "line" || r.kind === "property" ? r.tax : 0} currency={currency} />,
     },
     {
       key: "net",
@@ -145,14 +163,24 @@ export function ExitTaxCard({
 
   return (
     <Card stretch className={className} id={id}>
-      <CardHeader
-        title="Impôt latent et valeur nette de sortie"
-        info={EXIT_TAX_INFO}
-      />
+      <CardHeader title="Si tout était retiré aujourd'hui" info={EXIT_TAX_INFO} />
+      <div className="fisc-exit-head">
+        <div className="fisc-exit-fig">
+          <span className="label-micro">Net de sortie</span>
+          {latentTax == null ? DASH : <Money value={gross - latentTax} currency={currency} size="lg" />}
+        </div>
+        <div className="fisc-exit-fig">
+          <span className="label-micro">Impôt latent</span>
+          {latentTax == null ? DASH : <Money value={latentTax} currency={currency} size="lg" />}
+        </div>
+      </div>
+      <p className="fisc-exit-sub">
+        {latentTax == null ? "versé inconnu" : <>avant impôt <Money value={gross} currency={currency} /></>}
+      </p>
       {inRouter ? (
         <NavTable rows={rows} columns={columns} />
       ) : (
-        <DataTable className="fisc-exit-table" columns={columns} rows={rows} rowKey={(r) => r.id} showTotal />
+        <DataTable className="fisc-exit-table" columns={columns} rows={rows} rowKey={(r) => r.id} />
       )}
     </Card>
   );

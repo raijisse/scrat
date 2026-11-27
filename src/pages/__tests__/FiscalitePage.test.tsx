@@ -78,10 +78,48 @@ describe("FiscalitePage — vue foyer", () => {
     expect(screen.getByText(/Foyer.Camille.&.Sam · 2,5.parts · revenus.84.500.€ · TMI.30.%/)).toBeInTheDocument();
   });
 
-  it("valeur nette de sortie = patrimoine − impôt latent du serveur", () => {
+  it("plus de tuiles en tête : chaque chiffre vit dans sa carte", () => {
     renderPage();
-    const tile = screen.getByText("Valeur nette de sortie").closest(".ui-kpi-card") as HTMLElement;
-    expect(tile).toHaveTextContent(/54\s?287/);
+    expect(document.querySelector(".ui-kpi-card")).toBeNull();
+    expect(document.querySelector(".fisc-kpis")).toBeNull();
+  });
+
+  it("si tout était retiré : net de sortie = patrimoine − impôt latent du serveur, en tête de la carte", () => {
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Si tout était retiré aujourd'hui" }).closest(".ui-card") as HTMLElement;
+    const flat = card.textContent!.replace(/\s/g, "");
+    expect(flat).toMatch(/Netdesortie54287€/);
+    expect(flat).toMatch(/Impôtlatent1851€/);
+    expect(flat).toMatch(/avantimpôt56138€/);
+    // Le total du tableau redisait l'en-tête.
+    expect(within(card).queryByText("Total estimé")).toBeNull();
+  });
+
+  it("la résidence principale entre au tableau, exonérée : les nets retombent sur le net de sortie", () => {
+    appData = {
+      ...foyerData(),
+      properties: [{ id: "camille:rp", label: "Appartement Lyon 7e", purchase_price: 300000, share: 0.5, usage: "principale" }],
+      propertyUpdates: [{ id: "u1", property_id: "camille:rp", date: "2026-01-01", estimated_value: 320000, crd: 120000 }],
+    } as unknown as typeof appData;
+    renderPage();
+    const table = screen.getByRole("table", { name: /Impôt latent et valeur nette de sortie/ });
+    const row = within(table).getByText("Appartement Lyon 7e").closest("tr") as HTMLElement;
+    expect(row).toHaveTextContent(/résidence principale/);
+    expect(row).toHaveTextContent(/exonérée/);
+    expect(row.textContent!.replace(/\s/g, "")).toMatch(/100000€/);
+  });
+
+  it("un bien sans usage renseigné a sa ligne : usage à renseigner, impôt non estimé", () => {
+    appData = {
+      ...foyerData(),
+      properties: [{ id: "camille:rp", label: "Appartement Lyon 7e", purchase_price: 300000, share: 0.5 }],
+      propertyUpdates: [{ id: "u1", property_id: "camille:rp", date: "2026-01-01", estimated_value: 320000, crd: 120000 }],
+    } as unknown as typeof appData;
+    renderPage();
+    const table = screen.getByRole("table", { name: /Impôt latent et valeur nette de sortie/ });
+    const row = within(table).getByText("Appartement Lyon 7e").closest("tr") as HTMLElement;
+    expect(row).toHaveTextContent(/usage à renseigner/);
+    expect(row).toHaveTextContent(/non estimé/);
   });
 
   it("impôt latent par compte : PEA de plus de 5 ans aux prélèvements sociaux, CTO à la flat tax", () => {
@@ -105,14 +143,48 @@ describe("FiscalitePage — vue foyer", () => {
     expect(row("Autres enveloppes")).toHaveTextContent(/PEL.*non estimé/);
   });
 
-  // Retour de Régis (14/11/2026) : le rappel se répétait quatre fois sur la page.
-  it("plafond PER non suivi : « plafond non renseigné » une seule fois, dans la tuile du haut, avec son lien", () => {
+  it("carte PER en tête : datée, l'impôt évité une seule fois, versé par personne", () => {
     renderPage();
-    expect(screen.getAllByText(/plafond non renseigné/)).toHaveLength(1);
-    const tile = screen.getByText(/plafond non renseigné/).closest(".ui-kpi-card") as HTMLElement;
-    expect(within(tile).getByRole("button", { name: "PER déductible restant : définition" }).getAttribute("title")).toMatch(/Plafond épargne retraite/);
-    fireEvent.click(within(tile).getByRole("button", { name: "le renseigner" }));
+    const card = screen.getByRole("heading", { name: /^PER · avant le 31 déc\. \d{4}$/ }).closest(".ui-card") as HTMLElement;
+    expect(card.textContent!.replace(/\s/g, "")).toMatch(/180€d'impôtenmoins/);
+    expect(screen.getAllByText(/d'impôt en moins/)).toHaveLength(1);
+    expect(within(card).getByText("Camille").closest("li")!.textContent!.replace(/\s/g, "")).toMatch(/600€versés/);
+    // « avant le 31 déc. » : dans la carte, le titre seul le dit.
+    expect(within(card).getAllByText(/avant le 31 déc\./)).toHaveLength(1);
+  });
+
+  // Retour de Régis (14/11/2026) : le rappel se répétait quatre fois sur la page.
+  it("plafond PER non suivi : « Plafond non renseigné » une seule fois, dans la carte PER, avec son lien", () => {
+    renderPage();
+    expect(screen.getAllByText(/plafond non renseigné/i)).toHaveLength(1);
+    const card = screen.getByRole("heading", { name: /^PER · avant/ }).closest(".ui-card") as HTMLElement;
+    expect(within(card).getByText(/Plafond non renseigné/)).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Plafond PER : définition" }).getAttribute("title")).toMatch(/Plafond épargne retraite/);
+    fireEvent.click(within(card).getByRole("button", { name: "Renseigner" }));
     expect(screen.getByRole("dialog", { name: "Foyer fiscal" })).toBeInTheDocument();
+  });
+
+  it("PER bloqué jusqu'à la retraite : une note de la carte PER, plus une échéance", () => {
+    appData.accounts.push(acc("camille:per", "PER Linxea", "per", { initial_balance: 6000 }));
+    appData.projection.per_account.push(projRow("camille:per", 6600));
+    renderPage();
+    const card = screen.getByRole("heading", { name: /^PER · avant/ }).closest(".ui-card") as HTMLElement;
+    expect(within(card).getByText(/Bloqué jusqu'à la retraite/)).toBeInTheDocument();
+    const deadlinesCard = screen.getByRole("heading", { name: "Échéances" }).closest(".ui-card") as HTMLElement;
+    expect(within(deadlinesCard).queryByText(/bloqué jusqu'à la retraite/i)).toBeNull();
+  });
+
+  it("échéances : une seule liste, sans frise, avec le repère du jour", () => {
+    appData.accounts.push(acc("camille:av", "Assurance-vie Linxea", "assurance_vie", { initial_balance: 19100 }));
+    appData.maturities.push({ account_id: "camille:av", envelope_type: "assurance_vie", maturity_years: 8, matured: false, maturity_date: "2099-06-01", months_remaining: null, opening_year: 2091, needs_opening_date: false });
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Échéances" }).closest(".ui-card") as HTMLElement;
+    expect(card.querySelector(".fisc-tl")).toBeNull();
+    expect(card.querySelectorAll("ul")).toHaveLength(1);
+    const items = [...card.querySelectorAll("li")].map((li) => li.textContent);
+    const today = items.findIndex((t) => /Aujourd'hui/.test(t ?? ""));
+    expect(items.findIndex((t) => /PEA de Camille/.test(t ?? ""))).toBeLessThan(today);
+    expect(items.findIndex((t) => /Assurance-vie de Camille/.test(t ?? ""))).toBeGreaterThan(today);
   });
 
   // Plus de liste permanente « Pas encore ouvert » : le LDDS n'est proposé
@@ -120,6 +192,8 @@ describe("FiscalitePage — vue foyer", () => {
   it("parts du foyer ; pas de suggestion d'ouverture tant qu'aucun Livret A n'est plein", () => {
     renderPage();
     expect(screen.getByText("Parts du foyer")).toBeInTheDocument();
+    // « Versé en 2026 » : déjà dans Objectifs, par personne.
+    expect(screen.queryByText(/^Versé en/)).toBeNull();
     expect(screen.queryByText(/Pas encore ouvert/)).toBeNull();
     expect(screen.queryByText(/non ouvert/)).toBeNull();
   });
@@ -153,11 +227,11 @@ describe("FiscalitePage — vue foyer", () => {
     expect(document.body.textContent).not.toMatch(/54\s?287|1\s?851|180\s?€/);
   });
 
-  it("pas de phrase récit en tête : les tuiles disent déjà l'impôt évité et la marge", () => {
+  it("pas de phrase récit en tête : les cartes disent déjà l'impôt évité et la sortie", () => {
     renderPage();
     expect(screen.queryByText(/ont fait économiser/)).toBeNull();
     expect(document.querySelector(".fisc-narrative")).toBeNull();
-    expect(screen.getByRole("button", { name: "Valeur nette de sortie : définition" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Si tout était retiré aujourd'hui : définition" })).toBeInTheDocument();
   });
 });
 
@@ -180,27 +254,17 @@ describe("FiscalitePage — vue profil", () => {
     appData = { ...foyerData(), accounts: [acc("pea", "PEA Bourse Direct", "pea")], envelopeSummaries: [], maturities: [] };
     scopeValue = { ...profileScope("camille"), setScope };
     renderPage();
+    // La mutualisation des plafonds se dit dans la carte PER, plus ici.
+    expect(screen.queryByText("Plafonds PER mutualisés")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Voir la vue foyer" }));
     expect(setScope).toHaveBeenCalledWith({ kind: "foyer", householdId: "foyer" });
   });
 });
 
 describe("FiscalitePage — abonnements", () => {
-  const sub = (id: string, amount: number, every_months: number) => ({
-    id, label: id, amount, every_months, debit_date: "2026-11-05", shared: false, modified_at: "2026-11-01T00:00:00Z",
-  });
-
-  it("leur coût par an et par mois, et le lien vers leur page", () => {
-    appData = { ...foyerData(), subscriptions: [sub("camille:box", 40, 1), sub("sam:prime", 70, 12)] } as typeof appData;
+  it("ne sont plus sur la page : ils vivent sur l'Accueil", () => {
+    appData = { ...foyerData(), subscriptions: [{ id: "camille:box", label: "box", amount: 40, every_months: 1, debit_date: "2026-11-05", shared: false, modified_at: "2026-11-01T00:00:00Z" }] } as typeof appData;
     renderPage();
-    const card = screen.getByRole("heading", { name: "Abonnements" }).closest(".ui-card") as HTMLElement;
-    expect(card.textContent!.replace(/\s/g, "")).toMatch(/550€paran·46€parmois/);
-    expect(within(card).getByRole("link", { name: "Voir" })).toHaveAttribute("href", "/abonnements");
-  });
-
-  it("sans abonnement : le lien pour en ajouter", () => {
-    renderPage();
-    const card = screen.getByRole("heading", { name: "Abonnements" }).closest(".ui-card") as HTMLElement;
-    expect(within(card).getByRole("link", { name: "Ajouter" })).toHaveAttribute("href", "/abonnements");
+    expect(screen.queryByRole("heading", { name: "Abonnements" })).toBeNull();
   });
 });

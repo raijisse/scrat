@@ -8,6 +8,7 @@ import "./PointCta.css";
  * Le rituel mensuel : combien de relevés faire, et le bouton pour
  * commencer. Remplace l'ancien bandeau « Tu n'as pas fait le
  * point depuis… » ; même compte que le badge de la sidebar (countPointItems).
+ * Point fait : rien à faire, donc pas de carte.
  */
 interface Props {
   summary: PointSummary;
@@ -16,27 +17,14 @@ interface Props {
   today: string;
 }
 
-const NEXT_MONTH = ["février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre", "janvier"];
-
 export function PointCta({ summary: s, names, today }: Props) {
   const navigate = useNavigate();
   const reader = useIsReader();
   // L'année avec le mois (dates toujours avec l'année) ; plus d'eyebrow
   // « Rituel mensuel » : le titre dit déjà que c'est le point du mois.
   const title = `Point de ${s.month} ${today.slice(0, 4)}`;
-  // Lien de partage : rien à saisir, pas de rituel à proposer.
-  if (reader) return null;
-
-  if (s.total === 0) {
-    const month = +today.slice(5, 7);
-    const next = `${NEXT_MONTH[month - 1]} ${+today.slice(0, 4) + (month === 12 ? 1 : 0)}`;
-    return (
-      <Card className="pcta pcta--done">
-        <h2 className="ui-card-title pcta-title">{title} fait</h2>
-        <p className="ui-card-sub">Prochain point début {next}.</p>
-      </Card>
-    );
-  }
+  // Lien de partage : rien à saisir ; point fait : rien à faire.
+  if (reader || s.total === 0) return null;
 
   // « relevés » : un bien en fait partie, ce n'est pas un solde (audit S2).
   const text = `${s.total} relevé${s.total > 1 ? "s" : ""} à faire`;

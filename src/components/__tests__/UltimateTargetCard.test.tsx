@@ -74,6 +74,30 @@ describe("UltimateTargetCard — une phrase, des jalons honnêtes (calc09)", () 
     expect(screen.getByText(/objectif atteint/)).toBeInTheDocument();
   });
 
+  it("avec des projets : la date en tient compte, et la date sans eux est rappelée", () => {
+    const now = new Date();
+    const label = (months: number) => {
+      const d = new Date(now.getFullYear(), now.getMonth() + months, 1);
+      return `${["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."][d.getMonth()]} ${d.getFullYear()}`;
+    };
+    // 100 000 € + 2 000 €/mois vers 130 000 € : 15 mois ; 24 000 € de projets en plus : 27 mois.
+    render(
+      <UltimateTargetCard
+        ultimateTarget={{ amount: 130000, target_date: null }}
+        netWorth={netWorth}
+        projection={projection}
+        properties={[]}
+        propertyUpdates={[]}
+        onTargetSet={vi.fn()}
+        currency="EUR"
+        rate={null}
+        projectsAdjust={[-24000]}
+      />,
+    );
+    expect(screen.getByText(`Atteint vers ${label(27)} au rythme actuel.`)).toBeInTheDocument();
+    expect(screen.getByText(`${label(15)} sans les projets`)).toBeInTheDocument();
+  });
+
   it("objectif déjà atteint : le dit", () => {
     card({ amount: 50000, target_date: null });
     expect(screen.getByText("Objectif atteint.")).toBeInTheDocument();

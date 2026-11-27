@@ -38,12 +38,14 @@ interface Props {
   paceItems: PaceRuleItem[];
   onPaceChange: () => void;
   currency: string;
+  /** Des projets : leur nombre, et s'ils comptent dans la courbe. */
+  projects?: { count: number; on: boolean; onToggle: (on: boolean) => void };
 }
 
 const rateLabel = (s: RateSetting) => (s.on && s.rate > 0 ? `${fmtPct(s.rate, { ratio: true })}/an` : "rythme actuel");
 
 /** La ligne repliée : « 4,0 %/an · 1 113 €/mois · euros courants ». */
-function Summary({ members, real, currency }: Pick<Props, "members" | "real" | "currency">) {
+function Summary({ members, real, currency, projects }: Pick<Props, "members" | "real" | "currency" | "projects">) {
   const labels = members.map((m) => rateLabel(m.setting));
   const same = labels.every((l) => l === labels[0]);
   const rateParts: ReactNode[] = same
@@ -53,6 +55,9 @@ function Summary({ members, real, currency }: Pick<Props, "members" | "real" | "
   const parts: ReactNode[] = [
     ...rateParts,
     <span key="apports"><Money value={apports} currency={currency} />/mois</span>,
+    ...(projects && projects.count > 0
+      ? [projects.on ? `${projects.count} projet${projects.count > 1 ? "s" : ""}` : "sans les projets"]
+      : []),
     real ? "euros d'aujourd'hui" : "euros courants",
   ];
   return (
@@ -187,7 +192,7 @@ function ApportsField({ m, isFoyer, currency, onApports }: { m: MemberHypothesis
  * l'objectif long terme), apports supposés, euros d'aujourd'hui, et la règle
  * des versements hors rythme (P3). En foyer, chacun garde son hypothèse.
  */
-export function Hypotheses({ members, isFoyer, real, onReal, onRate, onApports, paceItems, onPaceChange, currency }: Props) {
+export function Hypotheses({ members, isFoyer, real, onReal, onRate, onApports, paceItems, onPaceChange, currency, projects }: Props) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   if (members.length === 0) return null;
@@ -197,7 +202,7 @@ export function Hypotheses({ members, isFoyer, real, onReal, onRate, onApports, 
         <Glyph name="percent" size={16} />
         <span className="hyp-sum">
           <span className="sr-only">Hypothèses : </span>
-          <Summary members={members} real={real} currency={currency} />
+          <Summary members={members} real={real} currency={currency} projects={projects} />
         </span>
         <Glyph name={open ? "up" : "down"} size={16} />
       </button>
@@ -210,6 +215,15 @@ export function Hypotheses({ members, isFoyer, real, onReal, onRate, onApports, 
               <ApportsField m={m} isFoyer={isFoyer} currency={currency} onApports={onApports} />
             </section>
           ))}
+          {projects && projects.count > 0 && (
+            <div className="hyp-row">
+              <label className="hyp-switch">
+                <input type="checkbox" role="switch" checked={projects.on} onChange={(e) => projects.onToggle(e.target.checked)} />
+                <span className="hyp-switch-track" aria-hidden="true" />
+                Projets
+              </label>
+            </div>
+          )}
           <div className="hyp-row">
             <label className="hyp-switch">
               <input type="checkbox" role="switch" checked={real} onChange={(e) => onReal(e.target.checked)} />

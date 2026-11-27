@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROJECTS, DEMO_PROPERTIES, DEMO_RESERVES, DEMO_SUBSCRIPTIONS } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type {
   ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, PropertyOwners,
-  PropertySeen, RecurringPlan, Subscription,
+  Project, PropertySeen, RecurringPlan, Subscription,
 } from "../../types";
 import { loanView } from "../../utils/loans";
 import { round2 } from "../../utils/operations";
@@ -457,6 +457,9 @@ describe("démo : couverture des commandes", () => {
     const entry = d.entries[0];
     const hh = d.households[0];
     const [existing]: OperationRecord[] = await invoke("apply_operation", { ops: [{ kind: "deposit", account_id: "ldds", date: TODAY, amount: 5 }] });
+    const car: Project = await invoke("add_project", {
+      project: { label: "Voiture", amount: 15_000, month: "2027-09", shared: false, keeps_value: false },
+    });
     const box: Subscription = await invoke("add_subscription", {
       subscription: { label: "Box", amount: 39.99, every_months: 1, debit_date: TODAY, shared: true },
     });
@@ -535,6 +538,10 @@ describe("démo : couverture des commandes", () => {
         subscription: { label: "Box fibre", amount: 41.99, every_months: 1, debit_date: TODAY, shared: true },
       },
       delete_subscription: { subscriptionId: box.id },
+      add_project: { project: { label: "Mariage", amount: 30_000, month: "2028-09", shared: true, keeps_value: false } },
+      update_project: { projectId: car.id, project: { label: "Voiture", amount: 18_000, month: "2027-10", shared: false, keeps_value: false } },
+      delete_project: { projectId: car.id },
+      set_project_reserve: { amount: 5_000 },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
       simulate_per_contribution: { householdId: hh.id, extra: 100 },
@@ -989,5 +996,39 @@ describe("démo : abonnements", () => {
     await expect(invoke("delete_subscription", { profileId: "sam", subscriptionId: created.id })).rejects.toMatchObject({ status: 404 });
     const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
     expect(sam.subscriptions!.some((s) => s.label === "Canal+")).toBe(false);
+  });
+});
+
+describe("démo : projets", () => {
+  const withProjects = () =>
+    createDemoInvoke({ ...seed(), projects: DEMO_PROJECTS, reserves: DEMO_RESERVES }, { today: () => TODAY });
+
+  it("ceux du foyer fictif, chacun dans le profil qui l'a saisi, et la réserve de chacun", async () => {
+    const invoke = withProjects();
+    const camille: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(camille.projects!.length + sam.projects!.length).toBe(DEMO_PROJECTS.length);
+    expect([...camille.projects!, ...sam.projects!].find((p) => p.label === "Apport maison")).toMatchObject({ shared: true, keeps_value: true });
+    expect(camille.project_reserve).toBe(5_000);
+    expect(sam.project_reserve).toBe(5_000);
+  });
+
+  it("ajouter, modifier, supprimer, régler la réserve : comme le serveur, refus compris", async () => {
+    const invoke = withProjects();
+    const fields = { label: "  Vélo cargo ", amount: 3_000.004, month: "2027-04", shared: false, keeps_value: false };
+    const created: Project = await invoke("add_project", { profileId: "sam", project: fields });
+    expect([created.label, created.amount]).toEqual(["Vélo cargo", 3_000]);
+    await expect(invoke("add_project", { project: { ...fields, label: " " } })).rejects.toMatchObject({ status: 400 });
+    await expect(invoke("add_project", { project: { ...fields, amount: 0 } })).rejects.toMatchObject({ status: 400 });
+    await expect(invoke("add_project", { project: { ...fields, month: "2027-13" } })).rejects.toMatchObject({ status: 400 });
+    const edited: Project = await invoke("update_project", { profileId: "sam", projectId: created.id, project: { ...fields, month: "2027-06" } });
+    expect(edited.month).toBe("2027-06");
+    await invoke("delete_project", { profileId: "sam", projectId: created.id });
+    await expect(invoke("delete_project", { profileId: "sam", projectId: created.id })).rejects.toMatchObject({ status: 404 });
+    expect(await invoke("set_project_reserve", { profileId: "sam", amount: 2_500.004 })).toBe(2_500);
+    await expect(invoke("set_project_reserve", { profileId: "sam", amount: -1 })).rejects.toMatchObject({ status: 400 });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(sam.projects!.some((p) => p.label === "Vélo cargo")).toBe(false);
+    expect(sam.project_reserve).toBe(2_500);
   });
 });

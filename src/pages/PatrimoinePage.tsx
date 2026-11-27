@@ -206,6 +206,7 @@ export function PatrimoinePage() {
               <Segmented
                 variant="ui"
                 label="Regrouper"
+                block={phone}
                 value={filters.par}
                 onChange={(par) => go({ par, groupe: null })}
                 options={[

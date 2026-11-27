@@ -11,6 +11,7 @@ import { ApportsChart } from "../components/home/ApportsChart";
 import { NetWorthHero } from "../components/home/NetWorthHero";
 import { breakdownTitle, GrowthBreakdown } from "../components/home/GrowthBreakdown";
 import { PointCta } from "../components/home/PointCta";
+import { SubscriptionsLine } from "../components/home/SubscriptionsLine";
 import { SeeAllLink, WatchCard } from "../components/home/WatchCard";
 import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
@@ -316,10 +317,19 @@ export function DashboardPage() {
     />
   );
   // Lien de partage : rien à confirmer. Vue foyer : chaque échéance part vers son titulaire.
+  const interest = interestDues({ accounts, entries, operations: app.operations ?? [] }, today);
+  const hasDue = !reader && (dueOccurrences.length > 0 || interest.length > 0);
+  // Point fait (ou lien de partage) : pas de carte.
+  const pointTodo = !reader && point.total > 0;
+  // Les abonnements : une ligne sous le point ; un lien de partage ne propose pas d'en ajouter.
+  const subscriptions = app.subscriptions ?? [];
+  const subsLine = (subscriptions.length > 0 || !reader) && <SubscriptionsLine subscriptions={subscriptions} currency={currency} />;
+  // Rien à gauche (lien de partage sans abonnement) : la valorisation prend la largeur.
+  const leftColumn = hasDue || pointTodo || !!subsLine;
   const dueCard = !reader && (
     <DueCard
       due={dueOccurrences}
-      interest={interestDues({ accounts, entries, operations: app.operations ?? [] }, today)}
+      interest={interest}
       accounts={accounts}
       positions={allPositions}
       plans={plans}
@@ -368,6 +378,7 @@ export function DashboardPage() {
         {mosaic}
         {dueCard}
         <PointCta summary={point} names={memberNames} today={today} />
+        {subsLine}
         <h2 className="ui-section-title">
           À surveiller <SeeAllLink to={fiscalitePath("surveiller")}>Tout voir</SeeAllLink>
         </h2>
@@ -391,10 +402,13 @@ export function DashboardPage() {
       {hero}
       {mosaic}
       <div className="ui-grid ui-grid--split">
-        <div className={`ui-stack ${b ? "ui-span-7" : "ui-span-12"}`}>
-          {dueCard}
-          <PointCta summary={point} names={memberNames} today={today} />
-        </div>
+        {leftColumn && (
+          <div className={`ui-stack ${b ? "ui-span-7" : "ui-span-12"}`}>
+            {dueCard}
+            <PointCta summary={point} names={memberNames} today={today} />
+            {subsLine}
+          </div>
+        )}
         {b && (
           <ValuationDetail
             b={b}
@@ -404,7 +418,7 @@ export function DashboardPage() {
             perfPeriodLabel={period === "YTD" ? `en ${today.slice(0, 4)}` : periodComplement(period, from, to)}
             asOf={today}
             onOpenCascade={() => setCascadeOpen(true)}
-            className="ui-span-5"
+            className={leftColumn ? "ui-span-5" : "ui-span-12"}
           />
         )}
       </div>

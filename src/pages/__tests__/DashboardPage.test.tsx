@@ -389,6 +389,54 @@ describe("Accueil — à confirmer", () => {
   });
 });
 
+describe("Accueil — point fait", () => {
+  // Chaque compte et chaque bien relevés ce mois-ci : plus rien à faire.
+  const pointed = (d: DashboardData): DashboardData => ({
+    ...d,
+    entries: [
+      ...d.entries,
+      ...d.accounts.map((a, i) => ({ ...d.entries[0], id: `nov-${i}`, account_id: a.id, date: "2026-11-05", contribution: 0 })),
+    ],
+    property_updates: [
+      ...d.property_updates,
+      ...d.properties.map((p, i) => ({ ...d.property_updates[0], id: `nov-p-${i}`, property_id: p.id, date: "2026-11-05" })),
+    ],
+  });
+
+  it("plus de carte du point ; à gauche, la ligne des abonnements seule, jamais une colonne vide", () => {
+    mockAppData = appData(pointed(camille));
+    const { container } = renderHome("camille");
+    expect(screen.queryByRole("heading", { name: /Point de novembre/ })).toBeNull();
+    expect(screen.queryByText(/fait$/)).toBeNull();
+    expect(container.querySelector(".ui-stack:empty")).toBeNull();
+    const left = screen.getByRole("link", { name: /^Abonnements/ }).closest(".ui-stack") as HTMLElement;
+    expect(left.children).toHaveLength(1);
+  });
+});
+
+describe("Accueil — abonnements", () => {
+  const sub = (id: string, amount: number, every_months: number) => ({
+    id, label: id, amount, every_months, debit_date: "2026-11-05", shared: false, modified_at: "2026-11-01T00:00:00Z",
+  });
+
+  it("une ligne sous le point : leur coût par mois et par an, vers leur page", () => {
+    mockAppData = appData(foyer, { subscriptions: [sub("camille:box", 40, 1), sub("sam:prime", 70, 12)] });
+    renderHome();
+    const line = screen.getByRole("link", { name: /^Abonnements/ });
+    expect(norm(line.textContent).replace(/\s/g, "")).toBe("Abonnements46€parmois·550€paran");
+    const point = screen.getByRole("heading", { name: "Point de novembre 2026" });
+    expect(point.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(line);
+    expect(screen.getByTestId("where")).toHaveTextContent("/abonnements");
+  });
+
+  it("sans abonnement : la ligne invite à en ajouter", () => {
+    phone = true;
+    renderHome();
+    expect(screen.getByRole("link", { name: /^Abonnements/ })).toHaveTextContent(/Ajouter/);
+  });
+});
+
 describe("Accueil — ajouter un compte", () => {
   it("en foyer, propose les types sans changer de profil", () => {
     renderHome();

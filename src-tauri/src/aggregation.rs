@@ -120,6 +120,8 @@ mod tests {
             seen_insights: Default::default(),
             allocation_targets: Default::default(),
             subscriptions: Default::default(),
+            projects: Default::default(),
+            project_reserve: 0.0,
             manual_quotes: Default::default(),
         }
     }

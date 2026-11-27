@@ -34,6 +34,20 @@ describe("courbe du foyer (lot D, P2)", () => {
     expect(foyer.noneRated).toBe(false);
   });
 
+  it("projets : leur effet s'ajoute mois par mois (fourchette comprise), le dernier tenu au-delà, avant l'inflation", () => {
+    const c = member("camille", camille, 0.04);
+    const plain = householdCurve([c], 24, now)!;
+    const adjust = [0, 0, -1000, -2000];
+    const withProjects = householdCurve([c], 24, now, { adjust })!;
+    expect(withProjects.points[1].total).toBeCloseTo(plain.points[1].total, 6);
+    expect(withProjects.points[2].total - plain.points[2].total).toBeCloseTo(-1000, 6);
+    expect(withProjects.points[24].total - plain.points[24].total).toBeCloseTo(-2000, 6);
+    expect(withProjects.points[24].low - plain.points[24].low).toBeCloseTo(-2000, 6);
+    const real = householdCurve([c], 24, now, { adjust, real: true })!;
+    const realPlain = householdCurve([c], 24, now, { real: true })!;
+    expect(real.points[24].total - realPlain.points[24].total).toBeCloseTo(-2000 / Math.pow(1 + INFLATION_RATE, 2), 4);
+  });
+
   it("le pointillé part du point affiché : l'écart de jonction est reporté", () => {
     const c = member("camille", camille, 0.04);
     const s = member("sam", sam, 0.04);

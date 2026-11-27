@@ -4,7 +4,7 @@ import type { DashboardLoan, UltimateTarget, NetWorth, Projection, Property, Pro
 import { AmountInput, Button, Card, CardHeader, EmptyState, Field, Gauge, Glyph, IconButton, Money, RichText, withPct } from "./ui";
 import { fmtDate, fmtPct } from "../utils/format";
 import { parseAmount } from "../utils/parseAmount";
-import { effortParts, goalModel, goalSentence, type GoalModel } from "../utils/objectives";
+import { effortParts, goalModel, goalSentence, monthLabel, type GoalModel } from "../utils/objectives";
 import type { LivretStream } from "../utils/livrets";
 import "./UltimateTargetCard.css";
 
@@ -25,6 +25,8 @@ interface Props {
   readOnly?: boolean;
   /** Titre de la carte ; absent quand la page le porte déjà (intercalaire de l'accueil). */
   title?: string;
+  /** Effet des projets mois par mois (utils/projects.ts) : la date en tient compte. */
+  projectsAdjust?: number[];
 }
 
 /** Une ligne « 2028 · 160 000 € », la dernière « 2031 · objectif atteint ». */
@@ -128,7 +130,7 @@ function TargetForm({
  * l'hypothèse de rendement — celle que suit aussi la courbe de projection.
  */
 export function UltimateTargetCard({
-  ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, livrets, onTargetSet, currency, rate, readOnly, title,
+  ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, livrets, onTargetSet, currency, rate, readOnly, title, projectsAdjust,
 }: Props) {
   const [editing, setEditing] = useState(false);
   // Suppression en deux temps : le ✕ demande confirmation dans la carte.
@@ -171,7 +173,10 @@ export function UltimateTargetCard({
   }
 
   const effectiveRate = rate && rate > 0 ? rate : null;
-  const model = goalModel({ target: ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, rate: effectiveRate, livrets, now });
+  const input = { target: ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, rate: effectiveRate, livrets, now };
+  const model = goalModel({ ...input, adjust: projectsAdjust });
+  // Avec des projets, la date sans eux, une fois.
+  const without = projectsAdjust?.length ? goalModel(input) : null;
 
   return (
     <Card className="goal-card" data-tour="objectif-lt">
@@ -233,6 +238,9 @@ export function UltimateTargetCard({
       <Gauge value={model.pct} size={10} label="Progression vers l'objectif long terme" />
       <div className="goal-lines">
         <GoalLine model={model} rate={effectiveRate} now={now} />
+        {without && without.paceMonths != null && without.paceMonths !== model.paceMonths && (
+          <p className="goal-effort">{without.paceMonths === 0 ? "atteint" : monthLabel(now, without.paceMonths)} sans les projets</p>
+        )}
         <GoalEffort model={model} currency={currency} />
       </div>
       <GoalCheckpoints model={model} currency={currency} />

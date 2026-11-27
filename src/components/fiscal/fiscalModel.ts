@@ -7,9 +7,7 @@ import { currentOf, netOf } from "../../utils/propertyEquity";
 import { avAllowanceOf, exitTaxes, exitTexts, hasVersedUnknown, isCryptoAccount, propertyExitTax, type ExitRegime } from "../../utils/exitTax";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { todayLocalIso } from "../../utils/dates";
-import type { RichText } from "../../utils/richText";
 import { accountPath } from "../shell/routes";
-import { PER_EARLY_RELEASE } from "../patrimoine/fiscal";
 import { isSeparate, taxUnits } from "../../utils/foyerFiscal";
 
 /**
@@ -85,7 +83,6 @@ function dayNumber(iso: string): number {
 }
 
 const MONTHS_LONG = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
 /** « 1er juin 2027 », « 15 mars 2026 ». */
 export function longDate(iso: string): string {
@@ -132,6 +129,10 @@ export interface ExitTaxSummary {
   others: { count: number; value: number; kinds: string[] };
   /** Biens imposables à la plus-value (résidence secondaire, locatif), un par bien. */
   properties: ExitTaxPropertyLine[];
+  /** Les autres biens, pour que les nets retombent sur le net de sortie :
+   *  résidence principale (exonérée), usage à renseigner, ou plus-value non
+   *  estimée (date d'achat manquante). Leur part nette compte entière. */
+  otherProperties: { propertyId: string; label: string; net: number; reason: "principale" | "usage" | "estimate" }[];
   totalTax: number;
   /** Un compte au versé inconnu : le total se dit « — », jamais 0 €. */
   unknown: boolean;
@@ -158,25 +159,31 @@ function lineSub(regime: ExitRegime, type: EnvelopeType, crypto: boolean): strin
  * Impôt si tout était retiré aujourd'hui, compte par compte (utils/exitTax.ts,
  * miroir de src-tauri/src/exit_tax.rs). Une moins-value ne crée pas d'impôt négatif.
  */
-/** Plus-values des biens (exitTax.ts::propertyExitTax), un bien commun = une ligne. */
-function propertyLines(data: FiscalData, today: string): ExitTaxPropertyLine[] {
+/** Plus-values des biens (exitTax.ts::propertyExitTax), un bien commun = une
+ *  ligne ; les biens sans impôt estimé à part. */
+function propertyLines(data: FiscalData, today: string): Pick<ExitTaxSummary, "properties" | "otherProperties"> {
   const groups = new Map<string, FiscalData["properties"]>();
   for (const p of data.properties) groups.set(normalizeLabel(p.label), [...(groups.get(normalizeLabel(p.label)) ?? []), p]);
   const out: ExitTaxPropertyLine[] = [];
+  const others: ExitTaxSummary["otherProperties"] = [];
   for (const copies of groups.values()) {
     const ref = data.net_worth.properties.find((s) => copies.some((c) => c.id === s.property_id))?.property_id ?? copies[0].id;
     const { value, crd } = currentOf(data, ref, today);
-    const taxes = copies.map((c) => propertyExitTax(c, value, today)).filter((t) => t != null);
-    const usage = copies[0].usage;
-    if (!taxes.length || (usage !== "secondaire" && usage !== "locatif")) continue;
     const share = copies.reduce((t, c) => t + c.share, 0);
+    const usage = copies[0].usage;
+    const taxes = copies.map((c) => propertyExitTax(c, value, today)).filter((t) => t != null);
+    if (usage !== "secondaire" && usage !== "locatif" || !taxes.length) {
+      const reason = usage === "principale" ? "principale" : !usage ? "usage" : "estimate";
+      others.push({ propertyId: ref, label: copies[0].label, net: share * (value - crd), reason });
+      continue;
+    }
     const tax = taxes.reduce((t, x) => t + x.tax, 0);
     out.push({
       propertyId: ref, label: copies[0].label, usage,
       gain: taxes.reduce((t, x) => t + x.gain, 0), tax, value: share * (value - crd), net: share * (value - crd) - tax,
     });
   }
-  return out;
+  return { properties: out, otherProperties: others };
 }
 
 export function exitTax(data: FiscalData, members: Member[], today = todayLocalIso()): ExitTaxSummary {
@@ -204,29 +211,12 @@ export function exitTax(data: FiscalData, members: Member[], today = todayLocalI
       if (!others.kinds.includes(kind)) others.kinds.push(kind);
     }
   }
-  const properties = propertyLines(data, today);
+  const { properties, otherProperties } = propertyLines(data, today);
   return {
-    lines, exempt, others, properties,
+    lines, exempt, others, properties, otherProperties,
     totalTax: lines.reduce((s, l) => s + l.tax, 0) + properties.reduce((s, p) => s + p.tax, 0),
     unknown: hasVersedUnknown(estimates),
   };
-}
-
-/** « PER 1 571 € · PEA 1 103 € · CTO 749 € » : l'impôt latent par enveloppe,
- *  les trois plus lourdes (le tableau détaille le reste). */
-export function exitTaxByType(summary: ExitTaxSummary): RichText {
-  const byType = new Map<string, number>();
-  for (const l of summary.lines) {
-    if (l.tax <= 0) continue;
-    const k = l.crypto ? "Crypto" : l.type === "assurance_vie" ? "AV" : ENVELOPE_LABELS[l.type];
-    byType.set(k, (byType.get(k) ?? 0) + l.tax);
-  }
-  const out: RichText = [];
-  [...byType.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([k, v], i) => {
-    if (i > 0) out.push(" · ");
-    out.push(`${k} `, { money: v });
-  });
-  return out;
 }
 
 // ─── Plafonds de versement ──────────────────────────────────────────────────
@@ -302,7 +292,7 @@ export function notOpened(data: Pick<FiscalData, "accounts" | "envelope_summarie
 
 // ─── Échéances ──────────────────────────────────────────────────────────────
 
-export type DeadlineTone = "done" | "soon" | "later" | "missing" | "locked";
+export type DeadlineTone = "done" | "soon" | "later" | "missing";
 
 export interface Deadline {
   id: string;
@@ -323,7 +313,7 @@ export interface Deadline {
   info?: string;
 }
 
-const TONE_ORDER: Record<DeadlineTone, number> = { done: 0, soon: 1, later: 2, missing: 3, locked: 4 };
+const TONE_ORDER: Record<DeadlineTone, number> = { done: 0, soon: 1, later: 2, missing: 3 };
 
 
 /** Nom d'un compte dans une phrase : « PEA de Camille » en foyer, son libellé sinon. */
@@ -345,7 +335,8 @@ const legalAmount = (n: number) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g,
 
 /**
  * Les dates qui changent la fiscalité : PEA 5 ans, assurance-vie 8 ans, PEE
- * (blocage 5 ans par versement), PER bloqué jusqu'à la retraite. Une date
+ * (blocage 5 ans par versement). Le PER bloqué jusqu'à la retraite est une
+ * note de la carte PER, pas une date. Une date
  * d'ouverture manquante devient une action « Renseigner ». Une échéance
  * atteinte ne redit pas sa date (sur la frise) ; le texte, sans point final,
  * dit ce qui change. L'abattement AV est celui du foyer fiscal du titulaire.
@@ -428,66 +419,9 @@ export function deadlines(
           shortSub: "déblocage",
         });
       }
-    } else if (a.envelope_type === "per") {
-      out.push({
-        id: `per-lock:${a.id}`,
-        tone: "locked",
-        // Pas de pastille « retraite » : le titre le dit.
-        title: `${n.full} · bloqué jusqu'à la retraite`,
-        body: "Sauf déblocage anticipé",
-        info: PER_EARLY_RELEASE,
-      });
     }
   }
   return out.sort((x, y) => TONE_ORDER[x.tone] - TONE_ORDER[y.tone] || (x.date ?? "9").localeCompare(y.date ?? "9"));
-}
-
-export interface TimelineEvent {
-  id: string;
-  pct: number;
-  done: boolean;
-  title: string;
-  sub: string;
-  /** 0 : libellé sous l'axe ; 1 : décalé d'une ligne (événements trop proches). */
-  row: 0 | 1;
-}
-
-export interface TimelineModel {
-  todayPct: number;
-  ticks: { label: string; pct: number }[];
-  events: TimelineEvent[];
-}
-
-/** Frise de « aujourd'hui − 12 mois » à « + 15 mois », graduée par semestre. */
-export function timeline(items: Deadline[], today: string, perDeadline: boolean): TimelineModel {
-  const start = addMonths(today, -12);
-  const end = addMonths(today, 15);
-  const span = dayNumber(end) - dayNumber(start);
-  const pct = (iso: string) => Math.round(((dayNumber(iso) - dayNumber(start)) / span) * 10_000) / 100;
-  const ticks: TimelineModel["ticks"] = [];
-  for (let y = +start.slice(0, 4); y <= +end.slice(0, 4); y++) {
-    for (const mm of ["01", "07"]) {
-      const iso = `${y}-${mm}-01`;
-      if (iso >= start && iso <= end) ticks.push({ label: `${MONTHS_SHORT[+mm - 1]} ${String(y).slice(2)}`, pct: pct(iso) });
-    }
-  }
-  const raw = items
-    .filter((d) => d.date && d.date >= start && d.date <= end)
-    .map((d) => ({ id: d.id, pct: pct(d.date!), done: d.date! <= today, title: d.short ?? d.title, sub: `${d.shortSub ?? ""}\n${longDate(d.date!)}`.trim() }));
-  if (perDeadline) {
-    const iso = `${today.slice(0, 4)}-12-31`;
-    raw.push({ id: "per-deadline", pct: pct(iso), done: false, title: "PER · déduction", sub: longDate(iso) });
-  }
-  raw.sort((a, b) => a.pct - b.pct);
-  // Deux libellés de 190 px ne tiennent pas à moins de ~17 % l'un de l'autre.
-  const events: TimelineEvent[] = [];
-  let last0 = -100;
-  for (const e of raw) {
-    const row: 0 | 1 = e.pct - last0 < 17 ? 1 : 0;
-    if (row === 0) last0 = e.pct;
-    events.push({ ...e, row });
-  }
-  return { todayPct: pct(today), ticks, events };
 }
 
 // ─── PER et impôt sur le revenu ─────────────────────────────────────────────
@@ -699,7 +633,6 @@ export interface ShareRow {
   savings: number;
   property: number;
   net: number;
-  versedYear: number;
   income: number | null;
   /** Part du patrimoine net du foyer, 0–100. */
   pct: number;
@@ -711,15 +644,13 @@ function propertyEquity(data: Pick<FiscalData, "properties" | "property_updates"
   return p ? p.share * netOf(currentOf(data, id)) : 0;
 }
 
-export function householdShares(data: FiscalData, members: Member[], household: Household | null, year: string): ShareRow[] {
+export function householdShares(data: FiscalData, members: Member[], household: Household | null): ShareRow[] {
   const rows = members.map((m) => {
     const accounts = data.accounts.filter((a) => ownerOf(a.id, members) === m.id);
-    const ids = new Set(accounts.map((a) => a.id));
     const savings = accounts.reduce((t, a) => t + accountValue(data, a.id), 0);
     const property = data.properties.filter((p) => ownerOf(p.id, members) === m.id).reduce((t, p) => t + propertyEquity(data, p.id), 0);
-    const versedYear = data.entries.filter((e) => ids.has(e.account_id) && e.date.startsWith(year)).reduce((t, e) => t + e.contribution, 0);
     const income = household?.declarants.find((d) => d.profile_id === m.id)?.taxable_income ?? null;
-    return { id: m.id, name: m.name, savings, property, net: savings + property, versedYear, income, pct: 0 };
+    return { id: m.id, name: m.name, savings, property, net: savings + property, income, pct: 0 };
   });
   const total = rows.reduce((t, r) => t + Math.max(0, r.net), 0);
   return rows.map((r) => ({ ...r, pct: total > 0 ? (Math.max(0, r.net) / total) * 100 : 0 }));

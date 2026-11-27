@@ -211,6 +211,8 @@ export interface GoalInput {
   /** Livrets réglementés (livretStreams) : avec un taux, ils suivent le leur. */
   livrets?: LivretStream[];
   now: Date;
+  /** Effet des projets mois par mois (utils/projects.ts). */
+  adjust?: number[];
 }
 
 /** L'effort qui tient l'échéance (lot D, P1) : versements mensuels qui
@@ -241,7 +243,7 @@ export interface GoalModel {
  * feraient double emploi avec lui. Sans taux, le rythme des 12 derniers mois,
  * livrets compris.
  */
-export function goalStreams({ target, netWorth, projection, properties, propertyUpdates, loans, rate, livrets = [], now }: GoalInput): ProjectionStreams {
+export function goalStreams({ target, netWorth, projection, properties, propertyUpdates, loans, rate, livrets = [], now, adjust }: GoalInput): ProjectionStreams {
   const r = rate && rate > 0 ? rate : 0;
   const ls = r > 0 ? livrets : [];
   return {
@@ -254,6 +256,7 @@ export function goalStreams({ target, netWorth, projection, properties, property
     target: target.amount,
     annualRate: r,
     livrets: ls,
+    ...(adjust?.length ? { adjust } : {}),
   };
 }
 

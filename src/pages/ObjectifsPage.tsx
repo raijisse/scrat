@@ -7,11 +7,14 @@ import { AnnualTargetCard } from "../components/AnnualTargetCard";
 import { AnnualObjectives } from "../components/AnnualObjectives";
 import { FoyerGoals } from "../components/objectifs/FoyerGoals";
 import { ProjectionCard, type ProjectionCardMember } from "../components/objectifs/ProjectionCard";
+import { ProjectsCard } from "../components/objectifs/ProjectsCard";
+import { ProjectSheet } from "../components/objectifs/ProjectSheet";
+import { ReserveSheet } from "../components/objectifs/ReserveSheet";
 import type { RateSetting } from "../components/objectifs/Hypotheses";
 import type { PaceRuleItem } from "../components/objectifs/PaceRules";
 import { useMemberData } from "../components/point/useMemberData";
 import { PageHeader } from "../components/ui";
-import type { Account, Projection } from "../types";
+import type { Account, Project, Projection } from "../types";
 import { annualObjectives } from "../utils/objectives";
 import { livretStreams } from "../utils/livrets";
 import { lastCash } from "../utils/cash";
@@ -19,6 +22,8 @@ import { todayLocalIso } from "../utils/dates";
 import { decompose } from "../utils/growth";
 import { savingsEffort } from "../utils/effort";
 import { withPlans } from "../utils/plans";
+import { availableNow, projectPlans, type ProjectInput, type ProjectsData } from "../utils/projects";
+import { useWritesLocked } from "../utils/offline";
 import "./ObjectifsPage.css";
 
 const settingOf = (enabled: boolean | undefined, rate: number | undefined): RateSetting => ({ on: !!enabled, rate: rate ?? 0.03 });
@@ -47,7 +52,7 @@ export function ObjectifsPage() {
   const {
     ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, currency, projectionInterestEnabled,
     projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload, plans = [], allPositions = [],
-    currentProfile,
+    currentProfile, portfolios = {}, maturities = [], households = [], taxSavings = [], projects = [], projectReserve = 0,
   } = useAppData();
   const { isFoyer, members, household } = useScope();
   const write = useWriteProfile();
@@ -142,6 +147,37 @@ export function ObjectifsPage() {
 
   const rates = isFoyer ? Object.fromEntries(projectionMembers.map((m) => [m.id, m.rate])) : undefined;
 
+  // ─── Projets : sur les comptes de chacun (foyer : ids préfixés), plans actifs compris.
+  const offline = useWritesLocked();
+  const today = todayLocalIso();
+  const people = isFoyer ? members.map((m) => ({ id: m.id, name: m.name })) : [{ id: selfId, name: members[0]?.name ?? "" }];
+  const ownerOfId = (id: string) => (isFoyer ? splitScopedId(id)?.profileId ?? "" : selfId);
+  const reserves: Record<string, number> = isFoyer
+    ? Object.fromEntries(members.map((m) => [m.id, memberData[m.id]?.project_reserve ?? 0]))
+    : { [selfId]: projectReserve };
+  const projectsData: ProjectsData = {
+    accounts, entries, portfolios, projection: planned.projection, maturities, envelope_summaries: envelopeSummaries,
+    households, tax_savings: taxSavings,
+  };
+  const projectsModel = useMemo(() => {
+    const opts = {
+      today,
+      members: people.map((p) => p.id),
+      ownerOf: ownerOfId,
+      reserves,
+      rateOf: (owner: string) => (isFoyer ? rates?.[owner] ?? null : effective(selfSetting)),
+      // Vingt ans : la courbe (dix au plus) et la date de l'objectif.
+      horizonMonths: 240,
+    };
+    const inputs: ProjectInput[] = projects.map((p) => ({ ...p, owner: ownerOfId(p.id) }));
+    return { available: availableNow(projectsData, opts), ...projectPlans(projectsData, inputs, opts) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today, isFoyer, selfId, members, accounts, entries, portfolios, planned, maturities, envelopeSummaries, households, taxSavings, projects, JSON.stringify(reserves), JSON.stringify(rates), selfSetting]);
+  const [projectSheet, setProjectSheet] = useState<{ project?: Project; owner?: string } | null>(null);
+  const [reserveOpen, setReserveOpen] = useState(false);
+  // Écrire : pas hors ligne ; en profil, le profil de l'appareil ou celui choisi ; en foyer, chez chacun.
+  const canWriteProjects = !offline && (isFoyer ? !write.blocked : write.canWrite);
+
   return (
     <div className="obj-page">
       <PageHeader
@@ -158,6 +194,7 @@ export function ObjectifsPage() {
               currency={currency}
               chooseLabel={write.chooseLabel}
               onChoose={(id) => write.chooseProfile(id)}
+              adjustByOwner={projectsModel.plans.some((p) => !p.past) ? projectsModel.deltaByOwner : undefined}
             />
           ) : (
             <UltimateTargetCard
@@ -173,6 +210,7 @@ export function ObjectifsPage() {
               rate={effective(selfSetting)}
               readOnly={!write.canWrite}
               title="Objectif long terme"
+              projectsAdjust={projectsModel.plans.some((p) => !p.past) ? projectsModel.delta : undefined}
             />
           )}
         </div>
@@ -180,6 +218,30 @@ export function ObjectifsPage() {
           <AnnualTargetCard total={summary.total} currency={currency} year={year} effort={effort} />
         </div>
       </div>
+      <ProjectsCard
+        available={projectsModel.available}
+        plans={projectsModel.plans}
+        people={people}
+        isFoyer={isFoyer}
+        currency={currency}
+        onAdd={canWriteProjects ? () => setProjectSheet({}) : undefined}
+        onEdit={canWriteProjects ? (plan) => setProjectSheet({ project: projects.find((p) => p.id === plan.project.id), owner: plan.project.owner }) : undefined}
+        onEditReserve={canWriteProjects ? () => setReserveOpen(true) : undefined}
+      />
+      {projectSheet && (
+        <ProjectSheet
+          project={projectSheet.project}
+          owner={projectSheet.owner}
+          people={people}
+          deviceOwner={currentProfile || selfId}
+          today={today}
+          onClose={() => setProjectSheet(null)}
+          onSaved={refresh}
+        />
+      )}
+      {reserveOpen && (
+        <ReserveSheet people={people} reserves={reserves} onClose={() => setReserveOpen(false)} onSaved={refresh} />
+      )}
       <ProjectionCard
         data={trendData}
         members={membersReady ? projectionMembers : []}
@@ -188,6 +250,7 @@ export function ObjectifsPage() {
         onRate={onRate}
         paceItems={paceItems}
         onPaceChange={() => void refresh()}
+        projects={{ delta: projectsModel.delta, count: projectsModel.plans.filter((p) => !p.past).length }}
       />
       <AnnualObjectives summary={summary} year={year} currency={currency} onChanged={() => void reload()} write={write} owner={owner} />
     </div>

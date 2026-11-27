@@ -23,7 +23,7 @@ use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
-    StorageError, Subscription, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
+    StorageError, Project, Subscription, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
 };
 use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
 use chrono::{DateTime, Utc};
@@ -45,8 +45,8 @@ pub const DB_FILE: &str = "scrat.db";
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
 /// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
 /// v7 = périmètre 0.4 (une seule étape pour tous les lots, cf. `DDL_V7`),
-/// v8 = abonnements de consommation.
-pub const DDL_VERSION: u32 = 8;
+/// v8 = abonnements de consommation, v9 = projets et réserve.
+pub const DDL_VERSION: u32 = 9;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -550,6 +550,26 @@ CREATE TABLE subscriptions (
 ) STRICT;
 "#;
 
+/// DDL v9 : projets (`AppData.projects`), dans l'ordre de saisie, et la
+/// réserve de précaution du profil (`AppData.project_reserve`).
+const DDL_V9: &str = r#"
+CREATE TABLE projects (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    id          TEXT NOT NULL,
+    ord         INTEGER NOT NULL,
+    label       TEXT NOT NULL,
+    amount      REAL NOT NULL CHECK (amount > 0),
+    month       TEXT NOT NULL CHECK (month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
+    shared      INTEGER NOT NULL CHECK (shared IN (0, 1)),
+    keeps_value INTEGER NOT NULL CHECK (keeps_value IN (0, 1)),
+    modified_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) STRICT;
+
+ALTER TABLE profile_settings ADD COLUMN project_reserve REAL NOT NULL DEFAULT 0 CHECK (project_reserve >= 0);
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -561,11 +581,13 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (6, "v6 : alertes vues", DDL_V6),
     (7, "v7 : périmètre 0.4 (lots A, B, C, D, E, F)", DDL_V7),
     (8, "v8 : abonnements", DDL_V8),
+    (9, "v9 : projets et réserve", DDL_V9),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 21] = [
+const PROFILE_TABLES: [&str; 22] = [
+    "projects",
     "subscriptions",
     "manual_quotes",
     "allocation_targets",
@@ -1223,7 +1245,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
     let settings = c
         .prepare_cached(
             "SELECT schema_version, objective_deadline, currency, ultimate_target_amount, ultimate_target_date,
-                    projection_interest_enabled, projection_interest_rate, modified_at
+                    projection_interest_enabled, projection_interest_rate, modified_at, project_reserve
              FROM profile_settings WHERE profile_id = ?1",
         )?
         .query_row([profile], |r| {
@@ -1237,6 +1259,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 projection_interest_enabled: r.get(5)?,
                 projection_interest_rate: r.get(6)?,
                 modified_at: col(r, 7)?,
+                project_reserve: r.get(8)?,
                 ..AppData::empty()
             })
         })
@@ -1521,6 +1544,24 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
         .query_map([profile], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
 
+    data.projects = c
+        .prepare_cached(
+            "SELECT id, label, amount, month, shared, keeps_value, modified_at
+             FROM projects WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(Project {
+                id: r.get(0)?,
+                label: r.get(1)?,
+                amount: r.get(2)?,
+                month: r.get(3)?,
+                shared: r.get(4)?,
+                keeps_value: r.get(5)?,
+                modified_at: col(r, 6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
     data.subscriptions = c
         .prepare_cached(
             "SELECT id, label, amount, every_months, debit_date, shared, modified_at
@@ -1657,8 +1698,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
     tx.prepare_cached(
         "INSERT INTO profile_settings (profile_id, schema_version, objective_deadline, currency,
              ultimate_target_amount, ultimate_target_date, projection_interest_enabled,
-             projection_interest_rate, modified_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             projection_interest_rate, modified_at, project_reserve)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?
     .execute(params![
         profile,
@@ -1670,6 +1711,7 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
         d.projection_interest_enabled,
         d.projection_interest_rate,
         text(&d.modified_at)?,
+        d.project_reserve,
     ])?;
 
     {
@@ -1951,6 +1993,23 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
             for (date, price) in by_date {
                 quote.execute(params![profile, ticker, text(date)?, price])?;
             }
+        }
+        let mut project = tx.prepare_cached(
+            "INSERT INTO projects (profile_id, id, ord, label, amount, month, shared, keeps_value, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        )?;
+        for (ord, p) in d.projects.iter().enumerate() {
+            project.execute(params![
+                profile,
+                p.id,
+                ord as i64,
+                p.label,
+                p.amount,
+                p.month,
+                p.shared,
+                p.keeps_value,
+                text(&p.modified_at)?,
+            ])?;
         }
         let mut subscription = tx.prepare_cached(
             "INSERT INTO subscriptions (profile_id, id, ord, label, amount, every_months, debit_date, shared, modified_at)
@@ -2313,9 +2372,10 @@ mod tests {
             (
                 "profile_settings",
                 "profile_id schema_version objective_deadline currency ultimate_target_amount ultimate_target_date \
-                 projection_interest_enabled projection_interest_rate modified_at",
+                 projection_interest_enabled projection_interest_rate modified_at project_reserve",
             ),
             ("profiles", "id name color ord listed birth_year"),
+            ("projects", "profile_id id ord label amount month shared keeps_value modified_at"),
             ("properties", "profile_id id ord label purchase_price share modified_at purchase_date usage"),
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
@@ -2638,8 +2698,38 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
+    /// Données représentables avant la v9 (format ≤ 8) : ni projet ni réserve.
+    fn pre_v9(mut d: AppData) -> AppData {
+        d.projects.clear();
+        d.project_reserve = 0.0;
+        d
+    }
+
+    /// Un format 8 passe en 9 sans projet ni réserve, au même schéma qu'une
+    /// base neuve, et le format 9 s'écrit ensuite avec eux.
+    #[test]
+    fn a_v8_base_is_upgraded_in_place_without_projects() {
+        let dir = TempDir::new("sqlite-upgrade-v8");
+        let mut expected = old_base(dir.path(), 8, |s| ops::replace_data(s, "eva", pre_v9(rich_data())).unwrap());
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v8-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données d'avant, lues au format courant");
+        assert!(read.projects.is_empty());
+        assert_eq!(read.project_reserve, 0.0);
+        ops::replace_data(&s, "eva", rich_data()).unwrap();
+        let back = s.load_data("eva").unwrap();
+        assert_eq!(back.projects, rich_data().projects);
+        assert_eq!(back.project_reserve, 5_000.0);
+        s.integrity_check().unwrap();
+    }
+
     /// Données représentables avant la v8 (format ≤ 7) : aucun abonnement.
-    fn pre_v8(mut d: AppData) -> AppData {
+    fn pre_v8(d: AppData) -> AppData {
+        let mut d = pre_v9(d);
         d.subscriptions.clear();
         d
     }
@@ -2656,7 +2746,7 @@ mod tests {
         assert_eq!(versions(&lock(&s.writer)), (1..=DDL_VERSION).collect::<Vec<_>>());
         expected.schema_version = SCHEMA_VERSION;
         let read = s.load_data("eva").unwrap();
-        assert_same(&read, &expected, "données d'avant, lues au format 8");
+        assert_same(&read, &expected, "données d'avant, lues au format courant");
         assert!(read.subscriptions.is_empty());
         ops::replace_data(&s, "eva", rich_data()).unwrap();
         assert_eq!(s.load_data("eva").unwrap().subscriptions, rich_data().subscriptions);

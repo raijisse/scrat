@@ -1,45 +1,13 @@
 import { Link, useInRouterContext } from "react-router-dom";
 import { Card, CardHeader, Chip, EmptyState, Glyph, WithInfo, type GlyphName } from "../ui";
-import type { Deadline, DeadlineTone, TimelineModel } from "./fiscalModel";
+import type { Deadline, DeadlineTone } from "./fiscalModel";
 
 const ICON: Record<DeadlineTone, GlyphName> = {
   done: "checkc",
   soon: "clock",
   later: "clock",
   missing: "alert",
-  locked: "lock",
 };
-
-/** Frise : passé en violet pâle, repère « Aujourd'hui », pastille pleine si l'échéance est passée. */
-function FiscalTimeline({ model }: { model: TimelineModel }) {
-  return (
-    <div className="fisc-tl" aria-hidden="true">
-      <div className="fisc-tl-axis" />
-      <div className="fisc-tl-past" style={{ width: `${model.todayPct}%` }} />
-      {model.ticks.map((t) => (
-        <span key={t.label} className="fisc-tl-tick" style={{ left: `${t.pct}%` }}>
-          {t.label}
-        </span>
-      ))}
-      <div className="fisc-tl-today" style={{ left: `${model.todayPct}%` }}>
-        <span>Aujourd'hui</span>
-      </div>
-      {model.events.map((e) => (
-        <div key={e.id} className="fisc-tl-ev" style={{ left: `${e.pct}%` }}>
-          <div className={e.done ? "fisc-tl-dot fisc-tl-dot--done" : "fisc-tl-dot"}>
-            {e.done && <Glyph name="check" size={12} />}
-          </div>
-          <div className={`fisc-tl-lab fisc-tl-lab--r${e.row}`}>
-            <b>{e.title}</b>
-            {e.sub.split("\n").map((line, i) => (
-              <span key={i}>{line}</span>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function DeadlineRow({ d }: { d: Deadline }) {
   const inRouter = useInRouterContext();
@@ -74,36 +42,30 @@ function DeadlineRow({ d }: { d: Deadline }) {
   );
 }
 
-/** Échéances fiscales : frise sur 27 mois puis la liste datée de ce que ça change. */
-export function DeadlinesCard({ items, model, className }: { items: Deadline[]; model: TimelineModel; className?: string }) {
-  const half = Math.ceil(items.length / 2);
+/** Échéances fiscales : une liste dans l'ordre du temps, le jour entre ce
+ *  qui est atteint et ce qui vient (la frise du bureau redisait la liste). */
+export function DeadlinesCard({ items, className }: { items: Deadline[]; className?: string }) {
+  const done = items.filter((d) => d.tone === "done");
+  const ahead = items.filter((d) => d.tone !== "done");
   return (
     <Card className={className}>
       <CardHeader title="Échéances" />
       {items.length === 0 ? (
-        <EmptyState
-          compact
-          icon="clock"
-          title="Aucune échéance à suivre"
-        />
+        <EmptyState compact icon="clock" title="Aucune échéance à suivre" />
       ) : (
-        <>
-          {model.events.length > 0 && <FiscalTimeline model={model} />}
-          <div className="fisc-ech-cols">
-            <ul className="fisc-ech-list">
-              {items.slice(0, half).map((d) => (
-                <DeadlineRow key={d.id} d={d} />
-              ))}
-            </ul>
-            {items.length > half && (
-              <ul className="fisc-ech-list">
-                {items.slice(half).map((d) => (
-                  <DeadlineRow key={d.id} d={d} />
-                ))}
-              </ul>
-            )}
-          </div>
-        </>
+        <ul className="fisc-ech-list">
+          {done.map((d) => (
+            <DeadlineRow key={d.id} d={d} />
+          ))}
+          {done.length > 0 && ahead.length > 0 && (
+            <li className="fisc-ech-today label-micro" aria-hidden="true">
+              Aujourd'hui
+            </li>
+          )}
+          {ahead.map((d) => (
+            <DeadlineRow key={d.id} d={d} />
+          ))}
+        </ul>
       )}
     </Card>
   );

@@ -1,0 +1,43 @@
+/* Une ligne de l'Accueil : le titre, le coût, le chevron. Au téléphone, le
+   coût passe sous le titre (sur une ligne, il se coupait en deux). */
+.home-subs.ui-card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding-block: var(--sp-4);
+  color: inherit;
+  text-decoration: none;
+}
+.home-subs:hover {
+  background: var(--bg-row-hover);
+}
+.home-subs:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.home-subs-text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--sp-3);
+  min-width: 0;
+}
+.home-subs-title {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.home-subs-cost {
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.home-subs > svg {
+  flex: none;
+  color: var(--text-tertiary);
+}
+@media (max-width: 599px) {
+  .home-subs-text {
+    flex-direction: column;
+  }
+}

@@ -163,6 +163,10 @@ export function createWebApiInvoke(
     update_subscription: (args) =>
       api.updateSubscription(args.profileId || _currentProfile, args.subscriptionId, args.subscription),
     delete_subscription: (args) => api.deleteSubscription(args.profileId || _currentProfile, args.subscriptionId),
+    add_project: (args) => api.addProject(args.profileId || _currentProfile, args.project),
+    update_project: (args) => api.updateProject(args.profileId || _currentProfile, args.projectId, args.project),
+    delete_project: (args) => api.deleteProject(args.profileId || _currentProfile, args.projectId),
+    set_project_reserve: (args) => api.setProjectReserve(args.profileId || _currentProfile, args.amount),
     set_household: (args) => api.setHousehold(args.household),
     delete_household: (args) => api.deleteHousehold(args.householdId),
     whoami: () => api.whoami(),

@@ -91,7 +91,7 @@ export function AbonnementsPage() {
   if (!app.everLoaded) {
     return (
       <div className="abo-page">
-        <PageHeader crumbs={[{ label: "Fiscalité & foyer", href: "/fiscalite" }]} title="Abonnements" />
+        <PageHeader crumbs={[{ label: "Accueil", href: "/" }]} title="Abonnements" />
       </div>
     );
   }
@@ -120,7 +120,7 @@ export function AbonnementsPage() {
   return (
     <div className="abo-page">
       <PageHeader
-        crumbs={[{ label: "Fiscalité & foyer", href: "/fiscalite" }]}
+        crumbs={[{ label: "Accueil", href: "/" }]}
         title="Abonnements"
         actions={canWrite && subs.length > 0 ? <Button variant="secondary" icon="plus" onClick={add}>Ajouter</Button> : undefined}
       />

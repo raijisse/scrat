@@ -60,3 +60,35 @@ describe("monthsToTargetWithInterest — deux flux", () => {
     expect(monthsToTargetWithInterest({ financialStart: 10000, savingsMonthly: 0, realEstateStart: 0, realEstateMonthly: 0, target: 50000, annualRate: 0 })).toBeNull();
   });
 });
+
+describe("projets dans l'objectif (adjust)", () => {
+  // 100 000 € placés, 1 000 €/mois, sans rendement : 100 000 € de plus en 100 mois.
+  const base = { financialStart: 100_000, savingsMonthly: 1_000, realEstateStart: 0, realEstateMonthly: 0, target: 200_000 };
+
+  it("un projet qui sort 20 000 € au mois 10 retarde l'objectif de 20 mois", () => {
+    const adjust = Array.from({ length: 11 }, (_, k) => (k >= 10 ? -20_000 : 0));
+    expect(monthsToTargetWithInterest(base)).toBe(100);
+    expect(monthsToTargetWithInterest({ ...base, adjust })).toBe(120);
+  });
+
+  it("les jalons et l'effort mensuel en tiennent compte", async () => {
+    const { monthlyGap } = await import("../projections");
+    const adjust = [0, -12_000];
+    const now = new Date(2026, 0, 15);
+    const plain = computeYearlyCheckpoints(base, now)[0].projected;
+    const withProject = computeYearlyCheckpoints({ ...base, adjust }, now)[0].projected;
+    expect(plain - withProject).toBeCloseTo(12_000, 6);
+    // 12 000 € de plus à combler en 60 mois sans rendement : 200 €/mois de plus.
+    expect(monthlyGap({ ...base, adjust }, 60)! - monthlyGap(base, 60)!).toBeCloseTo(200, 6);
+  });
+});
+
+describe("projets dans l'objectif du foyer (jointMonthsToTarget)", () => {
+  it("l'effet de chacun s'ajoute à la somme", async () => {
+    const { jointMonthsToTarget } = await import("../projections");
+    const a = { financialStart: 50_000, savingsMonthly: 500, realEstateStart: 0, realEstateMonthly: 0 };
+    const b = { financialStart: 50_000, savingsMonthly: 500, realEstateStart: 0, realEstateMonthly: 0 };
+    expect(jointMonthsToTarget([a, b], 200_000)).toBe(100);
+    expect(jointMonthsToTarget([{ ...a, adjust: [-10_000] }, { ...b, adjust: [0, -10_000] }], 200_000)).toBe(120);
+  });
+});

@@ -1,4 +1,4 @@
-import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Subscription, SubscriptionFields, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, Subscription, SubscriptionFields, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -563,6 +563,25 @@ export function updateLoanInsurance(profile: string, periodId: string, period: I
 
 export function deleteLoanInsurance(profile: string, periodId: string): Promise<boolean> {
   return sendJson("DELETE", `/api/loan-insurance/${profile}/${encodeURIComponent(periodId)}`);
+}
+
+// ─── Projets et réserve de précaution ───────────────────────────────────────
+
+export function addProject(profile: string, project: ProjectFields): Promise<Project> {
+  return postJson(`/api/projects/${profile}`, project);
+}
+
+export function updateProject(profile: string, id: string, project: ProjectFields): Promise<Project> {
+  return sendJson("PUT", `/api/projects/${profile}/${encodeURIComponent(id)}`, project);
+}
+
+export function deleteProject(profile: string, id: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/projects/${profile}/${encodeURIComponent(id)}`);
+}
+
+/** Rend la réserve enregistrée, au centime. */
+export function setProjectReserve(profile: string, amount: number): Promise<number> {
+  return sendJson("PUT", `/api/project-reserve/${profile}`, { amount });
 }
 
 // ─── Abonnements de consommation ─────────────────────────────────────────────

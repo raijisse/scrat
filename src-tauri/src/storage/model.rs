@@ -377,6 +377,26 @@ pub struct Subscription {
     pub modified_at: DateTime<Utc>,
 }
 
+/// Projet (v9) : une somme à sortir à une date (une voiture, un apport, un
+/// mariage). Ni un compte ni une poche : Scrat dit si l'argent sera là, net
+/// d'impôt, et d'où le prendre. `month` : « AAAA-MM ».
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: String,
+    pub label: String,
+    /// Montant à sortir, net d'impôt.
+    pub amount: f64,
+    pub month: String,
+    /// Payé à deux plutôt que par ce profil seul.
+    #[serde(default)]
+    pub shared: bool,
+    /// Reste dans le patrimoine (un apport devient un bien) plutôt que dépensé.
+    #[serde(default)]
+    pub keeps_value: bool,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
+}
+
 /// Part d'une zone géographique dans un actif (v5). Les parts d'un ticker
 /// somment à 1 ; la zone est un libellé du front (`src/utils/tickerGeo.ts`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -520,7 +540,8 @@ pub struct Operation {
 /// Lot F, lignes : taux du fonds euros d'un compte (`euro_fund_rate`),
 /// cours saisis des lignes sans cotation (`manual_quotes`).
 /// v8 : abonnements de consommation (`subscriptions`).
-pub const SCHEMA_VERSION: u32 = 8;
+/// v9 : projets (`projects`) et réserve de précaution (`project_reserve`).
+pub const SCHEMA_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -590,6 +611,12 @@ pub struct AppData {
     /// Abonnements de consommation (v8), dans l'ordre de saisie.
     #[serde(default)]
     pub subscriptions: Vec<Subscription>,
+    /// Projets (v9), dans l'ordre de saisie.
+    #[serde(default)]
+    pub projects: Vec<Project>,
+    /// Réserve de précaution (v9) : ce que les projets ne touchent pas.
+    #[serde(default)]
+    pub project_reserve: f64,
 }
 
 fn default_property_share() -> f64 {
@@ -643,6 +670,8 @@ impl AppData {
             manual_quotes: BTreeMap::new(),
             allocation_targets: vec![],
             subscriptions: vec![],
+            projects: vec![],
+            project_reserve: 0.0,
         }
     }
 
@@ -688,6 +717,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     //        every recurring plan is monthly (serde default `every_months` = 1) ;
     //        no euro-fund rate nor typed price (lot F).
     // 7 → 8: no subscription yet (serde defaults).
+    // 8 → 9: no project, no reserve yet (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1345,8 +1375,29 @@ mod tests {
         let v7 = r#"{"schema_version":7,"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
         let mut d: AppData = serde_json::from_str(v7).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 8);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.subscriptions.is_empty());
+    }
+
+    #[test]
+    fn a_v8_data_file_reads_as_v9_without_projects_nor_reserve() {
+        let v8 = r#"{"schema_version":8,"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let mut d: AppData = serde_json::from_str(v8).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 9);
+        assert!(d.projects.is_empty());
+        assert_eq!(d.project_reserve, 0.0);
+    }
+
+    #[test]
+    fn a_project_round_trips_personal_and_spent_unless_said_otherwise() {
+        let json = r#"{"id":"p","label":"Mariage","amount":30000.0,"month":"2028-09"}"#;
+        let p: Project = serde_json::from_str(json).unwrap();
+        assert!(!p.shared);
+        assert!(!p.keeps_value);
+        assert_eq!(p.month, "2028-09");
+        let back: Project = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
     }
 
     #[test]

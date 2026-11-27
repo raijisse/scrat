@@ -34,6 +34,21 @@ describe("hypothèses de la projection (lot D, P4)", () => {
     expect(screen.getByRole("switch", { name: "Rendement supposé" })).toBeChecked();
   });
 
+  it("projets : la ligne dit combien, un interrupteur les retire de la courbe", () => {
+    const onToggle = vi.fn();
+    renderHyp({ projects: { count: 3, on: true, onToggle } });
+    const toggle = screen.getByRole("button", { name: /^Hypothèses/ });
+    expect(flat(toggle.textContent)).toBe("Hypothèses : 4,0 %/an · 1 113€/mois · 3 projets · euros courants");
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("switch", { name: "Projets" }));
+    expect(onToggle).toHaveBeenCalledWith(false);
+  });
+
+  it("projets retirés : la ligne le dit", () => {
+    renderHyp({ projects: { count: 1, on: false, onToggle: vi.fn() } });
+    expect(flat(screen.getByRole("button", { name: /^Hypothèses/ }).textContent)).toBe("Hypothèses : 4,0 %/an · 1 113€/mois · sans les projets · euros courants");
+  });
+
   it("en foyer, chacun son rendement dans la ligne", () => {
     renderHyp({ isFoyer: true, members: [member(), member({ id: "sam", name: "Sam", setting: { on: false, rate: 0.03 }, apports: 755, computed: 755 })] });
     expect(flat(screen.getByRole("button", { name: /^Hypothèses/ }).textContent)).toBe(

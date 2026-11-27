@@ -114,16 +114,24 @@ describe("GrowthBreakdown", () => {
 
 describe("PointCta", () => {
   const summary = { month: "novembre", accounts: 0, properties: 0, total: 0 };
-  it("point du mois fait : plus de bouton, le prochain rendez-vous", () => {
-    render(
+  it("point du mois fait : la carte disparaît (rien à faire, rien à dire)", () => {
+    const { container } = render(
       <MemoryRouter>
         <PointCta summary={summary} names={["Camille"]} today={TODAY} />
       </MemoryRouter>,
     );
-    // Le mois avec son année ; plus d'eyebrow « Rituel mensuel ».
-    expect(screen.getByRole("heading", { name: "Point de novembre 2026 fait" })).toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("relevés à faire : le titre avec l'année, le compte et le bouton", () => {
+    render(
+      <MemoryRouter>
+        <PointCta summary={{ ...summary, accounts: 2, total: 2 }} names={["Camille"]} today={TODAY} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { name: "Point de novembre 2026" })).toBeInTheDocument();
     expect(screen.queryByText(/Rituel mensuel/i)).toBeNull();
-    expect(screen.getByText(/Prochain point début décembre 2026/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Commencer/ })).toBeNull();
+    expect(screen.getByText("2 relevés à faire")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Commencer/ })).toBeInTheDocument();
   });
 });

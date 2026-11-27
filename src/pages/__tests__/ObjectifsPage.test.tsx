@@ -101,4 +101,38 @@ describe("ObjectifsPage", () => {
     expect(invokeMock).toHaveBeenCalledWith("get_all_data", { profileId: "sam" });
     expect(screen.getByRole("button", { name: "Modifier celui de Sam" })).toBeInTheDocument();
   });
+
+  it("projets : le disponible aujourd'hui, chaque projet couvert ou non, et « Ajouter »", () => {
+    const pea = { account_id: "pea", current_balance: 18000, target: 23000, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: false };
+    mockData = {
+      ...baseData,
+      accounts: [{ ...baseData.accounts[0], initial_balance: 15000 }],
+      projection: { ...baseData.projection, per_account: [pea] as never[] },
+      maturities: [{ account_id: "pea", envelope_type: "pea", maturity_years: 5, matured: true, maturity_date: "2021-01-01", months_remaining: null, opening_year: 2016, needs_opening_date: false }],
+      projects: [
+        { id: "velo", label: "Vélo", amount: 2000, month: "2027-06", shared: false, keeps_value: false, modified_at: "2026-11-01T00:00:00Z" },
+        { id: "maison", label: "Maison", amount: 90000, month: "2027-09", shared: false, keeps_value: true, modified_at: "2026-11-01T00:00:00Z" },
+      ],
+      projectReserve: 0,
+    } as typeof baseData;
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Projets" }).closest("section") as HTMLElement;
+    // PEA de plus de 5 ans : 18 000 € dont 3 000 € de gain, aux prélèvements sociaux.
+    const net = Math.round(18000 - 3000 * 0.186);
+    expect(within(card).getByText("Disponible aujourd'hui").parentElement!.textContent!.replace(/[\s\u202f\u00a0]/g, "")).toContain(`${net.toLocaleString("fr-FR").replace(/[\s\u202f\u00a0]/g, "")}€`);
+    expect(within(card).getByRole("button", { name: /^Vélo/ })).toHaveTextContent(/Couvert/);
+    expect(within(card).getByRole("button", { name: /^Maison/ })).toHaveTextContent(/Il manque/);
+    fireEvent.click(within(card).getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("dialog", { name: "Nouveau projet" })).toBeInTheDocument();
+  });
+
+  it("projection : les projets à venir comptent, et la ligne des hypothèses le dit", () => {
+    mockData = {
+      ...baseData,
+      projects: [{ id: "velo", label: "Vélo", amount: 2000, month: "2099-06", shared: false, keeps_value: false, modified_at: "2026-11-01T00:00:00Z" }],
+    } as typeof baseData;
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Projection du patrimoine" }).closest("section")!;
+    expect(within(card).getByRole("button", { name: /^Hypothèses/ })).toHaveTextContent(/1 projet/);
+  });
 });
