@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 export type ShellIconName =
   | "home" | "layers" | "point" | "fiscal" | "target" | "settings"
   | "search" | "eye" | "eye-off" | "chevron-down" | "check" | "users"
-  | "plus" | "sun" | "moon" | "auto" | "close";
+  | "plus" | "sun" | "moon" | "auto" | "close" | "calendar";
 
 const PATHS: Record<ShellIconName, ReactNode> = {
   home: <><path d="M3.5 11 L12 4 L20.5 11" /><path d="M6 10 V20 H18 V10" /><path d="M10.5 20 V15 H13.5 V20" /></>,
@@ -51,6 +51,7 @@ const PATHS: Record<ShellIconName, ReactNode> = {
   // Thème « Auto » : un disque mi-plein, le pictogramme d'usage du réglage système.
   auto: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
 };
 
 export function ShellIcon({ name, size = 20, className }: { name: ShellIconName; size?: number; className?: string }) {

@@ -154,6 +154,15 @@ describe("Patrimoine — vue foyer", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Immobilier" })).toBeInTheDocument();
   });
 
+  it("par classe d'actifs : pas de positions en sous-titre des lignes", () => {
+    renderAt("/patrimoine?par=classe");
+    const subs = [...document.querySelectorAll(".pat-acct-sub")].map((e) => e.textContent ?? "");
+    expect(subs.some((t) => /CW8\.PA|PAEEM\.PA|AI\.PA/.test(t))).toBe(false);
+    phone = true;
+    renderAt("/patrimoine?par=classe");
+    expect([...document.querySelectorAll(".pat-acct-sub")].some((e) => /CW8\.PA/.test(e.textContent ?? ""))).toBe(false);
+  });
+
   it("« Ajouter un compte » en foyer : créé chez le titulaire choisi, sans quitter le foyer", async () => {
     vi.mocked(invoke).mockResolvedValue({ id: "acc-new" });
     const s = foyer();

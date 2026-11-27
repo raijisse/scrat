@@ -13,13 +13,15 @@ interface NavItem {
   end?: boolean;
 }
 
-/** Quatre destinations. Plus de montant par section : la sidebar navigue,
- *  l'accueil et le patrimoine chiffrent. */
+/** Cinq destinations. Plus de montant par section : la sidebar navigue,
+ *  l'accueil et le patrimoine chiffrent. Les abonnements ont la leur : ni
+ *  patrimoine, ni fiscalité, ni place sur l'Accueil. */
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Accueil", icon: "home", end: true },
   { to: "/patrimoine", label: "Patrimoine", icon: "layers" },
   { to: "/fiscalite", label: "Fiscalité & foyer", icon: "fiscal" },
   { to: "/objectifs", label: "Objectifs", icon: "target" },
+  { to: "/abonnements", label: "Abonnements", icon: "calendar" },
 ];
 
 interface Props {

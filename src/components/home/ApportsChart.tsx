@@ -8,6 +8,7 @@ import { WithInfo } from "../ui/InfoTip";
 import { axisLabel, chartGeometry, layerGeometry, nearestIndex, spreadLabels, timeTicks } from "./apportsGeometry";
 import type { ChartEvent } from "./homeModel";
 import "./ApportsChart.css";
+import { uiZoom } from "../../utils/appearance";
 
 /**
  * La courbe de l'accueil (règle d'honnêteté n° 4) : la valeur du patrimoine
@@ -62,7 +63,8 @@ export function ApportsChart({ series, events = [], height = 250, compact, curre
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const measure = () => setWidth(Math.round(el.getBoundingClientRect().width) || FALLBACK_WIDTH);
+    // Largeur à l'écran ÷ zoom de la taille d'interface : la courbe se dessine en px CSS.
+    const measure = () => setWidth(Math.round(el.getBoundingClientRect().width / uiZoom()) || FALLBACK_WIDTH);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);

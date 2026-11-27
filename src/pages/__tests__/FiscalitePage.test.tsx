@@ -213,11 +213,10 @@ describe("FiscalitePage — vue foyer", () => {
     localStorage.removeItem("scrat.fiscalite.suggestions.masquees");
   });
 
-  it("« À surveiller » complet et échéances", () => {
+  it("pas de « À surveiller » : il vit sur l'Accueil ; les échéances restent", () => {
     renderPage();
-    expect(screen.getByText("À surveiller")).toBeInTheDocument();
-    // Cible de « À surveiller › Tout voir » (accueil).
-    expect(screen.getByText("À surveiller").closest("#surveiller")).not.toBeNull();
+    expect(screen.queryByText("À surveiller")).toBeNull();
+    expect(document.getElementById("surveiller")).toBeNull();
     expect(screen.getByText("PEA de Camille · 5 ans")).toBeInTheDocument();
   });
 

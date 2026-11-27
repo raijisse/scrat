@@ -104,14 +104,12 @@ function addMonthsIso(iso: string, months: number): string {
  * `start` : le dernier point de la courbe affichée (jonction) ; l'écart entre
  * lui et la somme des points de départ est reporté tel quel, pour que le
  * pointillé parte du point affiché. `real` : en euros d'aujourd'hui.
- * `adjust` : effet des projets mois par mois (utils/projects.ts), ajouté
- * avant l'inflation ; au-delà de sa longueur, sa dernière valeur.
  */
 export function householdCurve(
   members: ProjectionMember[],
   months: number,
   now: Date,
-  opts: { start?: DailyPoint; apports?: Record<string, number | undefined>; real?: boolean; adjust?: number[] } = {},
+  opts: { start?: DailyPoint; apports?: Record<string, number | undefined>; real?: boolean } = {},
 ): HouseholdCurve | null {
   if (months <= 0 || members.length === 0) return null;
   const curves = members.map((m) => memberCurve(m, months, now, opts.apports?.[m.id]));
@@ -124,11 +122,10 @@ export function householdCurve(
   const shift = start.total - base;
   const deflate = (x: number, k: number) => (opts.real ? inTodayEuros(x, k) : x);
   const points: RangePoint[] = [];
-  const adjustAt = (k: number) => (opts.adjust?.length ? opts.adjust[Math.min(k, opts.adjust.length - 1)] : 0);
   for (let k = 0; k <= months; k++) {
-    let total = shift + adjustAt(k);
-    let low = shift + adjustAt(k);
-    let high = shift + adjustAt(k);
+    let total = shift;
+    let low = shift;
+    let high = shift;
     members.forEach((m, i) => {
       const p = curves[i]?.points[k];
       const flat = startOf(m, curves[i]);

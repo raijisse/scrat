@@ -3,8 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, useScope } from "../ScopeContext";
 import { useIsPhone } from "../platform";
-import { buildInsights } from "../utils/alerts";
-import { useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
 import { fmtNumber, fmtPct } from "../utils/format";
 import { useMoney } from "../utils/money";
@@ -12,7 +10,7 @@ import { useWritesLocked } from "../utils/offline";
 import type { DashboardData, Household } from "../types";
 import { HouseholdModal, type HouseholdFocus } from "../components/HouseholdModal";
 import { PrivacyToggle } from "../components/PrivacyToggle";
-import { Button, Card, CardHeader, InsightList, PageHeader } from "../components/ui";
+import { Button, PageHeader } from "../components/ui";
 import { CeilingsCard } from "../components/fiscal/CeilingsCard";
 import { DeclarationCard } from "../components/fiscal/DeclarationCard";
 import { DeadlinesCard } from "../components/fiscal/DeadlinesCard";
@@ -33,7 +31,7 @@ const EMPTY_PROJECTION: DashboardData["projection"] = { per_account: [], total_c
  * Fiscalité & foyer : ce que l'impôt change à ton patrimoine, chaque chiffre
  * une seule fois. D'abord ce qui se fait (PER avant le 31 décembre, plafonds,
  * échéances), puis ce qui est (si tout était retiré aujourd'hui, parts du
- * foyer), et « À surveiller ». Marche en vue foyer (ids « profil:id ») comme
+ * foyer). « À surveiller » vit sur l'Accueil. Marche en vue foyer (ids « profil:id ») comme
  * en vue profil. Au téléphone, l'ordre du DOM ; à l'ordinateur, deux colonnes.
  */
 export function FiscalitePage() {
@@ -84,9 +82,6 @@ export function FiscalitePage() {
   const items = deadlines(data, members, today, isFoyer);
   const hasPerAccount = data.accounts.some((a) => a.envelope_type === "per");
   const declaration = declarationModel(data, household, members, profiles, today);
-  const insights = buildInsights({ ...data, positions: app.allPositions, plans: app.plans }, { today, profiles, profileId: profileId || undefined });
-  // « Tout voir » garde tout ; ouvrir une alerte ici la retire aussi de l'accueil.
-  const { markSeen } = useSeenInsights();
   // L'en-tête de la sortie reprend l'impôt calculé par le serveur ; le tableau
   // le détaille. Versé inconnu sur un compte : « — », jamais un total partiel.
   const latentTax = exit.unknown ? null : netWorth?.latent_exit_tax ?? exit.totalTax;
@@ -208,11 +203,6 @@ export function FiscalitePage() {
           />
         )}
       </div>
-
-      <Card id={FISCALITE_CARD.surveiller}>
-        <CardHeader title="À surveiller" />
-        <InsightList items={insights} currency={currency} empty="Rien à signaler." onOpen={markSeen} />
-      </Card>
 
       {editing && (
         <HouseholdModal

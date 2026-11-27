@@ -15,8 +15,7 @@ import { GeoZoneEditor } from "../components/GeoZoneEditor";
 import { GROUP_META, groupOf } from "../components/patrimoine/patrimoineModel";
 import { useOwners } from "../components/patrimoine/AccountCells";
 import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
-import { EvolutionCard, GoalCard, monthYear, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
-import { AccountAnatomy } from "../components/patrimoine/AccountAnatomy";
+import { EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
 import { PlansCard } from "../components/patrimoine/PlansCard";
 import { PlanSheet } from "../components/patrimoine/PlanSheet";
@@ -224,6 +223,8 @@ export function ComptesDetailPage() {
   );
   const actions = (
     <div className="acct-head-right">
+      <div className="label-micro">{valueLabel}</div>
+      <Money value={balance} currency={app.currency} decimals={2} className="acct-value" />
       <div className="acct-head-actions">
         {write.canWrite ? (
           <>
@@ -335,62 +336,6 @@ export function ComptesDetailPage() {
       info: "Règle des quinzaines, sur les soldes saisis et le taux en vigueur.",
     });
   }
-
-  // ── Anatomie (maquette 0.5) : versé net, plus-value, impôt, reste jusqu'à
-  // l'objectif, sur une barre. Ce qu'elle montre quitte la bande d'indicateurs ;
-  // le reste (intérêts estimés, rachat sans impôt, réalisé) y demeure.
-  const gainLabel = securities ? "Plus-value" : livret ? "Intérêts" : "Intérêts et gains";
-  const anatomyTax = exitTax?.estimated ? exitTax.tax : livret ? 0 : null;
-  const showAnatomy = !unknownVersed && versed > 0;
-  const pea5 =
-    exitTax?.estimated && exitTax.regime === "pfu" && (account.envelope_type === "pea" || account.envelope_type === "pea_pme") && maturity?.date
-      ? { date: fmtDate(maturity.date, "long"), tax: Math.max(0, exitTax.gain) * SOCIAL_RATE }
-      : null;
-  const accountProj = withPlans(app.projection, app.plans ?? [], today, app.allPositions).projection?.per_account.find((p) => p.account_id === id);
-  const goalPace =
-    account.target > 0 && balance < account.target && accountProj && accountProj.monthly_avg_contribution > 0.5 && accountProj.estimated_target_date
-      ? { when: monthYear(accountProj.estimated_target_date), monthly: accountProj.monthly_avg_contribution }
-      : null;
-  if (showAnatomy) {
-    const covered = new Set(["Versé net", securities ? "Plus-value latente" : gainLabel]);
-    // Un livret garde « Impôt si retrait total : 0 € » dans la bande : la barre
-    // n'a pas de segment d'impôt à lui donner.
-    if (exitTax?.estimated) {
-      covered.add(taxLabel);
-      covered.add("Valeur nette de sortie");
-    }
-    for (let i = kpis.length - 1; i >= 0; i--) if (covered.has(kpis[i].label as string)) kpis.splice(i, 1);
-  }
-  const anatomyBlock = showAnatomy && (
-    <AccountAnatomy
-      balance={balance}
-      versed={versed}
-      tax={anatomyTax}
-      taxLabel={`${account.envelope_type === "per" ? "Impôt à la sortie" : "Impôt"}${exitTax?.estimated ? ` · ${exitTexts(exitTax, account.envelope_type).rule}` : ""}`}
-      gainLabel={gainLabel}
-      gainPct={versed > 0 && !livret ? (gain / versed) * 100 : null}
-      target={account.target}
-      pace={goalPace}
-      netNote={pea5 ? <><Money value={balance - pea5.tax} currency={app.currency} /> dès le {pea5.date}</> : undefined}
-      taxNote={pea5 ? <><Money value={pea5.tax} currency={app.currency} /> dès le {pea5.date}</> : undefined}
-      info={{
-        taxName: taxLabel,
-        versed: account.total_deposits != null ? "Total versé déclaré." : "Versements moins retraits, depuis l'ouverture.",
-        tax: exitTax?.estimated
-          ? pea5
-            ? `${exitTexts(exitTax, account.envelope_type).why} Dès le ${pea5.date} (5 ans) : prélèvements sociaux seuls, ${fmtPct(SOCIAL_RATE * 100, { decimals: 1 })}, à plus-value égale.`
-            : exitTexts(exitTax, account.envelope_type).why
-          : undefined,
-        net: exitTax?.estimated
-          ? pea5
-            ? `Ce que ${owner.name} toucherait en clôturant, impôt déduit. Dès le ${pea5.date}, à valeur égale.`
-            : `Ce que ${owner.name} toucherait en clôturant, impôt déduit.`
-          : undefined,
-      }}
-      onGoal={write.canWrite ? () => open({ kind: "goal" }) : undefined}
-      currency={app.currency}
-    />
-  );
 
   // Compte-titres : ventes et dividendes de l'année (journal), moins-values en report du foyer.
   if (account.envelope_type === "cto") {
@@ -535,13 +480,11 @@ export function ComptesDetailPage() {
   const taxCard = (
     <TaxCard plan={plan} ceiling={ceiling} currency={app.currency} label={account.label} title={taxCardTitle(account)} onFix={canOperate ? () => open({ kind: "edit" }) : undefined} />
   );
-  // Un objectif fixé se lit sur l'anatomie (et s'y modifie) ; la carte reste
-  // pour en fixer un, ou quand l'anatomie n'est pas montrée.
-  const goalCard = !(showAnatomy && account.target > 0) && (
+  const goalCard = (
     <GoalCard
       account={account}
       current={balance}
-      proj={accountProj}
+      proj={withPlans(app.projection, app.plans ?? [], today, app.allPositions).projection?.per_account.find((p) => p.account_id === id)}
       currency={app.currency}
       onEdit={write.canWrite ? () => open({ kind: "goal" }) : undefined}
     />
@@ -571,12 +514,7 @@ export function ComptesDetailPage() {
         chips={chips}
         actions={actions}
       />
-      <section className="acct-hero" aria-label={valueLabel}>
-        <div className="label-micro">{valueLabel}</div>
-        <Money value={balance} currency={app.currency} decimals={2} size="hero" roll className="acct-hero-num" />
-        {anatomyBlock}
-      </section>
-      {kpis.length > 0 && <KpiStrip items={kpis} />}
+      <KpiStrip items={kpis} />
 
       {phone ? (
         <>

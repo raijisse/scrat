@@ -243,7 +243,7 @@ export function ClassGroupCard({ group, ...c }: Common & { group: ClassGroup }) 
                 {c.foyer && p.ownerId && <OwnerAvatar profileId={p.ownerId} />}
                 <span className="pat-acct-text">
                   <span className="pat-acct-name">{p.label}</span>
-                  <span className="pat-acct-sub">{p.sub}</span>
+                  {p.sub && <span className="pat-acct-sub">{p.sub}</span>}
                 </span>
                 <span className="pat-row-right">
                   <Money value={p.balance} currency={c.currency} />
@@ -267,7 +267,7 @@ export function ClassGroupCard({ group, ...c }: Common & { group: ClassGroup }) 
           {c.foyer && (p.ownerId ? <OwnerAvatar profileId={p.ownerId} /> : <span style={{ width: 28 }} />)}
           <span className="pat-acct-text">
             <span className="pat-acct-name">{p.label}</span>
-            <span className="pat-acct-sub">{p.sub}</span>
+            {p.sub && <span className="pat-acct-sub">{p.sub}</span>}
           </span>
         </span>
       ),

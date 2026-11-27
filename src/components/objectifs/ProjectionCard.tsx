@@ -23,8 +23,6 @@ const HORIZONS: { value: Horizon; label: string }[] = [
 const KEY = "scrat.objectifs.horizon";
 /** Euros d'aujourd'hui : un choix d'affichage, gardé sur l'appareil. */
 const REAL_KEY = "scrat.objectifs.reel";
-/** Projets retirés de la courbe : un choix d'affichage, gardé sur l'appareil. */
-const PROJECTS_KEY = "scrat.objectifs.projets";
 
 function readHorizon(): Horizon {
   try {
@@ -32,14 +30,6 @@ function readHorizon(): Horizon {
     return HORIZONS.some((h) => h.value === v) ? (v as Horizon) : "60";
   } catch {
     return "60";
-  }
-}
-
-function readProjects(): boolean {
-  try {
-    return localStorage.getItem(PROJECTS_KEY) !== "0";
-  } catch {
-    return true;
   }
 }
 
@@ -69,8 +59,6 @@ interface Props {
   /** Mois repérés du rythme (P3) et leur règle. */
   paceItems?: PaceRuleItem[];
   onPaceChange?: () => void;
-  /** Effet des projets à venir, mois par mois (utils/projects.ts), et leur nombre. */
-  projects?: { delta: number[]; count: number };
 }
 
 /** Ce que l'effet marché exclut, derrière l'icône. */
@@ -91,19 +79,9 @@ function sourceOf(members: ProjectionMember[]): ContributionSource {
  * compris), en fourchette ± 2 points. Le foyer est la somme de chacun (P2).
  * Les hypothèses (P4) se règlent ici, repliées sous la courbe.
  */
-export function ProjectionCard({ data, members, isFoyer = false, currency, onRate, paceItems = [], onPaceChange = () => {}, projects }: Props) {
+export function ProjectionCard({ data, members, isFoyer = false, currency, onRate, paceItems = [], onPaceChange = () => {} }: Props) {
   const [horizon, setHorizonState] = useState<Horizon>(readHorizon);
   const [real, setRealState] = useState(readReal);
-  const [withProjects, setWithProjectsState] = useState(readProjects);
-  const setWithProjects = (v: boolean) => {
-    setWithProjectsState(v);
-    try {
-      localStorage.setItem(PROJECTS_KEY, v ? "1" : "0");
-    } catch {
-      /* stockage indisponible */
-    }
-  };
-  const adjust = projects && projects.count > 0 && withProjects ? projects.delta : undefined;
   const [apports, setApports] = useState<Record<string, number | undefined>>({});
   const [now] = useState(() => new Date());
   const setHorizon = (h: Horizon) => {
@@ -128,8 +106,8 @@ export function ProjectionCard({ data, members, isFoyer = false, currency, onRat
 
   const start: DailyPoint | undefined = data.history[data.history.length - 1];
   const curve = useMemo(
-    () => (start ? householdCurve(members, months, now, { start, apports, real, adjust }) : null),
-    [members, months, now, start, apports, real, adjust],
+    () => (start ? householdCurve(members, months, now, { start, apports, real }) : null),
+    [members, months, now, start, apports, real],
   );
 
   const implied = useMemo(() => impliedReturn(data), [data]);
@@ -216,7 +194,6 @@ export function ProjectionCard({ data, members, isFoyer = false, currency, onRat
             paceItems={paceItems}
             onPaceChange={onPaceChange}
             currency={currency}
-            projects={projects && projects.count > 0 ? { count: projects.count, on: withProjects, onToggle: setWithProjects } : undefined}
           />
         </>
       )}

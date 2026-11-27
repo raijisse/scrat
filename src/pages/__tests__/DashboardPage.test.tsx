@@ -278,12 +278,29 @@ describe("Accueil — cartes", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/point");
   });
 
-  it("« À surveiller » : au plus 4 éléments et un lien vers la fiscalité", () => {
+  it("« À surveiller » : au plus 4 éléments ; « Tout voir » ouvre toutes les alertes sur l'Accueil", () => {
     renderHome();
     const card = document.querySelector(".home-watch") as HTMLElement;
-    expect(card.querySelectorAll(".ui-insights > li").length).toBeLessThanOrEqual(4);
+    const shown = card.querySelectorAll(".ui-insights > li").length;
+    expect(shown).toBeLessThanOrEqual(4);
     expect(within(card).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite#surveiller");
+    fireEvent.click(within(card).getByRole("button", { name: /Tout voir/ }));
+    const sheet = screen.getByRole("dialog", { name: "À surveiller" });
+    expect(sheet.querySelectorAll(".ui-insights > li").length).toBeGreaterThan(shown);
+    // On reste sur l'Accueil.
+    expect(screen.queryByTestId("where")).toBeNull();
+  });
+
+  it("« Tout voir » au téléphone : la même feuille, alertes déjà vues comprises", async () => {
+    phone = true;
+    invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string }) => {
+      if (cmd === "get_seen_insights") return { seen: { "ceiling-full:sam:lep": "2026-11-01" } };
+      return cmd === "get_all_data" ? (args?.profileId === "sam" ? sam : camille) : null;
+    });
+    renderHome();
+    await waitFor(() => expect(screen.queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Tout voir/ }));
+    expect(within(screen.getByRole("dialog", { name: "À surveiller" })).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
   });
 
   it("« À surveiller » : une alerte déjà ouverte quitte l'accueil, la suivante prend sa place ; en ouvrir une la note vue", async () => {
@@ -403,37 +420,24 @@ describe("Accueil — point fait", () => {
     ],
   });
 
-  it("plus de carte du point ; à gauche, la ligne des abonnements seule, jamais une colonne vide", () => {
+  it("ni carte du point ni colonne vide : le détail de la valorisation prend la largeur", () => {
     mockAppData = appData(pointed(camille));
     const { container } = renderHome("camille");
     expect(screen.queryByRole("heading", { name: /Point de novembre/ })).toBeNull();
     expect(screen.queryByText(/fait$/)).toBeNull();
     expect(container.querySelector(".ui-stack:empty")).toBeNull();
-    const left = screen.getByRole("link", { name: /^Abonnements/ }).closest(".ui-stack") as HTMLElement;
-    expect(left.children).toHaveLength(1);
+    expect(container.querySelector(".vd")).toHaveClass("ui-span-12");
   });
 });
 
 describe("Accueil — abonnements", () => {
-  const sub = (id: string, amount: number, every_months: number) => ({
-    id, label: id, amount, every_months, debit_date: "2026-11-05", shared: false, modified_at: "2026-11-01T00:00:00Z",
-  });
-
-  it("une ligne sous le point : leur coût par mois et par an, vers leur page", () => {
-    mockAppData = appData(foyer, { subscriptions: [sub("camille:box", 40, 1), sub("sam:prime", 70, 12)] });
+  it("ne sont pas sur l'Accueil, même saisis", () => {
+    mockAppData = appData(foyer, { subscriptions: [{ id: "camille:box", label: "Box", amount: 40, every_months: 1, debit_date: "2026-11-05", shared: true, modified_at: "2026-11-01T00:00:00Z" }] });
     renderHome();
-    const line = screen.getByRole("link", { name: /^Abonnements/ });
-    expect(norm(line.textContent).replace(/\s/g, "")).toBe("Abonnements46€parmois·550€paran");
-    const point = screen.getByRole("heading", { name: "Point de novembre 2026" });
-    expect(point.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(line);
-    expect(screen.getByTestId("where")).toHaveTextContent("/abonnements");
-  });
-
-  it("sans abonnement : la ligne invite à en ajouter", () => {
+    expect(screen.queryByRole("link", { name: /^Abonnements/ })).toBeNull();
     phone = true;
     renderHome();
-    expect(screen.getByRole("link", { name: /^Abonnements/ })).toHaveTextContent(/Ajouter/);
+    expect(screen.queryByRole("link", { name: /^Abonnements/ })).toBeNull();
   });
 });
 

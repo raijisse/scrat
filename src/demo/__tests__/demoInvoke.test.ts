@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROJECTS, DEMO_PROPERTIES, DEMO_RESERVES, DEMO_SUBSCRIPTIONS } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type {
   ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, PropertyOwners,
@@ -999,18 +999,22 @@ describe("démo : abonnements", () => {
   });
 });
 
+// Projets (format 9) : mis de côté dans l'interface (27/11/2026) ; la démo
+// garde les commandes du serveur.
 describe("démo : projets", () => {
+  const PROJECTS = [
+    { profile_id: "camille", id: "p-apport", fields: { label: "Apport maison", amount: 100_000, month: "2028-03", shared: true, keeps_value: true } },
+  ];
   const withProjects = () =>
-    createDemoInvoke({ ...seed(), projects: DEMO_PROJECTS, reserves: DEMO_RESERVES }, { today: () => TODAY });
+    createDemoInvoke({ ...seed(), projects: PROJECTS, reserves: { camille: 5_000, sam: 5_000 } }, { today: () => TODAY });
 
-  it("ceux du foyer fictif, chacun dans le profil qui l'a saisi, et la réserve de chacun", async () => {
+  it("posés au démarrage, chacun dans le profil qui l'a saisi, et la réserve de chacun", async () => {
     const invoke = withProjects();
     const camille: DashboardData = await invoke("get_all_data", { profileId: "camille" });
     const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
-    expect(camille.projects!.length + sam.projects!.length).toBe(DEMO_PROJECTS.length);
-    expect([...camille.projects!, ...sam.projects!].find((p) => p.label === "Apport maison")).toMatchObject({ shared: true, keeps_value: true });
+    expect(camille.projects!.find((p) => p.label === "Apport maison")).toMatchObject({ shared: true, keeps_value: true });
+    expect(sam.projects ?? []).toEqual([]);
     expect(camille.project_reserve).toBe(5_000);
-    expect(sam.project_reserve).toBe(5_000);
   });
 
   it("ajouter, modifier, supprimer, régler la réserve : comme le serveur, refus compris", async () => {

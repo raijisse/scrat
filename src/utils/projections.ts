@@ -31,14 +31,7 @@ export interface ProjectionStreams {
   /** Livrets réglementés, hors `financialStart` et `savingsMonthly` : chacun à
    *  son taux, versements bornés au plafond (cf. Livrets). */
   livrets?: LivretStream[];
-  /** Effet des projets, mois par mois (`[k]` = mois k, 0 = aujourd'hui ; au-delà,
-   *  la dernière valeur) : ce qui sort, le rendement perdu (utils/projects.ts). */
-  adjust?: number[];
 }
-
-/** L'effet des projets au mois k. */
-const adjustAt = (inputs: Pick<ProjectionStreams, "adjust">, k: number) =>
-  inputs.adjust?.length ? inputs.adjust[Math.min(k, inputs.adjust.length - 1)] : 0;
 
 const monthlyRate = (annual: number) => (annual > 0 ? Math.pow(1 + annual, 1 / 12) - 1 : 0);
 
@@ -113,9 +106,9 @@ export function computeYearlyCheckpoints(inputs: ProjectionStreams, now = new Da
   if (!financialCanGrow && !realEstateGrows(realEstateMonthly)) return checkpoints;
   let financial = financialStart;
   let realEstate = realEstateStart;
-  let k = 0;
-  const total = () => financial + realEstate + livrets.total + adjustAt(inputs, k);
+  const total = () => financial + realEstate + livrets.total;
   let startMonth = now.getMonth();
+  let k = 0;
   for (let year = currentYear; total() < target && year <= currentYear + 20; year++) {
     for (let m = startMonth; m <= 11; m++) {
       financial = financial * (1 + rm) + savingsMonthly;
@@ -140,7 +133,7 @@ export function computeYearlyCheckpoints(inputs: ProjectionStreams, now = new Da
 export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | null {
   const { financialStart, savingsMonthly, realEstateStart, realEstateMonthly, target } = inputs;
   const livrets = new Livrets(inputs.livrets);
-  if (financialStart + realEstateStart + livrets.total + adjustAt(inputs, 0) >= target) return 0;
+  if (financialStart + realEstateStart + livrets.total >= target) return 0;
   const rm = monthlyRate(inputs.annualRate ?? 0);
   const financialCanGrow = savingsMonthly > 0 || (financialStart > 0 && rm > 0) || livrets.canGrow;
   if (!financialCanGrow && !realEstateGrows(realEstateMonthly)) return null;
@@ -150,7 +143,7 @@ export function monthsToTargetWithInterest(inputs: ProjectionStreams): number | 
     financial = financial * (1 + rm) + savingsMonthly;
     livrets.month();
     realEstate += realEstateAt(realEstateMonthly, m);
-    if (financial + realEstate + livrets.total + adjustAt(inputs, m) >= target) return m;
+    if (financial + realEstate + livrets.total >= target) return m;
   }
   return null;
 }
@@ -182,7 +175,7 @@ export function streamTotals(inputs: Omit<ProjectionStreams, "target">, months: 
  */
 export function monthlyGap(inputs: ProjectionStreams, months: number): number | null {
   if (months <= 0) return null;
-  const total = streamTotals(inputs, months)[months - 1] + adjustAt(inputs, months);
+  const total = streamTotals(inputs, months)[months - 1];
   const rm = monthlyRate(inputs.annualRate ?? 0);
   const annuity = rm > 0 ? (Math.pow(1 + rm, months) - 1) / rm : months;
   return (inputs.target - total) / annuity;
@@ -194,11 +187,11 @@ export function monthlyGap(inputs: ProjectionStreams, months: number): number | 
  * déjà atteint, null au-delà de `max` mois.
  */
 export function jointMonthsToTarget(streams: Omit<ProjectionStreams, "target">[], target: number, max = 1200): number | null {
-  const start = streams.reduce((t, s) => t + s.financialStart + s.realEstateStart + new Livrets(s.livrets).total + adjustAt(s, 0), 0);
+  const start = streams.reduce((t, s) => t + s.financialStart + s.realEstateStart + new Livrets(s.livrets).total, 0);
   if (start >= target) return 0;
   const series = streams.map((s) => streamTotals(s, max));
   for (let m = 1; m <= max; m++) {
-    if (series.reduce((t, s, i) => t + s[m - 1] + adjustAt(streams[i], m), 0) >= target) return m;
+    if (series.reduce((t, s) => t + s[m - 1], 0) >= target) return m;
   }
   return null;
 }

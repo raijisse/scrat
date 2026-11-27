@@ -7,6 +7,7 @@ import { accountPath, propertyPath } from "../shell/routes";
 import { useMoney } from "../../utils/money";
 import { squarify, type Rect } from "../../utils/treemap";
 import { Money } from "../Money";
+import { uiZoom } from "../../utils/appearance";
 import "./Mosaic.css";
 
 /**
@@ -43,7 +44,10 @@ export function Mosaic({ groups, total, currency, initialOf, phone }: Props) {
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const measure = () => setWidth(Math.round(el.getBoundingClientRect().width) || FALLBACK_WIDTH);
+    // getBoundingClientRect rend la largeur à l'écran : sous le zoom de la
+    // taille d'interface (Réglages), les tuiles, posées en px CSS, n'en
+    // couvraient que 92 % (« Compact ») — un vide à droite.
+    const measure = () => setWidth(Math.round(el.getBoundingClientRect().width / uiZoom()) || FALLBACK_WIDTH);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);

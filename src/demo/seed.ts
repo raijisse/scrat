@@ -1,5 +1,5 @@
 import type { DashboardData, Profile } from "../types";
-import type { DemoLoan, DemoPlan, DemoProject, DemoProperty, DemoSeed, DemoSubscription } from "./demoInvoke";
+import type { DemoLoan, DemoPlan, DemoProperty, DemoSeed, DemoSubscription } from "./demoInvoke";
 
 /** Foyer fictif de la démo publique. Les données (fixtures/*.json) sont des
  *  réponses get_all_data du vrai serveur, calculées sur un foyer généré : les
@@ -108,15 +108,6 @@ export const DEMO_SUBSCRIPTIONS: DemoSubscription[] = [
   { profile_id: "sam", id: "demo-abo-antivirus", fields: { label: "Antivirus", amount: 49.99, every_months: 12, debit_date: "2027-03-03", shared: false } },
 ];
 
-/** Les projets du foyer fictif : la voiture de Sam, puis l'apport (qui reste
- *  dans le patrimoine) et le mariage, à deux. Une réserve de 5 000 € chacun. */
-export const DEMO_PROJECTS: DemoProject[] = [
-  { profile_id: "sam", id: "demo-projet-voiture", fields: { label: "Voiture", amount: 15_000, month: "2027-09", shared: false, keeps_value: false } },
-  { profile_id: "camille", id: "demo-projet-apport", fields: { label: "Apport maison", amount: 100_000, month: "2028-03", shared: true, keeps_value: true } },
-  { profile_id: "camille", id: "demo-projet-mariage", fields: { label: "Mariage", amount: 30_000, month: "2028-09", shared: true, keeps_value: false } },
-];
-export const DEMO_RESERVES: Record<string, number> = { camille: 5_000, sam: 5_000 };
-
 /** Charge les données à part du bundle principal (un chunk par profil). */
 export async function loadDemoSeed(): Promise<DemoSeed> {
   const [camille, sam] = await Promise.all([
@@ -134,7 +125,5 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
     properties: DEMO_PROPERTIES,
     dividends: DEMO_DIVIDENDS,
     subscriptions: DEMO_SUBSCRIPTIONS,
-    projects: DEMO_PROJECTS,
-    reserves: DEMO_RESERVES,
   };
 }

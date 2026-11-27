@@ -6,13 +6,12 @@ import { useIsPhone } from "../platform";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { AccountForm } from "../components/AccountForm";
 import { PrivacyToggle } from "../components/PrivacyToggle";
-import { Button, Card, EmptyState, RichText, Sheet } from "../components/ui";
+import { Button, Card, EmptyState, InsightList, RichText, Sheet } from "../components/ui";
 import { ApportsChart } from "../components/home/ApportsChart";
 import { NetWorthHero } from "../components/home/NetWorthHero";
 import { breakdownTitle, GrowthBreakdown } from "../components/home/GrowthBreakdown";
 import { PointCta } from "../components/home/PointCta";
-import { SubscriptionsLine } from "../components/home/SubscriptionsLine";
-import { SeeAllLink, WatchCard } from "../components/home/WatchCard";
+import { SeeAllButton, SeeAllLink, WatchCard } from "../components/home/WatchCard";
 import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
@@ -20,7 +19,7 @@ import { DueCard } from "../components/home/DueCard";
 import { Mosaic } from "../components/home/Mosaic";
 import { ValuationDetail } from "../components/home/ValuationDetail";
 import { buildPatrimoine, type PatrimoineData } from "../components/patrimoine/patrimoineModel";
-import { fiscalitePath, reglagesPath } from "../components/shell/routes";
+import { reglagesPath } from "../components/shell/routes";
 import { useIsReader } from "../utils/access";
 import {
   addedEvents,
@@ -95,6 +94,7 @@ export function DashboardPage() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<AddSection | null>(null);
   const [cascadeOpen, setCascadeOpen] = useState(false);
+  const [watchAll, setWatchAll] = useState(false);
   // Lecture au doigt de la courbe : l'indice pointé, partagé avec le héros.
   const [scrub, setScrub] = useState<number | null>(null);
 
@@ -321,11 +321,8 @@ export function DashboardPage() {
   const hasDue = !reader && (dueOccurrences.length > 0 || interest.length > 0);
   // Point fait (ou lien de partage) : pas de carte.
   const pointTodo = !reader && point.total > 0;
-  // Les abonnements : une ligne sous le point ; un lien de partage ne propose pas d'en ajouter.
-  const subscriptions = app.subscriptions ?? [];
-  const subsLine = (subscriptions.length > 0 || !reader) && <SubscriptionsLine subscriptions={subscriptions} currency={currency} />;
-  // Rien à gauche (lien de partage sans abonnement) : la valorisation prend la largeur.
-  const leftColumn = hasDue || pointTodo || !!subsLine;
+  // Rien à confirmer ni point à faire : pas de colonne à gauche, la valorisation prend la largeur.
+  const leftColumn = hasDue || pointTodo;
   const dueCard = !reader && (
     <DueCard
       due={dueOccurrences}
@@ -359,6 +356,12 @@ export function DashboardPage() {
   const mosaic = (
     <Mosaic groups={patrimoine.groups} total={patrimoine.total} currency={currency} initialOf={initialOf} phone={isPhone} />
   );
+  // « Tout voir » : toutes les alertes, déjà vues comprises, sans quitter l'Accueil.
+  const watchSheet = watchAll && (
+    <Sheet open onClose={() => setWatchAll(false)} title="À surveiller">
+      <InsightList items={allInsights} currency={currency} empty="Rien à signaler." onOpen={seenInsights.markSeen} />
+    </Sheet>
+  );
   const cascadeSheet = b && (
     <Sheet
       open={cascadeOpen}
@@ -378,9 +381,8 @@ export function DashboardPage() {
         {mosaic}
         {dueCard}
         <PointCta summary={point} names={memberNames} today={today} />
-        {subsLine}
         <h2 className="ui-section-title">
-          À surveiller <SeeAllLink to={fiscalitePath("surveiller")}>Tout voir</SeeAllLink>
+          À surveiller <SeeAllButton onClick={() => setWatchAll(true)}>Tout voir</SeeAllButton>
         </h2>
         <WatchCard items={insights} currency={currency} phone onOpen={seenInsights.markSeen} />
         {envelopes.length > 0 && <h2 className="ui-section-title">Répartition</h2>}
@@ -390,6 +392,7 @@ export function DashboardPage() {
         </h2>
         <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} phone />
         {cascadeSheet}
+        {watchSheet}
         {overlays}
       </div>
     );
@@ -406,7 +409,6 @@ export function DashboardPage() {
           <div className={`ui-stack ${b ? "ui-span-7" : "ui-span-12"}`}>
             {dueCard}
             <PointCta summary={point} names={memberNames} today={today} />
-            {subsLine}
           </div>
         )}
         {b && (
@@ -423,11 +425,12 @@ export function DashboardPage() {
         )}
       </div>
       <div className="ui-grid ui-grid--split ui-grid--eqh">
-        <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} className="ui-span-7" />
+        <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} onSeeAll={() => setWatchAll(true)} className="ui-span-7" />
         <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className="ui-span-5" />
       </div>
       {allocationCard()}
       {cascadeSheet}
+      {watchSheet}
       {overlays}
     </div>
   );
