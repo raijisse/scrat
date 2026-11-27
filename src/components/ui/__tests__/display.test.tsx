@@ -157,10 +157,12 @@ describe("StackedBar, Legend, GrowthSplit", () => {
     expect(container.querySelector(".ui-bar-seg--gain")).not.toBeNull();
     expect(container.querySelector(".ui-bar-seg--savings2")).not.toBeNull();
     const text = sp(container.textContent);
-    expect(text).toContain("Épargne versée14 544€");
-    expect(text).toContain("Prêt remboursé6 210€");
-    expect(text).toContain("Comptes ajoutés16 853€");
+    // Libellés courts : les quatre parts tiennent sur une rangée au téléphone.
+    expect(text).toContain("Épargne14 544€");
+    expect(text).toContain("Prêt6 210€");
+    expect(text).toContain("Ajouts16 853€");
     expect(text).toContain("Valorisation+11 319€");
+    expect(container.querySelector(".ui-legend--split")).not.toBeNull();
     expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
       "Épargne versée 30 %, Prêt remboursé 13 %, Comptes ajoutés au suivi 34 %, Valorisation 23 %",
     );
@@ -169,8 +171,8 @@ describe("StackedBar, Legend, GrowthSplit", () => {
   it("valorisation négative : rouge ; part nulle absente de la légende", () => {
     const { container } = wrap(<GrowthSplit parts={{ epargne: 567, pret: 0, ajoutes: 0, valorisation: -17, delta: 550 }} />);
     expect(container.querySelector(".ui-bar-seg--loss")).not.toBeNull();
-    expect(container.textContent).not.toContain("Comptes ajoutés");
-    expect(container.textContent).not.toContain("Prêt remboursé");
+    expect(container.textContent).not.toContain("Ajouts");
+    expect(container.textContent).not.toContain("Prêt");
     expect(container.querySelector(".money-neg")).not.toBeNull();
   });
 

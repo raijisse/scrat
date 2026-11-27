@@ -99,17 +99,20 @@ export function GrowthSplit({ parts, currency, className }: { parts: SplitParts;
     .filter((s) => s.value !== 0)
     .map((s) => `${s.label} ${Math.round((Math.abs(s.value) / total) * 100)} %`)
     .join(", ");
+  // Libellés courts, montant sous le libellé : les quatre parts tiennent sur
+  // une rangée au téléphone. Les noms longs restent dans la barre (lecteur
+  // d'écran, survol) et dans la cascade qu'ouvre le toucher.
   const legend: LegendItem[] = [];
-  if (parts.epargne !== 0) legend.push({ kind: "savings", label: "Épargne versée", amount: parts.epargne });
-  if (parts.pret !== 0) legend.push({ kind: "savings2", label: "Prêt remboursé", amount: parts.pret });
-  if (parts.ajoutes !== 0) legend.push({ kind: "added", label: "Comptes ajoutés", amount: parts.ajoutes });
+  if (parts.epargne !== 0) legend.push({ kind: "savings", label: "Épargne", amount: parts.epargne });
+  if (parts.pret !== 0) legend.push({ kind: "savings2", label: "Prêt", amount: parts.pret });
+  if (parts.ajoutes !== 0) legend.push({ kind: "added", label: "Ajouts", amount: parts.ajoutes });
   if (parts.valorisation !== 0) {
     legend.push({ kind: valoKind, label: "Valorisation", amount: parts.valorisation, signed: true, tone: parts.valorisation < 0 ? "neg" : "pos" });
   }
   return (
     <div className={className ? `ui-growth-split ${className}` : "ui-growth-split"}>
       <StackedBar segments={segs} label={summary} />
-      <Legend items={legend} currency={currency} />
+      <Legend items={legend} currency={currency} className="ui-legend--split" />
     </div>
   );
 }

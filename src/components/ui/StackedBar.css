@@ -86,8 +86,27 @@
   margin-top: 18px;
 }
 
+/* Décomposition du héros : une rangée de colonnes, le montant sous son
+   libellé (pastille et libellé sur la première ligne). */
+.ui-legend--split {
+  gap: 8px 28px;
+}
+.ui-legend--split .ui-legend-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+}
+.ui-legend--split .ui-legend-num {
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 599px) {
   .ui-legend {
     gap: 6px 16px;
+  }
+  .ui-legend--split {
+    gap: 8px 18px;
   }
 }

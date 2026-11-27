@@ -147,9 +147,9 @@ describe("Accueil — héros", () => {
     expect(hero.querySelector(".nwh-delta-num.money-pos")).toBeNull();
     expect(within(hero).getByText("depuis le 1er janvier 2026")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
-    expect(legend).toContain("Épargne versée14 544 €");
-    expect(legend).toContain("Prêt remboursé6 210 €");
-    expect(legend).toContain("Comptes ajoutés16 853 €");
+    expect(legend).toContain("Épargne14 544 €");
+    expect(legend).toContain("Prêt6 210 €");
+    expect(legend).toContain("Ajouts16 853 €");
     expect(legend).toContain("Valorisation+11 319 €");
   });
 

@@ -660,6 +660,12 @@
   color: var(--cta-on);
   box-shadow: 0 10px 22px -10px rgba(91, 33, 182, 0.55);
 }
+/* Journal : pastille pleine à l'encre, sans halo violet. */
+:root[data-style="journal"] .pt-recap-check {
+  background: var(--accent);
+  color: var(--accent-on);
+  box-shadow: none;
+}
 .pt-recap-check .ui-glyph {
   stroke-width: 2.2;
 }
