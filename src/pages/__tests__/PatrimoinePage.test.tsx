@@ -31,6 +31,9 @@ function appFrom(d: DashboardData) {
 let app = appFrom(foyerData);
 vi.mock("../../AppDataContext", () => ({ useAppData: () => app }));
 
+let phone = false;
+vi.mock("../../platform", async (orig) => ({ ...(await orig<typeof import("../../platform")>()), useIsPhone: () => phone }));
+
 import { PatrimoinePage } from "../PatrimoinePage";
 
 const foyer = (): ScopeValue => ({
@@ -59,7 +62,7 @@ function renderAt(path: string, s: ScopeValue = foyer()) {
 const flat = (s: string | null | undefined) => (s ?? "").replace(/[\s  ]+/g, " ");
 const loc = () => screen.getByTestId("loc").textContent;
 
-beforeEach(() => { app = appFrom(foyerData); });
+beforeEach(() => { app = appFrom(foyerData); phone = false; });
 
 describe("Patrimoine — vue foyer", () => {
   it("en-tête, patrimoine et net de sortie", () => {
@@ -138,10 +141,26 @@ describe("Patrimoine — vue foyer", () => {
     });
   });
 
+  it("téléphone : « Enveloppes / Classes d'actifs » sur toute la largeur", () => {
+    phone = true;
+    renderAt("/patrimoine");
+    const seg = screen.getByRole("tab", { name: "Enveloppes" }).closest(".ui-seg");
+    expect(seg).toHaveClass("ui-seg--block");
+  });
+
   it("par classe d'actifs : mêmes montants, regroupés autrement", () => {
     renderAt("/patrimoine?par=classe");
     expect(screen.getByRole("heading", { level: 2, name: "Actions" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Immobilier" })).toBeInTheDocument();
+  });
+
+  it("par classe d'actifs : pas de positions en sous-titre des lignes", () => {
+    renderAt("/patrimoine?par=classe");
+    const subs = [...document.querySelectorAll(".pat-acct-sub")].map((e) => e.textContent ?? "");
+    expect(subs.some((t) => /CW8\.PA|PAEEM\.PA|AI\.PA/.test(t))).toBe(false);
+    phone = true;
+    renderAt("/patrimoine?par=classe");
+    expect([...document.querySelectorAll(".pat-acct-sub")].some((e) => /CW8\.PA/.test(e.textContent ?? ""))).toBe(false);
   });
 
   it("« Ajouter un compte » en foyer : créé chez le titulaire choisi, sans quitter le foyer", async () => {

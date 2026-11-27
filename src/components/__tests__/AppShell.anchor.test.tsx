@@ -54,8 +54,8 @@ describe("AppShell — défilement au changement de page", () => {
   });
 
   it("adresse profonde avec ancre (rechargement) : défile aussi", () => {
-    renderShell("/fiscalite#surveiller");
-    expect(scrollToAnchor).toHaveBeenCalledWith("surveiller");
+    renderShell("/fiscalite#sortie");
+    expect(scrollToAnchor).toHaveBeenCalledWith("sortie");
   });
 
   it("un filtre (?groupe=…) ne fait pas remonter", () => {

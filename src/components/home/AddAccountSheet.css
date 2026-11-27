@@ -47,7 +47,7 @@
   color: var(--text-bright);
 }
 .aas-text small {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
 }
 .aas-chev {

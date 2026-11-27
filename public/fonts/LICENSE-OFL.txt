@@ -13,7 +13,12 @@ publiées par Google Fonts, découpées en deux sous-ensembles : latin et latin-
   Martian Mono — Copyright 2021 The Martian Mono Project Authors
   (https://github.com/evilmartians/mono)
 
-Ces deux polices sont distribuées sous la SIL Open Font License, version 1.1,
+- instrument-serif-latin.woff2, instrument-serif-latin-ext.woff2 (graisse 400
+  seule, police non variable ; style Journal)
+  Instrument Serif — Copyright 2022 The Instrument Serif Project Authors
+  (https://github.com/Instrument/instrument-serif)
+
+Ces trois polices sont distribuées sous la SIL Open Font License, version 1.1,
 reproduite ci-dessous.
 
 -----------------------------------------------------------

@@ -1,41 +1,42 @@
-/* Tailles de <Money size>. Au-delà de 28 px l'écart entre glyphes de la mono
-   se voit : interlettrage --ls-num-xl, et le « € » descend encore (0.5 em,
-   0.42 em sur le héros) pour que le chiffre reste seul au premier plan. */
+/* Tailles de <Money size>, sur l'échelle de cinq. Au-delà de 28 px l'écart
+   entre glyphes de la mono se voit : interlettrage --ls-num-xl. Le « € » a la
+   taille du montant, sauf sur le héros où il descend à --fs-xl pour que le
+   chiffre reste seul au premier plan. */
 .money-hero,
 .money-xl,
 .money-lg,
 .money-md,
 .money-sm {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
   line-height: var(--lh-tight);
 }
 .money-hero {
-  font-size: var(--fs-8);
+  font-size: var(--fs-xxl);
   letter-spacing: var(--ls-num-xl);
   line-height: 1;
 }
 .money-hero .cur {
-  font-size: 0.42em;
+  font-size: var(--fs-xl);
   margin-left: 0.22em;
 }
 .money-xl {
-  font-size: var(--fs-7);
+  font-size: var(--fs-xl);
   letter-spacing: var(--ls-num-xl);
   line-height: 1;
 }
 .money-xl .cur {
-  font-size: 0.5em;
+  font-size: inherit;
 }
 .money-lg {
-  font-size: var(--fs-6);
+  font-size: var(--fs-xl);
   letter-spacing: var(--ls-num-xl);
 }
 .money-md {
-  font-size: var(--fs-5);
+  font-size: var(--fs-l);
 }
 .money-sm {
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 
 /* Tons. Vert et rouge disent une valorisation ou une perf, rien d'autre : la
@@ -56,4 +57,52 @@
 .money-pos .cur,
 .money-neg .cur {
   color: inherit;
+}
+
+/* Compteur à rouleaux (<Money roll>) : une colonne 0-9 par chiffre, posée sur
+   le bon. Chiffres à chasse fixe (mono, ou tabulaires d'Instrument Sans) : la
+   colonne a la largeur d'un chiffre. Le texte reste dans le flux pour les
+   lecteurs d'écran ; sous prefers-reduced-motion, la durée tombe à 0. */
+.odo {
+  display: inline-flex;
+}
+.odo-d {
+  display: inline-block;
+  height: 1lh;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.odo-strip {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(var(--d) * -1lh));
+  transition: transform var(--d-route) var(--ease);
+}
+.odo-strip > i {
+  display: block;
+  height: 1lh;
+  font-style: normal;
+}
+.odo-s {
+  white-space: pre;
+}
+.odo-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+/* Journal : la serif n'a pas de chiffres à chasse fixe, les colonnes
+   espaceraient le nombre. Le texte s'affiche tel quel, sans rouleaux. */
+:root[data-style="journal"] .odo {
+  display: none;
+}
+:root[data-style="journal"] .odo-text {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
 }

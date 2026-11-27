@@ -50,7 +50,7 @@
   gap: 6px 22px;
   margin-top: 10px;
   list-style: none;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .ui-legend-item {
@@ -71,8 +71,8 @@
   background: repeating-linear-gradient(-45deg, var(--hatch) 0 2px, transparent 2px 4px), var(--bg-row-hover);
 }
 .ui-legend-num {
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .ui-legend .ui-legend-num.money-pos {
@@ -86,8 +86,27 @@
   margin-top: 18px;
 }
 
+/* Décomposition du héros : une rangée de colonnes, le montant sous son
+   libellé (pastille et libellé sur la première ligne). */
+.ui-legend--split {
+  gap: 8px 28px;
+}
+.ui-legend--split .ui-legend-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+}
+.ui-legend--split .ui-legend-num {
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 599px) {
   .ui-legend {
     gap: 6px 16px;
+  }
+  .ui-legend--split {
+    gap: 8px 18px;
   }
 }

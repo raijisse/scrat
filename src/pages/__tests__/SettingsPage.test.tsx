@@ -97,6 +97,19 @@ describe("SettingsPage", () => {
     expect(localStorage.getItem("scrat-ui-scale")).toBe("grand");
   });
 
+  it("style : Classique, Épuré, Journal ; Classique coché par défaut, le choix est appliqué et retenu", () => {
+    document.documentElement.removeAttribute("data-style");
+    renderPage();
+    const seg = screen.getByRole("tablist", { name: "Style" });
+    expect(seg).toHaveClass("ui-seg--block");
+    expect(within(seg).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Classique", "Épuré", "Journal"]);
+    expect(within(seg).getByRole("tab", { name: "Classique" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(within(seg).getByRole("tab", { name: "Journal" }));
+    expect(document.documentElement.getAttribute("data-style")).toBe("journal");
+    expect(localStorage.getItem("scrat-style")).toBe("journal");
+    expect(within(seg).getByRole("tab", { name: "Journal" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("thème « Auto » : proposé, coché sans choix enregistré, et retenu", () => {
     renderPage();
     const seg = screen.getByRole("tablist", { name: "Thème" });

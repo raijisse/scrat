@@ -222,18 +222,27 @@ export interface ApportsPoint {
   apports: number;
 }
 
+/** Point de la courbe en couches de l'accueil : les trois parts des apports,
+ *  cumulées depuis le début de la période (départ + epargne + pret + ajoutes
+ *  = apports). */
+export interface LayeredPoint extends ApportsPoint {
+  epargne: number;
+  pret: number;
+  ajoutes: number;
+}
+
 /**
  * Couche « Apports » sous la courbe de valeur, alignée sur les dates de
  * `history` dans [from, to] (plus un point à `from` s'il n'y en a pas). La
  * bande entre les deux est la valorisation. Linéaire en nombre de points.
  */
-export function apportsSeries(data: Data, from: string, to: string, today = todayLocalIso()): ApportsPoint[] {
+export function apportsSeries(data: Data, from: string, to: string, today = todayLocalIso()): LayeredPoint[] {
   const dates = data.history.filter((p) => p.date > from && p.date <= to).map((p) => p.date);
   dates.unshift(from);
   const start = valueAt(data.history, from);
 
   // Flux ponctuels : versements et premiers soldes des comptes ajoutés.
-  const events: { date: string; amount: number }[] = [];
+  const events: { date: string; amount: number; kind: "epargne" | "ajoutes" }[] = [];
   for (const acc of data.accounts) {
     const s = data.account_history[acc.id];
     if (!s?.length) continue;
@@ -244,10 +253,10 @@ export function apportsSeries(data: Data, from: string, to: string, today = toda
       if (e.account_id !== acc.id) continue;
       // Un versement d'avant l'entrée du compte dans la courbe est daté de cette entrée : sinon la
       // bande des apports devance la valeur du compte.
-      if (e.date > from && e.date <= to) events.push({ date: added && e.date < first ? first : e.date, amount: e.contribution });
+      if (e.date > from && e.date <= to) events.push({ date: added && e.date < first ? first : e.date, amount: e.contribution, kind: "epargne" });
       if (added && e.date > from && e.date <= first) preStart += e.contribution;
     }
-    if (added) events.push({ date: first, amount: s[0].total - preStart });
+    if (added) events.push({ date: first, amount: s[0].total - preStart, kind: "ajoutes" });
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -263,16 +272,29 @@ export function apportsSeries(data: Data, from: string, to: string, today = toda
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
   let i = 0;
-  let cum = 0;
+  const cum = { epargne: 0, ajoutes: 0 };
   return dates.map((date) => {
-    while (i < events.length && events[i].date <= date) cum += events[i++].amount;
-    let fromProps = 0;
+    while (i < events.length && events[i].date <= date) {
+      cum[events[i].kind] += events[i].amount;
+      i++;
+    }
+    let pret = 0;
+    let propsAdded = 0;
     for (const { p, curve, base, addedOn } of props) {
       if (addedOn && date < addedOn) continue;
       const now = curve.at(date)!;
-      fromProps += p.share * repaidBetween(base, now) + (addedOn ? p.share * netOf(base) : 0);
+      pret += p.share * repaidBetween(base, now);
+      if (addedOn) propsAdded += p.share * netOf(base);
     }
-    return { date, value: valueAt(data.history, date), apports: start + cum + fromProps };
+    const ajoutes = cum.ajoutes + propsAdded;
+    return {
+      date,
+      value: valueAt(data.history, date),
+      apports: start + cum.epargne + pret + ajoutes,
+      epargne: cum.epargne,
+      pret,
+      ajoutes,
+    };
   });
 }
 

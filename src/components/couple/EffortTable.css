@@ -5,7 +5,7 @@
 .effort-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .effort-table th,
 .effort-table td {
@@ -40,7 +40,7 @@
 .effort-pct {
   display: block;
   margin-top: 2px;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   font-weight: var(--fw-regular);
   color: var(--text-tertiary);
   white-space: normal;

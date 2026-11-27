@@ -8,12 +8,12 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-s);
   font-weight: var(--fw-strong);
   line-height: 1;
 }
-.scope-av-22 { width: 22px; height: 22px; font-size: 10px; }
-.scope-av-40 { width: 40px; height: 40px; font-size: 15px; }
+.scope-av-22 { width: 22px; height: 22px; font-size: var(--fs-s); }
+.scope-av-40 { width: 40px; height: 40px; font-size: var(--fs-m); }
 .scope-av-solid { background: var(--violet); color: var(--violet-on); }
 .scope-av-soft {
   background: var(--violet-soft-bg);
@@ -60,7 +60,7 @@
 .sb-scope-text { min-width: 0; flex: 1; }
 .sb-scope-text b {
   display: block;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   color: var(--text-bright);
   line-height: 1.25;
@@ -70,7 +70,7 @@
 }
 .sb-scope-text small {
   display: block;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
   line-height: 1.3;
   white-space: nowrap;
@@ -98,11 +98,11 @@
 .scope-title {
   padding: 8px 10px 6px;
   font-family: var(--font-num);
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--text-tertiary);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
 }
 
 .scope-item {
@@ -132,11 +132,11 @@
   text-overflow: ellipsis;
   font-weight: var(--fw-strong);
   color: var(--text-bright);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.3;
 }
-.scope-item-text small { display: block; color: var(--text-tertiary); font-size: var(--fs-2); }
-.scope-item .scope-item-net { margin-left: auto; font-size: var(--fs-2); color: var(--text-secondary); }
+.scope-item-text small { display: block; color: var(--text-tertiary); font-size: var(--fs-s); }
+.scope-item .scope-item-net { margin-left: auto; font-size: var(--fs-s); color: var(--text-secondary); }
 .scope-item-check { color: var(--violet); margin-left: 6px; flex: none; }
 /* Sur l'option active (violet pâle), le tertiaire tombe à 3,8:1 en sombre. */
 .scope-item-on .scope-item-text small,
@@ -156,7 +156,7 @@
   background: none;
   color: var(--text-secondary);
   font: inherit;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   text-align: left;
   cursor: pointer;
   transition: var(--t-interactive);
@@ -182,11 +182,11 @@
   background: var(--bg-card);
   color: var(--text-bright);
   font: inherit;
-  font-size: 16px; /* 16 px : pas de zoom automatique de Safari iOS au focus */
+  font-size: var(--fs-input-touch); /* 16 px : pas de zoom automatique de Safari iOS au focus */
 }
 .scope-add-input:focus { outline: 2px solid var(--violet); outline-offset: 0; border-color: transparent; }
 .scope-add-ok { height: 40px; }
-.scope-add-error { width: 100%; margin: 0; color: var(--amber); font-size: var(--fs-2); }
+.scope-add-error { width: 100%; margin: 0; color: var(--amber); font-size: var(--fs-s); }
 
 /* ─── Pilule mobile et feuille ─────────────────────────────────────────── */
 .scope-pill {
@@ -201,7 +201,7 @@
   box-shadow: var(--shadow-card);
   color: var(--text-bright);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   cursor: pointer;
   max-width: 62vw;
@@ -213,7 +213,7 @@
 
 .scope-sheet { --stack-ring: var(--bg-card); padding-bottom: 8px; }
 .scope-sheet-title {
-  font-size: 20px;
+  font-size: var(--fs-l);
   font-weight: var(--fw-strong);
   color: var(--text-bright);
   padding: 4px 8px 12px;
@@ -221,8 +221,8 @@
 }
 .scope-sheet .scope-item { padding: 12px; min-height: 60px; }
 /* Feuille du téléphone : « Foyer Camille & Sam » va à la ligne plutôt que d'être coupé. */
-.scope-sheet .scope-item-text b { font-size: var(--fs-4); white-space: normal; }
-.scope-sheet .scope-item-text small { font-size: var(--fs-3); }
-.scope-sheet .scope-item .scope-item-net { font-size: var(--fs-3); }
-.scope-sheet .scope-act { height: 52px; font-size: var(--fs-4); }
+.scope-sheet .scope-item-text b { font-size: var(--fs-m); white-space: normal; }
+.scope-sheet .scope-item-text small { font-size: var(--fs-m); }
+.scope-sheet .scope-item .scope-item-net { font-size: var(--fs-m); }
+.scope-sheet .scope-act { height: 52px; font-size: var(--fs-m); }
 .scope-sheet .scope-act .shell-ic { width: 22px; height: 22px; }

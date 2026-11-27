@@ -4,7 +4,7 @@
   padding: 14px var(--sp-4);
   border-radius: calc(var(--r-control) + 4px);
   background: var(--violet-soft-bg);
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.45;
   color: var(--text-primary);
 }

@@ -31,8 +31,8 @@
   min-height: 44px;
   padding-top: 2px;
   color: var(--text-tertiary);
-  font-size: 11px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-regular);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -52,6 +52,13 @@
   color: var(--cta-on);
   box-shadow: 0 10px 22px -8px rgba(91, 33, 182, 0.6), 0 0 0 4px var(--bg-primary);
 }
+/* Journal : le bloc du Point y est transparent (filets), mais ce bouton flotte
+   au-dessus du contenu qui défile : fond plein, à l'encre. */
+:root[data-style="journal"] .tab-fab {
+  background: var(--accent);
+  color: var(--accent-on);
+  box-shadow: 0 0 0 4px var(--bg-primary);
+}
 .tab-fab-badge {
   position: absolute;
   top: -5px;
@@ -65,8 +72,8 @@
   background: var(--bg-card);
   color: var(--violet);
   font-family: var(--font-num);
-  font-size: 10px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   box-shadow: 0 0 0 1.5px var(--violet-soft-border);
 }
 
@@ -89,7 +96,7 @@
   background: var(--violet);
   color: var(--cta-on);
   font-family: var(--font-num);
-  font-size: 10px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   box-shadow: 0 0 0 2px var(--bg-card);
 }

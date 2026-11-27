@@ -5,19 +5,19 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   font-weight: var(--fw-strong);
   line-height: 1;
 }
 .ui-av--22 {
   width: 22px;
   height: 22px;
-  font-size: 10px;
+  font-size: var(--fs-s);
 }
 .ui-av--40 {
   width: 40px;
   height: 40px;
-  font-size: 15px;
+  font-size: var(--fs-m);
 }
 .ui-av--solid {
   background: var(--violet);

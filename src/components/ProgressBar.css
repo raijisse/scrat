@@ -52,7 +52,7 @@
   flex: 0 0 auto;
   min-width: 5.5em;
   text-align: right;
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   font-weight: var(--fw-strong);
   color: var(--text-secondary);
 }

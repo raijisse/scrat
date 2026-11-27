@@ -6,8 +6,8 @@
   height: 26px;
   padding: 0 10px;
   border-radius: var(--r-pill);
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   line-height: 1;
   white-space: nowrap;
   vertical-align: middle;
@@ -19,7 +19,7 @@
 .ui-chip--lg {
   height: 30px;
   padding: 0 12px;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
 }
 .ui-chip--num {
   font-family: var(--font-num);
@@ -64,8 +64,8 @@
   padding: 0 7px;
   border-radius: var(--r-pill);
   font-family: var(--font-num);
-  font-size: var(--fs-1);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
   letter-spacing: 0;
   line-height: 1;
 }

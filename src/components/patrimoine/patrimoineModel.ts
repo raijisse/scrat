@@ -283,17 +283,17 @@ export function buildPatrimoine(data: PatrimoineData, o: Options): PatrimoineVie
   for (const l of accountLines) {
     const a = l.account;
     const lines = data.portfolios[a.id]?.lines ?? [];
-    const byClass = new Map<AssetClass, { value: number; tickers: string[] }>();
+    const byClass = new Map<AssetClass, { value: number }>();
     for (const line of lines) {
       const cls = line.position.asset_class ?? "stocks";
-      const cur = byClass.get(cls) ?? { value: 0, tickers: [] };
+      const cur = byClass.get(cls) ?? { value: 0 };
       cur.value += line.market_value ?? line.position.shares * line.position.avg_cost;
-      cur.tickers.push(line.position.ticker);
       byClass.set(cls, cur);
     }
     const titles = [...byClass.values()].reduce((t, c) => t + c.value, 0);
     for (const [cls, c] of byClass) {
-      push(cls, { kind: "piece", id: `${a.id}#${cls}`, targetId: a.id, target: "account", label: a.label, sub: c.tickers.join(", "), ownerId: l.ownerId, balance: c.value });
+      // Pas les positions en sous-titre : la fiche du compte les détaille.
+      push(cls, { kind: "piece", id: `${a.id}#${cls}`, targetId: a.id, target: "account", label: a.label, sub: "", ownerId: l.ownerId, balance: c.value });
     }
     const cash = l.balance - titles;
     push(cashClass(a) ?? "unclassified", {

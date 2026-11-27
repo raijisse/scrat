@@ -9,6 +9,7 @@ import { chooseDesktopBoot } from "./utils/desktopBoot";
 import { ServerSetup } from "./components/ServerSetup";
 import { LoginScreen } from "./components/LoginScreen";
 import { initTheme } from "./utils/theme";
+import { applyStyle, getStoredStyle } from "./utils/appearance";
 import App from "./App";
 import { IS_DEMO } from "./demo/mode";
 import "./styles.css";
@@ -105,6 +106,7 @@ function mount() {
 function mountLogin(error?: string) {
   // Le choix déjà fait dans l'app s'il existe, sinon le système (« auto »).
   initTheme();
+  applyStyle(getStoredStyle());
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <LoginScreen

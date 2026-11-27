@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { axisLabel, chartGeometry, nearestIndex, niceStep, timeTicks, yScale } from "../apportsGeometry";
+import { axisLabel, chartGeometry, layerGeometry, nearestIndex, niceStep, spreadLabels, timeTicks, yScale } from "../apportsGeometry";
 
 describe("axe des montants", () => {
   it("pas ronds", () => {
@@ -86,5 +86,59 @@ describe("chartGeometry", () => {
     expect(nearestIndex([0, 50, 100], 20)).toBe(0);
     expect(nearestIndex([0, 50, 100], 30)).toBe(1);
     expect(nearestIndex([0, 50, 100], 400)).toBe(2);
+  });
+});
+
+describe("couches de l'accueil", () => {
+  // Départ 100 ; +30 versés le 3, +20 de prêt remboursé le 5, +40 de compte ajouté le 5.
+  const series = [
+    { date: "2026-01-01", value: 100, apports: 100, epargne: 0, pret: 0, ajoutes: 0 },
+    { date: "2026-01-03", value: 135, apports: 130, epargne: 30, pret: 0, ajoutes: 0 },
+    { date: "2026-01-05", value: 200, apports: 190, epargne: 30, pret: 20, ajoutes: 40 },
+  ];
+  const box = { width: 108, height: 100, inset: 8, top: 10 };
+
+  it("chaque couche est une aire fermée entre deux escaliers, empilées dans l'ordre", () => {
+    const g = chartGeometry(series, box)!;
+    const l = layerGeometry(series, g, box.height)!;
+    for (const d of [l.base, l.epargne, l.pret, l.ajoutes]) expect(d).toMatch(/^M.* Z$/);
+    // Au dernier point : départ < épargne < prêt < ajoutés (y décroissant vers le haut).
+    const e = l.ends;
+    expect(e.epargne.bottom).toBeCloseTo(g.yOf(100), 6);
+    expect(e.epargne.top).toBeCloseTo(g.yOf(130), 6);
+    expect(e.pret.top).toBeCloseTo(g.yOf(150), 6);
+    expect(e.ajoutes.top).toBeCloseTo(g.yOf(190), 6);
+    expect(e.valorisation.top).toBeCloseTo(g.yOf(200), 6);
+    expect(l.yStart).toBeCloseTo(g.yOf(100), 6);
+  });
+
+  it("l'échelle couvre le départ et chaque frontière", () => {
+    const dip = [
+      { date: "2026-01-01", value: 100, apports: 100, epargne: 0, pret: 0, ajoutes: 0 },
+      { date: "2026-01-05", value: 60, apports: 60, epargne: -40, pret: 0, ajoutes: 0 },
+    ];
+    const g = chartGeometry(dip, box)!;
+    expect(g.scale.lo).toBeLessThanOrEqual(60);
+    expect(g.scale.hi).toBeGreaterThanOrEqual(100);
+  });
+
+  it("sans couches (fiche compte), pas de géométrie de couches", () => {
+    const plain = series.map(({ date, value, apports }) => ({ date, value, apports }));
+    expect(layerGeometry(plain, chartGeometry(plain, box)!, box.height)).toBeNull();
+  });
+});
+
+describe("spreadLabels — libellés de couches sans chevauchement", () => {
+  it("garde les positions qui ne se gênent pas", () => {
+    expect(spreadLabels([10, 50, 90], 14, 0, 100)).toEqual([10, 50, 90]);
+  });
+  it("écarte les libellés trop proches, dans l'ordre, sans sortir du cadre", () => {
+    const out = spreadLabels([50, 52, 54], 14, 0, 100);
+    expect(out[1] - out[0]).toBeGreaterThanOrEqual(14);
+    expect(out[2] - out[1]).toBeGreaterThanOrEqual(14);
+    expect(out[2]).toBeLessThanOrEqual(100);
+    const low = spreadLabels([95, 97, 99], 14, 0, 100);
+    expect(low[2]).toBeLessThanOrEqual(100);
+    expect(low[1] - low[0]).toBeGreaterThanOrEqual(14);
   });
 });

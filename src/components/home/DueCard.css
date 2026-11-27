@@ -38,8 +38,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: var(--fs-4);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .due-title > span {
@@ -52,7 +52,7 @@
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--ls-num);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .due-detail > span {
@@ -73,7 +73,7 @@
 
 .due-amount {
   grid-area: amount;
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   color: var(--text-bright);
   white-space: nowrap;
 }
@@ -107,8 +107,12 @@
   margin-top: var(--sp-3);
 }
 
-/* Téléphone : le montant reste à droite du compte, les gestes passent dessous. */
-@media (max-width: 599px) {
+/* Carte étroite (téléphone, ou demi-colonne de l'accueil) : le montant reste
+   à droite du compte, les gestes passent dessous. */
+.due-card {
+  container-type: inline-size;
+}
+@container (max-width: 620px) {
   .due-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "title amount" "detail detail" "actions actions" "edit edit";

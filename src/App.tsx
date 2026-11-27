@@ -10,6 +10,7 @@ import { ComptesDetailPage } from "./pages/ComptesDetailPage";
 import { PatrimoinePage } from "./pages/PatrimoinePage";
 import { PropertyDetailPage } from "./pages/PropertyDetailPage";
 import { FiscalitePage } from "./pages/FiscalitePage";
+import { AbonnementsPage } from "./pages/AbonnementsPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
 import { FaireLePointPage } from "./pages/FaireLePointPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -20,7 +21,7 @@ import { CoinCelebration } from "./components/CoinCelebration";
 import { MilestoneToast } from "./components/MilestoneToast";
 import { NewYearBanner } from "./components/NewYearBanner";
 import { initTheme } from "./utils/theme";
-import { applyScale, getStoredScale } from "./utils/appearance";
+import { applyScale, applyStyle, getStoredScale, getStoredStyle } from "./utils/appearance";
 import { PrivacyProvider } from "./PrivacyContext";
 import { PerfUnitProvider } from "./PerfUnitContext";
 import { OnboardingGate } from "./components/OnboardingGate";
@@ -37,6 +38,7 @@ const Router = IS_DEMO ? HashRouter : BrowserRouter;
 // est « auto » : il suit le système, en direct, comme l'écran de connexion qui
 // le précède — un iPhone en sombre ne repasse plus en clair une fois connecté.
 initTheme();
+applyStyle(getStoredStyle());
 applyScale(getStoredScale());
 
 function AppOverlays() {
@@ -82,6 +84,7 @@ export function AppRoutes() {
         <Route path="/patrimoine/:accountId" element={<AccountRoute foyerReady><ComptesDetailPage /></AccountRoute>} />
         <Route path="/point" element={<FaireLePointPage />} />
         <Route path="/fiscalite" element={<FiscalitePage />} />
+        <Route path="/abonnements" element={<AbonnementsPage />} />
         <Route path="/objectifs" element={<ObjectifsPage />} />
         <Route path="/reglages" element={<SettingsPage />} />
         <Route path="/bilan/:annee" element={<BilanPage />} />

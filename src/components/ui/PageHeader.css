@@ -21,7 +21,7 @@
 }
 .ui-ph-title {
   margin-top: 6px;
-  font-size: var(--fs-6);
+  font-size: var(--fs-xl);
   font-weight: var(--fw-strong);
   line-height: 1.15;
   letter-spacing: -0.015em;
@@ -48,7 +48,7 @@
   align-items: center;
   gap: 6px;
   list-style: none;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   color: var(--text-tertiary);
 }
 .ui-crumbs a {
@@ -74,7 +74,7 @@
     margin-bottom: var(--sp-5);
   }
   .ui-ph-title {
-    font-size: var(--fs-5);
+    font-size: var(--fs-l);
   }
   .ui-ph-actions {
     justify-content: flex-start;

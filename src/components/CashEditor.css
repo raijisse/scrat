@@ -2,15 +2,15 @@
 .cash-editor-head { display: flex; align-items: center; gap: 8px; }
 .cash-editor-value { margin-left: auto; }
 .cash-editor-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.cash-editor-actions button { font-size: 11px; min-height: 26px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.cash-editor-actions button { font-size: var(--fs-s); min-height: 26px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
 .cash-editor-actions button:hover { color: var(--violet); border-color: var(--violet); }
 .cash-editor-correct { margin-left: auto; }
 .cash-editor-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.cash-editor-divmode { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 13px; }
+.cash-editor-divmode { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: var(--fs-m); }
 .cash-editor-divmode input[type="radio"] { accent-color: var(--violet); }
 .cash-editor-buttons { display: flex; gap: 8px; }
 
-.cash-editor-deductible { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.cash-editor-deductible { display: flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--text-secondary); }
 .cash-editor-deductible input { accent-color: var(--violet); }
 
 /* Au doigt, ces quatre commandes (versement, retrait, dividende, corriger) sont
@@ -24,6 +24,6 @@
 }
 
 .cash-editor-error {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--red);
 }

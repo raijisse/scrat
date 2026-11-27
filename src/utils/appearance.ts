@@ -1,8 +1,8 @@
 /* Réglages d'apparence propres à l'appareil (localStorage).
-   Plus de choix de police : la charte « Nuit Instrument » fixe Instrument Sans +
-   Martian Mono, auto-hébergées. Le sélecteur posait une police jamais chargée et
-   faisait retomber tout le texte sur Helvetica ; l'ancienne clé `scrat-font`
-   est simplement ignorée. */
+   Pas de choix de police libre : le sélecteur d'avant posait une police jamais
+   chargée et faisait retomber tout le texte sur Helvetica ; l'ancienne clé
+   `scrat-font` est simplement ignorée. Les polices viennent du STYLE, un jeu
+   fermé de trois, toutes auto-hébergées. */
 export type UiScale = "compact" | "normal" | "grand";
 
 export const SCALE_KEY = "scrat-ui-scale";
@@ -41,4 +41,28 @@ export function applyScale(scale: UiScale): void {
 export function uiZoom(): number {
   const z = parseFloat(document.documentElement.style.getPropertyValue("--ui-zoom"));
   return z > 0 ? z : 1;
+}
+
+/* Style : un axe à part du thème clair/sombre. Un attribut `data-style` sur
+   <html> change les variables de police, de taille et de surface (styles.css) ;
+   aucun composant ne sait quel style est actif.
+   - Classique : Instrument Sans pour le texte, Martian Mono pour les chiffres.
+   - Épuré : tout en Instrument Sans.
+   - Journal : tout en Instrument Serif, filets au lieu de cartes. */
+export type UiStyle = "classique" | "epure" | "journal";
+
+export const STYLE_KEY = "scrat-style";
+export const STYLE_ORDER: UiStyle[] = ["classique", "epure", "journal"];
+export const STYLE_LABELS: Record<UiStyle, string> = { classique: "Classique", epure: "Épuré", journal: "Journal" };
+
+export function getStoredStyle(): UiStyle {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(STYLE_KEY); } catch { return "classique"; }
+  return STYLE_ORDER.includes(raw as UiStyle) ? (raw as UiStyle) : "classique";
+}
+export function setStoredStyle(style: UiStyle): void {
+  try { localStorage.setItem(STYLE_KEY, style); } catch { /* stockage indisponible */ }
+}
+export function applyStyle(style: UiStyle): void {
+  document.documentElement.setAttribute("data-style", style);
 }

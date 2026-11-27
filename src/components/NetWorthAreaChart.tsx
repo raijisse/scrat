@@ -226,7 +226,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             tickFormatter={yAxisTick(hidden)}
             // Étiquettes posées AU-DESSUS de leur repère : centrée sur la ligne du bas,
             // « 145 k » chevauchait la dernière date de l'axe X (« nov. 2031 »).
-            tick={hidden ? false : { fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)", dy: -7 }}
+            tick={hidden ? false : { fill: "var(--text-tertiary)", fontSize: "var(--fs-s)", fontFamily: "var(--font-num)", dy: -7 }}
             tickLine={false}
             axisLine={false}
             width={52}
@@ -246,7 +246,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
             domain={["dataMin", "dataMax"]}
             hide={background}
             tickFormatter={fmtTick}
-            tick={{ fill: "var(--text-tertiary)", fontSize: 11, fontFamily: "var(--font-num)" }}
+            tick={{ fill: "var(--text-tertiary)", fontSize: "var(--fs-s)", fontFamily: "var(--font-num)" }}
             tickLine={false}
             axisLine={false}
             minTickGap={48}

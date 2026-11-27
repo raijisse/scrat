@@ -1,3 +1,4 @@
+import type React from "react";
 import { useMoney } from "../utils/money";
 import { usePrivacy } from "../PrivacyContext";
 import "./Money.css";
@@ -35,7 +36,33 @@ interface Props {
   decimals?: number;
   /** « 330 k€ » au-delà de 10 000 (cf. useMoney). */
   compact?: boolean;
+  /** Compteur à rouleaux : chaque chiffre roule jusqu'à sa nouvelle valeur
+   *  (héros de l'accueil, lecture au doigt de la courbe). */
+  roll?: boolean;
 }
+
+/** Les chiffres en colonnes 0-9, clés comptées depuis la droite : quand le
+ *  nombre de chiffres change, les unités restent la même colonne. Le reste
+ *  (espaces, signe, virgule) passe tel quel. */
+function Rolling({ text }: { text: string }) {
+  const chars = [...text];
+  return (
+    <span className="odo" aria-hidden="true">
+      {chars.map((c, i) => {
+        const key = chars.length - i;
+        if (!/\d/.test(c)) return <span key={`s${key}`} className="odo-s">{c}</span>;
+        return (
+          <span key={`d${key}`} className="odo-d" style={{ "--d": c } as React.CSSProperties}>
+            <span className="odo-strip">
+              {DIGITS.map((d) => <i key={d}>{d}</i>)}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /** Sépare le symbole monétaire final du reste. « 54 645 € » → ["54 645", "€"]. */
 export function splitCurrency(formatted: string): [string, string | null] {
@@ -55,7 +82,7 @@ function toneOf(tone: MoneyTone | undefined, value: number, decimals: number, hi
   return value > 0 ? "pos" : "neg";
 }
 
-export function Money({ value, currency = "EUR", className, size, tone, signed, decimals = 0, compact }: Props) {
+export function Money({ value, currency = "EUR", className, size, tone, signed, decimals = 0, compact, roll }: Props) {
   const money = useMoney();
   const { hidden } = usePrivacy();
   const [amount, symbol] = splitCurrency(money(value, currency, { decimals, signed, compact }));
@@ -63,7 +90,14 @@ export function Money({ value, currency = "EUR", className, size, tone, signed, 
   const classes = ["num", size && `money-${size}`, t && `money-${t}`, className].filter(Boolean).join(" ");
   return (
     <span className={classes}>
-      {amount}
+      {roll && !hidden ? (
+        <>
+          <Rolling text={amount} />
+          <span className="odo-text">{amount}</span>
+        </>
+      ) : (
+        amount
+      )}
       {symbol && <span className="cur">{symbol}</span>}
     </span>
   );

@@ -7,17 +7,16 @@ import type { PerModel, ShareRow } from "./fiscalModel";
 
 const SEQ: BarKind[] = ["seq-3", "seq-5", "seq-2", "seq-6", "seq-4", "seq-1"];
 
-/** Parts du foyer : qui détient quoi (vue foyer). */
+/** Parts du foyer : qui détient quoi (vue foyer). Le versé de l'année vit
+ *  dans Objectifs, par personne. */
 export function HouseholdSharesCard({
   rows,
   propertyLabel,
-  year,
   currency,
   className,
 }: {
   rows: ShareRow[];
   propertyLabel: string;
-  year: string;
   currency: string;
   className?: string;
 }) {
@@ -27,7 +26,6 @@ export function HouseholdSharesCard({
     { label: "Épargne et placements", value: (r) => r.savings },
     ...(hasProperty ? [{ label: propertyLabel, value: (r: ShareRow) => r.property }] : []),
     { label: "Patrimoine", strong: true, value: (r) => r.net },
-    { label: `Versé en ${year}`, value: (r) => r.versedYear },
     ...(hasIncome ? [{ label: "Revenu imposable déclaré", value: (r: ShareRow) => r.income }] : []),
   ];
   const pair = rows.length === 2;
@@ -136,9 +134,6 @@ export function FoyerSummaryCard({
             label: "TMI",
             value: per?.tmi != null ? <span className="num">{fmtPct(per.tmi, { ratio: true, decimals: 0 })}</span> : "à calculer",
           },
-          ...(household.declarants.length > 1 && !separate
-            ? [{ label: "Plafonds PER mutualisés", value: household.mutualize_ceilings ? "oui" : "non" }]
-            : []),
         ]}
       />
       {onShowFoyer && (

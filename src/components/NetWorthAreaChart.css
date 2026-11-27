@@ -28,7 +28,7 @@
   align-items: center;
   justify-content: center;
   height: 80px;
-  font-size: 0.8rem;
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 
@@ -43,14 +43,14 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-control);
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   font-family: inherit;
   box-shadow: var(--shadow-float);
 }
 
 .nwchart-tooltip-label {
   color: var(--text-tertiary);
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
 }
 
 .nwchart-tooltip-value {
@@ -59,7 +59,7 @@
   letter-spacing: -0.06em;
   word-spacing: -0.14em;
   color: var(--text-bright);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 /* ── PeriodTabs ── */
@@ -85,9 +85,9 @@
   border-radius: 6px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--fs-s);
   font-family: inherit;
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   cursor: pointer;
   transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
 }
@@ -100,7 +100,7 @@
 .period-tabs button.on {
   background: var(--violet);
   color: var(--violet-on);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 /* Onglet borné par l'historique : en retrait par la rampe de texte et non

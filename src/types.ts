@@ -594,6 +594,65 @@ export interface DashboardData {
   /** Zones géographiques saisies, par ticker (format 5) ; un ticker absent suit
    *  la table par défaut (utils/tickerGeo). Absent des caches et serveurs antérieurs. */
   ticker_zones?: Record<string, ZoneWeight[]>;
+  /** Abonnements de consommation (format 8). Absent des caches et serveurs antérieurs. */
+  subscriptions?: Subscription[];
+  /** Projets (format 9). Absent des caches et serveurs antérieurs. */
+  projects?: Project[];
+  /** Réserve de précaution du profil (format 9) ; somme des profils en foyer. */
+  project_reserve?: number;
+}
+
+// ─── Projets (src-tauri/src/storage/project_ops.rs) ──────────────────────────
+
+/** Une somme à sortir à une date. Ni un compte ni une poche : Scrat dit si
+ *  l'argent sera là, net d'impôt, et d'où le prendre. */
+export interface Project {
+  id: string;
+  label: string;
+  /** Montant à sortir, net d'impôt. */
+  amount: number;
+  /** « AAAA-MM ». */
+  month: string;
+  /** Payé à deux plutôt que par ce profil seul. */
+  shared: boolean;
+  /** Reste dans le patrimoine (un apport devient un bien) plutôt que dépensé. */
+  keeps_value: boolean;
+  modified_at: string;
+}
+
+/** Ce que l'utilisateur saisit (`POST` et `PUT /api/projects/{profile}`). */
+export interface ProjectFields {
+  label: string;
+  amount: number;
+  month: string;
+  shared: boolean;
+  keeps_value: boolean;
+}
+
+// ─── Abonnements de consommation (src-tauri/src/storage/subscription_ops.rs) ─
+
+/** Saisi une fois pour en voir le coût. `debit_date` : un jour de prélèvement,
+ *  qui donne le jour du mois (et le mois, s'il n'est pas mensuel). */
+export interface Subscription {
+  id: string;
+  label: string;
+  /** Montant d'un prélèvement. */
+  amount: number;
+  /** Un prélèvement tous les 1, 2, 3, 6 ou 12 mois. */
+  every_months: number;
+  debit_date: string;
+  /** Payé à deux (compte joint). */
+  shared: boolean;
+  modified_at: string;
+}
+
+/** Ce que l'utilisateur saisit (`POST` et `PUT /api/subscriptions/{profile}`). */
+export interface SubscriptionFields {
+  label: string;
+  amount: number;
+  every_months: number;
+  debit_date: string;
+  shared: boolean;
 }
 
 // ─── Versements programmés (src-tauri/src/plans.rs) ──────────────────────────

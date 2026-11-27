@@ -1,8 +1,8 @@
 /* Un montant dans une phrase : la mono est plus large que le texte, on la
    ramène à 0,9 em pour que la ligne garde sa couleur typographique. */
 .ui-rich-num {
-  font-size: 0.9em;
-  font-weight: var(--fw-medium);
+  font-size: inherit;
+  font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .ui-rich-num.money-pos {
@@ -13,26 +13,26 @@
 }
 
 .ui-narrative {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   line-height: 1.4;
   letter-spacing: -0.01em;
   color: var(--text-bright);
   text-wrap: pretty;
 }
 .ui-narrative--md {
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
 }
 .ui-narrative--lg {
-  font-size: var(--fs-6);
+  font-size: var(--fs-xl);
   line-height: 1.25;
   letter-spacing: -0.015em;
 }
 .ui-narrative .ui-rich-num {
-  font-size: 0.86em;
+  font-size: inherit;
 }
 
 @media (max-width: 599px) {
   .ui-narrative--lg {
-    font-size: 23px;
+    font-size: var(--fs-l);
   }
 }

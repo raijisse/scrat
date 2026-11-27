@@ -127,6 +127,8 @@ function prefixPart({ profileId, data }: ProfilePart): DashboardData {
     operations: (data.operations ?? []).map((o) => prefixOperation(o, p)),
     loans: (data.loans ?? []).map((l) => prefixLoan(l, p)),
     plans: (data.plans ?? []).map((x) => ({ ...x, id: p(x.id), account_id: p(x.account_id), ...(x.position_id ? { position_id: p(x.position_id) } : {}) })),
+    subscriptions: (data.subscriptions ?? []).map((s) => ({ ...s, id: p(s.id) })),
+    projects: (data.projects ?? []).map((x) => ({ ...x, id: p(x.id) })),
     // zones par profil : la clé « profil:ticker » garde celles de chacun
     ticker_zones: prefixKeys(profileId, data.ticker_zones ?? {}),
     due_occurrences: (data.due_occurrences ?? []).map((o) => ({
@@ -269,6 +271,9 @@ export function mergeProfiles(parts: ProfilePart[]): MergeResult {
       operations: cat((d) => d.operations ?? []),
       loans: cat((d) => d.loans ?? []),
       plans: cat((d) => d.plans ?? []),
+      subscriptions: cat((d) => d.subscriptions ?? []),
+      projects: cat((d) => d.projects ?? []),
+      project_reserve: ds.reduce((t, d) => t + (d.project_reserve ?? 0), 0),
       ticker_zones: merge((d) => d.ticker_zones ?? {}),
       due_occurrences: cat((d) => d.due_occurrences ?? []).sort((a, b) => a.date.localeCompare(b.date)),
       envelope_summaries: cat((d) => d.envelope_summaries),

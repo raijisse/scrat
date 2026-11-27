@@ -26,19 +26,32 @@ describe("ApportsChart", () => {
   const series = apportsSeries(foyer, "2026-01-01", TODAY);
   const events = [{ date: "2026-01-03", label: "3 janv. : LDDS et LEP ajoutés (comptés en apports)" }];
 
-  it("trace valeur, escalier des apports, bandes et annotation ; axe Y lisible", () => {
+  it("trace la valeur sur les trois couches d'apports, la bande de valorisation et l'annotation ; axe Y lisible", () => {
     const { container } = render(<ApportsChart series={series} events={events} />);
     expect(container.querySelector(".apc-value-line")).not.toBeNull();
-    expect(container.querySelector(".apc-apports-line")?.getAttribute("d")).toMatch(/^M/);
+    for (const layer of ["base", "epargne", "pret", "ajoutes"]) {
+      expect(container.querySelector(`.apc-l-${layer}`)?.getAttribute("d")).toMatch(/^M.* Z$/);
+    }
     expect(container.querySelector(".apc-band-gain")?.getAttribute("clip-path")).toMatch(/^url\(#/);
     expect(container.querySelector(".apc-ev-label")?.textContent).toMatch(/LDDS et LEP ajoutés/);
+    const names = [...container.querySelectorAll(".apc-lab")].map((t) => t.textContent);
+    expect(names).toEqual(expect.arrayContaining(["Épargne versée", "Prêt remboursé", "Comptes ajoutés", "Valorisation"]));
+    expect(norm(container.querySelector(".apc-start")?.textContent)).toMatch(/^1er janv\. 2026 · \d/);
     const ys = [...container.querySelectorAll(".apc-y")].map((t) => norm(t.textContent));
-    expect(ys).toContain("220 k");
+    expect(ys.some((y) => /^\d+ k$/.test(y))).toBe(true);
   });
 
-  it("téléphone : pas d'annotation, légende courte", () => {
+  it("téléphone : ni annotation, ni noms de couches, ni légende (la barre du héros la porte)", () => {
     const { container } = render(<ApportsChart series={series} events={events} compact height={170} />);
     expect(container.querySelector(".apc-ev-label")).toBeNull();
+    expect(container.querySelector(".apc-lab")).toBeNull();
+    expect(container.querySelector(".apc-legend")).toBeNull();
+  });
+
+  it("série sans couches : l'escalier des apports et sa légende", () => {
+    const plain = series.map(({ date, value, apports }) => ({ date, value, apports }));
+    const { container } = render(<ApportsChart series={plain} compact height={170} />);
+    expect(container.querySelector(".apc-apports-line")?.getAttribute("d")).toMatch(/^M/);
     expect(within(container.querySelector(".apc-legend") as HTMLElement).getByText("Apports")).toBeInTheDocument();
   });
 
@@ -101,16 +114,24 @@ describe("GrowthBreakdown", () => {
 
 describe("PointCta", () => {
   const summary = { month: "novembre", accounts: 0, properties: 0, total: 0 };
-  it("point du mois fait : plus de bouton, le prochain rendez-vous", () => {
-    render(
+  it("point du mois fait : la carte disparaît (rien à faire, rien à dire)", () => {
+    const { container } = render(
       <MemoryRouter>
         <PointCta summary={summary} names={["Camille"]} today={TODAY} />
       </MemoryRouter>,
     );
-    // Le mois avec son année ; plus d'eyebrow « Rituel mensuel ».
-    expect(screen.getByRole("heading", { name: "Point de novembre 2026 fait" })).toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("relevés à faire : le titre avec l'année, le compte et le bouton", () => {
+    render(
+      <MemoryRouter>
+        <PointCta summary={{ ...summary, accounts: 2, total: 2 }} names={["Camille"]} today={TODAY} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { name: "Point de novembre 2026" })).toBeInTheDocument();
     expect(screen.queryByText(/Rituel mensuel/i)).toBeNull();
-    expect(screen.getByText(/Prochain point début décembre 2026/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Commencer/ })).toBeNull();
+    expect(screen.getByText("2 relevés à faire")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Commencer/ })).toBeInTheDocument();
   });
 });

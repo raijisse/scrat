@@ -70,6 +70,12 @@ pub struct DashboardData {
     pub due_occurrences: Vec<crate::plans::DueOccurrence>,
     /// Zones géographiques saisies, par ticker (le reste suit la table du front).
     pub ticker_zones: std::collections::BTreeMap<String, Vec<crate::storage::ZoneWeight>>,
+    /// Abonnements de consommation du profil, dans l'ordre de saisie.
+    pub subscriptions: Vec<crate::storage::Subscription>,
+    /// Projets du profil (v9), dans l'ordre de saisie.
+    pub projects: Vec<crate::storage::Project>,
+    /// Réserve de précaution : ce que les projets ne touchent pas.
+    pub project_reserve: f64,
 }
 
 /// Un prêt tel que saisi (corrections du restant dû et périodes d'assurance
@@ -473,6 +479,9 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         plans: data.plans.clone(),
         due_occurrences: due,
         ticker_zones: data.ticker_zones.clone(),
+        subscriptions: data.subscriptions.clone(),
+        projects: data.projects.clone(),
+        project_reserve: data.project_reserve,
     }
 }
 
@@ -593,5 +602,10 @@ mod tests {
         let p = &dash.due_occurrences[0].proposal;
         assert_eq!((p.price, p.shares, p.fees, p.cost, p.remainder), (Some(50.0), Some(4.0), 1.0, 201.0, 49.0));
         assert_eq!(dash.due_occurrences[1].proposal.price_date, Some(d("2026-04-29")));
+        // Les abonnements passent tels quels, dans l'ordre de saisie.
+        assert_eq!(dash.subscriptions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["box", "prime"]);
+        // Les projets aussi, avec la réserve.
+        assert_eq!(dash.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["apport", "voiture"]);
+        assert_eq!(dash.project_reserve, 5_000.0);
     }
 }

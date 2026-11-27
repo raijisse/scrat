@@ -1,0 +1,58 @@
+/* Détail de la valorisation : une ligne par source, une réglette sous chaque
+   montant (même échelle pour toutes), puis le rendement des placements. */
+.vd-title-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.vd-title-btn:hover {
+  color: var(--violet);
+}
+.vd-total {
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
+}
+
+.vd-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vd-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  row-gap: 6px;
+  font-size: var(--fs-m);
+}
+.vd-k {
+  color: var(--text-secondary);
+}
+.vd-v {
+  font-weight: var(--fw-strong);
+}
+.vd-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 4px;
+  border-radius: var(--r-xs);
+  background: var(--green);
+}
+.vd-bar--neg {
+  background: var(--red);
+}
+.vd-bar--est {
+  background: repeating-linear-gradient(-45deg, var(--green) 0 3px, transparent 3px 6px);
+}
+
+.vd-perf {
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}

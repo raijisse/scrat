@@ -26,13 +26,13 @@
   height: 40px;
 }
 .ui-empty-title {
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .ui-empty-body {
   max-width: 44ch;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.5;
   color: var(--text-secondary);
 }

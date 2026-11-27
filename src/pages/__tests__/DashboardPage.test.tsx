@@ -141,14 +141,35 @@ describe("Accueil — héros", () => {
     renderHome();
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
     expect(screen.getByRole("tab", { name: "2026" })).toHaveAttribute("aria-selected", "true");
-    expect(norm(hero.querySelector(".ui-delta-chip")?.textContent)).toBe("+48 926 €");
-    expect(hero.querySelector(".ui-delta-chip .money-pos")).toBeNull();
+    // Compteur à rouleaux : le texte lisible est dans .odo-text, le symbole à part.
+    expect(norm(hero.querySelector(".nwh-delta-num .odo-text")?.textContent)).toBe("+48 926");
+    expect(hero.querySelector(".nwh-delta-num .cur")?.textContent).toBe("€");
+    expect(hero.querySelector(".nwh-delta-num.money-pos")).toBeNull();
     expect(within(hero).getByText("depuis le 1er janvier 2026")).toBeInTheDocument();
     const legend = norm(hero.querySelector(".ui-legend")?.textContent);
-    expect(legend).toContain("Épargne versée14 544 €");
-    expect(legend).toContain("Prêt remboursé6 210 €");
-    expect(legend).toContain("Comptes ajoutés16 853 €");
+    expect(legend).toContain("Épargne14 544 €");
+    expect(legend).toContain("Prêt6 210 €");
+    expect(legend).toContain("Ajouts16 853 €");
     expect(legend).toContain("Valorisation+11 319 €");
+  });
+
+  it("lecture au doigt : le grand chiffre et la barre suivent la date pointée, puis reviennent", () => {
+    renderHome();
+    const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
+    const big = () => norm(hero.querySelector(".nwh-num .odo-text")?.textContent);
+    const label = () => norm(hero.querySelector(".label-micro")?.textContent);
+    const today = big();
+    const plot = screen.getByRole("group", { name: /Évolution du patrimoine/ });
+    fireEvent.keyDown(plot, { key: "End" });
+    fireEvent.keyDown(plot, { key: "PageDown" });
+    fireEvent.keyDown(plot, { key: "PageDown" });
+    expect(big()).not.toBe(today);
+    expect(label()).toMatch(/Patrimoine du foyer · \d{1,2}(er)? \S+ 2026/);
+    // Pas de bulle : le héros porte les valeurs.
+    expect(document.querySelector(".apc-tip")).toBeNull();
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(big()).toBe(today);
+    expect(label()).toBe("Patrimoine du foyer");
   });
 
   it("pas de phrase récit sous le chiffre : le récit vit dans le récap du point", () => {
@@ -165,7 +186,8 @@ describe("Accueil — héros", () => {
     expect(within(hero).getByText("depuis le 3 janvier 2025")).toBeInTheDocument();
     expect(localStorage.getItem("scrat.home.period")).toBe("Tout");
     // Le rendement dit toujours sa période réelle, jamais « depuis l'origine ».
-    expect(hero.querySelector(".ui-perf")?.textContent).toMatch(/depuis le \d/);
+    // À l'ordinateur, le rendement vit dans le détail de la valorisation.
+    expect(document.querySelector(".vd .ui-perf")?.textContent).toMatch(/depuis le \d/);
     expect(hero.textContent).not.toMatch(/origine/);
   });
 
@@ -197,14 +219,54 @@ describe("Accueil — héros", () => {
 });
 
 describe("Accueil — cartes", () => {
-  it("la cascade reprend les mêmes totaux que la barre du héros", () => {
+  it("la cascade s'ouvre au toucher de la barre et reprend les mêmes totaux", () => {
     renderHome();
-    const card = document.querySelector(".gb-card") as HTMLElement;
-    expect(norm(card.querySelector(".ui-card-title")?.textContent)).toBe("D'où vient la hausse de 2026 ?");
+    fireEvent.click(screen.getByRole("button", { name: "Voir d'où vient la variation" }));
+    const card = screen.getByRole("dialog");
+    expect(norm(within(card).getByRole("heading", { level: 2 }).textContent)).toBe("D'où vient la hausse de 2026 ?");
     expect(within(card).getByText("Comptes ajoutés")).toBeInTheDocument();
     expect(within(card).getByText("LDDS de Camille, LEP de Sam")).toBeInTheDocument();
     expect(norm(card.textContent)).toContain("+48 926 €");
     expect(card.querySelector(".gb-foot")).toBeNull();
+  });
+
+  it("le détail de la valorisation reprend la part « Valorisation » de la barre, source par source", () => {
+    renderHome();
+    const vd = document.querySelector(".vd") as HTMLElement;
+    const legend = norm(document.querySelector('[data-tour="dashboard-perf"] .ui-legend')?.textContent);
+    const total = norm(vd.querySelector(".vd-total")?.textContent);
+    expect(legend).toContain(`Valorisation${total}`);
+    expect(within(vd).getByText("Marchés")).toBeInTheDocument();
+  });
+
+  it("la mosaïque montre chaque compte et bien, avec son titulaire, et mène à sa fiche", () => {
+    renderHome();
+    const mz = screen.getByRole("region", { name: "Répartition du patrimoine" });
+    const tiles = [...mz.querySelectorAll<HTMLAnchorElement>("a.mz-tile")];
+    expect(tiles.length).toBeGreaterThan(5);
+    const pea = tiles.find((t) => /^PEA/.test(t.getAttribute("aria-label") ?? ""))!;
+    expect(pea.getAttribute("aria-label")).toMatch(/, C : \d/);
+    expect(pea.getAttribute("href")).toMatch(/patrimoine/);
+  });
+
+  it("une tuile de la mosaïque ouvre une feuille ; la page recule ; la feuille mène à la fiche", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.appendChild(root);
+    try {
+      renderHome();
+      const mz = screen.getByRole("region", { name: "Répartition du patrimoine" });
+      const pea = [...mz.querySelectorAll<HTMLAnchorElement>("a.mz-tile")].find((t) => /^PEA/.test(t.getAttribute("aria-label") ?? ""))!;
+      fireEvent.click(pea);
+      const sheet = screen.getByRole("dialog");
+      expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toMatch(/^PEA/);
+      expect(root.classList.contains("is-receded")).toBe(true);
+      fireEvent.click(within(sheet).getByRole("link", { name: /Ouvrir la fiche/ }));
+      expect(screen.getByTestId("where").textContent).toMatch(/patrimoine/);
+      expect(root.classList.contains("is-receded")).toBe(false);
+    } finally {
+      root.remove();
+    }
   });
 
   it("le bloc du point compte les relevés à faire et mène à /point", () => {
@@ -216,12 +278,29 @@ describe("Accueil — cartes", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/point");
   });
 
-  it("« À surveiller » : au plus 4 éléments et un lien vers la fiscalité", () => {
+  it("« À surveiller » : au plus 4 éléments ; « Tout voir » ouvre toutes les alertes sur l'Accueil", () => {
     renderHome();
     const card = document.querySelector(".home-watch") as HTMLElement;
-    expect(card.querySelectorAll(".ui-insights > li").length).toBeLessThanOrEqual(4);
+    const shown = card.querySelectorAll(".ui-insights > li").length;
+    expect(shown).toBeLessThanOrEqual(4);
     expect(within(card).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/fiscalite#surveiller");
+    fireEvent.click(within(card).getByRole("button", { name: /Tout voir/ }));
+    const sheet = screen.getByRole("dialog", { name: "À surveiller" });
+    expect(sheet.querySelectorAll(".ui-insights > li").length).toBeGreaterThan(shown);
+    // On reste sur l'Accueil.
+    expect(screen.queryByTestId("where")).toBeNull();
+  });
+
+  it("« Tout voir » au téléphone : la même feuille, alertes déjà vues comprises", async () => {
+    phone = true;
+    invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string }) => {
+      if (cmd === "get_seen_insights") return { seen: { "ceiling-full:sam:lep": "2026-11-01" } };
+      return cmd === "get_all_data" ? (args?.profileId === "sam" ? sam : camille) : null;
+    });
+    renderHome();
+    await waitFor(() => expect(screen.queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Tout voir/ }));
+    expect(within(screen.getByRole("dialog", { name: "À surveiller" })).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
   });
 
   it("« À surveiller » : une alerte déjà ouverte quitte l'accueil, la suivante prend sa place ; en ouvrir une la note vue", async () => {
@@ -324,6 +403,41 @@ describe("Accueil — à confirmer", () => {
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(dataCalls()).toHaveLength(1);
     expect(invokeMock).toHaveBeenCalledWith("confirm_plan_occurrence", { planId: "dca", date: "2026-11-05", overrides: { price: 711.81, shares: 1, fees: 1.9 } });
+  });
+});
+
+describe("Accueil — point fait", () => {
+  // Chaque compte et chaque bien relevés ce mois-ci : plus rien à faire.
+  const pointed = (d: DashboardData): DashboardData => ({
+    ...d,
+    entries: [
+      ...d.entries,
+      ...d.accounts.map((a, i) => ({ ...d.entries[0], id: `nov-${i}`, account_id: a.id, date: "2026-11-05", contribution: 0 })),
+    ],
+    property_updates: [
+      ...d.property_updates,
+      ...d.properties.map((p, i) => ({ ...d.property_updates[0], id: `nov-p-${i}`, property_id: p.id, date: "2026-11-05" })),
+    ],
+  });
+
+  it("ni carte du point ni colonne vide : le détail de la valorisation prend la largeur", () => {
+    mockAppData = appData(pointed(camille));
+    const { container } = renderHome("camille");
+    expect(screen.queryByRole("heading", { name: /Point de novembre/ })).toBeNull();
+    expect(screen.queryByText(/fait$/)).toBeNull();
+    expect(container.querySelector(".ui-stack:empty")).toBeNull();
+    expect(container.querySelector(".vd")).toHaveClass("ui-span-12");
+  });
+});
+
+describe("Accueil — abonnements", () => {
+  it("ne sont pas sur l'Accueil, même saisis", () => {
+    mockAppData = appData(foyer, { subscriptions: [{ id: "camille:box", label: "Box", amount: 40, every_months: 1, debit_date: "2026-11-05", shared: true, modified_at: "2026-11-01T00:00:00Z" }] });
+    renderHome();
+    expect(screen.queryByRole("link", { name: /^Abonnements/ })).toBeNull();
+    phone = true;
+    renderHome();
+    expect(screen.queryByRole("link", { name: /^Abonnements/ })).toBeNull();
   });
 });
 

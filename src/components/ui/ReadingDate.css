@@ -1,6 +1,6 @@
 /* Relevé à jour : discret. Relevé périmé : ambre, l'action attendue. */
 .ui-reading {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   color: var(--text-secondary);
 }
 .ui-reading--stale {

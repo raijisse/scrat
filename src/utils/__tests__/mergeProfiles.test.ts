@@ -305,4 +305,35 @@ describe("mergeProfiles", () => {
       ["regis:p1", "regis:pea", "2026-11-05", "regis:cw8"],
     ]);
   });
+  it("projets : ceux de chacun, ids préfixés ; la réserve du foyer est la somme", () => {
+    const project = (id: string, label: string, shared: boolean) => ({
+      id, label, amount: 1000, month: "2028-03", shared, keeps_value: false, modified_at: "2026-11-01T00:00:00Z",
+    });
+    const d = merge(
+      ["regis", fixture({ projects: [project("p1", "Apport", true)], project_reserve: 5000 })],
+      ["eva", fixture({ projects: [project("p1", "Voiture", false)], project_reserve: 2000 })],
+      ["zoe", fixture({})],
+    );
+    expect(d.projects!.map((p) => [p.id, p.label, p.shared])).toEqual([
+      ["regis:p1", "Apport", true],
+      ["eva:p1", "Voiture", false],
+    ]);
+    expect(d.project_reserve).toBe(7000);
+  });
+
+  it("abonnements : ceux de chacun, ids préfixés par le profil qui les porte", () => {
+    const sub = (id: string, label: string, shared: boolean) => ({
+      id, label, amount: 10, every_months: 1, debit_date: "2026-11-05", shared, modified_at: "2026-11-01T00:00:00Z",
+    });
+    const d = merge(
+      ["regis", fixture({ subscriptions: [sub("s1", "Box", true), sub("s2", "Spotify", false)] })],
+      ["eva", fixture({ subscriptions: [sub("s1", "Deezer", false)] })],
+      ["zoe", fixture({})],
+    );
+    expect(d.subscriptions!.map((s) => [s.id, s.label, s.shared])).toEqual([
+      ["regis:s1", "Box", true],
+      ["regis:s2", "Spotify", false],
+      ["eva:s1", "Deezer", false],
+    ]);
+  });
 });

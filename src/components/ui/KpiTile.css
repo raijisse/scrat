@@ -1,5 +1,5 @@
 /* Bande de KPI : filets verticaux, pas de cartes dans la carte. La valeur fait
-   24 px en bande, 28 px (--fs-6) en carte seule. */
+   --fs-l en bande, --fs-xl en carte seule. */
 .ui-kpis-grid {
   display: grid;
   gap: 0;
@@ -16,23 +16,23 @@
 .ui-kpi-value {
   display: block;
   margin: 10px 0 4px;
-  font-size: 24px;
+  font-size: var(--fs-l);
   line-height: var(--lh-tight);
   color: var(--text-bright);
 }
 .ui-kpi-value .num {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   letter-spacing: var(--ls-num);
 }
 .ui-kpi-sub {
-  font-size: var(--fs-2);
+  font-size: var(--fs-s);
   line-height: 1.45;
   color: var(--text-tertiary);
 }
 
 .ui-kpi-card .ui-kpi-value {
   margin: 12px 0 6px;
-  font-size: var(--fs-6);
+  font-size: var(--fs-xl);
 }
 .ui-kpi-card .ui-kpi-value .num {
   letter-spacing: var(--ls-num-xl);
@@ -65,7 +65,7 @@
     padding-left: 0;
   }
   .ui-kpi-value {
-    font-size: var(--fs-5);
+    font-size: var(--fs-l);
   }
 }
 

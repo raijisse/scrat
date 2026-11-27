@@ -1,0 +1,1298 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Scrat 0.5 · App native</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ── Jetons : la palette de src/styles.css, rien d'autre ─────────────────── */
+:root{
+  --font: system-ui, -apple-system, "SF Pro Text", Inter, "Segoe UI", sans-serif;
+  --bg:#F2F0F7; --cell:#FFFFFF; --elev:#FFFFFF; --soft:#F8F7FB; --hl:#EFEDF6;
+  --sep:#E6E2F0; --sep-strong:#D3CDE3;
+  --label:#171226; --label2:#4B4463; --label3:#6A6284;
+  --tint:#6D28D9; --tint-lift:#7C3AED; --tint-deep:#5B21B6; --tint-soft:#F5F0FE; --tint-tint:#EDE6FC; --on-tint:#FFFFFF;
+  --green:#047857; --amber:#A64B06; --red:#CF2222;
+  --green-soft:#E7F4EE; --amber-soft:#FEF3E2; --red-soft:#FCEBEB;
+  --c-pret:#AE93F3; --hatch:rgba(91,84,116,.22); --grid:#ECE8F4;
+  --seq-1:#2E1270; --seq-2:#4A1FA8; --seq-3:#6633D6; --seq-4:#8A63EC; --seq-5:#AE93F3; --seq-6:#CDBEF8;
+  --on-1:#fff; --on-2:#fff; --on-3:#fff; --on-4:#fff; --on-5:#2E1270; --on-6:#2E1270;
+  --material: rgba(242,240,247,.74); --material-side: rgba(248,247,251,.62);
+  --seg-bg: rgba(106,98,132,.12); --seg-thumb:#FFFFFF;
+  --redact:#E6E2F0; --backdrop:#171226;
+  --area-top: rgba(109,40,217,.16);
+  --shadow-float: 0 24px 56px -16px rgba(23,18,38,.28), 0 2px 6px rgba(23,18,38,.06);
+  --shadow-thumb: 0 3px 8px rgba(23,18,38,.12), 0 0 0 .5px rgba(23,18,38,.06);
+  --halo: radial-gradient(720px 340px at 92% -8%, rgba(124,58,237,.13), transparent 70%);
+  --spring: cubic-bezier(.3,1.45,.5,1);
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --sheet-ease: cubic-bezier(.32,.72,0,1);
+  --nav-h: 52px; --tab-h: 84px;
+  color-scheme: light;
+}
+:root[data-theme="dark"]{ /*DARK{*/
+  --bg:#0F0C18; --cell:#191424; --elev:#221B33; --soft:#141020; --hl:#221B33;
+  --sep:#272036; --sep-strong:#372D52;
+  --label:#F3EFFB; --label2:#B3A9C8; --label3:#8B82A0;
+  --tint:#A78BFA; --tint-lift:#C9BAFF; --tint-deep:#7C5CE0; --tint-soft:rgba(167,139,250,.12); --tint-tint:rgba(167,139,250,.16); --on-tint:#15101F;
+  --green:#34D399; --amber:#FBBF24; --red:#F87171;
+  --green-soft:rgba(52,211,153,.12); --amber-soft:rgba(251,191,36,.10); --red-soft:rgba(248,113,113,.12);
+  --c-pret:#6E50D2; --hatch:rgba(179,169,200,.22); --grid:#241D33;
+  --seq-1:#EAE3FF; --seq-2:#C9B8FD; --seq-3:#A78BFA; --seq-4:#8A68F0; --seq-5:#6E50D2; --seq-6:#4F3A9E;
+  --on-1:#15101F; --on-2:#15101F; --on-3:#15101F; --on-4:#15101F; --on-5:#F3EFFB; --on-6:#F3EFFB;
+  --material: rgba(15,12,24,.72); --material-side: rgba(10,8,19,.55);
+  --seg-bg: rgba(139,130,160,.16); --seg-thumb:#372D52;
+  --redact:#272036; --backdrop:#000000;
+  --area-top: rgba(167,139,250,.20);
+  --shadow-float: 0 24px 56px -16px rgba(0,0,0,.6), 0 0 0 1px rgba(167,139,250,.10);
+  --shadow-thumb: 0 3px 8px rgba(0,0,0,.3);
+  --halo: radial-gradient(720px 340px at 92% -8%, rgba(167,139,250,.10), transparent 70%);
+  color-scheme: dark;
+/*}DARK*/ }
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ 
+  --bg:#0F0C18; --cell:#191424; --elev:#221B33; --soft:#141020; --hl:#221B33;
+  --sep:#272036; --sep-strong:#372D52;
+  --label:#F3EFFB; --label2:#B3A9C8; --label3:#8B82A0;
+  --tint:#A78BFA; --tint-lift:#C9BAFF; --tint-deep:#7C5CE0; --tint-soft:rgba(167,139,250,.12); --tint-tint:rgba(167,139,250,.16); --on-tint:#15101F;
+  --green:#34D399; --amber:#FBBF24; --red:#F87171;
+  --green-soft:rgba(52,211,153,.12); --amber-soft:rgba(251,191,36,.10); --red-soft:rgba(248,113,113,.12);
+  --c-pret:#6E50D2; --hatch:rgba(179,169,200,.22); --grid:#241D33;
+  --seq-1:#EAE3FF; --seq-2:#C9B8FD; --seq-3:#A78BFA; --seq-4:#8A68F0; --seq-5:#6E50D2; --seq-6:#4F3A9E;
+  --on-1:#15101F; --on-2:#15101F; --on-3:#15101F; --on-4:#15101F; --on-5:#F3EFFB; --on-6:#F3EFFB;
+  --material: rgba(15,12,24,.72); --material-side: rgba(10,8,19,.55);
+  --seg-bg: rgba(139,130,160,.16); --seg-thumb:#372D52;
+  --redact:#272036; --backdrop:#000000;
+  --area-top: rgba(167,139,250,.20);
+  --shadow-float: 0 24px 56px -16px rgba(0,0,0,.6), 0 0 0 1px rgba(167,139,250,.10);
+  --shadow-thumb: 0 3px 8px rgba(0,0,0,.3);
+  --halo: radial-gradient(720px 340px at 92% -8%, rgba(167,139,250,.10), transparent 70%);
+  color-scheme: dark;
+ } }
+
+/* ── Base ─────────────────────────────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--font);font-size:17px;line-height:1.3;color:var(--label);background:var(--backdrop);
+  -webkit-font-smoothing:antialiased;overflow:hidden;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent;
+  user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--green)} .neg{color:var(--red)}
+.l2{color:var(--label2)} .l3{color:var(--label3)}
+@media (max-width:899px){.hide-phone{display:none!important}}
+
+/* ── Scène : la fenêtre de l'app ──────────────────────────────────────── */
+.stage{position:fixed;inset:0;background:var(--bg);overflow:hidden;
+  transition:transform .5s var(--sheet-ease),border-radius .5s var(--sheet-ease),opacity .5s;transform-origin:50% 0}
+.screen{position:absolute;inset:0}
+.screen[hidden]{display:none}
+.scroller{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;
+  padding:calc(var(--nav-h) + env(safe-area-inset-top)) 0 calc(var(--tab-h) + 28px);display:flex;flex-direction:column}
+.scroller::-webkit-scrollbar{display:none}
+.main-col,.insp-col{display:contents}
+.sidebar{display:none}
+
+/* Barre de navigation : transparente, puis matière au défilement */
+.navbar{position:absolute;z-index:6;top:0;left:0;right:0;height:calc(var(--nav-h) + env(safe-area-inset-top));
+  padding:env(safe-area-inset-top) 8px 0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  transition:background-color .25s,box-shadow .25s,backdrop-filter .25s}
+.navbar.scrolled{background:var(--material);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);box-shadow:0 .5px 0 var(--sep-strong)}
+.nav-l{display:flex;align-items:center}
+.nav-r{display:flex;justify-content:flex-end;align-items:center;gap:4px}
+.nav-c{text-align:center;line-height:1.15;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .3s var(--ease);pointer-events:none;min-width:0}
+.navbar.titled .nav-c{opacity:1;transform:none}
+.nav-c b{display:block;font-size:17px;font-weight:600;white-space:nowrap}
+.nav-c small{display:block;font-size:12px;color:var(--label2);height:0;opacity:0;overflow:hidden;transition:height .25s var(--ease),opacity .2s}
+.navbar.valued .nav-c small{height:15px;opacity:1}
+.navbtn{height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;gap:2px;color:var(--tint);font-size:17px;border-radius:22px;padding:0 6px}
+.navbtn .ic{width:22px;height:22px}
+.back .ic{width:24px;height:24px;stroke-width:2.2;margin-left:-6px}
+.navbtn.round{width:36px;min-width:36px;height:36px;background:var(--seg-bg);border-radius:50%}
+.navbtn.round .ic{width:19px;height:19px}
+
+/* Grand titre */
+.lt{padding:2px 16px 14px;display:flex;align-items:flex-end;gap:12px}
+.lt-txt{flex:1;min-width:0}
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--label3)}
+.lt h1{font-size:34px;line-height:1.12;font-weight:700;letter-spacing:.005em}
+.avs{display:flex;padding-bottom:3px}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:600;
+  background:var(--tint);color:var(--on-tint);box-shadow:0 0 0 2px var(--bg)}
+.av.s{background:var(--tint-tint);color:var(--tint);margin-left:-9px}
+.av.sm{width:22px;height:22px;font-size:10px;box-shadow:0 0 0 1.5px var(--cell)}
+.av.sm.s{margin-left:-6px}
+
+/* Héros : le chiffre qui suit le doigt */
+.hero{padding:0 16px}
+.hero-k{font-size:15px;font-weight:500;color:var(--label2)}
+.hero-v{display:inline-flex;align-items:flex-end;gap:6px;font-size:46px;font-weight:600;letter-spacing:-.012em;margin-top:2px;line-height:1.05}
+.hero-v .cur{font-size:.56em;font-weight:500;color:var(--label3);line-height:1;padding-bottom:.11em}
+.hero-k + .hero-v{margin-top:4px}
+.hero-sub{position:relative;height:24px;margin-top:6px;font-size:15px}
+.hero-sub > *{position:absolute;inset:0 auto auto 0;display:flex;align-items:center;gap:6px;white-space:nowrap;transition:opacity .18s,transform .25s var(--ease)}
+.hero-sub .scrub{opacity:0;transform:translateY(4px)}
+.scrubbing .hero-sub .rest{opacity:0;transform:translateY(-4px)}
+.scrubbing .hero-sub .scrub{opacity:1;transform:none}
+.delta{display:inline-flex;align-items:center;gap:6px;color:var(--label2)}
+.delta b{color:var(--label);font-weight:600}
+.delta .ic{width:13px;height:13px;stroke-width:2.4;color:var(--label3)}
+.evt{color:var(--label2);font-size:13px;padding:2px 8px;border-radius:6px;background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 5px);opacity:0;transition:opacity .15s}
+.evt.on{opacity:1}
+
+/* Compteur à rouleaux */
+.odo{display:inline-flex;align-items:flex-start;height:1em;line-height:1em}
+.odo .od,.odo .on{display:inline-block;height:1em;overflow:hidden;line-height:1em}
+.odo .oc{display:flex;flex-direction:column;transition:transform .9s cubic-bezier(.16,1,.3,1)}
+.odo .oc i{display:block;height:1em;font-style:normal;text-align:center}
+.odo .on{white-space:pre}
+.odo .sp{width:.24em}
+
+/* Courbe en pleine largeur */
+.chart{position:relative;height:216px;margin-top:10px;touch-action:pan-y;cursor:crosshair}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.chart .line{fill:none;stroke:var(--tint);stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.chart .area{fill:url(#gArea);opacity:0;transition:opacity .8s .35s}
+.chart.ready .area{opacity:1}
+.chart .base{stroke:var(--label3);stroke-width:1;stroke-dasharray:1 4;stroke-linecap:round;opacity:.7}
+.chart .gl{stroke:var(--grid);stroke-width:1}
+.chart .ev{fill:var(--cell);stroke:var(--label3);stroke-width:1.5}
+.chart .cur-l{stroke:var(--label3);stroke-width:1;opacity:0}
+.chart .cur-d{fill:var(--tint);stroke:var(--cell);stroke-width:2.5;opacity:0;transform-box:fill-box;transform-origin:center;transform:scale(.4);transition:transform .25s var(--spring),opacity .12s}
+.chart .cur-h{fill:var(--tint);opacity:0;transform-box:fill-box;transform-origin:center}
+.chart .end-d{fill:var(--tint);stroke:var(--cell);stroke-width:2.5}
+.chart .end-h{fill:var(--tint);opacity:.25;transform-box:fill-box;transform-origin:center;animation:pulse 2.4s var(--ease) infinite 1.4s}
+@keyframes pulse{0%{transform:scale(.6);opacity:.35}70%,100%{transform:scale(2.4);opacity:0}}
+.scrubbing .chart .cur-l{opacity:.55}
+.scrubbing .chart .cur-d{opacity:1;transform:scale(1)}
+.scrubbing .chart .end-d,.scrubbing .chart .end-h{opacity:0}
+.scrubbing .chart .line{stroke-opacity:1}
+.ylab{position:absolute;right:16px;font-size:11px;color:var(--label3);transform:translateY(-100%);padding-bottom:2px;pointer-events:none}
+.xlab{display:flex;justify-content:space-between;padding:6px 16px 0;font-size:12px;color:var(--label3)}
+
+/* Contrôle segmenté à curseur glissant */
+.seg{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--seg-bg);border-radius:10px;padding:2px;height:34px;font-size:13px;font-weight:600}
+.seg button{position:relative;z-index:1;border-radius:8px;color:var(--label2);transition:color .2s}
+.seg button[aria-pressed="true"]{color:var(--label)}
+.seg .thumb{position:absolute;z-index:0;top:2px;bottom:2px;left:2px;border-radius:8px;background:var(--seg-thumb);box-shadow:var(--shadow-thumb);transition:transform .38s var(--spring),width .38s var(--spring)}
+.ranges{margin:14px 16px 0}
+
+/* Sections et listes groupées en encarts */
+.sec{margin:30px 16px 0}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 4px 10px}
+.sec-h h2{font-size:22px;font-weight:700;letter-spacing:.005em;display:flex;align-items:center;gap:8px}
+.cnt{font-size:13px;font-weight:600;color:var(--tint);background:var(--tint-tint);border-radius:999px;padding:1px 8px;min-width:22px;text-align:center}
+.link{color:var(--tint);font-size:16px;font-weight:500}
+.group{background:var(--cell);border-radius:16px;overflow:hidden;position:relative}
+.row{position:relative;display:flex;align-items:center;gap:12px;min-height:52px;padding:10px 16px;background:var(--cell);text-align:left;width:100%;
+  transition:background-color .4s}
+.row::after{content:"";position:absolute;left:var(--inset,16px);right:0;bottom:0;height:1px;background:var(--sep);transform:scaleY(.6);transform-origin:bottom}
+.row.icn{--inset:60px}
+.group > .row:last-child::after,.group > :last-child > .row:last-child::after,.row.last::after{display:none}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-size:17px;font-weight:400;line-height:1.25}
+.row .t small{display:block;font-size:13px;color:var(--label2);margin-top:2px;line-height:1.3}
+.row .v{text-align:right;white-space:nowrap}
+.row .v b{display:block;font-size:17px;font-weight:500}
+.row .v small{display:block;font-size:13px;color:var(--label2);margin-top:2px}
+.chev{width:14px;height:14px;color:var(--label3);stroke-width:2.4;opacity:.7}
+.tile{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none;position:relative;background:var(--tile,var(--tint));color:var(--tile-on,var(--on-tint))}
+.tile .ic{width:18px;height:18px;stroke-width:2}
+.tile .av{position:absolute;right:-6px;bottom:-5px}
+.k1{--tile:var(--seq-1);--tile-on:var(--on-1)} .k2{--tile:var(--seq-2);--tile-on:var(--on-2)} .k3{--tile:var(--seq-3);--tile-on:var(--on-3)}
+.k4{--tile:var(--seq-4);--tile-on:var(--on-4)} .k5{--tile:var(--seq-5);--tile-on:var(--on-5)} .k6{--tile:var(--seq-6);--tile-on:var(--on-6)}
+.kt{--tile:var(--tint-tint);--tile-on:var(--tint)} .ka{--tile:var(--amber-soft);--tile-on:var(--amber)} .kg{--tile:var(--green-soft);--tile-on:var(--green)}
+
+/* Retour à l'appui : jamais de survol collé au doigt */
+.tap{transition:transform .45s var(--spring),background-color .45s,opacity .3s}
+.row.tap.pressed{background:var(--hl);transition-duration:0s}
+.btn.pressed,.tilebtn.pressed,.navbtn.pressed,.get.pressed{transform:scale(.95);transition-duration:.1s}
+.decomp.pressed{transform:scale(.985);transition-duration:.12s}
+@media (hover:hover) and (pointer:fine){
+  .row.tap:hover{background:var(--soft)}
+  .navbtn:hover{background:var(--seg-bg)}
+}
+
+/* La barre de décomposition (façon « stockage ») : la marque de Scrat */
+.decomp{display:block;width:100%;text-align:left;padding:16px 16px 6px;background:var(--cell);border-radius:16px}
+.dc-top{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;color:var(--label2)}
+.dc-top b{font-size:17px;color:var(--label);font-weight:600}
+.sbar{display:flex;gap:2px;height:12px;margin:12px 0 6px;border-radius:6px;overflow:hidden}
+.sbar i{display:block;height:100%;transform-origin:left;animation:grow .9s var(--ease) both}
+.sbar i:nth-child(2){animation-delay:.08s}.sbar i:nth-child(3){animation-delay:.16s}.sbar i:nth-child(4){animation-delay:.24s}.sbar i:nth-child(5){animation-delay:.32s}.sbar i:nth-child(6){animation-delay:.4s}
+@keyframes grow{from{transform:scaleX(0)}}
+.c-ep{background:var(--tint)} .c-pr{background:var(--c-pret)} .c-va{background:var(--green)}
+.c-ad{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 5px),var(--soft);box-shadow:inset 0 0 0 1px var(--sep-strong)}
+.c-tx{background:repeating-linear-gradient(135deg,var(--red) 0 1.5px,transparent 1.5px 5px);opacity:.55}
+.lg{display:flex;align-items:center;gap:10px;padding:11px 0;font-size:16px;position:relative}
+.lg + .lg{box-shadow:inset 0 1px 0 var(--sep)}
+.lg .dot{width:10px;height:10px;border-radius:3px;flex:none}
+.lg span{flex:1}
+.lg b{font-weight:500}
+.lg small{display:block;font-size:13px;color:var(--label2);font-weight:400;margin-top:2px}
+
+/* Boutons */
+.btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 20px;border-radius:22px;font-size:16px;font-weight:600}
+.btn .ic{width:18px;height:18px;stroke-width:2.2}
+.btn.fill{background:var(--tint);color:var(--on-tint)}
+.btn.tinted{background:var(--tint-tint);color:var(--tint)}
+.btn.plain{color:var(--label2);padding:0 8px}
+.btn.wide{width:100%}
+.get{display:inline-flex;align-items:center;justify-content:center;height:30px;min-width:96px;padding:0 14px;border-radius:15px;background:var(--tint-tint);color:var(--tint);font-size:14px;font-weight:700;letter-spacing:.01em;
+  transition:min-width .35s var(--spring),width .35s var(--spring),padding .35s var(--spring),background-color .3s,transform .45s var(--spring)}
+.get .ic{width:16px;height:16px;stroke-width:2.6;display:none}
+.get.done{min-width:30px;width:30px;padding:0;background:var(--tint);color:var(--on-tint)}
+.get.done span{display:none}.get.done .ic{display:block;animation:pop .4s var(--spring)}
+@keyframes pop{from{transform:scale(.3)}}
+
+/* À confirmer : glisser pour l'action secondaire, s'efface une fois confirmé */
+.cf{display:grid;grid-template-rows:1fr;transition:grid-template-rows .45s var(--ease),opacity .3s}
+.cf > div{overflow:hidden;min-height:0;position:relative}
+.cf.gone{grid-template-rows:0fr;opacity:0}
+.cf .under{position:absolute;inset:0;display:flex;justify-content:flex-end;background:var(--hl)}
+.cf .under button{width:120px;font-size:15px;font-weight:600;color:var(--label2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.cf .under .ic{width:20px;height:20px}
+.cf .row{align-items:flex-start;touch-action:pan-y;transition:transform .45s var(--spring),background-color .4s}
+.cf .row.drag{transition:none}
+.cf .acts{display:flex;align-items:center;gap:10px;margin-top:10px}
+.cf .t small{max-width:30ch}
+
+/* Point du mois */
+.point{padding:18px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.point-h{display:flex;align-items:center;gap:12px}
+.point-h .t{flex:1}
+.point-h b{font-size:17px;font-weight:600;display:block}
+.point-h small{font-size:15px;color:var(--label2)}
+.ring-s{width:44px;height:44px;flex:none}
+
+/* Anneaux d'objectifs */
+.rings{display:flex;align-items:center;gap:18px;padding:18px 16px}
+.rings svg{width:112px;height:112px;flex:none;transform:rotate(-90deg)}
+.rings .trk{fill:none;stroke:var(--seg-bg)}
+.rings .arc{fill:none;stroke-linecap:round;transition:stroke-dashoffset 1.4s var(--ease)}
+.rings ul{list-style:none;flex:1;display:flex;flex-direction:column;gap:10px}
+.rings li{display:flex;flex-direction:column;font-size:13px;color:var(--label2)}
+.rings li b{font-size:15px;color:var(--label);font-weight:600;display:flex;justify-content:space-between}
+.rings li .p1{color:var(--tint)} .rings li .p2{color:var(--seq-4)}
+
+/* Répartition : groupes dépliables */
+.dg > .kids{display:grid;grid-template-rows:0fr;transition:grid-template-rows .4s var(--ease)}
+.dg > .kids > div{overflow:hidden;min-height:0}
+.dg[aria-expanded="true"] > .kids{grid-template-rows:1fr}
+.dg .dis{transition:transform .35s var(--spring)}
+.dg[aria-expanded="true"] .dis{transform:rotate(90deg)}
+.kids .row{--inset:60px;padding-left:60px}
+.kids .row .t b{font-size:16px}
+.pct{font-size:15px;color:var(--label3);min-width:52px;text-align:right}
+
+/* Fiche compte */
+.acct-h{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.acct-h .tile{width:44px;height:44px;border-radius:11px}
+.acct-h .tile .ic{width:24px;height:24px}
+.meta{font-size:14px;color:var(--label2);line-height:1.35}
+.meta span{display:block}
+.vt-name{width:fit-content}
+.acct-name{font-size:34px;font-weight:700;line-height:1.1;letter-spacing:.005em}
+.perf{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;white-space:normal!important}
+#h-compte .hero-sub{height:46px}
+.perf .pos{font-weight:600}
+.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 16px 0}
+.tilebtn{background:var(--cell);border-radius:14px;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--tint);font-size:12px;font-weight:600}
+.tilebtn .ic{width:21px;height:21px;stroke-width:2}
+.tilebtn.fill{background:var(--tint);color:var(--on-tint)}
+.eq-total b{font-weight:700}
+.mono{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.02em;background:var(--soft);color:var(--label2);box-shadow:inset 0 0 0 1px var(--sep);flex:none}
+.bars{display:flex;align-items:flex-end;gap:6px;height:64px;padding:0 16px}
+.bars div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;color:var(--label3);height:100%;justify-content:flex-end}
+.bars i{display:block;width:100%;max-width:18px;border-radius:4px;background:var(--seg-bg);min-height:3px;transform-origin:bottom;animation:growy .8s var(--ease) both .3s}
+.bars i.on{background:var(--tint)}
+@keyframes growy{from{transform:scaleY(0)}}
+
+/* Barre d'onglets en matière */
+.tabbar{position:absolute;z-index:7;left:0;right:0;bottom:0;height:var(--tab-h);padding:6px 6px 0;display:grid;grid-template-columns:repeat(5,1fr);
+  background:var(--material);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);box-shadow:0 -.5px 0 var(--sep-strong)}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;font-weight:600;color:var(--label3);position:relative;height:50px;justify-content:center}
+.tab .ic{width:26px;height:26px;stroke-width:1.7}
+.tab.on{color:var(--tint)}
+.tab .badge{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;height:18px;border-radius:9px;background:var(--tint);color:var(--on-tint);font-size:11px;display:grid;place-items:center;padding:0 5px;box-shadow:0 0 0 2px var(--bg)}
+
+/* Feuille : la page recule, la feuille monte */
+.scrim{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .45s var(--sheet-ease)}
+.sheet{position:fixed;z-index:21;left:0;right:0;bottom:0;top:58px;background:var(--bg);border-radius:14px 14px 0 0;transform:translateY(105%);
+  transition:transform .55s var(--sheet-ease);display:flex;flex-direction:column;box-shadow:var(--shadow-float)}
+.sheet.drag{transition:none}
+html.sheet-open .sheet{transform:none}
+html.sheet-open .scrim{opacity:1;pointer-events:auto}
+html.sheet-open .stage{transform:translateY(14px) scale(.915);border-radius:14px;opacity:.85}
+.sheet-head{padding:8px 16px 6px;touch-action:none;cursor:grab}
+.grabber{width:36px;height:5px;border-radius:3px;background:var(--sep-strong);margin:0 auto 10px}
+.sheet-head .row1{display:flex;align-items:center;justify-content:space-between}
+.sheet-head h3{font-size:17px;font-weight:600}
+.sheet-body{flex:1;overflow-y:auto;padding:4px 16px 40px;scrollbar-width:none}
+.sheet-big{display:inline-block;font-size:40px;font-weight:600;letter-spacing:-.01em;margin:8px 4px 2px}
+.sheet-sub{font-size:15px;color:var(--label2);margin:0 4px 16px}
+.ppl{display:grid;grid-template-columns:1fr auto auto;gap:0 18px;padding:6px 16px 10px;font-size:15px;align-items:center}
+.ppl > *{padding:10px 0;box-shadow:inset 0 -1px 0 var(--sep)}
+.ppl .h{font-size:13px;color:var(--label3);font-weight:600;display:flex;align-items:center;gap:6px;justify-content:flex-end}
+.ppl .r{text-align:right}
+.ppl .last{box-shadow:none}
+.ppl small{display:block;font-size:12px;color:var(--label2)}
+
+/* Sélecteur de maquette (hors design) */
+.picker{position:fixed;z-index:50;left:10px;bottom:96px;display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--material);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:0 0 0 1px var(--sep);font-size:11px;opacity:.55;transition:opacity .2s}
+.picker:hover{opacity:1}
+.picker a,.picker button{padding:4px 9px;border-radius:999px;color:var(--label2);text-decoration:none;font-size:11px}
+.picker a.on{background:var(--tint-tint);color:var(--tint)}
+html.shot .picker{display:none}
+
+/* Mode discret : les montants deviennent des emplacements (comme .redacted) */
+.amt{transition:color .3s,background-color .3s,border-radius .3s}
+html.discret .amt{color:transparent!important;background:var(--redact);border-radius:.32em;box-shadow:none}
+html.discret .amt *{color:transparent!important}
+html.discret b.amt,html.discret div.amt{width:fit-content}
+html.discret .v .amt{margin-left:auto}
+html.discret .sbar,html.discret .rings .arc{filter:saturate(.15) opacity(.5)}
+
+/* ── Ordre des sections au téléphone (deux colonnes fondues en une) ─────── */
+.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}.o8{order:8}.o9{order:9}.o10{order:10}.o11{order:11}
+
+/* Transitions entre écrans : poussée iOS + élément partagé */
+::view-transition-group(*){animation-duration:.5s;animation-timing-function:var(--sheet-ease)}
+::view-transition-old(vt-name),::view-transition-new(vt-name),::view-transition-old(vt-val),::view-transition-new(vt-val){height:100%;width:auto}
+::view-transition-old(root),::view-transition-new(root){width:100%;height:100%;animation-duration:.5s;animation-timing-function:var(--sheet-ease)}
+html[data-dir="push"]::view-transition-new(root){animation-name:in-r}
+html[data-dir="push"]::view-transition-old(root){animation-name:out-l}
+html[data-dir="pop"]::view-transition-new(root){animation-name:in-l}
+html[data-dir="pop"]::view-transition-old(root){animation-name:out-r;z-index:2}
+@keyframes in-r{from{transform:translateX(100%)}}
+@keyframes out-l{to{transform:translateX(-28%);opacity:.6}}
+@keyframes in-l{from{transform:translateX(-28%);opacity:.6}}
+@keyframes out-r{to{transform:translateX(100%)}}
+.tabbar{view-transition-name:tabbar}
+
+/* ── Ordinateur : une vraie app de bureau ─────────────────────────────── */
+@media (min-width:900px){
+  body{font-size:13px}
+  .hide-desk{display:none!important}
+  .stage{display:grid;grid-template-columns:236px 1fr;background:var(--bg)}
+  .stage::before{content:"";position:absolute;inset:0;background:var(--halo);pointer-events:none}
+  .sidebar{display:flex;flex-direction:column;position:relative;z-index:3;background:var(--material-side);
+    -webkit-backdrop-filter:blur(30px) saturate(160%);backdrop-filter:blur(30px) saturate(160%);box-shadow:inset -1px 0 0 var(--sep);padding:0 10px 10px;view-transition-name:sidebar}
+  .lights{display:flex;gap:8px;height:52px;align-items:center;padding-left:10px}
+  .lights i{width:12px;height:12px;border-radius:50%;background:var(--sep-strong)}
+  .search{display:flex;align-items:center;gap:6px;height:28px;border-radius:8px;background:var(--seg-bg);padding:0 8px;color:var(--label3);font-size:13px;margin:0 2px 14px}
+  .search .ic{width:14px;height:14px}
+  .search kbd{margin-left:auto;font:inherit;font-size:11px;opacity:.8}
+  .sb-sec{font-size:11px;font-weight:600;color:var(--label3);padding:14px 10px 4px;display:flex;justify-content:space-between}
+  .sb{display:flex;align-items:center;gap:9px;height:30px;padding:0 10px;border-radius:7px;font-size:13px;color:var(--label);width:100%;text-align:left}
+  .sb .ic{width:17px;height:17px;color:var(--tint);stroke-width:1.9}
+  .sb .tile{width:18px;height:18px;border-radius:5px}
+  .sb .tile .ic{width:11px;height:11px;color:inherit;stroke-width:2.4}
+  .sb > span:not(.tile){flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sb em{font-style:normal;font-size:12px;color:var(--label3)}
+  .sb .pill{font-size:11px;font-weight:700;background:var(--tint);color:var(--on-tint);border-radius:9px;padding:1px 7px}
+  .sb.on{background:var(--tint-tint)}
+  .sb.on span{font-weight:600}
+  .sb-list{overflow-y:auto;flex:1;scrollbar-width:none;margin:0 -2px;padding:0 2px}
+  .sb-foot{display:flex;align-items:center;gap:8px;padding:10px 8px 2px;box-shadow:inset 0 1px 0 var(--sep)}
+  .sb-foot b{font-size:13px;font-weight:600;display:block}
+  .sb-foot small{font-size:11px;color:var(--label3)}
+  .sb-foot .navbtn{margin-left:auto;color:var(--label3)}
+
+  .screen{position:relative;inset:auto;display:grid;grid-template-rows:52px 1fr;min-width:0;z-index:1}
+  .navbar{position:relative;height:52px;padding:0 12px 0 20px;display:flex;align-items:center;gap:8px;grid-column:1/-1}
+  .navbar.scrolled{background:var(--material)}
+  .nav-l{gap:2px}
+  .nav-c{opacity:1;transform:none;text-align:left;pointer-events:auto;flex:1}
+  .nav-c b{font-size:15px;font-weight:700}
+  .nav-c small{height:auto!important;opacity:1!important;font-size:11px;color:var(--label3)}
+  .navbtn{height:30px;min-width:30px;border-radius:7px;font-size:13px;color:var(--label2);padding:0 7px}
+  .navbtn .ic{width:17px;height:17px}
+  .back .ic{margin:0;width:18px;height:18px}
+  .navbtn.round{width:30px;min-width:30px;height:30px;background:none;border-radius:7px}
+  .navbtn.round .ic{width:17px;height:17px}
+  .tb-sep{width:1px;height:18px;background:var(--sep);margin:0 4px}
+  .btn{height:30px;padding:0 12px;border-radius:7px;font-size:13px}
+  .btn .ic{width:15px;height:15px}
+  .btn.bord{background:var(--cell);box-shadow:0 0 0 .5px var(--sep-strong),0 1px 1px rgba(23,18,38,.05);color:var(--label)}
+
+  .scroller{position:relative;inset:auto;padding:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;overflow:hidden;min-height:0}
+  .main-col,.insp-col{display:block;overflow-y:auto;scrollbar-width:thin;min-height:0}
+  .main-col{padding:8px 32px 48px}
+  .insp-col{box-shadow:inset 1px 0 0 var(--sep);padding:6px 16px 32px;background:color-mix(in srgb,var(--cell) 38%,transparent)}
+  .insp-col .sec{margin:18px 0 0}
+  .insp-col .sec-h h2{font-size:13px;font-weight:700}
+  .insp-col .sec-h{margin:0 2px 8px}
+  .lt,.tabbar{display:none}
+
+  .hero{padding:0}
+  .hero-top{display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+  .hero-k{font-size:13px;font-weight:600;color:var(--label3)}
+  .hero-v{font-size:60px;letter-spacing:-.02em}
+  .hero-sub{font-size:14px;height:22px}
+  .stats{display:flex;gap:28px;padding-bottom:30px}
+  .stat{text-align:right}
+  .stat .k{font-size:12px;color:var(--label3);font-weight:500}
+  .stat .v{font-size:22px;font-weight:600;margin-top:2px}
+  .stat .s{font-size:12px;color:var(--label2);margin-top:1px}
+  .chart{height:264px;margin:14px -32px 0;cursor:crosshair}
+  .ylab{right:32px}
+  .xlab{padding:6px 0 0;font-size:11px}
+  .chart-h{display:flex;justify-content:space-between;align-items:center;margin-top:22px}
+  .chart-h h2{font-size:13px;font-weight:700}
+  .ranges{margin:0;width:260px}
+  .seg{height:26px;font-size:12px;border-radius:7px}
+  .seg button,.seg .thumb{border-radius:6px}
+
+  .sec{margin:30px 0 0}
+  .sec-h{margin:0 0 10px}
+  .sec-h h2{font-size:17px}
+  .link{font-size:13px}
+  .group{border-radius:12px;box-shadow:0 0 0 .5px var(--sep-strong),0 1px 2px rgba(23,18,38,.04)}
+  .row{min-height:38px;padding:7px 14px;gap:10px}
+  .row.icn{--inset:52px}
+  .row .t b{font-size:13px;font-weight:500}
+  .row .t small,.row .v small{font-size:12px;margin-top:1px}
+  .row .v b{font-size:13px;font-weight:600}
+  .tile{width:26px;height:26px;border-radius:7px}
+  .tile .ic{width:15px;height:15px}
+  .tile .av{right:-5px;bottom:-4px}
+  .av.sm{width:18px;height:18px;font-size:9px}
+  .chev{width:12px;height:12px}
+  .pct{font-size:12px}
+  .kids .row{padding-left:52px;--inset:52px}
+  .kids .row .t b{font-size:13px}
+
+  .decomp{padding:0;background:none;border-radius:0;margin-top:20px}
+  .dc-top{display:none}
+  .sbar{height:10px;margin:0 0 10px}
+  .lgs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .lg{display:block;padding:0;font-size:12px;color:var(--label2);box-shadow:none!important}
+  .lg .dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:1px}
+  .lg b{display:block;font-size:17px;font-weight:600;color:var(--label);margin-top:3px}
+  .lg small{display:none}
+
+  .point{padding:14px}
+  .point-h b{font-size:13px} .point-h small{font-size:12px}
+  .btn.wide{height:32px}
+  .cf .acts{margin-top:8px;gap:6px}
+  .get{height:24px;min-width:78px;font-size:12px;border-radius:12px}
+  .get.done{min-width:24px;width:24px}
+  .cf .t small{max-width:none}
+  .cf .row{padding:10px 12px}
+  .insp-col .row .t b{font-size:13px}
+  .rings{padding:16px}
+  .rings svg{width:96px;height:96px}
+
+  /* Fiche compte au bureau */
+  .acct-top{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-top:10px}
+  .acct-h .tile{width:52px;height:52px;border-radius:13px}
+  .acct-h .tile .ic{width:28px;height:28px}
+  .acct-name{font-size:28px;font-weight:700;letter-spacing:-.005em}
+  .meta{font-size:13px}
+  .acct-val{text-align:right}
+  .acct-val .hero-v{font-size:44px;justify-content:flex-end}
+  #h-compte .hero-sub{height:22px}
+  .perf span[style]{flex-basis:auto!important}
+  .perf span[style]::before{content:'· '}
+  .eqs{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1.15fr;align-items:end;gap:10px;margin-top:4px}
+  .eq{font-size:12px;color:var(--label2)}
+  .eq b{display:block;font-size:20px;color:var(--label);font-weight:600;margin:2px 0 1px}
+  .eq small{font-size:11px;color:var(--label3)}
+  .op{font-size:20px;color:var(--label3);padding-bottom:18px}
+  .eq-total{padding:8px 12px;border-radius:10px;background:var(--tint-soft);box-shadow:inset 0 0 0 1px var(--tint-tint)}
+  .eq-total b{color:var(--tint)}
+  table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+  .tbl th{font-size:11px;font-weight:600;color:var(--label3);text-align:right;padding:8px 14px;box-shadow:inset 0 -1px 0 var(--sep)}
+  .tbl th:first-child,.tbl td:first-child{text-align:left}
+  .tbl td{padding:9px 12px;text-align:right;box-shadow:inset 0 -1px 0 var(--sep);white-space:nowrap}
+  .tbl td:first-child{white-space:normal}
+  .tbl td small{display:block;font-size:11px}
+  .tbl tr:last-child td{box-shadow:none}
+  .tbl tbody tr:nth-child(even){background:var(--soft)}
+  .tbl .nm{display:flex;align-items:center;gap:10px}
+  .tbl .nm b{font-weight:600;display:block}
+  .tbl .nm small{font-size:11px;color:var(--label3)}
+  .tbl .w{display:inline-block;width:40px;height:4px;border-radius:2px;background:var(--seg-bg);vertical-align:middle;margin-left:8px;overflow:hidden}
+  .tbl .w i{display:block;height:100%;background:var(--tint)}
+  .bars{padding:0 4px;height:56px}
+  .picker{left:auto;right:12px;bottom:12px}
+
+  /* Feuille macOS : descend de la barre d'outils */
+  .scrim{background:rgba(0,0,0,.18)}
+  .sheet{left:50%;right:auto;top:52px;bottom:auto;width:520px;max-height:calc(100vh - 90px);margin-left:-260px;border-radius:0 0 14px 14px;
+    transform:translateY(-110%);transition:transform .42s var(--sheet-ease);background:var(--bg)}
+  html.sheet-open .stage{transform:none;border-radius:0;opacity:1}
+  .grabber{display:none}
+  .sheet-head{padding:14px 18px 4px;cursor:default}
+  .sheet-body{padding:4px 18px 22px}
+  .sheet-big{font-size:34px}
+}
+
+/* Mouvement réduit : tout s'affiche, rien ne bouge */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important;transition-delay:0s!important}
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--area-top)" style="stop-color:var(--area-top)"/><stop offset="1" stop-color="transparent" style="stop-color:transparent"/></linearGradient>
+  </defs>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><path d="m12 3.5 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/><path d="m3 17 9 5 9-5" opacity=".5"/></symbol>
+  <symbol id="i-seal" viewBox="0 0 24 24"><path d="M12 2.8l2.3 1.7 2.8-.2.9 2.7 2.3 1.6-.9 2.7.9 2.7-2.3 1.6-.9 2.7-2.8-.2L12 21.2l-2.3-1.7-2.8.2-.9-2.7-2.3-1.6.9-2.7-.9-2.7 2.3-1.6.9-2.7 2.8.2z"/><path d="m8.6 12.2 2.3 2.3 4.6-4.8"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="m9.5 16.5 5-5"/><circle cx="9.8" cy="11.8" r=".9"/><circle cx="14.2" cy="16.2" r=".9"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 4.5-7.5 7.5 7.5 7.5"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="m9 4.5 7.5 7.5-7.5 7.5"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18.5" cy="12" r="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M2.5 12h3M18.5 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></symbol>
+  <symbol id="i-insp" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M15 4.5v15"/></symbol>
+  <symbol id="i-immo" viewBox="0 0 24 24"><path d="M4 20.5V10l8-6 8 6v10.5"/><path d="M9.5 20.5v-5h5v5"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 9.5h18L12 4z"/><path d="M5.5 9.5v8M10 9.5v8M14 9.5v8M18.5 9.5v8M3.5 20.5h17"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M3.5 17l6-6 4 4 7-7"/><path d="M15 8h5.5v5.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v6c0 4.6-3.3 7.8-7.5 9-4.2-1.2-7.5-4.4-7.5-9V6z"/></symbol>
+  <symbol id="i-umb" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0z"/><path d="M12 12v6.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-hex" viewBox="0 0 24 24"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M12 7.5v9M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-4h4.5a1.5 1.5 0 0 1 0 3H9.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.5H15"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 24 24"><path d="M4 18h16"/><path d="M5 18V9.5M19 18V9.5"/><path d="M3 9.5h18"/><path d="M12 3.5v2.5"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c1-3.8 4-5.6 7.5-5.6s6.5 1.8 7.5 5.6"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.8 2.8 2.8 14.2 0 17M12 3.5c-2.8 2.8-2.8 14.2 0 17"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r=".8"/><circle cx="4.8" cy="12" r=".8"/><circle cx="4.8" cy="17.5" r=".8"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-pct" viewBox="0 0 24 24"><path d="M18 6 6 18"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><path d="M4 11h16v9.5H4zM3 7.5h18V11H3zM12 7.5v13"/><path d="M12 7.5C10 4 7 4 7 6s3 1.5 5 1.5c2 0 5 .5 5-1.5s-3-2-5 1.5"/></symbol>
+</svg>
+
+<div class="stage" id="stage">
+
+  <!-- Barre latérale (bureau) -->
+  <aside class="sidebar" aria-label="Navigation">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="search"><svg class="ic"><use href="#i-search"/></svg>Rechercher<kbd>⌘K</kbd></div>
+    <div class="sb-list">
+      <button class="sb tap on" data-nav="accueil" id="sb-accueil"><svg class="ic"><use href="#i-house"/></svg><span>Accueil</span><em>2</em></button>
+      <button class="sb tap"><svg class="ic"><use href="#i-seal"/></svg><span>Faire le point</span><b class="pill">12</b></button>
+      <button class="sb tap" id="sb-patri"><svg class="ic"><use href="#i-stack"/></svg><span>Patrimoine</span></button>
+      <button class="sb tap"><svg class="ic"><use href="#i-doc"/></svg><span>Fiscalité &amp; foyer</span></button>
+      <button class="sb tap"><svg class="ic"><use href="#i-target"/></svg><span>Objectifs</span></button>
+      <div class="sb-sec"><span>Comptes</span><span>12</span></div>
+      <button class="sb tap"><span class="tile k3"><svg class="ic"><use href="#i-up"/></svg></span><span>PEA Bourse Direct</span><em>C</em></button>
+      <button class="sb tap" data-nav="compte" id="sb-cto"><span class="tile k3"><svg class="ic"><use href="#i-up"/></svg></span><span>CTO Trade Republic</span><em>S</em></button>
+      <button class="sb tap"><span class="tile k4"><svg class="ic"><use href="#i-shield"/></svg></span><span>Assurance-vie Linxea</span><em>C</em></button>
+      <button class="sb tap"><span class="tile k5"><svg class="ic"><use href="#i-umb"/></svg></span><span>PEE Amundi</span><em>S</em></button>
+      <button class="sb tap"><span class="tile k5"><svg class="ic"><use href="#i-umb"/></svg></span><span>PER Linxea</span><em>C</em></button>
+      <button class="sb tap"><span class="tile k2"><svg class="ic"><use href="#i-bank"/></svg></span><span>Livret A</span><em>C</em></button>
+      <button class="sb tap"><span class="tile k2"><svg class="ic"><use href="#i-bank"/></svg></span><span>Livret A</span><em>S</em></button>
+      <button class="sb tap"><span class="tile k2"><svg class="ic"><use href="#i-bank"/></svg></span><span>LEP</span><em>S</em></button>
+      <button class="sb tap"><span class="tile k2"><svg class="ic"><use href="#i-bank"/></svg></span><span>LDDS</span><em>C</em></button>
+      <button class="sb tap"><span class="tile k6"><svg class="ic"><use href="#i-hex"/></svg></span><span>Crypto</span><em>S</em></button>
+      <button class="sb tap"><span class="tile k1"><svg class="ic"><use href="#i-immo"/></svg></span><span>Appartement Lyon 7e</span><em>C S</em></button>
+      <button class="sb tap"><span class="tile k1"><svg class="ic"><use href="#i-immo"/></svg></span><span>Studio Annecy</span><em>C</em></button>
+    </div>
+    <div class="sb-foot">
+      <span class="avs"><span class="av sm">C</span><span class="av sm s">S</span></span>
+      <div><b>Camille &amp; Sam</b><small>Foyer</small></div>
+      <button class="navbtn round tap" aria-label="Réglages"><svg class="ic"><use href="#i-gear"/></svg></button>
+    </div>
+  </aside>
+
+  <!-- ═════════════ ACCUEIL ═════════════ -->
+  <section class="screen" data-screen="accueil" id="s-accueil">
+    <header class="navbar">
+      <div class="nav-l hide-phone">
+        <button class="navbtn round tap" aria-label="Retour" disabled style="opacity:.35"><svg class="ic"><use href="#i-back"/></svg></button>
+        <button class="navbtn round tap" aria-label="Suivant" data-nav="compte"><svg class="ic"><use href="#i-fwd"/></svg></button>
+      </div>
+      <div class="nav-l hide-desk"></div>
+      <div class="nav-c"><b>Camille &amp; Sam</b><small><span class="hide-desk amt" data-v="321012"></span><span class="hide-phone">Mercredi 25 nov. 2026</span></small></div>
+      <div class="nav-r">
+        <button class="navbtn round tap js-discret" aria-label="Mode discret"><svg class="ic"><use href="#i-eye"/></svg></button>
+        <span class="tb-sep hide-phone"></span>
+        <button class="btn bord tap hide-phone"><svg class="ic"><use href="#i-plus"/></svg>Ajouter un compte</button>
+        <button class="navbtn round tap hide-phone" aria-label="Inspecteur"><svg class="ic"><use href="#i-insp"/></svg></button>
+        <button class="navbtn round tap hide-desk" aria-label="Ajouter un compte"><svg class="ic"><use href="#i-plus"/></svg></button>
+      </div>
+    </header>
+
+    <div class="scroller">
+      <div class="main-col">
+        <div class="lt o1">
+          <div class="lt-txt"><div class="eyebrow">Mercredi 25 nov. 2026</div><h1>Camille &amp; Sam</h1></div>
+          <div class="avs"><span class="av">C</span><span class="av s">S</span></div>
+        </div>
+
+        <div class="hero o2" id="h-accueil">
+          <div class="hero-top">
+            <div>
+              <div class="hero-k">Patrimoine du foyer</div>
+              <div class="hero-v amt"><span class="odo" id="hv-foyer"></span><span class="cur">€</span></div>
+              <div class="hero-sub">
+                <button class="delta rest tap js-sheet"><b class="amt" data-v="54754" data-s="1"></b><span>depuis le 1er janv. 2026</span><svg class="ic"><use href="#i-chev"/></svg></button>
+                <div class="scrub"><span class="l2" id="hs-foyer-d"></span><b class="amt" id="hs-foyer-v" style="font-weight:600"></b><span class="evt" id="hs-foyer-e">LDDS et LEP ajoutés</span></div>
+              </div>
+            </div>
+            <div class="stats hide-phone">
+              <div class="stat"><div class="k">Rendement des placements</div><div class="v pos">+10,2&#8239;%</div><div class="s">depuis le 15 janv. 2026 · <span class="pos amt" data-v="6278" data-s="1"></span></div></div>
+              <div class="stat"><div class="k">Net de sortie</div><div class="v amt" data-v="312264"></div><div class="s">après <span class="amt" data-v="8747"></span> d'impôt latent</div></div>
+            </div>
+          </div>
+
+          <button class="decomp tap js-sheet hide-phone" aria-label="D'où vient la hausse de 2026">
+            <div class="sbar"><i class="c-ep" style="flex:14544"></i><i class="c-pr" style="flex:11037"></i><i class="c-ad" style="flex:16854"></i><i class="c-va" style="flex:12319"></i></div>
+            <div class="lgs">
+              <div class="lg"><i class="dot c-ep"></i>Épargne versée<b class="amt" data-v="14544"></b></div>
+              <div class="lg"><i class="dot c-pr"></i>Prêt remboursé<b class="amt" data-v="11037"></b></div>
+              <div class="lg"><i class="dot c-ad"></i>Comptes ajoutés<b class="amt" data-v="16854"></b></div>
+              <div class="lg"><i class="dot c-va"></i>Valorisation<b class="amt pos" data-v="12319" data-s="1"></b></div>
+            </div>
+          </button>
+
+          <div class="chart-h hide-phone"><h2>Évolution</h2>
+            <div class="seg ranges" data-chart="foyer"><span class="thumb"></span><button>1M</button><button>3M</button><button aria-pressed="true">2026</button><button>1A</button><button>Tout</button></div>
+          </div>
+          <div class="chart" id="c-foyer"><svg></svg></div>
+          <div class="xlab"><span id="xl-foyer-a"></span><span id="xl-foyer-b"></span></div>
+        </div>
+
+        <div class="seg ranges hide-desk o3" data-chart="foyer"><span class="thumb"></span><button>1M</button><button>3M</button><button aria-pressed="true">2026</button><button>1A</button><button>Tout</button></div>
+
+        <div class="sec o4 hide-desk">
+          <button class="decomp tap js-sheet">
+            <div class="dc-top"><span>Depuis le 1er janv. 2026</span><b class="amt" data-v="54754" data-s="1"></b></div>
+            <div class="sbar"><i class="c-ep" style="flex:14544"></i><i class="c-pr" style="flex:11037"></i><i class="c-ad" style="flex:16854"></i><i class="c-va" style="flex:12319"></i></div>
+            <div class="lgs">
+              <div class="lg"><i class="dot c-ep"></i><span>Épargne versée</span><b class="amt" data-v="14544"></b></div>
+              <div class="lg"><i class="dot c-pr"></i><span>Prêt remboursé</span><b class="amt" data-v="11037"></b></div>
+              <div class="lg"><i class="dot c-ad"></i><span>Comptes ajoutés</span><b class="amt" data-v="16854"></b></div>
+              <div class="lg"><i class="dot c-va"></i><span>Valorisation</span><b class="amt pos" data-v="12319" data-s="1"></b></div>
+            </div>
+          </button>
+          <div class="group" style="margin-top:12px">
+            <button class="row icn tap"><span class="tile kg"><svg class="ic"><use href="#i-up"/></svg></span><span class="t"><b>Rendement des placements</b><small>depuis le 15 janv. 2026</small></span><span class="v"><b class="pos">+10,2&#8239;%</b><small class="pos amt" data-v="6278" data-s="1"></small></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+            <button class="row icn tap"><span class="tile kt"><svg class="ic"><use href="#i-doc"/></svg></span><span class="t"><b>Net de sortie</b><small>après <span class="amt" data-v="8747"></span> d'impôt latent</small></span><span class="v"><b class="amt" data-v="312264"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+          </div>
+        </div>
+
+        <div class="two o8">
+          <div class="sec" id="repartition">
+            <div class="sec-h"><h2>Répartition</h2><a class="link tap" href="#accueil">Patrimoine</a></div>
+            <div class="seg" style="margin-bottom:10px"><span class="thumb"></span><button aria-pressed="true">Enveloppes</button><button>Classes d'actifs</button></div>
+            <div class="group">
+              <div style="padding:14px 16px 6px"><div class="sbar" style="margin:0 0 4px"><i style="flex:192861;background:var(--seq-1)"></i><i style="flex:54237;background:var(--seq-2)"></i><i style="flex:35484;background:var(--seq-3)"></i><i style="flex:19960;background:var(--seq-4)"></i><i style="flex:16862;background:var(--seq-5)"></i><i style="flex:1608;background:var(--seq-6)"></i></div></div>
+              <div class="dg" aria-expanded="false">
+                <button class="row icn tap js-dis"><span class="tile k1"><svg class="ic"><use href="#i-immo"/></svg></span><span class="t"><b>Immobilier</b><small>60,1&#8239;%</small></span><span class="v"><b class="amt" data-v="192861"></b></span><svg class="ic chev dis"><use href="#i-chev"/></svg></button>
+                <div class="kids"><div>
+                  <button class="row tap"><span class="t"><b>Appartement Lyon 7e</b><small>Foyer · net du prêt</small></span><span class="v"><b class="amt" data-v="124623"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                  <button class="row tap"><span class="t"><b>Studio Annecy</b><small>Camille · net du prêt</small></span><span class="v"><b class="amt" data-v="68238"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                </div></div>
+              </div>
+              <div class="dg" aria-expanded="false">
+                <button class="row icn tap js-dis"><span class="tile k2"><svg class="ic"><use href="#i-bank"/></svg></span><span class="t"><b>Épargne réglementée</b><small>16,9&#8239;%</small></span><span class="v"><b class="amt" data-v="54237"></b></span><svg class="ic chev dis"><use href="#i-chev"/></svg></button>
+                <div class="kids"><div>
+                  <button class="row tap"><span class="t"><b>Livret A</b><small>Camille</small></span><span class="v"><b class="amt" data-v="20654.8" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                  <button class="row tap"><span class="t"><b>Livret A</b><small>Sam</small></span><span class="v"><b class="amt" data-v="16728.8" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                  <button class="row tap"><span class="t"><b>LEP</b><small>Sam</small></span><span class="v"><b class="amt" data-v="10300" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                  <button class="row tap"><span class="t"><b>LDDS</b><small>Camille</small></span><span class="v"><b class="amt" data-v="6553.6" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                </div></div>
+              </div>
+              <div class="dg" aria-expanded="true">
+                <button class="row icn tap js-dis"><span class="tile k3"><svg class="ic"><use href="#i-up"/></svg></span><span class="t"><b>Bourse</b><small>11,1&#8239;%</small></span><span class="v"><b class="amt" data-v="35484"></b></span><svg class="ic chev dis"><use href="#i-chev"/></svg></button>
+                <div class="kids"><div>
+                  <button class="row tap"><span class="t"><b>PEA Bourse Direct</b><small>Camille</small></span><span class="v"><b class="amt" data-v="23602.38" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                  <button class="row tap" data-nav="compte" id="row-cto"><span class="t"><b class="vt-src-name" style="width:fit-content">CTO Trade Republic</b><small>Sam</small></span><span class="v"><b class="amt vt-src-val" data-v="11881.34" data-d="2" style="width:fit-content;margin-left:auto"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                </div></div>
+              </div>
+              <div class="dg" aria-expanded="false">
+                <button class="row icn tap js-dis"><span class="tile k4"><svg class="ic"><use href="#i-shield"/></svg></span><span class="t"><b>Assurance-vie</b><small>6,2&#8239;%</small></span><span class="v"><b class="amt" data-v="19960"></b></span><svg class="ic chev dis"><use href="#i-chev"/></svg></button>
+                <div class="kids"><div><button class="row tap"><span class="t"><b>Assurance-vie Linxea</b><small>Camille</small></span><span class="v"><b class="amt" data-v="19959.99" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+              </div>
+              <div class="dg" aria-expanded="false">
+                <button class="row icn tap js-dis"><span class="tile k5"><svg class="ic"><use href="#i-umb"/></svg></span><span class="t"><b>Retraite &amp; épargne salariale</b><small>5,3&#8239;%</small></span><span class="v"><b class="amt" data-v="16862"></b></span><svg class="ic chev dis"><use href="#i-chev"/></svg></button>
+                <div class="kids"><div>
+                  <button class="row tap"><span class="t"><b>PEE Amundi</b><small>Sam</small></span><span class="v"><b class="amt" data-v="11636.46" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                  <button class="row tap"><span class="t"><b>PER Linxea</b><small>Camille</small></span><span class="v"><b class="amt" data-v="5225.21" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+                </div></div>
+              </div>
+              <div class="dg" aria-expanded="false">
+                <button class="row icn tap js-dis last"><span class="tile k6"><svg class="ic"><use href="#i-hex"/></svg></span><span class="t"><b>Crypto</b><small>0,5&#8239;%</small></span><span class="v"><b class="amt" data-v="1608"></b></span><svg class="ic chev dis"><use href="#i-chev"/></svg></button>
+                <div class="kids"><div><button class="row tap last"><span class="t"><b>Crypto</b><small>Sam</small></span><span class="v"><b class="amt" data-v="1608.19" data-d="2"></b></span><svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-h"><h2>Objectifs long terme</h2><a class="link tap" href="#accueil">Projeter</a></div>
+            <div class="group rings">
+              <svg viewBox="0 0 112 112" aria-hidden="true">
+                <circle class="trk" cx="56" cy="56" r="48" stroke-width="12"/><circle class="arc" cx="56" cy="56" r="48" stroke-width="12" style="stroke:var(--tint)" data-p=".83"/>
+                <circle class="trk" cx="56" cy="56" r="33" stroke-width="12"/><circle class="arc" cx="56" cy="56" r="33" stroke-width="12" style="stroke:var(--seq-4)" data-p=".57"/>
+              </svg>
+              <ul>
+                <li><b><span>Camille</span><span class="p1">83&#8239;%</span></b><span><span class="amt" data-v="206545"></span> sur <span class="amt" data-v="250000"></span> · fin 2032</span></li>
+                <li><b><span>Sam</span><span class="p2">57&#8239;%</span></b><span><span class="amt" data-v="114466"></span> sur <span class="amt" data-v="200000"></span> · fin 2033</span></li>
+                <li><b><span>Ensemble</span><span>71&#8239;%</span></b><span><span class="amt" data-v="321012"></span> sur <span class="amt" data-v="450000"></span></span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="insp-col">
+        <div class="sec o5">
+          <div class="group point">
+            <div class="point-h">
+              <svg class="ring-s" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" fill="none" stroke="var(--tint-tint)" stroke-width="4"/><text x="22" y="27" text-anchor="middle" font-size="14" font-weight="700" fill="var(--tint)">12</text></svg>
+              <div class="t"><b>Point de novembre 2026</b><small style="display:flex;align-items:center;gap:8px">12 relevés à faire<span class="avs" style="padding:0"><span class="av sm">C</span><span class="av sm s">S</span></span></small></div>
+            </div>
+            <button class="btn fill wide tap">Commencer</button>
+          </div>
+        </div>
+
+        <div class="sec o6">
+          <div class="sec-h"><h2>À confirmer <span class="cnt"><span class="odo" id="cf-n">2</span></span></h2><button class="link tap" id="cf-all">Tout confirmer</button></div>
+          <div class="group">
+            <div class="cf"><div>
+              <div class="under"><button class="tap js-skip"><svg class="ic"><use href="#i-x"/></svg>Pas cette fois</button></div>
+              <div class="row icn"><span class="tile k3"><svg class="ic"><use href="#i-up"/></svg><span class="av sm">C</span></span>
+                <span class="t"><b>PEA Bourse Direct</b><small>5 nov. 2026 · 1 part CW8.PA à <span class="amt" data-v="711.81" data-d="2"></span> · frais <span class="amt" data-v="1.90" data-d="2"></span></small>
+                  <span class="acts"><button class="get tap js-get"><span>Confirmer</span><svg class="ic"><use href="#i-check"/></svg></button><button class="btn plain tap js-skip hide-phone" style="height:24px">Pas cette fois</button></span></span>
+                <span class="v"><b class="amt" data-v="750" data-d="2"></b></span></div>
+            </div></div>
+            <div class="cf"><div>
+              <div class="under"><button class="tap js-skip"><svg class="ic"><use href="#i-x"/></svg>Pas cette fois</button></div>
+              <div class="row icn last"><span class="tile k4"><svg class="ic"><use href="#i-shield"/></svg><span class="av sm">C</span></span>
+                <span class="t"><b>Assurance-vie Linxea</b><small>10 nov. 2026 · Versement</small>
+                  <span class="acts"><button class="get tap js-get"><span>Confirmer</span><svg class="ic"><use href="#i-check"/></svg></button><button class="btn plain tap js-skip hide-phone" style="height:24px">Pas cette fois</button></span></span>
+                <span class="v"><b class="amt" data-v="150" data-d="2"></b></span></div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="sec o9">
+          <div class="sec-h"><h2>À surveiller</h2><a class="link tap" href="#accueil">Tout voir</a></div>
+          <div class="group">
+            <button class="row icn tap"><span class="tile ka"><svg class="ic"><use href="#i-cap"/></svg></span><span class="t"><b>LEP de Sam : plafond atteint</b><small>Reste <span class="amt" data-v="6221"></span> sur le Livret A de Sam</small></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+            <button class="row icn tap"><span class="tile ka"><svg class="ic"><use href="#i-clock"/></svg></span><span class="t"><b>3 soldes datent de plus de 2 mois</b><small>LDDS de Camille, LEP de Sam et PER Linxea de Camille</small></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+            <button class="row icn tap"><span class="tile kt"><svg class="ic"><use href="#i-cal"/></svg></span><span class="t"><b>PEE Amundi de Sam : date d'adhésion à compléter</b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+            <button class="row icn tap"><span class="tile kt"><svg class="ic"><use href="#i-pct"/></svg></span><span class="t"><b>PER : verser avant le 31 déc. 2026</b><small><span class="amt" data-v="300"></span> d'impôt en moins pour <span class="amt" data-v="1000"></span> versés</small></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ═════════════ COMPTE CTO ═════════════ -->
+  <section class="screen" data-screen="compte" id="s-compte" hidden>
+    <header class="navbar">
+      <div class="nav-l">
+        <button class="navbtn back tap" data-nav="accueil"><svg class="ic"><use href="#i-back"/></svg><span class="hide-desk">Accueil</span></button>
+        <button class="navbtn round tap hide-phone" aria-label="Suivant" disabled style="opacity:.35"><svg class="ic"><use href="#i-fwd"/></svg></button>
+      </div>
+      <div class="nav-c"><b>CTO Trade Republic</b><small><span class="hide-desk amt" data-v="11881.34" data-d="2"></span><span class="hide-phone">Patrimoine › Bourse</span></small></div>
+      <div class="nav-r">
+        <button class="navbtn round tap js-discret hide-phone" aria-label="Mode discret"><svg class="ic"><use href="#i-eye"/></svg></button>
+        <span class="tb-sep hide-phone"></span>
+        <button class="btn bord tap hide-phone"><svg class="ic"><use href="#i-refresh"/></svg>Mettre à jour</button>
+        <button class="btn fill tap hide-phone"><svg class="ic"><use href="#i-swap"/></svg>Opération</button>
+        <button class="navbtn round tap" aria-label="Plus"><svg class="ic"><use href="#i-dots"/></svg></button>
+        <button class="navbtn round tap hide-phone" aria-label="Inspecteur"><svg class="ic"><use href="#i-insp"/></svg></button>
+      </div>
+    </header>
+
+    <div class="scroller">
+      <div class="main-col">
+        <div class="hero o1" id="h-compte" style="margin-top:4px">
+          <div class="acct-top">
+            <div>
+              <div class="acct-h"><span class="tile k3 vt-dst-icon"><svg class="ic"><use href="#i-up"/></svg></span>
+                <div class="meta"><span>Sam · Compte-titres ordinaire</span><span class="hide-desk">Ouvert le 1er sept. 2024</span></div></div>
+              <h1 class="acct-name vt-name">CTO Trade Republic</h1>
+            </div>
+            <div class="acct-val">
+              <div class="hero-k hide-phone">Valeur</div>
+              <div class="hero-v amt" style="margin-top:12px"><span class="vt-val" style="display:inline-flex;align-items:baseline;gap:6px"><span class="odo" id="hv-cto"></span><span class="cur">€</span></span></div>
+            </div>
+          </div>
+          <div class="hero-sub">
+            <div class="rest perf"><b class="pos">+30,5&#8239;%</b><span class="pos amt" data-v="2046" data-s="1"></span><span class="l2">depuis le 17 janv. 2025</span><span class="l2" style="flex-basis:100%">+15,4&#8239;%/an</span></div>
+            <div class="scrub"><span class="l2" id="hs-cto-d"></span><b class="amt" id="hs-cto-v" style="font-weight:600"></b></div>
+          </div>
+          <div class="chart-h hide-phone"><h2>Évolution</h2>
+            <div class="seg ranges" data-chart="cto" style="width:210px"><span class="thumb"></span><button>1M</button><button>3M</button><button>1A</button><button aria-pressed="true">Tout</button></div>
+          </div>
+          <div class="chart" id="c-cto"><svg></svg></div>
+          <div class="xlab"><span id="xl-cto-a"></span><span id="xl-cto-b"></span></div>
+        </div>
+        <div class="seg ranges hide-desk o2" data-chart="cto"><span class="thumb"></span><button>1M</button><button>3M</button><button>1A</button><button aria-pressed="true">Tout</button></div>
+
+        <div class="actions hide-desk o3">
+          <button class="tilebtn fill tap"><svg class="ic"><use href="#i-refresh"/></svg>Mettre à jour</button>
+          <button class="tilebtn tap"><svg class="ic"><use href="#i-plus"/></svg>Acheter</button>
+          <button class="tilebtn tap"><svg class="ic"><use href="#i-minus"/></svg>Vendre</button>
+          <button class="tilebtn tap"><svg class="ic"><use href="#i-swap"/></svg>Opération</button>
+        </div>
+
+        <!-- Valeur de sortie : la décomposition honnête du compte -->
+        <div class="sec o4">
+          <div class="sec-h"><h2>Si tout était retiré</h2></div>
+          <div class="hide-desk decomp">
+            <div class="sbar"><i class="c-ep" style="flex:9691"></i><i class="c-va" style="flex:1441"></i><i class="c-tx" style="flex:749"></i></div>
+            <div class="lgs">
+              <div class="lg"><i class="dot c-ep"></i><span>Versé net</span><b class="amt" data-v="9691"></b></div>
+              <div class="lg"><i class="dot c-va"></i><span>Plus-value latente<small>+22,6&#8239;% des versements</small></span><b class="amt pos" data-v="2190" data-s="1"></b></div>
+              <div class="lg"><i class="dot c-tx"></i><span>Impôt si retrait total<small>flat tax 31,4&#8239;%</small></span><b class="amt" data-v="-749"></b></div>
+              <div class="lg eq-total"><i class="dot" style="background:transparent"></i><span><b style="font-weight:600">Valeur nette de sortie</b></span><b class="amt" data-v="11133"></b></div>
+            </div>
+          </div>
+          <div class="hide-phone">
+            <div class="sbar" style="height:10px"><i class="c-ep" style="flex:9691"></i><i class="c-va" style="flex:1441"></i><i class="c-tx" style="flex:749"></i></div>
+            <div class="eqs" style="display:grid">
+              <div class="eq"><i class="dot c-ep" style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px"></i>Versé net<b class="amt" data-v="9691"></b><small>&nbsp;</small></div>
+              <div class="op">+</div>
+              <div class="eq"><i class="dot c-va" style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px"></i>Plus-value latente<b class="amt pos" data-v="2190" data-s="1"></b><small>+22,6&#8239;% des versements</small></div>
+              <div class="op">−</div>
+              <div class="eq"><i class="dot c-tx" style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px"></i>Impôt si retrait total<b class="amt" data-v="749"></b><small>flat tax 31,4&#8239;%</small></div>
+              <div class="op">=</div>
+              <div class="eq eq-total">Valeur nette de sortie<b class="amt" data-v="11133"></b><small>&nbsp;</small></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sec o5">
+          <div class="sec-h"><h2>Positions</h2><span class="hide-phone" style="display:flex;gap:6px"><button class="btn bord tap"><svg class="ic"><use href="#i-minus"/></svg>Vendre</button><button class="btn bord tap"><svg class="ic"><use href="#i-plus"/></svg>Acheter</button></span></div>
+          <div class="group hide-desk">
+            <button class="row icn tap"><span class="mono">VW</span><span class="t"><b>Vanguard FTSE All-World</b><small>VWCE.DE · 62 parts · 89,2&#8239;%</small></span><span class="v"><b class="amt" data-v="10597.04" data-d="2"></b><small class="pos"><span class="amt" data-v="3095" data-s="1"></span> · +41,3&#8239;%</small></span></button>
+            <button class="row icn tap"><span class="mono">MC</span><span class="t"><b>LVMH</b><small>MC.PA · 3 parts · 10,2&#8239;%</small></span><span class="v"><b class="amt" data-v="1209.30" data-d="2"></b><small class="neg"><span class="amt" data-v="-711"></span> · −37,0&#8239;%</small></span></button>
+            <div class="row icn"><span class="mono">€</span><span class="t"><b>Liquidités</b><small>0,6&#8239;%</small></span><span class="v"><b class="amt" data-v="75" data-d="2"></b></span></div>
+            <button class="row icn tap last"><span class="tile kt"><svg class="ic"><use href="#i-globe"/></svg></span><span class="t"><b>Répartition géographique</b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+          </div>
+          <div class="group hide-phone" style="display:block">
+            <table class="tbl">
+              <thead><tr><th>Ligne</th><th>Parts</th><th>Cours</th><th>PRU</th><th>Valeur</th><th>Poids</th><th>Plus-value</th></tr></thead>
+              <tbody>
+                <tr><td><div class="nm"><span class="mono">VW</span><div><b>Vanguard FTSE All-World</b><small>VWCE.DE</small></div></div></td><td>62</td><td><span class="amt" data-v="170.92" data-d="2"></span></td><td class="l3"><span class="amt" data-v="121" data-d="2"></span></td><td><b class="amt" data-v="10597.04" data-d="2"></b></td><td>89,2&#8239;%<span class="w"><i style="width:89.2%"></i></span></td><td class="pos"><b class="amt" data-v="3095" data-s="1"></b><small>+41,3&#8239;%</small></td></tr>
+                <tr><td><div class="nm"><span class="mono">MC</span><div><b>LVMH</b><small>MC.PA</small></div></div></td><td>3</td><td><span class="amt" data-v="403.10" data-d="2"></span></td><td class="l3"><span class="amt" data-v="640" data-d="2"></span></td><td><b class="amt" data-v="1209.30" data-d="2"></b></td><td>10,2&#8239;%<span class="w"><i style="width:10.2%"></i></span></td><td class="neg"><b class="amt" data-v="-711"></b><small>−37,0&#8239;%</small></td></tr>
+                <tr><td><div class="nm"><span class="mono">€</span><div><b>Liquidités</b></div></div></td><td></td><td></td><td></td><td><b class="amt" data-v="75" data-d="2"></b></td><td>0,6&#8239;%<span class="w"><i style="width:.6%"></i></span></td><td class="l3">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <aside class="insp-col">
+        <div class="sec o6">
+          <div class="sec-h"><h2>Objectif du compte</h2></div>
+          <div class="group rings" style="gap:16px">
+            <svg viewBox="0 0 112 112" aria-hidden="true" style="width:84px;height:84px"><circle class="trk" cx="56" cy="56" r="46" stroke-width="16"/><circle class="arc" cx="56" cy="56" r="46" stroke-width="16" style="stroke:var(--tint)" data-p=".79"/></svg>
+            <ul><li><b><span class="amt" data-v="11881"></span><span class="p1">79&#8239;%</span></b><span>sur <span class="amt" data-v="15000"></span></span><span>vers déc. 2027 à <span class="amt" data-v="256"></span>/mois</span></li></ul>
+          </div>
+        </div>
+        <div class="sec o7">
+          <div class="sec-h"><h2>Revenus</h2><span class="l3" style="font-size:13px">12 derniers mois</span></div>
+          <div class="group" style="padding:14px 0 10px">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 16px 12px"><span class="l2" style="font-size:15px">Dividendes</span><b class="amt" data-v="39" style="font-size:22px;font-weight:600"></b></div>
+            <div class="bars" aria-label="déc. 2025 : 17 € ; avr. 2026 : 23 €">
+              <div><i class="on" style="height:74%"></i>D</div><div><i></i>J</div><div><i></i>F</div><div><i></i>M</div><div><i class="on" style="height:100%"></i>A</div><div><i></i>M</div><div><i></i>J</div><div><i></i>J</div><div><i></i>A</div><div><i></i>S</div><div><i></i>O</div><div><i></i>N</div>
+            </div>
+          </div>
+        </div>
+        <div class="sec o8">
+          <div class="sec-h"><h2>Fiscalité du compte</h2></div>
+          <div class="group">
+            <div class="row"><span class="t"><b>Impôt sur le revenu</b></span><span class="v"><b>12,8&#8239;%</b></span></div>
+            <div class="row"><span class="t"><b>Prélèvements sociaux</b></span><span class="v"><b>18,6&#8239;%</b></span></div>
+            <div class="row last"><span class="t"><b>Imposé</b></span><span class="v l2" style="white-space:normal;max-width:15ch">à la vente et sur les dividendes</span></div>
+          </div>
+        </div>
+        <div class="sec o9">
+          <div class="group">
+            <button class="row icn tap"><span class="tile kt"><svg class="ic"><use href="#i-list"/></svg></span><span class="t"><b>Opérations</b><small>45 · dernière le 3 oct. 2026</small></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+            <button class="row icn tap hide-phone" style="display:flex"><span class="tile kt"><svg class="ic"><use href="#i-globe"/></svg></span><span class="t"><b>Répartition géographique</b></span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+            <div class="row icn last"><span class="tile kt"><svg class="ic"><use href="#i-cal"/></svg></span><span class="t"><b>Ouvert le 1er sept. 2024</b><small>Sam · Compte-titres ordinaire</small></span></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Barre d'onglets (téléphone) -->
+  <nav class="tabbar" aria-label="Onglets">
+    <button class="tab tap on" id="tab-accueil" data-nav="accueil"><svg class="ic"><use href="#i-house"/></svg>Accueil<span class="badge" style="left:calc(50% + 8px)">2</span></button>
+    <button class="tab tap" id="tab-patri"><svg class="ic"><use href="#i-stack"/></svg>Patrimoine</button>
+    <button class="tab tap"><svg class="ic"><use href="#i-seal"/></svg>Point<span class="badge">12</span></button>
+    <button class="tab tap"><svg class="ic"><use href="#i-doc"/></svg>Fiscalité</button>
+    <button class="tab tap"><svg class="ic"><use href="#i-target"/></svg>Objectifs</button>
+  </nav>
+</div>
+
+<!-- Feuille : d'où vient la hausse -->
+<div class="scrim" id="scrim"></div>
+<section class="sheet" id="sheet" role="dialog" aria-label="D'où vient la hausse de 2026" inert>
+  <div class="sheet-head" id="sheet-head">
+    <div class="grabber"></div>
+    <div class="row1"><h3>D'où vient la hausse de 2026</h3><button class="navbtn round tap js-close" aria-label="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  </div>
+  <div class="sheet-body">
+    <div class="sheet-big amt" data-v="54754" data-s="1"></div>
+    <div class="sheet-sub">depuis le 1er janv. 2026</div>
+    <div class="sbar" style="height:14px;margin:0 0 16px"><i class="c-ep" style="flex:14544"></i><i class="c-pr" style="flex:11037"></i><i class="c-ad" style="flex:16854"></i><i class="c-va" style="flex:12319"></i></div>
+    <div class="group">
+      <div class="row icn"><span class="tile" style="--tile:var(--tint)"><svg class="ic"><use href="#i-plus"/></svg></span><span class="t"><b>Épargne versée</b><small>8 comptes</small></span><span class="v"><b class="amt" data-v="14544" data-s="1"></b></span></div>
+      <div class="row icn"><span class="tile" style="--tile:var(--c-pret);--tile-on:var(--on-5)"><svg class="ic"><use href="#i-immo"/></svg></span><span class="t"><b>Prêt remboursé</b><small>Appartement Lyon 7e, Studio Annecy</small></span><span class="v"><b class="amt" data-v="11037" data-s="1"></b></span></div>
+      <div class="row icn last"><span class="tile c-ad" style="color:var(--label2)"><svg class="ic"><use href="#i-plus"/></svg></span><span class="t"><b>Comptes ajoutés</b><small>LDDS de Camille, LEP de Sam</small></span><span class="v"><b class="amt" data-v="16854" data-s="1"></b></span></div>
+    </div>
+    <div class="sec-h" style="margin:22px 4px 8px"><h2 style="font-size:17px">Valorisation</h2><b class="amt pos" data-v="12319" data-s="1" style="font-size:17px"></b></div>
+    <div class="group">
+      <div class="row"><span class="t"><b>Marchés</b><small>PEA, CTO, AV, PER, PEE</small></span><span class="v"><b class="amt pos" data-v="6278" data-s="1"></b></span></div>
+      <div class="row"><span class="t"><b>Intérêts des livrets</b><small>Livrets A</small></span><span class="v"><b class="amt pos" data-v="784" data-s="1"></b></span></div>
+      <div class="row"><span class="t"><b>Immobilier réestimé</b><small>Appartement Lyon 7e, Studio Annecy</small></span><span class="v"><b class="amt pos" data-v="5500" data-s="1"></b></span></div>
+      <div class="row last"><span class="t"><b>Crypto</b></span><span class="v"><b class="amt neg" data-v="-243"></b></span></div>
+    </div>
+    <div class="sec-h" style="margin:22px 4px 8px"><h2 style="font-size:17px">Par personne</h2></div>
+    <div class="group ppl">
+      <span></span><span class="h"><span class="av sm">C</span>Camille</span><span class="h"><span class="av sm s">S</span>Sam</span>
+      <span>Épargne versée</span><span class="r amt" data-v="6654"></span><span class="r amt" data-v="7890"></span>
+      <span>Prêt remboursé</span><span class="r amt" data-v="7060"></span><span class="r amt" data-v="3977"></span>
+      <span class="last"><b>Effort</b></span><span class="r last"><b class="amt" data-v="13714"></b><small>30&#8239;% des revenus</small></span><span class="r last"><b class="amt" data-v="11867"></b><small>31&#8239;% des revenus</small></span>
+    </div>
+  </div>
+</section>
+
+<nav class="picker" aria-label="Maquette">
+  <a href="#accueil" id="pk-accueil">Accueil</a><a href="#compte" id="pk-compte">Compte</a><button id="pk-theme" aria-label="Basculer le thème">◐ Thème</button>
+</nav>
+
+<script>
+const D={"start":"2025-01-03","foyer":[209907,209948,210697,210860,210768,210775,210789,210735,210773,210813,210827,210871,211154,211223,211454,211497,211497,211488,211560,211681,211723,211742,211780,211801,211654,211842,211967,212078,212216,212235,212253,231056,231072,231744,231944,231977,232016,232058,232200,232185,232165,232256,232289,232330,232353,232473,232532,232612,232545,232648,232694,232728,232498,232340,232515,232574,232448,232507,232638,237504,237119,237764,237826,237601,237634,237603,237538,237345,237531,237470,237701,237746,237767,237877,237859,238071,238082,238092,238129,238199,238458,238524,238491,238495,238217,238235,238277,238225,236398,236381,239115,238576,239322,239295,238895,239296,238818,239298,239284,239345,239367,239768,239954,239843,239779,239813,239859,239893,239954,240012,240423,240573,240667,240706,240740,240816,240902,241016,241084,241482,243879,243897,244666,244658,244596,244930,245001,245062,245097,245655,245796,245781,245837,245954,245990,246068,245980,246078,246018,245965,245779,245825,245879,246050,246162,246217,246137,246132,246179,246231,246203,248291,248367,249070,249200,249255,249295,249404,249469,249482,249322,249271,249302,249342,249495,249437,249469,249311,249376,249402,249428,249468,249697,249689,249714,249907,249949,250000,249956,247968,248138,249244,249119,249873,249925,250005,250081,250203,250472,250385,250422,250484,250531,250635,250471,250822,250775,250813,250843,250884,250834,251023,251061,251152,251195,251253,251434,251523,251658,251651,251128,251156,252822,253066,253781,253846,253983,254060,254096,254173,254283,254344,254517,254584,254575,254615,254653,254716,254780,254768,254812,255013,255032,255047,255007,255001,255180,255224,255037,255081,255112,255217,255140,256628,256698,257352,257386,257439,257593,257659,257810,257999,258068,258104,258137,258233,258138,258196,258445,258468,258507,258542,258556,258648,258646,258610,258679,258717,258791,258960,258962,257131,257345,259133,259174,259948,260043,260048,260329,260324,259780,259784,259889,260107,259991,260311,260345,260143,260193,260253,260681,260767,260707,260859,260938,260986,261065,261301,261362,261413,261415,261431,261478,261534,262912,262799,263610,263287,263127,263149,263229,263722,263844,263996,263744,263648,263705,263724,263574,263307,263368,263471,263280,263312,263386,263658,263705,264037,264076,264213,264251,264282,264218,264292,266408,266485,267280,267317,267374,267352,267376,267374,267346,267214,267254,267260,267312,267250,267162,267460,267594,267637,267680,267763,267826,267901,267933,267974,268020,268060,268127,268256,268272,266258,266309,285069,285125,286186,286327,286314,286311,286601,286638,286686,286732,286868,286829,287066,286982,287014,287027,286674,286394,286551,286777,286756,286789,286784,286760,286789,286751,286546,286718,286669,286682,286944,288557,288591,289006,289386,289405,289460,289596,289692,289690,289531,289565,289620,289644,289689,289775,290053,290050,290364,290404,290433,290269,290483,290720,290701,290575,290633,290657,290668,291577,291951,292515,292291,292316,292342,292246,292701,292652,292555,292512,292556,292627,292840,292904,292734,292292,292077,292083,292110,292329,292356,292654,292360,292073,292112,292150,292393,292445,290932,290919,294439,294485,295276,295310,295265,296099,296144,296291,296332,296336,296385,296713,296851,297048,297485,297500,297510,297430,297431,297606,297718,297728,297770,297830,297797,297613,297641,297865,297938,297984,298954,299064,300105,300580,300581,300596,300644,300713,300778,300508,300892,301330,301001,301022,301050,300911,300906,301307,301393,301686,301747,301788,302077,302018,302048,302131,302154,302200,302238,302368,302487,304547,304562,305036,305074,305157,305055,304764,304743,304870,305496,305552,305611,306040,306027,306101,306274,306263,306316,306337,306494,306106,306336,306276,306229,306267,306914,306915,307235,305351,305300,306494,306545,307317,307434,307140,306896,307303,307456,307489,307528,307494,307546,307606,307601,307254,307311,307349,307523,307736,307802,307386,307583,307626,307684,307568,308234,307988,308010,308174,308212,308264,310505,311018,311874,311861,311990,312030,312068,312084,312123,312185,312341,312218,312257,312291,312365,312010,312077,312015,312298,312312,312364,312317,312450,312571,312699,313629,313677,313703,313408,313439,313481,315195,315166,315935,315984,316006,316024,315710,315490,315862,315903,315934,315866,315658,315906,316197,316191,316238,316275,316910,317136,317052,316888,317055,317102,317144,317668,317803,317943,315849,316230,318115,318185,319311,319439,319291,319067,319315,319356,319406,319513,319389,319397,319174,319089,319120,319169,319268,319210,319457,319038,319078,319105,319120,319292,319662,320385,320242,319763,319769,319793,319891,319672,320174,320024,320032,320032,320007,320308,320323,321012],"cto":[2740.8,2740.8,2740.8,2753.6,2734.4,2736,2737.2,2710.4,2710.4,2710.4,2706.8,2702.4,2743.6,2752.0,2776.4,2776.4,2776.4,2764.4,2765.6,2785.6,2788.4,2778.8,2778.8,2778.8,2733.6,2766,2778.8,2788.8,2813.2,2813.2,2813.2,3078.16,3079.48,3069.36,3101.92,3097.52,3097.52,3097.52,3117.32,3108.52,3089.6,3103.24,3098.4,3098.4,3098.4,3114.68,3117.76,3127,3098.84,3104.56,3104.56,3104.56,3069.36,3026.24,3065.84,3069.8,3035.04,3035.04,3035.04,3324.4,3223.6,3185.2,3190.48,3139.6,3139.6,3139.6,3115.12,3059.44,3091.6,3072.4,3107.92,3107.92,3107.92,3122.8,3110.8,3141.04,3147.76,3139.12,3139.12,3139.12,3189.04,3192.4,3178.48,3169.36,3103.6,3103.6,3103.6,3083.92,3118.48,3113.2,3222.8,3079.8,3079.8,3079.8,2994.52,3083.44,2942,3053.28,3030.92,3030.92,3030.92,3113.6,3144.8,3108.4,3080.32,3080.32,3080.32,3080.32,3080.32,3061.08,3147.92,3173.92,3183.8,3183.8,3183.8,3192.64,3207.2,3218.64,3218.64,3296.64,5043.47,5043.47,5041.07,5013.14,4978.42,5041.9,5065.57,5065.57,5065.57,5284.62,5322.86,5280.48,5239.66,5251.3,5251.3,5251.3,5218.04,5241.42,5181.91,5131.06,5076.92,5076.92,5076.92,5119.39,5139.94,5147.99,5124.55,5112.19,5112.19,5112.19,5094.48,5335.0,5348.35,5331.7,5350.15,5350.15,5350.15,5354.05,5364.55,5353.6,5312.95,5272.6,5272.6,5272.6,5309.05,5278.9,5285.95,5217.25,5222.05,5222.05,5222.05,5213.2,5266.45,5237.8,5218.45,5281.9,5281.9,5281.9,5258.2,5325.55,5394.1,5698.74,5643.01,5643.01,5643.01,5650.45,5673.63,5700.75,5781,5706.06,5706.06,5706.06,5686.73,5705.73,5641.6,5729.83,5702.81,5702.81,5702.81,5696.08,5658.81,5739.77,5717.07,5776.9,5776.9,5776.9,5814.88,5788.96,5826.65,5807.85,5652.23,5652.23,5927.31,5976.86,5951.98,5963.74,5988.9,5999.85,5999.85,5999.85,6018.36,6015.13,6062.0,6092.98,6087.62,6087.62,6087.62,6097.75,6140.58,6126.37,6116.36,6175.9,6175.9,6175.9,6149.31,6135.07,6210.88,6234.66,6171.62,6171.62,6171.62,6184.02,6161.6,6497.2,6467.38,6432.91,6432.91,6432.91,6464.29,6456.88,6478.93,6504.85,6516.19,6516.19,6516.19,6565.48,6538.54,6552.94,6619.36,6601.24,6601.24,6601.24,6599.08,6656.32,6607.54,6593.44,6617.26,6617.26,6617.26,6658.9,6646.06,6694,6770.86,7117.38,7117.38,7117.38,7099.04,7147.2,7241.58,7192.68,7037.56,7037.56,7037.56,7070.92,7025.32,7252.54,7267.72,7215.9,7215.9,7215.9,7332.38,7363.96,7355.04,7371.4,7346.5,7346.5,7346.5,7421.02,7437.16,7464.2,7440.38,7441.82,7441.82,7441.82,7707.6,7670.0,7682.8,7560.4,7497.2,7497.2,7497.2,7661.3,7725.5,7797.2,7689.2,7684.2,7684.2,7684.2,7618.8,7507.1,7510.0,7573.6,7527.0,7527.0,7527.0,7589.5,7595.9,7679,7678.6,7726.1,7726.1,7726.1,7726.1,7705.0,7983.46,8006.98,8018.02,8018.02,8018.02,7998.4,7975.06,7971.64,7963.96,7924.06,7924.06,7924.06,7940.62,7928.98,7887.7,7977.04,7987.66,7987.66,7987.66,7984.9,7996.3,8010.7,8010.7,8010.7,8010.7,8010.7,8025.76,8062.54,8079.64,8079.64,8058.28,8347.56,8347.56,8435.92,8468.0,8435.9,8439.18,8543.9,8543.9,8543.9,8536.9,8543.24,8479.3,8523.66,8459.2,8459.2,8459.2,8298.16,8199.04,8259.6,8334.22,8309.88,8309.88,8309.88,8278.56,8278.94,8149.12,8093.36,8154.38,8154.38,8154.38,8186.66,8446.6,8452.26,8400.6,8455.32,8455.32,8455.32,8486.04,8509.5,8479.98,8421.14,8383.8,8383.8,8383.8,8388.74,8429.82,8525.7,8502.86,8605.58,8605.58,8605.58,8566.72,8619.52,8645.56,8621.12,8571.02,8571.02,8571.02,8509.42,8653.24,8746.6,8695.72,8684.92,8684.92,8684.92,8578.3,8701.42,8662.9,8597.08,8524.54,8524.54,8524.54,8569.24,8569.15,8510.05,8364.19,8278.57,8278.57,8278.57,8338.12,8315.77,8389.69,8294.98,8192.29,8192.29,8192.29,8260.15,8254.66,8426.5,8418.67,8719.15,8719.15,8719.15,8719.15,8665.55,8969.55,8928.85,8946.9,8946.9,8946.9,8938.25,9027.35,9053.7,9106.15,9250.2,9250.2,9250.2,9184.65,9155.0,9160.9,9183.6,9163.95,9163.95,9163.95,9146.35,9077.25,9070.35,9121.2,9121.2,9121.2,9440.12,9451.97,9543.81,9721.12,9729.86,9721.38,9721.38,9721.38,9684.24,9601.07,9712.18,9835.59,9737.68,9737.68,9737.68,9687.63,9692.4,9808.92,9816.49,9902.04,9902.04,9902.04,9978.26,9941.76,9966.25,9989.49,9983.47,9983.47,9983.47,10013.24,10078.76,10277.11,10298.5,10235.59,10235.59,10235.59,10202.59,10120.9,10092.91,10126.84,10335.64,10335.64,10335.64,10457.2,10456.54,10454.56,10481.14,10462.51,10462.51,10462.51,10441.21,10333.78,10409.2,10381.0,10358.05,10358.05,10358.05,10333.66,10405.18,10434.76,10433.77,10818.38,10818.38,10818.38,10845.8,10759.32,10668.38,10792.21,10815.54,10815.54,10815.54,10800.18,10767.81,10814.2,10817.06,10683.3,10683.3,10683.3,10696.63,10725.49,10726.4,10550.81,10626.78,10626.78,10626.78,10590.56,10624.58,10540.25,10535.02,10593.21,10593.21,10593.21,11089.5,11225.32,11238.42,11232.07,11259.04,11259.04,11259.04,11272.19,11261.24,11238.25,11270.96,11223.24,11223.24,11223.24,11196.48,11076.45,11078,10990.58,11055.9,11055.9,11055.9,11037.01,11050.5,11073.72,11089.32,11202.77,11202.77,11202.77,11079.18,11051.96,11045.56,11440.75,11424.1,11424.1,11424.1,11424.4,11398.45,11270.95,11199.1,11321.5,11321.5,11321.5,11289.55,11204.95,11274.85,11360.5,11300.8,11300.8,11300.8,11449.3,11499.85,11457.1,11390.5,11438.95,11438.95,11438.95,11407.6,11411.8,11420.8,11365.3,11468.05,11821.33,11821.33,11937.5,11992.52,11961.39,11875.5,11932.32,11932.32,11932.32,11984.26,11928.35,11937.41,11868.18,11833.28,11833.28,11833.28,11839.56,11797.57,11862.64,11733.76,11720.6,11720.6,11720.6,11771.2,11883.91,11890.28,11855.83,11707.8,11707.8,11707.8,11757.51,11699.22,11855.07,11621.71,11583.33,11583.33,11583.33,11662.39,11670.44,11881.34]};
+(() => {
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const html = document.documentElement;
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const DESK = matchMedia('(min-width: 900px)');
+if (new URLSearchParams(location.search).has('shot')) html.classList.add('shot');
+
+/* ── Formats français ── */
+const NB = ' ';
+const NF = [0, 1, 2].map(d => new Intl.NumberFormat('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const num = (v, d = 0) => NF[d].format(Math.abs(v));
+const eur = (v, d = 0, signed = false) => (v < 0 ? '−' : signed && v > 0 ? '+' : '') + num(v, d) + NB + '€';
+const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const T0 = Date.UTC(2025, 0, 3), DAY = 864e5;
+const dateAt = i => new Date(T0 + i * DAY);
+const fdate = i => { const d = dateAt(i), n = d.getUTCDate(); return `${n === 1 ? '1er' : n} ${MOIS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const idxOf = (y, m, dd) => Math.round((Date.UTC(y, m - 1, dd) - T0) / DAY);
+$$('.amt[data-v]').forEach(el => { el.textContent = eur(+el.dataset.v, +(el.dataset.d || 0), el.dataset.s === '1'); });
+
+/* ── Compteur à rouleaux ── */
+function odo(el, str, mode = 'roll') {
+  const shape = str.replace(/\d/g, '0');
+  if (el._shape !== shape) {
+    el.innerHTML = [...str].map(c => /\d/.test(c)
+      ? `<span class="od"><span class="oc">${[...'0123456789'].map(n => `<i>${n}</i>`).join('')}</span></span>`
+      : `<span class="on${c === NB ? ' sp' : ''}">${c}</span>`).join('');
+    el._shape = shape;
+    if (mode !== 'instant') { $$('.oc', el).forEach(c => { c.style.transition = 'none'; }); el.offsetWidth; }
+  }
+  const digits = [...str].filter(c => /\d/.test(c));
+  $$('.oc', el).forEach((c, i) => {
+    c.style.transition = (mode === 'instant' || RM.matches) ? 'none' : '';
+    c.style.transitionDelay = mode === 'count' ? `${i * 55}ms` : `${i * 14}ms`;
+    c.style.transform = `translateY(${-digits[i] * 10}%)`;
+  });
+  el.setAttribute('aria-label', str);
+}
+
+/* ── Courbe : tracé, morphing entre périodes, lecture au doigt ── */
+const LAST = D.foyer.length - 1;
+function makeChart(host, cfg) {
+  const svg = host.querySelector('svg'), N = 220;
+  svg.innerHTML = `<line class="gl" x1="0" x2="0"/><line class="gl" x1="0" x2="0"/><line class="base" x1="0" x2="0"/>
+    <path class="area"/><path class="line"/><g class="evs"></g><line class="cur-l" y1="0"/><circle class="end-h" r="6"/><circle class="end-d" r="4.5"/><circle class="cur-h" r="14"/><circle class="cur-d" r="5.5"/>`;
+  const [g1, g2] = $$('.gl', svg), base = $('.base', svg), area = $('.area', svg), line = $('.line', svg), evs = $('.evs', svg);
+  const curL = $('.cur-l', svg), curD = $('.cur-d', svg), endD = $('.end-d', svg), endH = $('.end-h', svg);
+  const ylabs = [0, 1].map(() => { const d = document.createElement('div'); d.className = 'ylab amt'; host.appendChild(d); return d; });
+  let W = 0, H = 0, st = null, shown = null, anim = 0, active = false, first = true;
+  const PT = 18, PB = 10; let G = 48;
+  function state(key) {
+    const [a, b] = cfg.ranges[key](); const vals = cfg.data.slice(a, b + 1);
+    let mn = Math.min(...vals), mx = Math.max(...vals); const pad = (mx - mn) * 0.08 || 1;
+    mn -= pad; mx += pad;
+    const ys = Array.from({ length: N }, (_, k) => (cfg.data[Math.round(a + k * (b - a) / (N - 1))] - mn) / (mx - mn));
+    return { key, a, b, mn, mx, ys, y0: (cfg.data[a] - mn) / (mx - mn) };
+  }
+  const Y = n => PT + (1 - n) * (H - PT - PB);
+  const X = k => k / (N - 1) * (W - G);
+  const XI = i => (i - st.a) / (st.b - st.a) * (W - G);
+  const YV = v => Y((v - st.mn) / (st.mx - st.mn));
+  function paint(ys, y0) {
+    let d = ''; for (let k = 0; k < N; k++) d += (k ? 'L' : 'M') + X(k).toFixed(1) + ' ' + Y(ys[k]).toFixed(1);
+    line.setAttribute('d', d); area.setAttribute('d', d + `L${W - G} ${H}L0 ${H}Z`);
+    base.setAttribute('x2', W - G); base.setAttribute('y1', Y(y0)); base.setAttribute('y2', Y(y0));
+    endD.setAttribute('cx', W - G); endD.setAttribute('cy', Y(ys[N - 1])); endH.setAttribute('cx', W - G); endH.setAttribute('cy', Y(ys[N - 1]));
+  }
+  function deco() {
+    const r = st.mx - st.mn, raw = r / 3, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(x => x >= raw);
+    const ticks = []; for (let v = Math.ceil((st.mn + r * 0.12) / step) * step; v < st.mx - r * 0.04; v += step) ticks.push(v);
+    const pick = ticks.slice(-2);
+    [g1, g2].forEach((g, i) => { g.style.display = pick[i] === undefined ? 'none' : ''; ylabs[i].style.display = g.style.display; });
+    pick.forEach((v, i) => {
+      const y = YV(v), g = i ? g2 : g1; g.setAttribute('x2', W); g.setAttribute('y1', y); g.setAttribute('y2', y);
+      ylabs[i].style.top = y + 'px'; ylabs[i].textContent = cfg.yfmt(v);
+    });
+    evs.innerHTML = (cfg.events || []).filter(e => e.i > st.a && e.i < st.b)
+      .map(e => `<circle class="ev" r="3.5" cx="${XI(e.i).toFixed(1)}" cy="${YV(cfg.data[e.i]).toFixed(1)}"/>`).join('');
+    cfg.xa.textContent = fdate(st.a); cfg.xb.textContent = fdate(st.b);
+  }
+  function layout() { G = DESK.matches ? 64 : 52; W = host.clientWidth; H = host.clientHeight; if (!W) return false; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); return true; }
+  function draw(key, morph) {
+    if (!layout()) return;
+    const prev = shown; st = state(key); deco();
+    cancelAnimationFrame(anim);
+    if (morph && prev && !RM.matches) {
+      const t0 = performance.now(), dur = 520, from = prev.ys, f0 = prev.y0;
+      const step = now => {
+        const t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - t, 4);
+        const ys = st.ys.map((v, k) => from[k] + (v - from[k]) * e);
+        paint(ys, f0 + (st.y0 - f0) * e); if (t < 1) anim = requestAnimationFrame(step);
+      };
+      anim = requestAnimationFrame(step);
+    } else paint(st.ys, st.y0);
+    shown = st;
+    if (first) {
+      first = false;
+      if (!RM.matches) {
+        const len = line.getTotalLength();
+        line.style.transition = 'none'; line.style.strokeDasharray = len; line.style.strokeDashoffset = len; line.getBoundingClientRect();
+        line.style.transition = 'stroke-dashoffset 1.3s cubic-bezier(.45,0,.15,1)'; line.style.strokeDashoffset = 0;
+        setTimeout(() => { line.style.strokeDasharray = ''; line.style.transition = ''; }, 1400);
+      }
+      host.classList.add('ready');
+    }
+  }
+  function at(x) {
+    const i = Math.max(st.a, Math.min(st.b, Math.round(st.a + x / (W - G) * (st.b - st.a))));
+    const cx = XI(i), cy = YV(cfg.data[i]);
+    curL.setAttribute('x1', cx); curL.setAttribute('x2', cx); curL.setAttribute('y2', H);
+    curD.setAttribute('cx', cx); curD.setAttribute('cy', cy);
+    cfg.scope.classList.add('scrubbing'); cfg.onScrub(i, (cfg.events || []).find(e => Math.abs(e.i - i) <= Math.max(1, (st.b - st.a) / 90)));
+  }
+  const move = e => { const r = host.getBoundingClientRect(); at(Math.max(0, Math.min(W - G, e.clientX - r.left))); };
+  const end = () => { if (!cfg.scope.classList.contains('scrubbing')) return; active = false; cfg.scope.classList.remove('scrubbing'); cfg.onEnd(); };
+  host.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; active = true; move(e); });
+  host.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || active) move(e); });
+  host.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') end(); });
+  host.addEventListener('pointercancel', end);
+  host.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') end(); });
+  let key = cfg.range;
+  return {
+    draw: (k = key, morph = false) => { key = k; draw(k, morph); },
+    scrubTo: i => at(XI(i)), end,
+  };
+}
+
+/* Accueil : patrimoine du foyer */
+const F = D.foyer, C = D.cto;
+const lastN = n => () => [LAST - n, LAST];
+const kfmt = v => (v >= 1e4 ? num(v / 1e3) : num(v / 1e3, 1)) + NB + 'k';
+const hvF = $('#hv-foyer'), hvC = $('#hv-cto');
+const charts = {
+  foyer: makeChart($('#c-foyer'), {
+    data: F, range: '2026', scope: $('#s-accueil'), yfmt: kfmt, xa: $('#xl-foyer-a'), xb: $('#xl-foyer-b'),
+    ranges: { '1M': lastN(31), '3M': lastN(92), '2026': () => [idxOf(2026, 1, 1), LAST], '1A': lastN(365), 'Tout': () => [0, LAST] },
+    events: [{ i: idxOf(2026, 1, 3), label: 'LDDS et LEP ajoutés' }],
+    onScrub: (i, ev) => { odo(hvF, num(F[i]), 'instant'); $('#hs-foyer-d').textContent = fdate(i); $('#hs-foyer-v').textContent = eur(F[i] - F[idxOf(2026, 1, 1)], 0, true) + ' en 2026'; $('#hs-foyer-v').style.display = i >= idxOf(2026, 1, 1) ? '' : 'none'; $('#hs-foyer-e').classList.toggle('on', !!ev); },
+    onEnd: () => odo(hvF, num(F[LAST]), 'roll'),
+  }),
+  cto: makeChart($('#c-cto'), {
+    data: C, range: 'Tout', scope: $('#s-compte'), yfmt: kfmt, xa: $('#xl-cto-a'), xb: $('#xl-cto-b'),
+    ranges: { '1M': lastN(31), '3M': lastN(92), '1A': lastN(365), 'Tout': () => [0, LAST] },
+    onScrub: i => { odo(hvC, num(C[i], 2), 'instant'); $('#hs-cto-d').textContent = fdate(i); $('#hs-cto-v').textContent = ''; },
+    onEnd: () => odo(hvC, num(C[LAST], 2), 'roll'),
+  }),
+};
+
+/* Contrôles segmentés : curseur qui glisse */
+function placeThumb(seg) {
+  const b = $$('button', seg), on = b.find(x => x.getAttribute('aria-pressed') === 'true') || b[0], th = $('.thumb', seg);
+  if (!seg.offsetWidth) return;
+  th.style.width = on.offsetWidth + 'px'; th.style.transform = `translateX(${on.offsetLeft - 2}px)`;
+}
+$$('.seg').forEach(seg => {
+  seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const key = b.textContent.trim();
+    $$(`.seg${seg.dataset.chart ? `[data-chart="${seg.dataset.chart}"]` : ''}`).filter(s => seg.dataset.chart || s === seg).forEach(s => {
+      $$('button', s).forEach(x => x.setAttribute('aria-pressed', String(x.textContent.trim() === key))); placeThumb(s);
+    });
+    if (seg.dataset.chart) charts[seg.dataset.chart].draw(key, true);
+  });
+});
+
+/* ── Retour à l'appui ── */
+document.addEventListener('pointerdown', e => {
+  const t = e.target.closest('.tap'); if (!t || t.disabled) return;
+  t.classList.add('pressed');
+  const up = () => { t.classList.remove('pressed'); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+  addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}, { passive: true });
+
+/* ── Grand titre qui se replie ── */
+$$('.screen').forEach(scr => {
+  const nav = $('.navbar', scr), lt = $('.lt', scr) || $('.acct-name', scr), hero = $('.hero-v', scr);
+  const onScroll = e => {
+    const y = e.target.scrollTop;
+    if (DESK.matches) { nav.classList.toggle('scrolled', y > 4); return; }
+    const ltBottom = lt.offsetTop + lt.offsetHeight - nav.offsetHeight;
+    nav.classList.toggle('scrolled', y > 6);
+    nav.classList.toggle('titled', y > ltBottom - 34);
+    nav.classList.toggle('valued', y > hero.offsetTop + hero.offsetHeight - nav.offsetHeight);
+  };
+  $$('.scroller, .main-col', scr).forEach(s => s.addEventListener('scroll', onScroll, { passive: true }));
+});
+
+/* ── Navigation : poussée + élément partagé (ligne du compte → en-tête) ── */
+const scrollMem = {}, counted = {};
+const scrollerOf = name => DESK.matches ? $(`#s-${name} .main-col`) : $(`#s-${name} .scroller`);
+const VT = ['vt-icon', 'vt-name', 'vt-val'];
+const srcParts = row => row ? [row.querySelector('.tile'), row.querySelector('.vt-src-name') || row.querySelector('span:not(.tile):not(.av)'), row.querySelector('.vt-src-val')] : [];
+const dstParts = () => [$('#s-compte .vt-dst-icon'), $('#s-compte .vt-name'), $('#s-compte .vt-val')];
+function tag(src, dst, side) { // ne nomme que les paires complètes, d'un seul côté à la fois
+  VT.forEach((n, k) => {
+    [src[k], dst[k]].forEach(el => el && (el.style.viewTransitionName = ''));
+    const el = side === 'src' ? src[k] : dst[k];
+    if (el && src[k] && dst[k]) el.style.viewTransitionName = n;
+  });
+}
+const untag = () => $$('[style*="view-transition-name"]').forEach(el => { if (VT.includes(el.style.viewTransitionName)) el.style.viewTransitionName = ''; });
+function firstShow(name) {
+  if (counted[name]) return; counted[name] = 1;
+  const el = name === 'accueil' ? hvF : hvC, v = name === 'accueil' ? num(F[LAST]) : num(C[LAST], 2);
+  odo(el, v.replace(/\d/g, '0'), 'instant');
+  requestAnimationFrame(() => requestAnimationFrame(() => odo(el, v, 'count')));
+  $$(`#s-${name} .rings .arc`).forEach(a => {
+    const L = 2 * Math.PI * a.getAttribute('r');
+    a.style.transition = 'none'; a.style.strokeDasharray = L; a.style.strokeDashoffset = L; a.getBoundingClientRect();
+    a.style.transition = ''; setTimeout(() => { a.style.strokeDashoffset = L * (1 - a.dataset.p); }, 350);
+  });
+}
+function show(name) {
+  $$('.screen').forEach(s => { s.hidden = s.dataset.screen !== name; });
+  $('#sb-accueil').classList.toggle('on', name === 'accueil'); $('#sb-cto').classList.toggle('on', name === 'compte');
+  
+  $$('.picker a').forEach(a => a.classList.toggle('on', a.id === 'pk-' + name));
+  const sc = scrollerOf(name); if (sc) sc.scrollTop = scrollMem[name] || 0;
+  charts[name === 'accueil' ? 'foyer' : 'cto'].draw();
+  $$(`#s-${name} .seg`).forEach(placeThumb);
+  firstShow(name);
+}
+let current = null;
+const visible = el => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < innerHeight; };
+function go(name, from) {
+  if (name === current) return;
+  const prev = current; current = name;
+  if (prev) { const sc = scrollerOf(prev); if (sc) scrollMem[prev] = sc.scrollTop; }
+  if (!prev || !document.startViewTransition || RM.matches) { show(name); return; }
+  html.dataset.dir = DESK.matches ? 'fade' : (name === 'compte' ? 'push' : 'pop');
+  const push = name === 'compte';
+  let row = push && from && (from.id === 'row-cto' || from.id === 'sb-cto') ? from : null;
+  tag(srcParts(row), dstParts(), push ? 'src' : 'dst');
+  const t = document.startViewTransition(() => {
+    untag(); show(name);
+    if (!push) row = [$('#row-cto'), $('#sb-cto')].find(visible) || null;
+    tag(srcParts(row), dstParts(), push ? 'dst' : 'src');
+  });
+  t.finished.finally(untag);
+}
+document.addEventListener('click', e => {
+  const n = e.target.closest('[data-nav]'); if (!n) return;
+  e.preventDefault(); const name = n.dataset.nav;
+  if ('#' + name !== location.hash) { history.pushState(null, '', '#' + name); }
+  go(name, n);
+});
+addEventListener('popstate', () => go(location.hash === '#compte' ? 'compte' : 'accueil'));
+addEventListener('hashchange', () => go(location.hash === '#compte' ? 'compte' : 'accueil'));
+
+/* ── Groupes dépliables ── */
+$$('.js-dis').forEach(b => b.addEventListener('click', () => { const g = b.closest('.dg'); g.setAttribute('aria-expanded', String(g.getAttribute('aria-expanded') !== 'true')); }));
+
+/* ── À confirmer : capsule → coche → la ligne s'efface ; glisser pour « Pas cette fois » ── */
+const cfN = $('#cf-n');
+function dismiss(cf, ok) {
+  if (cf.classList.contains('gone')) return;
+  const g = $('.js-get', cf); if (ok) g.classList.add('done');
+  setTimeout(() => {
+    cf.classList.add('gone');
+    const n = $$('.cf:not(.gone)').length; odo(cfN, String(n)); $$('.tab .badge')[0].textContent = n || '';
+    $('#sb-accueil em').textContent = n || '';
+  }, ok ? 650 : 120);
+}
+$$('.cf').forEach(cf => {
+  $('.js-get', cf).addEventListener('click', () => dismiss(cf, true));
+  $$('.js-skip', cf).forEach(b => b.addEventListener('click', () => dismiss(cf, false)));
+  const row = $('.row', cf); let x0 = null, dx = 0, open = false;
+  row.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('button')) return; x0 = e.clientX - (open ? -120 : 0); row.classList.add('drag'); });
+  row.addEventListener('pointermove', e => { if (x0 === null) return; dx = Math.min(0, Math.max(-150, e.clientX - x0)); row.style.transform = `translateX(${dx}px)`; });
+  const rel = () => { if (x0 === null) return; x0 = null; row.classList.remove('drag'); open = dx < -60; row.style.transform = open ? 'translateX(-120px)' : ''; };
+  row.addEventListener('pointerup', rel); row.addEventListener('pointercancel', rel);
+});
+$('#cf-all').addEventListener('click', () => $$('.cf:not(.gone)').forEach((cf, i) => setTimeout(() => dismiss(cf, true), i * 160)));
+
+/* ── Feuille : la page recule ; tirer la poignée pour fermer ── */
+const sheet = $('#sheet');
+const openSheet = () => { html.classList.add('sheet-open'); sheet.inert = false; };
+const closeSheet = () => { html.classList.remove('sheet-open'); sheet.inert = true; sheet.style.transform = ''; };
+$$('.js-sheet').forEach(b => b.addEventListener('click', openSheet));
+$('.js-close').addEventListener('click', closeSheet);
+$('#scrim').addEventListener('click', closeSheet);
+addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+(() => {
+  const head = $('#sheet-head'); let y0 = null, dy = 0, t0 = 0;
+  head.addEventListener('pointerdown', e => { if (DESK.matches || e.target.closest('button')) return; y0 = e.clientY; t0 = performance.now(); sheet.classList.add('drag'); head.setPointerCapture(e.pointerId); });
+  head.addEventListener('pointermove', e => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); sheet.style.transform = `translateY(${dy}px)`; });
+  head.addEventListener('pointerup', () => { if (y0 === null) return; const v = dy / (performance.now() - t0); y0 = null; sheet.classList.remove('drag'); if (dy > 140 || v > .6) closeSheet(); else sheet.style.transform = ''; dy = 0; });
+})();
+
+/* ── Mode discret ── */
+$$('.js-discret').forEach(b => b.addEventListener('click', () => {
+  const on = html.classList.toggle('discret');
+  $$('.js-discret use').forEach(u => u.setAttribute('href', on ? '#i-eyeoff' : '#i-eye'));
+}));
+
+/* ── Thème ── */
+$('#pk-theme').addEventListener('click', () => {
+  const dark = html.dataset.theme ? html.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  html.dataset.theme = dark ? 'light' : 'dark';
+});
+
+/* ── Démarrage ── */
+go(location.hash === '#compte' ? 'compte' : 'accueil');
+addEventListener('resize', () => { charts.foyer.draw(); charts.cto.draw(); $$('.seg').forEach(placeThumb); });
+DESK.addEventListener('change', () => show(current));
+
+/* Pour les captures : un moment figé */
+window.__scrub = (name, y, m, d) => charts[name].scrubTo(idxOf(y, m, d));
+window.__sheet = openSheet;
+})();
+</script>
+</body>
+</html>

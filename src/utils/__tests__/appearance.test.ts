@@ -54,3 +54,41 @@ describe("ui scale preference", () => {
     expect(uiZoom()).toBe(SCALE_VALUES.grand);
   });
 });
+
+// Le style (Classique / Épuré / Journal) est un axe à part du thème clair/sombre :
+// un attribut sur <html> qui change les variables de police, de taille et de
+// surface. Il ne pose aucune police en ligne (cf. « police » plus haut).
+describe("style d'interface", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-style");
+  });
+
+  it("vaut Classique sans choix enregistré ou avec une valeur inconnue", () => {
+    expect(appearance.getStoredStyle()).toBe<appearance.UiStyle>("classique");
+    localStorage.setItem(appearance.STYLE_KEY, "gothique");
+    expect(appearance.getStoredStyle()).toBe<appearance.UiStyle>("classique");
+  });
+
+  it("relit le style enregistré", () => {
+    appearance.setStoredStyle("journal");
+    expect(appearance.getStoredStyle()).toBe<appearance.UiStyle>("journal");
+  });
+
+  it("pose data-style sur <html>, sans style en ligne", () => {
+    appearance.applyStyle("epure");
+    expect(document.documentElement.dataset.style).toBe("epure");
+    expect(document.documentElement.style.fontFamily).toBe("");
+  });
+
+  it("propose les trois styles dans l'ordre, avec leurs libellés", () => {
+    expect(appearance.STYLE_ORDER).toEqual(["classique", "epure", "journal"]);
+    expect(appearance.STYLE_LABELS).toEqual({ classique: "Classique", epure: "Épuré", journal: "Journal" });
+  });
+
+  it("garde le défaut si le stockage est indisponible", () => {
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("bloqué"); });
+    expect(appearance.getStoredStyle()).toBe<appearance.UiStyle>("classique");
+    spy.mockRestore();
+  });
+});

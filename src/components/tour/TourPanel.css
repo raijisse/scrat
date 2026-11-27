@@ -40,19 +40,19 @@
 }
 .tour-panel-step {
   font-family: var(--font-num);
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
   letter-spacing: var(--ls-micro);
   color: var(--text-tertiary);
 }
 .tour-panel-title {
   margin: 0 0 4px;
-  font-size: var(--fs-4);
+  font-size: var(--fs-m);
   font-weight: var(--fw-strong);
   color: var(--text-bright);
 }
 .tour-panel-text {
   margin: 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-m);
   line-height: 1.5;
   color: var(--text-secondary);
 }

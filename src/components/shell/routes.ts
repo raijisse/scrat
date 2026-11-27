@@ -76,7 +76,7 @@ export const propertyPath = (propertyId: string) => `/patrimoine/biens/${seg(pro
 
 /** Cartes qu'un lien vise (#ancre) : la page leur donne cet id, le shell
  *  défile jusqu'à elles (AppShell). */
-export const FISCALITE_CARD = { surveiller: "surveiller", sortie: "sortie" } as const;
+export const FISCALITE_CARD = { sortie: "sortie" } as const;
 export const REGLAGES_CARD = { donnees: "donnees" } as const;
 export type FiscaliteCard = keyof typeof FISCALITE_CARD;
 export type ReglagesCard = keyof typeof REGLAGES_CARD;

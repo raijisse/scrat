@@ -76,7 +76,7 @@ describe("SearchPalette", () => {
 
   it("sans saisie : les pages de la refonte puis les actions", () => {
     renderPalette();
-    for (const label of ["Accueil", "Patrimoine", "Fiscalité & foyer", "Objectifs", "Réglages", "Faire le point", "Changer de périmètre…"]) {
+    for (const label of ["Accueil", "Patrimoine", "Fiscalité & foyer", "Objectifs", "Abonnements", "Réglages", "Faire le point", "Changer de périmètre…"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.getByText(/Passer en thème sombre/)).toBeInTheDocument();

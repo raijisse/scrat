@@ -46,7 +46,7 @@
 .inc-seg--div { background: var(--data-1); }
 .inc-seg--int { background: var(--data-2); }
 .inc-month {
-  font-size: var(--fs-1);
+  font-size: var(--fs-s);
   color: var(--text-tertiary);
   line-height: 1;
 }

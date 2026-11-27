@@ -1,22 +1,25 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
-import { joinNames, useScope, useWriteProfile } from "../ScopeContext";
+import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { useIsPhone } from "../platform";
 import { EnvelopeTypingBanner } from "../components/EnvelopeTypingBanner";
 import { AccountForm } from "../components/AccountForm";
 import { PrivacyToggle } from "../components/PrivacyToggle";
-import { Button, Card, EmptyState, PageHeader, RichText, Sheet } from "../components/ui";
+import { Button, Card, EmptyState, InsightList, RichText, Sheet } from "../components/ui";
 import { ApportsChart } from "../components/home/ApportsChart";
 import { NetWorthHero } from "../components/home/NetWorthHero";
 import { breakdownTitle, GrowthBreakdown } from "../components/home/GrowthBreakdown";
 import { PointCta } from "../components/home/PointCta";
-import { SeeAllLink, WatchCard } from "../components/home/WatchCard";
+import { SeeAllButton, SeeAllLink, WatchCard } from "../components/home/WatchCard";
 import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
 import { DueCard } from "../components/home/DueCard";
-import { fiscalitePath, reglagesPath } from "../components/shell/routes";
+import { Mosaic } from "../components/home/Mosaic";
+import { ValuationDetail } from "../components/home/ValuationDetail";
+import { buildPatrimoine, type PatrimoineData } from "../components/patrimoine/patrimoineModel";
+import { reglagesPath } from "../components/shell/routes";
 import { useIsReader } from "../utils/access";
 import {
   addedEvents,
@@ -59,10 +62,11 @@ function readPeriod(): GrowthPeriod {
 }
 
 /**
- * L'accueil (spec premium §4) : le patrimoine net et d'où vient sa variation,
- * la courbe valeur / apports, le point du mois, ce qu'il faut surveiller, la
- * répartition et les objectifs. Fonctionne en périmètre foyer comme profil ;
- * les écritures passent par useWriteProfile().
+ * L'accueil (maquette 0.5) : le patrimoine net et d'où vient sa variation, la
+ * courbe en couches en tête, la mosaïque de tous les comptes, puis ce qui est
+ * à confirmer, le point du mois et le détail de la valorisation ; ensuite ce
+ * qu'il faut surveiller, les objectifs et la répartition. Fonctionne en
+ * périmètre foyer comme profil ; les écritures passent par useWriteProfile().
  */
 export function DashboardPage() {
   const app = useAppData();
@@ -71,7 +75,7 @@ export function DashboardPage() {
     allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
     currentProfile, ultimateTarget, currency, everLoaded, loading, reload, plans = [], dueOccurrences = [],
   } = app;
-  const { isFoyer, members, summaries, household } = useScope();
+  const { isFoyer, members, summaries, household, scope } = useScope();
   const write = useWriteProfile();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
@@ -90,6 +94,9 @@ export function DashboardPage() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<AddSection | null>(null);
   const [cascadeOpen, setCascadeOpen] = useState(false);
+  const [watchAll, setWatchAll] = useState(false);
+  // Lecture au doigt de la courbe : l'indice pointé, partagé avec le héros.
+  const [scrub, setScrub] = useState<number | null>(null);
 
   const firstDate = history[0]?.date;
   const data = useMemo(
@@ -142,6 +149,23 @@ export function DashboardPage() {
     [accounts, projection, netWorth],
   );
   const classes = useMemo(() => classRows(allocation), [allocation]);
+  // La mosaïque : les comptes et biens rangés comme sur la page Patrimoine.
+  const patrimoine = useMemo(() => {
+    const pd: PatrimoineData = {
+      accounts, entries, account_history: accountHistory, account_returns: app.accountReturns ?? {},
+      projection: projection ?? EMPTY_PROJECTION, envelope_summaries: envelopeSummaries ?? [], maturities: maturities ?? [],
+      portfolios: app.portfolios ?? {}, properties, property_updates: propertyUpdates, loans,
+      net_worth: netWorth ?? { total_savings: 0, total_equity: 0, total: 0, latent_exit_tax: 0, properties: [] },
+      history, positions: allPositions ?? [], households: households ?? [], tax_savings: taxSavings,
+    };
+    const ownerOf = (id: string) => (isFoyer ? splitScopedId(id)?.profileId ?? "" : scope.kind === "profile" ? scope.id : currentProfile);
+    return buildPatrimoine(pd, { ownerOf, qui: "tous", from, to: today });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts, entries, accountHistory, app.accountReturns, projection, envelopeSummaries, maturities, app.portfolios, properties,
+    propertyUpdates, loans, netWorth, history, allPositions, households, taxSavings, isFoyer, from, today]);
+  const initialOf = isFoyer
+    ? (id: string) => (profiles.find((pr) => pr.id === id)?.name.trim().charAt(0).toUpperCase() ?? "")
+    : null;
 
   // Objectifs : le profil courant est connu des données fusionnées ; en foyer
   // les autres déclarants sont lus à part.
@@ -179,17 +203,17 @@ export function DashboardPage() {
       )}
     </>
   );
+  // Plus de titre de bienvenue (maquette 0.5) : la date passe en petit, les
+  // actions restent à droite.
   const header = !isPhone && (
-    <PageHeader
-      eyebrow={longDate(new Date(`${today}T12:00:00`))}
-      title={greeting}
-      actions={
-        <>
-          <PrivacyToggle />
-          {addButton}
-        </>
-      }
-    />
+    <header className="home-head">
+      <h1 className="sr-only">{greeting}</h1>
+      <span className="label-micro home-date">{longDate(new Date(`${today}T12:00:00`))}</span>
+      <div className="home-head-actions">
+        <PrivacyToggle />
+        {addButton}
+      </div>
+    </header>
   );
 
   // ── Premier chargement ──
@@ -233,11 +257,33 @@ export function DashboardPage() {
     );
   }
 
-  const parts = b ? splitParts(b) : null;
+  const pointed = scrub !== null && series[scrub] ? series[scrub] : null;
+  // Au point pointé, la barre se recompose avec les couches de ce jour-là.
+  const parts = pointed
+    ? splitParts({
+        epargne: pointed.epargne,
+        capitalRembourse: pointed.pret,
+        ajoutes: pointed.ajoutes,
+        valorisation: pointed.value - pointed.apports,
+        residu: 0,
+        delta: pointed.value - series[0].value,
+      })
+    : b
+      ? splitParts(b)
+      : null;
   const ctx = { accounts, properties, propertyUpdates, loans, profiles, historyStart: firstDate };
   const chart =
     series.length >= 2 ? (
-      <ApportsChart series={series} events={events} height={isPhone ? 170 : 250} compact={isPhone} currency={currency} />
+      <ApportsChart
+        key={period}
+        series={series}
+        events={events}
+        height={isPhone ? 200 : 300}
+        compact={isPhone}
+        currency={currency}
+        onActiveChange={setScrub}
+        tip={false}
+      />
     ) : (
       <EmptyState
         compact
@@ -252,9 +298,10 @@ export function DashboardPage() {
     );
   const hero = (
     <NetWorthHero
-      total={total}
+      total={pointed ? pointed.value : total}
       currency={currency}
       isFoyer={isFoyer}
+      pointedAt={pointed?.date ?? null}
       period={period}
       onPeriodChange={setPeriod}
       parts={parts}
@@ -266,14 +313,20 @@ export function DashboardPage() {
       netExit={exitUnknown ? "unknown" : tax > 0 ? { value: total - tax, tax } : null}
       chart={chart}
       phone={isPhone}
-      onSplitOpen={isPhone && b ? () => setCascadeOpen(true) : undefined}
+      onSplitOpen={b ? () => setCascadeOpen(true) : undefined}
     />
   );
   // Lien de partage : rien à confirmer. Vue foyer : chaque échéance part vers son titulaire.
+  const interest = interestDues({ accounts, entries, operations: app.operations ?? [] }, today);
+  const hasDue = !reader && (dueOccurrences.length > 0 || interest.length > 0);
+  // Point fait (ou lien de partage) : pas de carte.
+  const pointTodo = !reader && point.total > 0;
+  // Rien à confirmer ni point à faire : pas de colonne à gauche, la valorisation prend la largeur.
+  const leftColumn = hasDue || pointTodo;
   const dueCard = !reader && (
     <DueCard
       due={dueOccurrences}
-      interest={interestDues({ accounts, entries, operations: app.operations ?? [] }, today)}
+      interest={interest}
       accounts={accounts}
       positions={allPositions}
       plans={plans}
@@ -300,16 +353,36 @@ export function DashboardPage() {
       />
     );
 
+  const mosaic = (
+    <Mosaic groups={patrimoine.groups} total={patrimoine.total} currency={currency} initialOf={initialOf} phone={isPhone} />
+  );
+  // « Tout voir » : toutes les alertes, déjà vues comprises, sans quitter l'Accueil.
+  const watchSheet = watchAll && (
+    <Sheet open onClose={() => setWatchAll(false)} title="À surveiller">
+      <InsightList items={allInsights} currency={currency} empty="Rien à signaler." onOpen={seenInsights.markSeen} />
+    </Sheet>
+  );
+  const cascadeSheet = b && (
+    <Sheet
+      open={cascadeOpen}
+      onClose={() => setCascadeOpen(false)}
+      title={<RichText parts={breakdownTitle(b, period)} currency={currency} />}
+    >
+      <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} effort={effort} embedded />
+    </Sheet>
+  );
+
   if (isPhone) {
     return (
       <div className="home home--phone">
         <h1 className="sr-only">Accueil</h1>
         {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
         {hero}
+        {mosaic}
         {dueCard}
         <PointCta summary={point} names={memberNames} today={today} />
         <h2 className="ui-section-title">
-          À surveiller <SeeAllLink to={fiscalitePath("surveiller")}>Tout voir</SeeAllLink>
+          À surveiller <SeeAllButton onClick={() => setWatchAll(true)}>Tout voir</SeeAllButton>
         </h2>
         <WatchCard items={insights} currency={currency} phone onOpen={seenInsights.markSeen} />
         {envelopes.length > 0 && <h2 className="ui-section-title">Répartition</h2>}
@@ -318,15 +391,8 @@ export function DashboardPage() {
           Objectifs long terme <SeeAllLink to="/objectifs">Projeter</SeeAllLink>
         </h2>
         <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} phone />
-        {b && (
-          <Sheet
-            open={cascadeOpen}
-            onClose={() => setCascadeOpen(false)}
-            title={<RichText parts={breakdownTitle(b, period)} currency={currency} />}
-          >
-            <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} effort={effort} embedded />
-          </Sheet>
-        )}
+        {cascadeSheet}
+        {watchSheet}
         {overlays}
       </div>
     );
@@ -337,18 +403,34 @@ export function DashboardPage() {
       {header}
       {!isFoyer && <EnvelopeTypingBanner accounts={accounts} onChanged={() => void reload()} />}
       {hero}
-      {dueCard}
-      <div className="ui-grid ui-grid--split ui-grid--eqh">
-        {b && <GrowthBreakdown b={b} period={period} ctx={ctx} currency={currency} effort={effort} className="ui-span-7" />}
-        <div className={`ui-stack home-side ${b ? "ui-span-5" : "ui-span-12"}`}>
-          <PointCta summary={point} names={memberNames} today={today} />
-          <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} />
-        </div>
+      {mosaic}
+      <div className="ui-grid ui-grid--split">
+        {leftColumn && (
+          <div className={`ui-stack ${b ? "ui-span-7" : "ui-span-12"}`}>
+            {dueCard}
+            <PointCta summary={point} names={memberNames} today={today} />
+          </div>
+        )}
+        {b && (
+          <ValuationDetail
+            b={b}
+            currency={currency}
+            perf={perf}
+            showPerf={hasPlacements}
+            perfPeriodLabel={period === "YTD" ? `en ${today.slice(0, 4)}` : periodComplement(period, from, to)}
+            asOf={today}
+            onOpenCascade={() => setCascadeOpen(true)}
+            className={leftColumn ? "ui-span-5" : "ui-span-12"}
+          />
+        )}
       </div>
       <div className="ui-grid ui-grid--split ui-grid--eqh">
-        {allocationCard(envelopes.length > 0 ? "ui-span-7" : undefined)}
-        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className={envelopes.length > 0 ? "ui-span-5" : "ui-span-12"} />
+        <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} onSeeAll={() => setWatchAll(true)} className="ui-span-7" />
+        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className="ui-span-5" />
       </div>
+      {allocationCard()}
+      {cascadeSheet}
+      {watchSheet}
       {overlays}
     </div>
   );

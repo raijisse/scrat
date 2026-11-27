@@ -528,6 +528,15 @@ pub(crate) fn rich_data() -> AppData {
             AllocationTarget { asset_class: AssetClass::FundsEuro, pct: 25.5 },
             AllocationTarget { asset_class: AssetClass::MoneyMarket, pct: 14.5 },
         ],
+        subscriptions: vec![
+            Subscription { id: "box".into(), label: "Box fibre".into(), amount: 39.99, every_months: 1, debit_date: day(2026, 11, 5), shared: true, modified_at: ts("2026-11-27T10:00:00Z") },
+            Subscription { id: "prime".into(), label: "Prime".into(), amount: 69.9, every_months: 12, debit_date: day(2026, 12, 14), shared: false, modified_at: epoch() },
+        ],
+        projects: vec![
+            Project { id: "apport".into(), label: "Apport maison".into(), amount: 100_000.0, month: "2028-03".into(), shared: true, keeps_value: true, modified_at: ts("2026-11-27T10:00:00Z") },
+            Project { id: "voiture".into(), label: "Voiture".into(), amount: 15_000.0, month: "2027-09".into(), shared: false, keeps_value: false, modified_at: epoch() },
+        ],
+        project_reserve: 5_000.0,
     }
 }
 
@@ -550,6 +559,8 @@ pub(crate) fn small_data() -> AppData {
     d.tombstones.clear();
     d.pace_overrides.clear();
     d.allocation_targets.truncate(1);
+    d.subscriptions.truncate(1);
+    d.projects.truncate(1);
     d
 }
 

@@ -3,7 +3,7 @@ import type {
   Account, ConfirmedOccurrence, DailyPoint, DashboardData, DividendReceived, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
   PortfolioLine, Position, Profile, Property, PropertyFacts, PropertyOwner, PropertyUsage, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
-  SearchResult, ShareLink, SimResult,
+  SearchResult, ShareLink, SimResult, Project, ProjectFields, Subscription, SubscriptionFields,
 } from "../types";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
@@ -74,6 +74,55 @@ export interface DemoSeed {
   properties?: DemoProperty[];
   /** Dividendes estimés ajoutés au démarrage (brut, comme le serveur) ; rendus une fois leur date passée. */
   dividends?: (DividendReceived & { profile_id: string })[];
+  /** Abonnements de consommation posés au démarrage, dans le profil qui les a saisis. */
+  subscriptions?: DemoSubscription[];
+  /** Projets posés au démarrage, dans le profil qui les a saisis. */
+  projects?: DemoProject[];
+  /** Réserve de précaution de chaque profil. */
+  reserves?: Record<string, number>;
+}
+
+export interface DemoProject {
+  profile_id: string;
+  id: string;
+  fields: ProjectFields;
+}
+
+/** Comme project_ops.rs : nom saisi, montant au centime et positif, mois « AAAA-MM ». */
+function projectFrom(fields: ProjectFields, id: string): Project {
+  const label = fields.label.trim();
+  if (!label) throw invalid("Nom du projet manquant");
+  if ([...label].length > 80) throw invalid("Nom du projet trop long ou illisible");
+  const amount = round2(fields.amount);
+  if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(fields.month)) throw invalid("Mois du projet : AAAA-MM");
+  return {
+    id, label, amount, month: fields.month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? false,
+    modified_at: new Date().toISOString(),
+  };
+}
+
+export interface DemoSubscription {
+  profile_id: string;
+  id: string;
+  fields: SubscriptionFields;
+}
+
+const CADENCES = [1, 2, 3, 6, 12];
+
+/** Comme subscription_ops.rs : nom saisi, montant au centime et positif, rythme connu. */
+function subscriptionFrom(fields: SubscriptionFields, id: string): Subscription {
+  const label = fields.label.trim();
+  if (!label) throw invalid("Nom de l'abonnement manquant");
+  if ([...label].length > 80) throw invalid("Nom de l'abonnement trop long ou illisible");
+  const amount = round2(fields.amount);
+  if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
+  const every_months = fields.every_months ?? 1;
+  if (!CADENCES.includes(every_months)) throw invalid("Rythme : tous les 1, 2, 3, 6 ou 12 mois");
+  return {
+    id, label, amount, every_months, debit_date: fields.debit_date, shared: fields.shared ?? false,
+    modified_at: new Date().toISOString(),
+  };
 }
 
 /** Sans `start_date`, le plan part de sa dernière date passée : une échéance due à l'ouverture. */
@@ -937,6 +986,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   // démo sont figés : la clôture d'une échéance est le cours du jeu de données.
 
   const planNotFound = (id: string) => new ApiError(404, `Versement programmé introuvable : « ${id} »`);
+  const subscriptionNotFound = (id: string) => new ApiError(404, `Abonnement introuvable : « ${id} »`);
+  const projectNotFound = (id: string) => new ApiError(404, `Projet introuvable : « ${id} »`);
   const occurrencesOf = (pid: string) => (occurrences[pid] ??= []);
 
   function planFrom(d: DashboardData, f: PlanFields, id: string): RecurringPlan {
@@ -1323,6 +1374,13 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
     addLoan(l.targets[0].profile_id, l.loan, l.targets, l.insurance, { loan: l.id, periods: l.insurance.map((p) => p.id) });
   }
   for (const { profile_id, ...d } of seed.dividends ?? []) profileData(profile_id).dividends_received.push(d);
+  for (const s of seed.subscriptions ?? []) {
+    (profileData(s.profile_id).subscriptions ??= []).push(subscriptionFrom(s.fields, s.id));
+  }
+  for (const p of seed.projects ?? []) {
+    (profileData(p.profile_id).projects ??= []).push(projectFrom(p.fields, p.id));
+  }
+  for (const [profile, amount] of Object.entries(seed.reserves ?? {})) profileData(profile).project_reserve = amount;
   for (const s of seed.plans ?? []) {
     const t = today();
     const [y, m] = [+t.slice(0, 4), +t.slice(5, 7)];
@@ -1818,6 +1876,52 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       if (zones.length > 0) next[ticker] = clone(zones);
       else delete next[ticker];
       d.ticker_zones = next;
+      return true;
+    },
+    // --- projets et réserve (project_ops.rs)
+    add_project: ({ profileId, project }) => {
+      const created = projectFrom(project, newId());
+      (profileData(profileId || current).projects ??= []).push(created);
+      return clone(created);
+    },
+    update_project: ({ profileId, projectId, project }) => {
+      const list = profileData(profileId || current).projects ?? [];
+      const at = list.findIndex((p) => p.id === projectId);
+      const next = projectFrom(project, projectId);
+      if (at < 0) throw projectNotFound(projectId);
+      list[at] = next;
+      return clone(next);
+    },
+    delete_project: ({ profileId, projectId }) => {
+      const d = profileData(profileId || current);
+      if (!(d.projects ?? []).some((p) => p.id === projectId)) throw projectNotFound(projectId);
+      d.projects = d.projects!.filter((p) => p.id !== projectId);
+      return true;
+    },
+    set_project_reserve: ({ profileId, amount }) => {
+      const value = round2(amount);
+      if (!Number.isFinite(amount) || value < 0) throw invalid("La réserve doit être positive ou nulle");
+      profileData(profileId || current).project_reserve = value;
+      return value;
+    },
+    // --- abonnements de consommation (subscription_ops.rs)
+    add_subscription: ({ profileId, subscription }) => {
+      const created = subscriptionFrom(subscription, newId());
+      (profileData(profileId || current).subscriptions ??= []).push(created);
+      return clone(created);
+    },
+    update_subscription: ({ profileId, subscriptionId, subscription }) => {
+      const list = profileData(profileId || current).subscriptions ?? [];
+      const at = list.findIndex((s) => s.id === subscriptionId);
+      const next = subscriptionFrom(subscription, subscriptionId);
+      if (at < 0) throw subscriptionNotFound(subscriptionId);
+      list[at] = next;
+      return clone(next);
+    },
+    delete_subscription: ({ profileId, subscriptionId }) => {
+      const d = profileData(profileId || current);
+      if (!(d.subscriptions ?? []).some((s) => s.id === subscriptionId)) throw subscriptionNotFound(subscriptionId);
+      d.subscriptions = d.subscriptions!.filter((s) => s.id !== subscriptionId);
       return true;
     },
     // --- versements programmés (plan_ops.rs) : une échéance n'est enregistrée
