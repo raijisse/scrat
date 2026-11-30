@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const invokeMock = vi.fn();
@@ -46,19 +46,23 @@ beforeEach(() => {
 const renderPage = () => render(<MemoryRouter><ObjectifsPage /></MemoryRouter>);
 
 describe("ObjectifsPage", () => {
-  it("objectif long terme, objectif de l'année, projection et objectifs par compte", () => {
+  it("deux blocs : le long terme (objectif et projection), puis l'année et ses comptes", () => {
     renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "Objectifs" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Objectif long terme" })).toBeInTheDocument();
+    const longTerm = screen.getByRole("heading", { name: "Objectif long terme" }).closest("section")!;
+    expect(within(longTerm).getByRole("tablist", { name: "Horizon de projection" })).toBeInTheDocument();
+    expect(within(longTerm).getByRole("heading", { name: "Hypothèses" })).toBeInTheDocument();
+    expect(longTerm).toHaveAttribute("data-tour", "objectif-lt");
     expect(screen.getByRole("heading", { name: `Objectif ${new Date().getFullYear()}` })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Projection du patrimoine" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: `Objectifs ${new Date().getFullYear()} par compte` })).toBeInTheDocument();
-    expect(screen.getByText("PEA")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Projection du patrimoine" })).toBeNull();
+    expect(screen.getByRole("list", { name: `Objectifs ${new Date().getFullYear()} par compte` })).toHaveTextContent("PEA");
   });
 
   it("l'objectif de l'année est un solde à atteindre, pas un effort d'épargne", () => {
     renderPage();
-    expect(screen.getByText(/pour atteindre l'objectif/i)).toBeInTheDocument();
+    const card = screen.getByRole("heading", { name: `Objectif ${new Date().getFullYear()}` }).closest("section")!;
+    expect(card).toHaveTextContent(/Solde visé fin/);
+    expect(card).toHaveTextContent(/Reste/);
     expect(screen.queryByText(/à épargner/i)).toBeNull();
   });
 
@@ -66,10 +70,8 @@ describe("ObjectifsPage", () => {
     const pace = { account_id: "pea", current_balance: 18000, target: 23000, monthly_avg_contribution: 200, monthly_avg_gain: 0, estimated_target_date: null, on_track: false };
     mockData = { ...baseData, projection: { ...baseData.projection, per_account: [pace] as never[] } };
     const { unmount } = renderPage();
-    const card = () => screen.getByRole("heading", { name: "Projection du patrimoine" }).closest("section")!;
-    // La source des apports est dans les hypothèses, repliées sous la courbe (lot D, P4).
-    const openHypotheses = () => fireEvent.click(within(card()).getByRole("button", { name: /^Hypothèses/ }));
-    openHypotheses();
+    const card = () => screen.getByRole("heading", { name: "Objectif long terme" }).closest("section")!;
+    // À l'ordinateur, les hypothèses sont ouvertes en colonne à droite de la courbe.
     expect(card()).toHaveTextContent("Apports : rythme moyen");
     const monthly = (re: RegExp) => Number(re.exec((card().textContent ?? "").replace(/[\s\u202f\u00a0]/g, ""))![1].replace("−", "-"));
     const trend = monthly(/12derniersmois\(([+\-−]?\d+)€\/mois/);
@@ -81,7 +83,6 @@ describe("ObjectifsPage", () => {
     };
     mockData = { ...mockData, plans: [plan], allPositions: [{ id: "cw8" }] } as typeof mockData;
     renderPage();
-    openHypotheses();
     expect(card()).toHaveTextContent("Apports : programmés");
     // La pente des 12 derniers mois, avec les 700 € du plan à la place des 200 € moyens du PEA.
     expect(monthly(/à([+\-−]?\d+)€\/mois\./)).toBe(trend + 500);

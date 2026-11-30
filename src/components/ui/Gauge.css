@@ -18,6 +18,17 @@
   border-radius: var(--r-pill);
   background: var(--violet);
 }
+/* Parts bout à bout (épargne, marché) : jointives, la dernière garde le bout
+   arrondi ; les teintes de StackedBar, plus spécifiques que le violet du dessus. */
+.ui-gauge > i[class] {
+  border-radius: 0;
+}
+.ui-gauge > i[class]:last-child {
+  border-radius: 0 var(--r-pill) var(--r-pill) 0;
+}
+.ui-gauge > .ui-bar-seg--savings { background: var(--violet); }
+.ui-gauge > .ui-bar-seg--gain { background: var(--green); }
+.ui-gauge > .ui-bar-seg--loss { background: var(--red); }
 .ui-gauge--full > i {
   background: var(--amber);
 }

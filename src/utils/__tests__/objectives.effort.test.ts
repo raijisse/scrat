@@ -58,6 +58,9 @@ describe("effort qui tient l'échéance (lot D, P1)", () => {
     expect(text(effortParts({ needed: -20, current: 300 }))).toBe("Aucun versement nécessaire · tu verses 300 €");
     // L'arrondi à la dizaine ne dépasse jamais ce qu'on verse déjà.
     expect(text(effortParts({ needed: 753, current: 755 }))).toBe("755 €/mois suffisent · tu verses 755 €");
+    // Profil, page Objectifs : ce qu'on verse est déjà dans la ligne Hypothèses.
+    expect(text(effortParts({ needed: 482.3, current: 755 }, null))).toBe("490 €/mois suffisent");
+    expect(text(effortParts({ needed: -20, current: 300 }, null))).toBe("Aucun versement nécessaire");
   });
 
   it("démo, Sam : 200 000 € fin 2033 à 4 %/an tiennent avec moins que ses 755 €/mois", () => {

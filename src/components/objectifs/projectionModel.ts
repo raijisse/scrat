@@ -1,8 +1,7 @@
 import type { DailyPoint, DashboardData, NetWorth, Projection } from "../../types";
-import {
-  computeMonthlyContributions, inTodayEuros, projectCompound, projectLinear, RANGE_POINTS, trendHistory,
-} from "../../utils/projections";
-import { monthlyRepayments } from "../../utils/propertyEquity";
+import { computeMonthlyContributions, inTodayEuros, RANGE_POINTS, streamTotals } from "../../utils/projections";
+import { goalStreams } from "../../utils/objectives";
+import { localIsoDate } from "../../utils/dates";
 import type { LivretStream } from "../../utils/livrets";
 import type { ContributionSource } from "../../utils/plans";
 
@@ -24,8 +23,6 @@ export interface ProjectionMember {
   projection: Projection | null;
   livrets: LivretStream[];
   source: ContributionSource;
-  /** Écart d'apport des plans sur le rythme moyen (pour la tendance). */
-  delta: number;
   /** Rendement supposé ; null = rythme des 12 derniers mois. */
   rate: number | null;
 }
@@ -48,33 +45,35 @@ export interface MemberCurve {
 export const apportsOf = (m: ProjectionMember) => computeMonthlyContributions(m.projection);
 
 /**
- * La courbe d'une personne sur `months` mois. `apports` : versements mensuels
- * supposés à la place des siens (« et si je versais… ») ; sans rendement,
- * l'écart s'ajoute à la pente. null sans historique exploitable.
+ * La courbe d'une personne sur `months` mois : le même moteur que la phrase
+ * « Atteint vers … » (goalStreams, Régis 30/11). Avec un rendement, les
+ * versements capitalisés au taux (livrets au leur) ; sans, les versements et
+ * gains moyens de chaque compte sur 12 mois, hors mois exceptionnels, plans
+ * compris. L'immobilier croît du capital remboursé. `apports` : versements
+ * mensuels supposés à la place des siens (« et si je versais… »).
  */
 export function memberCurve(m: ProjectionMember, months: number, now: Date, apports?: number): MemberCurve | null {
-  const extra = apports != null ? apports - apportsOf(m) : 0;
-  if (m.rate === null) {
-    const p = projectLinear(trendHistory(m.data), months, now, m.delta + extra);
-    return p && { points: p.points.map((x) => ({ ...x, low: x.total, high: x.total })), monthly: p.monthlyRate, rate: null };
-  }
-  const run = (rate: number) =>
-    projectCompound(m.data.history, months, {
-      realEstateStart: m.netWorth?.total_equity ?? 0,
-      realEstateMonthly: monthlyRepayments(m.data),
-      monthlyContribution: apports ?? apportsOf(m),
-      annualRate: rate,
-      livrets: m.livrets,
+  if (months <= 0) return null;
+  const streams = (rate: number | null) =>
+    goalStreams({
+      target: { amount: 0, target_date: null }, netWorth: m.netWorth, projection: m.projection, properties: m.data.properties,
+      propertyUpdates: m.data.property_updates, loans: m.data.loans, rate, livrets: m.livrets, now, apports,
     });
-  const mid = run(m.rate);
-  const low = run(Math.max(0, m.rate - RANGE_POINTS));
-  const high = run(m.rate + RANGE_POINTS);
-  if (!mid || !low || !high) return null;
-  return {
-    points: mid.points.map((x, k) => ({ date: x.date, total: x.total, low: low.points[k].total, high: high.points[k].total })),
-    monthly: mid.monthlyContribution,
-    rate: m.rate,
+  const run = (rate: number | null) => {
+    const s = streams(rate);
+    const start = s.financialStart + s.realEstateStart + (s.livrets ?? []).reduce((t, l) => t + l.balance, 0);
+    return { start, totals: streamTotals(s, months), monthly: s.savingsMonthly + (s.livrets ?? []).reduce((t, l) => t + l.monthly, 0) };
   };
+  const mid = run(m.rate);
+  const low = m.rate === null ? mid : run(Math.max(0, m.rate - RANGE_POINTS));
+  const high = m.rate === null ? mid : run(m.rate + RANGE_POINTS);
+  const date0 = m.data.history[m.data.history.length - 1]?.date ?? localIsoDate(now);
+  const at = (r: typeof mid, k: number) => (k === 0 ? r.start : r.totals[k - 1]);
+  const points: RangePoint[] = [];
+  for (let k = 0; k <= months; k++) {
+    points.push({ date: k === 0 ? date0 : addMonthsIso(date0, k), total: at(mid, k), low: at(low, k), high: at(high, k) });
+  }
+  return { points, monthly: mid.monthly, rate: m.rate };
 }
 
 export interface HouseholdCurve {

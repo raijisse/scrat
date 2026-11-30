@@ -2,22 +2,19 @@ import { useMemo, useState } from "react";
 import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
 import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
-import { UltimateTargetCard } from "../components/UltimateTargetCard";
 import { AnnualTargetCard } from "../components/AnnualTargetCard";
-import { AnnualObjectives } from "../components/AnnualObjectives";
-import { FoyerGoals } from "../components/objectifs/FoyerGoals";
-import { ProjectionCard, type ProjectionCardMember } from "../components/objectifs/ProjectionCard";
+import { FoyerGoalHead, GoalLines, ProfileGoalHead, type FoyerGoalLine } from "../components/objectifs/GoalHead";
+import { LongTermCard, type ProjectionCardMember } from "../components/objectifs/LongTermCard";
 import type { RateSetting } from "../components/objectifs/Hypotheses";
 import type { PaceRuleItem } from "../components/objectifs/PaceRules";
 import { useMemberData } from "../components/point/useMemberData";
 import { PageHeader } from "../components/ui";
 import type { Account, Projection } from "../types";
-import { annualObjectives } from "../utils/objectives";
+import { annualObjectives, annualPace, goalModel, monthLabel, type GoalModel } from "../utils/objectives";
+import { jointMonthsToTarget } from "../utils/projections";
 import { livretStreams } from "../utils/livrets";
 import { lastCash } from "../utils/cash";
 import { todayLocalIso } from "../utils/dates";
-import { decompose } from "../utils/growth";
-import { savingsEffort } from "../utils/effort";
 import { withPlans } from "../utils/plans";
 import "./ObjectifsPage.css";
 
@@ -38,10 +35,9 @@ function paceItemsOf(projection: Projection | null, accounts: Account[], opts: {
 }
 
 /**
- * Objectifs & projections : l'objectif long terme (par personne en foyer),
- * l'objectif de l'année, la projection du patrimoine et ses hypothèses (le
- * rendement supposé vaut pour l'objectif et la courbe), et les objectifs de
- * l'année compte par compte.
+ * Objectifs, en deux blocs (Régis, 30/11) : le long terme (l'objectif posé sur
+ * la courbe de projection, ses hypothèses à côté ; par personne en foyer),
+ * puis l'année (« +X / Y », d'où vient la progression, les comptes).
  */
 export function ObjectifsPage() {
   const {
@@ -49,13 +45,16 @@ export function ObjectifsPage() {
     projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload, plans = [], allPositions = [],
     currentProfile,
   } = useAppData();
-  const { isFoyer, members, household } = useScope();
+  const { isFoyer, members } = useScope();
   const write = useWriteProfile();
   const year = new Date().getFullYear();
   const [memberVersion, setMemberVersion] = useState(0);
   const memberData = useMemberData(isFoyer ? members.map((m) => m.id) : [], memberVersion);
   /** Rendement réglé pendant le geste (curseur) : la carte objectif et la courbe suivent avant l'écriture. */
   const [pending, setPending] = useState<Record<string, RateSetting>>({});
+  /** Apports supposés de chacun (« et si… ») : la courbe et la phrase de l'objectif les suivent. */
+  const [apports, setApports] = useState<Record<string, number | undefined>>({});
+  const [now] = useState(() => new Date());
 
   const summary = useMemo(
     () => annualObjectives({ accounts, entries, account_history: accountHistory, projection }, year),
@@ -65,15 +64,10 @@ export function ObjectifsPage() {
     () => ({ history, accounts, entries, account_history: accountHistory, properties, property_updates: propertyUpdates, loans }),
     [history, accounts, entries, accountHistory, properties, propertyUpdates, loans],
   );
-  // Vue foyer : l'effort d'épargne de chacun depuis le 1er janvier (lot E).
-  const effort = useMemo(() => {
-    if (!isFoyer || members.length < 2 || history.length === 0) return null;
-    const b = decompose(trendData, `${year}-01-01`, todayLocalIso());
-    const incomeOf = (id: string) => household?.declarants.find((d) => d.profile_id === id)?.taxable_income ?? null;
-    return savingsEffort(b, members, incomeOf);
-  }, [isFoyer, members, history.length, trendData, year, household]);
   // Les plans actifs d'un compte remplacent son rythme moyen dans toutes les projections de la page.
   const planned = useMemo(() => withPlans(projection, plans, todayLocalIso(), allPositions), [projection, plans, allPositions]);
+  // La couleur de « +X / Y » : le rythme de la projection, plans compris, prolongé au 31 décembre.
+  const pace = useMemo(() => (summary.total ? annualPace(summary, planned.projection, todayLocalIso()) : null), [summary, planned]);
   const livrets = useMemo(
     () => livretStreams(accounts, planned.projection, envelopeSummaries, todayLocalIso(), (id) => lastCash(id, entries, accounts)),
     [accounts, planned, envelopeSummaries, entries],
@@ -96,7 +90,7 @@ export function ObjectifsPage() {
     if (!isFoyer) {
       return [{
         id: selfId, name: members[0]?.name ?? "", data: trendData, netWorth, projection: planned.projection, livrets,
-        source: planned.source, delta: planned.delta, setting: selfSetting, rate: effective(selfSetting), writable: write.canWrite,
+        source: planned.source, setting: selfSetting, rate: effective(selfSetting), writable: write.canWrite,
       }];
     }
     return members.flatMap((m) => {
@@ -110,7 +104,7 @@ export function ObjectifsPage() {
           properties: d.properties ?? [], property_updates: d.property_updates ?? [], loans: d.loans ?? [] },
         netWorth: d.net_worth, projection: p.projection,
         livrets: livretStreams(d.accounts ?? [], p.projection, d.envelope_summaries ?? [], today),
-        source: p.source, delta: p.delta, setting, rate: effective(setting), writable: !write.blocked,
+        source: p.source, setting, rate: effective(setting), writable: !write.blocked,
       }];
     });
   }, [isFoyer, selfId, members, trendData, netWorth, planned, livrets, selfSetting, write.canWrite, write.blocked, memberData, pending]);
@@ -140,7 +134,39 @@ export function ObjectifsPage() {
       .catch((err) => console.error("[scrat] set_projection_interest failed", err));
   };
 
-  const rates = isFoyer ? Object.fromEntries(projectionMembers.map((m) => [m.id, m.rate])) : undefined;
+  // L'objectif de chacun, même moteur que la courbe (memberCurve) : mêmes flux, mêmes apports supposés.
+  const goals = useMemo(() => {
+    const modelOf = (m: ProjectionCardMember, target: NonNullable<typeof ultimateTarget>): GoalModel =>
+      goalModel({
+        target, netWorth: m.netWorth, projection: m.projection, properties: m.data.properties, propertyUpdates: m.data.property_updates,
+        loans: m.data.loans, rate: m.rate, livrets: m.livrets, now, apports: apports[m.id],
+      });
+    const lines: FoyerGoalLine[] = members.map((member) => {
+      const pm = projectionMembers.find((x) => x.id === (isFoyer ? member.id : selfId));
+      const target = isFoyer ? memberData[member.id]?.ultimate_target ?? null : ultimateTarget;
+      return { member, loaded: !!pm, target, model: pm && target ? modelOf(pm, target) : null };
+    });
+    return lines;
+  }, [members, projectionMembers, isFoyer, selfId, memberData, ultimateTarget, apports, now]);
+
+  const withGoal = goals.filter((g) => g.model);
+  const sumTarget = withGoal.reduce((t, g) => t + g.model!.target, 0);
+  const joint = isFoyer && withGoal.length > 1 ? jointMonthsToTarget(withGoal.map((g) => g.model!.streams), sumTarget) : null;
+  // La cible sur la courbe : celle du profil, ou la somme quand chacun en a une.
+  const allSet = withGoal.length > 0 && withGoal.length === members.length;
+  const self = goals[0];
+  const chartTarget = !allSet ? null : isFoyer
+    ? withGoal.length > 1 ? { value: sumTarget, months: joint } : null
+    : { value: self.model!.target, months: self.model!.paceMonths };
+
+  const head = isFoyer ? (
+    <FoyerGoalHead lines={goals} joint={joint} currency={currency} chooseLabel={write.chooseLabel} onChoose={(id) => write.chooseProfile(id)} now={now} />
+  ) : (
+    <ProfileGoalHead target={ultimateTarget} model={self?.model ?? null} currency={currency} readOnly={!write.canWrite} onTargetSet={() => void reload()} now={now} />
+  );
+  const preview = isFoyer
+    ? joint != null && <p className="lt-sentence">{joint === 0 ? "Ensemble : objectif atteint." : `Ensemble atteint vers ${monthLabel(now, joint)}.`}</p>
+    : self?.model && self.target && <GoalLines model={self.model} target={self.target} now={now} currency={currency} who={null} />;
 
   return (
     <div className="obj-page">
@@ -148,39 +174,7 @@ export function ObjectifsPage() {
         eyebrow={isFoyer ? `Foyer ${joinNames(members.map((m) => m.name))}` : members[0]?.name}
         title="Objectifs"
       />
-      <div className="ui-grid ui-grid--split ui-grid--eqh">
-        <div className="ui-span-7">
-          {isFoyer ? (
-            <FoyerGoals
-              members={members}
-              data={memberData}
-              rates={rates}
-              currency={currency}
-              chooseLabel={write.chooseLabel}
-              onChoose={(id) => write.chooseProfile(id)}
-            />
-          ) : (
-            <UltimateTargetCard
-              ultimateTarget={ultimateTarget}
-              netWorth={netWorth}
-              projection={planned.projection}
-              properties={properties}
-              propertyUpdates={propertyUpdates}
-              loans={loans}
-              livrets={livrets}
-              onTargetSet={() => void reload()}
-              currency={currency}
-              rate={effective(selfSetting)}
-              readOnly={!write.canWrite}
-              title="Objectif long terme"
-            />
-          )}
-        </div>
-        <div className="ui-span-5">
-          <AnnualTargetCard total={summary.total} currency={currency} year={year} effort={effort} />
-        </div>
-      </div>
-      <ProjectionCard
+      <LongTermCard
         data={trendData}
         members={membersReady ? projectionMembers : []}
         isFoyer={isFoyer}
@@ -188,8 +182,14 @@ export function ObjectifsPage() {
         onRate={onRate}
         paceItems={paceItems}
         onPaceChange={() => void refresh()}
+        head={head}
+        preview={preview || undefined}
+        target={chartTarget}
+        apports={apports}
+        onApports={(id, v) => setApports((a) => ({ ...a, [id]: v }))}
+        now={now}
       />
-      <AnnualObjectives summary={summary} year={year} currency={currency} onChanged={() => void reload()} write={write} owner={owner} />
+      <AnnualTargetCard summary={summary} pace={pace} currency={currency} year={year} onChanged={() => void reload()} write={write} owner={owner} />
     </div>
   );
 }

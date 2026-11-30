@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { NetWorthAreaChart, yAxisTick } from "../NetWorthAreaChart";
+import { fittedDomain, NetWorthAreaChart, yAxisTick } from "../NetWorthAreaChart";
 
 // Page Objectifs : en mode confidentialité, « 145 k · 295 k · 452 k » sur l'axe
 // de la projection donnaient l'ordre de grandeur du patrimoine masqué.
@@ -11,6 +11,18 @@ describe("yAxisTick", () => {
   it("rien quand les montants sont cachés", () => {
     expect(yAxisTick(true)(250_000)).toBe("");
     expect(yAxisTick(true)(1_200_000)).toBe("");
+  });
+});
+
+describe("fittedDomain", () => {
+  it("serré sur les données, et la cible de l'objectif toujours dedans", () => {
+    const [lo, hi] = fittedDomain();
+    expect(lo(100_000)).toBeCloseTo(99_500, 6);
+    expect(hi(200_000)).toBeCloseTo(201_000, 6);
+    const [tlo, thi] = fittedDomain(250_000);
+    expect(thi(200_000)).toBeCloseTo(251_250, 6);
+    expect(tlo(100_000)).toBeCloseTo(99_500, 6);
+    expect(fittedDomain(50_000)[0](100_000)).toBeCloseTo(49_750, 6);
   });
 });
 

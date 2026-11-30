@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { DashboardData, DailyPoint } from "../../../types";
-import { apportsOf, householdCurve, memberCurve, type ProjectionMember } from "../projectionModel";
+import { apportsOf, householdCurve, memberCurve, type MemberCurve, type ProjectionMember } from "../projectionModel";
+import { goalModel } from "../../../utils/objectives";
 import { livretStreams } from "../../../utils/livrets";
 import { withPlans } from "../../../utils/plans";
 import { INFLATION_RATE } from "../../../utils/projections";
@@ -16,7 +17,7 @@ function member(id: string, raw: unknown, rate: number | null): ProjectionMember
   return {
     id, name: id, data: d, netWorth: d.net_worth, projection: planned.projection,
     livrets: livretStreams(d.accounts, planned.projection, d.envelope_summaries, today),
-    source: planned.source, delta: planned.delta, rate,
+    source: planned.source, rate,
   };
 }
 
@@ -81,5 +82,34 @@ describe("hypothèses en fourchette (lot D, P4)", () => {
     expect(real.points[0].total).toBeCloseTo(cur.points[0].total, 6);
     expect(real.points[60].total).toBeCloseTo(cur.points[60].total / Math.pow(1 + INFLATION_RATE, 5), 4);
     expect(real.points[60].high).toBeCloseTo(cur.points[60].high / Math.pow(1 + INFLATION_RATE, 5), 4);
+  });
+});
+
+const goalOf = (m: ProjectionMember, target: number, apports?: number) =>
+  goalModel({
+    target: { amount: target, target_date: null }, netWorth: m.netWorth, projection: m.projection, properties: m.data.properties,
+    propertyUpdates: m.data.property_updates, loans: m.data.loans, rate: m.rate, livrets: m.livrets, now, apports,
+  });
+const crossing = (c: MemberCurve, target: number) => c.points.findIndex((p) => p.total >= target);
+
+describe("la courbe et la phrase : un seul moteur (Régis, 30/11)", () => {
+  it.each([
+    ["avec rendement", 0.04],
+    ["sans rendement : versements et gains moyens par compte, hors mois exceptionnels", null],
+  ])("%s — la courbe croise la cible le mois que dit la phrase", (_, rate) => {
+    const c = member("camille", camille, rate);
+    const target = c.netWorth!.total + 40000;
+    const g = goalOf(c, target);
+    expect(g.paceMonths).not.toBeNull();
+    expect(crossing(memberCurve(c, 240, now)!, target)).toBe(g.paceMonths);
+  });
+
+  it("des apports supposés : la phrase suit la courbe", () => {
+    const c = member("camille", camille, null);
+    const target = c.netWorth!.total + 40000;
+    const apports = apportsOf(c) + 800;
+    const g = goalOf(c, target, apports);
+    expect(crossing(memberCurve(c, 240, now, apports)!, target)).toBe(g.paceMonths);
+    expect(g.paceMonths!).toBeLessThan(goalOf(c, target).paceMonths!);
   });
 });

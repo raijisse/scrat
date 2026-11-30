@@ -21,7 +21,23 @@
 .pace-rule-amount {
   color: var(--text-primary);
 }
-/* Au téléphone : trois colonnes égales, pleine largeur (cf. .ui-seg--block). */
+.pace-title {
+  display: block;
+  margin-bottom: 8px;
+}
+/* Au téléphone, et dans la colonne des hypothèses à l'ordinateur : trois
+   colonnes égales, pleine largeur (cf. .ui-seg--block). */
+.hyp--column .pace-rule-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+.hyp--column .pace-rule-seg.ui-seg--ui .ui-seg-opt {
+  padding: 0 2px;
+  font-size: var(--fs-s);
+  white-space: normal;
+  line-height: 1.15;
+}
 @media (max-width: 599px) {
   .pace-rule-seg {
     display: grid;

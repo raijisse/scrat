@@ -2,7 +2,7 @@ import type { Account, DashboardData, DashboardLoan, Projection, Property, Prope
 import { accountPeriod } from "./growth";
 import {
   computeMonthlyContributions, computeSavingsMonthlyGrowth, computeYearlyCheckpoints, monthlyGap,
-  monthsToTargetWithInterest, type ProjectionStreams, type YearlyCheckpoint,
+  monthsToTargetWithInterest, streamTotals, type ProjectionStreams, type YearlyCheckpoint,
 } from "./projections";
 import type { RichText } from "./richText";
 import { monthlyRepayments } from "./propertyEquity";
@@ -41,15 +41,9 @@ export interface AnnualRow {
 }
 
 export interface AnnualTotal extends Omit<AnnualRow, "accountId" | "label" | "baseSince"> {
-  /** Ce qu'il reste pour amener chaque compte à sa cible : Σ max(0, cible − solde). */
+  /** Ce qu'il reste pour atteindre le solde visé : max(0, cible − solde). Un seul
+   *  solde (Régis, 30/11) : l'avance d'un compte compense le retard d'un autre. */
   remaining: number;
-  /** Progression comptée vers les cibles : planned − remaining (pct = counted / planned). */
-  counted: number;
-  /** Progression au-delà des cibles (done − counted) : un compte qui dépasse la
-   *  sienne ne réduit pas le reste des autres. */
-  beyond: number;
-  /** Comptes qui dépassent leur cible pendant l'année (libellés). */
-  beyondLabels: string[];
   /** Date de la base : null = 1er janvier ; « mixed » = comptes entrés dans le suivi à des dates différentes. */
   baseSince: string | null | "mixed";
 }
@@ -60,12 +54,10 @@ export interface AnnualSummary {
   total: AnnualTotal | null;
 }
 
-function progress(done: number, planned: number, target: number): { pct: number | null; reached: boolean } {
+function progress(done: number, planned: number, current: number, target: number): { pct: number | null; reached: boolean } {
   if (target <= 0) return { pct: null, reached: false };
-  // Base déjà au-dessus de la cible au 1er janvier : atteint, et le % n'a pas de sens.
-  if (planned <= 0) return { pct: null, reached: true };
-  const pct = (done / planned) * 100;
-  return { pct, reached: pct >= 100 };
+  // Base déjà au-dessus de la cible au 1er janvier : le % n'a pas de sens.
+  return { pct: planned > 0 ? (done / planned) * 100 : null, reached: current >= target };
 }
 
 /**
@@ -88,7 +80,7 @@ export function annualObjectives(data: AnnualData, year: number): AnnualSummary 
     const target = a.target > 0 ? a.target : 0;
     const done = current - base;
     const planned = target - base;
-    return { accountId: a.id, label: a.label, target, base, baseSince: p?.addedOn ?? null, current, done, saved, planned, ...progress(done, planned, target) };
+    return { accountId: a.id, label: a.label, target, base, baseSince: p?.addedOn ?? null, current, done, saved, planned, ...progress(done, planned, current, target) };
   });
   const withGoal = rows.filter((r) => r.target > 0);
   if (withGoal.length === 0) return { rows, total: null };
@@ -96,26 +88,53 @@ export function annualObjectives(data: AnnualData, year: number): AnnualSummary 
   const target = sum((r) => r.target);
   const base = sum((r) => r.base);
   const current = sum((r) => r.current);
-  // Prévu et reste, bornés compte par compte de la même façon : un compte déjà
-  // au-dessus de son objectif ne réduit ni l'effort prévu ni le reste ailleurs.
-  // D'où prévu = progression comptée + reste, et le dépassement à part.
-  const planned = sum((r) => Math.max(0, r.planned));
-  const remaining = sum((r) => Math.max(0, r.target - r.current));
-  const counted = planned - remaining;
-  const done = current - base;
-  const saved = sum((r) => r.saved);
-  const beyondLabels = withGoal.filter((r) => r.current > r.target && r.current > r.base).map((r) => r.label);
-  const reached = remaining <= 0;
   const sinces = new Set(withGoal.map((r) => r.baseSince));
   const baseSince = sinces.size === 1 ? [...sinces][0] : "mixed";
+  // Un seul solde : progression + reste = prévu, tous les comptes visés comptés,
+  // y compris ceux qui étaient déjà au-dessus de leur cible au 1er janvier.
   return {
     rows,
     total: {
-      target, base, current, done, saved, planned, remaining, counted, beyond: done - counted, beyondLabels, baseSince,
-      pct: planned > 0 ? (counted / planned) * 100 : null,
-      reached,
+      target, base, current, baseSince,
+      done: current - base,
+      saved: sum((r) => r.saved),
+      planned: target - base,
+      remaining: Math.max(0, target - current),
+      ...progress(current - base, target - base, current, target),
     },
   };
+}
+
+// ─── Rythme de l'année ───────────────────────────────────────────────────────
+
+/** ok : atteint au rythme actuel ; near : il manquerait au plus 10 % du prévu ; far : au-delà. */
+export type PaceTone = "ok" | "near" | "far";
+
+/** La couleur d'une progression vers une cible : `expected` = solde attendu à l'échéance. */
+export function paceTone(expected: number, target: number, planned: number): PaceTone {
+  if (expected >= target) return "ok";
+  return target - expected <= 0.1 * Math.max(0, planned) ? "near" : "far";
+}
+
+const DAYS_PER_MONTH = 30.4375;
+const dayNumber = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86_400_000;
+
+/**
+ * Le rythme de l'année, pour la couleur de « +X / Y » : celui de la projection
+ * (versements + gains moyens des 12 derniers mois, hors mois exceptionnels,
+ * versements programmés à la place quand il y en a — cf. withPlans), sur les
+ * seuls comptes visés, prolongé jusqu'au 31 décembre.
+ */
+export function annualPace(summary: AnnualSummary, projection: Projection | null, today: string): { monthly: number; expected: number; tone: PaceTone } {
+  const t = summary.total;
+  if (!t) return { monthly: 0, expected: 0, tone: "far" };
+  const goals = new Set(summary.rows.filter((r) => r.target > 0).map((r) => r.accountId));
+  const monthly = (projection?.per_account ?? [])
+    .filter((a) => goals.has(a.account_id))
+    .reduce((s, a) => s + a.monthly_avg_contribution + a.monthly_avg_gain, 0);
+  const left = Math.max(0, dayNumber(`${today.slice(0, 4)}-12-31`) - dayNumber(today)) / DAYS_PER_MONTH;
+  const expected = t.current + monthly * left;
+  return { monthly, expected, tone: t.reached ? "ok" : paceTone(expected, t.target, t.planned) };
 }
 
 /**
@@ -156,6 +175,8 @@ export interface GoalSentenceInput {
   /** « 4 %/an » déjà formaté (fmtPct). */
   rateLabel?: string;
   now: Date;
+  /** false : sans « au rythme actuel » ni « avec X %/an » (dits à côté). */
+  how?: boolean;
 }
 
 /**
@@ -164,29 +185,29 @@ export interface GoalSentenceInput {
  * juxtaposé à « Au rythme actuel : 20 mois ✓ », qui se lisaient comme une
  * contradiction.
  */
-export function goalSentence({ paceMonths, deadlineMonths, rate, rateLabel, now }: GoalSentenceInput): {
+export function goalSentence({ paceMonths, deadlineMonths, rate, rateLabel, now, how: withHow = true }: GoalSentenceInput): {
   text: string;
   tone: "reached" | "ahead" | "late" | "none";
 } {
   if (paceMonths === 0) return { text: "Objectif atteint.", tone: "reached" };
-  const how = rate != null && rate > 0 ? `avec ${rateLabel ?? `${rate * 100} %/an`}` : "au rythme actuel";
+  const how = !withHow ? "" : rate != null && rate > 0 ? ` avec ${rateLabel ?? `${rate * 100} %/an`}` : " au rythme actuel";
   const deadline = deadlineMonths != null ? monthLabel(now, deadlineMonths) : null;
   // Le constat, sans injonction ; l'échéance n'est pas redite entre
   // parenthèses (elle est affichée à côté de la phrase, avec son année).
   if (paceMonths == null) {
     return {
-      text: `Hors d'atteinte ${how}${deadline ? ` d'ici ${deadline}` : ""}.`,
+      text: `Hors d'atteinte${how}${deadline ? ` d'ici ${deadline}` : ""}.`,
       tone: "none",
     };
   }
   const when = monthLabel(now, paceMonths);
-  if (deadlineMonths == null) return { text: `Atteint vers ${when} ${how}.`, tone: "ahead" };
-  if (deadlineMonths <= 0) return { text: `Atteint vers ${when} ${how}, après l'échéance passée.`, tone: "late" };
+  if (deadlineMonths == null) return { text: `Atteint vers ${when}${how}.`, tone: "ahead" };
+  if (deadlineMonths <= 0) return { text: `Atteint vers ${when}${how}, après l'échéance passée.`, tone: "late" };
   const gap = deadlineMonths - paceMonths;
-  if (gap === 0) return { text: `Atteint vers ${when} ${how}, pile à l'échéance.`, tone: "ahead" };
+  if (gap === 0) return { text: `Atteint vers ${when}${how}, pile à l'échéance.`, tone: "ahead" };
   return gap > 0
-    ? { text: `Atteint vers ${when} ${how}, ${formatDuration(gap)} avant l'échéance.`, tone: "ahead" }
-    : { text: `Atteint vers ${when} ${how}, ${formatDuration(-gap)} après l'échéance.`, tone: "late" };
+    ? { text: `Atteint vers ${when}${how}, ${formatDuration(gap)} avant l'échéance.`, tone: "ahead" }
+    : { text: `Atteint vers ${when}${how}, ${formatDuration(-gap)} après l'échéance.`, tone: "late" };
 }
 
 /** Mois entiers entre `now` et une date « AAAA-MM-JJ » (calendrier). */
@@ -211,6 +232,8 @@ export interface GoalInput {
   /** Livrets réglementés (livretStreams) : avec un taux, ils suivent le leur. */
   livrets?: LivretStream[];
   now: Date;
+  /** Versements mensuels supposés (« et si je versais… ») à la place des siens. */
+  apports?: number;
 }
 
 /** L'effort qui tient l'échéance (lot D, P1) : versements mensuels qui
@@ -241,14 +264,16 @@ export interface GoalModel {
  * feraient double emploi avec lui. Sans taux, le rythme des 12 derniers mois,
  * livrets compris.
  */
-export function goalStreams({ target, netWorth, projection, properties, propertyUpdates, loans, rate, livrets = [], now }: GoalInput): ProjectionStreams {
+export function goalStreams({ target, netWorth, projection, properties, propertyUpdates, loans, rate, livrets = [], now, apports }: GoalInput): ProjectionStreams {
   const r = rate && rate > 0 ? rate : 0;
   const ls = r > 0 ? livrets : [];
+  // Apports supposés : l'écart avec les siens s'ajoute au rythme.
+  const extra = apports != null ? apports - computeMonthlyContributions(projection) : 0;
   return {
     financialStart: (netWorth?.total_savings ?? 0) - ls.reduce((t, l) => t + l.balance, 0),
-    savingsMonthly: r > 0
+    savingsMonthly: extra + (r > 0
       ? computeMonthlyContributions(projection) - ls.reduce((t, l) => t + l.monthly, 0)
-      : computeSavingsMonthlyGrowth(projection),
+      : computeSavingsMonthlyGrowth(projection)),
     realEstateStart: netWorth?.total_equity ?? 0,
     realEstateMonthly: monthlyRepayments({ properties, property_updates: propertyUpdates, loans }, localIsoDate(now), undefined, true),
     target: target.amount,
@@ -266,7 +291,7 @@ export function goalModel(input: GoalInput): GoalModel {
   const paceMonths = monthsToTargetWithInterest(streams);
   const deadlineMonths = target.target_date ? monthsUntil(target.target_date, now) : null;
   const gap = paceMonths !== 0 && deadlineMonths != null ? monthlyGap(streams, deadlineMonths) : null;
-  const paid = computeMonthlyContributions(projection);
+  const paid = input.apports ?? computeMonthlyContributions(projection);
   return {
     current,
     target: target.amount,
@@ -279,6 +304,20 @@ export function goalModel(input: GoalInput): GoalModel {
   };
 }
 
+/**
+ * La couleur de l'objectif long terme, même règle que l'année (paceTone) : le
+ * patrimoine projeté à l'échéance contre la cible, « proche » quand il manque
+ * au plus 10 % du chemin qui reste à faire. Sans échéance : atteignable ou non.
+ */
+export function goalTone(model: GoalModel): PaceTone {
+  if (model.paceMonths === 0) return "ok";
+  const d = model.deadlineMonths;
+  if (d == null) return model.paceMonths != null ? "ok" : "far";
+  if (d <= 0) return "far";
+  const expected = streamTotals(model.streams, d)[d - 1];
+  return paceTone(expected, model.target, model.target - model.current);
+}
+
 /** Arrondi d'affichage de l'effort : à la dizaine d'euros supérieure (ce qui
  *  « suffit » ne doit pas manquer de quelques euros). */
 const tens = (x: number) => Math.ceil(x / 10 - 1e-9) * 10;
@@ -286,10 +325,12 @@ const tens = (x: number) => Math.ceil(x / 10 - 1e-9) * 10;
 /**
  * La ligne de l'effort, sous la phrase de l'objectif : « 490 €/mois
  * suffisent · tu verses 755 € » ou « Il manque 210 €/mois ». `who` : le
- * prénom en vue foyer (« Sam verse »), absent pour soi (« tu verses »).
+ * prénom en vue foyer (« Sam verse »), absent pour soi (« tu verses »), null
+ * pour ne pas dire ce qu'on verse (la ligne Hypothèses le dit déjà).
  */
-export function effortParts(effort: GoalEffort, who?: string): RichText {
-  const pays: RichText = effort.current >= 0.5 ? [` · ${who ? `${who} verse` : "tu verses"} `, { money: effort.current }] : [];
+export function effortParts(effort: GoalEffort, who?: string | null): RichText {
+  const pays: RichText =
+    who !== null && effort.current >= 0.5 ? [` · ${who ? `${who} verse` : "tu verses"} `, { money: effort.current }] : [];
   if (effort.needed > effort.current + 0.5) return ["Il manque ", { money: tens(effort.needed - effort.current) }, "/mois"];
   if (effort.needed <= 0) return ["Aucun versement nécessaire", ...pays];
   return [{ money: Math.min(tens(effort.needed), Math.round(effort.current)) }, "/mois suffisent", ...pays];

@@ -159,3 +159,31 @@
     height: var(--tap);
   }
 }
+
+/* Ordinateur : une colonne à droite de la courbe, toujours ouverte (30/11). */
+.hyp--column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 12px 0 0;
+}
+.hyp-title {
+  margin: 0;
+  padding: 0 12px;
+}
+/* Téléphone : la feuille, la phrase de l'objectif en tête pour voir l'effet du curseur. */
+.ui-sheet-body .hyp-panel {
+  padding: 0;
+}
+.hyp-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--sp-4);
+  padding: 12px 14px;
+  border-radius: var(--r-control);
+  background: var(--bg-soft);
+}
+.hyp-preview p {
+  margin: 0;
+}

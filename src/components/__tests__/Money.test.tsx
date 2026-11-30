@@ -72,4 +72,10 @@ describe("Money roll", () => {
       localStorage.removeItem(PRIVACY_KEY);
     }
   });
+
+  it("bare : sans le symbole, pour « +4 000 / 7 250 € » (le € une seule fois, à la fin)", () => {
+    const { container } = render(<Money value={4000} signed bare />);
+    expect(container.querySelector(".cur")).toBeNull();
+    expect(container.textContent?.replace(/\s/g, "")).toBe("+4000");
+  });
 });

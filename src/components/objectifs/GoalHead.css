@@ -1,0 +1,145 @@
+/* Tête du bloc long terme : « 206 545 / 250 000 € », la phrase, l'échéance,
+   l'effort ; en foyer, l'ensemble puis une ligne par personne. */
+.lt-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.lt-figures {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.lt-of {
+  font-size: var(--fs-l);
+  font-weight: var(--fw-strong);
+  color: var(--text-secondary);
+}
+.lt-of .num {
+  color: var(--text-secondary);
+}
+.lt-figures--small {
+  gap: 0 4px;
+}
+.lt-figures--small .lt-of,
+.lt-figures--small .lt-of .num {
+  font-size: var(--fs-s);
+}
+
+/* La couleur du chiffre : même règle que l'année (vert, ambre, rouge). */
+.lt-current.lt-pace--ok { color: var(--pos); }
+.lt-current.lt-pace--near { color: var(--amber); }
+.lt-current.lt-pace--far { color: var(--neg); }
+
+.lt-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lt-sentence {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-m);
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.lt-sentence .ui-glyph {
+  flex: none;
+  margin-top: 1px;
+  color: var(--violet);
+}
+.lt-sentence--late .ui-glyph,
+.lt-sentence--none .ui-glyph {
+  color: var(--warn);
+}
+.lt-sub {
+  margin: 0;
+  padding-left: 24px;
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* Foyer : une ligne par personne. */
+.lt-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.lt-person {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.lt-person-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lt-person-name {
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.lt-person-top .lt-figures {
+  margin-left: auto;
+}
+.lt-person .lt-sub {
+  padding-left: 0;
+}
+.lt-person .lt-lines .lt-sub {
+  padding-left: 24px;
+}
+
+/* Formulaire de l'objectif, suppression comprise (confirmée dans la carte). */
+.goal-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+.goal-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.goal-form-delete {
+  margin-right: auto;
+  color: var(--neg);
+}
+.goal-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--bg-soft);
+}
+.goal-confirm-text {
+  margin: 0;
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.goal-confirm-actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+@media (max-width: 599px) {
+  .goal-form {
+    grid-template-columns: 1fr;
+  }
+}

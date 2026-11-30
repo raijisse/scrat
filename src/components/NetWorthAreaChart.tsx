@@ -3,6 +3,7 @@ import {
   ComposedChart,
   Area,
   Line,
+  ReferenceDot,
   ReferenceLine,
   CartesianGrid,
   XAxis,
@@ -26,6 +27,17 @@ interface Props {
   background?: boolean;
   /** Étiquettes de valeur à droite, en mono (« 200 k ») — page Objectifs. */
   axisY?: boolean;
+  /** Cible de l'objectif long terme : une ligne pointillée, et le point daté
+   *  (`at`, `label` : « juin 2028 ») où la projection l'atteint. */
+  target?: { value: number; at?: number; label?: string };
+}
+
+/** Domaine Y ajusté aux données (± 0,5 %), la cible toujours dedans. */
+export function fittedDomain(target?: number): [(min: number) => number, (max: number) => number] {
+  return [
+    (min) => Math.min(min, target ?? min) * 0.995,
+    (max) => Math.max(max, target ?? max) * 1.005,
+  ];
 }
 
 /** « 1,2 M », « 250 k », « 900 » : l'étiquette d'axe, courte. */
@@ -177,7 +189,7 @@ function useHorizonTransition(ref: RefObject<HTMLDivElement | null>, data: NetWo
   }, [ref, mounted]);
 }
 
-export function NetWorthAreaChart({ data, currency, height = 160, background = false, axisY = false }: Props) {
+export function NetWorthAreaChart({ data, currency, height = 160, background = false, axisY = false, target }: Props) {
   const gradientId = `nwchart-gradient-${useId().replace(/:/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
   const { hidden } = usePrivacy();
@@ -222,7 +234,7 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
           <YAxis
             hide={!axisY}
             orientation="right"
-            domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
+            domain={fittedDomain(target?.value)}
             tickFormatter={yAxisTick(hidden)}
             // Étiquettes posées AU-DESSUS de leur repère : centrée sur la ligne du bas,
             // « 145 k » chevauchait la dernière date de l'axe X (« nov. 2031 »).
@@ -258,6 +270,35 @@ export function NetWorthAreaChart({ data, currency, height = 160, background = f
               stroke="var(--text-tertiary)"
               strokeOpacity={0.5}
               strokeDasharray="2 3"
+            />
+          )}
+          {target && (
+            <ReferenceLine
+              className="nwchart-target"
+              y={target.value}
+              stroke="var(--violet)"
+              strokeWidth={1.4}
+              strokeDasharray="1.5 3"
+              label={hidden ? undefined : {
+                value: compactTick(target.value), position: "insideTopRight",
+                fill: "var(--violet)", fontSize: "var(--fs-s)", fontFamily: "var(--font-num)", fontWeight: "var(--fw-strong)",
+              }}
+            />
+          )}
+          {target?.at !== undefined && (
+            <ReferenceDot
+              className="nwchart-target-dot"
+              x={target.at}
+              y={target.value}
+              r={4.5}
+              fill="var(--bg-card)"
+              stroke="var(--violet)"
+              strokeWidth={2}
+              ifOverflow="discard"
+              label={target.label ? {
+                value: target.label, position: "top", offset: 10,
+                fill: "var(--violet)", fontSize: "var(--fs-s)", fontFamily: "var(--font-num)", fontWeight: "var(--fw-strong)",
+              } : undefined}
             />
           )}
           <Tooltip
