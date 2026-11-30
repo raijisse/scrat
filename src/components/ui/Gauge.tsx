@@ -17,10 +17,23 @@ interface Props {
   start?: ReactNode;
   end?: ReactNode;
   className?: string;
+  /** Parts posées bout à bout sur la piste, en % de la piste (épargne, marché) :
+   *  à la place du remplissage unique. La somme est bornée à la piste. */
+  segments?: { value: number; kind: "savings" | "gain" | "loss" }[];
 }
 
-export function Gauge({ value, tone = "accent", size = 8, label, start, end, className }: Props) {
-  const pct = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+const clamp = (n: number) => Math.max(0, Math.min(100, Number.isFinite(n) ? n : 0));
+
+export function Gauge({ value, tone = "accent", size = 8, label, start, end, className, segments }: Props) {
+  const pct = clamp(value);
+  let left = 0;
+  const parts = segments?.flatMap((s) => {
+    const width = Math.min(clamp(s.value), 100 - left);
+    if (width <= 0) return [];
+    const part = { kind: s.kind, left, width };
+    left += width;
+    return [part];
+  });
   return (
     <div className={className ? `ui-gauge-wrap ${className}` : "ui-gauge-wrap"}>
       <div
@@ -31,7 +44,11 @@ export function Gauge({ value, tone = "accent", size = 8, label, start, end, cla
         aria-valuemax={100}
         aria-valuenow={Math.round(pct)}
       >
-        <i style={{ width: `${pct}%` }} />
+        {parts ? (
+          parts.map((p) => <i key={p.kind} className={`ui-bar-seg--${p.kind}`} style={{ left: `${p.left}%`, width: `${p.width}%` }} />)
+        ) : (
+          <i style={{ width: `${pct}%` }} />
+        )}
       </div>
       {(start != null || end != null) && (
         <div className="ui-gauge-meta">

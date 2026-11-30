@@ -67,26 +67,29 @@ export function PaceRules({ items, currency, disabled, onChange }: {
   };
 
   return (
-    <ul className="pace-rules" aria-label="Versements hors rythme">
-      {shown.map((it) => {
-        const key = `${it.profileId ?? ""}:${it.accountId}:${it.pm.month}`;
-        const what = `${it.label} · ${labelMonth(it.pm.month)}`;
-        return (
-          <li key={key} className="pace-rule">
-            <span className="pace-rule-what">
-              {what} <Money value={it.pm.contribution} signed currency={currency} className="pace-rule-amount" />
-            </span>
-            <Segmented<PaceRule>
-              variant="ui"
-              label={what}
-              value={ruleOf(it.pm)}
-              onChange={(rule) => void choose(it, rule)}
-              options={RULES.map((r) => ({ ...r, disabled: disabled || busy === key }))}
-              className="pace-rule-seg"
-            />
-          </li>
-        );
-      })}
-    </ul>
+    <div>
+      <span className="label-micro pace-title" aria-hidden="true">Versements hors rythme</span>
+      <ul className="pace-rules" aria-label="Versements hors rythme">
+        {shown.map((it) => {
+          const key = `${it.profileId ?? ""}:${it.accountId}:${it.pm.month}`;
+          const what = `${it.label} · ${labelMonth(it.pm.month)}`;
+          return (
+            <li key={key} className="pace-rule">
+              <span className="pace-rule-what">
+                {what} <Money value={it.pm.contribution} signed currency={currency} className="pace-rule-amount" />
+              </span>
+              <Segmented<PaceRule>
+                variant="ui"
+                label={what}
+                value={ruleOf(it.pm)}
+                onChange={(rule) => void choose(it, rule)}
+                options={RULES.map((r) => ({ ...r, disabled: disabled || busy === key }))}
+                className="pace-rule-seg"
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

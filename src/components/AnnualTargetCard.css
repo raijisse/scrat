@@ -1,45 +1,160 @@
+/* L'année en un bloc : la tête (« +X / Y », reste, barre, d'où ça vient),
+   puis les comptes. À l'ordinateur, les comptes passent à droite. */
 .annual-card {
   gap: var(--sp-4);
 }
 .annual-card > .ui-card-head {
   margin-bottom: 0;
 }
+.annual-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+.annual-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .annual-body {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--sp-6);
+    align-items: start;
+  }
+}
+
+.annual-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .annual-figures {
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 0 8px;
 }
 .annual-of {
+  font-size: var(--fs-l);
+  font-weight: var(--fw-strong);
+  color: var(--text-secondary);
+}
+.annual-of .num {
+  color: var(--text-secondary);
+}
+.annual-rest {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-m);
   color: var(--text-secondary);
 }
-.annual-beyond {
-  margin: 0;
-  font-size: var(--fs-s);
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
+
+/* La couleur de « +X » : le rythme actuel suffit (vert), il manquerait au
+   plus 10 % du prévu (ambre), au-delà (rouge). Deux classes : plus fort que
+   la couleur de .money-lg. Le « € » suit. */
+.annual-done.annual-pace--ok { color: var(--pos); }
+.annual-done.annual-pace--near { color: var(--amber); }
+.annual-done.annual-pace--far { color: var(--neg); }
+.annual-done[class*="annual-pace--"] .cur { color: inherit; }
+
 .annual-split {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--border);
+  gap: 8px;
 }
 .annual-split .ui-legend {
   margin-top: 0;
 }
-.annual-caption {
-  margin: 0;
+
+/* Par compte */
+.annual-accounts,
+.annual-edit {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.annual-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 32px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.annual-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: var(--sp-4) 0 0;
   font-size: var(--fs-m);
-  line-height: 1.5;
+  font-weight: var(--fw-strong);
+  color: var(--text-bright);
+}
+.annual-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.annual-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.annual-row:last-child {
+  border-bottom: 0;
+}
+.annual-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-3);
+}
+.annual-row-label {
+  min-width: 0;
+  font-size: var(--fs-m);
+  color: var(--text-primary);
+}
+.annual-row-label small {
+  display: block;
+  font-size: var(--fs-s);
+  color: var(--text-tertiary);
+}
+.annual-row-fig {
+  flex: none;
+  font-size: var(--fs-s);
+  color: var(--text-bright);
+}
+.annual-row-of,
+.annual-row-of .num {
   color: var(--text-secondary);
 }
 
-/* Étirée à la hauteur des objectifs long terme (foyer : deux personnes), la
-   carte laissait un trou au milieu avant « Reste … » : la phrase suit la
-   progression, le blanc va en bas. */
-.annual-card > .ui-card-foot {
-  margin-top: 0;
+/* Modifier : une ligne par compte, le champ à droite, ✕ dedans. */
+.annual-row--edit {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.annual-edit-field {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+input.annual-edit-input {
+  width: 120px;
+  text-align: right;
+}
+.annual-edit-unit {
+  font-size: var(--fs-s);
+  color: var(--text-tertiary);
 }

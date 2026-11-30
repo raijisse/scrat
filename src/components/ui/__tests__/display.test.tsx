@@ -192,6 +192,16 @@ describe("Gauge", () => {
     expect((container.querySelector(".ui-gauge > i") as HTMLElement).style.width).toBe("100%");
     expect(screen.getByText("10 000 €")).toBeInTheDocument();
   });
+
+  it("segments : des parts posées bout à bout sur la piste, la somme bornée à la piste", () => {
+    const { container } = wrap(
+      <Gauge value={55} label="Objectif 2026" segments={[{ value: 30, kind: "savings" }, { value: 80, kind: "gain" }]} />,
+    );
+    expect(screen.getByRole("progressbar", { name: "Objectif 2026" })).toHaveAttribute("aria-valuenow", "55");
+    const parts = [...container.querySelectorAll<HTMLElement>(".ui-gauge > i")];
+    expect(parts.map((p) => p.className)).toEqual(["ui-bar-seg--savings", "ui-bar-seg--gain"]);
+    expect(parts.map((p) => [p.style.left, p.style.width])).toEqual([["0%", "30%"], ["30%", "70%"]]);
+  });
 });
 
 describe("KpiStrip, KpiTile", () => {

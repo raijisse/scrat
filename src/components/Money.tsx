@@ -39,6 +39,8 @@ interface Props {
   /** Compteur à rouleaux : chaque chiffre roule jusqu'à sa nouvelle valeur
    *  (héros de l'accueil, lecture au doigt de la courbe). */
   roll?: boolean;
+  /** Sans le symbole : « +4 000 / 7 250 € », le « € » une seule fois, à la fin. */
+  bare?: boolean;
 }
 
 /** Les chiffres en colonnes 0-9, clés comptées depuis la droite : quand le
@@ -82,7 +84,7 @@ function toneOf(tone: MoneyTone | undefined, value: number, decimals: number, hi
   return value > 0 ? "pos" : "neg";
 }
 
-export function Money({ value, currency = "EUR", className, size, tone, signed, decimals = 0, compact, roll }: Props) {
+export function Money({ value, currency = "EUR", className, size, tone, signed, decimals = 0, compact, roll, bare }: Props) {
   const money = useMoney();
   const { hidden } = usePrivacy();
   const [amount, symbol] = splitCurrency(money(value, currency, { decimals, signed, compact }));
@@ -98,7 +100,7 @@ export function Money({ value, currency = "EUR", className, size, tone, signed, 
       ) : (
         amount
       )}
-      {symbol && <span className="cur">{symbol}</span>}
+      {symbol && !bare && <span className="cur">{symbol}</span>}
     </span>
   );
 }

@@ -85,6 +85,32 @@ describe("hypothèses de la projection (lot D, P4)", () => {
   });
 });
 
+describe("hypothèses : feuille au téléphone, colonne à l'ordinateur (30/11)", () => {
+  it("à l'ordinateur : une colonne toujours ouverte, sans bouton à déplier", () => {
+    renderHyp({ layout: "column" });
+    expect(screen.queryByRole("button", { name: /^Hypothèses/ })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Hypothèses" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Rendement supposé" })).toBeChecked();
+  });
+
+  it("au téléphone : la ligne ouvre une feuille, avec la phrase de l'objectif en tête", () => {
+    renderHyp({ layout: "sheet", preview: <p>Atteint vers juin 2028.</p> });
+    expect(screen.queryByText("Atteint vers juin 2028.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Hypothèses/ }));
+    expect(screen.getByRole("dialog", { name: "Hypothèses" })).toBeInTheDocument();
+    expect(screen.getByText("Atteint vers juin 2028.")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Rendement supposé" })).toBeInTheDocument();
+  });
+
+  it("l'effet marché sur 12 mois, à côté du rendement qu'il aide à choisir", () => {
+    renderHyp({ layout: "column", implied: 0.068 });
+    const row = screen.getByText(/Effet marché sur 12 mois/).closest(".hyp-row")!;
+    expect(flat(row.textContent)).toContain("+6,8 %");
+    renderHyp({ layout: "column", implied: null });
+    expect(screen.getByText(/pas encore 12 mois d'historique/)).toBeInTheDocument();
+  });
+});
+
 describe("versements annuels et ponctuels (lot D, P3)", () => {
   const item = (over: Partial<PaceRuleItem["pm"]> = {}, profileId?: string): PaceRuleItem => ({
     ...(profileId ? { profileId } : {}),
