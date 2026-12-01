@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Scrat",
         "width": 900,
         "height": 750,

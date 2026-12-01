@@ -33,6 +33,9 @@ interface AppData {
   /** Vrai après le 1er chargement réussi : avant, une liste vide ne prouve
    *  rien (un lien profond ne doit pas rediriger sur des données absentes). */
   everLoaded: boolean;
+  /** Vrai jusqu'à la fin du 1er passage (profil, accès, profils, données) :
+   *  avant, « rien de chargé, rien en cours » ne veut pas dire « vide ». */
+  booting: boolean;
   accounts: Account[];
   entries: Entry[];
   projection: Projection | null;
@@ -237,6 +240,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   // Passe à true à la 1re lecture réussie de get_all_data : tant que c'est faux
   // et qu'on est offline, on n'a jamais rien eu à afficher → écran de secours.
   const [everLoaded, setEverLoaded] = useState(false);
+  const [booting, setBooting] = useState(true);
   const offline = useOffline();
   const [showNewYear, setShowNewYear] = useState(false);
   const [lastChangedAccountId, setLastChangedAccountId] = useState<string | null>(null);
@@ -494,7 +498,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
 
   // Initial load
   useEffect(() => {
-    loadAll();
+    loadAll().finally(() => setBooting(false));
   }, [loadAll]);
 
   // Retour au premier plan : profils + données relus (iOS : toujours, pour
@@ -564,7 +568,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   }, [effectiveScope, households, profiles, setScope, summaries, loadSummaries, forgetSummaries, chooserOpen]);
 
   const value: AppData = {
-    profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, accounts, entries, projection, snapshots,
+    profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, booting, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
     allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, plans, subscriptions, projects, projectReserve, dueOccurrences, tickerZones, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,

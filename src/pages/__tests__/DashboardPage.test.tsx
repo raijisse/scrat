@@ -476,6 +476,32 @@ describe("Accueil — états vides et téléphone", () => {
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/reglages#donnees$/);
   });
 
+  it("démarrage (serveur pas encore lu) : la silhouette de l'Accueil, jamais l'invitation du nouvel utilisateur", () => {
+    mockAppData = appData(camille, {
+      everLoaded: false, loading: false, booting: true,
+      accounts: [], entries: [], history: [], accountHistory: {}, properties: [], propertyUpdates: [],
+    });
+    const { container } = renderHome("camille");
+    expect(screen.queryByText("Commence par ajouter un compte")).toBeNull();
+    const sk = container.querySelector(".home[aria-busy='true']");
+    expect(sk).not.toBeNull();
+    // Même ordre que la page : la date en tête, le héros, puis la mosaïque.
+    const order = [...sk!.querySelectorAll(".home-head, .home-skeleton, .home-sk-mosaic")].map((e) => e.className);
+    expect(order).toEqual([expect.stringMatching(/home-head/), expect.stringMatching(/home-skeleton/), expect.stringMatching(/home-sk-mosaic/)]);
+    expect(norm(sk!.textContent)).toMatch(/2026/);
+  });
+
+  it("démarrage au téléphone : le chiffre à même le fond, la carte de la courbe, la mosaïque ; ni en-tête ni carte en halo", () => {
+    phone = true;
+    mockAppData = appData(camille, { everLoaded: false, loading: true, booting: true, accounts: [], properties: [] });
+    const { container } = renderHome("camille");
+    const sk = container.querySelector(".home--phone[aria-busy='true']");
+    expect(sk).not.toBeNull();
+    expect(sk!.querySelector(".home-head")).toBeNull();
+    expect(sk!.querySelector(".home-sk-hero + .home-skeleton + .home-sk-mosaic")).not.toBeNull();
+    expect(sk!.querySelector(".ui-card--hero")).toBeNull();
+  });
+
   it("historique trop court : la courbe laisse place à une invitation", () => {
     mockAppData = appData(camille, { history: camille.history.slice(-1) });
     renderHome("camille");

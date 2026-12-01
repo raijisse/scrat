@@ -6,7 +6,7 @@ import { todayLocalIso } from "../../utils/dates";
 import { AmountInput, Button, Field } from "../ui";
 
 /** Types proposés au premier lancement, groupés comme dans Patrimoine. */
-const KINDS: { group: string; items: { value: string; label: string }[] }[] = [
+export const ACCOUNT_KINDS: { group: string; items: { value: string; label: string }[] }[] = [
   { group: "Épargne réglementée", items: [
     { value: "livret_a", label: "Livret A" }, { value: "ldds", label: "LDDS" },
     { value: "lep", label: "LEP" }, { value: "pel", label: "PEL" },
@@ -105,7 +105,7 @@ export function QuickAccountForm({ onAdded, disabled }: { onAdded: (account: Acc
       <div className="ob-quick-grid">
         <Field label="Type" htmlFor={`${uid}-kind`}>
           <select id={`${uid}-kind`} className="ui-input" value={kind} onChange={(e) => setKind(e.target.value)}>
-            {KINDS.map((g) => (
+            {ACCOUNT_KINDS.map((g) => (
               <optgroup key={g.group} label={g.group}>
                 {g.items.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}
               </optgroup>

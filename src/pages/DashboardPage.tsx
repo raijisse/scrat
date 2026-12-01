@@ -73,7 +73,7 @@ export function DashboardPage() {
   const {
     accounts, entries, history, accountHistory, properties, propertyUpdates, loans, netWorth, projection, periodPerf,
     allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
-    currentProfile, ultimateTarget, currency, everLoaded, loading, reload, plans = [], dueOccurrences = [],
+    currentProfile, ultimateTarget, currency, everLoaded, loading, booting, reload, plans = [], dueOccurrences = [],
   } = app;
   const { isFoyer, members, summaries, household, scope } = useScope();
   const write = useWriteProfile();
@@ -182,10 +182,12 @@ export function DashboardPage() {
   const exitUnknown = anyVersedUnknown(accounts, entries, projection?.per_account ?? []);
   const perf = periodPerf?.[PERF_KEY[period]] ?? null;
   const hasPlacements = accounts.some((a) => valuationKind(a) === "placements");
+  // Rien encore lu du serveur : ni « vide » ni « nouvel utilisateur ».
+  const starting = !everLoaded && (loading || booting);
   const greeting = memberNames.length ? `Bonjour ${joinNames(memberNames)}` : "Bonjour";
 
   const addButton = (
-    <Button variant="secondary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked}>
+    <Button variant="secondary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked || starting}>
       Ajouter un compte
     </Button>
   );
@@ -216,17 +218,52 @@ export function DashboardPage() {
     </header>
   );
 
-  // ── Premier chargement ──
-  if (!everLoaded && loading) {
+  // ── Démarrage : la silhouette de la page qui arrive (en-tête, héros, mosaïque) ──
+  if (starting) {
     return (
-      <div className="home" aria-busy="true">
-        <h1 className="sr-only">Accueil</h1>
-        <Card variant="hero" className="home-skeleton">
-          <span className="home-sk home-sk--label" />
-          <span className="home-sk home-sk--num" />
-          <span className="home-sk home-sk--bar" />
-          <span className="home-sk home-sk--chart" />
-        </Card>
+      <div className={isPhone ? "home home--phone" : "home"} aria-busy="true">
+        {header || <h1 className="sr-only">Accueil</h1>}
+        {isPhone ? (
+          <>
+            {/* Téléphone : le chiffre à même le fond, puis la carte du rendement et sa courbe. */}
+            <div className="home-sk-hero" aria-hidden="true">
+              <span className="home-sk home-sk--label" />
+              <span className="home-sk home-sk--num" />
+              <span className="home-sk home-sk--pill" />
+              <span className="home-sk home-sk--bar" />
+              <span className="home-sk home-sk--legend" />
+              <span className="home-sk home-sk--sub" />
+            </div>
+            <Card className="home-skeleton">
+              <span className="home-sk home-sk--label" />
+              <span className="home-sk home-sk--chart" />
+            </Card>
+          </>
+        ) : (
+          <Card variant="hero" className="home-skeleton">
+            <div className="home-sk-top">
+              <div className="home-sk-col">
+                <span className="home-sk home-sk--label" />
+                <span className="home-sk home-sk--num" />
+                <span className="home-sk home-sk--sub" />
+              </div>
+              <div className="home-sk-col">
+                <span className="home-sk home-sk--pill" />
+                <span className="home-sk home-sk--bar" />
+                <span className="home-sk home-sk--legend" />
+              </div>
+            </div>
+            <span className="home-sk home-sk--chart" />
+          </Card>
+        )}
+        <div className="home-sk-mosaic" aria-hidden="true">
+          <span className="home-sk home-sk--heads" />
+          <div className="home-sk-tiles">
+            <span className="home-sk" />
+            <span className="home-sk" />
+            <span className="home-sk" />
+          </div>
+        </div>
       </div>
     );
   }
