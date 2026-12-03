@@ -17,7 +17,7 @@ import {
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
   NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
-  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord, DashboardLoan, RecurringPlan, DueOccurrence, Project, Subscription,
+  DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord, DashboardLoan, RecurringPlan, DueOccurrence, Project, ProjectPart, Subscription,
 } from "./types";
 
 interface AppData {
@@ -74,6 +74,11 @@ interface AppData {
   projects: Project[];
   /** Réserve de précaution (somme des profils en foyer). */
   projectReserve: number;
+  /** Argent mis de côté (comptes préfixés en foyer) ; vide avant le format 10. */
+  projectParts: ProjectPart[];
+  /** Données BRUTES de chaque profil chargé (le profil seul, ou chaque membre
+   *  du foyer) : les projets se calculent par personne. */
+  scopeParts: ProfilePart[];
   /** Échéances à confirmer, par date, avec leur proposition. */
   dueOccurrences: DueOccurrence[];
   /** Zones géographiques saisies, par ticker (clés « profil:ticker » en foyer) ; vide avant le format 5. */
@@ -233,6 +238,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectReserve, setProjectReserve] = useState(0);
+  const [projectParts, setProjectParts] = useState<ProjectPart[]>([]);
+  const [scopeParts, setScopeParts] = useState<ProfilePart[]>([]);
   const [dueOccurrences, setDueOccurrences] = useState<DueOccurrence[]>([]);
   const [tickerZones, setTickerZones] = useState<Record<string, ZoneWeight[]>>({});
   const [currency, setCurrency] = useState<string>("EUR");
@@ -338,6 +345,8 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setSubscriptions(data.subscriptions ?? []);
       setProjects(data.projects ?? []);
       setProjectReserve(data.project_reserve ?? 0);
+      setProjectParts(data.project_parts ?? []);
+      setScopeParts(r.parts);
       setDueOccurrences(data.due_occurrences ?? []);
       setTickerZones(data.ticker_zones ?? {});
       setHouseholds(data.households ?? []);
@@ -570,7 +579,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, booting, accounts, entries, projection, snapshots,
     properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
-    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, plans, subscriptions, projects, projectReserve, dueOccurrences, tickerZones, currency, loading, offlineNoData, showNewYear, setShowNewYear,
+    allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, plans, subscriptions, projects, projectReserve, projectParts, scopeParts, dueOccurrences, tickerZones, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),
     switchProfile, addProfile, createProfile, refreshProfiles, reload, deleteEntry,
