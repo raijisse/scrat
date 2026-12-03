@@ -1,0 +1,166 @@
+.mk-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+.mk-head,
+.mk-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(130px, 1fr) 96px 80px minmax(96px, 0.8fr) minmax(130px, 1fr);
+  align-items: center;
+  gap: var(--sp-3);
+}
+.mk-head {
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono, inherit);
+  font-size: var(--fs-xs, 11px);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.mk-head span:nth-child(n + 3) {
+  text-align: right;
+}
+.mk-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mk-rows li {
+  border-bottom: 1px solid var(--border);
+}
+.mk-rows li:last-child {
+  border-bottom: 0;
+}
+.mk-row {
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.mk-row:hover .mk-label {
+  color: var(--accent);
+}
+.mk-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.mk-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-m);
+  color: var(--text-primary);
+}
+.mk-sub {
+  font-size: var(--fs-s);
+  color: var(--text-tertiary);
+}
+.mk-who {
+  display: inline-flex;
+  gap: 2px;
+}
+.mk-year {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+.mk-spark-line {
+  stroke: var(--text-secondary);
+  stroke-width: 1.3;
+}
+.mk-spark-threshold {
+  stroke: var(--warn);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.mk-price,
+.mk-day,
+.mk-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: var(--fs-m);
+}
+.mk-extra small {
+  font-size: var(--fs-s);
+  color: var(--text-tertiary);
+}
+.mk-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-s);
+  color: var(--text-secondary);
+}
+.mk-alert-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mk-alert-line--hit {
+  color: var(--warn);
+}
+.mk-hit {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--warn-soft-bg, transparent);
+  color: var(--warn);
+  font-weight: var(--fw-strong, 600);
+  font-size: var(--fs-xs, 11px);
+}
+.mk-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mk-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 12px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mk-result:hover .mk-label {
+  color: var(--accent);
+}
+
+/* Téléphone : nom et ticker / mini-courbe / cours et jour ; l'alerte dessous. */
+@media (max-width: 720px) {
+  .mk-head {
+    display: none;
+  }
+  .mk-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name year price"
+      "alert alert day"
+      "extra extra extra";
+    row-gap: 4px;
+  }
+  .mk-name { grid-area: name; }
+  .mk-year { grid-area: year; }
+  .mk-year .mk-year-pct { display: none; }
+  .mk-price { grid-area: price; }
+  .mk-day { grid-area: day; }
+  .mk-alert { grid-area: alert; }
+  .mk-extra {
+    grid-area: extra;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 6px;
+    font-size: var(--fs-s);
+  }
+}

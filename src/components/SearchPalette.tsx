@@ -42,8 +42,9 @@ interface PaletteItem {
 const PAGES: PaletteItem[] = [
   { id: "page-accueil", icon: "home", label: "Accueil", kind: "page", to: "/", pinned: true },
   { id: "page-patrimoine", icon: "layers", label: "Patrimoine", kind: "page", to: "/patrimoine", pinned: true },
-  { id: "page-fiscalite", icon: "fiscal", label: "Fiscalité & foyer", kind: "page", to: "/fiscalite", pinned: true },
+  { id: "page-marches", icon: "market", label: "Marchés", kind: "page", to: "/marches", pinned: true },
   { id: "page-objectifs", icon: "target", label: "Objectifs", kind: "page", to: "/objectifs", pinned: true },
+  { id: "page-fiscalite", icon: "fiscal", label: "Fiscalité & foyer", kind: "page", to: "/fiscalite", pinned: true },
   // Épinglée : au téléphone, la recherche est sa seule porte (les onglets sont pris).
   { id: "page-abonnements", icon: "calendar", label: "Abonnements", kind: "page", to: "/abonnements", pinned: true },
   { id: "page-reglages", icon: "settings", label: "Réglages", kind: "page", to: "/reglages", pinned: true },

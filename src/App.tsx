@@ -12,6 +12,7 @@ import { PropertyDetailPage } from "./pages/PropertyDetailPage";
 import { FiscalitePage } from "./pages/FiscalitePage";
 import { AbonnementsPage } from "./pages/AbonnementsPage";
 import { ObjectifsPage } from "./pages/ObjectifsPage";
+import { MarchesPage } from "./pages/MarchesPage";
 import { FaireLePointPage } from "./pages/FaireLePointPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { BilanPage } from "./pages/BilanPage";
@@ -86,6 +87,7 @@ export function AppRoutes() {
         <Route path="/fiscalite" element={<FiscalitePage />} />
         <Route path="/abonnements" element={<AbonnementsPage />} />
         <Route path="/objectifs" element={<ObjectifsPage />} />
+        <Route path="/marches" element={<MarchesPage />} />
         <Route path="/reglages" element={<SettingsPage />} />
         <Route path="/bilan/:annee" element={<BilanPage />} />
         {/* Anciennes adresses */}
