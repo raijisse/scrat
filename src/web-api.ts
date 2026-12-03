@@ -1,4 +1,4 @@
-import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, Subscription, SubscriptionFields, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, FinishProjectRequest, Subscription, SubscriptionFields, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -582,6 +582,21 @@ export function deleteProject(profile: string, id: string): Promise<boolean> {
 /** Rend la réserve enregistrée, au centime. */
 export function setProjectReserve(profile: string, amount: number): Promise<number> {
   return sendJson("PUT", `/api/project-reserve/${profile}`, { amount });
+}
+
+/** Remplace ce que `profile` met de côté, sur ses comptes, pour le projet
+ *  `projectId` de `projectProfile`. Rend les parts enregistrées. */
+export function setProjectParts(profile: string, projectProfile: string, projectId: string, parts: ProjectPartFields[]): Promise<ProjectPart[]> {
+  return sendJson(
+    "PUT",
+    `/api/project-parts/${profile}/${encodeURIComponent(projectProfile)}/${encodeURIComponent(projectId)}`,
+    { parts },
+  );
+}
+
+/** « C'est fait ? » : dépensé (retraits) ou conservé. */
+export function finishProject(profile: string, id: string, request: FinishProjectRequest): Promise<Project> {
+  return postJson(`/api/projects/${profile}/${encodeURIComponent(id)}/finish`, request);
 }
 
 // ─── Abonnements de consommation ─────────────────────────────────────────────

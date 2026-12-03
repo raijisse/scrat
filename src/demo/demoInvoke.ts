@@ -3,7 +3,7 @@ import type {
   Account, ConfirmedOccurrence, DailyPoint, DashboardData, DividendReceived, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
   PortfolioLine, Position, Profile, Property, PropertyFacts, PropertyOwner, PropertyUsage, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
-  SearchResult, ShareLink, SimResult, Project, ProjectFields, Subscription, SubscriptionFields,
+  SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, Subscription, SubscriptionFields,
 } from "../types";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
@@ -80,6 +80,8 @@ export interface DemoSeed {
   projects?: DemoProject[];
   /** Réserve de précaution de chaque profil. */
   reserves?: Record<string, number>;
+  /** Argent mis de côté au démarrage, dans le profil titulaire du compte. */
+  project_parts?: (ProjectPartFields & { profile_id: string; project_profile_id: string; project_id: string })[];
 }
 
 export interface DemoProject {
@@ -88,18 +90,44 @@ export interface DemoProject {
   fields: ProjectFields;
 }
 
-/** Comme project_ops.rs : nom saisi, montant au centime et positif, mois « AAAA-MM ». */
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Comme project_ops.rs : nom saisi, montant au centime et positif, mois
+ *  « AAAA-MM » ou aucun ; argent conservé par défaut. */
 function projectFrom(fields: ProjectFields, id: string): Project {
   const label = fields.label.trim();
   if (!label) throw invalid("Nom du projet manquant");
   if ([...label].length > 80) throw invalid("Nom du projet trop long ou illisible");
   const amount = round2(fields.amount);
   if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(fields.month)) throw invalid("Mois du projet : AAAA-MM");
+  const month = fields.month ?? null;
+  if (month !== null && !MONTH.test(month)) throw invalid("Mois du projet : AAAA-MM");
   return {
-    id, label, amount, month: fields.month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? false,
-    modified_at: new Date().toISOString(),
+    id, label, amount, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
+    status: "active", done_at: null, modified_at: new Date().toISOString(),
   };
+}
+
+/** Comme project_ops.rs::set_project_parts : montants au centime, positifs
+ *  ou nuls, mois « AAAA-MM », un compte une fois ; une part 0 / 0 n'est pas gardée. */
+function partsFrom(parts: ProjectPartFields[], projectProfileId: string, projectId: string): ProjectPart[] {
+  const seen = new Set<string>();
+  const out: ProjectPart[] = [];
+  for (const p of parts) {
+    if (seen.has(p.account_id)) throw invalid("Un compte apparaît deux fois");
+    seen.add(p.account_id);
+    const base = round2(p.base_amount);
+    const monthly = round2(p.monthly);
+    if (!Number.isFinite(p.base_amount) || base < 0) throw invalid("Montant mis de côté : positif ou nul");
+    if (!Number.isFinite(p.monthly) || monthly < 0) throw invalid("Mise de côté mensuelle : positive ou nulle");
+    if (!MONTH.test(p.base_month)) throw invalid("Mois de départ : AAAA-MM");
+    if (base === 0 && monthly === 0) continue;
+    out.push({
+      project_profile_id: projectProfileId, project_id: projectId, account_id: p.account_id,
+      base_amount: base, base_month: p.base_month, monthly, modified_at: new Date().toISOString(),
+    });
+  }
+  return out;
 }
 
 export interface DemoSubscription {
@@ -1380,6 +1408,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   for (const p of seed.projects ?? []) {
     (profileData(p.profile_id).projects ??= []).push(projectFrom(p.fields, p.id));
   }
+  for (const { profile_id, project_profile_id, project_id, ...fields } of seed.project_parts ?? []) {
+    (profileData(profile_id).project_parts ??= []).push(...partsFrom([fields], project_profile_id, project_id));
+  }
   for (const [profile, amount] of Object.entries(seed.reserves ?? {})) profileData(profile).project_reserve = amount;
   for (const s of seed.plans ?? []) {
     const t = today();
@@ -1889,14 +1920,51 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const at = list.findIndex((p) => p.id === projectId);
       const next = projectFrom(project, projectId);
       if (at < 0) throw projectNotFound(projectId);
-      list[at] = next;
-      return clone(next);
+      list[at] = { ...next, status: list[at].status, done_at: list[at].done_at };
+      return clone(list[at]);
     },
     delete_project: ({ profileId, projectId }) => {
-      const d = profileData(profileId || current);
+      const pid = profileId || current;
+      const d = profileData(pid);
       if (!(d.projects ?? []).some((p) => p.id === projectId)) throw projectNotFound(projectId);
       d.projects = d.projects!.filter((p) => p.id !== projectId);
+      for (const other of Object.values(data)) {
+        if (other.project_parts) {
+          other.project_parts = other.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
+        }
+      }
       return true;
+    },
+    set_project_parts: ({ profileId, projectProfileId, projectId, parts }) => {
+      const pid = profileId || current;
+      const d = profileData(pid);
+      const stored = partsFrom(parts, projectProfileId, projectId);
+      const project = (data[projectProfileId]?.projects ?? []).find((p) => p.id === projectId);
+      if (!project) throw projectNotFound(projectId);
+      if (project.status !== "active") throw invalid("Projet terminé");
+      if (projectProfileId !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+      const unknown = stored.find((p) => !d.accounts.some((a) => a.id === p.account_id));
+      if (unknown) throw new ApiError(404, `Compte introuvable : « ${unknown.account_id} »`);
+      d.project_parts = [
+        ...(d.project_parts ?? []).filter((x) => !(x.project_profile_id === projectProfileId && x.project_id === projectId)),
+        ...stored,
+      ];
+      return clone(stored);
+    },
+    finish_project: ({ profileId, projectId, request }) => {
+      const pid = profileId || current;
+      if (!request.spent && request.withdrawals.length > 0) throw invalid("Rien à retirer : l'argent est conservé");
+      return clone(atomically(() => {
+        const project = (profileData(pid).projects ?? []).find((p) => p.id === projectId);
+        if (!project) throw projectNotFound(projectId);
+        if (project.status !== "active") throw invalid("Projet déjà terminé");
+        for (const w of request.withdrawals) {
+          if (w.profile_id !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+          applyOp(w.profile_id, { kind: "withdrawal", account_id: w.account_id, date: request.date, amount: w.amount }, newId());
+        }
+        Object.assign(project, { status: "done", done_at: request.date, modified_at: new Date().toISOString() });
+        return project;
+      }));
     },
     set_project_reserve: ({ profileId, amount }) => {
       const value = round2(amount);

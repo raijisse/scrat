@@ -167,6 +167,9 @@ export function createWebApiInvoke(
     update_project: (args) => api.updateProject(args.profileId || _currentProfile, args.projectId, args.project),
     delete_project: (args) => api.deleteProject(args.profileId || _currentProfile, args.projectId),
     set_project_reserve: (args) => api.setProjectReserve(args.profileId || _currentProfile, args.amount),
+    set_project_parts: (args) =>
+      api.setProjectParts(args.profileId || _currentProfile, args.projectProfileId, args.projectId, args.parts),
+    finish_project: (args) => api.finishProject(args.profileId || _currentProfile, args.projectId, args.request),
     set_household: (args) => api.setHousehold(args.household),
     delete_household: (args) => api.deleteHousehold(args.householdId),
     whoami: () => api.whoami(),

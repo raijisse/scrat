@@ -1,6 +1,7 @@
 import type {
   AllocationTarget, AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, InterestItem, LoanFields, LoanTarget, Op,
   PaceRule, PlanFields, PlanOverrides, PropertyFacts, PropertyOwner, PropertySeen, ProjectFields, SubscriptionFields,
+  FinishProjectRequest, ProjectPartFields,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -190,6 +191,8 @@ export interface CommandMap {
   update_project: { profileId?: string; projectId: string; project: ProjectFields };
   delete_project: { profileId?: string; projectId: string };
   set_project_reserve: { profileId?: string; amount: number };
+  set_project_parts: { profileId?: string; projectProfileId: string; projectId: string; parts: ProjectPartFields[] };
+  finish_project: { profileId?: string; projectId: string; request: FinishProjectRequest };
 
   // tax / households
   set_household: { household: Household };
@@ -284,6 +287,8 @@ export const WEB_COMMANDS = [
   "update_project",
   "delete_project",
   "set_project_reserve",
+  "set_project_parts",
+  "finish_project",
   "set_household",
   "delete_household",
   "simulate_per_contribution",
