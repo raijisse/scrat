@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS, demoProjects } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type {
   ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, PropertyOwners,
@@ -1106,5 +1106,25 @@ describe("démo : projets", () => {
       const d: DashboardData = await invoke("get_all_data", { profileId: pid });
       expect(d.project_parts ?? [], pid).toEqual([]);
     }
+  });
+});
+
+describe("démo : projets posés au démarrage", () => {
+  it("camille : 3 projets, 3 parts, réserve 15 000 € ; sam : une part sur le projet commun de camille, rien ne manque", async () => {
+    const invoke = createDemoInvoke({ ...seed(), ...demoProjects(TODAY) }, { today: () => TODAY });
+    const c: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    const s: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(c.projects!.map((p) => p.label)).toEqual(["Montre", "Voyage", "Cuisine"]);
+    expect(c.projects!.find((p) => p.label === "Voyage")!.month).toBeNull();
+    expect(c.projects!.find((p) => p.label === "Cuisine")!.shared).toBe(true);
+    expect(c.project_parts).toHaveLength(3);
+    expect(c.project_reserve).toBe(15_000);
+    expect(s.project_parts!.map((p) => p.project_profile_id)).toEqual(["camille"]);
+    const { projectsView } = await import("../../utils/projects");
+    const { toPerson } = await import("../../components/objectifs/useProjectsView");
+    const view = projectsView([toPerson("camille", c), toPerson("sam", s)], TODAY);
+    expect(Object.values(view.people).map((p) => p.shortfall)).toEqual([
+      { livrets: 0, byAccount: {} }, { livrets: 0, byAccount: {} },
+    ]);
   });
 });

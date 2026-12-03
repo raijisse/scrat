@@ -1,5 +1,6 @@
 import type { DashboardData, Profile } from "../types";
 import type { DemoLoan, DemoPlan, DemoProperty, DemoSeed, DemoSubscription } from "./demoInvoke";
+import { todayLocalIso } from "../utils/dates";
 
 /** Foyer fictif de la démo publique. Les données (fixtures/*.json) sont des
  *  réponses get_all_data du vrai serveur, calculées sur un foyer généré : les
@@ -108,6 +109,35 @@ export const DEMO_SUBSCRIPTIONS: DemoSubscription[] = [
   { profile_id: "sam", id: "demo-abo-antivirus", fields: { label: "Antivirus", amount: 49.99, every_months: 12, debit_date: "2027-03-03", shared: false } },
 ];
 
+/** « AAAA-MM » décalé de `n` mois. */
+function monthsAfter(ym: string, n: number): string {
+  const i = +ym.slice(0, 4) * 12 + (+ym.slice(5, 7) - 1) + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+}
+
+/** Projets de la démo, datés depuis le jour de la démo : une montre (datée),
+ *  un voyage (sans date), une cuisine commune. Les parts restent dans ce que
+ *  les livrets portent au-delà de la réserve : rien ne manque. Mois de départ
+ *  des parts = dernier relevé des livrets des fixtures (octobre 2026). */
+export function demoProjects(today: string): Pick<DemoSeed, "projects" | "project_parts" | "reserves"> {
+  const cur = today.slice(0, 7);
+  const base = "2026-10";
+  return {
+    projects: [
+      { profile_id: "camille", id: "demo-projet-montre", fields: { label: "Montre", amount: 5_000, month: monthsAfter(cur, 24), shared: false, keeps_value: false } },
+      { profile_id: "camille", id: "demo-projet-voyage", fields: { label: "Voyage", amount: 3_000, month: null, shared: false, keeps_value: false } },
+      { profile_id: "camille", id: "demo-projet-cuisine", fields: { label: "Cuisine", amount: 12_000, month: monthsAfter(cur, 18), shared: true, keeps_value: true } },
+    ],
+    project_parts: [
+      { profile_id: "camille", project_profile_id: "camille", project_id: "demo-projet-montre", account_id: "livret-a", base_amount: 1_000, base_month: base, monthly: 150 },
+      { profile_id: "camille", project_profile_id: "camille", project_id: "demo-projet-voyage", account_id: "ldds", base_amount: 1_500, base_month: base, monthly: 100 },
+      { profile_id: "camille", project_profile_id: "camille", project_id: "demo-projet-cuisine", account_id: "livret-a", base_amount: 2_000, base_month: base, monthly: 200 },
+      { profile_id: "sam", project_profile_id: "camille", project_id: "demo-projet-cuisine", account_id: "livret-a", base_amount: 1_500, base_month: base, monthly: 200 },
+    ],
+    reserves: { camille: 15_000, sam: 8_000 },
+  };
+}
+
 /** Charge les données à part du bundle principal (un chunk par profil). */
 export async function loadDemoSeed(): Promise<DemoSeed> {
   const [camille, sam] = await Promise.all([
@@ -125,5 +155,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
     properties: DEMO_PROPERTIES,
     dividends: DEMO_DIVIDENDS,
     subscriptions: DEMO_SUBSCRIPTIONS,
+    ...demoProjects(todayLocalIso()),
   };
 }
