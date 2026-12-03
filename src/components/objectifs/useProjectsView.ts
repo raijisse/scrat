@@ -32,7 +32,7 @@ export function useProjectsView(): {
   isFoyer: boolean;
   refresh: () => Promise<void>;
 } {
-  const { scopeParts, households, profiles, reload } = useAppData();
+  const { scopeParts = [], households, profiles, reload } = useAppData();
   const { scope, isFoyer } = useScope();
   const selfId = scope.kind === "profile" ? scope.id : (scopeParts[0]?.profileId ?? "");
   const [version, setVersion] = useState(0);

@@ -46,6 +46,13 @@ beforeEach(() => {
 const renderPage = () => render(<MemoryRouter><ObjectifsPage /></MemoryRouter>);
 
 describe("ObjectifsPage", () => {
+  it("un 3e bloc : les projets, avec « Nouveau projet » dans une vue perso", () => {
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Projets" }).closest("section")!;
+    expect(within(card).getByRole("button", { name: "Nouveau projet" })).toBeInTheDocument();
+  });
+
+
   it("deux blocs : le long terme (objectif et projection), puis l'année et ses comptes", () => {
     renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "Objectifs" })).toBeInTheDocument();
