@@ -70,6 +70,22 @@ describe("useProjectsView", () => {
     expect(result.current.view.people.camille.accounts["livret-a"].available).toBe(5_000);
   });
 
+  it("onlyReferenced: reads the partner only when own parts point to one of their projects", async () => {
+    const { result, unmount } = renderHook(() => useProjectsView({ onlyReferenced: true }));
+    await waitFor(() => expect(result.current.view.projects.map((l) => l.key)).toContain("sam:cuisine"));
+    unmount();
+    invokeMock.mockClear();
+    const own = camille.project_parts;
+    camille.project_parts = [];
+    try {
+      renderHook(() => useProjectsView({ onlyReferenced: true }));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(invokeMock).not.toHaveBeenCalled();
+    } finally {
+      camille.project_parts = own;
+    }
+  });
+
   it("foyer view: every member's projects from the loaded data, no extra read", () => {
     foyer = true;
     const { result } = renderHook(() => useProjectsView());

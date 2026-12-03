@@ -25,7 +25,11 @@ export function toPerson(profileId: string, d: DashboardData): PersonData {
  * écrit) pour le total des projets communs ; seuls ses propres projets et
  * les projets communs s'affichent. Vue foyer : chaque membre chargé.
  */
-export function useProjectsView(): {
+export function useProjectsView(opts: {
+  /** Ne lire l'autre que si mes parts visent un de ses projets (page d'un
+   *  compte : ma répartition n'en dépend pas autrement). */
+  onlyReferenced?: boolean;
+} = {}): {
   view: ProjectsView;
   people: PersonData[];
   selfId: string;
@@ -36,9 +40,16 @@ export function useProjectsView(): {
   const { scope, isFoyer } = useScope();
   const selfId = scope.kind === "profile" ? scope.id : (scopeParts[0]?.profileId ?? "");
   const [version, setVersion] = useState(0);
+  const onlyReferenced = !!opts.onlyReferenced;
+  const referenced = [
+    ...new Set((scopeParts.find((p) => p.profileId === selfId)?.data.project_parts ?? []).map((p) => p.project_profile_id)),
+  ].join("|");
   const partners = useMemo(
-    () => (isFoyer ? [] : partnerIds(households ?? [], profiles, selfId)),
-    [isFoyer, households, profiles, selfId],
+    () =>
+      isFoyer
+        ? []
+        : partnerIds(households ?? [], profiles, selfId).filter((id) => !onlyReferenced || referenced.split("|").includes(id)),
+    [isFoyer, households, profiles, selfId, onlyReferenced, referenced],
   );
   const memberData = useMemberData(partners, version);
 
