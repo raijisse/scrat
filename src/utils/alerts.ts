@@ -10,6 +10,7 @@ import { ctoLatentLosses, realizedByAccount } from "./realized";
 import { taxGroups } from "./foyerFiscal";
 import { taxFreeWithdrawal } from "./avAllowance";
 import { accountPath, foyerFieldPath } from "../components/shell/routes";
+import type { ProjectsView } from "./projects";
 
 /**
  * Moteur « À surveiller » : quelques règles déterministes sur les données déjà
@@ -50,6 +51,9 @@ export interface InsightOptions {
   /** Profil affiché hors foyer (ids non préfixés) : son foyer fiscal fixe
    *  l'abattement d'assurance-vie annoncé. */
   profileId?: string;
+  /** Projets du périmètre : ce qui manque à la réserve et aux parts, et les
+   *  projets arrivés à leur date. */
+  projects?: ProjectsView;
 }
 
 type Data = Pick<
@@ -467,6 +471,33 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       href: accountPath(a.id, { action: "modifier", champ: "ouverture" }),
       rank: 42,
     });
+  }
+
+  // Projets : ce qui manque (l'argent déclaré a baissé), jusqu'à ce que ce
+  // soit réglé ; en vue perso, seulement la personne affichée.
+  if (opts.projects) {
+    const foyer = data.accounts.some((a) => ownerOf(a.id) !== "");
+    for (const [pid, s] of Object.entries(opts.projects.people)) {
+      if (!foyer && pid !== self) continue;
+      const who = profiles.find((p) => p.id === pid);
+      const short = (key: string, title: string, missing: number, body: string) =>
+        out.push({
+          id: `projects-short:${pid}:${key}`, tone: "warn", icon: "alert", title: [`${title} : il manque `, { money: missing }],
+          body: [body], href: "/objectifs", rank: 15,
+        });
+      if (s.shortfall.livrets >= 1) short("livrets", foyer && who ? `Livrets ${ofName(who.name)}` : "Livrets", s.shortfall.livrets, "Réserve et projets");
+      for (const [acc, missing] of Object.entries(s.shortfall.byAccount)) {
+        if (missing < 1) continue;
+        const id = foyer ? `${pid}:${acc}` : acc;
+        short(acc, name(id, acc), missing, "Projets");
+      }
+    }
+    for (const l of opts.projects.projects.filter((x) => x.due)) {
+      out.push({
+        id: `project-due:${l.key}`, tone: "info", icon: "check", title: [`${l.project.label} : c'est fait ?`],
+        body: [{ money: l.saved }, " / ", { money: l.project.amount }], href: "/objectifs", rank: 15,
+      });
+    }
   }
 
   const sorted = out.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone] || a.rank - b.rank);

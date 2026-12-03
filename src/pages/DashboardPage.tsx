@@ -33,6 +33,7 @@ import {
   pointSummary,
 } from "../components/home/homeModel";
 import { buildInsights, unseenInsights } from "../utils/alerts";
+import { useProjectsView } from "../components/objectifs/useProjectsView";
 import { anyVersedUnknown } from "../utils/exitTax";
 import { useForgetEndedInsights, useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
@@ -125,6 +126,8 @@ export function DashboardPage() {
   const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
   // Toutes les alertes (pour oublier les « vu » d'une situation finie), puis
   // l'accueil sans celles que la personne de l'appareil a déjà ouvertes.
+  // Ma répartition ne dépend de l'autre que si j'ai des parts sur ses projets.
+  const projectsView = useProjectsView({ onlyReferenced: true }).view;
   const allInsights = useMemo(
     () =>
       buildInsights(
@@ -133,10 +136,10 @@ export function DashboardPage() {
           ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION, plans,
           portfolios: app.portfolios, operations: app.operations,
         },
-        { today, profiles, profileId: currentProfile },
+        { today, profiles, profileId: currentProfile, projects: projectsView },
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile, app.portfolios, app.operations],
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile, app.portfolios, app.operations, projectsView],
   );
   const seenInsights = useSeenInsights();
   useForgetEndedInsights(allInsights, seenInsights);
