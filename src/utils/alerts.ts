@@ -1,5 +1,4 @@
 import type { Account, DashboardData, EnvelopeSummary, Profile } from "../types";
-import { computeReviewState } from "./accountRecency";
 import { fmtPct } from "./format";
 import { fmtSince } from "./perfDisplay";
 import type { RichText } from "./richText";
@@ -205,8 +204,27 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   const deductible: RichText = ["Déductible du revenu imposable"];
   // En foyer, chaque profil apporte le même statut de foyer : un seul élément.
   const households = [...new Map(data.ceiling_status.map((c) => [c.household_id, c])).values()];
+  // Pas de rappel à qui verse déjà : un versement programmé actif sur ses PER,
+  // ou un versement il y a moins de 3 mois (tri de « À surveiller », R1).
+  const perAccounts = (owners: string[] | null) =>
+    data.accounts.filter((a) => a.envelope_type === "per" && (owners == null || owners.includes(ownerOf(a.id) || self)));
+  const lastPayment = (accs: Account[]) =>
+    data.entries.reduce<string | null>(
+      (last, e) => (e.contribution > 0 && accs.some((a) => a.id === e.account_id) && (last == null || e.date > last) ? e.date : last),
+      null,
+    );
+  const activePlan = (accs: Account[]) =>
+    (data.plans ?? []).some(
+      (p) => accs.some((a) => a.id === p.account_id) && !p.paused && p.start_date <= today && (!p.end_date || p.end_date >= today),
+    );
+  const quietPer = (accs: Account[]) => {
+    const last = lastPayment(accs);
+    return !activePlan(accs) && (last == null || addMonths(last, 3) <= today);
+  };
   let perShown = false;
   for (const cs of hasPer ? households : []) {
+    const own = perAccounts(cs.per_declarant.map((d) => d.profile_id));
+    if (!quietPer(own.length > 0 ? own : perAccounts(null))) continue;
     const remaining = cs.mutualized && cs.pool_remaining != null
       ? cs.pool_remaining
       : cs.per_declarant.reduce<number | null>((t, d) => (d.remaining == null ? t : (t ?? 0) + d.remaining), null);
@@ -237,7 +255,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   // Plus rien de déductible quand tous les titulaires d'un PER ont 70 ans.
   const perOwners = [...new Set(data.accounts.filter((a) => a.envelope_type === "per").map((a) => ownerOf(a.id) || self))];
   const perOpen = perOwners.some((o) => !perDeductionClosed(profiles.find((p) => p.id === o)?.birth_year, +year));
-  if (hasPer && perOpen && !perShown && yearEndSoon) {
+  if (hasPer && perOpen && !perShown && yearEndSoon && quietPer(perAccounts(null))) {
     out.push({
       id: "per-deadline",
       tone: "info",
@@ -283,34 +301,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     out.push({ ...lossInsight, rank: 26, ...seen(`cto-latent-loss-${year}`, lossInsight.accountId) });
   }
 
-  // 3 · Comptes saisis à la main sans relevé depuis plus de deux mois. Les
-  //     comptes à positions cotées se valorisent seuls : exclus.
-  const review = computeReviewState(data.accounts, data.entries, data.positions, new Date(`${today}T12:00:00`));
-  const stale = review.perAccount.filter((r) => !r.hasLivePositions && isStaleReading(r.lastEntryDate, today));
-  if (stale.length === 1) {
-    const r = stale[0];
-    const months = Math.floor(daysBetween(r.lastEntryDate!, today) / 30.44);
-    out.push({
-      id: `stale:${r.accountId}`,
-      tone: "warn",
-      icon: "refresh",
-      title: [`${name(r.accountId, r.accountId)} : dernier solde il y a ${months} mois`],
-      body: [],
-      href: "/point",
-      rank: 30,
-    });
-  } else if (stale.length > 1) {
-    out.push({
-      id: "stale:many",
-      tone: "warn",
-      icon: "refresh",
-      // « soldes » : le mot de la carte du point, juste au-dessus sur l'accueil.
-      title: [`${stale.length} soldes datent de plus de 2 mois`],
-      body: [listFr(stale.map((r) => name(r.accountId, r.accountId)))],
-      href: "/point",
-      rank: 30,
-    });
-  }
+  // 3 · (retiré le 03/12/2026) Les soldes anciens : « Faire le point » s'en
+  //     charge, avec son compteur et sa carte sur l'accueil.
 
   // 4 · Plafond cumulé PEA + PEA-PME, par titulaire, dès qu'un PEA-PME existe.
   const peaLike = data.envelope_summaries.filter((e) => e.envelope_type === "pea" || e.envelope_type === "pea_pme");
@@ -336,7 +328,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     });
   }
 
-  // 5 · Échéances fiscales : PEA 5 ans, assurance-vie 8 ans — dans les 12 mois
+  // 5 · Échéances fiscales : PEA 5 ans, assurance-vie 8 ans — dans les 3 mois
   //     (information) ou atteintes il y a moins de trois mois (« ok »). La date
   //     va dans le titre ; une date passée ne change plus rien : retirée.
   for (const m of data.maturities) {
@@ -347,7 +339,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const pea = m.envelope_type === "pea" || m.envelope_type === "pea_pme";
     // L'abattement AV est celui du foyer fiscal du titulaire (9 200 € en couple).
     const allowance = avAllowanceOf(data.households, ownerOf(m.account_id) || opts.profileId);
-    if (!m.matured && m.months_remaining != null && m.months_remaining <= 12) {
+    if (!m.matured && m.months_remaining != null && m.months_remaining <= 3) {
       out.push({
         id: `maturity-soon:${m.account_id}`,
         tone: "info",
@@ -376,8 +368,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     }
   }
 
-  // 6 · Livret presque plein (≥ 90 %) : la marge, et la date de remplissage
-  //     au rythme des versements quand il est connu.
+  // 6 · Livret presque plein (≥ 90 %) et plein dans les 3 mois au rythme des
+  //     versements : la marge et la date de remplissage. Sans rythme : rien.
   const paced = withPlans(data.projection, data.plans ?? [], today, data.positions).projection;
   // Comparé à l'arrondi affiché : 89,999 % se lit « 90 % » partout ailleurs.
   for (const e of capped.filter((x) => Math.round(x.pct) >= NEAR_FULL_PCT && x.pct < 100 && x.basis === "balance")) {
@@ -385,8 +377,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     // rythme que la fiche du compte : ses plans actifs, sinon le rythme moyen.
     const proj = paced?.per_account.find((p) => p.account_id === e.account_id);
     const pace = proj ? proj.monthly_avg_contribution + Math.max(0, proj.monthly_avg_gain ?? 0) : 0;
-    const body: RichText = ["Reste ", { money: e.remaining }];
-    if (pace > 0) body.push(` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}`);
+    if (!(pace > 0) || Math.ceil(e.remaining / pace) > 3) continue;
+    const body: RichText = ["Reste ", { money: e.remaining }, ` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}`];
     out.push({
       id: `ceiling-near:${e.account_id}`,
       tone: "info",

@@ -286,7 +286,7 @@ describe("Accueil — cartes", () => {
     expect(within(card).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: /Tout voir/ }));
     const sheet = screen.getByRole("dialog", { name: "À surveiller" });
-    expect(sheet.querySelectorAll(".ui-insights > li").length).toBeGreaterThan(shown);
+    expect(sheet.querySelectorAll(".ui-insights > li").length).toBeGreaterThanOrEqual(shown);
     // On reste sur l'Accueil.
     expect(screen.queryByTestId("where")).toBeNull();
   });
@@ -312,12 +312,9 @@ describe("Accueil — cartes", () => {
     renderHome();
     const card = document.querySelector(".home-watch") as HTMLElement;
     await waitFor(() => expect(within(card).queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
-    // L'action attendue reste ; la 5e alerte remonte (lot A : la date
-    // d'adhésion du PEE de Sam, « À compléter », passe devant).
-    expect(within(card).getByText(/soldes datent de plus de 2 mois/)).toBeInTheDocument();
-    expect(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/));
-    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["maturity-soon:camille:av"], remove: [] });
+    // L'action attendue reste (tri du 03/12/2026 : plus de soldes anciens, l'échéance
+    // de l'assurance-vie n'arrive qu'à 3 mois).
+    expect(within(card).getByText(/date d'adhésion à compléter/)).toBeInTheDocument();
   });
 
   it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {
