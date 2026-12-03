@@ -1964,14 +1964,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const list = d.watchlist ?? [];
       if (!list.some((w) => w.ticker === ticker)) throw new ApiError(404, `Titre non suivi : « ${ticker} »`);
       d.watchlist = list.filter((w) => w.ticker !== ticker);
-      if (!d.positions.some((p) => p.ticker === ticker)) d.price_alerts = (d.price_alerts ?? []).filter((a) => a.ticker !== ticker);
+      if (!d.positions.some((p) => p.ticker === ticker && p.shares > 0)) d.price_alerts = (d.price_alerts ?? []).filter((a) => a.ticker !== ticker);
       return true;
     },
     set_price_alert: ({ profileId, ticker, direction, price }) => {
       const d = profileData(profileId || current);
       const t = cleanTicker(ticker);
-      if (!Number.isFinite(price) || price <= 0) throw invalid("Le seuil doit être positif");
-      const alert: PriceAlert = { ticker: t, direction, price: Math.round(price * 10_000) / 10_000, modified_at: new Date().toISOString() };
+      const rounded = Math.round(price * 10_000) / 10_000;
+      if (!Number.isFinite(rounded) || rounded <= 0) throw invalid("Le seuil doit être positif");
+      const alert: PriceAlert = { ticker: t, direction, price: rounded, modified_at: new Date().toISOString() };
       const list = (d.price_alerts ??= []);
       const at = list.findIndex((a) => a.ticker === t);
       if (at >= 0) list[at] = alert;

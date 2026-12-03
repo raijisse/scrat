@@ -51,7 +51,9 @@ function loadCandles(ticker: string): Promise<CandleSeries | undefined> {
   if (hit && hit.day === day) return hit.series ? Promise.resolve(hit.series) : hit.pending!;
   const pending = invoke<CandleSeries>("get_candles", { ticker })
     .then((series) => {
-      candleCache.set(ticker, { day, series });
+      // Série vide (Yahoo injoignable) : pas gardée, la prochaine lecture redemande.
+      if (series?.candles?.length) candleCache.set(ticker, { day, series });
+      else candleCache.delete(ticker);
       return series;
     })
     .catch(() => {
@@ -177,7 +179,7 @@ export interface MarketSummaryRow {
  *  surveiller ») et celles atteintes (pour la notification Mac). */
 export function useMarketSummary(): {
   rows: MarketSummaryRow[];
-  market: { alerts: (PersonAlert & { label: string })[]; prices: Record<string, number> };
+  market: { alerts: (PersonAlert & { label: string; currency?: string })[]; prices: Record<string, number> };
   hits: { key: string; title: string; body: string }[];
 } {
   const m = useMarket();
@@ -197,14 +199,14 @@ export function useMarketSummary(): {
       };
     });
     const alerts = m.people.flatMap((p) =>
-      p.alerts.map((a) => ({ ...a, profileId: p.profileId, label: labels.get(a.ticker) ?? a.ticker })),
+      p.alerts.map((a) => ({ ...a, profileId: p.profileId, label: labels.get(a.ticker) ?? a.ticker, currency: m.quoteOf(a.ticker)?.currency })),
     );
     const hits = alerts
       .filter((a) => prices[a.ticker] != null && alertHit(a, prices[a.ticker]))
       .map((a) => ({
         key: `price-alert:${a.profileId}:${a.ticker}#${a.direction}${a.price}`,
-        title: `${a.label} ${a.direction === "below" ? "sous" : "au-dessus de"} ${money(a.price, undefined, { decimals: 2 })}`,
-        body: money(prices[a.ticker], undefined, { decimals: 2 }),
+        title: `${a.label} ${a.direction === "below" ? "sous" : "au-dessus de"} ${money(a.price, a.currency, { decimals: 2 })}`,
+        body: money(prices[a.ticker], a.currency, { decimals: 2 }),
       }));
     return { rows, market: { alerts, prices }, hits };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- m.people porte tout ; ses dérivés sont mémorisés dessus.

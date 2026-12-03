@@ -35,6 +35,8 @@ export function MarchesPage() {
         title="Marchés"
         actions={write.canWrite && write.profileId ? (
           <Button variant="primary" icon="plus" onClick={() => setFollowing(true)}>Suivre un titre</Button>
+        ) : write.reason === "foyer" ? (
+          <Button variant="secondary" onClick={() => write.chooseProfile()}>{write.chooseLabel}</Button>
         ) : undefined}
       />
       <Card className="mk-card">

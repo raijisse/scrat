@@ -62,6 +62,17 @@ describe("useMarket", () => {
     expect(result.current.alertsOf("SU.PA").map((a) => a.profileId)).toEqual(["sam"]);
   });
 
+  it("an empty series (Yahoo down) is not kept: the next read asks again", async () => {
+    invokeMock.mockImplementation(async (cmd: string, args: { ticker: string }) =>
+      cmd === "get_candles" ? { ticker: args.ticker, currency: "", candles: [] } : null,
+    );
+    const first = renderHook(() => useCandles(["SU.PA"]));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+    renderHook(() => useCandles(["SU.PA"]));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(2));
+  });
+
   it("candles are read once per ticker", async () => {
     const { result, rerender } = renderHook(({ t }) => useCandles(t), { initialProps: { t: ["SU.PA", "TTE.PA"] } });
     await waitFor(() => expect(result.current["TTE.PA"]?.candles).toHaveLength(1));

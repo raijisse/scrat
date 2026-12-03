@@ -18,6 +18,8 @@ export type RichPart =
       tone?: "pos" | "neg";
       /** « 330 k€ » (ordre de grandeur, cf. useMoney). */
       compact?: boolean;
+      /** Devise de ce montant, si ce n'est pas celle du texte (cours d'un titre). */
+      currency?: string;
     };
 
 export type RichText = RichPart[];

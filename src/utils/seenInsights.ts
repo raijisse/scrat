@@ -153,8 +153,9 @@ export function useSeenInsights(): SeenInsights {
   const seen = useMemo(() => new Set(Object.keys(list ?? {})), [list]);
   const markSeen = useCallback(
     (i: Insight) => {
-      if (!i.seenKey || !owner || locked || seen.has(i.seenKey)) return;
-      write(owner, [i.seenKey], []);
+      const keys = [i.seenKey, ...(i.seenKeys ?? [])].filter((k): k is string => !!k && !seen.has(k));
+      if (keys.length === 0 || !owner || locked) return;
+      write(owner, keys, []);
     },
     [owner, locked, seen],
   );

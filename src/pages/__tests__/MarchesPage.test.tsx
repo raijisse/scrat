@@ -93,6 +93,7 @@ describe("MarchesPage", () => {
     foyer = true;
     renderPage();
     expect(screen.queryByRole("button", { name: "Suivre un titre" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Choisir le profil" })).toBeInTheDocument();
     const rows = within(screen.getByRole("list", { name: "Suivis" })).getAllByRole("link");
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByLabelText("Suivi par Camille et Sam")).toBeInTheDocument();

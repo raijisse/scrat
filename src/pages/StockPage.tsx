@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useWriteProfile } from "../ScopeContext";
 import { invoke } from "../invoke-adapter";
+import { operationError } from "../utils/operations";
 import { AlertSheet } from "../components/marches/AlertSheet";
 import { CandleChart } from "../components/marches/CandleChart";
 import { Bell } from "../components/marches/MarketSpark";
@@ -35,6 +36,7 @@ export function StockPage() {
   const [range, setRange] = useState<Range>("3M");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const followed = m.followed.find((f) => f.ticker === ticker);
   const held = m.held.find((h) => h.ticker === ticker);
@@ -59,9 +61,12 @@ export function StockPage() {
   const act = async (fn: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
+    setError(null);
     try {
       await fn();
       await m.refresh();
+    } catch (err) {
+      setError(operationError(err, "Rien n'a été enregistré. Réessaie."));
     } finally {
       setBusy(false);
     }
@@ -111,7 +116,7 @@ export function StockPage() {
                 ))}
               </ul>
             ) : null}
-            {canWrite && (
+            {canWrite && (mine || followed || held) && (
               <div className="mk-actions">
                 {mine ? (
                   <>
@@ -172,6 +177,7 @@ export function StockPage() {
           )}
         </div>
       </div>
+      {error && <p className="pat-field-error" role="alert">{error}</p>}
       {editing && write.profileId && (
         <AlertSheet ticker={ticker} profileId={write.profileId} alert={mine} price={price} onClose={() => setEditing(false)} onSaved={m.refresh} />
       )}

@@ -1174,6 +1174,19 @@ describe("démo : Marchés", () => {
     await expect(invoke("delete_price_alert", { profileId: "sam", ticker: "OR.PA" })).rejects.toMatchObject({ status: 404 });
   });
 
+  it("une ligne vendue ne garde pas l'alerte ; un seuil arrondi à zéro est refusé", async () => {
+    const base = seed();
+    const samSold = structuredClone(base.data.sam);
+    samSold.positions = samSold.positions.map((p) => (p.ticker === "MC.PA" ? { ...p, shares: 0 } : p));
+    const invoke = createDemoInvoke({ ...base, data: { ...base.data, sam: samSold }, ...demoMarket(TODAY) }, { today: () => TODAY });
+    await invoke("follow_stock", { profileId: "sam", ticker: "MC.PA", label: "LVMH" }).catch(() => undefined);
+    await invoke("set_price_alert", { profileId: "sam", ticker: "MC.PA", direction: "below", price: 500 });
+    await invoke("unfollow_stock", { profileId: "sam", ticker: "MC.PA" });
+    const after: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(after.price_alerts!.some((a) => a.ticker === "MC.PA")).toBe(false);
+    await expect(invoke("set_price_alert", { profileId: "sam", ticker: "MC.PA", direction: "below", price: 0.00001 })).rejects.toMatchObject({ status: 400 });
+  });
+
   it("des bougies stables jusqu'au jour de la démo, et les cours des titres suivis", async () => {
     const invoke = market();
     const a = await invoke("get_candles", { ticker: "SU.PA" });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Account, Entry, EnvelopeSummary, MaturityStatus, RecurringPlan } from "../../types";
-import { buildInsights } from "../alerts";
+import { buildInsights, endedSeenKeys, unseenInsights } from "../alerts";
 
 // Tri de « À surveiller » (quiz du 03/12/2026, spec 2026-12-03-a-surveiller-design.md).
 const TODAY = "2026-11-15";
@@ -123,21 +123,18 @@ describe("toute alerte touchée disparaît jusqu'à ce que la situation change (
     expect(keys(d, "2026-08-01")).toEqual(first);
   });
 
-  it("the PER reminder comes back after 3 more months without payment, and each year", () => {
-    const at = (payment: string, today = TODAY) =>
-      keys(withPer({ entries: [entry("per", payment, 500, 3000)] }), today).find(([id]) => id.startsWith("per-remaining"))![1];
-    const k1 = at("2026-07-10");
-    expect(at("2026-06-20")).toBe(k1);
-    expect(at("2026-04-10")).not.toBe(k1);
-    expect(keys(withPer(), "2027-02-01").find(([id]) => id.startsWith("per-remaining"))![1]).not.toBe(keys(withPer()).find(([id]) => id.startsWith("per-remaining"))![1]);
+  it("the PER reminder comes back each quarter, and each year", () => {
+    const at = (today: string) => keys(withPer(), today).find(([id]) => id.startsWith("per-remaining"))![1];
+    expect(at("2026-10-02")).toBe(at("2026-12-20"));
+    expect(at("2026-09-20")).not.toBe(at("2026-10-02"));
+    expect(at("2027-02-01")).not.toBe(at("2026-12-20"));
   });
 
-  it("a project shortfall comes back when the missing amount changes", () => {
+  it("a project shortfall keeps its key while it lasts", () => {
     const short = (missing: number) =>
       keys(base, TODAY, { projects: { projects: [], people: { camille: { accounts: {}, shortfall: { livrets: missing, byAccount: {} } } } } })
         .find(([id]) => id.startsWith("projects-short"))![1];
-    expect(short(2000)).toBe(short(2004));
-    expect(short(2500)).not.toBe(short(2000));
+    expect(short(2000)).toBe(short(2500));
   });
 });
 
@@ -164,7 +161,7 @@ describe("infos à compléter regroupées (R9)", () => {
     expect(todo).toMatchObject({ tone: "warn", icon: "pencil", title: ["3 infos à compléter"], href: "/?a-completer" });
     expect(todo.items!.map((x) => x.id)).toEqual(["todo-versed:av", "todo-income", "todo-opening:pea"]);
     expect(todo.items![2]).toMatchObject({ title: ["PEA : date d'ouverture à compléter"], href: "/patrimoine/pea?action=modifier&champ=ouverture" });
-    expect(todo.seenKey).toBe("todo:camille:infos#todo-income,todo-opening:pea,todo-versed:av");
+    expect(todo.seenKeys).toEqual(["todo:camille:versed:av", "todo:camille:income:foyer", "todo:camille:opening:pea"]);
   });
 
   it("a single missing info keeps its own alert", () => {
@@ -173,7 +170,7 @@ describe("infos à compléter regroupées (R9)", () => {
     expect(todo).toHaveLength(1);
     expect(todo[0]).toMatchObject({
       id: "todo-opening:pea", title: ["PEA : date d'ouverture à compléter"], href: "/patrimoine/pea?action=modifier&champ=ouverture",
-      seenKey: "todo:camille:infos#todo-opening:pea",
+      seenKey: "todo:camille:opening:pea",
     });
     expect(todo[0].items).toBeUndefined();
   });
@@ -198,8 +195,61 @@ describe("alerte de prix atteinte (Marchés)", () => {
     const out = buildInsights(base, { today: TODAY, profileId: "camille", market: market(54.62) });
     const hit = out.find((i) => i.id === "price-alert:camille:TTE.PA")!;
     expect(hit).toMatchObject({ tone: "warn", href: "/marches/TTE.PA", seenKey: "price-alert:camille:TTE.PA#below55" });
-    expect(hit.title).toEqual(["TotalEnergies sous ", { money: 55 }]);
-    expect(hit.body[0]).toEqual({ money: 54.62 });
+    expect(hit.title).toEqual(["TotalEnergies sous ", { money: 55, decimals: 2 }]);
+    expect(hit.body[0]).toEqual({ money: 54.62, decimals: 2 });
     expect(buildInsights(base, { today: TODAY, profileId: "camille", market: market(56) }).some((i) => i.id.startsWith("price-alert"))).toBe(false);
+  });
+});
+
+describe("relecture finale : mêmes clés en vue perso et en foyer", () => {
+  const undatedPea = (account_id: string): MaturityStatus => ({
+    account_id, envelope_type: "pea", maturity_years: 5, matured: false, maturity_date: null,
+    months_remaining: null, opening_year: null, needs_opening_date: true,
+  });
+  const profiles = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }];
+
+  it("missing infos keep one key per info and per person in both views", () => {
+    const perso = buildInsights({ ...base, accounts: [acc("pea", "pea")], maturities: [undatedPea("pea")] }, { today: TODAY, profileId: "camille" });
+    const single = perso.find((i) => i.id.startsWith("todo"))!;
+    expect(single.seenKey).toBe("todo:camille:opening:pea");
+    const foyer = buildInsights(
+      { ...base, accounts: [acc("camille:pea", "pea"), acc("sam:pea", "pea")], maturities: [undatedPea("camille:pea"), undatedPea("sam:pea")] },
+      { today: TODAY, profileId: "camille", profiles },
+    );
+    const grouped = foyer.find((i) => i.id === "todo")!;
+    expect(grouped.seenKeys).toEqual(["todo:camille:opening:pea", "todo:sam:opening:pea"]);
+    // Vue perso vue puis foyer : la clé de Camille reste vivante, rien n'est oublié.
+    expect(endedSeenKeys(["todo:camille:opening:pea"], foyer, ["camille", "sam"])).toEqual([]);
+    // Le groupe se cache quand toutes ses infos sont vues, revient pour une info en plus.
+    expect(unseenInsights(foyer, new Set(["todo:camille:opening:pea", "todo:sam:opening:pea"])).some((i) => i.id === "todo")).toBe(false);
+    expect(unseenInsights(foyer, new Set(["todo:camille:opening:pea"])).some((i) => i.id === "todo")).toBe(true);
+  });
+
+  it("the PER reminder key depends only on the year and the quarter, and is never forgotten for a view", () => {
+    const key = (d: Data, today = TODAY) => buildInsights(d, { today, profileId: "camille" }).find((i) => i.id.startsWith("per-remaining"))?.seenKey;
+    expect(key(withPer())).toBe("per-remaining:camille:h#2026#Q4");
+    expect(key(withPer({ entries: [entry("per", "2026-03-10", 500, 3000)] }))).toBe("per-remaining:camille:h#2026#Q4");
+    expect(key(withPer(), "2027-01-15")).toBe("per-remaining:camille:h#2027#Q1");
+    // En foyer, le versement de l'autre peut le cacher : sa clé n'est pas oubliée pour autant.
+    expect(endedSeenKeys(["per-remaining:camille:h#2026#Q4"], [], ["camille", "sam"])).toEqual([]);
+  });
+
+  it("a project shortfall stays dismissed while it lasts, whatever the amount", () => {
+    const key = (missing: number) => buildInsights(base, {
+      today: TODAY, profileId: "camille", projects: { projects: [], people: { camille: { accounts: {}, shortfall: { livrets: missing, byAccount: {} } } } },
+    }).find((i) => i.id.startsWith("projects-short"))!.seenKey;
+    expect(key(2000)).toBe(key(2350));
+    expect(key(2000)).toBe("projects-short:camille:livrets");
+  });
+
+  it("a hit price alert shows cents, the stock's currency and the gap", () => {
+    const out = buildInsights(base, {
+      today: TODAY, profileId: "camille",
+      market: { alerts: [{ ticker: "AAPL", direction: "below", price: 1.25, modified_at: "", profileId: "camille", label: "Apple", currency: "USD" }], prices: { AAPL: 1.2 } },
+    });
+    const hit = out.find((i) => i.id === "price-alert:camille:AAPL")!;
+    expect(hit.title).toEqual(["Apple sous ", { money: 1.25, decimals: 2, currency: "USD" }]);
+    expect(hit.body[0]).toEqual({ money: 1.2, decimals: 2, currency: "USD" });
+    expect(hit.body.slice(1).join("")).toMatch(/^ · [−-]4,0[\s\u202f]%$/);
   });
 });

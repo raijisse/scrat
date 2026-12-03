@@ -318,6 +318,19 @@ describe("Accueil — cartes", () => {
     expect(links[0]).toHaveAttribute("href", "/patrimoine/camille:pea?action=modifier&champ=ouverture");
   });
 
+  it("depuis « Tout voir », « N infos à compléter » remplace la feuille au lieu de s'empiler", async () => {
+    mockAppData = appData(foyer, {
+      maturities: foyer.maturities.map((m) => (m.account_id === "camille:pea" ? { ...m, needs_opening_date: true } : m)),
+    });
+    renderHome();
+    const card = document.querySelector(".home-watch") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: /Tout voir/ }));
+    const all = screen.getByRole("dialog", { name: "À surveiller" });
+    fireEvent.click(within(all).getByText("2 infos à compléter"));
+    expect(await screen.findByRole("dialog", { name: "À compléter" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "À surveiller" })).toBeNull();
+  });
+
   it("« Tout voir » au téléphone : la même feuille, alertes déjà vues comprises", async () => {
     phone = true;
     invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string }) => {

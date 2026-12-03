@@ -40,6 +40,9 @@ export interface Insight {
   seenKey?: string;
   /** « N infos à compléter » : chaque info, avec le champ qu'elle ouvre. */
   items?: { id: string; title: RichText; href: string }[];
+  /** Alerte qui en regroupe plusieurs : vue quand chacune de ces clés l'est
+   *  (une par info et par personne, les mêmes en vue perso et en foyer). */
+  seenKeys?: string[];
 }
 
 /** Ouvre la feuille « À compléter » de l'accueil. */
@@ -62,7 +65,7 @@ export interface InsightOptions {
   projects?: ProjectsView;
   /** Marchés : les alertes de prix des personnes du périmètre et les cours du moment. */
   market?: {
-    alerts: (PriceAlert & { profileId: string; label: string })[];
+    alerts: (PriceAlert & { profileId: string; label: string; currency?: string })[];
     prices: Record<string, number>;
   };
 }
@@ -233,12 +236,9 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const last = lastPayment(accs);
     return !activePlan(accs) && (last == null || addMonths(last, 3) <= today);
   };
-  // « Vu » du rappel : il revient chaque année, et après 3 mois de plus sans versement.
-  const perSituation = (accs: Account[]) => {
-    const from = lastPayment(accs) ?? `${year}-01-01`;
-    const months = (+today.slice(0, 4) - +from.slice(0, 4)) * 12 + (+today.slice(5, 7) - +from.slice(5, 7));
-    return `#${year}#${Math.floor(Math.max(0, months) / 3)}`;
-  };
+  // « Vu » du rappel : il revient chaque trimestre. La clé ne dépend que de la
+  // date, pas des PER visibles : la même en vue perso et en foyer.
+  const perSituation = () => `#${year}#Q${Math.floor((+today.slice(5, 7) - 1) / 3) + 1}`;
   const seenAt = (kind: string, subject: string, suffix: string) => {
     const k = seen(kind, subject).seenKey;
     return k ? { seenKey: `${k}${suffix}` } : {};
@@ -272,7 +272,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: estimated ? [...atStake, " · plafond estimé"] : atStake,
       href: "/fiscalite",
       rank: 20,
-      ...seenAt("per-remaining", cs.household_id, perSituation(scope)),
+      ...seenAt("per-remaining", cs.household_id, perSituation()),
     });
   }
   // Plafond non renseigné : on ne l'invente pas, on rappelle l'échéance.
@@ -288,7 +288,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: commonTmi ? [{ money: 1000 * commonTmi }, " d'impôt en moins pour ", { money: 1000 }, " versés"] : deductible,
       href: "/fiscalite",
       rank: 20,
-      ...seenAt("per-deadline", "per", perSituation(perAccounts(null))),
+      ...seenAt("per-deadline", "per", perSituation()),
     });
   }
 
@@ -480,9 +480,17 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       rank: 42,
     });
   }
-  const todoKey = seenAt("todo", "infos", `#${todos.map((x) => x.id).sort().join(",")}`);
+  // Une clé par info et par personne (« todo:sam:opening:pea »), la même en vue
+  // perso et en foyer : le groupe est vu quand chacune l'est.
+  const todoKeyOf = (id: string) => {
+    const [kind, subject = "foyer"] = id.replace(/^todo-/, "").split(/:(.*)/s);
+    const owner = ownerOf(subject) || self;
+    const local = ownerOf(subject) ? subject.slice(subject.indexOf(":") + 1) : subject;
+    return owner ? `todo:${owner}:${kind}:${local}` : undefined;
+  };
+  const todoKeys = todos.map((x) => todoKeyOf(x.id)).filter((k): k is string => k != null);
   if (todos.length === 1) {
-    out.push({ ...todos[0], tone: "warn", icon: "pencil", ...todoKey });
+    out.push({ ...todos[0], tone: "warn", icon: "pencil", ...(todoKeys[0] ? { seenKey: todoKeys[0] } : {}) });
   } else if (todos.length > 1) {
     out.push({
       id: "todo",
@@ -493,7 +501,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       href: TODO_HREF,
       rank: 40,
       items: todos.map(({ id, title, href }) => ({ id, title, href })),
-      ...todoKey,
+      ...(todoKeys.length === todos.length ? { seenKeys: todoKeys } : {}),
     });
   }
 
@@ -508,8 +516,9 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         out.push({
           id: `projects-short:${pid}:${key}`, tone: "warn", icon: "alert", title: [`${title} : il manque `, { money: missing }],
           body: [body], href: "/objectifs", rank: 15,
-          // Revient quand le montant qui manque change (à 10 € près).
-          ...seenAt("projects-short", `${pid}:${key}`, `#${Math.round(missing / 10) * 10}`),
+          // Vue, elle ne revient qu'une fois le manque comblé puis revenu : le
+          // montant bouge chaque jour avec les cours (comptes à lignes).
+          ...seen("projects-short", `${pid}:${key}`),
         });
       if (s.shortfall.livrets >= 1) short("livrets", foyer && who ? `Livrets ${ofName(who.name)}` : "Livrets", s.shortfall.livrets, "Réserve et projets");
       for (const [acc, missing] of Object.entries(s.shortfall.byAccount)) {
@@ -536,8 +545,11 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       id: `price-alert:${a.profileId}:${a.ticker}`,
       tone: "warn",
       icon: "alert",
-      title: [`${a.label} ${a.direction === "below" ? "sous" : "au-dessus de"} `, { money: a.price }],
-      body: [{ money: price }],
+      title: [`${a.label} ${a.direction === "below" ? "sous" : "au-dessus de"} `, { money: a.price, decimals: 2, ...(a.currency ? { currency: a.currency } : {}) }],
+      body: [
+        { money: price, decimals: 2, ...(a.currency ? { currency: a.currency } : {}) },
+        ` · ${fmtPct(((price - a.price) / a.price) * 100, { signed: true, decimals: 1 })}`,
+      ],
       href: `/marches/${encodeURIComponent(a.ticker)}`,
       rank: 12,
       seenKey: `price-alert:${a.profileId}:${a.ticker}#${a.direction}${a.price}`,
@@ -588,7 +600,8 @@ export function seenKeyOwner(key: string): string {
 
 /** Sans les alertes de situation déjà vues ; les actions attendues restent. */
 export function unseenInsights(items: Insight[], seen: ReadonlySet<string>): Insight[] {
-  return seen.size === 0 ? items : items.filter((i) => !i.seenKey || !seen.has(i.seenKey));
+  if (seen.size === 0) return items;
+  return items.filter((i) => !(i.seenKey && seen.has(i.seenKey)) && !(i.seenKeys?.length && i.seenKeys.every((k) => seen.has(k))));
 }
 
 /**
@@ -598,9 +611,12 @@ export function unseenInsights(items: Insight[], seen: ReadonlySet<string>): Ins
  * complète, sans limite.
  */
 export function endedSeenKeys(seen: Iterable<string>, items: Insight[], loadedProfiles: readonly string[]): string[] {
-  const live = new Set(items.map((i) => i.seenKey).filter(Boolean));
+  const live = new Set(items.flatMap((i) => [i.seenKey, ...(i.seenKeys ?? [])]).filter(Boolean));
   const loaded = new Set(loadedProfiles);
-  return [...seen].filter((k) => !live.has(k) && loaded.has(seenKeyOwner(k)));
+  // Le rappel PER porte son trimestre : il expire seul. Une vue qui le cache
+  // (le versement de l'autre en foyer) ne doit pas oublier qu'il a été vu.
+  const dated = (k: string) => k.startsWith("per-remaining:") || k.startsWith("per-deadline:");
+  return [...seen].filter((k) => !live.has(k) && !dated(k) && loaded.has(seenKeyOwner(k)));
 }
 
 /** Les plafonds d'un compte, pour une jauge (helper partagé avec les pages). */

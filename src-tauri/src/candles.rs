@@ -5,8 +5,10 @@
 use chrono::{Duration, NaiveDate};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::time::Instant;
+use tokio::sync::{RwLock, Semaphore};
 use yahoo_finance_api as yahoo;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -26,11 +28,22 @@ pub struct CandleSeries {
     pub candles: Vec<Candle>,
 }
 
-/// Ticker → (jour du dernier appel, série).
-pub type CandleCache = Arc<RwLock<HashMap<String, (NaiveDate, CandleSeries)>>>;
+/// Séries en mémoire, échecs récents et nombre d'appels Yahoo simultanés.
+pub struct CandleStore {
+    /// Ticker → (jour du dernier appel réussi, série).
+    series: RwLock<HashMap<String, (NaiveDate, CandleSeries)>>,
+    /// Ticker → moment du dernier échec : pas de nouvel appel avant `RETRY_AFTER`.
+    failed: RwLock<HashMap<String, Instant>>,
+    gate: Semaphore,
+}
+
+pub type CandleCache = Arc<CandleStore>;
+
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const MAX_FETCHES: usize = 4;
 
 pub fn new_cache() -> CandleCache {
-    Arc::new(RwLock::new(HashMap::new()))
+    Arc::new(CandleStore { series: RwLock::new(HashMap::new()), failed: RwLock::new(HashMap::new()), gate: Semaphore::new(MAX_FETCHES) })
 }
 
 /// Bougies lisibles : horodatage connu, prix finis et positifs ; une par jour
@@ -75,22 +88,48 @@ async fn fetch(ticker: &str, today: NaiveDate) -> Option<CandleSeries> {
 /// La série d'un an du titre : en cache si demandée aujourd'hui, sinon redemandée.
 /// Yahoo injoignable : la dernière série connue, ou une série vide.
 pub async fn get(cache: &CandleCache, ticker: &str, today: NaiveDate) -> CandleSeries {
-    if let Some((on, s)) = cache.read().await.get(ticker) {
-        if *on >= today {
-            return s.clone();
-        }
-    }
-    match fetch(ticker, today).await {
-        Some(series) => {
-            cache.write().await.insert(ticker.to_string(), (today, series.clone()));
-            series
-        }
-        None => cache
+    get_with(cache, ticker, today, |t: String| async move { fetch(&t, today).await }).await
+}
+
+/// `get` avec l'appel réseau fourni. Un échec (ou une série vide) n'est pas
+/// gardé, mais le titre n'est pas redemandé avant quelques minutes ; quatre
+/// appels au plus en même temps.
+async fn get_with<F, Fut>(cache: &CandleCache, ticker: &str, today: NaiveDate, fetch: F) -> CandleSeries
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Option<CandleSeries>>,
+{
+    let fresh = |cache: &HashMap<String, (NaiveDate, CandleSeries)>| cache.get(ticker).filter(|(on, _)| *on >= today).map(|(_, s)| s.clone());
+    let last_known = || async {
+        cache
+            .series
             .read()
             .await
             .get(ticker)
             .map(|(_, s)| s.clone())
-            .unwrap_or_else(|| CandleSeries { ticker: ticker.to_string(), currency: String::new(), candles: vec![] }),
+            .unwrap_or_else(|| CandleSeries { ticker: ticker.to_string(), currency: String::new(), candles: vec![] })
+    };
+    if let Some(s) = fresh(&*cache.series.read().await) {
+        return s;
+    }
+    if cache.failed.read().await.get(ticker).is_some_and(|at| at.elapsed() < RETRY_AFTER) {
+        return last_known().await;
+    }
+    let Ok(_permit) = cache.gate.acquire().await else { return last_known().await };
+    // Un autre appel a pu la remplir pendant l'attente.
+    if let Some(s) = fresh(&*cache.series.read().await) {
+        return s;
+    }
+    match fetch(ticker.to_string()).await.filter(|s| !s.candles.is_empty()) {
+        Some(series) => {
+            cache.failed.write().await.remove(ticker);
+            cache.series.write().await.insert(ticker.to_string(), (today, series.clone()));
+            series
+        }
+        None => {
+            cache.failed.write().await.insert(ticker.to_string(), Instant::now());
+            last_known().await
+        }
     }
 }
 
@@ -100,6 +139,25 @@ mod tests {
 
     fn ts(d: &str) -> i64 {
         NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap().and_hms_opt(9, 0, 0).unwrap().and_utc().timestamp()
+    }
+
+    #[tokio::test]
+    async fn a_failure_is_not_cached_but_not_retried_for_a_few_minutes() {
+        let cache = new_cache();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let failing = |_: String| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { None }
+        };
+        assert!(get_with(&cache, "SU.PA", today, &failing).await.candles.is_empty());
+        assert!(get_with(&cache, "SU.PA", today, &failing).await.candles.is_empty());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1, "pas de nouvel appel juste après un échec");
+        let ok = |t: String| async move {
+            Some(CandleSeries { ticker: t, currency: "EUR".into(), candles: vec![Candle { date: NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(), open: 1.0, high: 1.0, low: 1.0, close: 1.0 }] })
+        };
+        assert_eq!(get_with(&cache, "TTE.PA", today, &ok).await.candles.len(), 1);
+        assert_eq!(get_with(&cache, "TTE.PA", today, &failing).await.candles.len(), 1, "en cache pour la journée");
     }
 
     #[test]

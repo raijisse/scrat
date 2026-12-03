@@ -175,10 +175,12 @@ pub struct DashboardInputs {
     pub market_quotes: HashMap<String, quotes::QuoteData>,
 }
 
-/// Titres suivis et titres sous alerte du profil, chacun une fois.
+/// Titres suivis, sous alerte et détenus du profil, chacun une fois : leurs
+/// cours du jour (et leur devise) vont dans `market_quotes`.
 pub fn market_tickers(data: &AppData) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for t in data.watchlist.iter().map(|w| &w.ticker).chain(data.price_alerts.iter().map(|a| &a.ticker)) {
+    let held = data.positions.iter().map(|p| &p.ticker);
+    for t in data.watchlist.iter().map(|w| &w.ticker).chain(data.price_alerts.iter().map(|a| &a.ticker)).chain(held) {
         if !out.contains(t) {
             out.push(t.clone());
         }
@@ -525,6 +527,25 @@ mod tests {
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn market_quotes_carry_held_lines_too() {
+        use crate::storage::{Position, WatchItem};
+        let pos = |t: &str| Position {
+            id: t.into(), account_id: "pea".into(), ticker: t.into(), label: t.into(), shares: 1.0, avg_cost: 1.0,
+            shares_history: vec![], asset_class: None, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        };
+        let data = AppData {
+            positions: vec![pos("CW8.PA")],
+            watchlist: vec![WatchItem { ticker: "AI.PA".into(), label: "Air Liquide".into(), added_at: d("2026-09-01"), modified_at: chrono::Utc::now() }],
+            ..AppData::empty()
+        };
+        let q = |p: f64| quotes::QuoteData { price: p, change_pct: 0.0, currency: "EUR".into(), updated_at: String::new() };
+        let all: HashMap<String, quotes::QuoteData> = [("CW8.PA".to_string(), q(500.0)), ("AI.PA".to_string(), q(190.0)), ("TTE.PA".to_string(), q(60.0))].into();
+        let mut got: Vec<String> = market_quotes_of(&data, &all).into_keys().collect();
+        got.sort();
+        assert_eq!(got, ["AI.PA", "CW8.PA"]);
     }
 
     fn household(id: &str, members: &[&str]) -> Household {

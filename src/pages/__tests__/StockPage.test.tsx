@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { DashboardData } from "../../types";
+import { ApiError } from "../../api-error";
 
 const invokeMock = vi.fn();
 vi.mock("../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -86,6 +87,21 @@ describe("StockPage", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("delete_price_alert", { profileId: "camille", ticker: "TTE.PA" }));
     fireEvent.click(screen.getByRole("button", { name: "Ne plus suivre" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("unfollow_stock", { profileId: "camille", ticker: "TTE.PA" }));
+  });
+
+  it("a refused action shows its message; no alert button on a stock neither followed nor held", async () => {
+    invokeMock.mockImplementation(async (cmd: string, args: { ticker?: string }) => {
+      if (cmd === "get_candles") return { ticker: args.ticker, currency: "EUR", candles };
+      if (cmd === "unfollow_stock") throw new ApiError(409, "Titre non suivi : « TTE.PA »");
+      return true;
+    });
+    const { unmount } = renderAt("TTE.PA");
+    fireEvent.click(screen.getByRole("button", { name: "Ne plus suivre" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Titre non suivi");
+    unmount();
+    renderAt("OR.PA");
+    expect(screen.queryByRole("button", { name: "Ajouter une alerte" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Suivre" })).toBeInTheDocument();
   });
 
   it("no candles: no chart, no crash", async () => {

@@ -44,7 +44,8 @@ pub fn follow(store: &dyn Store, profile: &str, ticker: &str, label: &str, today
     })
 }
 
-/// Ne suit plus un titre. Son alerte part aussi, sauf si le profil détient le titre.
+/// Ne suit plus un titre. Son alerte part aussi, sauf si le profil détient
+/// encore des parts du titre.
 pub fn unfollow(store: &dyn Store, profile: &str, ticker: &str) -> Result<(), StorageError> {
     validate_profile_id(profile)?;
     write_with(store, |uow| {
@@ -54,7 +55,7 @@ pub fn unfollow(store: &dyn Store, profile: &str, ticker: &str) -> Result<(), St
         if data.watchlist.len() == before {
             return Err(StorageError::NotFound(format!("Titre non suivi : « {ticker} »")));
         }
-        if !data.positions.iter().any(|p| p.ticker == ticker) {
+        if !data.positions.iter().any(|p| p.ticker == ticker && p.shares > 0.0) {
             data.price_alerts.retain(|a| a.ticker != ticker);
         }
         Ok(())
@@ -71,10 +72,11 @@ pub fn set_alert(
 ) -> Result<PriceAlert, StorageError> {
     validate_profile_id(profile)?;
     let ticker = clean_ticker(ticker)?;
+    let price = (price * 10_000.0).round() / 10_000.0;
     if !price.is_finite() || price <= 0.0 {
         return Err(invalid("Le seuil doit être positif"));
     }
-    let alert = PriceAlert { ticker, direction, price: (price * 10_000.0).round() / 10_000.0, modified_at: Utc::now() };
+    let alert = PriceAlert { ticker, direction, price, modified_at: Utc::now() };
     write_with(store, |uow| {
         let data = uow.data_mut(profile)?;
         match data.price_alerts.iter().position(|a| a.ticker == alert.ticker) {
@@ -165,6 +167,21 @@ mod tests {
         assert_eq!(alerts, ["AI.PA"], "détenu : l'alerte reste ; seulement suivi : elle part");
     }
 
+    fn a_sold_out_line_does_not_keep_the_alert_and_tiny_thresholds_are_refused(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        write_with(s, |uow| {
+            uow.data_mut("camille")?.positions[0].shares = 0.0;
+            Ok(())
+        })
+        .unwrap();
+        follow(s, "camille", "AI.PA", "Air Liquide", day(2026, 9, 1)).unwrap();
+        set_alert(s, "camille", "AI.PA", AlertDirection::Below, 185.0).unwrap();
+        unfollow(s, "camille", "AI.PA").unwrap();
+        assert!(s.load_data("camille").unwrap().price_alerts.is_empty(), "ligne vendue : l'alerte part avec le suivi");
+        assert!(matches!(set_alert(s, "camille", "AI.PA", AlertDirection::Below, 0.00001), Err(StorageError::Invalid(_))));
+    }
+
     fn alerts_are_validated_and_replaced(h: &dyn Harness) {
         let s = h.store();
         setup(s);
@@ -200,5 +217,6 @@ mod tests {
         follow_unfollow_in_order_and_refuse_duplicates_and_the_21st,
         unfollow_keeps_the_alert_of_a_held_stock,
         alerts_are_validated_and_replaced,
+        a_sold_out_line_does_not_keep_the_alert_and_tiny_thresholds_are_refused,
     );
 }

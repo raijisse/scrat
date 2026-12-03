@@ -409,7 +409,16 @@ export function DashboardPage() {
   // « Tout voir » : toutes les alertes, déjà vues comprises, sans quitter l'Accueil.
   const watchSheet = watchAll && (
     <Sheet open onClose={() => setWatchAll(false)} title="À surveiller">
-      <InsightList items={allInsights} currency={currency} empty="Rien à signaler." onOpen={seenInsights.markSeen} />
+      <InsightList
+        items={allInsights}
+        currency={currency}
+        empty="Rien à signaler."
+        onOpen={(i) => {
+          seenInsights.markSeen(i);
+          // « N infos à compléter » ouvre sa propre feuille : celle-ci se ferme.
+          if (i.id === "todo") setWatchAll(false);
+        }}
+      />
     </Sheet>
   );
   // « N infos à compléter » (lien /?a-completer) : la liste des champs à remplir.
