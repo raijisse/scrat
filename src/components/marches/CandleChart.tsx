@@ -53,7 +53,14 @@ export function CandleChart({ candles, days, threshold, cost, currency }: {
   if (data.length < 2) return null;
   const lows = data.map((d) => d.low);
   const highs = data.map((d) => d.high);
-  const extra = [threshold, cost].filter((v): v is number => v != null);
+  // Une ligne loin de la période (un prix de revient d'il y a des années)
+  // écraserait les bougies : tracée seulement si elle reste à 20 % de la plage.
+  const lo = Math.min(...lows);
+  const hi = Math.max(...highs);
+  const near = (v: number | undefined) => v != null && v >= lo - (hi - lo) * 0.2 - lo * 0.02 && v <= hi + (hi - lo) * 0.2 + hi * 0.02;
+  const drawThreshold = near(threshold) ? threshold : undefined;
+  const drawCost = near(cost) ? cost : undefined;
+  const extra = [drawThreshold, drawCost].filter((v): v is number => v != null);
   const min = Math.min(...lows, ...extra);
   const max = Math.max(...highs, ...extra);
   const pad = (max - min) * 0.05 || 1;
@@ -92,8 +99,8 @@ export function CandleChart({ candles, days, threshold, cost, currency }: {
               );
             }}
           />
-          {threshold != null && <ReferenceLine y={threshold} className="mk-ref mk-ref--threshold" strokeDasharray="4 3" />}
-          {cost != null && <ReferenceLine y={cost} className="mk-ref mk-ref--cost" strokeDasharray="1 3" />}
+          {drawThreshold != null && <ReferenceLine y={drawThreshold} className="mk-ref mk-ref--threshold" strokeDasharray="4 3" />}
+          {drawCost != null && <ReferenceLine y={drawCost} className="mk-ref mk-ref--cost" strokeDasharray="1 3" />}
           <Bar dataKey="range" shape={<CandleShape />} isAnimationActive={false} />
           <Line dataKey="ma20" dot={false} className="mk-ma mk-ma--20" isAnimationActive={false} connectNulls />
           <Line dataKey="ma50" dot={false} className="mk-ma mk-ma--50" isAnimationActive={false} connectNulls />
