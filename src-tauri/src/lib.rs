@@ -2,6 +2,7 @@ pub mod aggregation;
 pub mod allocation;
 pub mod backup;
 pub mod benchmark;
+pub mod candles;
 pub mod cli;
 pub mod commands;
 pub mod ctx;

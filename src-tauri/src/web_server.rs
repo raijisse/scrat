@@ -240,7 +240,7 @@ impl Perimeter {
 /// des autres profils (la liste des profils est filtrée par get_profiles).
 /// Tout le reste sans {profile} lui est refusé (cours de tous les profils,
 /// partages, export…).
-const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker", "/api/isin"];
+const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker", "/api/isin", "/api/candles"];
 
 #[derive(Deserialize)]
 struct TokenQuery {
@@ -1137,6 +1137,78 @@ async fn delete_project_handler(
 }
 
 #[derive(Deserialize)]
+struct FollowPayload {
+    ticker: String,
+    label: String,
+}
+
+async fn post_watchlist(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(p): Json<FollowPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let item = storage::market_ops::follow(&*ctx.store, &profile, &p.ticker, &p.label, today).map_err(storage_err)?;
+    Ok(Json(item))
+}
+
+async fn delete_watchlist(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, ticker)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::market_ops::unfollow(&*ctx.store, &profile, &ticker).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+#[derive(Deserialize)]
+struct AlertPayload {
+    direction: storage::AlertDirection,
+    price: f64,
+}
+
+async fn put_price_alert(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, ticker)): Path<(String, String)>,
+    Json(p): Json<AlertPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let alert = storage::market_ops::set_alert(&*ctx.store, &profile, &ticker, p.direction, p.price).map_err(storage_err)?;
+    Ok(Json(alert))
+}
+
+async fn delete_price_alert(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, ticker)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::market_ops::delete_alert(&*ctx.store, &profile, &ticker).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+#[derive(Deserialize)]
+struct CandlesQuery {
+    ticker: String,
+}
+
+/// `GET /api/candles?ticker=SU.PA` : un an de bougies quotidiennes (lecture, liens de partage compris).
+async fn candles_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Query(q): Query<CandlesQuery>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let ticker = q.ticker.trim();
+    if ticker.is_empty() || ticker.len() > 32 {
+        return Err((StatusCode::BAD_REQUEST, "Ticker illisible".into()));
+    }
+    Ok(Json(crate::candles::get(&ctx.candles, ticker, Local::now().date_naive()).await))
+}
+
+#[derive(Deserialize)]
 struct ProjectPartsPayload {
     parts: Vec<storage::project_ops::PartFields>,
 }
@@ -1537,6 +1609,10 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/project-reserve/{profile}", axum::routing::put(put_project_reserve))
         .route("/api/projects/{profile}/{id}/finish", post(post_project_finish))
         .route("/api/project-parts/{profile}/{project_profile}/{project_id}", axum::routing::put(put_project_parts))
+        .route("/api/watchlist/{profile}", post(post_watchlist))
+        .route("/api/watchlist/{profile}/{ticker}", axum::routing::delete(delete_watchlist))
+        .route("/api/price-alerts/{profile}/{ticker}", axum::routing::put(put_price_alert).delete(delete_price_alert))
+        .route("/api/candles", get(candles_handler))
         .route("/api/subscriptions/{profile}", post(post_subscription))
         .route(
             "/api/subscriptions/{profile}/{id}",
@@ -2844,6 +2920,58 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{text}");
         let done: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!((done["status"].as_str(), done["done_at"].as_str()), (Some("done"), Some("2026-12-03")));
+    }
+
+    #[tokio::test]
+    async fn watchlist_and_alerts_write_for_the_owner_only_and_show_in_all_data() {
+        let t = TestServer::new("market-http");
+        known_profile(&t, "camille");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let follow = r#"{"ticker":"SU.PA","label":"Schneider Electric"}"#;
+        let alert = r#"{"direction":"below","price":225}"#;
+        // Lien en lecture seule : aucune écriture.
+        for (method, uri, payload) in [
+            ("POST", "/api/watchlist/camille", follow),
+            ("DELETE", "/api/watchlist/camille/SU.PA", ""),
+            ("PUT", "/api/price-alerts/camille/SU.PA", alert),
+            ("DELETE", "/api/price-alerts/camille/SU.PA", ""),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(payload))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+        let (status, text) = call(owner_req("POST", "/api/watchlist/camille", follow)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(call(owner_req("POST", "/api/watchlist/camille", follow)).await.0, StatusCode::CONFLICT);
+        let (status, text) = call(owner_req("PUT", "/api/price-alerts/camille/SU.PA", alert)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(call(owner_req("PUT", "/api/price-alerts/camille/SU.PA", r#"{"direction":"below","price":0}"#)).await.0, StatusCode::BAD_REQUEST);
+        let (status, text) = call(get_as("/api/all/camille", "owner-token")).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(all["watchlist"][0]["ticker"].as_str(), Some("SU.PA"));
+        assert_eq!(all["price_alerts"][0]["direction"].as_str(), Some("below"));
+        assert!(all["market_quotes"].is_object());
+        assert_eq!(call(owner_req("DELETE", "/api/price-alerts/camille/SU.PA", "")).await.0, StatusCode::OK);
+        assert_eq!(call(owner_req("DELETE", "/api/watchlist/camille/SU.PA", "")).await.0, StatusCode::OK);
+        assert_eq!(call(owner_req("DELETE", "/api/watchlist/camille/SU.PA", "")).await.0, StatusCode::NOT_FOUND);
+        // Les chandeliers se lisent avec un lien de partage ; un ticker vide est refusé.
+        let req = Request::builder().uri("/api/candles?ticker=").header("authorization", format!("Bearer {}", share.token)).body(Body::empty()).unwrap();
+        assert_eq!(call(req).await.0, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

@@ -78,6 +78,12 @@ pub struct DashboardData {
     pub project_reserve: f64,
     /// Argent mis de côté par ce profil, sur ses comptes (v10).
     pub project_parts: Vec<crate::storage::ProjectPart>,
+    /// Titres suivis dans Marchés (v11), dans l'ordre d'ajout.
+    pub watchlist: Vec<crate::storage::WatchItem>,
+    /// Alertes de prix (v11).
+    pub price_alerts: Vec<crate::storage::PriceAlert>,
+    /// Cours des titres suivis et sous alerte.
+    pub market_quotes: HashMap<String, quotes::QuoteData>,
 }
 
 /// Un prêt tel que saisi (corrections du restant dû et périodes d'assurance
@@ -165,6 +171,23 @@ pub struct DashboardInputs {
     pub declarants: crate::tax::Declarants,
     /// Échéances dues, proposées sur le cache des clôtures.
     pub due: Vec<crate::plans::DueOccurrence>,
+    /// Cours des titres suivis et des titres sous alerte (Marchés).
+    pub market_quotes: HashMap<String, quotes::QuoteData>,
+}
+
+/// Titres suivis et titres sous alerte du profil, chacun une fois.
+pub fn market_tickers(data: &AppData) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in data.watchlist.iter().map(|w| &w.ticker).chain(data.price_alerts.iter().map(|a| &a.ticker)) {
+        if !out.contains(t) {
+            out.push(t.clone());
+        }
+    }
+    out
+}
+
+fn market_quotes_of(data: &AppData, quotes: &HashMap<String, quotes::QuoteData>) -> HashMap<String, quotes::QuoteData> {
+    market_tickers(data).into_iter().filter_map(|t| quotes.get(&t).map(|q| (t, q.clone()))).collect()
 }
 
 /// Dates où le front peut avoir à rejouer des flux sur un indice, plus celles
@@ -237,6 +260,7 @@ pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: Nai
     if benchmark_on {
         tickers.extend(crate::benchmark::BENCHMARK_TICKERS.iter().map(|t| t.to_string()));
     }
+    tickers.extend(market_tickers(&data));
     quotes::ensure_loaded(cache, &tickers).await;
     // Ensure FX pairs for any non-base quote currencies, so foreign positions
     // convert to the base currency instead of being summed at face value.
@@ -369,7 +393,8 @@ pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: Nai
     };
     let declarants = tax::load_declarant_data(store, &taxed);
 
-    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due })
+    let market_quotes = { let c = cache.read().await; market_quotes_of(&data, &c.quotes) };
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due, market_quotes })
 }
 
 /// Les entrées du tableau de bord sans réseau ni écriture : données lues du
@@ -401,13 +426,14 @@ pub fn frozen_inputs(
     };
     let declarants = tax::load_declarant_data(store, &taxed);
     let due = crate::plans::due_occurrences(&data, prices, today);
-    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due })
+    let market_quotes = market_quotes_of(&data, quotes);
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due, market_quotes })
 }
 
 /// Pure: the dashboard of `inputs.profile` on `today`. Same inputs, same
 /// output — whatever the storage backend they were read from.
 pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> DashboardData {
-    let DashboardInputs { profile, data, portfolios, history, benchmark, households: all_households, declarants, due } = inputs;
+    let DashboardInputs { profile, data, portfolios, history, benchmark, households: all_households, declarants, due, market_quotes } = inputs;
     let HistoryParts { history, mut period_perf, account_history, dividends_received, mut account_returns } = history;
     let portfolio_values = portfolio_values(&portfolios);
 
@@ -485,6 +511,9 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         projects: data.projects.clone(),
         project_reserve: data.project_reserve,
         project_parts: data.project_parts.clone(),
+        watchlist: data.watchlist.clone(),
+        price_alerts: data.price_alerts.clone(),
+        market_quotes,
     }
 }
 
