@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { useAppData } from "../../AppDataContext";
 import { useWriteProfile } from "../../ScopeContext";
 import type { PersonData } from "../../utils/projects";
+import { FinishProjectSheet } from "./FinishProjectSheet";
 import { ProjectSheet } from "./ProjectSheet";
 import { ProjectsCard } from "./ProjectsCard";
 import { ReserveSheet } from "./ReserveSheet";
@@ -12,6 +14,8 @@ type Open = { kind: "reserve" } | { kind: "new" } | { kind: "edit"; key: string 
 export function ProjectsSection({ currency }: { currency?: string }) {
   const { view, people, selfId, isFoyer, refresh } = useProjectsView();
   const write = useWriteProfile();
+  const { profiles } = useAppData();
+  const names = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
   const [open, setOpen] = useState<Open>(null);
   const self: PersonData = people.find((p) => p.profileId === selfId) ?? {
     profileId: selfId, accounts: [], entries: [], perAccount: [], projects: [], parts: [], reserve: 0,
@@ -21,6 +25,7 @@ export function ProjectsSection({ currency }: { currency?: string }) {
   const split = view.people[selfId] ?? { accounts: {}, shortfall: { livrets: 0, byAccount: {} } };
   const hasPartner = people.some((p) => p.profileId !== selfId);
   const editing = open?.kind === "edit" ? view.projects.find((l) => l.key === open.key) ?? null : null;
+  const finishing = open?.kind === "done" ? view.projects.find((l) => l.key === open.key) ?? null : null;
 
   return (
     <>
@@ -46,6 +51,18 @@ export function ProjectsSection({ currency }: { currency?: string }) {
           hasPartner={hasPartner}
           onClose={close}
           onSaved={refresh}
+          currency={currency}
+        />
+      )}
+      {finishing && (
+        <FinishProjectSheet
+          line={finishing}
+          people={people}
+          split={view.people}
+          names={names}
+          selfId={selfId}
+          onClose={close}
+          onDone={refresh}
           currency={currency}
         />
       )}

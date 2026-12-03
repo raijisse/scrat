@@ -66,3 +66,20 @@
   display: flex;
   padding-top: var(--sp-3);
 }
+.projects-take {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.projects-take:last-child {
+  border-bottom: 0;
+}
+.projects-take .projects-row-label {
+  flex: 1;
+}
+.projects-take-sell {
+  font-size: var(--fs-s);
+  color: var(--warn);
+}
