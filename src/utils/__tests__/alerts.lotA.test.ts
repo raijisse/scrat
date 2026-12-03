@@ -51,7 +51,7 @@ describe("versé inconnu (règle du lot B, recopiée)", () => {
   });
 });
 
-describe("À compléter : une alerte par trou, qui ouvre le champ", () => {
+describe("À compléter : les trous regroupés, chacun ouvre son champ", () => {
   const TODAY = "2026-11-25";
 
   it("total versé, date d'ouverture, date d'adhésion", () => {
@@ -63,16 +63,18 @@ describe("À compléter : une alerte par trou, qui ouvre le champ", () => {
       }),
       { today: TODAY },
     );
-    const todo = items.filter((i) => i.id.startsWith("todo-"));
-    expect(todo.map((i) => [i.id, i.href, i.tone, i.seenKey])).toEqual([
-      ["todo-versed:pea", "/patrimoine/pea?action=modifier&champ=verse", "warn", undefined],
-      ["todo-opening:pee", "/patrimoine/pee?action=modifier&champ=ouverture", "warn", undefined],
-      ["todo-opening:av", "/patrimoine/av?action=modifier&champ=ouverture", "warn", undefined],
+    // Tri du 03/12/2026 : une seule alerte « N infos à compléter » qui ouvre la liste.
+    const todo = items.find((i) => i.id === "todo")!;
+    expect([todo.tone, richToText(todo.title, eur)]).toEqual(["warn", "3 infos à compléter"]);
+    expect(todo.items!.map((x) => [x.id, x.href])).toEqual([
+      ["todo-versed:pea", "/patrimoine/pea?action=modifier&champ=verse"],
+      ["todo-opening:pee", "/patrimoine/pee?action=modifier&champ=ouverture"],
+      ["todo-opening:av", "/patrimoine/av?action=modifier&champ=ouverture"],
     ]);
-    expect(todo.map(text)).toEqual([
-      "PEA : total versé à compléter | ",
-      "PEE : date d'adhésion à compléter | ",
-      "AV : date d'ouverture à compléter | ",
+    expect(todo.items!.map((x) => richToText(x.title, eur))).toEqual([
+      "PEA : total versé à compléter",
+      "PEE : date d'adhésion à compléter",
+      "AV : date d'ouverture à compléter",
     ]);
   });
 

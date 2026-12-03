@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { useIsPhone } from "../platform";
@@ -15,6 +15,7 @@ import { SeeAllButton, SeeAllLink, WatchCard } from "../components/home/WatchCar
 import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
+import { TodoSheet } from "../components/home/TodoSheet";
 import { DueCard } from "../components/home/DueCard";
 import { Mosaic } from "../components/home/Mosaic";
 import { ValuationDetail } from "../components/home/ValuationDetail";
@@ -96,6 +97,7 @@ export function DashboardPage() {
   const [form, setForm] = useState<AddSection | null>(null);
   const [cascadeOpen, setCascadeOpen] = useState(false);
   const [watchAll, setWatchAll] = useState(false);
+  const [params, setParams] = useSearchParams();
   // Lecture au doigt de la courbe : l'indice pointé, partagé avec le héros.
   const [scrub, setScrub] = useState<number | null>(null);
 
@@ -402,6 +404,23 @@ export function DashboardPage() {
       <InsightList items={allInsights} currency={currency} empty="Rien à signaler." onOpen={seenInsights.markSeen} />
     </Sheet>
   );
+  // « N infos à compléter » (lien /?a-completer) : la liste des champs à remplir.
+  const todoItems = params.has("a-completer") ? allInsights.find((i) => i.id === "todo")?.items : undefined;
+  const todoSheet = todoItems && (
+    <TodoSheet
+      items={todoItems}
+      currency={currency}
+      onClose={() =>
+        setParams(
+          (p) => {
+            p.delete("a-completer");
+            return p;
+          },
+          { replace: true },
+        )
+      }
+    />
+  );
   const cascadeSheet = b && (
     <Sheet
       open={cascadeOpen}
@@ -433,6 +452,7 @@ export function DashboardPage() {
         <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} phone />
         {cascadeSheet}
         {watchSheet}
+        {todoSheet}
         {overlays}
       </div>
     );
@@ -471,6 +491,7 @@ export function DashboardPage() {
       {allocationCard()}
       {cascadeSheet}
       {watchSheet}
+      {todoSheet}
       {overlays}
     </div>
   );

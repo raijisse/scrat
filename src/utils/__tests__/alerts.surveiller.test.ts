@@ -140,3 +140,50 @@ describe("toute alerte touchée disparaît jusqu'à ce que la situation change (
     expect(short(2500)).not.toBe(short(2000));
   });
 });
+
+describe("infos à compléter regroupées (R9)", () => {
+  const undated = (account_id: string): MaturityStatus => ({
+    account_id, envelope_type: "pea", maturity_years: 5, matured: false, maturity_date: null,
+    months_remaining: null, opening_year: null, needs_opening_date: true,
+  });
+  const three: Data = {
+    ...base,
+    accounts: [acc("per", "per"), acc("av", "assurance_vie"), acc("pea", "pea")],
+    maturities: [undated("pea")],
+    tax_savings: [{ household_id: "h", total_deductible: 0, total_saving: 0, per_declarant: [], marginal_rate: 0, complete: false }],
+    projection: {
+      per_account: [{ account_id: "av", current_balance: 1000, target: 0, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: true }],
+      total_current: 1000, total_target: 0, estimated_target_date: null,
+    },
+  };
+
+  it("missing infos are grouped in one alert", () => {
+    const out = buildInsights(three, { today: TODAY, profileId: "camille" });
+    expect(out.filter((i) => i.id.startsWith("todo"))).toHaveLength(1);
+    const todo = out.find((i) => i.id === "todo")!;
+    expect(todo).toMatchObject({ tone: "warn", icon: "pencil", title: ["3 infos à compléter"], href: "/?a-completer" });
+    expect(todo.items!.map((x) => x.id)).toEqual(["todo-versed:av", "todo-income", "todo-opening:pea"]);
+    expect(todo.items![2]).toMatchObject({ title: ["PEA : date d'ouverture à compléter"], href: "/patrimoine/pea?action=modifier&champ=ouverture" });
+    expect(todo.seenKey).toBe("todo:camille:infos#todo-income,todo-opening:pea,todo-versed:av");
+  });
+
+  it("a single missing info keeps its own alert", () => {
+    const out = buildInsights({ ...base, accounts: [acc("pea", "pea")], maturities: [undated("pea")] }, { today: TODAY, profileId: "camille" });
+    const todo = out.filter((i) => i.id.startsWith("todo"));
+    expect(todo).toHaveLength(1);
+    expect(todo[0]).toMatchObject({
+      id: "todo-opening:pea", title: ["PEA : date d'ouverture à compléter"], href: "/patrimoine/pea?action=modifier&champ=ouverture",
+      seenKey: "todo:camille:infos#todo-opening:pea",
+    });
+    expect(todo[0].items).toBeUndefined();
+  });
+
+  it("in a foyer, both people's missing infos are grouped and named", () => {
+    const out = buildInsights(
+      { ...base, accounts: [acc("camille:pea", "pea", { label: "PEA" }), acc("sam:pea", "pea", { label: "PEA" })], maturities: [undated("camille:pea"), undated("sam:pea")] },
+      { today: TODAY, profileId: "camille", profiles: [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }] },
+    );
+    const todo = out.find((i) => i.id === "todo")!;
+    expect(todo.items!.map((x) => x.title)).toEqual([["PEA de Camille : date d'ouverture à compléter"], ["PEA de Sam : date d'ouverture à compléter"]]);
+  });
+});

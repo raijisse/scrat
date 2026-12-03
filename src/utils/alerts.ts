@@ -36,7 +36,12 @@ export interface Insight {
    *  nommé (« ceiling-full:eva:livret-a »). Absente pour une action attendue
    *  (PER, relevés) : elle reste jusqu'à ce que l'action soit faite. */
   seenKey?: string;
+  /** « N infos à compléter » : chaque info, avec le champ qu'elle ouvre. */
+  items?: { id: string; title: RichText; href: string }[];
 }
+
+/** Ouvre la feuille « À compléter » de l'accueil. */
+export const TODO_HREF = "/?a-completer";
 
 export interface InsightOptions {
   /** Date du jour « AAAA-MM-JJ ». */
@@ -429,21 +434,20 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     }
   }
 
-  // 8 · À compléter : ce qui manque au calcul fiscal, une alerte par trou,
-  //     qui ouvre le champ. Vue, elle ne revient que pour une info qui manque en plus.
+  // 8 · À compléter : ce qui manque au calcul fiscal. Une seule alerte « N infos
+  //     à compléter » qui ouvre la liste ; une seule info garde son alerte et
+  //     ouvre le champ. Vue, elle ne revient que pour une info qui manque en plus.
+  const todos: { id: string; title: RichText; href: string; body: RichText; rank: number }[] = [];
   const valueOf = (id: string) =>
     data.projection?.per_account.find((p) => p.account_id === id)?.current_balance ?? byId.get(id)?.initial_balance ?? 0;
   for (const a of data.accounts) {
     if (!versedUnknown(a, data.entries, valueOf(a.id))) continue;
-    out.push({
+    todos.push({
       id: `todo-versed:${a.id}`,
-      tone: "warn",
-      icon: "pencil",
       title: [`${name(a.id, a.label)} : total versé à compléter`],
       body: [],
       href: accountPath(a.id, { action: "modifier", champ: "verse" }),
       rank: 40,
-      ...seen("todo-versed", a.id),
     });
   }
   // Revenus du foyer : sans eux, ni TMI ni impôt évité, ni impôt de sortie du PER.
@@ -454,31 +458,35 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   const tmiMissing = [...exits.values()].some((e) => !e.estimated && e.reason === "tmi");
   const incomplete = [...new Map(data.tax_savings.map((t) => [t.household_id, t])).values()].filter((t) => !t.complete);
   if (tmiMissing || (hasPer && incomplete.length > 0)) {
-    out.push({
-      id: "todo-income",
-      tone: "warn",
-      icon: "pencil",
-      title: ["Foyer fiscal : revenus à compléter"],
-      body: ["TMI inconnue"],
-      href: foyerFieldPath("revenus"),
-      rank: 41,
-      ...seen("todo-income", "foyer"),
-    });
+    todos.push({ id: "todo-income", title: ["Foyer fiscal : revenus à compléter"], body: ["TMI inconnue"], href: foyerFieldPath("revenus"), rank: 41 });
   }
   // Date d'ouverture : PEA, PEA-PME, assurance-vie (échéances), PEE (blocage).
   const undated = new Set(data.maturities.filter((m) => m.needs_opening_date).map((m) => m.account_id));
   for (const a of data.accounts) {
     const pee = a.envelope_type === "pee" && !a.opening_date;
     if (!undated.has(a.id) && !pee) continue;
-    out.push({
+    todos.push({
       id: `todo-opening:${a.id}`,
-      tone: "warn",
-      icon: "pencil",
       title: [`${name(a.id, a.label)} : ${pee ? "date d'adhésion" : "date d'ouverture"} à compléter`],
       body: [],
       href: accountPath(a.id, { action: "modifier", champ: "ouverture" }),
       rank: 42,
-      ...seen("todo-opening", a.id),
+    });
+  }
+  const todoKey = seenAt("todo", "infos", `#${todos.map((x) => x.id).sort().join(",")}`);
+  if (todos.length === 1) {
+    out.push({ ...todos[0], tone: "warn", icon: "pencil", ...todoKey });
+  } else if (todos.length > 1) {
+    out.push({
+      id: "todo",
+      tone: "warn",
+      icon: "pencil",
+      title: [`${todos.length} infos à compléter`],
+      body: [],
+      href: TODO_HREF,
+      rank: 40,
+      items: todos.map(({ id, title, href }) => ({ id, title, href })),
+      ...todoKey,
     });
   }
 

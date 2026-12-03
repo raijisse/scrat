@@ -291,6 +291,33 @@ describe("Accueil — cartes", () => {
     expect(screen.queryByTestId("where")).toBeNull();
   });
 
+  it("« N infos à compléter » ouvre la feuille « À compléter », une ligne par champ", () => {
+    mockAppData = appData(foyer, {
+      maturities: foyer.maturities.map((m) => (m.account_id === "camille:pea" ? { ...m, needs_opening_date: true } : m)),
+    });
+    render(
+      <MemoryRouter initialEntries={["/?a-completer"]}>
+        <PrivacyProvider>
+          <ScopeContext.Provider value={scopeValue("foyer")}>
+            <Routes>
+              <Route path="/" element={<DashboardPage />} />
+              <Route path="*" element={<Where />} />
+            </Routes>
+          </ScopeContext.Provider>
+        </PrivacyProvider>
+      </MemoryRouter>,
+    );
+    const card = document.querySelector(".home-watch") as HTMLElement;
+    expect(within(card).getByText("2 infos à compléter")).toBeInTheDocument();
+    const sheet = screen.getByRole("dialog", { name: "À compléter" });
+    const links = within(sheet).getAllByRole("link");
+    expect(links.map((l) => norm(l.textContent))).toEqual([
+      expect.stringMatching(/PEA Bourse Direct de Camille : date d'ouverture à compléter/),
+      expect.stringMatching(/de Sam : date d'adhésion à compléter/),
+    ]);
+    expect(links[0]).toHaveAttribute("href", "/patrimoine/camille:pea?action=modifier&champ=ouverture");
+  });
+
   it("« Tout voir » au téléphone : la même feuille, alertes déjà vues comprises", async () => {
     phone = true;
     invokeMock.mockImplementation(async (cmd: string, args?: { profileId?: string }) => {
