@@ -1266,7 +1266,7 @@ fn apply_valuation(
 
 /// Applique `op` sous l'id `id` et l'enregistre au journal du profil (de
 /// chaque profil visé pour un relevé de bien).
-fn apply_op(
+pub(super) fn apply_op(
     uow: &mut Uow<'_>,
     profile: &str,
     id: String,
