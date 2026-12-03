@@ -605,7 +605,7 @@ mod tests {
         // Les abonnements passent tels quels, dans l'ordre de saisie.
         assert_eq!(dash.subscriptions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["box", "prime"]);
         // Les projets aussi, avec la réserve.
-        assert_eq!(dash.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["apport", "voiture"]);
+        assert_eq!(dash.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["apport", "voiture", "montre"]);
         assert_eq!(dash.project_reserve, 5_000.0);
     }
 }

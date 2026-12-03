@@ -377,22 +377,52 @@ pub struct Subscription {
     pub modified_at: DateTime<Utc>,
 }
 
-/// Projet (v9) : une somme à sortir à une date (une voiture, un apport, un
-/// mariage). Ni un compte ni une poche : Scrat dit si l'argent sera là, net
-/// d'impôt, et d'où le prendre. `month` : « AAAA-MM ».
+/// Où en est un projet (v10) : en cours, ou terminé (« C'est fait ? »).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectStatus {
+    #[default]
+    Active,
+    Done,
+}
+
+/// Projet : une somme à réunir (une montre, un voyage, un apport), avec une
+/// date facultative (v10). `month` : « AAAA-MM ». L'argent est mis de côté
+/// par compte dans `ProjectPart`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
     pub label: String,
-    /// Montant à sortir, net d'impôt.
+    /// Montant à réunir, net d'impôt.
     pub amount: f64,
-    pub month: String,
-    /// Payé à deux plutôt que par ce profil seul.
+    #[serde(default)]
+    pub month: Option<String>,
+    /// Projet du foyer : visible dans la vue perso de chacun.
     #[serde(default)]
     pub shared: bool,
     /// Reste dans le patrimoine (un apport devient un bien) plutôt que dépensé.
     #[serde(default)]
     pub keeps_value: bool,
+    #[serde(default)]
+    pub status: ProjectStatus,
+    #[serde(default)]
+    pub done_at: Option<NaiveDate>,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
+}
+
+/// Argent mis de côté sur un compte de ce profil pour un projet (v10), le
+/// sien ou un projet commun stocké chez l'autre (`project_profile_id`).
+/// Part prévue = `base_amount` + `monthly` × mois écoulés depuis
+/// `base_month` (« AAAA-MM ») jusqu'à la dernière saisie du compte.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectPart {
+    pub project_profile_id: String,
+    pub project_id: String,
+    pub account_id: String,
+    pub base_amount: f64,
+    pub base_month: String,
+    pub monthly: f64,
     #[serde(default = "epoch")]
     pub modified_at: DateTime<Utc>,
 }
@@ -541,7 +571,8 @@ pub struct Operation {
 /// cours saisis des lignes sans cotation (`manual_quotes`).
 /// v8 : abonnements de consommation (`subscriptions`).
 /// v9 : projets (`projects`) et réserve de précaution (`project_reserve`).
-pub const SCHEMA_VERSION: u32 = 9;
+/// v10 : projets sans date, terminés (status, done_at) et parts mises de côté (project_parts).
+pub const SCHEMA_VERSION: u32 = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -617,6 +648,9 @@ pub struct AppData {
     /// Réserve de précaution (v9) : ce que les projets ne touchent pas.
     #[serde(default)]
     pub project_reserve: f64,
+    /// Parts mises de côté par ce profil, sur ses propres comptes (v10).
+    #[serde(default)]
+    pub project_parts: Vec<ProjectPart>,
 }
 
 fn default_property_share() -> f64 {
@@ -672,6 +706,7 @@ impl AppData {
             subscriptions: vec![],
             projects: vec![],
             project_reserve: 0.0,
+            project_parts: vec![],
         }
     }
 
@@ -718,6 +753,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     //        no euro-fund rate nor typed price (lot F).
     // 7 → 8: no subscription yet (serde defaults).
     // 8 → 9: no project, no reserve yet (serde defaults).
+    // 9 → 10: months stay set, every project active, no part (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1384,9 +1420,35 @@ mod tests {
         let v8 = r#"{"schema_version":8,"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
         let mut d: AppData = serde_json::from_str(v8).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 9);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.projects.is_empty());
         assert_eq!(d.project_reserve, 0.0);
+    }
+
+    #[test]
+    fn a_v9_file_reads_as_v10_with_its_projects_active_and_no_part() {
+        let v9 = r#"{"schema_version":9,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "projects":[{"id":"m","label":"Montre","amount":5000,"month":"2028-12","shared":false,"keeps_value":false}],
+            "project_reserve":20000}"#;
+        let mut d: AppData = serde_json::from_str(v9).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 10);
+        assert_eq!(d.projects[0].month.as_deref(), Some("2028-12"));
+        assert_eq!((d.projects[0].status, d.projects[0].done_at), (ProjectStatus::Active, None));
+        assert!(d.project_parts.is_empty());
+        assert_eq!(d.project_reserve, 20_000.0);
+    }
+
+    #[test]
+    fn an_undated_done_project_and_its_parts_roundtrip_in_json() {
+        let mut d = AppData::empty();
+        d.projects.push(Project { id: "v".into(), label: "Voyage".into(), amount: 3000.0, month: None, shared: false,
+            keeps_value: true, status: ProjectStatus::Done, done_at: Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()), modified_at: epoch() });
+        d.project_parts.push(ProjectPart { project_profile_id: "sam".into(), project_id: "v".into(), account_id: "livret-a".into(),
+            base_amount: 1000.0, base_month: "2026-11".into(), monthly: 200.0, modified_at: epoch() });
+        let back: AppData = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(back.projects, d.projects);
+        assert_eq!(back.project_parts, d.project_parts);
     }
 
     #[test]
@@ -1395,7 +1457,7 @@ mod tests {
         let p: Project = serde_json::from_str(json).unwrap();
         assert!(!p.shared);
         assert!(!p.keeps_value);
-        assert_eq!(p.month, "2028-09");
+        assert_eq!(p.month.as_deref(), Some("2028-09"));
         let back: Project = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
         assert_eq!(back, p);
     }

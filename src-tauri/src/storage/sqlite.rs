@@ -23,7 +23,7 @@ use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
-    StorageError, Project, Subscription, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
+    StorageError, Project, ProjectStatus, Subscription, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
 };
 use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
 use chrono::{DateTime, Utc};
@@ -1557,6 +1557,8 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 month: r.get(3)?,
                 shared: r.get(4)?,
                 keeps_value: r.get(5)?,
+                status: ProjectStatus::Active,
+                done_at: None,
                 modified_at: col(r, 6)?,
             })
         })?

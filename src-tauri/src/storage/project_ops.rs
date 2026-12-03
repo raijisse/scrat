@@ -2,7 +2,7 @@
 //! réserve de précaution du profil. Un projet n'est ni un compte ni une
 //! opération : il ne touche à rien d'autre du profil.
 
-use super::model::{validate_profile_id, Project, StorageError};
+use super::model::{validate_profile_id, Project, ProjectStatus, StorageError};
 use super::store::{write_with, Store};
 use chrono::Utc;
 use serde::Deserialize;
@@ -62,9 +62,11 @@ fn project_from(fields: &ProjectFields, id: &str) -> Result<Project, StorageErro
         id: id.to_string(),
         label: label.to_string(),
         amount,
-        month: fields.month.clone(),
+        month: Some(fields.month.clone()),
         shared: fields.shared,
         keeps_value: fields.keeps_value,
+        status: ProjectStatus::Active,
+        done_at: None,
         modified_at: Utc::now(),
     })
 }
@@ -140,7 +142,7 @@ mod tests {
         let s = h.store();
         setup(s);
         let car = add_project(s, "regis", fields("  Voiture ", 15_000.004, "2027-09")).unwrap();
-        assert_eq!((car.label.as_str(), car.amount, car.month.as_str()), ("Voiture", 15_000.0, "2027-09"));
+        assert_eq!((car.label.as_str(), car.amount, car.month.as_deref().unwrap()), ("Voiture", 15_000.0, "2027-09"));
         let home = add_project(
             s,
             "regis",
