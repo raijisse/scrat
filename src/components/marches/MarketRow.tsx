@@ -50,7 +50,7 @@ export function MarketRow({ ticker, label, sub, candles, price, pct, currency, e
         <span className="mk-extra">{extra}</span>
         <span className="mk-alert">
           {alerts.length === 0
-            ? "—"
+            ? <span className="mk-alert-none">—</span>
             : alerts.map((a) => {
                 const hit = alertHit(a, price);
                 return (

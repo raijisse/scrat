@@ -58,12 +58,22 @@ export function CandleChart({ candles, days, threshold, cost, currency }: {
   const max = Math.max(...highs, ...extra);
   const pad = (max - min) * 0.05 || 1;
   const fmt = (v: number) => money(v, currency, { decimals: 2 });
+  // Un repère par mois : le premier jour de cotation de chaque mois de la période.
+  const ticks = data.filter((d, i) => i === 0 || d.date.slice(0, 7) !== data[i - 1].date.slice(0, 7)).map((d) => d.date);
   return (
     <div className="mk-chart" role="img" aria-label="Chandeliers">
       <ResponsiveContainer width="100%" height={280}>
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <XAxis dataKey="date" tickFormatter={(d: string) => fmtSince(d).replace(/^\S+ /, "")} minTickGap={48} tickLine={false} axisLine={false} className="mk-axis" />
-          <YAxis domain={[min - pad, max + pad]} orientation="right" width={56} tickFormatter={(v: number) => v.toFixed(v >= 100 ? 0 : 2)} tickLine={false} axisLine={false} className="mk-axis" />
+          <XAxis dataKey="date" ticks={ticks} tickFormatter={(d: string) => fmtSince(d).replace(/^\S+ /, "")} minTickGap={40} tickLine={false} axisLine={false} className="mk-axis" />
+          <YAxis
+            domain={[min - pad, max + pad]}
+            orientation="right"
+            width={56}
+            tickFormatter={(v: number) => v.toLocaleString("fr-FR", { maximumFractionDigits: v >= 100 ? 0 : 2 })}
+            tickLine={false}
+            axisLine={false}
+            className="mk-axis"
+          />
           <Tooltip
             cursor={{ strokeDasharray: "3 3" }}
             content={({ active, payload }) => {

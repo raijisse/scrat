@@ -105,7 +105,7 @@
 .tabbar button.tab {
   border: 0;
   background: none;
-  font: inherit;
+  font-family: inherit;
   cursor: pointer;
 }
 .tab-more {

@@ -150,13 +150,14 @@
       "extra extra extra";
     row-gap: 4px;
   }
-  .mk-name { grid-area: name; }
-  .mk-year { grid-area: year; }
-  .mk-year .mk-year-pct { display: none; }
-  .mk-price { grid-area: price; }
-  .mk-day { grid-area: day; }
-  .mk-alert { grid-area: alert; }
-  .mk-extra {
+  .mk-row .mk-name { grid-area: name; }
+  .mk-row .mk-year { grid-area: year; }
+  .mk-row .mk-year .mk-year-pct { display: none; }
+  .mk-row .mk-price { grid-area: price; }
+  .mk-row .mk-day { grid-area: day; }
+  .mk-row .mk-alert { grid-area: alert; }
+  .mk-row .mk-alert-none { display: none; }
+  .mk-row .mk-extra {
     grid-area: extra;
     flex-direction: row;
     justify-content: flex-start;
@@ -346,4 +347,12 @@
 .mk-home-all {
   display: inline-flex;
   align-items: center;
+}
+@media (max-width: 720px) {
+  .mk-home-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .mk-home-row .mk-spark {
+    display: none;
+  }
 }

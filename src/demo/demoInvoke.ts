@@ -1039,7 +1039,9 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   }
   function marketQuotesOf(d: DashboardData): Record<string, MarketQuote> {
     const out: Record<string, MarketQuote> = {};
-    for (const t of [...(d.watchlist ?? []).map((w) => w.ticker), ...(d.price_alerts ?? []).map((a) => a.ticker)]) {
+    // Comme le cache de cours du serveur : les lignes détenues ont aussi leur cours du jour.
+    const tickers = [...(d.watchlist ?? []).map((w) => w.ticker), ...(d.price_alerts ?? []).map((a) => a.ticker), ...d.positions.map((p) => p.ticker)];
+    for (const t of tickers) {
       const q = quoteOf(syntheticCandles(t, anchorOf(t), today()));
       if (q) out[t] = q;
     }
