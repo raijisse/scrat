@@ -1137,6 +1137,35 @@ async fn delete_project_handler(
 }
 
 #[derive(Deserialize)]
+struct ProjectPartsPayload {
+    parts: Vec<storage::project_ops::PartFields>,
+}
+
+async fn put_project_parts(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, project_profile, project_id)): Path<(String, String, String)>,
+    Json(payload): Json<ProjectPartsPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let parts = storage::project_ops::set_project_parts(&*ctx.store, &profile, &project_profile, &project_id, payload.parts)
+        .map_err(storage_err)?;
+    Ok(Json(parts))
+}
+
+async fn post_project_finish(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(request): Json<storage::project_ops::FinishRequest>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let project = storage::project_ops::finish_project(&*ctx.store, &profile, &id, request, today).map_err(storage_err)?;
+    Ok(Json(project))
+}
+
+#[derive(Deserialize)]
 struct ProjectReservePayload {
     amount: f64,
 }
@@ -1506,6 +1535,8 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/projects/{profile}", post(post_project))
         .route("/api/projects/{profile}/{id}", axum::routing::put(put_project).delete(delete_project_handler))
         .route("/api/project-reserve/{profile}", axum::routing::put(put_project_reserve))
+        .route("/api/projects/{profile}/{id}/finish", post(post_project_finish))
+        .route("/api/project-parts/{profile}/{project_profile}/{project_id}", axum::routing::put(put_project_parts))
         .route("/api/subscriptions/{profile}", post(post_subscription))
         .route(
             "/api/subscriptions/{profile}/{id}",
@@ -2737,6 +2768,82 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let left: Vec<String> = t.store().load_data("regis").unwrap().projects.into_iter().map(|p| p.label).collect();
         assert_eq!(left, ["Voiture"]);
+    }
+
+    #[tokio::test]
+    async fn project_parts_and_finish_write_for_the_owner_only_and_show_in_all_data() {
+        let t = TestServer::new("project-parts-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let livret = ops::add_account(t.store(), "eva", "Livret A".into(), storage::EnvelopeType::LivretA, 2_000.0, 0.0, None, Some(2_000.0))
+            .unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let (status, text) = call(owner_req(
+            "POST",
+            "/api/projects/regis",
+            r#"{"label":"Cuisine","amount":10000,"month":"2028-06","shared":true}"#,
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let id = serde_json::from_str::<serde_json::Value>(&text).unwrap()["id"].as_str().unwrap().to_string();
+        let parts_uri = format!("/api/project-parts/eva/regis/{id}");
+        let finish_uri = format!("/api/projects/regis/{id}/finish");
+        let parts = |month: &str| {
+            format!(r#"{{"parts":[{{"account_id":"{}","base_amount":300,"base_month":"{month}","monthly":50}}]}}"#, livret.id)
+        };
+
+        // Lien en lecture seule : aucune écriture.
+        for (method, uri, payload) in [
+            ("PUT", parts_uri.clone(), parts("2026-11")),
+            ("POST", finish_uri.clone(), r#"{"spent":false,"date":"2026-12-03"}"#.to_string()),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(payload))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+
+        let (status, text) = call(owner_req("PUT", &parts_uri, &parts("2026-11"))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap().as_array().unwrap().len(), 1);
+        let (status, text) = call(get_as("/api/all/eva", "owner-token")).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(all["project_parts"][0]["project_profile_id"].as_str(), Some("regis"));
+        assert_eq!(all["project_parts"][0]["monthly"].as_f64(), Some(50.0));
+
+        for (method, uri, payload, status) in [
+            ("PUT", "/api/project-parts/eva/regis/zzz".to_string(), parts("2026-11"), StatusCode::NOT_FOUND),
+            ("PUT", parts_uri.clone(), parts("x"), StatusCode::BAD_REQUEST),
+            (
+                "POST",
+                finish_uri.clone(),
+                format!(r#"{{"spent":true,"date":"2026-12-03","withdrawals":[{{"profile_id":"eva","account_id":"{}","amount":5000}}]}}"#, livret.id),
+                StatusCode::CONFLICT,
+            ),
+            ("POST", "/api/projects/regis/zzz/finish".to_string(), r#"{"spent":false,"date":"2026-12-03"}"#.to_string(), StatusCode::NOT_FOUND),
+        ] {
+            let (got, text) = call(owner_req(method, &uri, &payload)).await;
+            assert_eq!(got, status, "{method} {uri} {payload} → {text}");
+        }
+
+        let (status, text) = call(owner_req("POST", &finish_uri, r#"{"spent":false,"date":"2026-12-03"}"#)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let done: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((done["status"].as_str(), done["done_at"].as_str()), (Some("done"), Some("2026-12-03")));
     }
 
     #[tokio::test]

@@ -76,6 +76,8 @@ pub struct DashboardData {
     pub projects: Vec<crate::storage::Project>,
     /// Réserve de précaution : ce que les projets ne touchent pas.
     pub project_reserve: f64,
+    /// Argent mis de côté par ce profil, sur ses comptes (v10).
+    pub project_parts: Vec<crate::storage::ProjectPart>,
 }
 
 /// Un prêt tel que saisi (corrections du restant dû et périodes d'assurance
@@ -482,6 +484,7 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         subscriptions: data.subscriptions.clone(),
         projects: data.projects.clone(),
         project_reserve: data.project_reserve,
+        project_parts: data.project_parts.clone(),
     }
 }
 
