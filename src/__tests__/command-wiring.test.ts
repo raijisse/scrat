@@ -130,6 +130,11 @@ const SAMPLE_ARGS: { [C in WebCommand]: CommandMap[C] } = {
     parts: [{ account_id: "livret-a", base_amount: 1000, base_month: "2026-11", monthly: 200 }],
   },
   finish_project: { projectId: "p1", request: { spent: false, date: "2026-12-03", withdrawals: [] } },
+  follow_stock: { ticker: "SU.PA", label: "Schneider Electric" },
+  unfollow_stock: { ticker: "SU.PA" },
+  set_price_alert: { ticker: "SU.PA", direction: "below", price: 225 },
+  delete_price_alert: { ticker: "SU.PA" },
+  get_candles: { ticker: "SU.PA" },
   set_household: {
     household: { id: "h1", label: "Foyer", parts: 2, declarants: [{ profile_id: "alice", taxable_income: 40000 }] },
   },

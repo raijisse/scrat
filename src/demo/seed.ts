@@ -138,6 +138,24 @@ export function demoProjects(today: string): Pick<DemoSeed, "projects" | "projec
   };
 }
 
+/** Marchés de la démo : camille suit 4 titres, sam 2 ; une alerte atteinte
+ *  (TotalEnergies sous 55 €), une autre pas encore (Air Liquide, détenu). */
+export function demoMarket(today: string): Pick<DemoSeed, "watchlist" | "price_alerts"> {
+  const w = (profile_id: string, ticker: string, label: string, added_at: string) => ({ profile_id, ticker, label, added_at, modified_at: `${today}T00:00:00Z` });
+  const a = (profile_id: string, ticker: string, direction: "below" | "above", price: number) => ({ profile_id, ticker, direction, price, modified_at: `${today}T00:00:00Z` });
+  return {
+    watchlist: [
+      w("camille", "SU.PA", "Schneider Electric", "2026-09-14"),
+      w("camille", "TTE.PA", "TotalEnergies", "2026-10-05"),
+      w("camille", "ESE.PA", "BNP Paribas Easy S&P 500", "2026-11-09"),
+      w("camille", "ASML.AS", "ASML Holding", "2026-08-17"),
+      w("sam", "SU.PA", "Schneider Electric", "2026-10-20"),
+      w("sam", "AIR.PA", "Airbus", "2026-07-01"),
+    ],
+    price_alerts: [a("camille", "TTE.PA", "below", 55), a("camille", "AI.PA", "below", 185), a("sam", "SU.PA", "above", 260)],
+  };
+}
+
 /** Charge les données à part du bundle principal (un chunk par profil). */
 export async function loadDemoSeed(): Promise<DemoSeed> {
   const [camille, sam] = await Promise.all([
@@ -156,5 +174,6 @@ export async function loadDemoSeed(): Promise<DemoSeed> {
     dividends: DEMO_DIVIDENDS,
     subscriptions: DEMO_SUBSCRIPTIONS,
     ...demoProjects(todayLocalIso()),
+    ...demoMarket(todayLocalIso()),
   };
 }

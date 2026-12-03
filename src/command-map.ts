@@ -1,7 +1,7 @@
 import type {
   AllocationTarget, AssetClass, ConfirmItem, EnvelopeType, Household, InsuranceFields, InterestItem, LoanFields, LoanTarget, Op,
   PaceRule, PlanFields, PlanOverrides, PropertyFacts, PropertyOwner, PropertySeen, ProjectFields, SubscriptionFields,
-  FinishProjectRequest, ProjectPartFields,
+  FinishProjectRequest, ProjectPartFields, PriceAlert,
 } from "./types";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -193,6 +193,11 @@ export interface CommandMap {
   set_project_reserve: { profileId?: string; amount: number };
   set_project_parts: { profileId?: string; projectProfileId: string; projectId: string; parts: ProjectPartFields[] };
   finish_project: { profileId?: string; projectId: string; request: FinishProjectRequest };
+  follow_stock: { profileId?: string; ticker: string; label: string };
+  unfollow_stock: { profileId?: string; ticker: string };
+  set_price_alert: { profileId?: string; ticker: string; direction: PriceAlert["direction"]; price: number };
+  delete_price_alert: { profileId?: string; ticker: string };
+  get_candles: { ticker: string };
 
   // tax / households
   set_household: { household: Household };
@@ -289,6 +294,11 @@ export const WEB_COMMANDS = [
   "set_project_reserve",
   "set_project_parts",
   "finish_project",
+  "follow_stock",
+  "unfollow_stock",
+  "set_price_alert",
+  "delete_price_alert",
+  "get_candles",
   "set_household",
   "delete_household",
   "simulate_per_contribution",

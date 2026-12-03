@@ -4,7 +4,9 @@ import type {
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
   PortfolioLine, Position, Profile, Property, PropertyFacts, PropertyOwner, PropertyUsage, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
   SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, Subscription, SubscriptionFields,
+  WatchItem, PriceAlert, MarketQuote,
 } from "../types";
+import { DEMO_PRICES, quoteOf, syntheticCandles } from "./market";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
 import { coverageStart, lastAnchorDate, round2, round6, statementDays } from "../utils/operations";
@@ -80,6 +82,9 @@ export interface DemoSeed {
   projects?: DemoProject[];
   /** Réserve de précaution de chaque profil. */
   reserves?: Record<string, number>;
+  /** Titres suivis et alertes de prix au démarrage (Marchés). */
+  watchlist?: (WatchItem & { profile_id: string })[];
+  price_alerts?: (PriceAlert & { profile_id: string })[];
   /** Argent mis de côté au démarrage, dans le profil titulaire du compte. */
   project_parts?: (ProjectPartFields & { profile_id: string; project_profile_id: string; project_id: string })[];
 }
@@ -1016,6 +1021,30 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   const planNotFound = (id: string) => new ApiError(404, `Versement programmé introuvable : « ${id} »`);
   const subscriptionNotFound = (id: string) => new ApiError(404, `Abonnement introuvable : « ${id} »`);
   const projectNotFound = (id: string) => new ApiError(404, `Projet introuvable : « ${id} »`);
+
+  // Marchés : le cours de référence d'un titre (celui d'une ligne détenue, sinon la table de la démo).
+  function anchorOf(ticker: string): number {
+    for (const d of Object.values(data)) {
+      for (const p of Object.values(d.portfolios ?? {})) {
+        const line = p.lines.find((l) => l.position.ticker === ticker && l.current_price != null);
+        if (line) return line.current_price!;
+      }
+    }
+    return DEMO_PRICES[ticker] ?? 100;
+  }
+  function cleanTicker(ticker: string): string {
+    const t = ticker.trim();
+    if (!t || [...t].length > 32 || /[\s/]/.test(t)) throw invalid("Ticker illisible");
+    return t;
+  }
+  function marketQuotesOf(d: DashboardData): Record<string, MarketQuote> {
+    const out: Record<string, MarketQuote> = {};
+    for (const t of [...(d.watchlist ?? []).map((w) => w.ticker), ...(d.price_alerts ?? []).map((a) => a.ticker)]) {
+      const q = quoteOf(syntheticCandles(t, anchorOf(t), today()));
+      if (q) out[t] = q;
+    }
+    return out;
+  }
   const occurrencesOf = (pid: string) => (occurrences[pid] ??= []);
 
   function planFrom(d: DashboardData, f: PlanFields, id: string): RecurringPlan {
@@ -1408,6 +1437,8 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   for (const p of seed.projects ?? []) {
     (profileData(p.profile_id).projects ??= []).push(projectFrom(p.fields, p.id));
   }
+  for (const { profile_id, ...w } of seed.watchlist ?? []) (profileData(profile_id).watchlist ??= []).push(w);
+  for (const { profile_id, ...a } of seed.price_alerts ?? []) (profileData(profile_id).price_alerts ??= []).push(a);
   for (const { profile_id, project_profile_id, project_id, ...fields } of seed.project_parts ?? []) {
     (profileData(profile_id).project_parts ??= []).push(...partsFrom([fields], project_profile_id, project_id));
   }
@@ -1471,7 +1502,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const net_worth = { ...d.net_worth, latent_exit_tax: accountsTax + propertiesExitTax(d) };
       // Comme le serveur : un dividende n'est connu qu'une fois sa date passée.
       const dividends_received = d.dividends_received.filter((x) => x.date <= today());
-      return clone({ ...d, ...taxes, net_worth, dividends_received, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
+      return clone({
+        ...d, ...taxes, net_worth, dividends_received, plans: d.plans ?? [], due_occurrences: dueOf(pid), households,
+        market_quotes: marketQuotesOf(d),
+      });
     },
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
@@ -1910,6 +1944,45 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.ticker_zones = next;
       return true;
     },
+    // --- Marchés (market_ops.rs, candles.rs)
+    follow_stock: ({ profileId, ticker, label }) => {
+      const d = profileData(profileId || current);
+      const t = cleanTicker(ticker);
+      const l = label.trim();
+      if (!l || [...l].length > 80) throw invalid("Nom du titre manquant ou trop long");
+      const list = (d.watchlist ??= []);
+      if (list.some((w) => w.ticker === t)) throw conflict("Déjà suivi");
+      if (list.length >= 20) throw conflict("20 titres suivis au plus");
+      const item: WatchItem = { ticker: t, label: l, added_at: today(), modified_at: new Date().toISOString() };
+      list.push(item);
+      return clone(item);
+    },
+    unfollow_stock: ({ profileId, ticker }) => {
+      const d = profileData(profileId || current);
+      const list = d.watchlist ?? [];
+      if (!list.some((w) => w.ticker === ticker)) throw new ApiError(404, `Titre non suivi : « ${ticker} »`);
+      d.watchlist = list.filter((w) => w.ticker !== ticker);
+      if (!d.positions.some((p) => p.ticker === ticker)) d.price_alerts = (d.price_alerts ?? []).filter((a) => a.ticker !== ticker);
+      return true;
+    },
+    set_price_alert: ({ profileId, ticker, direction, price }) => {
+      const d = profileData(profileId || current);
+      const t = cleanTicker(ticker);
+      if (!Number.isFinite(price) || price <= 0) throw invalid("Le seuil doit être positif");
+      const alert: PriceAlert = { ticker: t, direction, price: Math.round(price * 10_000) / 10_000, modified_at: new Date().toISOString() };
+      const list = (d.price_alerts ??= []);
+      const at = list.findIndex((a) => a.ticker === t);
+      if (at >= 0) list[at] = alert;
+      else list.push(alert);
+      return clone(alert);
+    },
+    delete_price_alert: ({ profileId, ticker }) => {
+      const d = profileData(profileId || current);
+      if (!(d.price_alerts ?? []).some((a) => a.ticker === ticker)) throw new ApiError(404, `Pas d'alerte sur « ${ticker} »`);
+      d.price_alerts = d.price_alerts!.filter((a) => a.ticker !== ticker);
+      return true;
+    },
+    get_candles: ({ ticker }) => ({ ticker, currency: "EUR", candles: syntheticCandles(ticker, anchorOf(ticker), today()) }),
     // --- projets et réserve (project_ops.rs)
     add_project: ({ profileId, project }) => {
       const created = projectFrom(project, newId());

@@ -1,4 +1,4 @@
-import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, FinishProjectRequest, Subscription, SubscriptionFields, UltimateTarget } from "./types";
+import type { Account, AllocationTarget, BadgeUnlock, ConfirmedOccurrence, ConfirmItem, DashboardData, Entry, Household, InsuranceFields, InterestItem, Loan, LoanAdjustment, LoanFields, LoanInsurancePeriod, LoanTarget, MonthlySnapshot, NetWorth, Op, OperationRecord, PaceRule, PlanFields, PlanOccurrence, PlanOverrides, Portfolio, Position, Profile, Projection, Property, PropertyFacts, PropertyOwner, PropertyOwners, PropertySeen, PropertyUpdate, RecurringPlan, SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, FinishProjectRequest, WatchItem, PriceAlert, CandleSeries, Subscription, SubscriptionFields, UltimateTarget } from "./types";
 import { ApiError } from "./api-error";
 import type { ZoneWeight } from "./utils/tickerGeo";
 
@@ -592,6 +592,28 @@ export function setProjectParts(profile: string, projectProfile: string, project
     `/api/project-parts/${profile}/${encodeURIComponent(projectProfile)}/${encodeURIComponent(projectId)}`,
     { parts },
   );
+}
+
+// ─── Marchés ──────────────────────────────────────────────────────────────────
+
+export function followStock(profile: string, ticker: string, label: string): Promise<WatchItem> {
+  return postJson(`/api/watchlist/${profile}`, { ticker, label });
+}
+
+export function unfollowStock(profile: string, ticker: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/watchlist/${profile}/${encodeURIComponent(ticker)}`);
+}
+
+export function setPriceAlert(profile: string, ticker: string, direction: PriceAlert["direction"], price: number): Promise<PriceAlert> {
+  return sendJson("PUT", `/api/price-alerts/${profile}/${encodeURIComponent(ticker)}`, { direction, price });
+}
+
+export function deletePriceAlert(profile: string, ticker: string): Promise<boolean> {
+  return sendJson("DELETE", `/api/price-alerts/${profile}/${encodeURIComponent(ticker)}`);
+}
+
+export function getCandles(ticker: string): Promise<CandleSeries> {
+  return get(`/api/candles?ticker=${encodeURIComponent(ticker)}`);
 }
 
 /** « C'est fait ? » : dépensé (retraits) ou conservé. */

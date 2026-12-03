@@ -602,6 +602,51 @@ export interface DashboardData {
   project_reserve?: number;
   /** Argent mis de côté par ce profil, sur ses comptes (format 10). */
   project_parts?: ProjectPart[];
+  /** Titres suivis dans Marchés (format 11), dans l'ordre d'ajout. */
+  watchlist?: WatchItem[];
+  /** Alertes de prix (format 11), une par titre. */
+  price_alerts?: PriceAlert[];
+  /** Cours des titres suivis et sous alerte. */
+  market_quotes?: Record<string, MarketQuote>;
+}
+
+// ─── Marchés (src-tauri/src/storage/market_ops.rs, candles.rs) ──────────────
+
+/** Titre suivi ; `added_at` « AAAA-MM-JJ » : « Depuis le suivi » part de là. */
+export interface WatchItem {
+  ticker: string;
+  label: string;
+  added_at: string;
+  modified_at: string;
+}
+
+export interface PriceAlert {
+  ticker: string;
+  direction: "below" | "above";
+  price: number;
+  modified_at: string;
+}
+
+export interface MarketQuote {
+  price: number;
+  change_pct: number;
+  currency: string;
+  updated_at: string;
+}
+
+export interface Candle {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface CandleSeries {
+  ticker: string;
+  /** Devise de cotation ; vide si inconnue. */
+  currency: string;
+  candles: Candle[];
 }
 
 // ─── Projets (src-tauri/src/storage/project_ops.rs) ──────────────────────────

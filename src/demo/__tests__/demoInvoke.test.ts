@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS, demoProjects } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS, demoMarket, demoProjects } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type {
   ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, PropertyOwners,
@@ -550,6 +550,11 @@ describe("démo : couverture des commandes", () => {
         parts: [{ account_id: "livret-a", base_amount: 100, base_month: "2026-11", monthly: 0 }],
       },
       finish_project: { projectId: trip.id, request: { spent: false, date: TODAY, withdrawals: [] } },
+      follow_stock: { ticker: "SU.PA", label: "Schneider Electric" },
+      set_price_alert: { ticker: "SU.PA", direction: "below", price: 225 },
+      delete_price_alert: { ticker: "SU.PA" },
+      unfollow_stock: { ticker: "SU.PA" },
+      get_candles: { ticker: "SU.PA" },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
       simulate_per_contribution: { householdId: hh.id, extra: 100 },
@@ -1143,5 +1148,44 @@ describe("démo : projets posés au démarrage", () => {
     expect(Object.values(view.people).map((p) => p.shortfall)).toEqual([
       { livrets: 0, byAccount: {} }, { livrets: 0, byAccount: {} },
     ]);
+  });
+});
+
+describe("démo : Marchés", () => {
+  const market = () => createDemoInvoke({ ...seed(), ...demoMarket(TODAY) }, { today: () => TODAY });
+
+  it("suivre, ne plus suivre, alertes : comme le serveur", async () => {
+    const invoke = market();
+    const before: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    const n = before.watchlist!.length;
+    const item = await invoke("follow_stock", { profileId: "sam", ticker: " OR.PA ", label: " L'Oréal " });
+    expect(item).toMatchObject({ ticker: "OR.PA", label: "L'Oréal", added_at: TODAY });
+    await expect(invoke("follow_stock", { profileId: "sam", ticker: "OR.PA", label: "L'Oréal" })).rejects.toMatchObject({ status: 409 });
+    for (let i = n + 1; i < 20; i++) await invoke("follow_stock", { profileId: "sam", ticker: `T${i}.PA`, label: "Titre" });
+    await expect(invoke("follow_stock", { profileId: "sam", ticker: "X.PA", label: "Un de trop" })).rejects.toMatchObject({ status: 409 });
+    await expect(invoke("set_price_alert", { profileId: "sam", ticker: "OR.PA", direction: "below", price: 0 })).rejects.toMatchObject({ status: 400 });
+    await invoke("set_price_alert", { profileId: "sam", ticker: "OR.PA", direction: "above", price: 400 });
+    await invoke("set_price_alert", { profileId: "sam", ticker: "MC.PA", direction: "below", price: 500 });
+    await invoke("follow_stock", { profileId: "sam", ticker: "MC.PA", label: "LVMH" }).catch(() => undefined);
+    await invoke("unfollow_stock", { profileId: "sam", ticker: "OR.PA" });
+    const after: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(after.price_alerts!.map((a) => a.ticker)).toEqual(["SU.PA", "MC.PA"]);
+    await expect(invoke("unfollow_stock", { profileId: "sam", ticker: "OR.PA" })).rejects.toMatchObject({ status: 404 });
+    await expect(invoke("delete_price_alert", { profileId: "sam", ticker: "OR.PA" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("des bougies stables jusqu'au jour de la démo, et les cours des titres suivis", async () => {
+    const invoke = market();
+    const a = await invoke("get_candles", { ticker: "SU.PA" });
+    const b = await invoke("get_candles", { ticker: "SU.PA" });
+    expect(a).toEqual(b);
+    expect(a.candles.length).toBeGreaterThan(240);
+    expect(a.candles.at(-1)!.date <= TODAY).toBe(true);
+    for (const c of a.candles) expect(c.low <= Math.min(c.open, c.close) && c.high >= Math.max(c.open, c.close)).toBe(true);
+    const camille: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    expect(camille.watchlist!.map((w) => w.ticker)).toEqual(["SU.PA", "TTE.PA", "ESE.PA", "ASML.AS"]);
+    expect(camille.market_quotes!["SU.PA"].price).toBeCloseTo(a.candles.at(-1)!.close, 6);
+    const tte = camille.price_alerts!.find((x) => x.ticker === "TTE.PA")!;
+    expect(camille.market_quotes!["TTE.PA"].price).toBeLessThan(tte.price);
   });
 });

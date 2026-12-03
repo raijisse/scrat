@@ -35,6 +35,7 @@ const WRITES = new Set([
   "add_plan", "update_plan", "delete_plan", "confirm_plan_occurrence", "skip_plan_occurrence", "unskip_plan_occurrence", "confirm_plan_occurrences",
   "add_subscription", "update_subscription", "delete_subscription",
   "add_project", "update_project", "delete_project", "set_project_reserve", "set_project_parts", "finish_project",
+  "follow_stock", "unfollow_stock", "set_price_alert", "delete_price_alert",
 ]);
 
 /** Purely local commands (no network) → must never touch the offline flag. */
