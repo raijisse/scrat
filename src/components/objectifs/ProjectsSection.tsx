@@ -12,7 +12,7 @@ type Open = { kind: "reserve" } | { kind: "new" } | { kind: "edit"; key: string 
 
 /** Objectifs, 3e bloc : la carte des projets et ses feuilles. */
 export function ProjectsSection({ currency }: { currency?: string }) {
-  const { view, people, selfId, isFoyer, refresh } = useProjectsView();
+  const { view, people, selfId, isFoyer, incomplete, refresh } = useProjectsView();
   const write = useWriteProfile();
   const { profiles } = useAppData();
   const names = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
@@ -61,6 +61,7 @@ export function ProjectsSection({ currency }: { currency?: string }) {
           split={view.people}
           names={names}
           selfId={selfId}
+          incomplete={incomplete}
           onClose={close}
           onDone={refresh}
           currency={currency}

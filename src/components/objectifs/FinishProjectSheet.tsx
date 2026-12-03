@@ -18,6 +18,8 @@ interface Props {
   names: (profileId: string) => string;
   /** Personne de la vue : ses comptes mènent à leur page (« Vendre »). */
   selfId: string;
+  /** Données de l'autre pas lues : un projet commun ne peut pas être dit dépensé (ses retraits manqueraient). */
+  incomplete?: boolean;
   onClose: () => void;
   onDone: () => void | Promise<void>;
   currency?: string;
@@ -36,7 +38,7 @@ interface Take {
  * « C'est fait ? » : l'argent est conservé (les parts ne comptent plus), ou
  * dépensé (un retrait par compte, chez son titulaire, après confirmation).
  */
-export function FinishProjectSheet({ line, people, split, names, selfId, onClose, onDone, currency }: Props) {
+export function FinishProjectSheet({ line, people, split, names, selfId, incomplete = false, onClose, onDone, currency }: Props) {
   const [step, setStep] = useState<"ask" | "spent">("ask");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function FinishProjectSheet({ line, people, split, names, selfId, onClose
         <div className="pat-sheet-foot">
           {step === "ask" ? (
             <>
-              <Button variant="ghost" disabled={busy} onClick={() => setStep("spent")}>Dépensé</Button>
+              <Button variant="ghost" disabled={busy || (incomplete && line.project.shared)} onClick={() => setStep("spent")}>Dépensé</Button>
               <Button variant="primary" disabled={busy} onClick={kept}>Conservé</Button>
             </>
           ) : (

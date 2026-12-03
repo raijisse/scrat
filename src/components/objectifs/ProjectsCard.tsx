@@ -26,15 +26,16 @@ interface Props {
  */
 export function ProjectsCard({ view, selfId, isFoyer, reserve, write, onNew, onEdit, onDone, onReserve, currency }: Props) {
   const empty = view.projects.length === 0;
-  const reserveNode = empty ? undefined : write.canWrite ? (
+  // La réserve se règle même sans projet ; en lecture, seulement si elle existe.
+  const reserveNode = write.canWrite ? (
     <Button variant="ghost" onClick={onReserve}>
       Réserve <Money value={reserve} currency={currency} />
     </Button>
-  ) : (
+  ) : reserve > 0 ? (
     <span className="projects-reserve">
       Réserve <Money value={reserve} currency={currency} />
     </span>
-  );
+  ) : undefined;
   return (
     <Card className="projects-card">
       <CardHeader title="Projets" action={reserveNode} />

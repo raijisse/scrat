@@ -1599,6 +1599,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.accounts = d.accounts.filter((a) => a.id !== accountId);
       d.entries = d.entries.filter((e) => e.account_id !== accountId);
       d.positions = d.positions.filter((p) => p.account_id !== accountId);
+      if (d.project_parts) d.project_parts = d.project_parts.filter((p) => p.account_id !== accountId);
       d.projection.per_account = d.projection.per_account.filter((p) => p.account_id !== accountId);
       d.snapshots = d.snapshots.filter((s) => s.account_id !== accountId);
       d.envelope_summaries = d.envelope_summaries.filter((s) => s.account_id !== accountId);
@@ -1920,6 +1921,15 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const at = list.findIndex((p) => p.id === projectId);
       const next = projectFrom(project, projectId);
       if (at < 0) throw projectNotFound(projectId);
+      const pid = profileId || current;
+      // Plus commun : l'argent que l'autre y avait mis de côté est libéré.
+      if (list[at].shared && !next.shared) {
+        for (const [other, od] of Object.entries(data)) {
+          if (other !== pid && od.project_parts) {
+            od.project_parts = od.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
+          }
+        }
+      }
       list[at] = { ...next, status: list[at].status, done_at: list[at].done_at };
       return clone(list[at]);
     },

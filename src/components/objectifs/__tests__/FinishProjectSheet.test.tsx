@@ -34,7 +34,7 @@ const cuisine: Project = {
 };
 const names = (id: string) => ({ camille: "Camille", sam: "Sam" })[id] ?? id;
 
-function setup(samPea: { value: number; cash: number } | null = null) {
+function setup(samPea: { value: number; cash: number } | null = null, incomplete = false) {
   const samAccounts = [{ a: account("livret-a", "Livret A", "livret_a"), value: 5000, cash: 5000 }];
   const samParts = [part("sam", "cuisine", "livret-a", 1000)];
   if (samPea) {
@@ -50,7 +50,7 @@ function setup(samPea: { value: number; cash: number } | null = null) {
   const onDone = vi.fn();
   render(
     <MemoryRouter>
-      <FinishProjectSheet line={line} people={people} split={view.people} names={names} selfId="camille" onClose={vi.fn()} onDone={onDone} />
+      <FinishProjectSheet line={line} people={people} split={view.people} names={names} selfId="camille" incomplete={incomplete} onClose={vi.fn()} onDone={onDone} />
     </MemoryRouter>,
   );
   return { onDone };
@@ -90,6 +90,12 @@ describe("FinishProjectSheet", () => {
         ],
       },
     }));
+  });
+
+  it("a shared project cannot be marked spent while the partner's data is missing", () => {
+    setup(null, true);
+    expect(screen.getByRole("button", { name: "Dépensé" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Conservé" })).toBeEnabled();
   });
 
   it("a PEA without enough cash shows « Vendre » and disables « Confirmer »", () => {

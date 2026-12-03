@@ -76,12 +76,17 @@ describe("ProjectsCard", () => {
     expect(text()).toContain("Réserve20000€");
   });
 
-  it("empty: the title and « Nouveau projet » only", () => {
-    render(<ProjectsCard view={view()} selfId="camille" isFoyer={false} reserve={0} write={canWrite} {...handlers()} />);
+  it("empty: the title, the reserve and « Nouveau projet », so a reserve can be set or lowered before any project", () => {
+    const h = handlers();
+    const { unmount } = render(<ProjectsCard view={view()} selfId="camille" isFoyer={false} reserve={20000} write={canWrite} {...h} />);
     expect(screen.getByRole("heading", { name: "Projets" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Nouveau projet"]);
-    expect(text()).not.toContain("Réserve");
+    fireEvent.click(screen.getByRole("button", { name: /Réserve/ }));
+    expect(h.onReserve).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Nouveau projet" })).toBeInTheDocument();
     expect(screen.queryByRole("list")).toBeNull();
+    unmount();
+    render(<ProjectsCard view={view()} selfId="camille" isFoyer reserve={0} write={readOnly} {...handlers()} />);
+    expect(text()).not.toContain("Réserve");
   });
 });
 

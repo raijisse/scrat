@@ -55,7 +55,10 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
   const [month, setMonth] = useState(line?.project.month ?? "");
   const [shared, setShared] = useState(line?.project.shared ?? false);
   const [rows, setRows] = useState<Row[]>(() => {
-    const mine = person.parts.filter((p) => projectKey(p.project_profile_id, p.project_id) === key);
+    // Une part sur un compte supprimé depuis n'est plus proposée.
+    const mine = person.parts.filter(
+      (p) => projectKey(p.project_profile_id, p.project_id) === key && person.accounts.some((a) => a.id === p.account_id),
+    );
     if (mine.length > 0) {
       return mine.map((p) => ({ accountId: p.account_id, base: text(split.accounts[p.account_id]?.parts[key] ?? 0), monthly: text(p.monthly) }));
     }
@@ -63,6 +66,8 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
     return first ? [{ accountId: first.id, base: "", monthly: "" }] : [];
   });
   const [confirming, setConfirming] = useState(false);
+  /** Projet créé par un essai précédent dont les parts ont échoué : on le modifie au lieu d'en créer un autre. */
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,7 +75,11 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
     const s = split.accounts[accountId];
     return round2((s?.parts[key] ?? 0) + (s?.available ?? 0));
   };
-  const baseMonthOf = (accountId: string) => lastReadingDate(accountId, person.entries)?.slice(0, 7) ?? cur;
+  // La mise de côté mensuelle part de ce mois-ci, même sur un compte saisi il y a longtemps.
+  const baseMonthOf = (accountId: string) => {
+    const last = lastReadingDate(accountId, person.entries)?.slice(0, 7);
+    return last && last > cur ? last : cur;
+  };
   const x = parseAmount(amount);
   const rowErrors = rows.map((r) => {
     const base = num(r.base);
@@ -116,9 +125,11 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
     setError(null);
     const fields: ProjectFields = { label: label.trim(), amount: x, month: month || null, shared, keeps_value: line?.project.keeps_value ?? true };
     try {
-      const saved: Project = line
-        ? await invoke("update_project", { profileId: owner, projectId: line.project.id, project: fields })
+      const existing = line?.project.id ?? createdId;
+      const saved: Project = existing
+        ? await invoke("update_project", { profileId: owner, projectId: existing, project: fields })
         : await invoke("add_project", { profileId: selfId, project: fields });
+      setCreatedId(saved.id);
       await invoke("set_project_parts", { profileId: selfId, projectProfileId: owner, projectId: saved.id, parts });
       await onSaved();
       onClose();

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Account, Entry, Project, ProjectPart } from "../../../types";
 import { projectsView, type PersonData } from "../../../utils/projects";
+import { todayLocalIso } from "../../../utils/dates";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -47,7 +48,7 @@ function renderNew(people = [camille()]) {
 }
 
 describe("ProjectSheet", () => {
-  it("creating calls add_project then set_project_parts with base_month = last reading month", async () => {
+  it("creating calls add_project then set_project_parts, the monthly starting this month", async () => {
     renderNew();
     type("Nom", "Montre");
     type("Montant", "5000");
@@ -63,7 +64,7 @@ describe("ProjectSheet", () => {
       "set_project_parts",
       {
         profileId: "camille", projectProfileId: "camille", projectId: "p1",
-        parts: [{ account_id: "livret-a", base_amount: 1000, base_month: "2026-11", monthly: 200 }],
+        parts: [{ account_id: "livret-a", base_amount: 1000, base_month: todayLocalIso().slice(0, 7), monthly: 200 }],
       },
     ]);
   });
@@ -103,6 +104,42 @@ describe("ProjectSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalled());
     expect(invokeMock.mock.calls[0][1]).toMatchObject({ project: { label: "Voyage", month: null } });
+  });
+
+  it("drops a part on a deleted account from the rows", async () => {
+    const own = { ...cuisine, shared: false, id: "montre", label: "Montre" };
+    const parts = [
+      { project_profile_id: "camille", project_id: "montre", account_id: "gone", base_amount: 300, base_month: "2026-11", monthly: 50, modified_at: "" },
+      { project_profile_id: "camille", project_id: "montre", account_id: "livret-a", base_amount: 200, base_month: "2026-11", monthly: 0, modified_at: "" },
+    ];
+    const people = [{ ...camille(parts), projects: [own] }];
+    const view = projectsView(people, "2026-12-03");
+    const line = view.projects.find((l) => l.key === "camille:montre")!;
+    render(<ProjectSheet line={line} person={people[0]} people={people} split={view.people.camille} hasPartner={false} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getAllByRole("combobox", { name: "Compte" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(2));
+    expect(invokeMock.mock.calls[1][1].parts.map((p: { account_id: string }) => p.account_id)).toEqual(["livret-a"]);
+  });
+
+  it("after a failed parts save, retrying updates the created project instead of adding another", async () => {
+    let failParts = true;
+    invokeMock.mockImplementation(async (cmd: string, args: { project?: Project }) => {
+      if (cmd === "add_project") return { ...cuisine, id: "p1", ...args.project, shared: false };
+      if (cmd === "update_project") return { ...cuisine, id: "p1", ...args.project };
+      if (cmd === "set_project_parts" && failParts) throw new Error("réseau");
+      return [];
+    });
+    renderNew();
+    type("Nom", "Voyage");
+    type("Montant", "3000");
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    failParts = false;
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(invokeMock.mock.calls.filter((c) => c[0] === "set_project_parts")).toHaveLength(2));
+    expect(invokeMock.mock.calls.filter((c) => c[0] === "add_project")).toHaveLength(1);
+    expect(invokeMock.mock.calls.find((c) => c[0] === "update_project")![1]).toMatchObject({ profileId: "camille", projectId: "p1" });
   });
 
   it("offers « À deux » on a new project when there is a partner, and asks before deleting", async () => {

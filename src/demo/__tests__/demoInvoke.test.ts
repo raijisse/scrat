@@ -1096,6 +1096,23 @@ describe("démo : projets", () => {
       .rejects.toMatchObject({ status: 400 });
   });
 
+  it("un projet qui n'est plus commun libère l'argent de l'autre ; un compte supprimé emporte ses parts", async () => {
+    const invoke = withProjects();
+    const part = (account_id: string) => ({ account_id, base_amount: 500, base_month: "2026-11", monthly: 0 });
+    await invoke("set_project_parts", { profileId: "camille", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a")] });
+    await invoke("set_project_parts", { profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a")] });
+    await invoke("update_project", {
+      profileId: "camille", projectId: "p-apport", project: { label: "Apport maison", amount: 100_000, month: "2028-03", shared: false, keeps_value: true },
+    });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(sam.project_parts ?? []).toEqual([]);
+    const camilleData: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    expect(camilleData.project_parts).toHaveLength(1);
+    await invoke("delete_account", { profileId: "camille", accountId: "livret-a" });
+    const after: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    expect(after.project_parts ?? []).toEqual([]);
+  });
+
   it("supprimer un projet commun retire ses parts dans chaque profil", async () => {
     const invoke = withProjects();
     const part = { account_id: "livret-a", base_amount: 500, base_month: "2026-11", monthly: 0 };

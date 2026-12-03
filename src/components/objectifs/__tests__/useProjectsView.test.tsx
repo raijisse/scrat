@@ -56,6 +56,7 @@ describe("useProjectsView", () => {
     await waitFor(() => expect(result.current.view.projects.map((l) => l.key)).toEqual(["camille:voyage", "sam:cuisine"]));
     expect(result.current.selfId).toBe("camille");
     expect(result.current.isFoyer).toBe(false);
+    expect(result.current.incomplete).toBe(false);
     const cuisine = result.current.view.projects.find((l) => l.key === "sam:cuisine")!;
     expect(cuisine.saved).toBe(1_400);
     expect(cuisine.byPerson).toEqual({ sam: 1_000, camille: 400 });
@@ -68,6 +69,7 @@ describe("useProjectsView", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalled());
     expect(result.current.view.projects.map((l) => l.key)).toEqual(["camille:voyage"]);
     expect(result.current.view.people.camille.accounts["livret-a"].available).toBe(5_000);
+    expect(result.current.incomplete).toBe(true);
   });
 
   it("onlyReferenced: reads the partner only when own parts point to one of their projects", async () => {

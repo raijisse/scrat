@@ -193,6 +193,34 @@ describe("projectsView", () => {
     expect([line(v, "sam:soon").saved, line(v, "sam:someday").saved]).toEqual([1000, 500]);
   });
 
+  it("a month without an entry is neither late nor short, and the next entry catches up (spec §6)", () => {
+    // Livret 21 000 € saisi le 15/12/2026, réserve 20 000 €, montre 5 000 € : 1 000 € + 200 €/mois, pile pour août 2028.
+    const withReading = (date: string, balance: number) => {
+      const p = person("sam", {
+        balances: { la: balance }, reserve: 20000,
+        projects: [project("montre", 5000, "2028-08")],
+        parts: [{ ...part("sam", "montre", "la", 1000, 200), base_month: "2026-12" }],
+      });
+      return { ...p, entries: [{ id: "e", account_id: "la", date, contribution: 0, balance }] };
+    };
+    const dec = line(projectsView([withReading("2026-12-15", 21000)], "2026-12-20"), "sam:montre");
+    expect(dec).toMatchObject({ saved: 1000, arrival: "2028-08", late: false, needed: 200 });
+    const jan = line(projectsView([withReading("2026-12-15", 21000)], "2027-01-20"), "sam:montre");
+    expect(jan).toMatchObject({ saved: 1000, arrival: "2028-08", late: false, needed: 200 });
+    expect(projectsView([withReading("2026-12-15", 21000)], "2027-01-20").people.sam.shortfall.livrets).toBe(0);
+    const feb = line(projectsView([withReading("2027-02-03", 21400)], "2027-02-10"), "sam:montre");
+    expect(feb).toMatchObject({ saved: 1400, arrival: "2028-08", late: false });
+  });
+
+  it("ignores a partner's part on a project that is no longer shared", () => {
+    const v = projectsView([
+      person("camille", { balances: { la: 5000 }, projects: [project("cuisine", 10000, "2028-06")], parts: [part("camille", "cuisine", "la", 1000)] }),
+      person("sam", { balances: { la: 1000 }, parts: [part("camille", "cuisine", "la", 400)] }),
+    ], TODAY);
+    expect(line(v, "camille:cuisine")).toMatchObject({ saved: 1000, byPerson: { camille: 1000 } });
+    expect(v.people.sam.accounts.la).toEqual({ reserve: 0, parts: {}, available: 1000 });
+  });
+
   it("labels months with the year and rounds €/month up to 10", () => {
     expect(ymLabel("2028-12")).toBe("déc. 2028");
     expect(ymLabel("2027-06")).toBe("juin 2027");

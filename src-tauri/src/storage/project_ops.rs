@@ -5,7 +5,7 @@
 
 use super::model::{validate_profile_id, Project, ProjectPart, ProjectStatus, StorageError};
 use super::operations::{apply_op, Op};
-use super::store::{write_with, Store};
+use super::store::{write_with, Store, Uow};
 use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -118,18 +118,36 @@ pub fn add_project(store: &dyn Store, profile: &str, fields: ProjectFields) -> R
 }
 
 /// Remplace un projet, à sa place dans la liste. Son état (en cours ou
-/// terminé) ne change pas.
+/// terminé) ne change pas. Un projet qui n'est plus commun libère l'argent
+/// que les autres profils y avaient mis de côté.
 pub fn update_project(store: &dyn Store, profile: &str, id: &str, fields: ProjectFields) -> Result<Project, StorageError> {
     validate_profile_id(profile)?;
     let mut project = project_from(&fields, id)?;
     write_with(store, |uow| {
         let data = uow.data_mut(profile)?;
         let at = data.projects.iter().position(|p| p.id == id).ok_or_else(|| not_found(id))?;
+        let unshared = data.projects[at].shared && !project.shared;
         project.status = data.projects[at].status;
         project.done_at = data.projects[at].done_at;
         data.projects[at] = project.clone();
+        if unshared {
+            drop_parts(uow, profile, id, false)?;
+        }
         Ok(project)
     })
+}
+
+/// Retire, dans chaque profil (sauf le titulaire si `owner_too` est faux),
+/// les parts du projet `id` de `profile`.
+fn drop_parts(uow: &mut Uow<'_>, profile: &str, id: &str, owner_too: bool) -> Result<(), StorageError> {
+    let of_it = |x: &ProjectPart| x.project_profile_id == profile && x.project_id == id;
+    let ids: Vec<String> = uow.profiles()?.iter().map(|p| p.id.clone()).collect();
+    for pid in ids {
+        if (owner_too || pid != profile) && uow.data(&pid)?.project_parts.iter().any(of_it) {
+            uow.data_mut(&pid)?.project_parts.retain(|x| !of_it(x));
+        }
+    }
+    Ok(())
 }
 
 /// Retire un projet (abandonné, ou saisi par erreur), et, dans chaque
@@ -141,14 +159,7 @@ pub fn delete_project(store: &dyn Store, profile: &str, id: &str) -> Result<(), 
             return Err(not_found(id));
         }
         uow.data_mut(profile)?.projects.retain(|p| p.id != id);
-        let of_it = |x: &ProjectPart| x.project_profile_id == profile && x.project_id == id;
-        let ids: Vec<String> = uow.profiles()?.iter().map(|p| p.id.clone()).collect();
-        for pid in ids {
-            if uow.data(&pid)?.project_parts.iter().any(of_it) {
-                uow.data_mut(&pid)?.project_parts.retain(|x| !of_it(x));
-            }
-        }
-        Ok(())
+        drop_parts(uow, profile, id, true)
     })
 }
 
@@ -550,6 +561,35 @@ mod tests {
         assert_eq!(s.load_data("regis").unwrap().project_reserve, 0.0);
     }
 
+    fn unsharing_a_project_drops_the_other_profiles_parts(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let home = add_project(s, "regis", shared("Cuisine")).unwrap();
+        let trip = add_project(s, "eva", fields("Voyage", 3_000.0, "2027-05")).unwrap();
+        set_project_parts(s, "regis", "regis", &home.id, vec![part("livret-a", 1_000.0, "2026-11", 0.0)]).unwrap();
+        set_project_parts(s, "eva", "regis", &home.id, vec![part("livret-a", 300.0, "2026-11", 50.0)]).unwrap();
+        set_project_parts(s, "eva", "eva", &trip.id, vec![part("ldds", 200.0, "2026-11", 0.0)]).unwrap();
+        update_project(s, "regis", &home.id, fields("Cuisine", 10_000.0, "2028-06")).unwrap();
+        assert_eq!(parts_of(s, "regis"), [(home.id.clone(), "livret-a".into(), 1_000.0, 0.0)], "celles du titulaire restent");
+        assert_eq!(parts_of(s, "eva"), [(trip.id.clone(), "ldds".into(), 200.0, 0.0)], "celles de l'autre partent");
+    }
+
+    fn deleting_an_account_drops_its_parts(h: &dyn Harness) {
+        let s = h.store();
+        setup(s);
+        let trip = add_project(s, "eva", fields("Voyage", 3_000.0, "2027-05")).unwrap();
+        set_project_parts(
+            s,
+            "eva",
+            "eva",
+            &trip.id,
+            vec![part("livret-a", 500.0, "2026-11", 50.0), part("ldds", 200.0, "2026-11", 0.0)],
+        )
+        .unwrap();
+        ops::delete_account(s, "eva", "livret-a").unwrap();
+        assert_eq!(parts_of(s, "eva"), [(trip.id.clone(), "ldds".into(), 200.0, 0.0)]);
+    }
+
     macro_rules! on_both_backends {
         ($($name:ident),* $(,)?) => {
             mod json_backend {
@@ -572,5 +612,7 @@ mod tests {
         spending_a_shared_project_withdraws_on_both_profiles_and_marks_it_done,
         a_withdrawal_above_cash_writes_nothing,
         deleting_a_project_removes_its_parts_in_every_profile,
+        unsharing_a_project_drops_the_other_profiles_parts,
+        deleting_an_account_drops_its_parts,
     );
 }

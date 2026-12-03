@@ -183,6 +183,8 @@ interface Counted {
   accountId: string;
   planned: number;
   monthly: number;
+  /** « AAAA-MM » d'où court la mise de côté pas encore déclarée (dernière saisie, ou départ de la part). */
+  pendingFrom: string;
 }
 
 /** Tous les projets en cours des personnes données (soi, et l'autre pour
@@ -200,13 +202,20 @@ export function projectsView(people: PersonData[], today: string): ProjectsView 
       (a.project.month ?? "9999-99").localeCompare(b.project.month ?? "9999-99") || a.person - b.person || a.stored - b.stored,
   );
   const rank = new Map(active.map((a, i) => [a.key, i]));
+  const byKey = new Map(active.map((a) => [a.key, a.project]));
 
   const counted: Counted[] = people.flatMap((p, person) =>
     p.parts.flatMap((part) => {
       const key = projectKey(part.project_profile_id, part.project_id);
-      if (!rank.has(key) || !p.accounts.some((a) => a.id === part.account_id)) return [];
-      const planned = plannedPart(part, lastReadingDate(part.account_id, p.entries));
-      return [{ person, key, accountId: part.account_id, planned, monthly: part.monthly }];
+      const project = byKey.get(key);
+      if (!project || !p.accounts.some((a) => a.id === part.account_id)) return [];
+      // Le projet d'un autre ne compte que s'il est commun.
+      if (part.project_profile_id !== p.profileId && !project.shared) return [];
+      const last = lastReadingDate(part.account_id, p.entries);
+      const planned = plannedPart(part, last);
+      const lastMonth = last?.slice(0, 7) ?? part.base_month;
+      const pendingFrom = lastMonth > part.base_month ? lastMonth : part.base_month;
+      return [{ person, key, accountId: part.account_id, planned, monthly: part.monthly, pendingFrom }];
     }),
   );
 
@@ -243,13 +252,16 @@ export function projectsView(people: PersonData[], today: string): ProjectsView 
     }
     const saved = round2(Math.min(project.amount, Object.values(byPerson).reduce((t, x) => t + x, 0)));
     const monthly = round2(mine.reduce((t, c) => t + c.monthly, 0));
-    const missing = project.amount - saved;
+    // La mise de côté des mois pas encore saisis compte pour le rythme (pas
+    // de faux retard entre deux saisies), pas pour l'argent mis de côté.
+    const pending = mine.reduce((t, c) => t + c.monthly * monthsBetween(c.pendingFrom, cur), 0);
+    const missing = project.amount - Math.min(project.amount, saved + pending);
     const month = project.month;
     const left = month ? monthsBetween(cur, month) : 0;
     const needed = month && missing > 0 && left > 0 ? ceil10(missing / left) : null;
     const arrival = missing <= 0 ? cur : monthly > 0 ? addMonths(cur, Math.ceil(missing / monthly - 1e-9)) : null;
     const late = month != null && missing > 0 && (arrival == null || arrival > month);
-    const due = month != null ? month <= cur : missing <= 0;
+    const due = month != null ? month <= cur : saved >= project.amount;
     return { key, profileId, project, saved, byPerson, monthly, needed, arrival, late, due };
   });
 

@@ -34,6 +34,8 @@ export function useProjectsView(opts: {
   people: PersonData[];
   selfId: string;
   isFoyer: boolean;
+  /** Vue perso : un membre du foyer attendu n'est pas (encore) lu. */
+  incomplete: boolean;
   refresh: () => Promise<void>;
 } {
   const { scopeParts = [], households, profiles, reload } = useAppData();
@@ -71,5 +73,7 @@ export function useProjectsView(opts: {
     setVersion((v) => v + 1);
   }, [reload]);
 
-  return { view, people, selfId, isFoyer, refresh };
+  const incomplete = partners.some((id) => !memberData[id]);
+
+  return { view, people, selfId, isFoyer, incomplete, refresh };
 }
