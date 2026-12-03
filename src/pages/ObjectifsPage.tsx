@@ -5,6 +5,7 @@ import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeCon
 import { AnnualTargetCard } from "../components/AnnualTargetCard";
 import { FoyerGoalHead, GoalLines, ProfileGoalHead, type FoyerGoalLine } from "../components/objectifs/GoalHead";
 import { LongTermCard, type ProjectionCardMember } from "../components/objectifs/LongTermCard";
+import { ProjectsSection } from "../components/objectifs/ProjectsSection";
 import type { RateSetting } from "../components/objectifs/Hypotheses";
 import type { PaceRuleItem } from "../components/objectifs/PaceRules";
 import { useMemberData } from "../components/point/useMemberData";
@@ -190,6 +191,7 @@ export function ObjectifsPage() {
         now={now}
       />
       <AnnualTargetCard summary={summary} pace={pace} currency={currency} year={year} onChanged={() => void reload()} write={write} owner={owner} />
+      <ProjectsSection currency={currency} />
     </div>
   );
 }

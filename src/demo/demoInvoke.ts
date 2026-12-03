@@ -3,8 +3,10 @@ import type {
   Account, ConfirmedOccurrence, DailyPoint, DashboardData, DividendReceived, DueOccurrence, Entry, Household, InsuranceFields, Loan, LoanAdjustment,
   LoanFields, LoanInsurancePeriod, LoanTarget, Op, OpEffect, OperationRecord, PlanFields, PlanOccurrence, PlanOverrides, Portfolio,
   PortfolioLine, Position, Profile, Property, PropertyFacts, PropertyOwner, PropertyUsage, PropertySeen, PropertyUpdate, RecurringPlan, ReplacedStatement,
-  SearchResult, ShareLink, SimResult, Project, ProjectFields, Subscription, SubscriptionFields,
+  SearchResult, ShareLink, SimResult, Project, ProjectFields, ProjectPart, ProjectPartFields, Subscription, SubscriptionFields,
+  WatchItem, PriceAlert, MarketQuote,
 } from "../types";
+import { DEMO_PRICES, quoteOf, syntheticCandles } from "./market";
 import { ApiError } from "../api-error";
 import { todayLocalIso } from "../utils/dates";
 import { coverageStart, lastAnchorDate, round2, round6, statementDays } from "../utils/operations";
@@ -80,6 +82,11 @@ export interface DemoSeed {
   projects?: DemoProject[];
   /** Réserve de précaution de chaque profil. */
   reserves?: Record<string, number>;
+  /** Titres suivis et alertes de prix au démarrage (Marchés). */
+  watchlist?: (WatchItem & { profile_id: string })[];
+  price_alerts?: (PriceAlert & { profile_id: string })[];
+  /** Argent mis de côté au démarrage, dans le profil titulaire du compte. */
+  project_parts?: (ProjectPartFields & { profile_id: string; project_profile_id: string; project_id: string })[];
 }
 
 export interface DemoProject {
@@ -88,18 +95,44 @@ export interface DemoProject {
   fields: ProjectFields;
 }
 
-/** Comme project_ops.rs : nom saisi, montant au centime et positif, mois « AAAA-MM ». */
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Comme project_ops.rs : nom saisi, montant au centime et positif, mois
+ *  « AAAA-MM » ou aucun ; argent conservé par défaut. */
 function projectFrom(fields: ProjectFields, id: string): Project {
   const label = fields.label.trim();
   if (!label) throw invalid("Nom du projet manquant");
   if ([...label].length > 80) throw invalid("Nom du projet trop long ou illisible");
   const amount = round2(fields.amount);
   if (!Number.isFinite(fields.amount) || amount <= 0) throw invalid("Le montant doit être positif");
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(fields.month)) throw invalid("Mois du projet : AAAA-MM");
+  const month = fields.month ?? null;
+  if (month !== null && !MONTH.test(month)) throw invalid("Mois du projet : AAAA-MM");
   return {
-    id, label, amount, month: fields.month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? false,
-    modified_at: new Date().toISOString(),
+    id, label, amount, month, shared: fields.shared ?? false, keeps_value: fields.keeps_value ?? true,
+    status: "active", done_at: null, modified_at: new Date().toISOString(),
   };
+}
+
+/** Comme project_ops.rs::set_project_parts : montants au centime, positifs
+ *  ou nuls, mois « AAAA-MM », un compte une fois ; une part 0 / 0 n'est pas gardée. */
+function partsFrom(parts: ProjectPartFields[], projectProfileId: string, projectId: string): ProjectPart[] {
+  const seen = new Set<string>();
+  const out: ProjectPart[] = [];
+  for (const p of parts) {
+    if (seen.has(p.account_id)) throw invalid("Un compte apparaît deux fois");
+    seen.add(p.account_id);
+    const base = round2(p.base_amount);
+    const monthly = round2(p.monthly);
+    if (!Number.isFinite(p.base_amount) || base < 0) throw invalid("Montant mis de côté : positif ou nul");
+    if (!Number.isFinite(p.monthly) || monthly < 0) throw invalid("Mise de côté mensuelle : positive ou nulle");
+    if (!MONTH.test(p.base_month)) throw invalid("Mois de départ : AAAA-MM");
+    if (base === 0 && monthly === 0) continue;
+    out.push({
+      project_profile_id: projectProfileId, project_id: projectId, account_id: p.account_id,
+      base_amount: base, base_month: p.base_month, monthly, modified_at: new Date().toISOString(),
+    });
+  }
+  return out;
 }
 
 export interface DemoSubscription {
@@ -988,6 +1021,32 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   const planNotFound = (id: string) => new ApiError(404, `Versement programmé introuvable : « ${id} »`);
   const subscriptionNotFound = (id: string) => new ApiError(404, `Abonnement introuvable : « ${id} »`);
   const projectNotFound = (id: string) => new ApiError(404, `Projet introuvable : « ${id} »`);
+
+  // Marchés : le cours de référence d'un titre (celui d'une ligne détenue, sinon la table de la démo).
+  function anchorOf(ticker: string): number {
+    for (const d of Object.values(data)) {
+      for (const p of Object.values(d.portfolios ?? {})) {
+        const line = p.lines.find((l) => l.position.ticker === ticker && l.current_price != null);
+        if (line) return line.current_price!;
+      }
+    }
+    return DEMO_PRICES[ticker] ?? 100;
+  }
+  function cleanTicker(ticker: string): string {
+    const t = ticker.trim();
+    if (!t || [...t].length > 32 || /[\s/]/.test(t)) throw invalid("Ticker illisible");
+    return t;
+  }
+  function marketQuotesOf(d: DashboardData): Record<string, MarketQuote> {
+    const out: Record<string, MarketQuote> = {};
+    // Comme le cache de cours du serveur : les lignes détenues ont aussi leur cours du jour.
+    const tickers = [...(d.watchlist ?? []).map((w) => w.ticker), ...(d.price_alerts ?? []).map((a) => a.ticker), ...d.positions.map((p) => p.ticker)];
+    for (const t of tickers) {
+      const q = quoteOf(syntheticCandles(t, anchorOf(t), today()));
+      if (q) out[t] = q;
+    }
+    return out;
+  }
   const occurrencesOf = (pid: string) => (occurrences[pid] ??= []);
 
   function planFrom(d: DashboardData, f: PlanFields, id: string): RecurringPlan {
@@ -1380,6 +1439,11 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   for (const p of seed.projects ?? []) {
     (profileData(p.profile_id).projects ??= []).push(projectFrom(p.fields, p.id));
   }
+  for (const { profile_id, ...w } of seed.watchlist ?? []) (profileData(profile_id).watchlist ??= []).push(w);
+  for (const { profile_id, ...a } of seed.price_alerts ?? []) (profileData(profile_id).price_alerts ??= []).push(a);
+  for (const { profile_id, project_profile_id, project_id, ...fields } of seed.project_parts ?? []) {
+    (profileData(profile_id).project_parts ??= []).push(...partsFrom([fields], project_profile_id, project_id));
+  }
   for (const [profile, amount] of Object.entries(seed.reserves ?? {})) profileData(profile).project_reserve = amount;
   for (const s of seed.plans ?? []) {
     const t = today();
@@ -1440,7 +1504,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const net_worth = { ...d.net_worth, latent_exit_tax: accountsTax + propertiesExitTax(d) };
       // Comme le serveur : un dividende n'est connu qu'une fois sa date passée.
       const dividends_received = d.dividends_received.filter((x) => x.date <= today());
-      return clone({ ...d, ...taxes, net_worth, dividends_received, plans: d.plans ?? [], due_occurrences: dueOf(pid), households });
+      return clone({
+        ...d, ...taxes, net_worth, dividends_received, plans: d.plans ?? [], due_occurrences: dueOf(pid), households,
+        market_quotes: marketQuotesOf(d),
+      });
     },
     get_badges: () => clone(cur().badges ?? {}),
     unlock_badge: () => false,
@@ -1568,6 +1635,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.accounts = d.accounts.filter((a) => a.id !== accountId);
       d.entries = d.entries.filter((e) => e.account_id !== accountId);
       d.positions = d.positions.filter((p) => p.account_id !== accountId);
+      if (d.project_parts) d.project_parts = d.project_parts.filter((p) => p.account_id !== accountId);
       d.projection.per_account = d.projection.per_account.filter((p) => p.account_id !== accountId);
       d.snapshots = d.snapshots.filter((s) => s.account_id !== accountId);
       d.envelope_summaries = d.envelope_summaries.filter((s) => s.account_id !== accountId);
@@ -1878,6 +1946,46 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       d.ticker_zones = next;
       return true;
     },
+    // --- Marchés (market_ops.rs, candles.rs)
+    follow_stock: ({ profileId, ticker, label }) => {
+      const d = profileData(profileId || current);
+      const t = cleanTicker(ticker);
+      const l = label.trim();
+      if (!l || [...l].length > 80) throw invalid("Nom du titre manquant ou trop long");
+      const list = (d.watchlist ??= []);
+      if (list.some((w) => w.ticker === t)) throw conflict("Déjà suivi");
+      if (list.length >= 20) throw conflict("20 titres suivis au plus");
+      const item: WatchItem = { ticker: t, label: l, added_at: today(), modified_at: new Date().toISOString() };
+      list.push(item);
+      return clone(item);
+    },
+    unfollow_stock: ({ profileId, ticker }) => {
+      const d = profileData(profileId || current);
+      const list = d.watchlist ?? [];
+      if (!list.some((w) => w.ticker === ticker)) throw new ApiError(404, `Titre non suivi : « ${ticker} »`);
+      d.watchlist = list.filter((w) => w.ticker !== ticker);
+      if (!d.positions.some((p) => p.ticker === ticker && p.shares > 0)) d.price_alerts = (d.price_alerts ?? []).filter((a) => a.ticker !== ticker);
+      return true;
+    },
+    set_price_alert: ({ profileId, ticker, direction, price }) => {
+      const d = profileData(profileId || current);
+      const t = cleanTicker(ticker);
+      const rounded = Math.round(price * 10_000) / 10_000;
+      if (!Number.isFinite(rounded) || rounded <= 0) throw invalid("Le seuil doit être positif");
+      const alert: PriceAlert = { ticker: t, direction, price: rounded, modified_at: new Date().toISOString() };
+      const list = (d.price_alerts ??= []);
+      const at = list.findIndex((a) => a.ticker === t);
+      if (at >= 0) list[at] = alert;
+      else list.push(alert);
+      return clone(alert);
+    },
+    delete_price_alert: ({ profileId, ticker }) => {
+      const d = profileData(profileId || current);
+      if (!(d.price_alerts ?? []).some((a) => a.ticker === ticker)) throw new ApiError(404, `Pas d'alerte sur « ${ticker} »`);
+      d.price_alerts = d.price_alerts!.filter((a) => a.ticker !== ticker);
+      return true;
+    },
+    get_candles: ({ ticker }) => ({ ticker, currency: "EUR", candles: syntheticCandles(ticker, anchorOf(ticker), today()) }),
     // --- projets et réserve (project_ops.rs)
     add_project: ({ profileId, project }) => {
       const created = projectFrom(project, newId());
@@ -1889,14 +1997,60 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const at = list.findIndex((p) => p.id === projectId);
       const next = projectFrom(project, projectId);
       if (at < 0) throw projectNotFound(projectId);
-      list[at] = next;
-      return clone(next);
+      const pid = profileId || current;
+      // Plus commun : l'argent que l'autre y avait mis de côté est libéré.
+      if (list[at].shared && !next.shared) {
+        for (const [other, od] of Object.entries(data)) {
+          if (other !== pid && od.project_parts) {
+            od.project_parts = od.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
+          }
+        }
+      }
+      list[at] = { ...next, status: list[at].status, done_at: list[at].done_at };
+      return clone(list[at]);
     },
     delete_project: ({ profileId, projectId }) => {
-      const d = profileData(profileId || current);
+      const pid = profileId || current;
+      const d = profileData(pid);
       if (!(d.projects ?? []).some((p) => p.id === projectId)) throw projectNotFound(projectId);
       d.projects = d.projects!.filter((p) => p.id !== projectId);
+      for (const other of Object.values(data)) {
+        if (other.project_parts) {
+          other.project_parts = other.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
+        }
+      }
       return true;
+    },
+    set_project_parts: ({ profileId, projectProfileId, projectId, parts }) => {
+      const pid = profileId || current;
+      const d = profileData(pid);
+      const stored = partsFrom(parts, projectProfileId, projectId);
+      const project = (data[projectProfileId]?.projects ?? []).find((p) => p.id === projectId);
+      if (!project) throw projectNotFound(projectId);
+      if (project.status !== "active") throw invalid("Projet terminé");
+      if (projectProfileId !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+      const unknown = stored.find((p) => !d.accounts.some((a) => a.id === p.account_id));
+      if (unknown) throw new ApiError(404, `Compte introuvable : « ${unknown.account_id} »`);
+      d.project_parts = [
+        ...(d.project_parts ?? []).filter((x) => !(x.project_profile_id === projectProfileId && x.project_id === projectId)),
+        ...stored,
+      ];
+      return clone(stored);
+    },
+    finish_project: ({ profileId, projectId, request }) => {
+      const pid = profileId || current;
+      if (!request.spent && request.withdrawals.length > 0) throw invalid("Rien à retirer : l'argent est conservé");
+      return clone(atomically(() => {
+        const project = (profileData(pid).projects ?? []).find((p) => p.id === projectId);
+        if (!project) throw projectNotFound(projectId);
+        if (project.status !== "active") throw invalid("Projet déjà terminé");
+        for (const w of request.withdrawals) {
+          if (w.profile_id !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+          applyOp(w.profile_id, { kind: "withdrawal", account_id: w.account_id, date: request.date, amount: w.amount }, newId());
+        }
+        Object.assign(project, { status: "done", done_at: request.date, modified_at: new Date().toISOString() });
+        return project;
+      }));
     },
     set_project_reserve: ({ profileId, amount }) => {
       const value = round2(amount);

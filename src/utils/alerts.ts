@@ -1,5 +1,4 @@
 import type { Account, DashboardData, EnvelopeSummary, Profile } from "../types";
-import { computeReviewState } from "./accountRecency";
 import { fmtPct } from "./format";
 import { fmtSince } from "./perfDisplay";
 import type { RichText } from "./richText";
@@ -10,6 +9,9 @@ import { ctoLatentLosses, realizedByAccount } from "./realized";
 import { taxGroups } from "./foyerFiscal";
 import { taxFreeWithdrawal } from "./avAllowance";
 import { accountPath, foyerFieldPath } from "../components/shell/routes";
+import type { ProjectsView } from "./projects";
+import type { PriceAlert } from "../types";
+import { alertHit } from "./market";
 
 /**
  * Moteur « À surveiller » : quelques règles déterministes sur les données déjà
@@ -36,7 +38,15 @@ export interface Insight {
    *  nommé (« ceiling-full:eva:livret-a »). Absente pour une action attendue
    *  (PER, relevés) : elle reste jusqu'à ce que l'action soit faite. */
   seenKey?: string;
+  /** « N infos à compléter » : chaque info, avec le champ qu'elle ouvre. */
+  items?: { id: string; title: RichText; href: string }[];
+  /** Alerte qui en regroupe plusieurs : vue quand chacune de ces clés l'est
+   *  (une par info et par personne, les mêmes en vue perso et en foyer). */
+  seenKeys?: string[];
 }
+
+/** Ouvre la feuille « À compléter » de l'accueil. */
+export const TODO_HREF = "/?a-completer";
 
 export interface InsightOptions {
   /** Date du jour « AAAA-MM-JJ ». */
@@ -50,6 +60,14 @@ export interface InsightOptions {
   /** Profil affiché hors foyer (ids non préfixés) : son foyer fiscal fixe
    *  l'abattement d'assurance-vie annoncé. */
   profileId?: string;
+  /** Projets du périmètre : ce qui manque à la réserve et aux parts, et les
+   *  projets arrivés à leur date. */
+  projects?: ProjectsView;
+  /** Marchés : les alertes de prix des personnes du périmètre et les cours du moment. */
+  market?: {
+    alerts: (PriceAlert & { profileId: string; label: string; currency?: string })[];
+    prices: Record<string, number>;
+  };
 }
 
 type Data = Pick<
@@ -201,8 +219,35 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   const deductible: RichText = ["Déductible du revenu imposable"];
   // En foyer, chaque profil apporte le même statut de foyer : un seul élément.
   const households = [...new Map(data.ceiling_status.map((c) => [c.household_id, c])).values()];
+  // Pas de rappel à qui verse déjà : un versement programmé actif sur ses PER,
+  // ou un versement il y a moins de 3 mois (tri de « À surveiller », R1).
+  const perAccounts = (owners: string[] | null) =>
+    data.accounts.filter((a) => a.envelope_type === "per" && (owners == null || owners.includes(ownerOf(a.id) || self)));
+  const lastPayment = (accs: Account[]) =>
+    data.entries.reduce<string | null>(
+      (last, e) => (e.contribution > 0 && accs.some((a) => a.id === e.account_id) && (last == null || e.date > last) ? e.date : last),
+      null,
+    );
+  const activePlan = (accs: Account[]) =>
+    (data.plans ?? []).some(
+      (p) => accs.some((a) => a.id === p.account_id) && !p.paused && p.start_date <= today && (!p.end_date || p.end_date >= today),
+    );
+  const quietPer = (accs: Account[]) => {
+    const last = lastPayment(accs);
+    return !activePlan(accs) && (last == null || addMonths(last, 3) <= today);
+  };
+  // « Vu » du rappel : il revient chaque trimestre. La clé ne dépend que de la
+  // date, pas des PER visibles : la même en vue perso et en foyer.
+  const perSituation = () => `#${year}#Q${Math.floor((+today.slice(5, 7) - 1) / 3) + 1}`;
+  const seenAt = (kind: string, subject: string, suffix: string) => {
+    const k = seen(kind, subject).seenKey;
+    return k ? { seenKey: `${k}${suffix}` } : {};
+  };
   let perShown = false;
   for (const cs of hasPer ? households : []) {
+    const own = perAccounts(cs.per_declarant.map((d) => d.profile_id));
+    const scope = own.length > 0 ? own : perAccounts(null);
+    if (!quietPer(scope)) continue;
     const remaining = cs.mutualized && cs.pool_remaining != null
       ? cs.pool_remaining
       : cs.per_declarant.reduce<number | null>((t, d) => (d.remaining == null ? t : (t ?? 0) + d.remaining), null);
@@ -227,13 +272,14 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: estimated ? [...atStake, " · plafond estimé"] : atStake,
       href: "/fiscalite",
       rank: 20,
+      ...seenAt("per-remaining", cs.household_id, perSituation()),
     });
   }
   // Plafond non renseigné : on ne l'invente pas, on rappelle l'échéance.
   // Plus rien de déductible quand tous les titulaires d'un PER ont 70 ans.
   const perOwners = [...new Set(data.accounts.filter((a) => a.envelope_type === "per").map((a) => ownerOf(a.id) || self))];
   const perOpen = perOwners.some((o) => !perDeductionClosed(profiles.find((p) => p.id === o)?.birth_year, +year));
-  if (hasPer && perOpen && !perShown && yearEndSoon) {
+  if (hasPer && perOpen && !perShown && yearEndSoon && quietPer(perAccounts(null))) {
     out.push({
       id: "per-deadline",
       tone: "info",
@@ -242,12 +288,13 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: commonTmi ? [{ money: 1000 * commonTmi }, " d'impôt en moins pour ", { money: 1000 }, " versés"] : deductible,
       href: "/fiscalite",
       rank: 20,
+      ...seenAt("per-deadline", "per", perSituation()),
     });
   }
 
   // 2 bis · Avis d'impôt reçu (dès le 23 juillet, avis en ligne fin juillet) :
   //     reporter le plafond PER de l'année, pour qui le suit sans l'avoir
-  //     de cette année. Une action : pas de « vu », reste jusqu'à la saisie.
+  //     de cette année. Vu : revient l'année suivante s'il manque encore.
   const yearNum = +year;
   const birthOf = (id: string) => profiles.find((p) => p.id === id)?.birth_year;
   if (hasPer && today >= `${year}-07-23`) {
@@ -268,6 +315,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         body: h.declarants.length > 1 && names.length ? [listFr(names)] : [],
         href: foyerFieldPath("plafond", stale[0].profile_id),
         rank: 25,
+        ...seenAt("per-notice", h.id, `#${year}`),
       });
     }
   }
@@ -279,34 +327,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     out.push({ ...lossInsight, rank: 26, ...seen(`cto-latent-loss-${year}`, lossInsight.accountId) });
   }
 
-  // 3 · Comptes saisis à la main sans relevé depuis plus de deux mois. Les
-  //     comptes à positions cotées se valorisent seuls : exclus.
-  const review = computeReviewState(data.accounts, data.entries, data.positions, new Date(`${today}T12:00:00`));
-  const stale = review.perAccount.filter((r) => !r.hasLivePositions && isStaleReading(r.lastEntryDate, today));
-  if (stale.length === 1) {
-    const r = stale[0];
-    const months = Math.floor(daysBetween(r.lastEntryDate!, today) / 30.44);
-    out.push({
-      id: `stale:${r.accountId}`,
-      tone: "warn",
-      icon: "refresh",
-      title: [`${name(r.accountId, r.accountId)} : dernier solde il y a ${months} mois`],
-      body: [],
-      href: "/point",
-      rank: 30,
-    });
-  } else if (stale.length > 1) {
-    out.push({
-      id: "stale:many",
-      tone: "warn",
-      icon: "refresh",
-      // « soldes » : le mot de la carte du point, juste au-dessus sur l'accueil.
-      title: [`${stale.length} soldes datent de plus de 2 mois`],
-      body: [listFr(stale.map((r) => name(r.accountId, r.accountId)))],
-      href: "/point",
-      rank: 30,
-    });
-  }
+  // 3 · (retiré le 03/12/2026) Les soldes anciens : « Faire le point » s'en
+  //     charge, avec son compteur et sa carte sur l'accueil.
 
   // 4 · Plafond cumulé PEA + PEA-PME, par titulaire, dès qu'un PEA-PME existe.
   const peaLike = data.envelope_summaries.filter((e) => e.envelope_type === "pea" || e.envelope_type === "pea_pme");
@@ -332,7 +354,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     });
   }
 
-  // 5 · Échéances fiscales : PEA 5 ans, assurance-vie 8 ans — dans les 12 mois
+  // 5 · Échéances fiscales : PEA 5 ans, assurance-vie 8 ans — dans les 3 mois
   //     (information) ou atteintes il y a moins de trois mois (« ok »). La date
   //     va dans le titre ; une date passée ne change plus rien : retirée.
   for (const m of data.maturities) {
@@ -343,7 +365,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const pea = m.envelope_type === "pea" || m.envelope_type === "pea_pme";
     // L'abattement AV est celui du foyer fiscal du titulaire (9 200 € en couple).
     const allowance = avAllowanceOf(data.households, ownerOf(m.account_id) || opts.profileId);
-    if (!m.matured && m.months_remaining != null && m.months_remaining <= 12) {
+    if (!m.matured && m.months_remaining != null && m.months_remaining <= 3) {
       out.push({
         id: `maturity-soon:${m.account_id}`,
         tone: "info",
@@ -372,8 +394,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     }
   }
 
-  // 6 · Livret presque plein (≥ 90 %) : la marge, et la date de remplissage
-  //     au rythme des versements quand il est connu.
+  // 6 · Livret presque plein (≥ 90 %) et plein dans les 3 mois au rythme des
+  //     versements : la marge et la date de remplissage. Sans rythme : rien.
   const paced = withPlans(data.projection, data.plans ?? [], today, data.positions).projection;
   // Comparé à l'arrondi affiché : 89,999 % se lit « 90 % » partout ailleurs.
   for (const e of capped.filter((x) => Math.round(x.pct) >= NEAR_FULL_PCT && x.pct < 100 && x.basis === "balance")) {
@@ -381,8 +403,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     // rythme que la fiche du compte : ses plans actifs, sinon le rythme moyen.
     const proj = paced?.per_account.find((p) => p.account_id === e.account_id);
     const pace = proj ? proj.monthly_avg_contribution + Math.max(0, proj.monthly_avg_gain ?? 0) : 0;
-    const body: RichText = ["Reste ", { money: e.remaining }];
-    if (pace > 0) body.push(` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}`);
+    if (!(pace > 0) || Math.ceil(e.remaining / pace) > 3) continue;
+    const body: RichText = ["Reste ", { money: e.remaining }, ` · plein vers ${monthLabel(addMonths(today, Math.ceil(e.remaining / pace)))}`];
     out.push({
       id: `ceiling-near:${e.account_id}`,
       tone: "info",
@@ -419,16 +441,16 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     }
   }
 
-  // 8 · À compléter : ce qui manque au calcul fiscal, une alerte par trou,
-  //     qui ouvre le champ. Des actions : pas de « vu ».
+  // 8 · À compléter : ce qui manque au calcul fiscal. Une seule alerte « N infos
+  //     à compléter » qui ouvre la liste ; une seule info garde son alerte et
+  //     ouvre le champ. Vue, elle ne revient que pour une info qui manque en plus.
+  const todos: { id: string; title: RichText; href: string; body: RichText; rank: number }[] = [];
   const valueOf = (id: string) =>
     data.projection?.per_account.find((p) => p.account_id === id)?.current_balance ?? byId.get(id)?.initial_balance ?? 0;
   for (const a of data.accounts) {
     if (!versedUnknown(a, data.entries, valueOf(a.id))) continue;
-    out.push({
+    todos.push({
       id: `todo-versed:${a.id}`,
-      tone: "warn",
-      icon: "pencil",
       title: [`${name(a.id, a.label)} : total versé à compléter`],
       body: [],
       href: accountPath(a.id, { action: "modifier", champ: "verse" }),
@@ -443,29 +465,94 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   const tmiMissing = [...exits.values()].some((e) => !e.estimated && e.reason === "tmi");
   const incomplete = [...new Map(data.tax_savings.map((t) => [t.household_id, t])).values()].filter((t) => !t.complete);
   if (tmiMissing || (hasPer && incomplete.length > 0)) {
-    out.push({
-      id: "todo-income",
-      tone: "warn",
-      icon: "pencil",
-      title: ["Foyer fiscal : revenus à compléter"],
-      body: ["TMI inconnue"],
-      href: foyerFieldPath("revenus"),
-      rank: 41,
-    });
+    todos.push({ id: "todo-income", title: ["Foyer fiscal : revenus à compléter"], body: ["TMI inconnue"], href: foyerFieldPath("revenus"), rank: 41 });
   }
   // Date d'ouverture : PEA, PEA-PME, assurance-vie (échéances), PEE (blocage).
   const undated = new Set(data.maturities.filter((m) => m.needs_opening_date).map((m) => m.account_id));
   for (const a of data.accounts) {
     const pee = a.envelope_type === "pee" && !a.opening_date;
     if (!undated.has(a.id) && !pee) continue;
-    out.push({
+    todos.push({
       id: `todo-opening:${a.id}`,
-      tone: "warn",
-      icon: "pencil",
       title: [`${name(a.id, a.label)} : ${pee ? "date d'adhésion" : "date d'ouverture"} à compléter`],
       body: [],
       href: accountPath(a.id, { action: "modifier", champ: "ouverture" }),
       rank: 42,
+    });
+  }
+  // Une clé par info et par personne (« todo:sam:opening:pea »), la même en vue
+  // perso et en foyer : le groupe est vu quand chacune l'est.
+  const todoKeyOf = (id: string) => {
+    const [kind, subject = "foyer"] = id.replace(/^todo-/, "").split(/:(.*)/s);
+    const owner = ownerOf(subject) || self;
+    const local = ownerOf(subject) ? subject.slice(subject.indexOf(":") + 1) : subject;
+    return owner ? `todo:${owner}:${kind}:${local}` : undefined;
+  };
+  const todoKeys = todos.map((x) => todoKeyOf(x.id)).filter((k): k is string => k != null);
+  if (todos.length === 1) {
+    out.push({ ...todos[0], tone: "warn", icon: "pencil", ...(todoKeys[0] ? { seenKey: todoKeys[0] } : {}) });
+  } else if (todos.length > 1) {
+    out.push({
+      id: "todo",
+      tone: "warn",
+      icon: "pencil",
+      title: [`${todos.length} infos à compléter`],
+      body: [],
+      href: TODO_HREF,
+      rank: 40,
+      items: todos.map(({ id, title, href }) => ({ id, title, href })),
+      ...(todoKeys.length === todos.length ? { seenKeys: todoKeys } : {}),
+    });
+  }
+
+  // Projets : ce qui manque (l'argent déclaré a baissé), jusqu'à ce que ce
+  // soit réglé ; en vue perso, seulement la personne affichée.
+  if (opts.projects) {
+    const foyer = data.accounts.some((a) => ownerOf(a.id) !== "");
+    for (const [pid, s] of Object.entries(opts.projects.people)) {
+      if (!foyer && pid !== self) continue;
+      const who = profiles.find((p) => p.id === pid);
+      const short = (key: string, title: string, missing: number, body: string) =>
+        out.push({
+          id: `projects-short:${pid}:${key}`, tone: "warn", icon: "alert", title: [`${title} : il manque `, { money: missing }],
+          body: [body], href: "/objectifs", rank: 15,
+          // Vue, elle ne revient qu'une fois le manque comblé puis revenu : le
+          // montant bouge chaque jour avec les cours (comptes à lignes).
+          ...seen("projects-short", `${pid}:${key}`),
+        });
+      if (s.shortfall.livrets >= 1) short("livrets", foyer && who ? `Livrets ${ofName(who.name)}` : "Livrets", s.shortfall.livrets, "Réserve et projets");
+      for (const [acc, missing] of Object.entries(s.shortfall.byAccount)) {
+        if (missing < 1) continue;
+        const id = foyer ? `${pid}:${acc}` : acc;
+        short(acc, name(id, acc), missing, "Projets");
+      }
+    }
+    for (const l of opts.projects.projects.filter((x) => x.due)) {
+      out.push({
+        id: `project-due:${l.key}`, tone: "info", icon: "check", title: [`${l.project.label} : c'est fait ?`],
+        body: [{ money: l.saved }, " / ", { money: l.project.amount }], href: "/objectifs", rank: 15,
+        ...seen("project-due", l.key),
+      });
+    }
+  }
+
+  // Marchés : un seuil atteint. Vu, il revient si le seuil change, ou une fois
+  // repassé de l'autre côté (la clé est oubliée quand l'alerte n'est plus atteinte).
+  for (const a of opts.market?.alerts ?? []) {
+    const price = opts.market!.prices[a.ticker];
+    if (price == null || !alertHit(a, price)) continue;
+    out.push({
+      id: `price-alert:${a.profileId}:${a.ticker}`,
+      tone: "warn",
+      icon: "alert",
+      title: [`${a.label} ${a.direction === "below" ? "sous" : "au-dessus de"} `, { money: a.price, decimals: 2, ...(a.currency ? { currency: a.currency } : {}) }],
+      body: [
+        { money: price, decimals: 2, ...(a.currency ? { currency: a.currency } : {}) },
+        ` · ${fmtPct(((price - a.price) / a.price) * 100, { signed: true, decimals: 1 })}`,
+      ],
+      href: `/marches/${encodeURIComponent(a.ticker)}`,
+      rank: 12,
+      seenKey: `price-alert:${a.profileId}:${a.ticker}#${a.direction}${a.price}`,
     });
   }
 
@@ -513,7 +600,8 @@ export function seenKeyOwner(key: string): string {
 
 /** Sans les alertes de situation déjà vues ; les actions attendues restent. */
 export function unseenInsights(items: Insight[], seen: ReadonlySet<string>): Insight[] {
-  return seen.size === 0 ? items : items.filter((i) => !i.seenKey || !seen.has(i.seenKey));
+  if (seen.size === 0) return items;
+  return items.filter((i) => !(i.seenKey && seen.has(i.seenKey)) && !(i.seenKeys?.length && i.seenKeys.every((k) => seen.has(k))));
 }
 
 /**
@@ -523,9 +611,12 @@ export function unseenInsights(items: Insight[], seen: ReadonlySet<string>): Ins
  * complète, sans limite.
  */
 export function endedSeenKeys(seen: Iterable<string>, items: Insight[], loadedProfiles: readonly string[]): string[] {
-  const live = new Set(items.map((i) => i.seenKey).filter(Boolean));
+  const live = new Set(items.flatMap((i) => [i.seenKey, ...(i.seenKeys ?? [])]).filter(Boolean));
   const loaded = new Set(loadedProfiles);
-  return [...seen].filter((k) => !live.has(k) && loaded.has(seenKeyOwner(k)));
+  // Le rappel PER porte son trimestre : il expire seul. Une vue qui le cache
+  // (le versement de l'autre en foyer) ne doit pas oublier qu'il a été vu.
+  const dated = (k: string) => k.startsWith("per-remaining:") || k.startsWith("per-deadline:");
+  return [...seen].filter((k) => !live.has(k) && !dated(k) && loaded.has(seenKeyOwner(k)));
 }
 
 /** Les plafonds d'un compte, pour une jauge (helper partagé avec les pages). */

@@ -55,7 +55,7 @@ describe("Sidebar", () => {
     const { container } = renderAt("/");
     const nav = screen.getByRole("navigation", { name: "Navigation principale" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Accueil", "Faire le point", "Patrimoine", "Fiscalité & foyer", "Objectifs", "Abonnements",
+      "Accueil", "Faire le point", "Patrimoine", "Marchés", "Objectifs", "Fiscalité & foyer", "Abonnements",
     ]);
     expect(screen.getByRole("link", { name: "Réglages" })).toHaveAttribute("href", "/reglages");
     expect(container.querySelector(".num")).toBeNull();
@@ -67,7 +67,7 @@ describe("Sidebar", () => {
       renderAt("/");
       const nav = screen.getByRole("navigation", { name: "Navigation principale" });
       expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
-        "Accueil", "Patrimoine", "Fiscalité & foyer", "Objectifs", "Abonnements",
+        "Accueil", "Patrimoine", "Marchés", "Objectifs", "Fiscalité & foyer", "Abonnements",
       ]);
     } finally {
       setAccess(OWNER_ACCESS);

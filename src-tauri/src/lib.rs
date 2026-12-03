@@ -2,6 +2,7 @@ pub mod aggregation;
 pub mod allocation;
 pub mod backup;
 pub mod benchmark;
+pub mod candles;
 pub mod cli;
 pub mod commands;
 pub mod ctx;
@@ -44,6 +45,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|_app| {
+            open_main_window(_app)?;
             // Native "Serveur…" menu entry (desktop only): opens the server connection
             // settings on the front end via the `open-server-settings` event. Rebuilds
             // the standard macOS app menu (About/Services/Hide/Quit), Edit menu
@@ -108,6 +110,50 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// The main window, built here rather than by the config (`"create": false`) so
+/// that it can accept downloads: without a download handler WKWebView cancels
+/// every `<a download>` (Exporter, Modèle CSV) and nothing happens. Files land
+/// in ~/Downloads (wry's default, never overwriting) and Finder shows the file
+/// once it is written — macOS does not report the final path, so it is kept
+/// from the request.
+#[cfg(feature = "tauri-app")]
+fn open_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+    use tauri::webview::DownloadEvent;
+
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .ok_or("no \"main\" window in tauri.conf.json")?;
+    let pending: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .on_download(move |_webview, event| {
+            match event {
+                DownloadEvent::Requested { destination, .. } => {
+                    *pending.lock().unwrap() = Some(destination.clone());
+                }
+                DownloadEvent::Finished { success, .. } => {
+                    let saved = pending.lock().unwrap().take();
+                    #[cfg(desktop)]
+                    if let (true, Some(path)) = (success, saved) {
+                        let _ = tauri_plugin_opener::reveal_item_in_dir(path);
+                    }
+                    #[cfg(not(desktop))]
+                    let _ = (success, saved);
+                }
+                _ => {}
+            }
+            true
+        })
+        .build()?;
+    Ok(())
 }
 
 /// Two-finger swipe right / left on the trackpad = back / forward, as in Safari.

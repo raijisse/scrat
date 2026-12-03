@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createDemoInvoke, type DemoSeed } from "../demoInvoke";
-import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS } from "../seed";
+import { DEMO_APARTMENT, DEMO_LOANS, DEMO_PLANS, DEMO_PROFILES, DEMO_PROPERTIES, DEMO_SUBSCRIPTIONS, demoMarket, demoProjects } from "../seed";
 import { WEB_COMMANDS } from "../../command-map";
 import type {
   ConfirmedOccurrence, DashboardData, Entry, LoanAdjustment, OperationRecord, PlanFields, Position, Profile, PropertyOwners,
-  Project, PropertySeen, RecurringPlan, Subscription,
+  Project, ProjectPart, PropertySeen, RecurringPlan, Subscription,
 } from "../../types";
 import { loanView } from "../../utils/loans";
 import { round2 } from "../../utils/operations";
@@ -460,6 +460,9 @@ describe("démo : couverture des commandes", () => {
     const car: Project = await invoke("add_project", {
       project: { label: "Voiture", amount: 15_000, month: "2027-09", shared: false, keeps_value: false },
     });
+    const trip: Project = await invoke("add_project", {
+      project: { label: "Voyage", amount: 3_000, month: null, shared: false, keeps_value: true },
+    });
     const box: Subscription = await invoke("add_subscription", {
       subscription: { label: "Box", amount: 39.99, every_months: 1, debit_date: TODAY, shared: true },
     });
@@ -542,6 +545,16 @@ describe("démo : couverture des commandes", () => {
       update_project: { projectId: car.id, project: { label: "Voiture", amount: 18_000, month: "2027-10", shared: false, keeps_value: false } },
       delete_project: { projectId: car.id },
       set_project_reserve: { amount: 5_000 },
+      set_project_parts: {
+        projectProfileId: "camille", projectId: trip.id,
+        parts: [{ account_id: "livret-a", base_amount: 100, base_month: "2026-11", monthly: 0 }],
+      },
+      finish_project: { projectId: trip.id, request: { spent: false, date: TODAY, withdrawals: [] } },
+      follow_stock: { ticker: "SU.PA", label: "Schneider Electric" },
+      set_price_alert: { ticker: "SU.PA", direction: "below", price: 225 },
+      delete_price_alert: { ticker: "SU.PA" },
+      unfollow_stock: { ticker: "SU.PA" },
+      get_candles: { ticker: "SU.PA" },
       set_household: { household: hh },
       delete_household: { householdId: hh.id },
       simulate_per_contribution: { householdId: hh.id, extra: 100 },
@@ -1034,5 +1047,158 @@ describe("démo : projets", () => {
     const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
     expect(sam.projects!.some((p) => p.label === "Vélo cargo")).toBe(false);
     expect(sam.project_reserve).toBe(2_500);
+  });
+
+  it("un projet sans date est conservé par défaut et garde son état une fois terminé", async () => {
+    const invoke = withProjects();
+    const trip: Project = await invoke("add_project", { profileId: "sam", project: { label: "Voyage", amount: 3_000, month: null, shared: false } as never });
+    expect([trip.month, trip.keeps_value, trip.status, trip.done_at]).toEqual([null, true, "active", null]);
+    await invoke("finish_project", { profileId: "sam", projectId: trip.id, request: { spent: false, date: TODAY, withdrawals: [] } });
+    const edited: Project = await invoke("update_project", {
+      profileId: "sam", projectId: trip.id, project: { label: "Voyage Japon", amount: 3_500, month: "2027-04", shared: false, keeps_value: true },
+    });
+    expect([edited.status, edited.done_at]).toEqual(["done", TODAY]);
+  });
+
+  it("project parts and finish behave like the server", async () => {
+    const invoke = withProjects();
+    const part = (account_id: string, base_month = "2026-11") => ({ account_id, base_amount: 1_000, base_month, monthly: 200 });
+    const stored: ProjectPart[] = await invoke("set_project_parts", {
+      profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a"), { ...part("lep"), base_amount: 0, monthly: 0 }],
+    });
+    expect(stored.map((p) => [p.project_profile_id, p.project_id, p.account_id, p.base_amount])).toEqual([["camille", "p-apport", "livret-a", 1_000]]);
+    const samData: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(samData.project_parts).toHaveLength(1);
+
+    const solo: Project = await invoke("add_project", {
+      profileId: "camille", project: { label: "Montre", amount: 5_000, month: "2027-01", shared: false, keeps_value: true },
+    });
+    const refused = [
+      [{ profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("pea")] }, 404],
+      [{ profileId: "sam", projectProfileId: "camille", projectId: "zzz", parts: [part("livret-a")] }, 404],
+      [{ profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a", "2026-13")] }, 400],
+      [{ profileId: "sam", projectProfileId: "camille", projectId: solo.id, parts: [part("livret-a")] }, 400],
+      [{ profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a"), part("livret-a")] }, 400],
+    ] as const;
+    for (const [args, status] of refused) await expect(invoke("set_project_parts", args)).rejects.toMatchObject({ status });
+
+    const before: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    const tooMuch = { spent: true, date: TODAY, withdrawals: [{ profile_id: "camille", account_id: "livret-a", amount: 10 }, { profile_id: "sam", account_id: "livret-a", amount: 10_000_000 }] };
+    await expect(invoke("finish_project", { profileId: "camille", projectId: "p-apport", request: tooMuch })).rejects.toMatchObject({ status: 409 });
+    const after: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    expect(after.entries).toHaveLength(before.entries.length);
+    expect(after.projects!.find((p) => p.id === "p-apport")!.status).toBe("active");
+
+    const spent = { spent: true, date: TODAY, withdrawals: [{ profile_id: "camille", account_id: "livret-a", amount: 100 }, { profile_id: "sam", account_id: "livret-a", amount: 50 }] };
+    const done: Project = await invoke("finish_project", { profileId: "camille", projectId: "p-apport", request: spent });
+    expect([done.status, done.done_at]).toEqual(["done", TODAY]);
+    for (const [pid, amount] of [["camille", 100], ["sam", 50]] as const) {
+      const d: DashboardData = await invoke("get_all_data", { profileId: pid });
+      const e = d.entries.find((x) => x.account_id === "livret-a" && x.date === TODAY && x.contribution === -amount);
+      expect(e, pid).toBeDefined();
+    }
+    await expect(invoke("finish_project", { profileId: "camille", projectId: "p-apport", request: { spent: false, date: TODAY, withdrawals: [] } }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
+  it("un projet qui n'est plus commun libère l'argent de l'autre ; un compte supprimé emporte ses parts", async () => {
+    const invoke = withProjects();
+    const part = (account_id: string) => ({ account_id, base_amount: 500, base_month: "2026-11", monthly: 0 });
+    await invoke("set_project_parts", { profileId: "camille", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a")] });
+    await invoke("set_project_parts", { profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part("livret-a")] });
+    await invoke("update_project", {
+      profileId: "camille", projectId: "p-apport", project: { label: "Apport maison", amount: 100_000, month: "2028-03", shared: false, keeps_value: true },
+    });
+    const sam: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(sam.project_parts ?? []).toEqual([]);
+    const camilleData: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    expect(camilleData.project_parts).toHaveLength(1);
+    await invoke("delete_account", { profileId: "camille", accountId: "livret-a" });
+    const after: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    expect(after.project_parts ?? []).toEqual([]);
+  });
+
+  it("supprimer un projet commun retire ses parts dans chaque profil", async () => {
+    const invoke = withProjects();
+    const part = { account_id: "livret-a", base_amount: 500, base_month: "2026-11", monthly: 0 };
+    await invoke("set_project_parts", { profileId: "camille", projectProfileId: "camille", projectId: "p-apport", parts: [part] });
+    await invoke("set_project_parts", { profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part] });
+    await invoke("delete_project", { profileId: "camille", projectId: "p-apport" });
+    for (const pid of ["camille", "sam"]) {
+      const d: DashboardData = await invoke("get_all_data", { profileId: pid });
+      expect(d.project_parts ?? [], pid).toEqual([]);
+    }
+  });
+});
+
+describe("démo : projets posés au démarrage", () => {
+  it("camille : 3 projets, 3 parts, réserve 15 000 € ; sam : une part sur le projet commun de camille, rien ne manque", async () => {
+    const invoke = createDemoInvoke({ ...seed(), ...demoProjects(TODAY) }, { today: () => TODAY });
+    const c: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    const s: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(c.projects!.map((p) => p.label)).toEqual(["Montre", "Voyage", "Cuisine"]);
+    expect(c.projects!.find((p) => p.label === "Voyage")!.month).toBeNull();
+    expect(c.projects!.find((p) => p.label === "Cuisine")!.shared).toBe(true);
+    expect(c.project_parts).toHaveLength(3);
+    expect(c.project_reserve).toBe(15_000);
+    expect(s.project_parts!.map((p) => p.project_profile_id)).toEqual(["camille"]);
+    const { projectsView } = await import("../../utils/projects");
+    const { toPerson } = await import("../../components/objectifs/useProjectsView");
+    const view = projectsView([toPerson("camille", c), toPerson("sam", s)], TODAY);
+    expect(Object.values(view.people).map((p) => p.shortfall)).toEqual([
+      { livrets: 0, byAccount: {} }, { livrets: 0, byAccount: {} },
+    ]);
+  });
+});
+
+describe("démo : Marchés", () => {
+  const market = () => createDemoInvoke({ ...seed(), ...demoMarket(TODAY) }, { today: () => TODAY });
+
+  it("suivre, ne plus suivre, alertes : comme le serveur", async () => {
+    const invoke = market();
+    const before: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    const n = before.watchlist!.length;
+    const item = await invoke("follow_stock", { profileId: "sam", ticker: " OR.PA ", label: " L'Oréal " });
+    expect(item).toMatchObject({ ticker: "OR.PA", label: "L'Oréal", added_at: TODAY });
+    await expect(invoke("follow_stock", { profileId: "sam", ticker: "OR.PA", label: "L'Oréal" })).rejects.toMatchObject({ status: 409 });
+    for (let i = n + 1; i < 20; i++) await invoke("follow_stock", { profileId: "sam", ticker: `T${i}.PA`, label: "Titre" });
+    await expect(invoke("follow_stock", { profileId: "sam", ticker: "X.PA", label: "Un de trop" })).rejects.toMatchObject({ status: 409 });
+    await expect(invoke("set_price_alert", { profileId: "sam", ticker: "OR.PA", direction: "below", price: 0 })).rejects.toMatchObject({ status: 400 });
+    await invoke("set_price_alert", { profileId: "sam", ticker: "OR.PA", direction: "above", price: 400 });
+    await invoke("set_price_alert", { profileId: "sam", ticker: "MC.PA", direction: "below", price: 500 });
+    await invoke("follow_stock", { profileId: "sam", ticker: "MC.PA", label: "LVMH" }).catch(() => undefined);
+    await invoke("unfollow_stock", { profileId: "sam", ticker: "OR.PA" });
+    const after: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(after.price_alerts!.map((a) => a.ticker)).toEqual(["SU.PA", "MC.PA"]);
+    await expect(invoke("unfollow_stock", { profileId: "sam", ticker: "OR.PA" })).rejects.toMatchObject({ status: 404 });
+    await expect(invoke("delete_price_alert", { profileId: "sam", ticker: "OR.PA" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("une ligne vendue ne garde pas l'alerte ; un seuil arrondi à zéro est refusé", async () => {
+    const base = seed();
+    const samSold = structuredClone(base.data.sam);
+    samSold.positions = samSold.positions.map((p) => (p.ticker === "MC.PA" ? { ...p, shares: 0 } : p));
+    const invoke = createDemoInvoke({ ...base, data: { ...base.data, sam: samSold }, ...demoMarket(TODAY) }, { today: () => TODAY });
+    await invoke("follow_stock", { profileId: "sam", ticker: "MC.PA", label: "LVMH" }).catch(() => undefined);
+    await invoke("set_price_alert", { profileId: "sam", ticker: "MC.PA", direction: "below", price: 500 });
+    await invoke("unfollow_stock", { profileId: "sam", ticker: "MC.PA" });
+    const after: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    expect(after.price_alerts!.some((a) => a.ticker === "MC.PA")).toBe(false);
+    await expect(invoke("set_price_alert", { profileId: "sam", ticker: "MC.PA", direction: "below", price: 0.00001 })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("des bougies stables jusqu'au jour de la démo, et les cours des titres suivis", async () => {
+    const invoke = market();
+    const a = await invoke("get_candles", { ticker: "SU.PA" });
+    const b = await invoke("get_candles", { ticker: "SU.PA" });
+    expect(a).toEqual(b);
+    expect(a.candles.length).toBeGreaterThan(240);
+    expect(a.candles.at(-1)!.date <= TODAY).toBe(true);
+    for (const c of a.candles) expect(c.low <= Math.min(c.open, c.close) && c.high >= Math.max(c.open, c.close)).toBe(true);
+    const camille: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    expect(camille.watchlist!.map((w) => w.ticker)).toEqual(["SU.PA", "TTE.PA", "ESE.PA", "ASML.AS"]);
+    expect(camille.market_quotes!["SU.PA"].price).toBeCloseTo(a.candles.at(-1)!.close, 6);
+    const tte = camille.price_alerts!.find((x) => x.ticker === "TTE.PA")!;
+    expect(camille.market_quotes!["TTE.PA"].price).toBeLessThan(tte.price);
   });
 });

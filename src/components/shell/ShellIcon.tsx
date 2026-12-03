@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 export type ShellIconName =
   | "home" | "layers" | "point" | "fiscal" | "target" | "settings"
   | "search" | "eye" | "eye-off" | "chevron-down" | "check" | "users"
-  | "plus" | "sun" | "moon" | "auto" | "close" | "calendar";
+  | "plus" | "sun" | "moon" | "auto" | "close" | "calendar" | "market" | "more";
 
 const PATHS: Record<ShellIconName, ReactNode> = {
   home: <><path d="M3.5 11 L12 4 L20.5 11" /><path d="M6 10 V20 H18 V10" /><path d="M10.5 20 V15 H13.5 V20" /></>,
@@ -52,6 +52,15 @@ const PATHS: Record<ShellIconName, ReactNode> = {
   auto: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
+  // Marchés : deux chandeliers.
+  market: (
+    <>
+      <path d="M8 3.5v3M8 16.5v4M16 5.5v3.5M16 15v3.5" />
+      <rect x="5.5" y="6.5" width="5" height="10" rx="1" fill="currentColor" fillOpacity=".18" />
+      <rect x="13.5" y="9" width="5" height="6" rx="1" />
+    </>
+  ),
+  more: <><circle cx="5.5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="18.5" cy="12" r="1.6" fill="currentColor" /></>,
 };
 
 export function ShellIcon({ name, size = 20, className }: { name: ShellIconName; size?: number; className?: string }) {

@@ -16,6 +16,24 @@ const foyer = (() => {
   return r.data;
 })();
 
+// Tri de « À surveiller » (03/12/2026) : une échéance à 3 mois, un livret plein
+// dans le mois (versement programmé de 2 295 €) et un PER sans versement récent,
+// pour que chaque règle se déclenche sur le foyer fictif.
+const livretPlan = {
+  id: "camille:v", account_id: "camille:livret-a", kind: "deposit" as const, amount: 2295, day_of_month: 5,
+  start_date: "2026-11-01", paused: false, fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "",
+};
+function soon(d: DashboardData, prefix: string): DashboardData {
+  return {
+    ...d,
+    maturities: d.maturities.map((m) => (m.account_id === `${prefix}av` ? { ...m, months_remaining: 3 } : m)),
+    entries: d.entries.filter((e) => !(e.account_id === `${prefix}per` && e.contribution > 0)),
+    plans: [...(d.plans ?? []).filter((p) => p.account_id !== `${prefix}per`), { ...livretPlan, id: `${prefix}v`, account_id: `${prefix}livret-a` }],
+  };
+}
+const near = soon(foyer, "camille:");
+const camilleNear = soon(camille, "");
+
 const eur = (v: number) => `${Math.round(v).toLocaleString("fr-FR").replace(/\s/g, " ")} €`;
 const sp = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
 const t = (i: Insight) => ({ title: sp(richToText(i.title, eur)), body: sp(richToText(i.body, eur)), tone: i.tone, href: i.href });
@@ -39,14 +57,13 @@ describe("accountName", () => {
 });
 
 describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
-  const items = buildInsights(foyer, { today: TODAY, profiles: PROFILES });
+  const items = buildInsights(near, { today: TODAY, profiles: PROFILES });
   const byId = (id: string) => items.find((i) => i.id === id)!;
 
   // Lot A : le PEE de Sam n'a pas de date d'adhésion, une action « À compléter ».
   it("trie ambre d'abord, puis l'information", () => {
     expect(items.map((i) => i.id)).toEqual([
       "ceiling-full:sam:lep",
-      "stale:many",
       "todo-opening:sam:pee",
       "per-deadline",
       "maturity-soon:camille:av",
@@ -63,14 +80,6 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
     });
   });
 
-  it("relevés périmés regroupés, comptes à positions cotées exclus", () => {
-    const s = t(items[1]);
-    expect(s.title).toBe("3 soldes datent de plus de 2 mois");
-    expect(s.body).toBe("LDDS de Camille, LEP de Sam et PER Linxea de Camille");
-    expect(s.body).not.toMatch(/Crypto/); // BTC coté : valorisé sans relevé
-    expect(s.href).toBe("/point");
-  });
-
   // Retour de Régis (14/11/2026) : le rappel reste, en une ligne courte, sans « (TMI 30 %) ».
   it("PER sans plafond renseigné : on rappelle l'échéance et l'impôt en jeu, sans inventer de plafond", () => {
     expect(t(byId("per-deadline"))).toEqual({
@@ -82,36 +91,26 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   });
 
   // Camille et Sam forment un foyer fiscal à deux : l'abattement annoncé est celui du couple.
-  it("échéance assurance-vie à moins de 12 mois : la date une fois, l'abattement du foyer", () => {
+  it("échéance assurance-vie à moins de 3 mois : la date une fois, l'abattement du foyer", () => {
     const s = t(byId("maturity-soon:camille:av"));
     expect(s.title).toBe("Assurance-vie Linxea de Camille : 8 ans le 1er juin 2027");
     expect(s.body).toBe("Puis abattement de 9 200 €/an sur les gains");
     expect(s.tone).toBe("info");
   });
 
-  // La date suit le même rythme que la fiche du compte (versements + intérêts,
-  // le plafond se lisant sur le solde) : l'alerte disait « mars 2028 » quand la
-  // fiche du même Livret A annonçait « déc. 2027 » pour le même montant.
-  it("livret presque plein : 89,999 % se lit 90 %, avec la date de remplissage", () => {
+  // La date suit le rythme de la fiche du compte : ici le versement programmé.
+  // Au rythme moyen seul (plein vers déc. 2027), plus d'alerte : pas dans les 3 mois.
+  it("livret presque plein : 89,999 % se lit 90 %, seulement s'il est plein dans les 3 mois", () => {
     expect(t(byId("ceiling-near:camille:livret-a"))).toEqual({
       title: "Livret A de Camille rempli à 90 %",
-      body: "Reste 2 295 € · plein vers déc. 2027",
+      body: "Reste 2 295 € · plein vers déc. 2026",
       tone: "info",
       href: "/patrimoine/camille%3Alivret-a",
     });
-  });
-
-  // Revue lot 5 : Objectifs prenait les plans, la fiche et l'alerte gardaient le rythme moyen.
-  it("livret presque plein avec un versement programmé : la date suit le plan", () => {
-    const plan = {
-      id: "camille:v", account_id: "camille:livret-a", kind: "deposit" as const, amount: 2295, day_of_month: 5,
-      start_date: "2026-11-01", paused: false, fees: { fixed: 0, pct: 0, min: 0 }, label: "", modified_at: "",
-    };
-    const withPlan = buildInsights({ ...foyer, plans: [plan] }, { today: TODAY, profiles: PROFILES });
-    expect(t(withPlan.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2026");
-    // Un plan en pause ne change rien.
-    const paused = buildInsights({ ...foyer, plans: [{ ...plan, paused: true }] }, { today: TODAY, profiles: PROFILES });
-    expect(t(paused.find((i) => i.id === "ceiling-near:camille:livret-a")!).body).toBe("Reste 2 295 € · plein vers déc. 2027");
+    const avgPace = buildInsights({ ...near, plans: [] }, { today: TODAY, profiles: PROFILES });
+    expect(avgPace.some((i) => i.id === "ceiling-near:camille:livret-a")).toBe(false);
+    const paused = buildInsights({ ...near, plans: [{ ...livretPlan, paused: true }] }, { today: TODAY, profiles: PROFILES });
+    expect(paused.some((i) => i.id === "ceiling-near:camille:livret-a")).toBe(false);
   });
 
   it("titre + une ligne : chaque texte tient en une proposition courte, sans parenthèse ni point final", () => {
@@ -125,21 +124,19 @@ describe("buildInsights — foyer fictif Camille & Sam au 11 nov. 2026", () => {
   });
 
   it("limite le nombre d'éléments en gardant l'ordre", () => {
-    expect(buildInsights(foyer, { today: TODAY, profiles: PROFILES, limit: 3 }).map((i) => i.id)).toEqual(
+    expect(buildInsights(near, { today: TODAY, profiles: PROFILES, limit: 3 }).map((i) => i.id)).toEqual(
       items.slice(0, 3).map((i) => i.id),
     );
   });
 
   it("hors foyer, les ids ne sont pas préfixés et les noms restent nus", () => {
-    const solo = buildInsights(camille, { today: TODAY });
-    const stale = solo.find((i) => i.id === "stale:many")!;
-    expect(richToText(stale.title, eur)).toBe("2 soldes datent de plus de 2 mois");
-    expect(richToText(stale.body, eur)).toBe("LDDS et PER Linxea");
+    const solo = buildInsights(camilleNear, { today: TODAY });
+    expect(sp(richToText(solo.find((i) => i.id === "maturity-soon:av")!.title, eur))).toBe("Assurance-vie Linxea : 8 ans le 1er juin 2027");
   });
 
   it("hors foyer, l'abattement AV suit le foyer fiscal du profil affiché", () => {
     const av = (o: { profileId?: string }) =>
-      t(buildInsights(camille, { today: TODAY, ...o }).find((i) => i.id === "maturity-soon:av")!).body;
+      t(buildInsights(camilleNear, { today: TODAY, ...o }).find((i) => i.id === "maturity-soon:av")!).body;
     expect(av({ profileId: "camille" })).toBe(camille.households.some((h) => h.declarants.length >= 2)
       ? "Puis abattement de 9 200 €/an sur les gains"
       : "Puis abattement de 4 600 €/an sur les gains");
@@ -224,41 +221,24 @@ describe("buildInsights — règles isolées", () => {
     expect(richToText(i.body, eur)).toBe("Gains exonérés d'impôt sur le revenu");
     expect(buildInsights({ ...data, maturities: [{ ...data.maturities[0], maturity_date: "2026-03-15" }] }, { today: TODAY })).toEqual([]);
   });
-
-  it("un seul relevé périmé : nommé avec sa durée", () => {
-    const data = {
-      ...base,
-      accounts: [{ ...per, id: "ldds", label: "LDDS", envelope_type: "ldds" as const }],
-      entries: [{ id: "e", account_id: "ldds", date: "2026-01-03", contribution: 0, balance: 100 }],
-    };
-    const [i] = buildInsights(data, { today: TODAY });
-    // Titre seul : le corps redisait la même chose.
-    expect(t(i)).toEqual({
-      title: "LDDS : dernier solde il y a 10 mois",
-      body: "",
-      tone: "warn",
-      href: "/point",
-    });
-  });
 });
 
 describe("« vu » des alertes de situation", () => {
-  const items = buildInsights(foyer, { today: TODAY, profiles: PROFILES });
+  const items = buildInsights(near, { today: TODAY, profiles: PROFILES });
   const keyOf = (id: string) => items.find((i) => i.id === id)?.seenKey;
 
   it("plafonds et échéances ont une clé au nom du titulaire ; les actions attendues n'en ont pas", () => {
     expect(keyOf("ceiling-full:sam:lep")).toBe("ceiling-full:sam:lep");
     expect(keyOf("maturity-soon:camille:av")).toBe("maturity-soon:camille:av");
     expect(keyOf("ceiling-near:camille:livret-a")).toBe("ceiling-near:camille:livret-a");
-    expect(keyOf("stale:many")).toBeUndefined();
     expect(keyOf("per-deadline")).toBeUndefined();
   });
 
   it("même clé en vue perso et en foyer : un « vu » vaut pour les deux", () => {
-    const solo = buildInsights(camille, { today: TODAY, profileId: "camille" });
+    const solo = buildInsights(camilleNear, { today: TODAY, profileId: "camille" });
     expect(solo.find((i) => i.id === "maturity-soon:av")?.seenKey).toBe("maturity-soon:camille:av");
     // Profil inconnu : pas de clé, l'alerte reste.
-    expect(buildInsights(camille, { today: TODAY }).every((i) => !i.seenKey)).toBe(true);
+    expect(buildInsights(camilleNear, { today: TODAY }).every((i) => !i.seenKey)).toBe(true);
   });
 
   it("plafond commun PEA + PEA-PME : le niveau dans la clé, l'alerte revient une fois plein", () => {
@@ -275,7 +255,7 @@ describe("« vu » des alertes de situation", () => {
   it("l'accueil retire les alertes vues, jamais une action attendue", () => {
     const seen = new Set(["ceiling-full:sam:lep", "maturity-soon:camille:av"]);
     expect(unseenInsights(items, seen).map((i) => i.id)).toEqual([
-      "stale:many", "todo-opening:sam:pee", "per-deadline", "ceiling-near:camille:livret-a",
+      "todo-opening:sam:pee", "per-deadline", "ceiling-near:camille:livret-a",
     ]);
     expect(unseenInsights(items, new Set())).toBe(items);
   });

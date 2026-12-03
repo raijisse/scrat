@@ -218,6 +218,12 @@ describe("mergeProfiles", () => {
     expect(d.dividends_received.map((x) => x.account_id)).toEqual(["regis:pea", "eva:pea"]);
   });
 
+  it("parts mises de côté : compte préfixé, projet visé tel quel", () => {
+    const part = { project_profile_id: "camille", project_id: "p1", account_id: "livret-a", base_amount: 1000, base_month: "2026-11", monthly: 200, modified_at: "2026-11-30T00:00:00Z" };
+    const d = merge(["camille", fixture()], ["sam", fixture({ project_parts: [part] })]);
+    expect(d.project_parts).toEqual([{ ...part, account_id: "sam:livret-a" }]);
+  });
+
   it("préfixe aussi portfolios, portfolio_snapshots, envelope_summaries, maturities, account_returns", () => {
     const d = merge(["regis", fixture({
       portfolios: { pea: { lines: [], total_cost: 0, total_value: 1, total_gain: 0, total_gain_pct: 0 } },
@@ -307,7 +313,8 @@ describe("mergeProfiles", () => {
   });
   it("projets : ceux de chacun, ids préfixés ; la réserve du foyer est la somme", () => {
     const project = (id: string, label: string, shared: boolean) => ({
-      id, label, amount: 1000, month: "2028-03", shared, keeps_value: false, modified_at: "2026-11-01T00:00:00Z",
+      id, label, amount: 1000, month: "2028-03", shared, keeps_value: false, status: "active" as const, done_at: null,
+      modified_at: "2026-11-01T00:00:00Z",
     });
     const d = merge(
       ["regis", fixture({ projects: [project("p1", "Apport", true)], project_reserve: 5000 })],

@@ -497,6 +497,7 @@ pub fn delete_account(store: &dyn Store, profile: &str, account_id: &str) -> Res
         data.entries.retain(|e| e.account_id != account_id);
         data.positions.retain(|p| p.account_id != account_id);
         data.operations.retain(|o| o.account_id.as_deref() != Some(account_id));
+        data.project_parts.retain(|p| p.account_id != account_id);
         drop_plans_where(data, |p| p.account_id == account_id);
         let suffix = format!("_{account_id}");
         data.portfolio_snapshots.retain(|k, _| {

@@ -29,6 +29,7 @@ function appFrom(d: DashboardData) {
     netWorth: d.net_worth, properties: d.properties, propertyUpdates: d.property_updates, history: d.history,
     households: d.households, everLoaded: true, currentProfile: "camille", profiles, reload, deleteEntry,
     operations: d.operations ?? [], tickerZones: d.ticker_zones ?? {},
+    scopeParts: [{ profileId: "camille", data: d }],
   };
 }
 let app = appFrom(camille);
@@ -70,6 +71,46 @@ beforeEach(() => {
   reload.mockReset();
   deleteEntry.mockReset();
   deleteEntry.mockResolvedValue(undefined);
+});
+
+describe("Fiche compte — réserve et projets", () => {
+  /** L'exemple de Régis : Livret A à 22 950 €, réserve 20 000 €, montre 1 000 €, maison 1 950 €. */
+  function withProjects(): DashboardData {
+    const d = structuredClone(camille);
+    const others = d.projection.per_account.filter((p) => p.account_id !== "livret-a");
+    d.projection = {
+      ...d.projection,
+      per_account: [
+        { account_id: "livret-a", current_balance: 22950, target: 0, monthly_avg_contribution: 0, monthly_avg_gain: 0, estimated_target_date: null, on_track: true },
+        ...others,
+      ],
+    };
+    const project = (id: string, label: string, amount: number, month: string) =>
+      ({ id, label, amount, month, shared: false, keeps_value: true, status: "active" as const, done_at: null, modified_at: "" });
+    const part = (projectId: string, base: number) =>
+      ({ project_profile_id: "camille", project_id: projectId, account_id: "livret-a", base_amount: base, base_month: "2026-11", monthly: 0, modified_at: "" });
+    d.projects = [project("montre", "Montre", 5000, "2028-12"), project("maison", "Maison", 30000, "2032-03")];
+    d.project_parts = [part("montre", 1000), part("maison", 1950)];
+    d.project_reserve = 20000;
+    return d;
+  }
+
+  it("Livret A : la réserve, puis chaque projet, sans « Disponible » à 0", () => {
+    app = appFrom(withProjects());
+    renderAt("livret-a");
+    const card = screen.getByRole("heading", { name: "Projets" }).closest("section")!;
+    const t = (card.textContent ?? "").replace(/[\s\u202f\u00a0]+/g, "");
+    expect(t).toContain("Réserve20000€");
+    expect(t).toContain("Montre1000€");
+    expect(t).toContain("Maison1950€");
+    expect(t).not.toContain("Disponible");
+  });
+
+  it("un PEA sans part : pas de carte", () => {
+    app = appFrom(withProjects());
+    renderAt("pea");
+    expect(screen.queryByRole("heading", { name: "Projets" })).toBeNull();
+  });
 });
 
 describe("Fiche compte — PEA (maquette 5-fiche-pea)", () => {

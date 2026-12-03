@@ -16,7 +16,7 @@ export function RichText({ parts, currency }: { parts: RichParts; currency?: str
           <Money
             key={i}
             value={p.money}
-            currency={currency}
+            currency={p.currency ?? currency}
             signed={p.signed}
             decimals={p.decimals}
             tone={p.tone}

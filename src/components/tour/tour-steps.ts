@@ -45,7 +45,8 @@ export const TOUR_STEPS: TourStep[] = [
   {
     key: "fiscalite",
     route: "/fiscalite",
-    anchors: nav("/fiscalite"),
+    // Téléphone : Fiscalité & foyer est derrière « Plus ».
+    anchors: [...nav("/fiscalite"), '.tabbar [data-tour="tab-more"]'],
     title: "Fiscalité & foyer",
     body: "Plafonds des livrets et du PEA, impôt économisé avec le PER, échéances, impôt si tu retirais tout. Ton foyer fiscal se règle ici.",
   },

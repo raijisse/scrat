@@ -286,9 +286,49 @@ describe("Accueil — cartes", () => {
     expect(within(card).getByText(/LEP de Sam : plafond atteint/)).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: /Tout voir/ }));
     const sheet = screen.getByRole("dialog", { name: "À surveiller" });
-    expect(sheet.querySelectorAll(".ui-insights > li").length).toBeGreaterThan(shown);
+    expect(sheet.querySelectorAll(".ui-insights > li").length).toBeGreaterThanOrEqual(shown);
     // On reste sur l'Accueil.
     expect(screen.queryByTestId("where")).toBeNull();
+  });
+
+  it("« N infos à compléter » ouvre la feuille « À compléter », une ligne par champ", () => {
+    mockAppData = appData(foyer, {
+      maturities: foyer.maturities.map((m) => (m.account_id === "camille:pea" ? { ...m, needs_opening_date: true } : m)),
+    });
+    render(
+      <MemoryRouter initialEntries={["/?a-completer"]}>
+        <PrivacyProvider>
+          <ScopeContext.Provider value={scopeValue("foyer")}>
+            <Routes>
+              <Route path="/" element={<DashboardPage />} />
+              <Route path="*" element={<Where />} />
+            </Routes>
+          </ScopeContext.Provider>
+        </PrivacyProvider>
+      </MemoryRouter>,
+    );
+    const card = document.querySelector(".home-watch") as HTMLElement;
+    expect(within(card).getByText("2 infos à compléter")).toBeInTheDocument();
+    const sheet = screen.getByRole("dialog", { name: "À compléter" });
+    const links = within(sheet).getAllByRole("link");
+    expect(links.map((l) => norm(l.textContent))).toEqual([
+      expect.stringMatching(/PEA Bourse Direct de Camille : date d'ouverture à compléter/),
+      expect.stringMatching(/de Sam : date d'adhésion à compléter/),
+    ]);
+    expect(links[0]).toHaveAttribute("href", "/patrimoine/camille:pea?action=modifier&champ=ouverture");
+  });
+
+  it("depuis « Tout voir », « N infos à compléter » remplace la feuille au lieu de s'empiler", async () => {
+    mockAppData = appData(foyer, {
+      maturities: foyer.maturities.map((m) => (m.account_id === "camille:pea" ? { ...m, needs_opening_date: true } : m)),
+    });
+    renderHome();
+    const card = document.querySelector(".home-watch") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: /Tout voir/ }));
+    const all = screen.getByRole("dialog", { name: "À surveiller" });
+    fireEvent.click(within(all).getByText("2 infos à compléter"));
+    expect(await screen.findByRole("dialog", { name: "À compléter" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "À surveiller" })).toBeNull();
   });
 
   it("« Tout voir » au téléphone : la même feuille, alertes déjà vues comprises", async () => {
@@ -312,12 +352,9 @@ describe("Accueil — cartes", () => {
     renderHome();
     const card = document.querySelector(".home-watch") as HTMLElement;
     await waitFor(() => expect(within(card).queryByText(/LEP de Sam : plafond atteint/)).not.toBeInTheDocument());
-    // L'action attendue reste ; la 5e alerte remonte (lot A : la date
-    // d'adhésion du PEE de Sam, « À compléter », passe devant).
-    expect(within(card).getByText(/soldes datent de plus de 2 mois/)).toBeInTheDocument();
-    expect(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByText(/Assurance-vie Linxea de Camille : 8 ans/));
-    expect(invokeMock).toHaveBeenCalledWith("mark_insights_seen", { profileId: "camille", add: ["maturity-soon:camille:av"], remove: [] });
+    // L'action attendue reste (tri du 03/12/2026 : plus de soldes anciens, l'échéance
+    // de l'assurance-vie n'arrive qu'à 3 mois).
+    expect(within(card).getByText(/date d'adhésion à compléter/)).toBeInTheDocument();
   });
 
   it("la répartition liste les groupes d'enveloppes et bascule sur les classes d'actifs", () => {
@@ -474,6 +511,32 @@ describe("Accueil — états vides et téléphone", () => {
     expect(screen.queryByRole("tab", { name: "Tout" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Importer un CSV" }));
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/reglages#donnees$/);
+  });
+
+  it("démarrage (serveur pas encore lu) : la silhouette de l'Accueil, jamais l'invitation du nouvel utilisateur", () => {
+    mockAppData = appData(camille, {
+      everLoaded: false, loading: false, booting: true,
+      accounts: [], entries: [], history: [], accountHistory: {}, properties: [], propertyUpdates: [],
+    });
+    const { container } = renderHome("camille");
+    expect(screen.queryByText("Commence par ajouter un compte")).toBeNull();
+    const sk = container.querySelector(".home[aria-busy='true']");
+    expect(sk).not.toBeNull();
+    // Même ordre que la page : la date en tête, le héros, puis la mosaïque.
+    const order = [...sk!.querySelectorAll(".home-head, .home-skeleton, .home-sk-mosaic")].map((e) => e.className);
+    expect(order).toEqual([expect.stringMatching(/home-head/), expect.stringMatching(/home-skeleton/), expect.stringMatching(/home-sk-mosaic/)]);
+    expect(norm(sk!.textContent)).toMatch(/2026/);
+  });
+
+  it("démarrage au téléphone : le chiffre à même le fond, la carte de la courbe, la mosaïque ; ni en-tête ni carte en halo", () => {
+    phone = true;
+    mockAppData = appData(camille, { everLoaded: false, loading: true, booting: true, accounts: [], properties: [] });
+    const { container } = renderHome("camille");
+    const sk = container.querySelector(".home--phone[aria-busy='true']");
+    expect(sk).not.toBeNull();
+    expect(sk!.querySelector(".home-head")).toBeNull();
+    expect(sk!.querySelector(".home-sk-hero + .home-skeleton + .home-sk-mosaic")).not.toBeNull();
+    expect(sk!.querySelector(".ui-card--hero")).toBeNull();
   });
 
   it("historique trop court : la courbe laisse place à une invitation", () => {

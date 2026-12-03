@@ -12,7 +12,13 @@ export function readFileText(file: Blob): Promise<string> {
 
 /** Propose `data` en téléchargement sous `filename` (JSON indenté). */
 export function downloadJson(filename: string, data: unknown): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  downloadText(filename, JSON.stringify(data, null, 2), "application/json");
+}
+
+/** Propose `text` en téléchargement sous `filename`. App Mac : enregistré dans
+ *  Téléchargements (gestionnaire `on_download` de la fenêtre, src-tauri). */
+export function downloadText(filename: string, text: string, type: string): void {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

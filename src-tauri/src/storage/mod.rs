@@ -32,6 +32,7 @@ pub mod operations;
 pub mod plan_ops;
 pub mod ops;
 pub mod property_ops;
+pub mod market_ops;
 pub mod project_ops;
 pub mod subscription_ops;
 #[cfg(feature = "sqlite")]

@@ -1,10 +1,12 @@
-import type { Account, Entry } from "../types";
+import type { Account, DailyPoint, Entry } from "../types";
 import { deaccent } from "./profileId";
 
 /** Format attendu (en-tête facultatif, colonnes dans n'importe quel ordre si
  *  l'en-tête est présent) : `date;compte;versement;solde`. Séparateur `;`,
  *  `,` ou tabulation ; décimales à virgule ou à point ; dates JJ/MM/AAAA ou
- *  AAAA-MM-JJ. Un versement vide vaut 0 ; le solde est obligatoire. */
+ *  AAAA-MM-JJ. Un versement vide vaut 0 ; le solde est obligatoire. Le solde
+ *  est la valeur du compte, titres compris : pour un compte à lignes, l'import
+ *  en retire la valeur des titres du jour (un relevé y garde les espèces). */
 export interface CsvOperation {
   /** Numéro de ligne dans le fichier (1 = première ligne). */
   line: number;
@@ -144,14 +146,107 @@ export function parseOperationsCsv(text: string): CsvParseResult {
   return { rows, errors };
 }
 
+/** Valeur de correspondance « compte à créer » : `new:<nom du fichier>`. */
+export const NEW_ACCOUNT = "new:";
+export const isNewAccount = (id: string) => id.startsWith(NEW_ACCOUNT);
+
 /** Propose, pour chaque nom de compte du fichier, le compte existant de même
- *  libellé (accents et casse ignorés) ; "" = à choisir ou ignorer. */
+ *  libellé (accents et casse ignorés) ; "" = à choisir ou ignorer. Profil sans
+ *  aucun compte : chaque nom devient un compte à créer. */
 export function suggestAccountMapping(names: string[], accounts: Pick<Account, "id" | "label">[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of names) {
-    out[name] = accounts.find((a) => norm(a.label) === norm(name))?.id ?? "";
+    out[name] = accounts.length === 0
+      ? NEW_ACCOUNT + name
+      : accounts.find((a) => norm(a.label) === norm(name))?.id ?? "";
   }
   return out;
+}
+
+/** Type proposé pour un compte à créer, d'après son nom (mot entier). */
+const KIND_PATTERNS: [RegExp, string][] = [
+  [/\blivret a\b/, "livret_a"],
+  [/\bldds\b|\bldd\b/, "ldds"],
+  [/\blep\b/, "lep"],
+  [/\bpel\b/, "pel"],
+  [/\bpea pme\b/, "pea_pme"],
+  [/\bpea\b/, "pea"],
+  [/\bcto\b|\bcompte titres?\b/, "cto"],
+  [/\bassurance vie\b/, "assurance_vie"],
+  [/\bper\b/, "per"],
+  [/\bpee\b/, "pee"],
+  [/\bcrypto/, "crypto"],
+];
+export function guessAccountKind(name: string): string {
+  const n = norm(name).replace(/-/g, " ");
+  return KIND_PATTERNS.find(([re]) => re.test(n))?.[1] ?? "other";
+}
+
+/** Valeur d'un compte à créer juste avant sa 1re ligne : solde − versement. */
+export function openingValue(rows: CsvOperation[], account: string): number {
+  const first = rows
+    .filter((r) => r.account === account)
+    .reduce<CsvOperation | null>((a, r) => (a === null || r.date < a.date ? r : a), null);
+  return first ? Math.max(0, first.balance - first.contribution) : 0;
+}
+
+const csvField = (s: string) => (/[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const csvAmount = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(".", ","));
+const csvDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+/** Modèle à télécharger : l'en-tête puis la dernière ligne de chaque compte,
+ *  sa valeur titres compris (relu tel quel, tout est doublon) ; sans aucune
+ *  ligne, deux exemples datés du jour. BOM et `;` : Excel l'ouvre en colonnes,
+ *  accents compris. */
+export function csvTemplate(
+  accounts: Pick<Account, "id" | "label">[],
+  entries: Pick<Entry, "account_id" | "date" | "contribution" | "balance">[],
+  today: string,
+  investAt: InvestAt = noInvest,
+): string {
+  const line = (date: string, account: string, contribution: number, balance: number) =>
+    [csvDate(date), csvField(account), csvAmount(contribution), csvAmount(balance)].join(";");
+  const lines = accounts.flatMap((a) => {
+    const last = entries
+      .filter((e) => e.account_id === a.id)
+      .reduce<(typeof entries)[number] | null>((m, e) => (m === null || e.date >= m.date ? e : m), null);
+    return last ? [line(last.date, a.label, last.contribution, cents(last.balance + investAt(a.id, last.date)))] : [];
+  });
+  const body = lines.length > 0 ? lines : [line(today, "Livret A", 200, 12450.5), line(today, "PEA", 500, 18320)];
+  return "\uFEFF" + ["date;compte;versement;solde", ...body].join("\r\n") + "\r\n";
+}
+
+/** Valeur des titres d'un compte au soir d'une date (0 sans lignes). */
+export type InvestAt = (accountId: string, date: string) => number;
+const noInvest: InvestAt = () => 0;
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** Valeur des lignes d'un compte au soir de `date`, comme le serveur la compte
+ *  (history.rs) : valeur du jour − espèces, les espèces étant le dernier relevé
+ *  à cette date (sinon le solde d'ouverture ; compte-titres sans relevé : 0).
+ *  Après le dernier jour connu : le dernier ; avant le premier : 0. */
+export function investValueAt(
+  account: Pick<Account, "id" | "initial_balance">,
+  entries: Pick<Entry, "account_id" | "date" | "balance">[],
+  history: DailyPoint[] | undefined,
+  date: string,
+): number {
+  let point: DailyPoint | undefined;
+  for (const p of history ?? []) {
+    if (p.date > date) break;
+    point = p;
+  }
+  if (!point) return 0;
+  const own = entries.filter((e) => e.account_id === account.id);
+  let cash = own.length === 0 ? 0 : account.initial_balance;
+  let at = "";
+  for (const e of own) {
+    if (e.date <= point.date && e.date >= at) {
+      cash = e.balance;
+      at = e.date;
+    }
+  }
+  return cents(point.total - cash);
 }
 
 export type PlanStatus = "ok" | "duplicate" | "ignored";
@@ -166,23 +261,28 @@ export interface ImportPlan {
 const dupKey = (accountId: string, date: string, balance: number) => `${accountId}|${date}|${Math.round(balance * 100)}`;
 
 /** Applique la correspondance des comptes et marque les doublons (déjà saisis,
- *  ou répétés dans le fichier) et les lignes de comptes ignorés. */
+ *  ou répétés dans le fichier) et les lignes de comptes ignorés. Le solde lu
+ *  (valeur du compte) devient les espèces : moins les titres du jour, jamais
+ *  sous 0 ; l'aperçu garde ce que dit le fichier. */
 export function planImport(
   rows: CsvOperation[],
   mapping: Record<string, string>,
   existing: Pick<Entry, "account_id" | "date" | "balance">[],
+  investAt: InvestAt = noInvest,
 ): ImportPlan {
   const seen = new Set(existing.map((e) => dupKey(e.account_id, e.date, e.balance)));
   const lines: ImportPlan["lines"] = [];
   const entries: ImportPlan["entries"] = [];
   for (const r of rows) {
     const accountId = mapping[r.account] ?? "";
+    const invest = accountId && !isNewAccount(accountId) ? investAt(accountId, r.date) : 0;
+    const balance = invest > 0 ? Math.max(0, cents(r.balance - invest)) : r.balance;
     let status: PlanStatus = "ok";
     if (!accountId) status = "ignored";
-    else if (seen.has(dupKey(accountId, r.date, r.balance))) status = "duplicate";
-    else seen.add(dupKey(accountId, r.date, r.balance));
+    else if (seen.has(dupKey(accountId, r.date, balance))) status = "duplicate";
+    else seen.add(dupKey(accountId, r.date, balance));
     lines.push({ ...r, accountId, status });
-    if (status === "ok") entries.push({ accountId, date: r.date, contribution: r.contribution, balance: r.balance });
+    if (status === "ok") entries.push({ accountId, date: r.date, contribution: r.contribution, balance });
   }
   return { lines, entries };
 }

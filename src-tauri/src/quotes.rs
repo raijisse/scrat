@@ -393,9 +393,11 @@ pub fn listed_tickers(store: &dyn crate::storage::Store) -> Vec<String> {
     let mut tickers = Vec::new();
     for profile in &profiles {
         if let Ok(data) = store.load_data(&profile.id) {
-            for pos in &data.positions {
-                if !tickers.contains(&pos.ticker) {
-                    tickers.push(pos.ticker.clone());
+            // Lignes détenues, puis titres suivis et sous alerte (Marchés).
+            let followed = data.watchlist.iter().map(|w| &w.ticker).chain(data.price_alerts.iter().map(|a| &a.ticker));
+            for t in data.positions.iter().map(|p| &p.ticker).chain(followed) {
+                if !tickers.contains(t) {
+                    tickers.push(t.clone());
                 }
             }
         }

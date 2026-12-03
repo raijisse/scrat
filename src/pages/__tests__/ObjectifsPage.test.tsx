@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const invokeMock = vi.fn();
@@ -46,6 +46,30 @@ beforeEach(() => {
 const renderPage = () => render(<MemoryRouter><ObjectifsPage /></MemoryRouter>);
 
 describe("ObjectifsPage", () => {
+  it("un 3e bloc : les projets, avec « Nouveau projet » dans une vue perso", () => {
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Projets" }).closest("section")!;
+    expect(within(card).getByRole("button", { name: "Nouveau projet" })).toBeInTheDocument();
+  });
+
+  it("« C'est fait ? » ouvre la fiche dépensé ou conservé", () => {
+    const due = { id: "montre", label: "Montre", amount: 1000, month: "2020-01", shared: false, keeps_value: true, status: "active", done_at: null, modified_at: "" };
+    const raw = { accounts: baseData.accounts, entries: [], projection: baseData.projection, projects: [due], project_parts: [], project_reserve: 0 };
+    mockData = { ...baseData, scopeParts: [{ profileId: "camille", data: raw }] } as typeof baseData;
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "C'est fait ?" }));
+    const dialog = screen.getByRole("dialog", { name: "Montre" });
+    expect(within(dialog).getByRole("button", { name: "Conservé" })).toBeInTheDocument();
+  });
+
+  it("« Nouveau projet » ouvre la fiche du projet", () => {
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Projets" }).closest("section")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Nouveau projet" }));
+    expect(screen.getByRole("dialog", { name: "Nouveau projet" })).toBeInTheDocument();
+  });
+
+
   it("deux blocs : le long terme (objectif et projection), puis l'année et ses comptes", () => {
     renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "Objectifs" })).toBeInTheDocument();

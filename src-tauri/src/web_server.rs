@@ -240,7 +240,7 @@ impl Perimeter {
 /// des autres profils (la liste des profils est filtrée par get_profiles).
 /// Tout le reste sans {profile} lui est refusé (cours de tous les profils,
 /// partages, export…).
-const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker", "/api/isin"];
+const LIMITED_GLOBAL_ROUTES: &[&str] = &["/api/profiles", "/api/whoami", "/api/search-ticker", "/api/isin", "/api/candles"];
 
 #[derive(Deserialize)]
 struct TokenQuery {
@@ -1137,6 +1137,107 @@ async fn delete_project_handler(
 }
 
 #[derive(Deserialize)]
+struct FollowPayload {
+    ticker: String,
+    label: String,
+}
+
+async fn post_watchlist(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path(profile): Path<String>,
+    Json(p): Json<FollowPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let item = storage::market_ops::follow(&*ctx.store, &profile, &p.ticker, &p.label, today).map_err(storage_err)?;
+    Ok(Json(item))
+}
+
+async fn delete_watchlist(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, ticker)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::market_ops::unfollow(&*ctx.store, &profile, &ticker).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+#[derive(Deserialize)]
+struct AlertPayload {
+    direction: storage::AlertDirection,
+    price: f64,
+}
+
+async fn put_price_alert(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, ticker)): Path<(String, String)>,
+    Json(p): Json<AlertPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let alert = storage::market_ops::set_alert(&*ctx.store, &profile, &ticker, p.direction, p.price).map_err(storage_err)?;
+    Ok(Json(alert))
+}
+
+async fn delete_price_alert(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, ticker)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    storage::market_ops::delete_alert(&*ctx.store, &profile, &ticker).map_err(storage_err)?;
+    Ok(Json(true))
+}
+
+#[derive(Deserialize)]
+struct CandlesQuery {
+    ticker: String,
+}
+
+/// `GET /api/candles?ticker=SU.PA` : un an de bougies quotidiennes (lecture, liens de partage compris).
+async fn candles_handler(
+    AxumState(ctx): AxumState<AppCtx>,
+    Query(q): Query<CandlesQuery>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let ticker = q.ticker.trim();
+    if ticker.is_empty() || ticker.len() > 32 {
+        return Err((StatusCode::BAD_REQUEST, "Ticker illisible".into()));
+    }
+    Ok(Json(crate::candles::get(&ctx.candles, ticker, Local::now().date_naive()).await))
+}
+
+#[derive(Deserialize)]
+struct ProjectPartsPayload {
+    parts: Vec<storage::project_ops::PartFields>,
+}
+
+async fn put_project_parts(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, project_profile, project_id)): Path<(String, String, String)>,
+    Json(payload): Json<ProjectPartsPayload>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let parts = storage::project_ops::set_project_parts(&*ctx.store, &profile, &project_profile, &project_id, payload.parts)
+        .map_err(storage_err)?;
+    Ok(Json(parts))
+}
+
+async fn post_project_finish(
+    AxumState(ctx): AxumState<AppCtx>,
+    Extension(scope): Extension<Scope>,
+    Path((profile, id)): Path<(String, String)>,
+    Json(request): Json<storage::project_ops::FinishRequest>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    require_owner(scope)?;
+    let today = Local::now().date_naive();
+    let project = storage::project_ops::finish_project(&*ctx.store, &profile, &id, request, today).map_err(storage_err)?;
+    Ok(Json(project))
+}
+
+#[derive(Deserialize)]
 struct ProjectReservePayload {
     amount: f64,
 }
@@ -1506,6 +1607,12 @@ pub fn build_router(token: String, ctx: AppCtx, dist_dir: Option<PathBuf>) -> Ro
         .route("/api/projects/{profile}", post(post_project))
         .route("/api/projects/{profile}/{id}", axum::routing::put(put_project).delete(delete_project_handler))
         .route("/api/project-reserve/{profile}", axum::routing::put(put_project_reserve))
+        .route("/api/projects/{profile}/{id}/finish", post(post_project_finish))
+        .route("/api/project-parts/{profile}/{project_profile}/{project_id}", axum::routing::put(put_project_parts))
+        .route("/api/watchlist/{profile}", post(post_watchlist))
+        .route("/api/watchlist/{profile}/{ticker}", axum::routing::delete(delete_watchlist))
+        .route("/api/price-alerts/{profile}/{ticker}", axum::routing::put(put_price_alert).delete(delete_price_alert))
+        .route("/api/candles", get(candles_handler))
         .route("/api/subscriptions/{profile}", post(post_subscription))
         .route(
             "/api/subscriptions/{profile}/{id}",
@@ -2680,12 +2787,12 @@ mod tests {
         let created: serde_json::Value = serde_json::from_str(&text).unwrap();
         let id = created["id"].as_str().unwrap().to_string();
         assert_eq!((created["shared"].as_bool(), created["keeps_value"].as_bool()), (Some(true), Some(true)));
-        // Sans partage ni valeur gardée : dépensé, par ce profil seul.
+        // Sans précision : par ce profil seul, argent conservé (spec §5.7).
         let (status, text) =
             call(owner_req("POST", "/api/projects/regis", r#"{"label":"Voiture","amount":15000,"month":"2027-09"}"#)).await;
         assert_eq!(status, StatusCode::OK, "{text}");
         let car: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!((car["shared"].as_bool(), car["keeps_value"].as_bool()), (Some(false), Some(false)));
+        assert_eq!((car["shared"].as_bool(), car["keeps_value"].as_bool()), (Some(false), Some(true)));
         let (status, text) = call(owner_req("PUT", "/api/project-reserve/regis", r#"{"amount":5000}"#)).await;
         assert_eq!(status, StatusCode::OK, "{text}");
 
@@ -2737,6 +2844,134 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let left: Vec<String> = t.store().load_data("regis").unwrap().projects.into_iter().map(|p| p.label).collect();
         assert_eq!(left, ["Voiture"]);
+    }
+
+    #[tokio::test]
+    async fn project_parts_and_finish_write_for_the_owner_only_and_show_in_all_data() {
+        let t = TestServer::new("project-parts-http");
+        known_profile(&t, "regis");
+        known_profile(&t, "eva");
+        let livret = ops::add_account(t.store(), "eva", "Livret A".into(), storage::EnvelopeType::LivretA, 2_000.0, 0.0, None, Some(2_000.0))
+            .unwrap();
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("eva".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let (status, text) = call(owner_req(
+            "POST",
+            "/api/projects/regis",
+            r#"{"label":"Cuisine","amount":10000,"month":"2028-06","shared":true}"#,
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let id = serde_json::from_str::<serde_json::Value>(&text).unwrap()["id"].as_str().unwrap().to_string();
+        let parts_uri = format!("/api/project-parts/eva/regis/{id}");
+        let finish_uri = format!("/api/projects/regis/{id}/finish");
+        let parts = |month: &str| {
+            format!(r#"{{"parts":[{{"account_id":"{}","base_amount":300,"base_month":"{month}","monthly":50}}]}}"#, livret.id)
+        };
+
+        // Lien en lecture seule : aucune écriture.
+        for (method, uri, payload) in [
+            ("PUT", parts_uri.clone(), parts("2026-11")),
+            ("POST", finish_uri.clone(), r#"{"spent":false,"date":"2026-12-03"}"#.to_string()),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(payload))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+
+        let (status, text) = call(owner_req("PUT", &parts_uri, &parts("2026-11"))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap().as_array().unwrap().len(), 1);
+        let (status, text) = call(get_as("/api/all/eva", "owner-token")).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(all["project_parts"][0]["project_profile_id"].as_str(), Some("regis"));
+        assert_eq!(all["project_parts"][0]["monthly"].as_f64(), Some(50.0));
+
+        for (method, uri, payload, status) in [
+            ("PUT", "/api/project-parts/eva/regis/zzz".to_string(), parts("2026-11"), StatusCode::NOT_FOUND),
+            ("PUT", parts_uri.clone(), parts("x"), StatusCode::BAD_REQUEST),
+            (
+                "POST",
+                finish_uri.clone(),
+                format!(r#"{{"spent":true,"date":"2026-12-03","withdrawals":[{{"profile_id":"eva","account_id":"{}","amount":5000}}]}}"#, livret.id),
+                StatusCode::CONFLICT,
+            ),
+            ("POST", "/api/projects/regis/zzz/finish".to_string(), r#"{"spent":false,"date":"2026-12-03"}"#.to_string(), StatusCode::NOT_FOUND),
+        ] {
+            let (got, text) = call(owner_req(method, &uri, &payload)).await;
+            assert_eq!(got, status, "{method} {uri} {payload} → {text}");
+        }
+
+        let (status, text) = call(owner_req("POST", &finish_uri, r#"{"spent":false,"date":"2026-12-03"}"#)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let done: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((done["status"].as_str(), done["done_at"].as_str()), (Some("done"), Some("2026-12-03")));
+    }
+
+    #[tokio::test]
+    async fn watchlist_and_alerts_write_for_the_owner_only_and_show_in_all_data() {
+        let t = TestServer::new("market-http");
+        known_profile(&t, "camille");
+        let share = ops::add_share(t.store(), "Parents".into(), None, storage::ShareTarget::Profile("camille".into())).unwrap();
+        let router = t.router("owner-token");
+        let call = |req: Request<Body>| {
+            let router = router.clone();
+            async move {
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                (status, body_text(resp).await)
+            }
+        };
+        let follow = r#"{"ticker":"SU.PA","label":"Schneider Electric"}"#;
+        let alert = r#"{"direction":"below","price":225}"#;
+        // Lien en lecture seule : aucune écriture.
+        for (method, uri, payload) in [
+            ("POST", "/api/watchlist/camille", follow),
+            ("DELETE", "/api/watchlist/camille/SU.PA", ""),
+            ("PUT", "/api/price-alerts/camille/SU.PA", alert),
+            ("DELETE", "/api/price-alerts/camille/SU.PA", ""),
+        ] {
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {}", share.token))
+                .body(Body::from(payload))
+                .unwrap();
+            assert_eq!(call(req).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+        let (status, text) = call(owner_req("POST", "/api/watchlist/camille", follow)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(call(owner_req("POST", "/api/watchlist/camille", follow)).await.0, StatusCode::CONFLICT);
+        let (status, text) = call(owner_req("PUT", "/api/price-alerts/camille/SU.PA", alert)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(call(owner_req("PUT", "/api/price-alerts/camille/SU.PA", r#"{"direction":"below","price":0}"#)).await.0, StatusCode::BAD_REQUEST);
+        let (status, text) = call(get_as("/api/all/camille", "owner-token")).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(all["watchlist"][0]["ticker"].as_str(), Some("SU.PA"));
+        assert_eq!(all["price_alerts"][0]["direction"].as_str(), Some("below"));
+        assert!(all["market_quotes"].is_object());
+        assert_eq!(call(owner_req("DELETE", "/api/price-alerts/camille/SU.PA", "")).await.0, StatusCode::OK);
+        assert_eq!(call(owner_req("DELETE", "/api/watchlist/camille/SU.PA", "")).await.0, StatusCode::OK);
+        assert_eq!(call(owner_req("DELETE", "/api/watchlist/camille/SU.PA", "")).await.0, StatusCode::NOT_FOUND);
+        // Les chandeliers se lisent avec un lien de partage ; un ticker vide est refusé.
+        let req = Request::builder().uri("/api/candles?ticker=").header("authorization", format!("Bearer {}", share.token)).body(Body::empty()).unwrap();
+        assert_eq!(call(req).await.0, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

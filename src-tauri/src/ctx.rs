@@ -15,10 +15,12 @@ pub struct AppCtx {
     pub quotes: QuoteCache,
     /// Cache disque des clôtures et dividendes (hors dossier de données).
     pub prices: PriceCache,
+    /// Chandeliers d'un an par titre, en mémoire (Marchés).
+    pub candles: crate::candles::CandleCache,
 }
 
 impl AppCtx {
     pub fn new(store: Arc<dyn Store>, prices: PriceCache) -> Self {
-        AppCtx { store, quotes: quotes::new_cache(), prices }
+        AppCtx { store, quotes: quotes::new_cache(), prices, candles: crate::candles::new_cache() }
     }
 }

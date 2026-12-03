@@ -76,6 +76,14 @@ pub struct DashboardData {
     pub projects: Vec<crate::storage::Project>,
     /// Réserve de précaution : ce que les projets ne touchent pas.
     pub project_reserve: f64,
+    /// Argent mis de côté par ce profil, sur ses comptes (v10).
+    pub project_parts: Vec<crate::storage::ProjectPart>,
+    /// Titres suivis dans Marchés (v11), dans l'ordre d'ajout.
+    pub watchlist: Vec<crate::storage::WatchItem>,
+    /// Alertes de prix (v11).
+    pub price_alerts: Vec<crate::storage::PriceAlert>,
+    /// Cours des titres suivis et sous alerte.
+    pub market_quotes: HashMap<String, quotes::QuoteData>,
 }
 
 /// Un prêt tel que saisi (corrections du restant dû et périodes d'assurance
@@ -163,6 +171,25 @@ pub struct DashboardInputs {
     pub declarants: crate::tax::Declarants,
     /// Échéances dues, proposées sur le cache des clôtures.
     pub due: Vec<crate::plans::DueOccurrence>,
+    /// Cours des titres suivis et des titres sous alerte (Marchés).
+    pub market_quotes: HashMap<String, quotes::QuoteData>,
+}
+
+/// Titres suivis, sous alerte et détenus du profil, chacun une fois : leurs
+/// cours du jour (et leur devise) vont dans `market_quotes`.
+pub fn market_tickers(data: &AppData) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let held = data.positions.iter().map(|p| &p.ticker);
+    for t in data.watchlist.iter().map(|w| &w.ticker).chain(data.price_alerts.iter().map(|a| &a.ticker)).chain(held) {
+        if !out.contains(t) {
+            out.push(t.clone());
+        }
+    }
+    out
+}
+
+fn market_quotes_of(data: &AppData, quotes: &HashMap<String, quotes::QuoteData>) -> HashMap<String, quotes::QuoteData> {
+    market_tickers(data).into_iter().filter_map(|t| quotes.get(&t).map(|q| (t, q.clone()))).collect()
 }
 
 /// Dates où le front peut avoir à rejouer des flux sur un indice, plus celles
@@ -235,6 +262,7 @@ pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: Nai
     if benchmark_on {
         tickers.extend(crate::benchmark::BENCHMARK_TICKERS.iter().map(|t| t.to_string()));
     }
+    tickers.extend(market_tickers(&data));
     quotes::ensure_loaded(cache, &tickers).await;
     // Ensure FX pairs for any non-base quote currencies, so foreign positions
     // convert to the base currency instead of being summed at face value.
@@ -367,7 +395,8 @@ pub async fn gather_inputs(ctx: &AppCtx, profile: &str, scope: Scope, today: Nai
     };
     let declarants = tax::load_declarant_data(store, &taxed);
 
-    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due })
+    let market_quotes = { let c = cache.read().await; market_quotes_of(&data, &c.quotes) };
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due, market_quotes })
 }
 
 /// Les entrées du tableau de bord sans réseau ni écriture : données lues du
@@ -399,13 +428,14 @@ pub fn frozen_inputs(
     };
     let declarants = tax::load_declarant_data(store, &taxed);
     let due = crate::plans::due_occurrences(&data, prices, today);
-    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due })
+    let market_quotes = market_quotes_of(&data, quotes);
+    Ok(DashboardInputs { profile: profile.to_string(), data, portfolios, history, benchmark, households, declarants, due, market_quotes })
 }
 
 /// Pure: the dashboard of `inputs.profile` on `today`. Same inputs, same
 /// output — whatever the storage backend they were read from.
 pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> DashboardData {
-    let DashboardInputs { profile, data, portfolios, history, benchmark, households: all_households, declarants, due } = inputs;
+    let DashboardInputs { profile, data, portfolios, history, benchmark, households: all_households, declarants, due, market_quotes } = inputs;
     let HistoryParts { history, mut period_perf, account_history, dividends_received, mut account_returns } = history;
     let portfolio_values = portfolio_values(&portfolios);
 
@@ -482,6 +512,10 @@ pub fn assemble_dashboard(inputs: DashboardInputs, today: NaiveDate) -> Dashboar
         subscriptions: data.subscriptions.clone(),
         projects: data.projects.clone(),
         project_reserve: data.project_reserve,
+        project_parts: data.project_parts.clone(),
+        watchlist: data.watchlist.clone(),
+        price_alerts: data.price_alerts.clone(),
+        market_quotes,
     }
 }
 
@@ -493,6 +527,25 @@ mod tests {
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn market_quotes_carry_held_lines_too() {
+        use crate::storage::{Position, WatchItem};
+        let pos = |t: &str| Position {
+            id: t.into(), account_id: "pea".into(), ticker: t.into(), label: t.into(), shares: 1.0, avg_cost: 1.0,
+            shares_history: vec![], asset_class: None, modified_at: chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap(),
+        };
+        let data = AppData {
+            positions: vec![pos("CW8.PA")],
+            watchlist: vec![WatchItem { ticker: "AI.PA".into(), label: "Air Liquide".into(), added_at: d("2026-09-01"), modified_at: chrono::Utc::now() }],
+            ..AppData::empty()
+        };
+        let q = |p: f64| quotes::QuoteData { price: p, change_pct: 0.0, currency: "EUR".into(), updated_at: String::new() };
+        let all: HashMap<String, quotes::QuoteData> = [("CW8.PA".to_string(), q(500.0)), ("AI.PA".to_string(), q(190.0)), ("TTE.PA".to_string(), q(60.0))].into();
+        let mut got: Vec<String> = market_quotes_of(&data, &all).into_keys().collect();
+        got.sort();
+        assert_eq!(got, ["AI.PA", "CW8.PA"]);
     }
 
     fn household(id: &str, members: &[&str]) -> Household {
@@ -605,7 +658,7 @@ mod tests {
         // Les abonnements passent tels quels, dans l'ordre de saisie.
         assert_eq!(dash.subscriptions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["box", "prime"]);
         // Les projets aussi, avec la réserve.
-        assert_eq!(dash.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["apport", "voiture"]);
+        assert_eq!(dash.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["apport", "voiture", "montre"]);
         assert_eq!(dash.project_reserve, 5_000.0);
     }
 }

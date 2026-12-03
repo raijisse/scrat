@@ -18,6 +18,9 @@ import { fiscalPlan, taxCardTitle } from "../components/patrimoine/fiscal";
 import { EvolutionCard, GoalCard, OperationsCard, PositionsCard, TaxCard, type EvoPeriod } from "../components/patrimoine/AccountCards";
 import { IncomeCard } from "../components/patrimoine/IncomeCard";
 import { PlansCard } from "../components/patrimoine/PlansCard";
+import { ProjectSplitCard } from "../components/patrimoine/ProjectSplitCard";
+import { useProjectsView } from "../components/objectifs/useProjectsView";
+import { projectKey } from "../utils/projects";
 import { PlanSheet } from "../components/patrimoine/PlanSheet";
 import { OperationSheet, tabOfOperation, type OpTab } from "../components/patrimoine/OperationSheet";
 import { GoalSheet, OperationDetailSheet, PositionSheet, UpdateBalanceSheet } from "../components/patrimoine/AccountSheets";
@@ -73,6 +76,7 @@ export function ComptesDetailPage() {
   const { isFoyer, scope } = useScope();
   const write = useWriteProfile();
   const owners = useOwners();
+  const projects = useProjectsView({ onlyReferenced: true });
   const phone = useIsPhone();
   const [period, setPeriod] = useState<EvoPeriod>("Tout");
   const [panel, setPanel] = useState<Panel>(null);
@@ -493,6 +497,13 @@ export function ComptesDetailPage() {
     <IncomeCard rows={incomeByMonth({ accounts: [account], entries: app.entries, dividends: app.dividendsReceived }, lastMonths(today))} currency={app.currency} interestLabel={euroFundRate(account) != null ? "Intérêts du fonds euros" : undefined} />
   );
   const opsCard = <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} />;
+  // Répartition du compte chez son titulaire (en foyer, l'id porte le profil).
+  const scoped = isFoyer ? splitScopedId(id) : null;
+  const accountSplit = projects.view.people[scoped?.profileId ?? projects.selfId]?.accounts[scoped?.localId ?? id];
+  const projectLabels = Object.fromEntries(
+    projects.people.flatMap((p) => p.projects.map((x) => [projectKey(p.profileId, x.id), x.label] as const)),
+  );
+  const splitCard = accountSplit ? <ProjectSplitCard split={accountSplit} labels={projectLabels} currency={app.currency} /> : null;
   const plansCard = (
     <PlansCard
       account={account}
@@ -528,7 +539,7 @@ export function ComptesDetailPage() {
               { value: "operations", label: "Opérations", count: ops.filter((o) => o.kind !== "releve").length },
             ]}
           />
-          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{plansCard}{incomeCard}</>}
+          {phoneTab === "apercu" && <>{evolution}{taxCard}{goalCard}{splitCard}{plansCard}{incomeCard}</>}
           {phoneTab === "positions" && <>{positionsCard}{geoCard}</>}
           {phoneTab === "operations" && <OperationsCard ops={ops} currency={app.currency} onOpen={(op) => open({ kind: "journal", op })} collapsible={false} />}
         </>
@@ -543,6 +554,7 @@ export function ComptesDetailPage() {
             <div className="ui-span-4 ui-stack">
               {taxCard}
               {goalCard}
+              {splitCard}
               {plansCard}
               {incomeCard}
             </div>

@@ -48,7 +48,9 @@ describe("AppShell — un seul shell responsive", () => {
     expect(container.querySelector(".sb")).toBeNull();
     expect(container.querySelector(".topbar")).not.toBeNull();
     const tabs = within(screen.getByRole("navigation", { name: "Navigation principale" })).getAllByRole("link");
-    expect(tabs.map((t) => t.getAttribute("href"))).toEqual(["/", "/patrimoine", "/point", "/fiscalite", "/objectifs"]);
+    // Quatre liens et « Plus » (Marchés, Fiscalité & foyer, Abonnements) : Point reste au centre.
+    expect(tabs.map((t) => t.getAttribute("href"))).toEqual(["/", "/patrimoine", "/point", "/objectifs"]);
+    expect(screen.getByRole("button", { name: "Plus" })).toBeInTheDocument();
     expect(tabs[2]).toHaveAccessibleName("Faire le point, 1 à mettre à jour");
     expect(tabs[0]).toHaveClass("tab-on");
   });

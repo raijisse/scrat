@@ -19,8 +19,9 @@ interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Accueil", icon: "home", end: true },
   { to: "/patrimoine", label: "Patrimoine", icon: "layers" },
-  { to: "/fiscalite", label: "Fiscalité & foyer", icon: "fiscal" },
+  { to: "/marches", label: "Marchés", icon: "market" },
   { to: "/objectifs", label: "Objectifs", icon: "target" },
+  { to: "/fiscalite", label: "Fiscalité & foyer", icon: "fiscal" },
   { to: "/abonnements", label: "Abonnements", icon: "calendar" },
 ];
 

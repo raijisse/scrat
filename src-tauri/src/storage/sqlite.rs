@@ -23,7 +23,7 @@ use super::model::{
     migrate_envelope_types, migrate_schema, validate_profile_id, Account, AllocationTarget, AppData, BadgeUnlock, Declarant, Entry,
     FeeModel, Household, Households, Loan, LoanAdjustment, LoanInsurancePeriod, Operation, PaceOverride,
     PlanOccurrence, Position, Profile, Property, PropertyUpdate, RecurringPlan, ShareToken, ShareTokens, SharesAt,
-    StorageError, Project, Subscription, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
+    StorageError, Project, ProjectPart, PriceAlert, Subscription, WatchItem, Tombstone, UltimateTarget, WebConfig, ZoneWeight, SCHEMA_VERSION,
 };
 use super::store::{new_slot_in, Backend, Changes, Store, TrashMove, Uow};
 use chrono::{DateTime, Utc};
@@ -45,8 +45,10 @@ pub const DB_FILE: &str = "scrat.db";
 /// v2 = opérations (étape C), v3 = prêts (étape D), v4 = versements programmés,
 /// v5 = zones géographiques des actifs, v6 = alertes « À surveiller » vues,
 /// v7 = périmètre 0.4 (une seule étape pour tous les lots, cf. `DDL_V7`),
-/// v8 = abonnements de consommation, v9 = projets et réserve.
-pub const DDL_VERSION: u32 = 9;
+/// v8 = abonnements de consommation, v9 = projets et réserve, v10 = projets
+/// sans date, terminés, et parts mises de côté, v11 = titres suivis et alertes
+/// de prix.
+pub const DDL_VERSION: u32 = 11;
 
 /// Lecteurs gardés ouverts entre deux lectures (au-delà, fermés après usage).
 const MAX_IDLE_READERS: usize = 4;
@@ -570,6 +572,74 @@ CREATE TABLE projects (
 ALTER TABLE profile_settings ADD COLUMN project_reserve REAL NOT NULL DEFAULT 0 CHECK (project_reserve >= 0);
 "#;
 
+/// DDL v10 : `projects` reconstruite (SQLite ne sait pas retirer un `NOT
+/// NULL` ; base neuve et mise à niveau rejouent la même étape, d'où un schéma
+/// identique) avec mois facultatif, `status` et `done_at` ; parts mises de
+/// côté (`AppData.project_parts`), sans clé étrangère vers `accounts` ni
+/// `projects` : une part peut viser le projet commun stocké chez l'autre, et
+/// un compte supprimé laisse une part orpheline que l'interface ignore.
+const DDL_V10: &str = r#"
+CREATE TABLE projects_v10 (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    id          TEXT NOT NULL,
+    ord         INTEGER NOT NULL,
+    label       TEXT NOT NULL,
+    amount      REAL NOT NULL CHECK (amount > 0),
+    month       TEXT CHECK (month IS NULL OR month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
+    shared      INTEGER NOT NULL CHECK (shared IN (0, 1)),
+    keeps_value INTEGER NOT NULL CHECK (keeps_value IN (0, 1)),
+    status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'done')),
+    done_at     TEXT,
+    modified_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) STRICT;
+INSERT INTO projects_v10 (profile_id, id, ord, label, amount, month, shared, keeps_value, modified_at)
+    SELECT profile_id, id, ord, label, amount, month, shared, keeps_value, modified_at FROM projects;
+DROP TABLE projects;
+ALTER TABLE projects_v10 RENAME TO projects;
+
+CREATE TABLE project_parts (
+    profile_id         TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord                INTEGER NOT NULL,
+    project_profile_id TEXT NOT NULL,
+    project_id         TEXT NOT NULL,
+    account_id         TEXT NOT NULL,
+    base_amount        REAL NOT NULL CHECK (base_amount >= 0),
+    base_month         TEXT NOT NULL CHECK (base_month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
+    monthly            REAL NOT NULL CHECK (monthly >= 0),
+    modified_at        TEXT NOT NULL,
+    PRIMARY KEY (profile_id, project_profile_id, project_id, account_id)
+) STRICT;
+"#;
+
+/// DDL v11 : titres suivis (`AppData.watchlist`, dans l'ordre d'ajout) et
+/// alertes de prix (`AppData.price_alerts`), une par titre et par profil.
+const DDL_V11: &str = r#"
+CREATE TABLE watchlist (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord         INTEGER NOT NULL,
+    ticker      TEXT NOT NULL,
+    label       TEXT NOT NULL,
+    added_at    TEXT NOT NULL,
+    modified_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, ticker)
+) STRICT;
+
+CREATE TABLE price_alerts (
+    profile_id  TEXT NOT NULL
+        REFERENCES profiles (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    ord         INTEGER NOT NULL,
+    ticker      TEXT NOT NULL,
+    direction   TEXT NOT NULL CHECK (direction IN ('below', 'above')),
+    price       REAL NOT NULL CHECK (price > 0),
+    modified_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, ticker)
+) STRICT;
+"#;
+
 /// Étapes au-delà de v1, dans l'ordre : (version, description, DDL). Une base
 /// neuve les rejoue aussi, d'où un schéma identique, qu'elle soit neuve ou
 /// mise à niveau.
@@ -582,11 +652,16 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
     (7, "v7 : périmètre 0.4 (lots A, B, C, D, E, F)", DDL_V7),
     (8, "v8 : abonnements", DDL_V8),
     (9, "v9 : projets et réserve", DDL_V9),
+    (10, "v10 : projets sans date, terminés, parts", DDL_V10),
+    (11, "v11 : titres suivis et alertes de prix", DDL_V11),
 ];
 
 /// Tables des données d'un profil (hors `profile_settings` et `tombstones`),
 /// des feuilles vers la racine.
-const PROFILE_TABLES: [&str; 22] = [
+const PROFILE_TABLES: [&str; 25] = [
+    "watchlist",
+    "price_alerts",
+    "project_parts",
     "projects",
     "subscriptions",
     "manual_quotes",
@@ -1546,7 +1621,7 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
 
     data.projects = c
         .prepare_cached(
-            "SELECT id, label, amount, month, shared, keeps_value, modified_at
+            "SELECT id, label, amount, month, shared, keeps_value, status, done_at, modified_at
              FROM projects WHERE profile_id = ?1 ORDER BY ord",
         )?
         .query_map([profile], |r| {
@@ -1557,6 +1632,36 @@ fn read_data(c: &Connection, profile: &str) -> Result<Option<AppData>, StorageEr
                 month: r.get(3)?,
                 shared: r.get(4)?,
                 keeps_value: r.get(5)?,
+                status: col(r, 6)?,
+                done_at: col_opt(r, 7)?,
+                modified_at: col(r, 8)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.watchlist = c
+        .prepare_cached("SELECT ticker, label, added_at, modified_at FROM watchlist WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| Ok(WatchItem { ticker: r.get(0)?, label: r.get(1)?, added_at: col(r, 2)?, modified_at: col(r, 3)? }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.price_alerts = c
+        .prepare_cached("SELECT ticker, direction, price, modified_at FROM price_alerts WHERE profile_id = ?1 ORDER BY ord")?
+        .query_map([profile], |r| Ok(PriceAlert { ticker: r.get(0)?, direction: col(r, 1)?, price: r.get(2)?, modified_at: col(r, 3)? }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    data.project_parts = c
+        .prepare_cached(
+            "SELECT project_profile_id, project_id, account_id, base_amount, base_month, monthly, modified_at
+             FROM project_parts WHERE profile_id = ?1 ORDER BY ord",
+        )?
+        .query_map([profile], |r| {
+            Ok(ProjectPart {
+                project_profile_id: r.get(0)?,
+                project_id: r.get(1)?,
+                account_id: r.get(2)?,
+                base_amount: r.get(3)?,
+                base_month: r.get(4)?,
+                monthly: r.get(5)?,
                 modified_at: col(r, 6)?,
             })
         })?
@@ -1995,8 +2100,8 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
             }
         }
         let mut project = tx.prepare_cached(
-            "INSERT INTO projects (profile_id, id, ord, label, amount, month, shared, keeps_value, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO projects (profile_id, id, ord, label, amount, month, shared, keeps_value, status, done_at, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )?;
         for (ord, p) in d.projects.iter().enumerate() {
             project.execute(params![
@@ -2008,7 +2113,38 @@ fn write_data(tx: &Connection, profile: &str, d: &AppData) -> Result<(), Storage
                 p.month,
                 p.shared,
                 p.keeps_value,
+                text(&p.status)?,
+                opt_text(&p.done_at)?,
                 text(&p.modified_at)?,
+            ])?;
+        }
+        let mut watch = tx.prepare_cached(
+            "INSERT INTO watchlist (profile_id, ord, ticker, label, added_at, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for (ord, w) in d.watchlist.iter().enumerate() {
+            watch.execute(params![profile, ord as i64, w.ticker, w.label, text(&w.added_at)?, text(&w.modified_at)?])?;
+        }
+        let mut alert = tx.prepare_cached(
+            "INSERT INTO price_alerts (profile_id, ord, ticker, direction, price, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for (ord, a) in d.price_alerts.iter().enumerate() {
+            alert.execute(params![profile, ord as i64, a.ticker, text(&a.direction)?, a.price, text(&a.modified_at)?])?;
+        }
+        let mut part = tx.prepare_cached(
+            "INSERT INTO project_parts (profile_id, ord, project_profile_id, project_id, account_id, base_amount, base_month, monthly, modified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        )?;
+        for (ord, x) in d.project_parts.iter().enumerate() {
+            part.execute(params![
+                profile,
+                ord as i64,
+                x.project_profile_id,
+                x.project_id,
+                x.account_id,
+                x.base_amount,
+                x.base_month,
+                x.monthly,
+                text(&x.modified_at)?,
             ])?;
         }
         let mut subscription = tx.prepare_cached(
@@ -2369,13 +2505,15 @@ mod tests {
             ("portfolio_snapshots", "profile_id key value"),
             ("position_shares", "profile_id position_id ord date shares"),
             ("positions", "profile_id id ord account_id ticker label shares avg_cost asset_class modified_at"),
+            ("price_alerts", "profile_id ord ticker direction price modified_at"),
             (
                 "profile_settings",
                 "profile_id schema_version objective_deadline currency ultimate_target_amount ultimate_target_date \
                  projection_interest_enabled projection_interest_rate modified_at project_reserve",
             ),
             ("profiles", "id name color ord listed birth_year"),
-            ("projects", "profile_id id ord label amount month shared keeps_value modified_at"),
+            ("project_parts", "profile_id ord project_profile_id project_id account_id base_amount base_month monthly modified_at"),
+            ("projects", "profile_id id ord label amount month shared keeps_value status done_at modified_at"),
             ("properties", "profile_id id ord label purchase_price share modified_at purchase_date usage"),
             ("property_updates", "profile_id id ord property_id date estimated_value crd modified_at operation_id"),
             ("schema_migrations", "version description applied_at"),
@@ -2384,6 +2522,7 @@ mod tests {
             ("subscriptions", "profile_id id ord label amount every_months debit_date shared modified_at"),
             ("ticker_zones", "profile_id ticker ord zone weight"),
             ("tombstones", "scope profile_id ord id deleted_at"),
+            ("watchlist", "profile_id ord ticker label added_at modified_at"),
         ];
         let tables: Vec<(String, bool)> = conn
             .prepare("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%' ORDER BY name")
@@ -2698,9 +2837,63 @@ mod tests {
         assert!(!plain.path().join(DAILY_DIR).exists());
     }
 
-    /// Données représentables avant la v9 (format ≤ 8) : ni projet ni réserve.
-    fn pre_v9(mut d: AppData) -> AppData {
+    /// Données représentables avant la v11 (format ≤ 10) : ni titre suivi, ni alerte de prix.
+    fn pre_v11(mut d: AppData) -> AppData {
+        d.watchlist.clear();
+        d.price_alerts.clear();
+        d
+    }
+
+    /// Un format 10 passe en 11 sans titre suivi, au même schéma qu'une base
+    /// neuve ; le format 11 s'écrit ensuite avec la liste et les alertes.
+    #[test]
+    fn a_v10_base_is_upgraded_in_place_keeping_its_data() {
+        let dir = TempDir::new("sqlite-upgrade-v10");
+        let mut expected = old_base(dir.path(), 10, |s| ops::replace_data(s, "eva", pre_v11(rich_data())).unwrap());
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v10-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "données v10 gardées");
+        ops::replace_data(&s, "eva", rich_data()).unwrap();
+        let back = s.load_data("eva").unwrap();
+        assert_eq!((back.watchlist, back.price_alerts), (rich_data().watchlist, rich_data().price_alerts));
+        s.integrity_check().unwrap();
+    }
+
+    /// Données représentables avant la v10 (format ≤ 9) : projets datés et actifs, aucune part.
+    fn pre_v10(d: AppData) -> AppData {
+        let mut d = pre_v11(d);
+        d.project_parts.clear();
+        d.projects.retain(|p| p.month.is_some() && p.status == crate::storage::model::ProjectStatus::Active);
+        d
+    }
+
+    /// Un format 9 passe en 10 en gardant ses projets (actifs, datés), au
+    /// même schéma qu'une base neuve ; le format 10 s'écrit ensuite en entier.
+    #[test]
+    fn a_v9_base_is_upgraded_in_place_keeping_its_projects() {
+        let dir = TempDir::new("sqlite-upgrade-v9");
+        let mut expected = old_base(dir.path(), 9, |s| ops::replace_data(s, "eva", pre_v10(rich_data())).unwrap());
+        let s = SqliteStore::open(dir.path()).unwrap();
+        let fresh = SqliteHarness::new("sqlite-upgrade-v9-fresh");
+        assert_eq!(schema_of(&lock(&s.writer)), schema_of(&fresh.raw()), "même schéma que neuve");
+        expected.schema_version = SCHEMA_VERSION;
+        let read = s.load_data("eva").unwrap();
+        assert_same(&read, &expected, "projets v9 gardés, actifs");
+        assert_eq!(read.projects, pre_v10(rich_data()).projects);
+        ops::replace_data(&s, "eva", rich_data()).unwrap();
+        let back = s.load_data("eva").unwrap();
+        assert_eq!((back.projects, back.project_parts), (rich_data().projects, rich_data().project_parts));
+        s.integrity_check().unwrap();
+    }
+
+    /// Données représentables avant la v9 (format ≤ 8) : ni projet, ni part, ni réserve.
+    fn pre_v9(d: AppData) -> AppData {
+        let mut d = pre_v11(d);
         d.projects.clear();
+        d.project_parts.clear();
         d.project_reserve = 0.0;
         d
     }

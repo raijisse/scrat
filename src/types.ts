@@ -600,23 +600,73 @@ export interface DashboardData {
   projects?: Project[];
   /** Réserve de précaution du profil (format 9) ; somme des profils en foyer. */
   project_reserve?: number;
+  /** Argent mis de côté par ce profil, sur ses comptes (format 10). */
+  project_parts?: ProjectPart[];
+  /** Titres suivis dans Marchés (format 11), dans l'ordre d'ajout. */
+  watchlist?: WatchItem[];
+  /** Alertes de prix (format 11), une par titre. */
+  price_alerts?: PriceAlert[];
+  /** Cours des titres suivis et sous alerte. */
+  market_quotes?: Record<string, MarketQuote>;
+}
+
+// ─── Marchés (src-tauri/src/storage/market_ops.rs, candles.rs) ──────────────
+
+/** Titre suivi ; `added_at` « AAAA-MM-JJ » : « Depuis le suivi » part de là. */
+export interface WatchItem {
+  ticker: string;
+  label: string;
+  added_at: string;
+  modified_at: string;
+}
+
+export interface PriceAlert {
+  ticker: string;
+  direction: "below" | "above";
+  price: number;
+  modified_at: string;
+}
+
+export interface MarketQuote {
+  price: number;
+  change_pct: number;
+  currency: string;
+  updated_at: string;
+}
+
+export interface Candle {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface CandleSeries {
+  ticker: string;
+  /** Devise de cotation ; vide si inconnue. */
+  currency: string;
+  candles: Candle[];
 }
 
 // ─── Projets (src-tauri/src/storage/project_ops.rs) ──────────────────────────
 
-/** Une somme à sortir à une date. Ni un compte ni une poche : Scrat dit si
- *  l'argent sera là, net d'impôt, et d'où le prendre. */
+/** Une somme à réunir (une montre, un voyage, un apport), avec une date
+ *  facultative. L'argent est mis de côté par compte (`ProjectPart`). */
 export interface Project {
   id: string;
   label: string;
-  /** Montant à sortir, net d'impôt. */
+  /** Montant à réunir, net d'impôt. */
   amount: number;
-  /** « AAAA-MM ». */
-  month: string;
-  /** Payé à deux plutôt que par ce profil seul. */
+  /** « AAAA-MM » ; `null` : sans date. */
+  month: string | null;
+  /** Projet du foyer : visible dans la vue perso de chacun. */
   shared: boolean;
-  /** Reste dans le patrimoine (un apport devient un bien) plutôt que dépensé. */
+  /** Reste dans le patrimoine plutôt que dépensé. */
   keeps_value: boolean;
+  status: "active" | "done";
+  /** « AAAA-MM-JJ » : réponse à « C'est fait ? ». */
+  done_at: string | null;
   modified_at: string;
 }
 
@@ -624,9 +674,40 @@ export interface Project {
 export interface ProjectFields {
   label: string;
   amount: number;
-  month: string;
+  month: string | null;
   shared: boolean;
   keeps_value: boolean;
+}
+
+/** Argent mis de côté sur un compte du profil pour un projet (le sien, ou un
+ *  projet commun stocké chez l'autre : `project_profile_id`). Part prévue =
+ *  `base_amount` + `monthly` × mois depuis `base_month` jusqu'à la dernière
+ *  saisie du compte. */
+export interface ProjectPart {
+  project_profile_id: string;
+  project_id: string;
+  account_id: string;
+  base_amount: number;
+  /** « AAAA-MM ». */
+  base_month: string;
+  monthly: number;
+  modified_at: string;
+}
+
+/** Une part saisie (`PUT /api/project-parts/...`). */
+export interface ProjectPartFields {
+  account_id: string;
+  base_amount: number;
+  base_month: string;
+  monthly: number;
+}
+
+/** Réponse à « C'est fait ? » : dépensé (un retrait par compte, chez son
+ *  titulaire) ou conservé. */
+export interface FinishProjectRequest {
+  spent: boolean;
+  date: string;
+  withdrawals: { profile_id: string; account_id: string; amount: number }[];
 }
 
 // ─── Abonnements de consommation (src-tauri/src/storage/subscription_ops.rs) ─

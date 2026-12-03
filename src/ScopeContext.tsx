@@ -60,6 +60,14 @@ export function scopeMemberIds(scope: Scope, households: Household[], profiles: 
   return h.declarants.map((d) => d.profile_id).filter(known);
 }
 
+/** Les autres déclarants (au profil existant) du foyer de `selfId` ; aucun hors foyer. */
+export function partnerIds(households: Household[], profiles: Profile[], selfId: string): string[] {
+  const mine = foyerHouseholds(households, profiles).find((h) => h.declarants.some((d) => d.profile_id === selfId));
+  if (!mine) return [];
+  const known = (id: string) => profiles.length === 0 || profiles.some((p) => p.id === id);
+  return mine.declarants.map((d) => d.profile_id).filter((id) => id !== selfId && known(id));
+}
+
 /** « camille:pea » → { profileId: "camille", localId: "pea" } ; un id brut → null.
  *  En foyer, mergeProfiles préfixe tous les ids de compte / bien par le profil. */
 export function splitScopedId(id: string): { profileId: string; localId: string } | null {

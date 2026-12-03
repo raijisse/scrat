@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { useIsPhone } from "../platform";
@@ -15,6 +15,10 @@ import { SeeAllButton, SeeAllLink, WatchCard } from "../components/home/WatchCar
 import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
+import { TodoSheet } from "../components/home/TodoSheet";
+import { MarketCard } from "../components/home/MarketCard";
+import { useCandles, useMarketSummary } from "../components/marches/useMarket";
+import { homeRows } from "../utils/market";
 import { DueCard } from "../components/home/DueCard";
 import { Mosaic } from "../components/home/Mosaic";
 import { ValuationDetail } from "../components/home/ValuationDetail";
@@ -33,6 +37,7 @@ import {
   pointSummary,
 } from "../components/home/homeModel";
 import { buildInsights, unseenInsights } from "../utils/alerts";
+import { useProjectsView } from "../components/objectifs/useProjectsView";
 import { anyVersedUnknown } from "../utils/exitTax";
 import { useForgetEndedInsights, useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
@@ -73,7 +78,7 @@ export function DashboardPage() {
   const {
     accounts, entries, history, accountHistory, properties, propertyUpdates, loans, netWorth, projection, periodPerf,
     allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
-    currentProfile, ultimateTarget, currency, everLoaded, loading, reload, plans = [], dueOccurrences = [],
+    currentProfile, ultimateTarget, currency, everLoaded, loading, booting, reload, plans = [], dueOccurrences = [],
   } = app;
   const { isFoyer, members, summaries, household, scope } = useScope();
   const write = useWriteProfile();
@@ -95,6 +100,7 @@ export function DashboardPage() {
   const [form, setForm] = useState<AddSection | null>(null);
   const [cascadeOpen, setCascadeOpen] = useState(false);
   const [watchAll, setWatchAll] = useState(false);
+  const [params, setParams] = useSearchParams();
   // Lecture au doigt de la courbe : l'indice pointé, partagé avec le héros.
   const [scrub, setScrub] = useState<number | null>(null);
 
@@ -125,6 +131,13 @@ export function DashboardPage() {
   const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
   // Toutes les alertes (pour oublier les « vu » d'une situation finie), puis
   // l'accueil sans celles que la personne de l'appareil a déjà ouvertes.
+  // Ma répartition ne dépend de l'autre que si j'ai des parts sur ses projets.
+  const projectsView = useProjectsView({ onlyReferenced: true }).view;
+  // Marchés : la carte (4 titres au plus) et les seuils atteints pour « À surveiller ».
+  const marketSummary = useMarketSummary();
+  const marketTop = homeRows(marketSummary.rows);
+  const marketCandles = useCandles(marketTop.map((r) => r.ticker));
+  const marketRows = marketTop.map((r) => ({ ...r, candles: marketCandles[r.ticker]?.candles ?? [] }));
   const allInsights = useMemo(
     () =>
       buildInsights(
@@ -133,10 +146,10 @@ export function DashboardPage() {
           ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION, plans,
           portfolios: app.portfolios, operations: app.operations,
         },
-        { today, profiles, profileId: currentProfile },
+        { today, profiles, profileId: currentProfile, projects: projectsView, market: marketSummary.market },
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile, app.portfolios, app.operations],
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile, app.portfolios, app.operations, projectsView, marketSummary.market],
   );
   const seenInsights = useSeenInsights();
   useForgetEndedInsights(allInsights, seenInsights);
@@ -182,10 +195,12 @@ export function DashboardPage() {
   const exitUnknown = anyVersedUnknown(accounts, entries, projection?.per_account ?? []);
   const perf = periodPerf?.[PERF_KEY[period]] ?? null;
   const hasPlacements = accounts.some((a) => valuationKind(a) === "placements");
+  // Rien encore lu du serveur : ni « vide » ni « nouvel utilisateur ».
+  const starting = !everLoaded && (loading || booting);
   const greeting = memberNames.length ? `Bonjour ${joinNames(memberNames)}` : "Bonjour";
 
   const addButton = (
-    <Button variant="secondary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked}>
+    <Button variant="secondary" icon="plus" onClick={() => setAdding(true)} disabled={write.blocked || starting}>
       Ajouter un compte
     </Button>
   );
@@ -216,17 +231,52 @@ export function DashboardPage() {
     </header>
   );
 
-  // ── Premier chargement ──
-  if (!everLoaded && loading) {
+  // ── Démarrage : la silhouette de la page qui arrive (en-tête, héros, mosaïque) ──
+  if (starting) {
     return (
-      <div className="home" aria-busy="true">
-        <h1 className="sr-only">Accueil</h1>
-        <Card variant="hero" className="home-skeleton">
-          <span className="home-sk home-sk--label" />
-          <span className="home-sk home-sk--num" />
-          <span className="home-sk home-sk--bar" />
-          <span className="home-sk home-sk--chart" />
-        </Card>
+      <div className={isPhone ? "home home--phone" : "home"} aria-busy="true">
+        {header || <h1 className="sr-only">Accueil</h1>}
+        {isPhone ? (
+          <>
+            {/* Téléphone : le chiffre à même le fond, puis la carte du rendement et sa courbe. */}
+            <div className="home-sk-hero" aria-hidden="true">
+              <span className="home-sk home-sk--label" />
+              <span className="home-sk home-sk--num" />
+              <span className="home-sk home-sk--pill" />
+              <span className="home-sk home-sk--bar" />
+              <span className="home-sk home-sk--legend" />
+              <span className="home-sk home-sk--sub" />
+            </div>
+            <Card className="home-skeleton">
+              <span className="home-sk home-sk--label" />
+              <span className="home-sk home-sk--chart" />
+            </Card>
+          </>
+        ) : (
+          <Card variant="hero" className="home-skeleton">
+            <div className="home-sk-top">
+              <div className="home-sk-col">
+                <span className="home-sk home-sk--label" />
+                <span className="home-sk home-sk--num" />
+                <span className="home-sk home-sk--sub" />
+              </div>
+              <div className="home-sk-col">
+                <span className="home-sk home-sk--pill" />
+                <span className="home-sk home-sk--bar" />
+                <span className="home-sk home-sk--legend" />
+              </div>
+            </div>
+            <span className="home-sk home-sk--chart" />
+          </Card>
+        )}
+        <div className="home-sk-mosaic" aria-hidden="true">
+          <span className="home-sk home-sk--heads" />
+          <div className="home-sk-tiles">
+            <span className="home-sk" />
+            <span className="home-sk" />
+            <span className="home-sk" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -359,8 +409,34 @@ export function DashboardPage() {
   // « Tout voir » : toutes les alertes, déjà vues comprises, sans quitter l'Accueil.
   const watchSheet = watchAll && (
     <Sheet open onClose={() => setWatchAll(false)} title="À surveiller">
-      <InsightList items={allInsights} currency={currency} empty="Rien à signaler." onOpen={seenInsights.markSeen} />
+      <InsightList
+        items={allInsights}
+        currency={currency}
+        empty="Rien à signaler."
+        onOpen={(i) => {
+          seenInsights.markSeen(i);
+          // « N infos à compléter » ouvre sa propre feuille : celle-ci se ferme.
+          if (i.id === "todo") setWatchAll(false);
+        }}
+      />
     </Sheet>
+  );
+  // « N infos à compléter » (lien /?a-completer) : la liste des champs à remplir.
+  const todoItems = params.has("a-completer") ? allInsights.find((i) => i.id === "todo")?.items : undefined;
+  const todoSheet = todoItems && (
+    <TodoSheet
+      items={todoItems}
+      currency={currency}
+      onClose={() =>
+        setParams(
+          (p) => {
+            p.delete("a-completer");
+            return p;
+          },
+          { replace: true },
+        )
+      }
+    />
   );
   const cascadeSheet = b && (
     <Sheet
@@ -381,6 +457,7 @@ export function DashboardPage() {
         {mosaic}
         {dueCard}
         <PointCta summary={point} names={memberNames} today={today} />
+        <MarketCard rows={marketRows} />
         <h2 className="ui-section-title">
           À surveiller <SeeAllButton onClick={() => setWatchAll(true)}>Tout voir</SeeAllButton>
         </h2>
@@ -393,6 +470,7 @@ export function DashboardPage() {
         <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} phone />
         {cascadeSheet}
         {watchSheet}
+        {todoSheet}
         {overlays}
       </div>
     );
@@ -424,6 +502,7 @@ export function DashboardPage() {
           />
         )}
       </div>
+      <MarketCard rows={marketRows} />
       <div className="ui-grid ui-grid--split ui-grid--eqh">
         <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} onSeeAll={() => setWatchAll(true)} className="ui-span-7" />
         <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className="ui-span-5" />
@@ -431,6 +510,7 @@ export function DashboardPage() {
       {allocationCard()}
       {cascadeSheet}
       {watchSheet}
+      {todoSheet}
       {overlays}
     </div>
   );

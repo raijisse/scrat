@@ -3,8 +3,14 @@ import { invoke } from "../../invoke-adapter";
 import { useAppData } from "../../AppDataContext";
 import { useWriteProfile } from "../../ScopeContext";
 import { useMoney } from "../../utils/money";
-import { readFileText } from "../../utils/fileIO";
-import { parseOperationsCsv, planImport, suggestAccountMapping, type CsvOperation, type PlanStatus } from "../../utils/csvImport";
+import { downloadText, readFileText } from "../../utils/fileIO";
+import { todayLocalIso } from "../../utils/dates";
+import {
+  csvTemplate, guessAccountKind, investValueAt, isNewAccount, NEW_ACCOUNT, openingValue, parseOperationsCsv,
+  planImport, suggestAccountMapping, type CsvOperation, type InvestAt, type PlanStatus,
+} from "../../utils/csvImport";
+import { ACCOUNT_KINDS, accountPayload } from "../onboarding/QuickAccountForm";
+import type { Account } from "../../types";
 import { Button, InfoTip } from "../ui";
 import { SettingRow } from "./SettingRow";
 import "./settings-panels.css";
@@ -14,22 +20,37 @@ const PREVIEW_MAX = 200;
 
 /** Import CSV d'opérations en 2 étapes : fichier → aperçu + correspondance
  *  des comptes → import (une seule écriture côté serveur, doublons ignorés).
- *  Format : date;compte;versement;solde. Importe dans le profil ouvert ; en
- *  vue foyer (ids préfixés, aucun profil visé) : « Choisir le profil ». */
+ *  Format : date;compte;versement;solde (« Modèle » le télécharge). Un nom
+ *  sans compte peut devenir un compte créé avant l'import. Importe dans le
+ *  profil ouvert ; en vue foyer (ids préfixés, aucun profil visé) :
+ *  « Choisir le profil ». */
 export function CsvImportWizard() {
   // Defaults: tolerate partial contexts (tests, future shells).
-  const { accounts = [], entries = [], currency = "EUR", profiles = [], currentProfile = "", reload } = useAppData();
+  const {
+    accounts = [], entries = [], accountHistory = {}, allPositions = [], currency = "EUR", profiles = [], currentProfile = "", reload,
+  } = useAppData();
   const write = useWriteProfile();
   const money = useMoney();
   const [rows, setRows] = useState<CsvOperation[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  // Type des comptes à créer, par nom du fichier (deviné tant qu'on n'y touche pas).
+  const [kinds, setKinds] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  // Le solde du fichier est la valeur du compte : pour un compte à lignes, les
+  // titres du jour en sont retirés (un relevé n'y porte que les espèces).
+  const investAt = useMemo<InvestAt>(() => {
+    const held = new Set(allPositions.map((p) => p.account_id));
+    return (id, date) => {
+      const account = held.has(id) ? accounts.find((a) => a.id === id) : undefined;
+      return account ? investValueAt(account, entries, accountHistory[id], date) : 0;
+    };
+  }, [accounts, entries, accountHistory, allPositions]);
   const names = useMemo(() => [...new Set((rows ?? []).map((r) => r.account))], [rows]);
-  const plan = useMemo(() => planImport(rows ?? [], mapping, entries), [rows, mapping, entries]);
+  const plan = useMemo(() => planImport(rows ?? [], mapping, entries, investAt), [rows, mapping, entries, investAt]);
   const count = (s: PlanStatus) => plan.lines.filter((l) => l.status === s).length;
   const profileName = profiles.find((p) => p.id === (write.profileId ?? currentProfile))?.name ?? currentProfile;
 
@@ -52,13 +73,34 @@ export function CsvImportWizard() {
     }
   };
 
-  const reset = () => { setRows(null); setErrors([]); setMapping({}); };
+  const reset = () => { setRows(null); setErrors([]); setMapping({}); setKinds({}); };
+  const kindOf = (name: string) => kinds[name] ?? guessAccountKind(name);
+
+  const downloadTemplate = () =>
+    downloadText("scrat-modele.csv", csvTemplate(accounts, entries, todayLocalIso(), investAt), "text/csv");
+
+  /** Crée les comptes « Nouveau compte » qui ont des lignes à importer ;
+   *  renvoie leurs ids, par valeur de correspondance. */
+  const createAccounts = async (): Promise<Record<string, string>> => {
+    const ids: Record<string, string> = {};
+    for (const name of names) {
+      const key = mapping[name] ?? "";
+      if (!isNewAccount(key) || !plan.entries.some((e) => e.accountId === key)) continue;
+      const kind = kindOf(name);
+      const created = await invoke<Account>("add_account", accountPayload(kind, name, openingValue(rows ?? [], name), ""));
+      if (kind === "crypto") await invoke("set_account_asset_class", { accountId: created.id, assetClass: "crypto" });
+      ids[key] = created.id;
+    }
+    return ids;
+  };
 
   const apply = async () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await invoke<{ added: number; skipped: number }>("import_entries", { entries: plan.entries });
+      const ids = await createAccounts();
+      const toImport = plan.entries.map((e) => (ids[e.accountId] ? { ...e, accountId: ids[e.accountId] } : e));
+      const res = await invoke<{ added: number; skipped: number }>("import_entries", { entries: toImport });
       setDone(`${res.added} opération${res.added > 1 ? "s" : ""} ajoutée${res.added > 1 ? "s" : ""}`
         + (res.skipped > 0 ? `, ${res.skipped} doublon${res.skipped > 1 ? "s" : ""} ignoré${res.skipped > 1 ? "s" : ""}` : "") + ".");
       reset();
@@ -70,7 +112,8 @@ export function CsvImportWizard() {
     }
   };
 
-  const accountLabel = (id: string) => accounts.find((a) => a.id === id)?.label ?? "—";
+  const accountLabel = (id: string) =>
+    isNewAccount(id) ? id.slice(NEW_ACCOUNT.length) : accounts.find((a) => a.id === id)?.label ?? "—";
 
   return (
     <div className="data-csv">
@@ -91,14 +134,17 @@ export function CsvImportWizard() {
           <Button variant="secondary" onClick={() => write.chooseProfile()}>{write.chooseLabel}</Button>
         ) : (
           rows === null && (
-            <label className="btn-secondary ui-btn set-file">
-              Choisir un fichier…
-              <input
-                type="file" accept=".csv,text/csv,text/plain" hidden disabled={!write.canWrite}
-                aria-label="Fichier CSV d'opérations"
-                onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }}
-              />
-            </label>
+            <>
+              <Button variant="ghost" icon="download" onClick={downloadTemplate}>Modèle</Button>
+              <label className="btn-secondary ui-btn set-file">
+                Choisir un fichier…
+                <input
+                  type="file" accept=".csv,text/csv,text/plain" hidden disabled={!write.canWrite}
+                  aria-label="Fichier CSV d'opérations"
+                  onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }}
+                />
+              </label>
+            </>
           )
         )}
       </SettingRow>
@@ -106,21 +152,34 @@ export function CsvImportWizard() {
       {rows !== null && (
         <>
           <div className="data-mapping" role="group" aria-label="Correspondance des comptes">
-            {accounts.length === 0 && (
-              <p className="set-note">Ce profil n'a encore aucun compte : crée-les d'abord, puis reviens importer.</p>
-            )}
             {names.map((name) => (
-              <label key={name}>
-                <span>« {name} » →</span>
-                <select
-                  className="ui-input" aria-label={`Compte pour « ${name} »`}
-                  value={mapping[name] ?? ""}
-                  onChange={(e) => setMapping((m) => ({ ...m, [name]: e.target.value }))}
-                >
-                  <option value="">— Ignorer —</option>
-                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-                </select>
-              </label>
+              <div key={name} className="data-map-row">
+                <label>
+                  <span>« {name} » →</span>
+                  <select
+                    className="ui-input" aria-label={`Compte pour « ${name} »`}
+                    value={mapping[name] ?? ""}
+                    onChange={(e) => setMapping((m) => ({ ...m, [name]: e.target.value }))}
+                  >
+                    <option value="">— Ignorer —</option>
+                    <option value={NEW_ACCOUNT + name}>Nouveau compte</option>
+                    {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                  </select>
+                </label>
+                {isNewAccount(mapping[name] ?? "") && (
+                  <select
+                    className="ui-input" aria-label={`Type du compte « ${name} »`}
+                    value={kindOf(name)}
+                    onChange={(e) => setKinds((k) => ({ ...k, [name]: e.target.value }))}
+                  >
+                    {ACCOUNT_KINDS.map((g) => (
+                      <optgroup key={g.group} label={g.group}>
+                        {g.items.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                )}
+              </div>
             ))}
           </div>
 

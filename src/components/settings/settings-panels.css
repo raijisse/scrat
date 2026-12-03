@@ -222,6 +222,16 @@ select.set-select {
 .data-mapping .ui-input {
   width: 240px;
 }
+/* Un nom du fichier : son compte, et le type quand c'est un compte à créer. */
+.data-map-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.data-map-row > label {
+  align-self: stretch;
+}
 .data-summary {
   margin: 0 0 8px;
   font-size: var(--fs-s);

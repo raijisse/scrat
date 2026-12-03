@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  defaultScope, foyerHouseholds, joinNames, resolveScope, scopeMemberIds, splitScopedId,
+  defaultScope, foyerHouseholds, joinNames, partnerIds, resolveScope, scopeMemberIds, splitScopedId,
 } from "../ScopeContext";
 import { readStoredScope, writeStoredScope, SCOPE_KEY } from "../utils/scopeStore";
 import type { Household, Profile } from "../types";
@@ -82,5 +82,16 @@ describe("scopeStore — persistance", () => {
     expect(readStoredScope()).toBeNull();
     localStorage.setItem(SCOPE_KEY, JSON.stringify({ kind: "profile", id: "" }));
     expect(readStoredScope()).toBeNull();
+  });
+});
+
+describe("partnerIds", () => {
+  it("l'autre déclarant du foyer du profil, s'il existe", () => {
+    expect(partnerIds([H("f", "camille", "sam")], profiles, "camille")).toEqual(["sam"]);
+    expect(partnerIds([H("f", "camille", "zoe")], profiles, "camille")).toEqual([]);
+  });
+  it("sans foyer : personne", () => {
+    expect(partnerIds([], profiles, "camille")).toEqual([]);
+    expect(partnerIds([H("solo", "bianca")], profiles, "bianca")).toEqual([]);
   });
 });
