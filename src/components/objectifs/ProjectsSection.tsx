@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useWriteProfile } from "../../ScopeContext";
+import type { PersonData } from "../../utils/projects";
+import { ProjectSheet } from "./ProjectSheet";
 import { ProjectsCard } from "./ProjectsCard";
 import { ReserveSheet } from "./ReserveSheet";
 import { useProjectsView } from "./useProjectsView";
@@ -11,9 +13,14 @@ export function ProjectsSection({ currency }: { currency?: string }) {
   const { view, people, selfId, isFoyer, refresh } = useProjectsView();
   const write = useWriteProfile();
   const [open, setOpen] = useState<Open>(null);
-  const self = people.find((p) => p.profileId === selfId);
-  const reserve = isFoyer ? people.reduce((t, p) => t + p.reserve, 0) : (self?.reserve ?? 0);
+  const self: PersonData = people.find((p) => p.profileId === selfId) ?? {
+    profileId: selfId, accounts: [], entries: [], perAccount: [], projects: [], parts: [], reserve: 0,
+  };
+  const reserve = isFoyer ? people.reduce((t, p) => t + p.reserve, 0) : self.reserve;
   const close = () => setOpen(null);
+  const split = view.people[selfId] ?? { accounts: {}, shortfall: { livrets: 0, byAccount: {} } };
+  const hasPartner = people.some((p) => p.profileId !== selfId);
+  const editing = open?.kind === "edit" ? view.projects.find((l) => l.key === open.key) ?? null : null;
 
   return (
     <>
@@ -30,6 +37,18 @@ export function ProjectsSection({ currency }: { currency?: string }) {
         onReserve={() => setOpen({ kind: "reserve" })}
       />
       {open?.kind === "reserve" && <ReserveSheet amount={reserve} profileId={selfId} onClose={close} onSaved={refresh} />}
+      {(open?.kind === "new" || editing) && (
+        <ProjectSheet
+          line={editing}
+          person={self}
+          people={people}
+          split={split}
+          hasPartner={hasPartner}
+          onClose={close}
+          onSaved={refresh}
+          currency={currency}
+        />
+      )}
     </>
   );
 }
