@@ -542,6 +542,13 @@ pub(crate) fn rich_data() -> AppData {
             ProjectPart { project_profile_id: "eva".into(), project_id: "voiture".into(), account_id: "livret-a".into(), base_amount: 1_000.0, base_month: "2026-10".into(), monthly: 150.0, modified_at: ts("2026-11-27T10:00:00Z") },
             ProjectPart { project_profile_id: "regis".into(), project_id: "apport".into(), account_id: "pea".into(), base_amount: 2_000.0, base_month: "2026-09".into(), monthly: 0.0, modified_at: epoch() },
         ],
+        watchlist: vec![
+            WatchItem { ticker: "SU.PA".into(), label: "Schneider Electric".into(), added_at: day(2026, 9, 14), modified_at: ts("2026-11-27T10:00:00Z") },
+            WatchItem { ticker: "TTE.PA".into(), label: "TotalEnergies".into(), added_at: day(2026, 10, 5), modified_at: epoch() },
+        ],
+        price_alerts: vec![
+            PriceAlert { ticker: "TTE.PA".into(), direction: AlertDirection::Below, price: 55.0, modified_at: epoch() },
+        ],
     }
 }
 
@@ -559,6 +566,7 @@ pub(crate) fn small_data() -> AppData {
     d.plan_occurrences.clear();
     d.positions.truncate(1);
     d.project_parts.truncate(1);
+    d.watchlist.truncate(1);
     d.ultimate_target = Some(UltimateTarget { amount: 50_000.0, target_date: Some(day(2030, 1, 1)) });
     d.currency = "USD".into();
     d.projection_interest_enabled = false;

@@ -411,6 +411,35 @@ pub struct Project {
     pub modified_at: DateTime<Utc>,
 }
 
+/// Titre suivi dans Marchés (v11), dans l'ordre d'ajout.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WatchItem {
+    pub ticker: String,
+    pub label: String,
+    /// Jour d'ajout : « Depuis le suivi » part de sa clôture.
+    pub added_at: NaiveDate,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
+}
+
+/// Sens d'une alerte de prix : sous ou au-dessus d'un seuil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertDirection {
+    Below,
+    Above,
+}
+
+/// Alerte de prix d'un titre (v11), suivi ou détenu : une par titre et par profil.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PriceAlert {
+    pub ticker: String,
+    pub direction: AlertDirection,
+    pub price: f64,
+    #[serde(default = "epoch")]
+    pub modified_at: DateTime<Utc>,
+}
+
 /// Argent mis de côté sur un compte de ce profil pour un projet (v10), le
 /// sien ou un projet commun stocké chez l'autre (`project_profile_id`).
 /// Part prévue = `base_amount` + `monthly` × mois écoulés depuis
@@ -572,7 +601,8 @@ pub struct Operation {
 /// v8 : abonnements de consommation (`subscriptions`).
 /// v9 : projets (`projects`) et réserve de précaution (`project_reserve`).
 /// v10 : projets sans date, terminés (status, done_at) et parts mises de côté (project_parts).
-pub const SCHEMA_VERSION: u32 = 10;
+/// v11 : titres suivis (watchlist) et alertes de prix (price_alerts).
+pub const SCHEMA_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -651,6 +681,12 @@ pub struct AppData {
     /// Parts mises de côté par ce profil, sur ses propres comptes (v10).
     #[serde(default)]
     pub project_parts: Vec<ProjectPart>,
+    /// Titres suivis dans Marchés (v11), 20 au plus.
+    #[serde(default)]
+    pub watchlist: Vec<WatchItem>,
+    /// Alertes de prix (v11), une par titre.
+    #[serde(default)]
+    pub price_alerts: Vec<PriceAlert>,
 }
 
 fn default_property_share() -> f64 {
@@ -707,6 +743,8 @@ impl AppData {
             projects: vec![],
             project_reserve: 0.0,
             project_parts: vec![],
+            watchlist: vec![],
+            price_alerts: vec![],
         }
     }
 
@@ -754,6 +792,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 7 → 8: no subscription yet (serde defaults).
     // 8 → 9: no project, no reserve yet (serde defaults).
     // 9 → 10: months stay set, every project active, no part (serde defaults).
+    // 10 → 11: no followed stock, no price alert (serde defaults).
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1432,7 +1471,7 @@ mod tests {
             "project_reserve":20000}"#;
         let mut d: AppData = serde_json::from_str(v9).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 10);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert_eq!(d.projects[0].month.as_deref(), Some("2028-12"));
         assert_eq!((d.projects[0].status, d.projects[0].done_at), (ProjectStatus::Active, None));
         assert!(d.project_parts.is_empty());
@@ -1449,6 +1488,23 @@ mod tests {
         let back: AppData = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert_eq!(back.projects, d.projects);
         assert_eq!(back.project_parts, d.project_parts);
+    }
+
+    #[test]
+    fn a_v10_file_reads_as_v11_with_an_empty_watchlist() {
+        let v10 = r#"{"schema_version":10,"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
+        let mut d: AppData = serde_json::from_str(v10).unwrap();
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, 11);
+        assert!(d.watchlist.is_empty());
+        assert!(d.price_alerts.is_empty());
+        let mut back = AppData::empty();
+        back.watchlist.push(WatchItem { ticker: "SU.PA".into(), label: "Schneider".into(), added_at: NaiveDate::from_ymd_opt(2026, 9, 14).unwrap(), modified_at: epoch() });
+        back.price_alerts.push(PriceAlert { ticker: "SU.PA".into(), direction: AlertDirection::Below, price: 225.0, modified_at: epoch() });
+        let json = serde_json::to_string(&back).unwrap();
+        assert!(json.contains(r#""direction":"below""#));
+        let again: AppData = serde_json::from_str(&json).unwrap();
+        assert_eq!((again.watchlist, again.price_alerts), (back.watchlist, back.price_alerts));
     }
 
     #[test]

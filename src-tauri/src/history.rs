@@ -844,6 +844,8 @@ mod tests {
             projects: Default::default(),
             project_reserve: 0.0,
             project_parts: Default::default(),
+            watchlist: Default::default(),
+            price_alerts: Default::default(),
             manual_quotes: Default::default(),
         }
     }
