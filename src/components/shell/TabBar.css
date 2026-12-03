@@ -100,3 +100,31 @@
   font-weight: var(--fw-strong);
   box-shadow: 0 0 0 2px var(--bg-card);
 }
+
+/* « Plus » : les pages hors de la barre (Marchés, Fiscalité & foyer, Abonnements). */
+.tabbar button.tab {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.tab-more {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.tab-more-link {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 14px 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: var(--fs-m);
+  text-decoration: none;
+}
+.tab-more li:last-child .tab-more-link {
+  border-bottom: 0;
+}
