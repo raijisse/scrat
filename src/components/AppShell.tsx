@@ -16,6 +16,8 @@ import { useThemeColorMeta } from "./shell/useThemeColorMeta";
 import { useAppData } from "../AppDataContext";
 import { useIsPhone } from "../platform";
 import { useReviewReminder } from "../utils/reviewReminder";
+import { usePriceAlertNotifier } from "../utils/priceAlertNotifier";
+import { useMarketSummary } from "./marches/useMarket";
 import { useIsReader } from "../utils/access";
 import { useLegacyZoneMigration } from "../utils/useLegacyZoneMigration";
 import { interestDues } from "../utils/interestDues";
@@ -37,6 +39,7 @@ export function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [adding, setAdding] = useState<AddAccountSection | null>(null);
   useReviewReminder();
+  usePriceAlertNotifier(useMarketSummary().hits);
   useThemeColorMeta();
   useLegacyZoneMigration();
 

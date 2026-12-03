@@ -13,8 +13,8 @@
 .mk-head {
   padding: 0 0 8px;
   border-bottom: 1px solid var(--border);
-  font-family: var(--font-mono, inherit);
-  font-size: var(--fs-xs, 11px);
+  font-family: var(--font-num);
+  font-size: var(--fs-s);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-tertiary);
@@ -65,7 +65,7 @@
 .mk-year {
   display: flex;
   align-items: center;
-  gap: var(--sp-2, 8px);
+  gap: var(--sp-2);
   font-size: var(--fs-s);
   color: var(--text-secondary);
 }
@@ -109,10 +109,10 @@
 .mk-hit {
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--warn-soft-bg, transparent);
+  background: var(--warn-soft-bg);
   color: var(--warn);
-  font-weight: var(--fw-strong, 600);
-  font-size: var(--fs-xs, 11px);
+  font-weight: var(--fw-strong);
+  font-size: var(--fs-s);
 }
 .mk-results {
   margin: 0;
@@ -190,7 +190,7 @@
   margin-top: var(--sp-3);
 }
 .mk-axis {
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-s);
   fill: var(--text-tertiary);
 }
 .mk-candle line {
@@ -225,7 +225,7 @@
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg-card, var(--bg));
+  background: var(--bg-card);
   font-size: var(--fs-s);
   color: var(--text-secondary);
 }
@@ -307,7 +307,7 @@
 }
 .mk-actions {
   display: flex;
-  gap: var(--sp-2, 8px);
+  gap: var(--sp-2);
   margin-top: var(--sp-3);
 }
 @media (max-width: 720px) {
@@ -317,4 +317,33 @@
   .mk-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Accueil : la carte Marchés. */
+.mk-home-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mk-home-rows li + li {
+  border-top: 1px solid var(--border);
+}
+.mk-home-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 92px 68px;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.mk-home-row .mk-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.mk-home-all {
+  display: inline-flex;
+  align-items: center;
 }

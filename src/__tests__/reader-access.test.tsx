@@ -40,7 +40,9 @@ describe("lien de partage → lecture seule", () => {
     setAccess({ owner: false, profileIds: ["eva"], householdId: null });
     const reader = tabs();
     expect(reader.queryByRole("link", { name: /Faire le point/ })).toBeNull();
-    expect(reader.getAllByRole("link")).toHaveLength(4);
+    // Accueil, Patrimoine, Objectifs, et « Plus » (Marchés, Fiscalité & foyer, Abonnements).
+    expect(reader.getAllByRole("link")).toHaveLength(3);
+    expect(reader.getByRole("button", { name: "Plus" })).toBeInTheDocument();
   });
 
   it("hors ligne : bloqué aussi, raison « offline »", () => {

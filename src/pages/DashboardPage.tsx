@@ -16,6 +16,9 @@ import { AllocationCard } from "../components/home/AllocationCard";
 import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
 import { TodoSheet } from "../components/home/TodoSheet";
+import { MarketCard } from "../components/home/MarketCard";
+import { useCandles, useMarketSummary } from "../components/marches/useMarket";
+import { homeRows } from "../utils/market";
 import { DueCard } from "../components/home/DueCard";
 import { Mosaic } from "../components/home/Mosaic";
 import { ValuationDetail } from "../components/home/ValuationDetail";
@@ -130,6 +133,11 @@ export function DashboardPage() {
   // l'accueil sans celles que la personne de l'appareil a déjà ouvertes.
   // Ma répartition ne dépend de l'autre que si j'ai des parts sur ses projets.
   const projectsView = useProjectsView({ onlyReferenced: true }).view;
+  // Marchés : la carte (4 titres au plus) et les seuils atteints pour « À surveiller ».
+  const marketSummary = useMarketSummary();
+  const marketTop = homeRows(marketSummary.rows);
+  const marketCandles = useCandles(marketTop.map((r) => r.ticker));
+  const marketRows = marketTop.map((r) => ({ ...r, candles: marketCandles[r.ticker]?.candles ?? [] }));
   const allInsights = useMemo(
     () =>
       buildInsights(
@@ -138,10 +146,10 @@ export function DashboardPage() {
           ceiling_status: ceilingStatus, tax_savings: taxSavings, households, projection: projection ?? EMPTY_PROJECTION, plans,
           portfolios: app.portfolios, operations: app.operations,
         },
-        { today, profiles, profileId: currentProfile, projects: projectsView },
+        { today, profiles, profileId: currentProfile, projects: projectsView, market: marketSummary.market },
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile, app.portfolios, app.operations, projectsView],
+    [accounts, entries, allPositions, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, projection, plans, today, profiles, currentProfile, app.portfolios, app.operations, projectsView, marketSummary.market],
   );
   const seenInsights = useSeenInsights();
   useForgetEndedInsights(allInsights, seenInsights);
@@ -440,6 +448,7 @@ export function DashboardPage() {
         {mosaic}
         {dueCard}
         <PointCta summary={point} names={memberNames} today={today} />
+        <MarketCard rows={marketRows} />
         <h2 className="ui-section-title">
           À surveiller <SeeAllButton onClick={() => setWatchAll(true)}>Tout voir</SeeAllButton>
         </h2>
@@ -484,6 +493,7 @@ export function DashboardPage() {
           />
         )}
       </div>
+      <MarketCard rows={marketRows} />
       <div className="ui-grid ui-grid--split ui-grid--eqh">
         <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} onSeeAll={() => setWatchAll(true)} className="ui-span-7" />
         <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className="ui-span-5" />

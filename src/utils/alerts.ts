@@ -10,6 +10,8 @@ import { taxGroups } from "./foyerFiscal";
 import { taxFreeWithdrawal } from "./avAllowance";
 import { accountPath, foyerFieldPath } from "../components/shell/routes";
 import type { ProjectsView } from "./projects";
+import type { PriceAlert } from "../types";
+import { alertHit } from "./market";
 
 /**
  * Moteur « À surveiller » : quelques règles déterministes sur les données déjà
@@ -58,6 +60,11 @@ export interface InsightOptions {
   /** Projets du périmètre : ce qui manque à la réserve et aux parts, et les
    *  projets arrivés à leur date. */
   projects?: ProjectsView;
+  /** Marchés : les alertes de prix des personnes du périmètre et les cours du moment. */
+  market?: {
+    alerts: (PriceAlert & { profileId: string; label: string })[];
+    prices: Record<string, number>;
+  };
 }
 
 type Data = Pick<
@@ -518,6 +525,23 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         ...seen("project-due", l.key),
       });
     }
+  }
+
+  // Marchés : un seuil atteint. Vu, il revient si le seuil change, ou une fois
+  // repassé de l'autre côté (la clé est oubliée quand l'alerte n'est plus atteinte).
+  for (const a of opts.market?.alerts ?? []) {
+    const price = opts.market!.prices[a.ticker];
+    if (price == null || !alertHit(a, price)) continue;
+    out.push({
+      id: `price-alert:${a.profileId}:${a.ticker}`,
+      tone: "warn",
+      icon: "alert",
+      title: [`${a.label} ${a.direction === "below" ? "sous" : "au-dessus de"} `, { money: a.price }],
+      body: [{ money: price }],
+      href: `/marches/${encodeURIComponent(a.ticker)}`,
+      rank: 12,
+      seenKey: `price-alert:${a.profileId}:${a.ticker}#${a.direction}${a.price}`,
+    });
   }
 
   const sorted = out.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone] || a.rank - b.rank);

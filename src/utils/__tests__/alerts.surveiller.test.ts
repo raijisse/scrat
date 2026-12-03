@@ -187,3 +187,19 @@ describe("infos à compléter regroupées (R9)", () => {
     expect(todo.items!.map((x) => x.title)).toEqual([["PEA de Camille : date d'ouverture à compléter"], ["PEA de Sam : date d'ouverture à compléter"]]);
   });
 });
+
+describe("alerte de prix atteinte (Marchés)", () => {
+  const market = (price: number) => ({
+    alerts: [{ ticker: "TTE.PA", direction: "below" as const, price: 55, modified_at: "", profileId: "camille", label: "TotalEnergies" }],
+    prices: { "TTE.PA": price },
+  });
+
+  it("a hit alert is a warn insight to the stock page, seen until the threshold changes", () => {
+    const out = buildInsights(base, { today: TODAY, profileId: "camille", market: market(54.62) });
+    const hit = out.find((i) => i.id === "price-alert:camille:TTE.PA")!;
+    expect(hit).toMatchObject({ tone: "warn", href: "/marches/TTE.PA", seenKey: "price-alert:camille:TTE.PA#below55" });
+    expect(hit.title).toEqual(["TotalEnergies sous ", { money: 55 }]);
+    expect(hit.body[0]).toEqual({ money: 54.62 });
+    expect(buildInsights(base, { today: TODAY, profileId: "camille", market: market(56) }).some((i) => i.id.startsWith("price-alert"))).toBe(false);
+  });
+});

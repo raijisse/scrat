@@ -70,7 +70,7 @@ export function TabBar({ pointCount, dueCount = 0 }: { pointCount: number; dueCo
           </NavLink>
         ),
       )}
-      <button type="button" className={`tab${moreOn ? " tab-on" : ""}`} onClick={() => setMore(true)} aria-haspopup="dialog">
+      <button type="button" className={`tab${moreOn ? " tab-on" : ""}`} onClick={() => setMore(true)} aria-haspopup="dialog" data-tour="tab-more">
         <span className="tab-ic">
           <ShellIcon name="more" size={24} />
         </span>
