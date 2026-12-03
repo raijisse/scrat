@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { allocate, inReserve, monthsBetween, plannedPart, projectKey } from "../projects";
+import { allocate, ceil10, inReserve, monthsBetween, plannedPart, projectKey, projectsView, ymLabel, type PersonData } from "../projects";
+import type { Account, Entry, Project, ProjectPart } from "../../types";
 
 const la = { id: "la", envelope_type: "livret_a" } as const;
 const ldds = { id: "ldds", envelope_type: "ldds" } as const;
@@ -99,5 +100,102 @@ describe("helpers", () => {
 
   it("keys a project by its profile like foyer ids", () => {
     expect(projectKey("sam", "p1")).toBe("sam:p1");
+  });
+});
+
+const TODAY = "2026-12-03";
+
+const project = (id: string, amount: number, month: string | null, extra: Partial<Project> = {}): Project => ({
+  id, label: id, amount, month, shared: false, keeps_value: true, status: "active", done_at: null, modified_at: "2026-12-01T00:00:00Z", ...extra,
+});
+
+const part = (projectProfile: string, projectId: string, accountId: string, base: number, monthly = 0): ProjectPart => ({
+  project_profile_id: projectProfile, project_id: projectId, account_id: accountId, base_amount: base, base_month: "2026-12",
+  monthly, modified_at: "2026-12-01T00:00:00Z",
+});
+
+/** Une personne : un Livret A par solde donné, une saisie du jour sur chacun. */
+function person(
+  profileId: string,
+  o: { balances: Record<string, number>; projects?: Project[]; parts?: ProjectPart[]; reserve?: number },
+): PersonData {
+  const accounts = Object.keys(o.balances).map(
+    (id): Account => ({ id, label: id, initial_balance: 0, target: 0, color: "#000", target_history: {}, envelope_type: "livret_a" }),
+  );
+  const entries = accounts.map((a): Entry => ({ id: `e-${a.id}`, account_id: a.id, date: TODAY, contribution: 0, balance: o.balances[a.id] }));
+  const perAccount = accounts.map((a) => ({
+    account_id: a.id, current_balance: o.balances[a.id], target: 0, monthly_avg_contribution: 0, monthly_avg_gain: 0,
+    estimated_target_date: null, on_track: true,
+  }));
+  return { profileId, accounts, entries, perAccount, projects: o.projects ?? [], parts: o.parts ?? [], reserve: o.reserve ?? 0 };
+}
+
+const line = (v: ReturnType<typeof projectsView>, key: string) => v.projects.find((l) => l.key === key)!;
+
+describe("projectsView", () => {
+  it("gives the €/month that meets the date, rounded up to 10 €", () => {
+    const v = projectsView([person("sam", { balances: { la: 1000 }, projects: [project("montre", 5000, "2028-12")], parts: [part("sam", "montre", "la", 1000)] })], TODAY);
+    expect(line(v, "sam:montre")).toMatchObject({ saved: 1000, needed: 170, arrival: null, late: true, due: false });
+  });
+
+  it("dates arrival at the chosen pace and flags lateness", () => {
+    const v = projectsView([person("sam", { balances: { la: 1000 }, projects: [project("montre", 5000, "2028-12")], parts: [part("sam", "montre", "la", 1000, 100)] })], TODAY);
+    expect(line(v, "sam:montre")).toMatchObject({ saved: 1000, monthly: 100, arrival: "2030-04", late: true });
+    const onTime = projectsView([person("sam", { balances: { la: 1000 }, projects: [project("montre", 5000, "2030-06")], parts: [part("sam", "montre", "la", 1000, 100)] })], TODAY);
+    expect(line(onTime, "sam:montre")).toMatchObject({ arrival: "2030-04", late: false });
+  });
+
+  it('asks "C\'est fait ?" at the date, or when an undated project is funded', () => {
+    const v = projectsView([person("sam", {
+      balances: { la: 3000 },
+      projects: [project("now", 5000, "2026-12"), project("later", 5000, "2027-06"), project("funded", 1000, null), project("open", 1000, null)],
+      parts: [part("sam", "funded", "la", 1000)],
+    })], TODAY);
+    expect(["now", "later", "funded", "open"].map((id) => line(v, `sam:${id}`).due)).toEqual([true, false, true, false]);
+  });
+
+  it("sums a shared project over both people and keeps each contribution", () => {
+    const v = projectsView([
+      person("camille", { balances: { la: 5000 }, projects: [project("cuisine", 10000, "2028-06", { shared: true })], parts: [part("camille", "cuisine", "la", 1000)] }),
+      person("sam", { balances: { la: 5000 }, parts: [part("camille", "cuisine", "la", 400)] }),
+    ], TODAY);
+    expect(v.projects).toHaveLength(1);
+    expect(line(v, "camille:cuisine")).toMatchObject({ profileId: "camille", saved: 1400, byPerson: { camille: 1000, sam: 400 } });
+    expect(v.people.sam.accounts.la.parts).toEqual({ "camille:cuisine": 400 });
+  });
+
+  it("caps planned parts at the project amount", () => {
+    const v = projectsView([
+      person("sam", { balances: { la: 5000 }, parts: [part("camille", "p", "la", 600)] }),
+      person("camille", { balances: { la: 5000 }, projects: [project("p", 1000, "2028-06", { shared: true })], parts: [part("camille", "p", "la", 800)] }),
+    ], TODAY);
+    expect(line(v, "camille:p")).toMatchObject({ saved: 1000, byPerson: { camille: 800, sam: 200 }, needed: null, arrival: "2026-12", due: false });
+    expect(v.people.sam.accounts.la).toEqual({ reserve: 0, parts: { "camille:p": 200 }, available: 4800 });
+  });
+
+  it("ignores parts whose project is unknown or done", () => {
+    const v = projectsView([person("sam", {
+      balances: { la: 2000 },
+      projects: [project("old", 1000, null, { status: "done", done_at: "2026-11-30" })],
+      parts: [part("camille", "cuisine", "la", 500), part("sam", "old", "la", 1000)],
+    })], TODAY);
+    expect(v.projects).toEqual([]);
+    expect(v.people.sam.accounts.la).toEqual({ reserve: 0, parts: {}, available: 2000 });
+  });
+
+  it("orders an undated project after dated ones on the same money", () => {
+    const v = projectsView([person("sam", {
+      balances: { la: 1500 },
+      projects: [project("someday", 1000, null), project("soon", 1000, "2027-03")],
+      parts: [part("sam", "someday", "la", 1000), part("sam", "soon", "la", 1000)],
+    })], TODAY);
+    expect(v.projects.map((l) => l.key)).toEqual(["sam:soon", "sam:someday"]);
+    expect([line(v, "sam:soon").saved, line(v, "sam:someday").saved]).toEqual([1000, 500]);
+  });
+
+  it("labels months with the year and rounds €/month up to 10", () => {
+    expect(ymLabel("2028-12")).toBe("déc. 2028");
+    expect(ymLabel("2027-06")).toBe("juin 2027");
+    expect([ceil10(160), ceil10(160.01), ceil10(166.67)]).toEqual([160, 170, 170]);
   });
 });

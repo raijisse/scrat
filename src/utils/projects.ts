@@ -1,4 +1,5 @@
-import type { Account, ProjectPart } from "../types";
+import type { Account, AccountProjection, Entry, Project, ProjectPart } from "../types";
+import { currentBalanceOf, lastReadingDate } from "./accountRows";
 import { round2 } from "./operations";
 
 /**
@@ -121,4 +122,136 @@ export function allocate(input: {
   shortfall.livrets = round2(shortfall.livrets);
   for (const k of Object.keys(shortfall.byAccount)) shortfall.byAccount[k] = round2(shortfall.byAccount[k]);
   return { accounts, shortfall };
+}
+
+// ─── Vue des projets : plusieurs personnes, projets communs ─────────────────
+
+/** Ce qu'il faut d'une personne pour répartir son argent. */
+export interface PersonData {
+  profileId: string;
+  accounts: Account[];
+  entries: Entry[];
+  perAccount: AccountProjection[];
+  projects: Project[];
+  parts: ProjectPart[];
+  reserve: number;
+}
+
+/** Un projet en cours, tel qu'affiché. `arrival` / `needed` : « AAAA-MM » et €/mois. */
+export interface ProjectLine {
+  key: string;
+  /** Profil qui stocke le projet. */
+  profileId: string;
+  project: Project;
+  saved: number;
+  /** Ce que chacun a de côté pour lui (personnes qui y mettent de l'argent). */
+  byPerson: Record<string, number>;
+  monthly: number;
+  needed: number | null;
+  arrival: string | null;
+  late: boolean;
+  due: boolean;
+}
+
+export interface ProjectsView {
+  /** Projets en cours, du plus proche au plus lointain, sans date à la fin. */
+  projects: ProjectLine[];
+  /** Répartition de chaque personne, par profil. */
+  people: Record<string, PersonSplit>;
+}
+
+const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+/** « 2028-12 » → « déc. 2028 ». */
+export function ymLabel(ym: string): string {
+  return `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
+}
+
+/** Arrondi à la dizaine supérieure (au centime près, pour ne pas monter sur un 160,000001). */
+export function ceil10(x: number): number {
+  return Math.ceil(Math.round(x * 100) / 1000 - 1e-9) * 10;
+}
+
+function addMonths(ym: string, n: number): string {
+  const i = +ym.slice(0, 4) * 12 + (+ym.slice(5, 7) - 1) + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+}
+
+interface Counted {
+  person: number;
+  key: string;
+  accountId: string;
+  planned: number;
+  monthly: number;
+}
+
+/** Tous les projets en cours des personnes données (soi, et l'autre pour
+ *  les projets communs), leur argent mis de côté, le €/mois qui tient la date
+ *  et la date atteinte au rythme choisi. */
+export function projectsView(people: PersonData[], today: string): ProjectsView {
+  const cur = today.slice(0, 7);
+  const active = people.flatMap((p, person) =>
+    p.projects
+      .map((project, stored) => ({ key: projectKey(p.profileId, project.id), profileId: p.profileId, project, person, stored }))
+      .filter((x) => x.project.status === "active"),
+  );
+  active.sort(
+    (a, b) =>
+      (a.project.month ?? "9999-99").localeCompare(b.project.month ?? "9999-99") || a.person - b.person || a.stored - b.stored,
+  );
+  const rank = new Map(active.map((a, i) => [a.key, i]));
+
+  const counted: Counted[] = people.flatMap((p, person) =>
+    p.parts.flatMap((part) => {
+      const key = projectKey(part.project_profile_id, part.project_id);
+      if (!rank.has(key) || !p.accounts.some((a) => a.id === part.account_id)) return [];
+      const planned = plannedPart(part, lastReadingDate(part.account_id, p.entries));
+      return [{ person, key, accountId: part.account_id, planned, monthly: part.monthly }];
+    }),
+  );
+
+  // Jamais plus que le montant du projet : les parts du titulaire d'abord.
+  for (const a of active) {
+    const mine = counted
+      .filter((c) => c.key === a.key)
+      .sort((x, y) => Number(x.person !== a.person) - Number(y.person !== a.person) || x.person - y.person);
+    let room = a.project.amount;
+    for (const c of mine) {
+      c.planned = Math.max(0, Math.min(c.planned, room));
+      room -= c.planned;
+    }
+  }
+
+  const splits: Record<string, PersonSplit> = {};
+  people.forEach((p, person) => {
+    const claims = counted
+      .filter((c) => c.person === person)
+      .sort((x, y) => rank.get(x.key)! - rank.get(y.key)!)
+      .map((c) => ({ projectKey: c.key, accountId: c.accountId, planned: c.planned }));
+    const balance = Object.fromEntries(p.accounts.map((a) => [a.id, currentBalanceOf(a, p.perAccount)]));
+    splits[p.profileId] = allocate({ accounts: p.accounts, balance, reserve: p.reserve, claims });
+  });
+
+  const projects = active.map(({ key, profileId, project }): ProjectLine => {
+    const mine = counted.filter((c) => c.key === key);
+    const byPerson: Record<string, number> = {};
+    for (const c of mine) {
+      const pid = people[c.person].profileId;
+      if (pid in byPerson) continue;
+      const accounts = Object.values(splits[pid].accounts);
+      byPerson[pid] = round2(accounts.reduce((t, s) => t + (s.parts[key] ?? 0), 0));
+    }
+    const saved = round2(Math.min(project.amount, Object.values(byPerson).reduce((t, x) => t + x, 0)));
+    const monthly = round2(mine.reduce((t, c) => t + c.monthly, 0));
+    const missing = project.amount - saved;
+    const month = project.month;
+    const left = month ? monthsBetween(cur, month) : 0;
+    const needed = month && missing > 0 && left > 0 ? ceil10(missing / left) : null;
+    const arrival = missing <= 0 ? cur : monthly > 0 ? addMonths(cur, Math.ceil(missing / monthly - 1e-9)) : null;
+    const late = month != null && missing > 0 && (arrival == null || arrival > month);
+    const due = month != null ? month <= cur : missing <= 0;
+    return { key, profileId, project, saved, byPerson, monthly, needed, arrival, late, due };
+  });
+
+  return { projects, people: splits };
 }
