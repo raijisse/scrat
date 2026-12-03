@@ -2680,12 +2680,12 @@ mod tests {
         let created: serde_json::Value = serde_json::from_str(&text).unwrap();
         let id = created["id"].as_str().unwrap().to_string();
         assert_eq!((created["shared"].as_bool(), created["keeps_value"].as_bool()), (Some(true), Some(true)));
-        // Sans partage ni valeur gardée : dépensé, par ce profil seul.
+        // Sans précision : par ce profil seul, argent conservé (spec §5.7).
         let (status, text) =
             call(owner_req("POST", "/api/projects/regis", r#"{"label":"Voiture","amount":15000,"month":"2027-09"}"#)).await;
         assert_eq!(status, StatusCode::OK, "{text}");
         let car: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!((car["shared"].as_bool(), car["keeps_value"].as_bool()), (Some(false), Some(false)));
+        assert_eq!((car["shared"].as_bool(), car["keeps_value"].as_bool()), (Some(false), Some(true)));
         let (status, text) = call(owner_req("PUT", "/api/project-reserve/regis", r#"{"amount":5000}"#)).await;
         assert_eq!(status, StatusCode::OK, "{text}");
 
