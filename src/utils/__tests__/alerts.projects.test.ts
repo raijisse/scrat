@@ -30,14 +30,15 @@ const profiles = [{ id: "camille", name: "Camille" }, { id: "sam", name: "Sam" }
 const TODAY = "2026-12-03";
 
 describe("« À surveiller » : projets", () => {
-  it("a 2 000 € livrets shortfall gives a warn insight that stays until fixed", () => {
+  it("a 2 000 € livrets shortfall gives a warn insight, seen until the missing amount changes", () => {
     const out = buildInsights(data([acc("livret-a", "Livret A", "livret_a")]), {
       today: TODAY, profileId: "camille", projects: view({ camille: split(2000), sam: split(500) }),
     });
     const short = out.filter((i) => i.id.startsWith("projects-short:"));
     expect(short).toHaveLength(1);
     expect(short[0]).toMatchObject({ id: "projects-short:camille:livrets", tone: "warn", icon: "alert", href: "/objectifs" });
-    expect(short[0].seenKey).toBeUndefined();
+    // Tri du 03/12/2026 : touchée, elle disparaît jusqu'à ce que le montant qui manque change.
+    expect(short[0].seenKey).toBe("projects-short:camille:livrets#2000");
     expect(short[0].title).toEqual(["Livrets : il manque ", { money: 2000 }]);
     expect(short[0].body).toEqual(["Réserve et projets"]);
   });

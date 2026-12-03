@@ -102,3 +102,41 @@ describe("soldes, livrets, échéances (R5, R7, R8)", () => {
     expect(done).toContain("maturity-done:av");
   });
 });
+
+describe("toute alerte touchée disparaît jusqu'à ce que la situation change (G1)", () => {
+  const keys = (d: Data, today = TODAY, opts: Parameters<typeof buildInsights>[1] = {}) =>
+    buildInsights(d, { today, profileId: "camille", ...opts }).map((i) => [i.id, i.seenKey] as const);
+
+  it("every insight has a stable seen key", () => {
+    const d: Data = {
+      ...withPer(),
+      accounts: [acc("per", "per"), acc("pea", "pea")],
+      maturities: [{
+        account_id: "pea", envelope_type: "pea", maturity_years: 5, matured: false, maturity_date: null,
+        months_remaining: null, opening_year: null, needs_opening_date: true,
+      }],
+      households: [{ id: "h", label: "Foyer", parts: 1, declarants: [{ profile_id: "camille", taxable_income: 0, ceiling_mode: "manual" }] }] as unknown as Data["households"],
+    };
+    const first = keys(d, "2026-08-01");
+    expect(first.length).toBeGreaterThan(2);
+    for (const [id, key] of first) expect(key, id).toBeTruthy();
+    expect(keys(d, "2026-08-01")).toEqual(first);
+  });
+
+  it("the PER reminder comes back after 3 more months without payment, and each year", () => {
+    const at = (payment: string, today = TODAY) =>
+      keys(withPer({ entries: [entry("per", payment, 500, 3000)] }), today).find(([id]) => id.startsWith("per-remaining"))![1];
+    const k1 = at("2026-07-10");
+    expect(at("2026-06-20")).toBe(k1);
+    expect(at("2026-04-10")).not.toBe(k1);
+    expect(keys(withPer(), "2027-02-01").find(([id]) => id.startsWith("per-remaining"))![1]).not.toBe(keys(withPer()).find(([id]) => id.startsWith("per-remaining"))![1]);
+  });
+
+  it("a project shortfall comes back when the missing amount changes", () => {
+    const short = (missing: number) =>
+      keys(base, TODAY, { projects: { projects: [], people: { camille: { accounts: {}, shortfall: { livrets: missing, byAccount: {} } } } } })
+        .find(([id]) => id.startsWith("projects-short"))![1];
+    expect(short(2000)).toBe(short(2004));
+    expect(short(2500)).not.toBe(short(2000));
+  });
+});

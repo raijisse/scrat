@@ -221,10 +221,21 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
     const last = lastPayment(accs);
     return !activePlan(accs) && (last == null || addMonths(last, 3) <= today);
   };
+  // « Vu » du rappel : il revient chaque année, et après 3 mois de plus sans versement.
+  const perSituation = (accs: Account[]) => {
+    const from = lastPayment(accs) ?? `${year}-01-01`;
+    const months = (+today.slice(0, 4) - +from.slice(0, 4)) * 12 + (+today.slice(5, 7) - +from.slice(5, 7));
+    return `#${year}#${Math.floor(Math.max(0, months) / 3)}`;
+  };
+  const seenAt = (kind: string, subject: string, suffix: string) => {
+    const k = seen(kind, subject).seenKey;
+    return k ? { seenKey: `${k}${suffix}` } : {};
+  };
   let perShown = false;
   for (const cs of hasPer ? households : []) {
     const own = perAccounts(cs.per_declarant.map((d) => d.profile_id));
-    if (!quietPer(own.length > 0 ? own : perAccounts(null))) continue;
+    const scope = own.length > 0 ? own : perAccounts(null);
+    if (!quietPer(scope)) continue;
     const remaining = cs.mutualized && cs.pool_remaining != null
       ? cs.pool_remaining
       : cs.per_declarant.reduce<number | null>((t, d) => (d.remaining == null ? t : (t ?? 0) + d.remaining), null);
@@ -249,6 +260,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: estimated ? [...atStake, " · plafond estimé"] : atStake,
       href: "/fiscalite",
       rank: 20,
+      ...seenAt("per-remaining", cs.household_id, perSituation(scope)),
     });
   }
   // Plafond non renseigné : on ne l'invente pas, on rappelle l'échéance.
@@ -264,12 +276,13 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: commonTmi ? [{ money: 1000 * commonTmi }, " d'impôt en moins pour ", { money: 1000 }, " versés"] : deductible,
       href: "/fiscalite",
       rank: 20,
+      ...seenAt("per-deadline", "per", perSituation(perAccounts(null))),
     });
   }
 
   // 2 bis · Avis d'impôt reçu (dès le 23 juillet, avis en ligne fin juillet) :
   //     reporter le plafond PER de l'année, pour qui le suit sans l'avoir
-  //     de cette année. Une action : pas de « vu », reste jusqu'à la saisie.
+  //     de cette année. Vu : revient l'année suivante s'il manque encore.
   const yearNum = +year;
   const birthOf = (id: string) => profiles.find((p) => p.id === id)?.birth_year;
   if (hasPer && today >= `${year}-07-23`) {
@@ -290,6 +303,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         body: h.declarants.length > 1 && names.length ? [listFr(names)] : [],
         href: foyerFieldPath("plafond", stale[0].profile_id),
         rank: 25,
+        ...seenAt("per-notice", h.id, `#${year}`),
       });
     }
   }
@@ -416,7 +430,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
   }
 
   // 8 · À compléter : ce qui manque au calcul fiscal, une alerte par trou,
-  //     qui ouvre le champ. Des actions : pas de « vu ».
+  //     qui ouvre le champ. Vue, elle ne revient que pour une info qui manque en plus.
   const valueOf = (id: string) =>
     data.projection?.per_account.find((p) => p.account_id === id)?.current_balance ?? byId.get(id)?.initial_balance ?? 0;
   for (const a of data.accounts) {
@@ -429,6 +443,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: [],
       href: accountPath(a.id, { action: "modifier", champ: "verse" }),
       rank: 40,
+      ...seen("todo-versed", a.id),
     });
   }
   // Revenus du foyer : sans eux, ni TMI ni impôt évité, ni impôt de sortie du PER.
@@ -447,6 +462,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: ["TMI inconnue"],
       href: foyerFieldPath("revenus"),
       rank: 41,
+      ...seen("todo-income", "foyer"),
     });
   }
   // Date d'ouverture : PEA, PEA-PME, assurance-vie (échéances), PEE (blocage).
@@ -462,6 +478,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       body: [],
       href: accountPath(a.id, { action: "modifier", champ: "ouverture" }),
       rank: 42,
+      ...seen("todo-opening", a.id),
     });
   }
 
@@ -476,6 +493,8 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
         out.push({
           id: `projects-short:${pid}:${key}`, tone: "warn", icon: "alert", title: [`${title} : il manque `, { money: missing }],
           body: [body], href: "/objectifs", rank: 15,
+          // Revient quand le montant qui manque change (à 10 € près).
+          ...seenAt("projects-short", `${pid}:${key}`, `#${Math.round(missing / 10) * 10}`),
         });
       if (s.shortfall.livrets >= 1) short("livrets", foyer && who ? `Livrets ${ofName(who.name)}` : "Livrets", s.shortfall.livrets, "Réserve et projets");
       for (const [acc, missing] of Object.entries(s.shortfall.byAccount)) {
@@ -488,6 +507,7 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       out.push({
         id: `project-due:${l.key}`, tone: "info", icon: "check", title: [`${l.project.label} : c'est fait ?`],
         body: [{ money: l.saved }, " / ", { money: l.project.amount }], href: "/objectifs", rank: 15,
+        ...seen("project-due", l.key),
       });
     }
   }
