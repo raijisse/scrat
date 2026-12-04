@@ -308,7 +308,9 @@ select.set-select {
     flex-wrap: wrap;
     row-gap: 0;
   }
+  /* À 320 px, « Supprimer » passe à la ligne au lieu de sortir de l'écran. */
   .profiles-actions {
+    flex-wrap: wrap;
     width: 100%;
     padding-left: 26px;
   }

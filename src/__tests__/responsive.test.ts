@@ -65,3 +65,36 @@ describe("points de rupture — pages Patrimoine et fiche compte", () => {
     }
   });
 });
+
+describe("balise viewport — pas de zoom de Safari iOS à l'ouverture d'une feuille", () => {
+  // Une page plus large que l'écran est réduite par iOS (shrink-to-fit) ; au
+  // focus d'un champ à 16 px, Safari la ramène à 100 % et le zoom reste après
+  // la fermeture de la feuille (signalé sur iPhone, 04/12/2026).
+  const viewport = () => read("../index.html").match(/<meta name="viewport" content="([^"]*)"/)?.[1] ?? "";
+
+  it("interdit la réduction automatique d'une page trop large", () => {
+    expect(viewport()).toContain("shrink-to-fit=no");
+  });
+
+  it("laisse le zoom aux doigts (WCAG 1.4.4)", () => {
+    expect(viewport()).not.toMatch(/maximum-scale|user-scalable=no/);
+  });
+});
+
+describe("320 px — les rangées de boutons passent à la ligne au lieu d'élargir la page", () => {
+  // Une page plus large que l'écran est réduite par iOS (voir la balise
+  // viewport) ou défile de côté. Mesuré sur la démo à 320 px (iPhone en
+  // « Texte plus grand ») : « Opération » et « Supprimer » sortaient de l'écran.
+  const phoneBlock = (css: string, selector: string) => {
+    const media = css.slice(css.indexOf("@media (max-width: 599px)"));
+    const at = media.indexOf(`${selector} {`);
+    return at < 0 ? "" : media.slice(at, media.indexOf("}", at));
+  };
+
+  it.each([
+    ["components/patrimoine/patrimoine.css", ".acct-head-actions"],
+    ["components/settings/settings-panels.css", ".profiles-actions"],
+  ])("%s : %s passe à la ligne sous 600 px", (file, selector) => {
+    expect(phoneBlock(read(file), selector)).toMatch(/flex-wrap:\s*wrap/);
+  });
+});
