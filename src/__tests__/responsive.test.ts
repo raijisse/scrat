@@ -98,3 +98,16 @@ describe("320 px — les rangées de boutons passent à la ligne au lieu d'élar
     expect(phoneBlock(read(file), selector)).toMatch(/flex-wrap:\s*wrap/);
   });
 });
+
+describe("feuille au clavier — jamais plus haute que la partie visible de l'écran", () => {
+  // iOS fait glisser la vue quand un champ est focalisé sous l'écran (feuille
+  // encore en train de monter) : 92vh moins le clavier ne tient plus. La hauteur
+  // maximale suit la hauteur visible posée par Sheet.tsx (--sheet-vh).
+  it("Sheet.css : sous 600 px, max-height de .ui-sheet part de --sheet-vh", () => {
+    const css = read("components/ui/Sheet.css");
+    const media = css.slice(css.indexOf("@media (max-width: 599px)"));
+    const at = media.indexOf(".ui-sheet {");
+    const block = media.slice(at, media.indexOf("}", at));
+    expect(block).toMatch(/max-height:[^;]*var\(--sheet-vh/);
+  });
+});

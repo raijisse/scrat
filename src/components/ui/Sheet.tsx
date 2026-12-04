@@ -99,7 +99,10 @@ export function Sheet({ open, onClose, title, description, children, footer, siz
     return () => root?.classList.remove("is-receded");
   }, [open, recede]);
 
-  // Clavier virtuel : la hauteur qu'il masque devient un décalage du panneau.
+  // Clavier virtuel : la hauteur qu'il masque devient un décalage du panneau,
+  // et la hauteur visible sa hauteur maximale. iOS fait glisser la vue quand le
+  // champ est focalisé encore sous l'écran (la feuille monte) : le clavier ne
+  // masque alors plus rien en bas, seule la hauteur visible borne la feuille.
   useEffect(() => {
     if (!open || typeof window === "undefined" || !window.visualViewport) return;
     const vv = window.visualViewport;
@@ -107,6 +110,7 @@ export function Sheet({ open, onClose, title, description, children, footer, siz
     const update = () => {
       const hidden = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
       node.style.setProperty("--sheet-kb", `${Math.round(hidden)}px`);
+      node.style.setProperty("--sheet-vh", `${Math.round(vv.height)}px`);
     };
     update();
     vv.addEventListener("resize", update);

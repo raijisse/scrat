@@ -96,8 +96,10 @@
   .ui-sheet {
     max-width: none;
     /* Mesures d'écran (vh, clavier en px d'écran) ramenées sous le zoom de la
-       taille d'interface (--ui-zoom, cf. styles.css). */
-    max-height: calc((92vh - var(--sheet-kb, 0px)) / var(--ui-zoom));
+       taille d'interface (--ui-zoom, cf. styles.css). La hauteur visible
+       (--sheet-vh, visualViewport) et non 92vh moins le clavier : quand iOS
+       fait glisser la vue, le haut de la feuille sortait de l'écran. */
+    max-height: calc((var(--sheet-vh, 100vh) - 8vh) / var(--ui-zoom));
     margin-bottom: calc(var(--sheet-kb, 0px) / var(--ui-zoom));
     border-width: 1px 0 0;
     border-radius: var(--r-sheet) var(--r-sheet) 0 0;
