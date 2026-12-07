@@ -120,9 +120,11 @@
   --fs-l: 20px;     /* titre de carte, montant mis en avant                    */
   --fs-xl: 32px;    /* titre de page, variation, montant d'une fiche           */
   --fs-xxl: 72px;   /* le chiffre-héros d'un écran, et lui seul                */
-  /* Au doigt, un champ sous 16 px fait zoomer Safari iOS au focus : seule
-     taille hors échelle, réservée aux champs de saisie. */
-  --fs-input-touch: 16px;
+  /* Au doigt, un champ sous 16 px À L'ÉCRAN fait zoomer Safari iOS au focus :
+     seule taille hors échelle, réservée aux champs de saisie. Divisée par la
+     taille d'interface (--ui-zoom, zoom sur body) : en Compact (0.92), 16 px
+     s'affichaient à 14,72 px et Safari zoomait. Jamais sous 16 px (Grand). */
+  --fs-input-touch: max(16px, calc(16px / var(--ui-zoom)));
 
   /* Interlettrage des chiffres : la mono est large, on la resserre, et plus
      franchement au-delà de 28 px où l'écart entre glyphes se voit. */
@@ -853,6 +855,15 @@ textarea:focus-visible,
   :is(.btn-primary, .form-submit, .envelope-modal-submit, .household-modal-submit, .point-row-action,
       .btn-secondary, .envelope-modal-cancel, .household-modal-cancel, .btn-ghost, .form-cancel, .btn-danger) {
     min-height: 44px;
+  }
+  /* Un champ sans taille propre prend la taille au doigt, pas celle du texte
+     autour (Safari iOS zoome sous 16 px). :where garde la spécificité d'un
+     simple élément : toute règle de composant l'emporte. Cases à cocher
+     exclues : sur iOS, leur taille suit la police. */
+  input:where(:not([type="checkbox"], [type="radio"])),
+  select,
+  textarea {
+    font-size: var(--fs-input-touch);
   }
 }
 

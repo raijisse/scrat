@@ -956,4 +956,9 @@
   .pt-stepper-btn {
     width: var(--tap);
   }
+  /* 16 px à l'écran : en dessous, Safari iOS zoome au focus. */
+  .pt-stepper-input,
+  .pt-income-amount .amount-input {
+    font-size: var(--fs-input-touch);
+  }
 }

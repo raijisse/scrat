@@ -204,6 +204,12 @@
   border-color: var(--violet);
   box-shadow: 0 0 0 1px var(--violet);
 }
+/* 16 px à l'écran au doigt : en dessous, Safari iOS zoome au focus. */
+@media (pointer: coarse) {
+  .fisc-sim-in input {
+    font-size: var(--fs-input-touch);
+  }
+}
 .fisc-sim-cur {
   position: absolute;
   right: 12px;

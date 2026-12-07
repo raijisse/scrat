@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 
 /**
  * Garde-fous sur le rendu mobile.
@@ -109,5 +109,88 @@ describe("feuille au clavier — jamais plus haute que la partie visible de l'é
     const at = media.indexOf(".ui-sheet {");
     const block = media.slice(at, media.indexOf("}", at));
     expect(block).toMatch(/max-height:[^;]*var\(--sheet-vh/);
+  });
+});
+
+describe("champs au doigt — jamais sous 16 px à l'écran, quelle que soit la taille d'interface", () => {
+  // Safari iOS zoome au focus d'un champ dont le texte fait moins de 16 px à
+  // l'écran, et le zoom reste après la fermeture. La taille d'interface Compact
+  // pose zoom: 0.92 sur body : un champ à 16 px s'affichait à 14,72 px (iPhone,
+  // confirmé le 07/12/2026 : le zoom disparaît en repassant en Normal).
+  it("styles.css : --fs-input-touch compense --ui-zoom, sans descendre sous 16 px", () => {
+    expect(read("styles.css")).toMatch(/--fs-input-touch:\s*max\(16px,\s*calc\(16px\s*\/\s*var\(--ui-zoom\)\)\)/);
+  });
+
+  const SRC = resolve(__dirname, "..");
+  const cssFiles = (dir: string, out: string[] = []): string[] => {
+    for (const name of readdirSync(dir)) {
+      if (name === "__harness__" || name === "node_modules") continue;
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) cssFiles(p, out);
+      else if (name.endsWith(".css")) out.push(p);
+    }
+    return out;
+  };
+  /** Règles à plat (sélecteur, corps), en notant si elles sont sous (pointer: coarse). */
+  const rules = (file: string) => {
+    const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const out: { selector: string; body: string; coarse: boolean }[] = [];
+    const stack: string[] = [];
+    let start = 0;
+    for (let i = 0; i < css.length; i++) {
+      if (css[i] === "{") {
+        stack.push(css.slice(start, i).trim());
+        start = i + 1;
+      } else if (css[i] === "}") {
+        const prelude = stack.pop() ?? "";
+        if (!prelude.startsWith("@")) {
+          out.push({ selector: prelude, body: css.slice(start, i), coarse: stack.some((p) => /pointer:\s*coarse/.test(p)) });
+        }
+        start = i + 1;
+      }
+    }
+    return out;
+  };
+  /** Le dernier maillon du sélecteur vise un champ de saisie (pas un pseudo-élément). */
+  const targetsField = (part: string) => {
+    const last = part.trim().split(/\s*[\s>+~]\s*/).pop() ?? "";
+    return !last.includes("::") && (/^(input|select|textarea)\b/.test(last) || /\.[\w-]*-input(?![\w-])/.test(last));
+  };
+  /** Police réduite : jeton s ou m, ou héritée du parent (texte d'interface). */
+  const smallFont = (body: string) =>
+    /font-size:\s*(var\(--fs-(s|m)\)|inherit)/.test(body) || (/font:\s*inherit/.test(body) && !/font-size:/.test(body));
+
+  /** Sélecteurs d'une liste, sans couper dans les parenthèses (:where(a, b)). */
+  const parts = (selector: string) => {
+    const out: string[] = [];
+    let depth = 0;
+    let from = 0;
+    for (let i = 0; i < selector.length; i++) {
+      if (selector[i] === "(") depth++;
+      else if (selector[i] === ")") depth--;
+      else if (selector[i] === "," && depth === 0) {
+        out.push(selector.slice(from, i));
+        from = i + 1;
+      }
+    }
+    return [...out, selector.slice(from)];
+  };
+  /** :where(…) ne change ni la cible ni la spécificité : on le retire pour comparer. */
+  const norm = (s: string) =>
+    s.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, "").trim().replace(/\s+/g, " ");
+
+  it("tout champ à police réduite reprend --fs-input-touch au doigt", () => {
+    const all = cssFiles(SRC).flatMap((f) => rules(f).map((r) => ({ ...r, file: relative(SRC, f) })));
+    const touchSized = new Set(
+      all
+        .filter((r) => r.coarse && /font-size:\s*var\(--fs-input-touch\)/.test(r.body))
+        .flatMap((r) => parts(r.selector).map(norm)),
+    );
+    const bad = all
+      .filter((r) => !r.coarse && smallFont(r.body))
+      .flatMap((r) => parts(r.selector).filter(targetsField).map((p) => ({ file: r.file, part: norm(p) })))
+      .filter(({ part }) => !touchSized.has(part))
+      .map(({ file, part }) => `${file}: ${part}`);
+    expect(bad).toEqual([]);
   });
 });
