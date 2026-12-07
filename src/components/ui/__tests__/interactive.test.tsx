@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useState } from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PrivacyProvider, PRIVACY_KEY } from "../../../PrivacyContext";
 import { Segmented } from "../Segmented";
@@ -265,6 +265,33 @@ describe("Sheet — dialogue, focus piégé, Échap, restitution", () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByTestId("sheet-scrim"));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  // iOS : le premier champ est focalisé pendant que la feuille monte, encore
+  // sous l'écran. iOS fait alors glisser la vue (offsetTop) : le clavier ne
+  // masque plus rien en bas de la page, mais seule la hauteur visible compte.
+  // La feuille d'abonnement, haute, débordait au-dessus de la partie visible.
+  it("clavier, vue glissée par iOS : la feuille reçoit la hauteur visible", () => {
+    const original = window.visualViewport;
+    const height = window.innerHeight;
+    const vv = Object.assign(new EventTarget(), { height: 460, width: 390, offsetTop: 384, offsetLeft: 0, scale: 1 });
+    Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+    try {
+      render(<Sheet open onClose={() => {}} title="Abonnement"><input aria-label="Nom" /></Sheet>);
+      const panel = screen.getByRole("dialog", { name: "Abonnement" });
+      expect(panel.style.getPropertyValue("--sheet-kb")).toBe("0px");
+      expect(panel.style.getPropertyValue("--sheet-vh")).toBe("460px");
+      vv.height = 844;
+      vv.offsetTop = 0;
+      act(() => {
+        vv.dispatchEvent(new Event("resize"));
+      });
+      expect(panel.style.getPropertyValue("--sheet-vh")).toBe("844px");
+    } finally {
+      Object.defineProperty(window, "visualViewport", { value: original, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: height, configurable: true });
+    }
   });
 
   it("fermé : rien dans le DOM", () => {

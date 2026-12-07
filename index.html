@@ -5,8 +5,10 @@
     <link rel="icon" type="image/png" href="/scrat.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <!-- Zoom permis (WCAG 1.4.4) ; viewport-fit=cover pour les safe-areas. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Zoom permis (WCAG 1.4.4) ; viewport-fit=cover pour les safe-areas ;
+         shrink-to-fit=no : iOS ne réduit pas une page plus large que l'écran,
+         sinon le focus d'un champ la ramène à 100 % et le zoom reste. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no" />
     <!-- Avant le JS : couleur du thème système ; l'app aligne ensuite ces
          balises sur le thème choisi (useThemeColorMeta). -->
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F2F0F7" />

@@ -848,6 +848,11 @@
   .acct-head-right {
     align-items: flex-start;
   }
+  /* À 320 px (iPhone en « Texte plus grand »), « Opération » sortait de
+     l'écran et iOS réduisait toute la page : il passe à la ligne. */
+  .acct-head-actions {
+    flex-wrap: wrap;
+  }
   .acct-value {
     font-size: var(--fs-xl);
   }
