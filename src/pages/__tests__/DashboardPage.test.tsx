@@ -23,6 +23,16 @@ const PROFILES: Profile[] = [
 
 const reload = vi.fn().mockResolvedValue({ accounts: [], projection: null });
 
+/** Les données brutes d'une personne, son projet Patrimoine épinglé (l'ancienne cible convertie). */
+const pinnedWealth = (d: DashboardData, amount: number, month: string): DashboardData => ({
+  ...d,
+  projects: [{
+    id: "objectif-patrimoine", label: "Objectif patrimoine", kind: "net_worth", amount, month, shared: false, keeps_value: true,
+    status: "active", done_at: null, modified_at: "2026-11-01T00:00:00Z",
+  }],
+  project_parts: [], project_reserve: 0, pinned_project: { project_profile_id: null, project_id: "objectif-patrimoine" },
+});
+
 function appData(d: DashboardData, over: Record<string, unknown> = {}) {
   return {
     profiles: PROFILES,
@@ -372,15 +382,26 @@ describe("Accueil — cartes", () => {
     expect(within(card).getAllByRole("button", { name: "Choisir le profil" }).length).toBeGreaterThan(0);
   });
 
-  it("en foyer, un objectif par personne (lu par profil) et leur somme", async () => {
+  it("en foyer, le projet épinglé de chacun et la date commune « Ensemble », sans relire personne", async () => {
+    mockAppData = appData(foyer, {
+      scopeParts: [{ profileId: "camille", data: pinnedWealth(camille, 250_000, "2032-12") }, { profileId: "sam", data: pinnedWealth(sam, 200_000, "2033-12") }],
+    });
     renderHome();
     const card = document.querySelector(".goals") as HTMLElement;
-    await waitFor(() => expect(norm(card.textContent)).toContain("113 650 € sur 200 000 €"));
-    expect(norm(card.textContent)).toContain("137 491 € sur 250 000 €");
-    expect(card.textContent).toContain("fin 2032");
-    expect(norm(card.querySelector(".ui-callout")?.textContent)).toMatch(/Ensemble : 251 141 € sur 450 000 € · 56 %/);
-    expect(invokeMock).toHaveBeenCalledWith("get_all_data", { profileId: "sam" });
-    expect(within(card).getByRole("link", { name: /Projeter/ })).toHaveAttribute("href", "/objectifs");
+    const rows = [...card.querySelectorAll(".goal")].map((r) => norm(r.textContent));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/^CCamilleObjectif patrimoine(Ça passe \+|Il manque )[\d ,]+ ?[kM]€$/);
+    expect(rows[1]).toMatch(/^SSamObjectif patrimoine(Ça passe \+|Il manque )[\d ,]+ ?[kM]€$/);
+    expect(norm(card.querySelector(".goals-sum")?.textContent)).toMatch(/^Ensemble : 450 ?k€ · (possible en \S+ \d{4}|—)$/);
+    expect(card.textContent).not.toMatch(/long terme/i);
+    expect(dataCalls().filter(([cmd]) => cmd === "get_all_data")).toEqual([]);
+    expect(within(card).getByRole("link", { name: /Tout voir/ })).toHaveAttribute("href", "/objectifs");
+  });
+
+  it("personne n'a de projet épinglé : pas de carte", () => {
+    mockAppData = appData(foyer, { scopeParts: [{ profileId: "camille", data: camille }, { profileId: "sam", data: sam }] });
+    renderHome();
+    expect(document.querySelector(".goals")).toBeNull();
   });
 
   it("n'affiche plus d'objectif annuel (un seul chiffre d'objectif : le long terme)", () => {
@@ -390,16 +411,17 @@ describe("Accueil — cartes", () => {
 });
 
 describe("Accueil — périmètre profil", () => {
-  it("salue le profil, un seul objectif, sans lecture d'un autre profil", () => {
-    mockAppData = appData(camille);
+  it("salue le profil, son projet épinglé, sans lecture d'un autre profil", () => {
+    mockAppData = appData(camille, { scopeParts: [{ profileId: "camille", data: pinnedWealth(camille, 250_000, "2032-12") }] });
     renderHome("camille");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bonjour Camille");
     const hero = document.querySelector('[data-tour="dashboard-perf"]') as HTMLElement;
     expect(within(hero).getAllByText("Patrimoine")[0]).toHaveClass("label-micro");
     const card = document.querySelector(".goals") as HTMLElement;
-    expect(within(card).getByText("Ton objectif")).toBeInTheDocument();
-    expect(card.querySelector(".ui-callout")).toBeNull();
-    expect(dataCalls()).toEqual([]);
+    expect(within(card).getByText("Objectif patrimoine")).toBeInTheDocument();
+    expect(card.querySelector(".goals-sum")).toBeNull();
+    // Les cours suivis (get_candles) se lisent avec les données du profil ; aucun autre profil.
+    expect(dataCalls().filter(([cmd]) => cmd === "get_all_data")).toEqual([]);
   });
 
   it("classe un avoir sans classe directement", async () => {

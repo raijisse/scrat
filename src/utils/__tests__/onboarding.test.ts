@@ -1,23 +1,23 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { isBlankProfile, isOnboardingDone, markOnboardingDone, onboardingKey, tourKey, isTourDone, markTourDone } from "../onboarding";
-import type { Account } from "../../types";
+import type { Account, Project } from "../../types";
 
 const acc = (id: string): Account => ({ id, label: id, initial_balance: 0, target: 0, color: "#fff", target_history: {}, envelope_type: "other" } as unknown as Account);
 
 describe("isBlankProfile", () => {
   it("true for a brand-new profile: nothing at all", () => {
-    expect(isBlankProfile([], [], [], null)).toBe(true);
-    expect(isBlankProfile([], [], [], null, [])).toBe(true);
+    expect(isBlankProfile([], [], [], [])).toBe(true);
+    expect(isBlankProfile([], [], [], [], [])).toBe(true);
   });
   it("false as soon as there is an account — whatever its id (no more seeded ids)", () => {
-    expect(isBlankProfile([acc("livret-a")], [], [], null)).toBe(false);
-    expect(isBlankProfile([acc("3f2a-uuid")], [], [], null)).toBe(false);
+    expect(isBlankProfile([acc("livret-a")], [], [], [])).toBe(false);
+    expect(isBlankProfile([acc("3f2a-uuid")], [], [], [])).toBe(false);
   });
-  it("false once there is an entry, a position, a property or an objective", () => {
-    expect(isBlankProfile([], [{ id: "e" } as never], [], null)).toBe(false);
-    expect(isBlankProfile([], [], [{ id: "p" } as never], null)).toBe(false);
-    expect(isBlankProfile([], [], [], { amount: 100, target_date: null })).toBe(false);
-    expect(isBlankProfile([], [], [], null, [{ id: "house" } as never])).toBe(false);
+  it("false once there is an entry, a position, a property or a project", () => {
+    expect(isBlankProfile([], [{ id: "e" } as never], [], [])).toBe(false);
+    expect(isBlankProfile([], [], [{ id: "p" } as never], [])).toBe(false);
+    expect(isBlankProfile([], [], [], [{ id: "objectif-patrimoine" } as Project])).toBe(false);
+    expect(isBlankProfile([], [], [], [], [{ id: "house" } as never])).toBe(false);
   });
 });
 

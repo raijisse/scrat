@@ -5,6 +5,7 @@ import { ENVELOPE_LABELS } from "../utils";
 import { markOnboardingDone } from "../utils/onboarding";
 import { parseAmount } from "../utils/parseAmount";
 import { AmountInput, Button, Field, IconButton, Money } from "./ui";
+import type { Project, ProjectFields } from "../types";
 import { ScratMark } from "./shell/ShellIcon";
 import { HouseholdForm } from "./HouseholdModal";
 import { FirstProfileForm, type FirstProfileValues } from "./onboarding/FirstProfileForm";
@@ -26,7 +27,7 @@ interface Props {
  * Premier lancement, dans l'ordre : prénom (et conjoint·e) → premiers comptes
  * avec leur valeur actuelle → foyer fiscal (optionnel) → logement et prêt
  * (optionnel, après le foyer : ses membres en sont propriétaires) → objectif
- * (optionnel).
+ * (optionnel) : un projet Patrimoine épinglé.
  * La visite guidée vient APRÈS, sur les vraies données (OnboardingGate la
  * lance à la fin) : plus de visite sur des comptes d'exemple (ux-d09).
  */
@@ -72,10 +73,16 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
     await reload();
   };
 
+  /** L'objectif devient le projet Patrimoine épinglé de la personne (spec §5.6). */
   const finishObjective = async () => {
     const amount = parseAmount(objAmount);
     if (Number.isFinite(amount) && amount > 0) {
-      await invoke("set_ultimate_target", { amount, targetDate: objDate || null });
+      const project: ProjectFields = {
+        kind: "net_worth", label: "Objectif patrimoine", amount, month: objDate ? objDate.slice(0, 7) : null, shared: false,
+        keeps_value: true, notary_rate: null, loan: null, sale: null,
+      };
+      const created = await invoke<Project>("add_project", { project });
+      await invoke("set_pinned_project", { pin: { project_profile_id: null, project_id: created.id } });
       await reload();
     }
     onDone();
@@ -174,7 +181,7 @@ export function OnboardingWizard({ onDone, needsProfile = false }: Props) {
             className="ob-step"
             onSubmit={(e) => { e.preventDefault(); void finishObjective(); }}
           >
-            <h2 className="ob-title">Objectif long terme</h2>
+            <h2 className="ob-title">Objectif patrimoine</h2>
             <p className="ob-lead">Optionnel.</p>
             <div className="ob-row">
               <Field label="Montant visé" htmlFor={`${uid}-obj`}>

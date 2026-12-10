@@ -27,8 +27,11 @@ import { isActive } from "../../utils/plans";
 import { PlanSheet } from "../patrimoine/PlanSheet";
 import { PointIntro } from "./PointIntro";
 import { BilanInvite } from "../bilan/BilanInvite";
-import { PointRecap, type AnnualLine, type GoalLine } from "./PointRecap";
-import { useMemberData } from "./useMemberData";
+import { PointRecap, type AnnualLine } from "./PointRecap";
+import { pinnedFigures, pointGoals } from "./pointGoals";
+import { pinnedGoalRows } from "../home/GoalsCard";
+import { useProjectsView } from "../objectifs/useProjectsView";
+import { usePlansOf } from "../objectifs/useProjectPlans";
 import { rebaseDraft } from "./pointDues";
 import { dueKey, dueReady, dueRow, type DueEdit } from "../home/dueRows";
 import { DueCard } from "../home/DueCard";
@@ -42,9 +45,9 @@ import "./Point.css";
 type Phase = "intro" | "step" | "saving" | "recap";
 
 interface Before {
-  net: number;
-  members: Record<string, number>;
   annualPct: number | null;
+  /** Chiffre du projet épinglé de chacun, par profil (pointGoals). */
+  pinned: Record<string, number>;
 }
 
 /** Une écriture d'une étape, et la saisie qui l'a produite. Refaite (Retour),
@@ -73,7 +76,7 @@ export function PointFlow() {
   const plans = data.plans ?? [];
   const dueOccurrences = data.dueOccurrences ?? [];
   const isPhone = useIsPhone();
-  const { isFoyer, members, scope, summaries } = useScope();
+  const { isFoyer, members, scope } = useScope();
   const { reason } = useWriteProfile();
   // Hors ligne ou lien de partage : rien ne peut s'écrire.
   const offline = reason === "offline" || reason === "lecture";
@@ -170,7 +173,14 @@ export function PointFlow() {
   const startedAt = useRef(0);
   const [elapsed, setElapsed] = useState(0);
   const before = useRef<Before | null>(null);
-  const [version, setVersion] = useState(0);
+  // Le projet épinglé de chacun (récap) : une seule lecture de l'autre, relue après le point.
+  const projectsV = useProjectsView({ onlyReferenced: true });
+  const { plans: projectPlans } = usePlansOf(projectsV);
+  const { refresh } = projectsV;
+  const pinnedRows = () => {
+    const persons = isFoyer ? memberOrder : [projectsV.selfId];
+    return pinnedGoalRows(persons.map((id) => ({ id, name: names(id) })), projectsV, projectPlans);
+  };
 
   const list = steps ?? [];
   const labels = useMemo(() => stepLabels(list, isFoyer, names), [list, isFoyer, names]);
@@ -231,9 +241,8 @@ export function PointFlow() {
   const start = (i = 0) => {
     startedAt.current = startedAt.current || Date.now();
     before.current ??= {
-      net: data.netWorth?.total ?? 0,
-      members: Object.fromEntries(memberOrder.map((id) => [id, summaries[id]?.net ?? 0])),
       annualPct: annualPct(),
+      pinned: pinnedFigures(pinnedRows(), today),
     };
     setIndex(i);
     setError(null);
@@ -278,10 +287,9 @@ export function PointFlow() {
       return;
     }
     setPhase("saving");
-    await reload();
-    setVersion((v) => v + 1);
+    await refresh();
     setPhase("recap");
-  }, [reload, leave]);
+  }, [refresh, leave]);
 
   const advance = (key: string, state: "done" | "skipped") => {
     setStates((s) => ({ ...s, [key]: state }));
@@ -339,8 +347,7 @@ export function PointFlow() {
     setUndoing(key);
     try {
       const said = await undoVersion(key, res);
-      await reload();
-      setVersion((v) => v + 1);
+      await refresh();
       toast.show({ message: said });
     } catch (e) {
       toast.show({ message: operationError(e, "Annulation impossible. Réessaie.") });
@@ -453,9 +460,6 @@ export function PointFlow() {
     return () => document.removeEventListener("click", onClick, true);
   }, [phase, quit, here]);
 
-  // Récap : objectifs par personne (foyer : chaque membre relu pour son objectif long terme).
-  const memberData = useMemberData(phase === "recap" && isFoyer ? memberOrder : [], version);
-
   const eyebrow = `${pointTitle(now)} · ${isFoyer ? "foyer" : names(ctx.profileId)}`;
   const nextMonth = monthName(new Date(now.getFullYear(), now.getMonth() + 1, 1));
 
@@ -514,30 +518,14 @@ export function PointFlow() {
         : null;
     const savedKeys = new Set(Object.entries(states).filter(([, s]) => s === "done").map(([k]) => k));
     const b0 = before.current;
-    const goals: GoalLine[] = [];
-    if (isFoyer) {
-      for (const id of memberOrder) {
-        const t = memberData[id]?.ultimate_target;
-        if (!t) continue;
-        const saved = breakdown?.perAccount.filter((a) => a.accountId.startsWith(`${id}:`)).reduce((s, a) => s + a.versements, 0);
-        goals.push({
-          profileId: id,
-          name: names(id),
-          saved,
-          target: t.amount,
-          targetDate: t.target_date,
-          before: b0?.members[id] ?? 0,
-          after: summaries[id]?.net ?? memberData[id]?.net_worth?.total ?? 0,
-        });
-      }
-    } else if (data.ultimateTarget) {
-      goals.push({
-        target: data.ultimateTarget.amount,
-        targetDate: data.ultimateTarget.target_date,
-        before: b0?.net ?? 0,
-        after: data.netWorth?.total ?? 0,
-      });
-    }
+    // Le projet épinglé de chacun, avant (instantané du début) / après (relu).
+    const goals = pointGoals({
+      rows: pinnedRows(),
+      before: b0?.pinned ?? {},
+      today,
+      isFoyer,
+      saved: (id) => breakdown?.perAccount.filter((a) => a.accountId.startsWith(`${id}:`)).reduce((s, a) => s + a.versements, 0),
+    });
     const afterAnnual = annualPct();
     const annual: AnnualLine | null = afterAnnual != null ? { year: now.getFullYear(), before: b0?.annualPct ?? null, after: afterAnnual } : null;
     return (

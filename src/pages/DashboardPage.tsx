@@ -13,7 +13,7 @@ import { breakdownTitle, GrowthBreakdown } from "../components/home/GrowthBreakd
 import { PointCta } from "../components/home/PointCta";
 import { SeeAllButton, SeeAllLink, WatchCard } from "../components/home/WatchCard";
 import { AllocationCard } from "../components/home/AllocationCard";
-import { GoalsCard, useMemberTargets, type GoalRow } from "../components/home/GoalsCard";
+import { GoalsCard, goalGroups, pinnedGoalRows } from "../components/home/GoalsCard";
 import { AddAccountSheet, type AddSection } from "../components/home/AddAccountSheet";
 import { TodoSheet } from "../components/home/TodoSheet";
 import { MarketCard } from "../components/home/MarketCard";
@@ -38,6 +38,7 @@ import {
 } from "../components/home/homeModel";
 import { buildInsights, unseenInsights } from "../utils/alerts";
 import { useProjectsView } from "../components/objectifs/useProjectsView";
+import { usePlansOf } from "../components/objectifs/useProjectPlans";
 import { anyVersedUnknown } from "../utils/exitTax";
 import { useForgetEndedInsights, useSeenInsights } from "../utils/seenInsights";
 import { todayLocalIso } from "../utils/dates";
@@ -51,7 +52,7 @@ import {
   valuationKind,
   type GrowthPeriod,
 } from "../utils/growth";
-import type { Projection, UltimateTarget } from "../types";
+import type { Projection } from "../types";
 import "./DashboardPage.css";
 
 const PERIOD_KEY = "scrat.home.period";
@@ -78,9 +79,9 @@ export function DashboardPage() {
   const {
     accounts, entries, history, accountHistory, properties, propertyUpdates, loans, netWorth, projection, periodPerf,
     allocation, envelopeSummaries, maturities, ceilingStatus, taxSavings, households, allPositions, profiles,
-    currentProfile, ultimateTarget, currency, everLoaded, loading, booting, reload, plans = [], dueOccurrences = [],
+    currentProfile, currency, everLoaded, loading, booting, reload, plans = [], dueOccurrences = [],
   } = app;
-  const { isFoyer, members, summaries, household, scope } = useScope();
+  const { isFoyer, members, household, scope } = useScope();
   const write = useWriteProfile();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
@@ -131,8 +132,12 @@ export function DashboardPage() {
   const memberNames = isFoyer ? members.map((m) => m.name) : [profiles.find((p) => p.id === currentProfile)?.name ?? ""].filter(Boolean);
   // Toutes les alertes (pour oublier les « vu » d'une situation finie), puis
   // l'accueil sans celles que la personne de l'appareil a déjà ouvertes.
-  // Ma répartition ne dépend de l'autre que si j'ai des parts sur ses projets.
-  const projectsView = useProjectsView({ onlyReferenced: true }).view;
+  // Ma répartition ne dépend de l'autre que si j'ai des parts sur ses projets
+  // (ou un projet commun, ou mon épingle chez lui) : une seule lecture de
+  // l'autre sert les alertes et le projet épinglé.
+  const projects = useProjectsView({ onlyReferenced: true });
+  const projectsView = projects.view;
+  const { plans: projectPlans } = usePlansOf(projects);
   // Marchés : la carte (4 titres au plus) et les seuils atteints pour « À surveiller ».
   const marketSummary = useMarketSummary();
   const marketTop = homeRows(marketSummary.rows);
@@ -180,14 +185,10 @@ export function DashboardPage() {
     ? (id: string) => (profiles.find((pr) => pr.id === id)?.name.trim().charAt(0).toUpperCase() ?? "")
     : null;
 
-  // Objectifs : le profil courant est connu des données fusionnées ; en foyer
-  // les autres déclarants sont lus à part.
-  const goalIds = isFoyer ? members.map((m) => m.id) : [currentProfile];
-  const known: Record<string, UltimateTarget | null> = { [currentProfile]: ultimateTarget };
-  const targets = useMemberTargets(isFoyer ? goalIds : [], known, netWorth?.total);
-  const goalRows: GoalRow[] = isFoyer
-    ? members.map((m) => ({ id: m.id, name: m.name, current: summaries[m.id]?.net ?? 0, target: targets[m.id] }))
-    : [{ id: currentProfile, name: memberNames[0] ?? "", current: netWorth?.total ?? 0, target: ultimateTarget }];
+  // Le projet épinglé de chacun (soi en profil, chaque membre en foyer).
+  const goalPersons = isFoyer ? members.map((m) => ({ id: m.id, name: m.name })) : [{ id: projects.selfId, name: memberNames[0] ?? "" }];
+  const goalRows = pinnedGoalRows(goalPersons, projects, projectPlans);
+  const hasGoals = goalGroups(goalRows).length > 0;
 
   const total = netWorth?.total ?? projection?.total_current ?? 0;
   const tax = netWorth?.latent_exit_tax ?? 0;
@@ -464,10 +465,12 @@ export function DashboardPage() {
         <WatchCard items={insights} currency={currency} phone onOpen={seenInsights.markSeen} />
         {envelopes.length > 0 && <h2 className="ui-section-title">Répartition</h2>}
         {allocationCard()}
-        <h2 className="ui-section-title">
-          Objectifs long terme <SeeAllLink to="/objectifs">Projeter</SeeAllLink>
-        </h2>
-        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} phone />
+        {hasGoals && (
+          <h2 className="ui-section-title">
+            Projets <SeeAllLink to="/objectifs">Tout voir</SeeAllLink>
+          </h2>
+        )}
+        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} today={today} phone />
         {cascadeSheet}
         {watchSheet}
         {todoSheet}
@@ -504,8 +507,14 @@ export function DashboardPage() {
       </div>
       <MarketCard rows={marketRows} />
       <div className="ui-grid ui-grid--split ui-grid--eqh">
-        <WatchCard items={insights} currency={currency} onOpen={seenInsights.markSeen} onSeeAll={() => setWatchAll(true)} className="ui-span-7" />
-        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} className="ui-span-5" />
+        <WatchCard
+          items={insights}
+          currency={currency}
+          onOpen={seenInsights.markSeen}
+          onSeeAll={() => setWatchAll(true)}
+          className={hasGoals ? "ui-span-7" : "ui-span-12"}
+        />
+        <GoalsCard rows={goalRows} currency={currency} isFoyer={isFoyer} today={today} className="ui-span-5" />
       </div>
       {allocationCard()}
       {cascadeSheet}

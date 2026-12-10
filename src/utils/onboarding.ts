@@ -1,16 +1,17 @@
-import type { Account, Entry, Position, Property, UltimateTarget } from "../types";
+import type { Account, Entry, Position, Project, Property } from "../types";
 
 /** True when this profile holds nothing yet: a brand-new profile (the server
  *  no longer seeds demo accounts). Per-profile signals only — households live
- *  in a global file, so they are deliberately not checked. */
+ *  in a global file, so they are deliberately not checked. A project (the
+ *  objective set at onboarding is one) means the profile is not blank. */
 export function isBlankProfile(
   accounts: Account[],
   entries: Entry[],
   allPositions: Position[],
-  ultimateTarget: UltimateTarget | null,
+  projects: Project[],
   properties: Property[] = [],
 ): boolean {
-  return ultimateTarget == null
+  return projects.length === 0
     && accounts.length === 0
     && entries.length === 0
     && allPositions.length === 0

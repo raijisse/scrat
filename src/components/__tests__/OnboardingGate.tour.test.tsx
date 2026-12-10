@@ -7,7 +7,7 @@ import { TourPanel } from "../tour/TourPanel";
 
 const reload = vi.fn();
 const data = {
-  accounts: [] as Account[], entries: [], allPositions: [], properties: [], ultimateTarget: null,
+  accounts: [] as Account[], entries: [], allPositions: [], properties: [], projects: [],
   profilesLoaded: true, loadedProfile: "alice", isCumul: false, createProfile: vi.fn(),
   profiles: [{ id: "alice", name: "Alice", color: "#fff" }], currentProfile: "alice", reload,
 };
