@@ -11,7 +11,7 @@ export interface PartPlan { base_amount: number; base_month: string; monthly: nu
 
 /** L'argent d'un autre projet, retranché mois par mois, plafonné à `cap`.
  *  `until` (AAAA-MM) fige les parts à cette date ; null = elles courent. */
-export interface Earmark { cap: number; parts: PartPlan[]; until?: string | null }
+export interface Earmark { cap: number; parts: PartPlan[]; until: string | null }
 
 /** Valeur à garder dans un tableau d'index k (0 = ce mois-ci), la dernière au-delà. */
 function at(arr: number[], k: number): number {

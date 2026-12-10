@@ -90,10 +90,22 @@ describe("projectPlan", () => {
   it("zero_rate_floor", () => {
     const p = projectPlan({ ...base, price: 600_000, loan: { ...loan, rate: 0.005 } });
     expect(p.rates!.down).toBe(0);
-    expect(JSON.stringify(p.head)).not.toContain("NaN");
-    expect(Number.isNaN(p.principal)).toBe(false);
+    const d = p.head!;
+    if (d.kind !== "date") throw new Error("kind");
+    expect(typeof d.month).toBe("string");
+    expect(typeof d.early).toBe("string");
+    expect(typeof d.late).toBe("string");
+    const g = projectPlan({ ...base, price: 600_000, month: "2029-06", loan: { ...loan, rate: 0.005 } });
+    const h = g.head!;
+    if (h.kind !== "gap") throw new Error("kind");
+    const nums = [h.value, h.range!.low, h.range!.high, g.band(30)!.low, g.band(30)!.high, g.budget(30), g.payment, g.principal];
+    nums.forEach((n) => expect(Number.isFinite(n)).toBe(true));
     const z = projectPlan({ ...base, month: "2029-06", loan: { ...loan, rate: 0 } });
-    expect(JSON.stringify(z.head)).not.toContain("NaN");
+    const zh = z.head!;
+    if (zh.kind !== "budget") throw new Error("kind");
+    [zh.value, zh.range!.low, zh.range!.high, z.band(30)!.low, z.band(30)!.high, z.budget(30), z.payment, z.principal].forEach((n) =>
+      expect(Number.isFinite(n)).toBe(true),
+    );
   });
 
   it("no_price_no_month", () => {
