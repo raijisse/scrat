@@ -862,7 +862,7 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
                 sale: None,
                 month: t.target_date.map(|d| d.format("%Y-%m").to_string()),
                 shared: false,
-                keeps_value: false,
+                keeps_value: true,
                 status: ProjectStatus::Active,
                 done_at: None,
                 modified_at: data.modified_at,
@@ -1593,6 +1593,8 @@ mod tests {
         let p = &d.projects[0];
         assert_eq!((p.id.as_str(), p.label.as_str()), ("objectif-patrimoine", "Objectif patrimoine"));
         assert_eq!((p.kind, p.amount, p.status), (ProjectKind::NetWorth, Some(300_000.0), ProjectStatus::Active));
+        // Comme SQLite (1) et la création de profil : un patrimoine se conserve.
+        assert!(p.keeps_value);
         assert_eq!(p.month.as_deref(), Some("2029-06"));
         assert_eq!(d.pinned_project, Some(ProjectPin { project_profile_id: None, project_id: OBJECTIVE_PROJECT_ID.into() }));
         assert_eq!(d.ultimate_target.unwrap().amount, 300_000.0);
