@@ -148,6 +148,18 @@ describe("ProjectsCard, second engine", () => {
     expect(text()).toContain("Ilmanque");
   });
 
+  it("a due property line asks « C'est fait ? » like the other lines, and only when writing is possible", () => {
+    const h = handlers();
+    const maison = line(house(), { pinned: true, due: true });
+    const plans = { "camille:maison": mk({ price: 600_000, month: "2029-06" }) };
+    const { unmount } = render(<ProjectsCard view={view(maison)} plans={plans} selfId="camille" isFoyer={false} reserve={0} write={canWrite} onOpen={vi.fn()} {...h} />);
+    fireEvent.click(screen.getByRole("button", { name: "C'est fait ?" }));
+    expect(h.onDone).toHaveBeenCalledWith("camille:maison");
+    unmount();
+    render(<ProjectsCard view={view(maison)} plans={plans} selfId="camille" isFoyer reserve={0} write={readOnly} onOpen={vi.fn()} {...handlers()} />);
+    expect(screen.queryByRole("button", { name: "C'est fait ?" })).toBeNull();
+  });
+
   it("shows « … » for a line without a plan while the data is incomplete, never a partial figure", () => {
     const maison = line(house(), { pinned: true });
     render1([maison], {});

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type { DashboardData, Household, Project } from "../../types";
 import { normalizeLabel } from "../../utils/mergeProfiles";
@@ -143,6 +143,23 @@ describe("ProjectDetailPage", () => {
     renderAt("/objectifs/projet/camille/maison");
     const link = await screen.findByRole("link", { name: /rythme actuel/i });
     expect(link.textContent).toMatch(/Rythme actuel · .*€\/mois/);
+  });
+
+  it("a due house asks « C'est fait ? », which opens the finish sheet (« Acheté » / « Pas encore »)", async () => {
+    camille.projects = [house({ month: todayLocalIso().slice(0, 7) })];
+    renderAt("/objectifs/projet/camille/maison");
+    fireEvent.click(await screen.findByRole("button", { name: "C'est fait ?" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("button", { name: "Acheté" })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Pas encore" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(invokeMock.mock.calls.some((c) => c[0] === "finish_project")).toBe(false);
+  });
+
+  it("a house not yet due has no « C'est fait ? »", async () => {
+    renderAt("/objectifs/projet/camille/maison");
+    await screen.findByText("Financement");
+    expect(screen.queryByRole("button", { name: "C'est fait ?" })).toBeNull();
   });
 
   it("a past month never shows NaN", async () => {

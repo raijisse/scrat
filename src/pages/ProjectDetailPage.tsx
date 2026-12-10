@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { useAppData } from "../AppDataContext";
 import { useWriteProfile } from "../ScopeContext";
 import { BudgetChart, chartMonths } from "../components/objectifs/BudgetChart";
+import { FinishProjectSheet } from "../components/objectifs/FinishProjectSheet";
 import { Summary } from "../components/objectifs/Hypotheses";
 import { ProjectHead } from "../components/objectifs/ProjectHead";
 import { ProjectSheet } from "../components/objectifs/ProjectSheet";
@@ -37,9 +38,10 @@ export function ProjectDetailPage() {
   const { view, people, data, selfId, incomplete, refresh } = pv;
   const { plans } = usePlansOf(pv);
   const { members } = useProjectionMembers();
-  const { currency } = useAppData();
+  const { currency, profiles } = useAppData();
   const write = useWriteProfile();
   const [editing, setEditing] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const today = todayLocalIso();
 
   const key = projectKey(profileId, projectId);
@@ -88,9 +90,16 @@ export function ProjectDetailPage() {
         eyebrow={project.month ? ymLabel(project.month) : undefined}
         title={project.label}
         actions={
-          <Button variant="secondary" icon="pencil" disabled={!write.canWrite} onClick={() => setEditing(true)}>
-            Modifier
-          </Button>
+          <>
+            {line.due && write.canWrite && (
+              <Button variant="primary" onClick={() => setFinishing(true)}>
+                C'est fait ?
+              </Button>
+            )}
+            <Button variant="secondary" icon="pencil" disabled={!write.canWrite} onClick={() => setEditing(true)}>
+              Modifier
+            </Button>
+          </>
         }
       />
       <Card>
@@ -144,6 +153,19 @@ export function ProjectDetailPage() {
           currency={currency}
           data={data}
           plans={plans}
+        />
+      )}
+      {finishing && (
+        <FinishProjectSheet
+          line={line}
+          people={people}
+          split={view.people}
+          names={(id) => profiles.find((p) => p.id === id)?.name ?? id}
+          selfId={selfId}
+          incomplete={incomplete}
+          onClose={() => setFinishing(false)}
+          onDone={refresh}
+          currency={currency}
         />
       )}
     </div>

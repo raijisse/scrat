@@ -71,6 +71,21 @@ describe("« À surveiller » : projets", () => {
     expect(due[0].body).toEqual([{ money: 5000 }, " / ", { money: 5000 }]);
   });
 
+  it("a due property or pinned project links to its page; an other one to the goals", () => {
+    const house: Project = { ...project, id: "maison", label: "Maison", kind: "property" };
+    const lines = [
+      line({ key: "camille:maison", project: house, due: true }),
+      line({ key: "camille:montre", due: true, pinned: true }),
+      line({ key: "camille:voyage", project: { ...project, id: "voyage", label: "Voyage" }, due: true }),
+    ];
+    const out = buildInsights(data([]), { today: TODAY, profileId: "camille", projects: view({ camille: split(0) }, lines) });
+    expect(out.filter((i) => i.id.startsWith("project-due:")).map((i) => [i.id, i.href])).toEqual([
+      ["project-due:camille:maison", "/objectifs/projet/camille/maison"],
+      ["project-due:camille:montre", "/objectifs/projet/camille/montre"],
+      ["project-due:camille:voyage", "/objectifs"],
+    ]);
+  });
+
   it("without projects, nothing about projects", () => {
     const out = buildInsights(data([acc("livret-a", "Livret A", "livret_a")]), { today: TODAY, profileId: "camille" });
     expect(out.filter((i) => i.id.includes("project"))).toEqual([]);

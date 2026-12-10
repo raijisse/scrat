@@ -9,7 +9,7 @@ import { ctoLatentLosses, realizedByAccount } from "./realized";
 import { taxGroups } from "./foyerFiscal";
 import { taxFreeWithdrawal } from "./avAllowance";
 import { accountPath, foyerFieldPath } from "../components/shell/routes";
-import type { ProjectsView } from "./projects";
+import { kindOf, type ProjectsView } from "./projects";
 import type { ProjectPlan } from "./projectPlan";
 import type { PriceAlert } from "../types";
 import { alertHit } from "./market";
@@ -531,9 +531,12 @@ export function buildInsights(data: Data, opts: InsightOptions = {}): Insight[] 
       }
     }
     for (const l of opts.projects.projects.filter((x) => x.due)) {
+      // Immobilier ou épinglé : « C'est fait ? » est sur la page du projet.
+      const engine = kindOf(l.project) !== "other" || l.pinned;
       out.push({
         id: `project-due:${l.key}`, tone: "info", icon: "check", title: [`${l.project.label} : c'est fait ?`],
-        body: l.project.amount === null ? [{ money: l.saved }] : [{ money: l.saved }, " / ", { money: l.project.amount }], href: "/objectifs", rank: 15,
+        body: l.project.amount === null ? [{ money: l.saved }] : [{ money: l.saved }, " / ", { money: l.project.amount }],
+        href: engine ? `/objectifs/projet/${l.profileId}/${l.project.id}` : "/objectifs", rank: 15,
         ...seen("project-due", l.key),
       });
     }

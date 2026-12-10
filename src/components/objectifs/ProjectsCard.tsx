@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { WriteProfile } from "../../ScopeContext";
 import { fmtLoanYears, fmtRate } from "../../utils/format";
 import type { ProjectPlan } from "../../utils/projectPlan";
@@ -77,7 +78,8 @@ function Row({ l, plan, onOpen, selfId, isFoyer, canWrite, onEdit, onDone, curre
 }) {
   const { project } = l;
   const kind = kindOf(project);
-  if (kind !== "other") return <EngineRow l={l} plan={plan} onOpen={onOpen} currency={currency} />;
+  const done = l.due && canWrite && <DoneButton onClick={() => onDone(l.key)} />;
+  if (kind !== "other") return <EngineRow l={l} plan={plan} onOpen={onOpen} currency={currency} done={done} />;
   const pct = project.amount !== null && project.amount > 0 ? Math.min(100, (l.saved / project.amount) * 100) : 0;
   return (
     <li className="projects-row">
@@ -114,19 +116,31 @@ function Row({ l, plan, onOpen, selfId, isFoyer, canWrite, onEdit, onDone, curre
           Ta part <Money value={l.byPerson[selfId] ?? 0} currency={currency} />
         </p>
       )}
-      {l.due && canWrite && (
-        <div className="projects-row-done">
-          <Button variant="primary" onClick={() => onDone(l.key)}>
-            C'est fait ?
-          </Button>
-        </div>
-      )}
+      {done}
     </li>
   );
 }
 
+/** « C'est fait ? » d'une ligne à sa date. */
+function DoneButton({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="projects-row-done">
+      <Button variant="primary" onClick={onClick}>
+        C'est fait ?
+      </Button>
+    </div>
+  );
+}
+
 /** Ligne Immobilier ou Patrimoine : la tête du plan, puis le crédit, l'apport et les frais. */
-function EngineRow({ l, plan, onOpen, currency }: { l: ProjectLine; plan?: ProjectPlan; onOpen?: (l: ProjectLine) => void; currency?: string }) {
+function EngineRow({ l, plan, onOpen, currency, done }: {
+  l: ProjectLine;
+  plan?: ProjectPlan;
+  onOpen?: (l: ProjectLine) => void;
+  currency?: string;
+  /** « C'est fait ? », à la date d'un projet Immobilier. */
+  done?: ReactNode;
+}) {
   const { project } = l;
   const property = kindOf(project) === "property";
   const loan = project.loan ?? null;
@@ -184,6 +198,7 @@ function EngineRow({ l, plan, onOpen, currency }: { l: ProjectLine; plan?: Proje
           </div>
         </dl>
       )}
+      {done}
     </li>
   );
 }
