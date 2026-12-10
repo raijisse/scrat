@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { Hypotheses, type MemberHypothesis } from "../Hypotheses";
+import { Hypotheses, Summary, type MemberHypothesis } from "../Hypotheses";
 import { PaceRules, type PaceRuleItem } from "../PaceRules";
 
 const invokeMock = vi.fn().mockResolvedValue(true);
@@ -139,5 +139,12 @@ describe("versements annuels et ponctuels (lot D, P3)", () => {
   it("un serveur d'avant la règle : écarté = une fois", () => {
     render(<PaceRules items={[item({ rule: undefined, guess: undefined, manual: undefined })]} currency="EUR" onChange={vi.fn()} />);
     expect(screen.getByRole("tab", { name: "Une fois" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("Summary", () => {
+  it("renders nothing, without crashing, while the members are not loaded yet", () => {
+    const { container } = render(<Summary members={[]} currency="EUR" />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

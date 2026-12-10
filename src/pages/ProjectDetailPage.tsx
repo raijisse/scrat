@@ -127,9 +127,11 @@ export function ProjectDetailPage() {
           </dl>
         </Card>
       )}
-      <Link className="pd-rate" to="/patrimoine#projection">
-        <Summary members={summaryMembers} currency={currency} />
-      </Link>
+      {summaryMembers.length > 0 && (
+        <Link className="pd-rate" to="/patrimoine#projection">
+          <Summary members={summaryMembers} currency={currency} />
+        </Link>
+      )}
       {editing && (
         <ProjectSheet
           line={line}

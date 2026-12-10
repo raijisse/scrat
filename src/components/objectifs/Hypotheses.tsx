@@ -58,6 +58,7 @@ export function Summary({ members, real, currency }: {
   real?: boolean;
   currency?: string;
 }) {
+  if (members.length === 0) return null;
   const labels = members.map((m) => rateLabel(m.setting));
   const same = labels.every((l) => l === labels[0]);
   const rateParts: ReactNode[] = same
