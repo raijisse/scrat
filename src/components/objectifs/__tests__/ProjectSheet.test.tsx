@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Account, DashboardData, Entry, Project, ProjectPart } from "../../../types";
-import { projectsView, type PersonData } from "../../../utils/projects";
+import { monthsBetween, projectsView, type PersonData } from "../../../utils/projects";
+import { resaleCurve } from "../../../utils/propertyEquity";
 import { todayLocalIso } from "../../../utils/dates";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 import { ProjectSheet } from "../ProjectSheet";
+import { equityOf, saleCopies } from "../useProjectPlans";
 
 const livret = (id: string, label: string): Account => ({
   id, label, initial_balance: 0, target: 0, color: "", target_history: {}, envelope_type: "livret_a",
@@ -260,6 +262,55 @@ describe("ProjectSheet", () => {
       fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
       await waitFor(() => expect(invokeMock).toHaveBeenCalled());
       expect(invokeMock.mock.calls[0][1].project).toMatchObject({ kind: "property", sale: { profile_id: "camille", property_id: "maison" } });
+    });
+
+    it("a shared project lists a flat held 50/50 once, with the resale of both copies (as the plan counts it)", async () => {
+      const flat = (id: string, label: string, value: number) =>
+        ({
+          properties: [{ id, label, purchase_price: 300000, share: 0.5 }],
+          property_updates: [{ id: `u-${id}`, property_id: id, date: "2026-01-01", estimated_value: value, crd: 100000 }],
+          loans: [],
+        }) as unknown as DashboardData;
+      const data = { camille: flat("appart", "Appart Lyon", 400000), sam: flat("appart-sam", "appart lyon ", 420000) };
+      const people = [camille(), { ...sam, projects: [] }];
+      const view = projectsView(people, "2026-12-03");
+      render(<ProjectSheet line={null} person={people[0]} people={people} split={view.people.camille} hasPartner data={data} onClose={vi.fn()} onSaved={vi.fn()} />);
+      fireEvent.click(tab("Immobilier"));
+      fireEvent.click(screen.getByRole("checkbox", { name: "À deux" }));
+      type("Nom", "Maison");
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2029-06" } });
+      fireEvent.click(screen.getByRole("button", { name: "+ Revente" }));
+      const select = screen.getByRole("combobox", { name: "Bien" });
+      expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Appart Lyon"]);
+      expect(select).toHaveValue("camille:appart");
+      const today = todayLocalIso();
+      const k = monthsBetween(today.slice(0, 7), "2029-06");
+      const both = saleCopies({ profile_id: "camille", property_id: "appart" }, true, data)
+        .reduce((t, c) => t + resaleCurve(equityOf(c.data), c.propertyId, k, today)[k], 0);
+      expect(both).toBeCloseTo(resaleCurve(equityOf(data.camille), "appart", k, today)[k] + resaleCurve(equityOf(data.sam), "appart-sam", k, today)[k], 6);
+      expect(text()).toContain(`Enjuin2029:${Math.round(both)}€`);
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(invokeMock).toHaveBeenCalled());
+      expect(invokeMock.mock.calls[0][1].project).toMatchObject({ shared: true, sale: { profile_id: "camille", property_id: "appart" } });
+    });
+
+    it("a partner's shared project keeps its stored sale (the partner's copy) selected, once", () => {
+      const flat = (id: string) =>
+        ({
+          properties: [{ id, label: "Appart Lyon", purchase_price: 300000, share: 0.5 }],
+          property_updates: [{ id: `u-${id}`, property_id: id, date: "2026-01-01", estimated_value: 400000, crd: 100000 }],
+          loans: [],
+        }) as unknown as DashboardData;
+      const data = { camille: flat("appart"), sam: flat("appart-sam") };
+      const house: Project = { ...cuisine, id: "maison", label: "Maison", kind: "property", amount: null, notary_rate: 0.075, loan: null, sale: { profile_id: "sam", property_id: "appart-sam" } };
+      const people = [camille(), { ...sam, projects: [house] }];
+      const view = projectsView(people, "2026-12-03");
+      const line = view.projects.find((l) => l.key === "sam:maison")!;
+      render(<ProjectSheet line={line} person={people[0]} people={people} split={view.people.camille} hasPartner data={data} onClose={vi.fn()} onSaved={vi.fn()} />);
+      const select = screen.getByRole("combobox", { name: "Bien" });
+      expect(within(select).getAllByRole("option")).toHaveLength(1);
+      expect(select).toHaveValue("sam:appart-sam");
+      expect(text()).not.toContain("…");
     });
 
     it("« + Revente » ignores a property with no share", () => {

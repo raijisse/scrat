@@ -8,10 +8,12 @@ import { operationError, round2 } from "../../utils/operations";
 import { parseAmount } from "../../utils/parseAmount";
 import type { ProjectPlan } from "../../utils/projectPlan";
 import { inReserve, kindOf, pinsOf, projectKey, projectsView, ymLabel, type PersonData, type PersonSplit, type ProjectLine } from "../../utils/projects";
+import { normalizeLabel } from "../../utils/mergeProfiles";
 import { resaleCurve } from "../../utils/propertyEquity";
 import { AmountInput, Button, Check, Segmented, Sheet } from "../ui";
 import { FundingFields, loanInvalid, notaryInvalid, type Funding, type SaleOption } from "./FundingFields";
 import { ProjectHead } from "./ProjectHead";
+import { equityOf, saleCopies } from "./useProjectPlans";
 import "../patrimoine/patrimoine.css";
 import "./Hypotheses.css";
 import "./ProjectsCard.css";
@@ -125,19 +127,32 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
     busy || !label.trim() || missing || fundingInvalid || (showParts && (rowErrors.some((e) => e !== null) || used.size !== rows.length));
 
   const saleMonth = month || cur;
+  const storedSale = line?.project.sale ?? null;
   const saleOptions = useMemo((): SaleOption[] => {
     if (!isProperty || !data) return [];
     const k = Math.max(0, monthsBetween(cur, saleMonth));
-    const ids = shared || !own ? Object.keys(data) : [selfId];
-    return ids.flatMap((pid) => {
-      const d = data[pid];
-      return (d?.properties ?? []).filter((p) => p.share > 0).map((p) => {
-        const eq = { properties: d.properties ?? [], property_updates: d.property_updates ?? [], loans: d.loans };
+    // Projet commun (le sien mis « À deux », ou celui de l'autre) : un bien en
+    // indivision a une copie chez chacun ; une seule option par libellé, et la
+    // revente de toutes les copies, comme le plan (saleCopies).
+    const common = shared || !own;
+    const ids = common ? [selfId, ...Object.keys(data).filter((pid) => pid !== selfId)] : [selfId];
+    const byLabel = new Map<string, PropertyRef>();
+    for (const pid of ids) {
+      for (const p of data[pid]?.properties ?? []) {
+        if (!(p.share > 0)) continue;
         const ref: PropertyRef = { profile_id: pid, property_id: p.id };
-        return { ref, label: p.label, resale: resaleCurve(eq, p.id, k, today)[k] ?? 0 };
-      });
-    });
-  }, [isProperty, data, shared, own, selfId, saleMonth, cur, today]);
+        const name = common ? normalizeLabel(p.label) : `${pid}:${p.id}`;
+        // La copie de la personne d'abord, sauf la revente déjà enregistrée.
+        const stored = storedSale?.profile_id === pid && storedSale.property_id === p.id;
+        if (!byLabel.has(name) || stored) byLabel.set(name, ref);
+      }
+    }
+    return [...byLabel.values()].map((ref) => ({
+      ref,
+      label: data[ref.profile_id].properties!.find((p) => p.id === ref.property_id)!.label,
+      resale: saleCopies(ref, common, data).reduce((t, c) => t + (resaleCurve(equityOf(c.data), c.propertyId, k, today)[k] ?? 0), 0),
+    }));
+  }, [isProperty, data, shared, own, selfId, saleMonth, cur, today, storedSale]);
 
   const preview = useMemo(() => {
     if (!hasAmount) return null;
