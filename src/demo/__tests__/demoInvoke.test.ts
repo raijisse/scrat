@@ -1163,11 +1163,11 @@ describe("démo : projets", () => {
 });
 
 describe("démo : projets posés au démarrage", () => {
-  it("camille : 3 projets, 3 parts, réserve 15 000 € ; sam : une part sur le projet commun de camille, rien ne manque", async () => {
+  it("camille : 4 projets (dont la maison), 3 parts, réserve 15 000 € ; sam : une part sur le projet commun de camille, rien ne manque", async () => {
     const invoke = createDemoInvoke({ ...seed(), ...demoProjects(TODAY) }, { today: () => TODAY });
     const c: DashboardData = await invoke("get_all_data", { profileId: "camille" });
     const s: DashboardData = await invoke("get_all_data", { profileId: "sam" });
-    expect(c.projects!.map((p) => p.label)).toEqual(["Montre", "Voyage", "Cuisine"]);
+    expect(c.projects!.map((p) => p.label)).toEqual(["Montre", "Voyage", "Cuisine", "Maison"]);
     expect(c.projects!.find((p) => p.label === "Voyage")!.month).toBeNull();
     expect(c.projects!.find((p) => p.label === "Cuisine")!.shared).toBe(true);
     expect(c.project_parts).toHaveLength(3);
@@ -1179,6 +1179,49 @@ describe("démo : projets posés au démarrage", () => {
     expect(Object.values(view.people).map((p) => p.shortfall)).toEqual([
       { livrets: 0, byAccount: {} }, { livrets: 0, byAccount: {} },
     ]);
+  });
+});
+
+describe("démo : la maison et l'objectif patrimoine", () => {
+  const withDemo = () => createDemoInvoke({ ...seed(), ...demoProjects(TODAY) }, { today: () => TODAY });
+
+  it("camille : maison épinglée à +30 mois, crédit 2 000 € / 4 % / 25 ans, revente de son bien ; sam : objectif patrimoine épinglé", async () => {
+    const invoke = withDemo();
+    const c: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    const s: DashboardData = await invoke("get_all_data", { profileId: "sam" });
+    const house = c.projects!.find((p) => p.label === "Maison")!;
+    expect(house).toMatchObject({
+      kind: "property", amount: null, notary_rate: 0.075, shared: false,
+      loan: { rate: 0.04, months: 300, payment: 2_000, principal: null },
+      sale: { profile_id: "camille" },
+    });
+    const m = TODAY.slice(0, 7);
+    const i = +m.slice(0, 4) * 12 + (+m.slice(5, 7) - 1) + 30;
+    expect(house.month).toBe(`${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`);
+    expect(c.properties.some((p) => p.id === house.sale!.property_id)).toBe(true);
+    expect(c.pinned_project).toEqual({ project_profile_id: null, project_id: house.id });
+    expect(c.projects!.filter((p) => p.label !== "Maison").every((p) => p.kind === "other")).toBe(true);
+    const goal = s.projects!.find((p) => p.id === "objectif-patrimoine")!;
+    expect(goal).toMatchObject({ kind: "net_worth", label: "Objectif patrimoine", amount: 200_000, month: "2033-12", loan: null, sale: null });
+    expect(s.pinned_project).toEqual({ project_profile_id: null, project_id: "objectif-patrimoine" });
+    expect(c.ultimate_target).toEqual({ amount: 250_000, target_date: "2032-12-31" });
+  });
+
+  it("set_pinned_project refuse un projet terminé", async () => {
+    const invoke = withDemo();
+    await invoke("finish_project", { profileId: "camille", projectId: "demo-projet-voyage", request: { date: TODAY, spent: false, withdrawals: [] } });
+    await expect(invoke("set_pinned_project", { profileId: "camille", pin: { project_profile_id: null, project_id: "demo-projet-voyage" } })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("supprimer ou terminer son projet épinglé lâche l'épingle", async () => {
+    const invoke = withDemo();
+    const pinned = async (pid: string) => ((await invoke("get_all_data", { profileId: pid })) as DashboardData).pinned_project ?? null;
+    await invoke("delete_project", { profileId: "sam", projectId: "objectif-patrimoine" });
+    expect(await pinned("sam")).toBeNull();
+    const c: DashboardData = await invoke("get_all_data", { profileId: "camille" });
+    const house = c.projects!.find((p) => p.label === "Maison")!;
+    await invoke("finish_project", { profileId: "camille", projectId: house.id, request: { date: TODAY, spent: false, withdrawals: [] } });
+    expect(await pinned("camille")).toBeNull();
   });
 });
 

@@ -80,6 +80,8 @@ export interface DemoSeed {
   subscriptions?: DemoSubscription[];
   /** Projets posés au démarrage, dans le profil qui les a saisis. */
   projects?: DemoProject[];
+  /** Projet épinglé de chaque profil au démarrage. */
+  pins?: Record<string, { project_profile_id: string | null; project_id: string }>;
   /** Réserve de précaution de chaque profil. */
   reserves?: Record<string, number>;
   /** Titres suivis et alertes de prix au démarrage (Marchés). */
@@ -1042,6 +1044,10 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
 
   const planNotFound = (id: string) => new ApiError(404, `Versement programmé introuvable : « ${id} »`);
   const subscriptionNotFound = (id: string) => new ApiError(404, `Abonnement introuvable : « ${id} »`);
+  /** Comme project_ops.rs::unpin_own : lâche l'épingle si elle vise son propre projet. */
+  const unpinOwn = (d: DashboardData, id: string) => {
+    if (d.pinned_project && d.pinned_project.project_profile_id === null && d.pinned_project.project_id === id) d.pinned_project = null;
+  };
   const projectNotFound = (id: string) => new ApiError(404, `Projet introuvable : « ${id} »`);
 
   // Marchés : le cours de référence d'un titre (celui d'une ligne détenue, sinon la table de la démo).
@@ -1466,6 +1472,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
   for (const { profile_id, project_profile_id, project_id, ...fields } of seed.project_parts ?? []) {
     (profileData(profile_id).project_parts ??= []).push(...partsFrom([fields], project_profile_id, project_id));
   }
+  for (const [profile, pin] of Object.entries(seed.pins ?? {})) profileData(profile).pinned_project = pin;
   for (const [profile, amount] of Object.entries(seed.reserves ?? {})) profileData(profile).project_reserve = amount;
   for (const s of seed.plans ?? []) {
     const t = today();
@@ -2036,6 +2043,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const d = profileData(pid);
       if (!(d.projects ?? []).some((p) => p.id === projectId)) throw projectNotFound(projectId);
       d.projects = d.projects!.filter((p) => p.id !== projectId);
+      unpinOwn(d, projectId);
       for (const other of Object.values(data)) {
         if (other.project_parts) {
           other.project_parts = other.project_parts.filter((x) => !(x.project_profile_id === pid && x.project_id === projectId));
@@ -2070,6 +2078,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
           if (w.profile_id !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
           applyOp(w.profile_id, { kind: "withdrawal", account_id: w.account_id, date: request.date, amount: w.amount }, newId());
         }
+        unpinOwn(profileData(pid), projectId);
         Object.assign(project, { status: "done", done_at: request.date, modified_at: new Date().toISOString() });
         return project;
       }));
@@ -2091,6 +2100,7 @@ export function createDemoInvoke(seed: DemoSeed, opts: DemoOptions = {}): Invoke
       const project = (data[owner]?.projects ?? []).find((p) => p.id === pin.project_id);
       if (!project) throw projectNotFound(pin.project_id);
       if (owner !== pid && !project.shared) throw invalid("Projet personnel d'un autre profil");
+      if (project.status !== "active") throw invalid("Projet terminé");
       d.pinned_project = { project_profile_id: owner === pid ? null : owner, project_id: pin.project_id };
       return clone(d.pinned_project);
     },

@@ -109,6 +109,9 @@ export const DEMO_SUBSCRIPTIONS: DemoSubscription[] = [
   { profile_id: "sam", id: "demo-abo-antivirus", fields: { label: "Antivirus", amount: 49.99, every_months: 12, debit_date: "2027-03-03", shared: false } },
 ];
 
+/** Bien de camille (appartement de Lyon, dans sa fixture) que revend la maison de la démo. */
+const DEMO_SALE_PROPERTY_ID = "f838201f-5db6-5e16-a89e-a50bfc01f9c7";
+
 /** « AAAA-MM » décalé de `n` mois. */
 function monthsAfter(ym: string, n: number): string {
   const i = +ym.slice(0, 4) * 12 + (+ym.slice(5, 7) - 1) + n;
@@ -116,10 +119,12 @@ function monthsAfter(ym: string, n: number): string {
 }
 
 /** Projets de la démo, datés depuis le jour de la démo : une montre (datée),
+ *  la maison de camille (bien épinglé, crédit + revente), l'objectif patrimoine
+ *  de sam (épinglé),
  *  un voyage (sans date), une cuisine commune. Les parts restent dans ce que
  *  les livrets portent au-delà de la réserve : rien ne manque. Mois de départ
  *  des parts = dernier relevé des livrets des fixtures (octobre 2026). */
-export function demoProjects(today: string): Pick<DemoSeed, "projects" | "project_parts" | "reserves"> {
+export function demoProjects(today: string): Pick<DemoSeed, "projects" | "project_parts" | "reserves" | "pins"> {
   const cur = today.slice(0, 7);
   const base = "2026-10";
   return {
@@ -127,7 +132,13 @@ export function demoProjects(today: string): Pick<DemoSeed, "projects" | "projec
       { profile_id: "camille", id: "demo-projet-montre", fields: { label: "Montre", amount: 5_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: monthsAfter(cur, 24), shared: false, keeps_value: false } },
       { profile_id: "camille", id: "demo-projet-voyage", fields: { label: "Voyage", amount: 3_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: null, shared: false, keeps_value: false } },
       { profile_id: "camille", id: "demo-projet-cuisine", fields: { label: "Cuisine", amount: 12_000, kind: "other" as const, notary_rate: null, loan: null, sale: null, month: monthsAfter(cur, 18), shared: true, keeps_value: true } },
+      { profile_id: "camille", id: "demo-projet-maison", fields: { label: "Maison", amount: null, kind: "property" as const, notary_rate: 0.075, loan: { rate: 0.04, months: 300, payment: 2_000, principal: null }, sale: { profile_id: "camille", property_id: DEMO_SALE_PROPERTY_ID }, month: monthsAfter(cur, 30), shared: false, keeps_value: true } },
+      { profile_id: "sam", id: "objectif-patrimoine", fields: { label: "Objectif patrimoine", amount: 200_000, kind: "net_worth" as const, notary_rate: null, loan: null, sale: null, month: "2033-12", shared: false, keeps_value: true } },
     ],
+    pins: {
+      camille: { project_profile_id: null, project_id: "demo-projet-maison" },
+      sam: { project_profile_id: null, project_id: "objectif-patrimoine" },
+    },
     project_parts: [
       { profile_id: "camille", project_profile_id: "camille", project_id: "demo-projet-montre", account_id: "livret-a", base_amount: 1_000, base_month: base, monthly: 150 },
       { profile_id: "camille", project_profile_id: "camille", project_id: "demo-projet-voyage", account_id: "ldds", base_amount: 1_500, base_month: base, monthly: 100 },
