@@ -15,7 +15,7 @@ import { todayLocalIso } from "../utils/dates";
 import { fmtRate } from "../utils/format";
 import type { ProjectPlan } from "../utils/projectPlan";
 import { kindOf, monthsBetween, projectKey, ymLabel, type PersonData, type ProjectLine } from "../utils/projects";
-import { currentOf } from "../utils/propertyEquity";
+import { currentOf, resaleCurve } from "../utils/propertyEquity";
 import "./ProjectDetailPage.css";
 
 function Row({ label, children, total }: { label: string; children: React.ReactNode; total?: boolean }) {
@@ -58,16 +58,20 @@ export function ProjectDetailPage() {
 
   // Revente au mois visé : la valeur retenue des copies que le plan additionne (quote-part
   // comprise) moins le restant dû, de sorte que « valeur − restant dû » vaut la revente du plan.
+  // Une copie à capitaux propres négatifs (revente ramenée à 0) ne se détaille pas : le total seul.
   let sale: { value: number; crd: number } | null = null;
+  let clamped = false;
   if (kind === "property" && project.sale) {
     const copies = saleCopies(project.sale, project.shared, data);
-    if (copies.length > 0) {
-      const value = copies.reduce((t, c) => {
-        const share = (c.data.properties ?? []).find((p) => p.id === c.propertyId)?.share ?? 1;
-        return t + share * currentOf(equityOf(c.data), c.propertyId, today).value;
-      }, 0);
-      sale = { value, crd: value - plan.resale };
+    let value = 0;
+    for (const c of copies) {
+      const eq = equityOf(c.data);
+      const share = (c.data.properties ?? []).find((p) => p.id === c.propertyId)?.share ?? 1;
+      const held = share * currentOf(eq, c.propertyId, today).value;
+      value += held;
+      if (held > 0 && resaleCurve(eq, c.propertyId, k, today)[k] === 0) clamped = true;
     }
+    if (copies.length > 0 && !clamped) sale = { value, crd: value - plan.resale };
   }
 
   const summaryMembers = members.map((m) => ({ id: m.id, name: m.name, setting: m.setting, apports: apportsOf(m) }));
@@ -106,6 +110,11 @@ export function ProjectDetailPage() {
               </>
             )}
             <Row label="Apport">
+              {clamped && (
+                <>
+                  <Money value={plan.resale} currency={currency} /> +{" "}
+                </>
+              )}
               {sale && (
                 <>
                   <Money value={sale.value} currency={currency} /> − <Money value={sale.crd} currency={currency} /> +{" "}

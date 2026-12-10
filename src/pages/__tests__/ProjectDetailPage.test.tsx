@@ -116,6 +116,21 @@ describe("ProjectDetailPage", () => {
     expect(Math.abs(+v - +c - resale)).toBeLessThan(2);
   });
 
+  it("a sold property with negative equity: the resale total only, no breakdown", async () => {
+    const APPART = "f838201f-5db6-5e16-a89e-a50bfc01f9c7";
+    camille.projects = [house({ sale: { profile_id: "camille", property_id: APPART } })];
+    camille.property_updates = [
+      ...(camille.property_updates ?? []).filter((u) => u.property_id !== APPART),
+      { id: "neg", property_id: APPART, date: "2025-01-01", estimated_value: 100_000, crd: 400_000 },
+    ];
+    const { container } = renderAt("/objectifs/projet/camille/maison");
+    await screen.findByText("Financement");
+    const row = screen.getByText("Apport").parentElement!.textContent!;
+    expect(row).not.toMatch(/−/);
+    expect(row.replace(/[\s\u202f\u00a0]/g, "")).toMatch(/^Apport0€\+\d+€$/);
+    expect(container.textContent).not.toMatch(/NaN/);
+  });
+
   it("the hypotheses line gives the rate and the monthly pace", async () => {
     renderAt("/objectifs/projet/camille/maison");
     const link = await screen.findByRole("link", { name: /\/an/ });
