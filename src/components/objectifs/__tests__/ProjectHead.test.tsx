@@ -54,6 +54,12 @@ describe("ProjectHead", () => {
     expect(text()).toContain("oudateoct.2029");
   });
 
+  it("gap: both ends of the range are signed", () => {
+    render(<ProjectHead plan={plan({ price: 575_000, month: "2029-06" })} currency="EUR" />);
+    expect(text()).toContain("Çapasse+10k€");
+    expect(text()).toContain("entre-24k€(5%)et+50k€(3%)");
+  });
+
   it("compact hides the levers", () => {
     render(<ProjectHead plan={plan({ price: 600_000, month: "2029-06" })} currency="EUR" compact />);
     expect(text()).toContain("Ilmanque15k€");

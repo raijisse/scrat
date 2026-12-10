@@ -1,3 +1,4 @@
+import { fmtRate } from "../../utils/format";
 import { ymLabel } from "../../utils/projects";
 import type { PlanRange, ProjectPlan } from "../../utils/projectPlan";
 import { Money } from "../ui";
@@ -8,11 +9,6 @@ interface Props {
   currency?: string;
   /** Sans les leviers (liste). */
   compact?: boolean;
-}
-
-/** 0,03 → « 3 % », 0,035 → « 3,5 % » (espace fine insécable). */
-function pct(rate: number): string {
-  return `${String(Math.round(rate * 1e4) / 100).replace(".", ",")} %`;
 }
 
 /**
@@ -26,10 +22,10 @@ export function ProjectHead({ plan, currency, compact }: Props) {
   const money = (v: number, o: { signed?: boolean; tone?: "pos" | "neg" } = {}) => (
     <Money value={v} currency={currency} compact {...o} />
   );
-  const amounts = (r: PlanRange | null) =>
+  const amounts = (r: PlanRange | null, signed = false) =>
     r && rates ? (
       <p className="ph-range">
-        entre {money(r.low)} ({pct(rates.up)}) et {money(r.high)} ({pct(rates.down)})
+        entre {money(r.low, { signed })} ({fmtRate(rates.up)}) et {money(r.high, { signed })} ({fmtRate(rates.down)})
       </p>
     ) : null;
 
@@ -57,7 +53,7 @@ export function ProjectHead({ plan, currency, compact }: Props) {
         </p>
         {head.month !== null && head.early && head.late && rates && (
           <p className="ph-range">
-            entre {ymLabel(head.early)} ({pct(rates.down)}) et {ymLabel(head.late)} ({pct(rates.up)})
+            entre {ymLabel(head.early)} ({fmtRate(rates.down)}) et {ymLabel(head.late)} ({fmtRate(rates.up)})
           </p>
         )}
       </div>
@@ -71,7 +67,7 @@ export function ProjectHead({ plan, currency, compact }: Props) {
         <span className={`ph-label ${ok ? "ph-ok" : "ph-short"}`}>{ok ? "Ça passe" : "Il manque"}</span>{" "}
         <span className="ph-fig">{ok ? money(head.value, { signed: true, tone: "pos" }) : money(-head.value, { tone: "neg" })}</span>
       </p>
-      {amounts(head.range)}
+      {amounts(head.range, true)}
       {!compact && l && (
         <dl className="ph-levers">
           <div>

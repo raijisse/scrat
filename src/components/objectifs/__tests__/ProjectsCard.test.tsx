@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Project } from "../../../types";
-import type { ProjectLine, ProjectsView } from "../../../utils/projects";
+import { projectsView, type PersonData, type ProjectLine, type ProjectsView } from "../../../utils/projects";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -100,9 +100,12 @@ describe("ProjectsCard, second engine", () => {
     render(<ProjectsCard view={view(...lines)} plans={plans} selfId="camille" isFoyer={false} reserve={0} write={canWrite} onOpen={onOpen} {...handlers()} />);
 
   it("lists the pinned house before the earlier watch, with head, credit, contribution and notary", () => {
-    const maison = line(house(), { pinned: true });
-    const montre = line(project("montre", 5000, "2027-01"));
-    render1([maison, montre], { "camille:maison": mk({ price: 600_000, month: "2029-06" }) });
+    const maison = house();
+    const montre = project("montre", 5000, "2027-01");
+    const person = { profileId: "camille", accounts: [], entries: [], perAccount: [], projects: [montre, maison], parts: [], reserve: 0 } as unknown as PersonData;
+    const v = projectsView([person], "2026-12-10", new Set(["camille:maison"]));
+    expect(v.projects.map((l) => l.key)).toEqual(["camille:maison", "camille:montre"]);
+    render(<ProjectsCard view={v} plans={{ "camille:maison": mk({ price: 600_000, month: "2029-06" }) }} selfId="camille" isFoyer={false} reserve={0} write={canWrite} {...handlers()} />);
     const rows = screen.getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Maison");
     expect(rows[1]).toHaveTextContent("Montre");
