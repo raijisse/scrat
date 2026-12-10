@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DashboardData, DashboardLoan, Loan, LoanAdjustment, LoanInsurancePeriod, Property, PropertyUpdate } from "../../types";
 import { addMonths, loanView } from "../loans";
 import {
-  crdAt, currentOf, equityAt, monthlyRepayments, netOf, principalAt, propertyAt, propertyCurve, repaidBetween, statementCrd,
+  crdAt, currentOf, equityAt, monthlyRepayments, netOf, principalAt, propertyAt, propertyCurve, repaidBetween, resaleCurve, statementCrd,
   trackedSince, valueAt,
 } from "../propertyEquity";
 import { decompose } from "../growth";
@@ -211,5 +211,39 @@ describe("propertyCurve — tenu depuis le premier jour de la courbe", () => {
     const held = propertyCurve(data2, "p", TODAY, "2025-01-03").at("2025-01-03")!;
     expect(held).toEqual({ value: 300_000, crd: 200_000 });
     expect(house.share * netOf(held)).toBeCloseTo(equityAt(data2, "2025-01-03", TODAY), 6);
+  });
+});
+
+describe("propertyEquity — revente au fil des mois", () => {
+  const free: Property = { ...house, share: 1 };
+  const bare = { properties: [free], property_updates: [{ id: "u", property_id: "p", date: "2026-01-01", estimated_value: 100_000, crd: 0 }] };
+  it("sans prêt ni CRD : la valeur, constante ; longueur months + 1", () => {
+    const c = resaleCurve(bare, "p", 12, TODAY);
+    expect(c).toHaveLength(13);
+    expect(c.every((x) => x === 100_000)).toBe(true);
+  });
+  it("quote-part appliquée", () => {
+    const half = { ...bare, properties: [{ ...free, share: 0.5 }] };
+    expect(resaleCurve(half, "p", 6, TODAY)[0]).toBe(50_000);
+  });
+  it("avec prêt : part x net du jour + capital remboursé cumulé", () => {
+    const c = resaleCurve(withLoan, "p", 24, TODAY);
+    const plan = monthlyRepayments(withLoan, TODAY, 24, true);
+    const base = house.share * netOf(currentOf(withLoan, "p", TODAY));
+    let acc = base;
+    expect(c[0]).toBeCloseTo(base, 6);
+    for (let k = 1; k <= 24; k++) {
+      acc += plan[k - 1] ?? 0;
+      expect(c[k]).toBeCloseTo(acc, 6);
+    }
+    expect(c[24]).toBeGreaterThan(c[0]);
+  });
+  it("CRD > valeur : jamais négatif", () => {
+    const under = { properties: [free], property_updates: [{ id: "u", property_id: "p", date: "2026-01-01", estimated_value: 100_000, crd: 150_000 }] };
+    expect(resaleCurve(under, "p", 3, TODAY)[0]).toBe(0);
+    expect(resaleCurve(under, "p", 3, TODAY).every((x) => x >= 0)).toBe(true);
+  });
+  it("bien inconnu : des zéros", () => {
+    expect(resaleCurve(bare, "zz", 2, TODAY)).toEqual([0, 0, 0]);
   });
 });
