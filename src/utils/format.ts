@@ -47,10 +47,9 @@ export function fmtPct(value: number, { decimals = 1, signed = false, ratio = fa
   return `${signed && v > 0 ? "+" : ""}${body}${NNBSP}%`;
 }
 
-/** Un taux : 0,03 → « 3 % », 0,035 → « 3,5 % » (décimale seulement si besoin). */
+/** Un taux : 0,03 → « 3 % », 0,035 → « 3,5 % », 0,0325 → « 3,25 % » (décimales seulement si besoin). */
 export function fmtRate(ratio: number): string {
-  const pct = Math.round(ratio * 1e3) / 10;
-  return fmtPct(pct, { decimals: Number.isInteger(pct) ? 0 : 1 });
+  return `${format(Math.round(ratio * 1e4) / 100, 0, 2)}${NNBSP}%`;
 }
 
 export interface NumberOptions {

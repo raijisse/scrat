@@ -97,3 +97,9 @@
 }
 .projects-row-facts dt { color: var(--text-secondary); }
 .projects-row-facts dd { margin: 0; color: var(--text-primary); }
+
+.funding-result {
+  margin: 0;
+  font-size: var(--fs-m);
+  color: var(--text-secondary);
+}

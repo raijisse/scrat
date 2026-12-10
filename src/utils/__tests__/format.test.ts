@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fmtPct, fmtNumber, fmtDate, fmtPrice, NNBSP } from "../format";
+import { fmtPct, fmtRate, fmtNumber, fmtDate, fmtPrice, NNBSP } from "../format";
 
 // Le dashboard affichait quatre formats de pourcentage à la fois (« +6,1 % »,
 // « 56.6% », « 47.5 % », « 4.5 %/an ») et des dates ISO. Un seul formateur,
@@ -33,6 +33,15 @@ describe("fmtPct", () => {
 
   it("séparateur de milliers français au-delà de 1 000 %", () => {
     expect(fmtPct(1234.5)).toBe(`1${NNBSP}234,5${NNBSP}%`);
+  });
+});
+
+describe("fmtRate", () => {
+  it("garde jusqu'à 2 décimales, sans zéro de fin", () => {
+    expect(fmtRate(0.04)).toBe(`4${NNBSP}%`);
+    expect(fmtRate(0.035)).toBe(`3,5${NNBSP}%`);
+    expect(fmtRate(0.0325)).toBe(`3,25${NNBSP}%`);
+    expect(fmtRate(0)).toBe(`0${NNBSP}%`);
   });
 });
 

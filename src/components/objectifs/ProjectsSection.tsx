@@ -15,7 +15,7 @@ type Open = { kind: "reserve" } | { kind: "new" } | { kind: "edit"; key: string 
 /** Objectifs, 3e bloc : la carte des projets et ses feuilles. */
 export function ProjectsSection({ currency }: { currency?: string }) {
   const pv = useProjectsView();
-  const { view, people, selfId, isFoyer, incomplete, refresh } = pv;
+  const { view, people, data, selfId, isFoyer, incomplete, refresh } = pv;
   const { plans } = usePlansOf(pv);
   const navigate = useNavigate();
   const write = useWriteProfile();
@@ -59,6 +59,8 @@ export function ProjectsSection({ currency }: { currency?: string }) {
           onClose={close}
           onSaved={refresh}
           currency={currency}
+          data={data}
+          plans={plans}
         />
       )}
       {finishing && (
