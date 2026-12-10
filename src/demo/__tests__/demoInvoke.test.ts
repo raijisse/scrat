@@ -1149,6 +1149,38 @@ describe("démo : projets", () => {
     expect(after.project_parts ?? []).toEqual([]);
   });
 
+  it("un objectif patrimoine n'a pas de parts : refusées, et retirées partout quand un projet le devient (project_ops.rs)", async () => {
+    const invoke = withProjects();
+    const part = { account_id: "livret-a", base_amount: 500, base_month: "2026-11", monthly: 0 };
+    const nw = { label: "Le million", amount: 1_000_000, kind: "net_worth" as const, notary_rate: null, loan: null, sale: null, month: null, shared: true, keeps_value: true };
+    const goal: Project = await invoke("add_project", { profileId: "camille", project: nw });
+    await expect(invoke("set_project_parts", { profileId: "camille", projectProfileId: "camille", projectId: goal.id, parts: [] })).rejects.toMatchObject({ status: 400 });
+    await expect(invoke("set_project_parts", { profileId: "sam", projectProfileId: "camille", projectId: goal.id, parts: [part] })).rejects.toMatchObject({ status: 400 });
+
+    await invoke("set_project_parts", { profileId: "camille", projectProfileId: "camille", projectId: "p-apport", parts: [part] });
+    await invoke("set_project_parts", { profileId: "sam", projectProfileId: "camille", projectId: "p-apport", parts: [part] });
+    await invoke("update_project", { profileId: "camille", projectId: "p-apport", project: { ...nw, label: "Apport maison" } });
+    for (const pid of ["camille", "sam"]) {
+      const d: DashboardData = await invoke("get_all_data", { profileId: pid });
+      expect(d.project_parts ?? [], pid).toEqual([]);
+    }
+  });
+
+  it("la revente vise un bien du profil indiqué dont il détient une part ; un nom illisible est refusé ; crédit au centime", async () => {
+    const invoke = withProjects();
+    const APPART = "f838201f-5db6-5e16-a89e-a50bfc01f9c7";
+    const loan = { rate: 0.04, months: 300, payment: 2_000.004, principal: null };
+    const house = { label: "Maison", amount: null, kind: "property" as const, notary_rate: null, loan, sale: { profile_id: "camille", property_id: APPART }, month: "2029-06", shared: false, keeps_value: true };
+    const ok: Project = await invoke("add_project", { profileId: "camille", project: house });
+    expect(ok.loan).toEqual({ rate: 0.04, months: 300, payment: 2_000, principal: null });
+    for (const sale of [{ profile_id: "camille", property_id: "nope" }, { profile_id: "inconnu", property_id: APPART }]) {
+      await expect(invoke("add_project", { profileId: "camille", project: { ...house, sale } })).rejects.toMatchObject({ status: 400 });
+      await expect(invoke("update_project", { profileId: "camille", projectId: ok.id, project: { ...house, sale } })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(invoke("add_project", { profileId: "camille", project: { ...house, loan: { ...loan, payment: 0.001 } } })).rejects.toMatchObject({ status: 400 });
+    await expect(invoke("add_project", { profileId: "camille", project: { ...house, label: "Mai\u0007son" } })).rejects.toMatchObject({ status: 400 });
+  });
+
   it("supprimer un projet commun retire ses parts dans chaque profil", async () => {
     const invoke = withProjects();
     const part = { account_id: "livret-a", base_amount: 500, base_month: "2026-11", monthly: 0 };

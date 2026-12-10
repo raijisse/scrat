@@ -292,19 +292,44 @@ describe("ProjectSheet", () => {
       ]);
     });
 
-    it("switching the type to Patrimoine sends null for the funding and no parts", async () => {
-      onProperty();
+    it("switching the type to Patrimoine sends null for the funding and no parts call (the server refuses one)", async () => {
+      const onClose = vi.fn();
+      const people = [camille()];
+      const view = projectsView(people, "2026-12-03");
+      render(<ProjectSheet line={null} person={people[0]} people={people} split={view.people.camille} hasPartner={false} onClose={onClose} onSaved={vi.fn()} />);
+      fireEvent.click(tab("Immobilier"));
       type("Nom", "Cap");
       type("Prix", "300000");
       fireEvent.click(screen.getByRole("button", { name: "+ Crédit" }));
       fireEvent.click(tab("Patrimoine"));
       type("Montant", "900000");
       fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
-      await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(["add_project"]);
       expect(invokeMock.mock.calls[0][1].project).toEqual({
         label: "Cap", amount: 900000, kind: "net_worth", notary_rate: null, loan: null, sale: null, month: null, shared: false, keeps_value: true,
       });
-      expect(invokeMock.mock.calls[1][1].parts).toEqual([]);
+    });
+
+    it("saving a Patrimoine project with « En tête » sends the pin, never a parts call", async () => {
+      // Comme project_ops.rs : un objectif patrimoine n'a pas de parts.
+      invokeMock.mockImplementation(async (cmd: string, args: { project?: Project }) => {
+        if (cmd === "update_project") return { ...cuisine, id: "objectif-patrimoine", ...args.project };
+        if (cmd === "set_project_parts") throw new Error("Un objectif patrimoine n'a pas de parts");
+        return null;
+      });
+      const goal: Project = { ...cuisine, id: "objectif-patrimoine", label: "Objectif patrimoine", amount: 300000, month: "2032-12", shared: false, kind: "net_worth" };
+      const people = [{ ...camille(), projects: [goal] }];
+      const view = projectsView(people, "2026-12-03");
+      const line = view.projects.find((l) => l.key === "camille:objectif-patrimoine")!;
+      const onClose = vi.fn();
+      render(<ProjectSheet line={line} person={people[0]} people={people} split={view.people.camille} hasPartner={false} onClose={onClose} onSaved={vi.fn()} />);
+      fireEvent.click(screen.getByRole("switch", { name: "En tête" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(["update_project", "set_pinned_project"]);
+      expect(invokeMock).toHaveBeenCalledWith("set_pinned_project", { profileId: "camille", pin: { project_profile_id: null, project_id: "objectif-patrimoine" } });
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("« Mis de côté » is hidden for a pinned project without parts", () => {

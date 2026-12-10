@@ -188,7 +188,10 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
         ? await invoke("update_project", { profileId: owner, projectId: existing, project: fields })
         : await invoke("add_project", { profileId: selfId, project: fields });
       setCreatedId(saved.id);
-      await invoke("set_project_parts", { profileId: selfId, projectProfileId: owner, projectId: saved.id, parts });
+      // Un Patrimoine n'a pas de parts : le serveur refuse l'appel et retire déjà les anciennes au changement de type.
+      if (kind !== "net_worth") {
+        await invoke("set_project_parts", { profileId: selfId, projectProfileId: owner, projectId: saved.id, parts });
+      }
       try {
         if (pinOn !== pinnedNow) {
           await invoke("set_pinned_project", {
