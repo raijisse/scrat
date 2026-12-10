@@ -107,9 +107,6 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
   const x = amount.trim() === "" ? NaN : parseAmount(amount);
   const hasAmount = x > 0;
   const isProperty = kind === "property";
-  const savedParts = person.parts.filter((p) => projectKey(p.project_profile_id, p.project_id) === key && person.accounts.some((a) => a.id === p.account_id));
-  /** Pas de « Mis de côté » : un Patrimoine n'en a pas, un projet en tête sans parts non plus. */
-  const showParts = kind !== "net_worth" && !(pinOn && savedParts.length === 0);
   const rowErrors = rows.map((r) => {
     const base = num(r.base);
     const monthly = num(r.monthly);
@@ -119,12 +116,13 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
   const used = new Set(rows.map((r) => r.accountId));
   const fundingInvalid = isProperty && (notaryInvalid(funding.notaryRate) || loanInvalid(funding.loan));
   const missing = isProperty ? !hasAmount && !month : !hasAmount;
-  const invalid =
-    busy || !label.trim() || missing || fundingInvalid || (showParts && (rowErrors.some((e) => e !== null) || used.size !== rows.length));
-
-  const parts: ProjectPartFields[] = (showParts ? rows : [])
+  const parts: ProjectPartFields[] = (kind === "net_worth" ? [] : rows)
     .map((r) => ({ account_id: r.accountId, base_amount: num(r.base), base_month: baseMonthOf(r.accountId), monthly: num(r.monthly) }))
     .filter((p) => p.base_amount > 0 || p.monthly > 0);
+  /** Pas de « Mis de côté » : un Patrimoine n'en a pas, un projet en tête sans parts (enregistrées ou saisies) non plus. */
+  const showParts = kind !== "net_worth" && !(pinOn && parts.length === 0);
+  const invalid =
+    busy || !label.trim() || missing || fundingInvalid || (showParts && (rowErrors.some((e) => e !== null) || used.size !== rows.length));
 
   const saleMonth = month || cur;
   const saleOptions = useMemo((): SaleOption[] => {
@@ -191,11 +189,19 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
         : await invoke("add_project", { profileId: selfId, project: fields });
       setCreatedId(saved.id);
       await invoke("set_project_parts", { profileId: selfId, projectProfileId: owner, projectId: saved.id, parts });
-      if (pinOn !== pinnedNow) {
-        await invoke("set_pinned_project", {
-          profileId: selfId,
-          pin: pinOn ? { project_profile_id: own ? null : owner, project_id: saved.id } : null,
-        });
+      try {
+        if (pinOn !== pinnedNow) {
+          await invoke("set_pinned_project", {
+            profileId: selfId,
+            pin: pinOn ? { project_profile_id: own ? null : owner, project_id: saved.id } : null,
+          });
+        }
+      } catch (err) {
+        // Projet et parts écrits : la liste doit se rafraîchir, seule l'épingle manque.
+        await onSaved();
+        setError(operationError(err, "Projet enregistré, pas mis en tête. Réessaie."));
+        setBusy(false);
+        return;
       }
       await onSaved();
       onClose();
@@ -273,11 +279,6 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
         {hasPartner && own && (
           <Check checked={shared} onChange={setShared}>À deux</Check>
         )}
-        <label className="hyp-switch">
-          <input type="checkbox" role="switch" checked={pinOn} onChange={(e) => setPinOn(e.target.checked)} />
-          <span className="hyp-switch-track" aria-hidden="true" />
-          En tête
-        </label>
         {showParts && rows.map((r, i) => (
           <div key={i} className="project-part">
             <label className="pat-field">
@@ -310,6 +311,11 @@ export function ProjectSheet({ line, person, people, split, hasPartner, onClose,
             </Button>
           </div>
         )}
+        <label className="hyp-switch">
+          <input type="checkbox" role="switch" checked={pinOn} onChange={(e) => setPinOn(e.target.checked)} />
+          <span className="hyp-switch-track" aria-hidden="true" />
+          En tête
+        </label>
         {preview && (preview.late && preview.needed != null && preview.project.month ? (
           <p className="projects-row-late">{money(preview.needed, currency)}/mois pour {ymLabel(preview.project.month)}</p>
         ) : preview.arrival ? (

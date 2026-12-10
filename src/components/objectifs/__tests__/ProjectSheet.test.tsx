@@ -345,5 +345,48 @@ describe("ProjectSheet", () => {
       fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
       await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_pinned_project", { profileId: "camille", pin: { project_profile_id: "sam", project_id: "cuisine" } }));
     });
+
+    it("a NEW project with « En tête » on pins the id returned by add_project", async () => {
+      renderNew();
+      type("Nom", "Voyage");
+      type("Montant", "3000");
+      fireEvent.click(screen.getByRole("switch", { name: "En tête" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("set_pinned_project", { profileId: "camille", pin: { project_profile_id: null, project_id: "p1" } }));
+    });
+
+    it("a pin failure after a successful save refreshes the list and says so", async () => {
+      invokeMock.mockImplementation(async (cmd: string, args: { project?: Project }) => {
+        if (cmd === "add_project") return { ...cuisine, id: "p1", ...args.project, shared: false };
+        if (cmd === "set_pinned_project") throw new Error("réseau");
+        return [];
+      });
+      const onSaved = vi.fn();
+      const onClose = vi.fn();
+      const people = [camille()];
+      const view = projectsView(people, "2026-12-03");
+      render(<ProjectSheet line={null} person={people[0]} people={people} split={view.people.camille} hasPartner={false} onClose={onClose} onSaved={onSaved} />);
+      type("Nom", "Voyage");
+      type("Montant", "3000");
+      fireEvent.click(screen.getByRole("switch", { name: "En tête" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Projet enregistré, pas mis en tête. Réessaie."));
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("rows typed in « Mis de côté » keep the block visible when « En tête » is turned on, and are saved", async () => {
+      renderNew();
+      type("Nom", "Voyage");
+      type("Montant", "3000");
+      type("Déjà de côté", "500");
+      fireEvent.click(screen.getByRole("switch", { name: "En tête" }));
+      expect(field("Déjà de côté")).toHaveValue("500");
+      fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(invokeMock.mock.calls.some((c) => c[0] === "set_pinned_project")).toBe(true));
+      expect(invokeMock.mock.calls.find((c) => c[0] === "set_project_parts")![1].parts).toEqual([
+        { account_id: "livret-a", base_amount: 500, base_month: todayLocalIso().slice(0, 7), monthly: 0 },
+      ]);
+    });
   });
 });

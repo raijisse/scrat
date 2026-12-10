@@ -88,15 +88,18 @@ export function FundingFields({ value, onChange, properties, monthLabel, currenc
     <>
       <label className="pat-field">
         <span>Frais de notaire</span>
-        <input
-          className="ui-input"
-          inputMode="decimal"
-          value={notary}
-          onChange={(e) => {
-            setNotary(e.target.value);
-            onChange({ ...value, notaryRate: Math.round(raw(e.target.value) * 1e4) / 1e6 });
-          }}
-        />
+        <span className="funding-unit">
+          <input
+            className="ui-input"
+            inputMode="decimal"
+            value={notary}
+            onChange={(e) => {
+              setNotary(e.target.value);
+              onChange({ ...value, notaryRate: Math.round(raw(e.target.value) * 1e4) / 1e6 });
+            }}
+          />
+          <span aria-hidden="true">%</span>
+        </span>
       </label>
 
       {value.sale ? (
@@ -148,11 +151,17 @@ export function FundingFields({ value, onChange, properties, monthLabel, currenc
           <div className="pat-row2">
             <label className="pat-field">
               <span>Taux</span>
-              <input className="ui-input" inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setLoan({ rate: e.target.value }); }} placeholder="%" />
+              <span className="funding-unit">
+                <input className="ui-input" inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setLoan({ rate: e.target.value }); }} />
+                <span aria-hidden="true">%</span>
+              </span>
             </label>
             <label className="pat-field">
               <span>Durée</span>
-              <input className="ui-input" inputMode="decimal" value={years} onChange={(e) => { setYears(e.target.value); setLoan({ years: e.target.value }); }} placeholder="ans" />
+              <span className="funding-unit">
+                <input className="ui-input" inputMode="decimal" value={years} onChange={(e) => { setYears(e.target.value); setLoan({ years: e.target.value }); }} />
+                <span aria-hidden="true">ans</span>
+              </span>
             </label>
           </div>
           {result && (
