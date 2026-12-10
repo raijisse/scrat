@@ -3,7 +3,7 @@ import type { DashboardData, Project, PropertyRef } from "../../types";
 import { todayLocalIso } from "../../utils/dates";
 import { normalizeLabel } from "../../utils/mergeProfiles";
 import { earmarkCurve, measureCurve, PLAN_MONTHS, projectPlan, type Earmark, type PartPlan, type ProjectPlan } from "../../utils/projectPlan";
-import { kindOf, pinsOf, projectKey, type PersonData, type ProjectLine } from "../../utils/projects";
+import { countsPart, kindOf, pinsOf, projectKey, type PersonData, type ProjectLine } from "../../utils/projects";
 import { resaleCurve, type EquityData } from "../../utils/propertyEquity";
 import { memberStreams, projectionMemberOf } from "./useProjectionMembers";
 import { useProjectsView } from "./useProjectsView";
@@ -42,16 +42,13 @@ function buildPlans(o: {
     for (const project of p.projects) if (project.status === "active") active.set(projectKey(p.profileId, project.id), project);
   }
 
-  // Parts qui comptent, par personne puis par projet : mêmes règles que projectsView
-  // (projet en cours, compte connu, projet d'un autre seulement s'il est commun).
+  // Parts qui comptent (même règle que projectsView), par personne puis par projet.
   const partsOf = new Map<string, Map<string, PartPlan[]>>();
   for (const p of people) {
     const byKey = new Map<string, PartPlan[]>();
     for (const part of p.parts) {
       const key = projectKey(part.project_profile_id, part.project_id);
-      const project = active.get(key);
-      if (!project || !p.accounts.some((a) => a.id === part.account_id)) continue;
-      if (part.project_profile_id !== p.profileId && !project.shared) continue;
+      if (!countsPart(p, part, active.get(key))) continue;
       const plan = { base_amount: part.base_amount, base_month: part.base_month, monthly: part.monthly };
       byKey.set(key, [...(byKey.get(key) ?? []), plan]);
     }

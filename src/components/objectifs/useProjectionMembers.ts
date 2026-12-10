@@ -42,7 +42,7 @@ export function projectionMemberOf(o: {
     data: { history: d.history ?? [], accounts: d.accounts ?? [], entries: d.entries ?? [], account_history: d.account_history ?? {},
       properties: d.properties ?? [], property_updates: d.property_updates ?? [], loans: d.loans ?? [] },
     netWorth: d.net_worth, projection: p.projection,
-    livrets: livretStreams(d.accounts ?? [], p.projection, d.envelope_summaries ?? [], o.today),
+    livrets: livretStreams(d.accounts ?? [], p.projection, d.envelope_summaries ?? [], o.today, (id) => lastCash(id, d.entries ?? [], d.accounts ?? [])),
     source: p.source, setting, rate: effective(setting), writable: o.writable,
   };
 }

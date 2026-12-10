@@ -154,6 +154,19 @@ export function pinsOf(people: PersonData[]): Record<string, string> {
   return out;
 }
 
+/** Une part compte pour son projet : projet en cours, compte de la personne,
+ *  et le projet d'un autre seulement s'il est commun. Seule règle, pour la
+ *  vue des projets et leurs plans : un euro n'est compté qu'une fois. */
+export function countsPart(
+  person: Pick<PersonData, "profileId" | "accounts">,
+  part: Pick<ProjectPart, "project_profile_id" | "account_id">,
+  project: Pick<Project, "status" | "shared"> | undefined,
+): boolean {
+  if (!project || project.status !== "active") return false;
+  if (!person.accounts.some((a) => a.id === part.account_id)) return false;
+  return part.project_profile_id === person.profileId || project.shared;
+}
+
 /** Un projet en cours, tel qu'affiché. `arrival` / `needed` : « AAAA-MM » et €/mois. */
 export interface ProjectLine {
   key: string;
@@ -233,10 +246,7 @@ export function projectsView(people: PersonData[], today: string, pinned: Readon
   const counted: Counted[] = people.flatMap((p, person) =>
     p.parts.flatMap((part) => {
       const key = projectKey(part.project_profile_id, part.project_id);
-      const project = byKey.get(key);
-      if (!project || !p.accounts.some((a) => a.id === part.account_id)) return [];
-      // Le projet d'un autre ne compte que s'il est commun.
-      if (part.project_profile_id !== p.profileId && !project.shared) return [];
+      if (!countsPart(p, part, byKey.get(key))) return [];
       const last = lastReadingDate(part.account_id, p.entries);
       const planned = plannedPart(part, last);
       const lastMonth = last?.slice(0, 7) ?? part.base_month;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { allocate, ceil10, inReserve, kindOf, ymAdd, monthsBetween, pinsOf, plannedPart, projectKey, projectsView, ymLabel, type PersonData } from "../projects";
+import { allocate, ceil10, countsPart, inReserve, kindOf, ymAdd, monthsBetween, pinsOf, plannedPart, projectKey, projectsView, ymLabel, type PersonData } from "../projects";
 import type { Account, Entry, Project, ProjectPart, ProjectPin } from "../../types";
 
 const la = { id: "la", envelope_type: "livret_a" } as const;
@@ -267,6 +267,21 @@ describe("épinglage (spec §5.3)", () => {
       projects: [project("b", 1000, "2028-01"), project("someday", 1000, null), project("a", 1000, "2027-01")],
     })], TODAY, new Set(["sam:someday"]));
     expect(v.projects.map((l) => [l.key, l.pinned])).toEqual([["sam:someday", true], ["sam:a", false], ["sam:b", false]]);
+  });
+});
+
+describe("countsPart", () => {
+  const sam = { profileId: "sam", accounts: [{ id: "la" }] as Account[] };
+  const own = { project_profile_id: "sam", account_id: "la" };
+  it("counts a part on one's own active project, or on another's shared one, from a known account", () => {
+    expect(countsPart(sam, own, { status: "active", shared: false })).toBe(true);
+    expect(countsPart(sam, { project_profile_id: "camille", account_id: "la" }, { status: "active", shared: true })).toBe(true);
+  });
+  it("skips an unknown or done project, an unknown account, and another's project that isn't shared", () => {
+    expect(countsPart(sam, own, undefined)).toBe(false);
+    expect(countsPart(sam, own, { status: "done", shared: false })).toBe(false);
+    expect(countsPart(sam, { project_profile_id: "sam", account_id: "gone" }, { status: "active", shared: false })).toBe(false);
+    expect(countsPart(sam, { project_profile_id: "camille", account_id: "la" }, { status: "active", shared: false })).toBe(false);
   });
 });
 
