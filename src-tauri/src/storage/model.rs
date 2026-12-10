@@ -386,6 +386,46 @@ pub enum ProjectStatus {
     Done,
 }
 
+/// Type d'un projet (v12) : autre (défaut), bien immobilier, objectif de patrimoine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectKind {
+    #[default]
+    Other,
+    Property,
+    NetWorth,
+}
+
+/// Crédit d'un projet (v12) : taux annuel en fraction, durée en mois, et
+/// exactement un de la mensualité / du montant emprunté.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoanTerms {
+    pub rate: f64,
+    pub months: u32,
+    #[serde(default)]
+    pub payment: Option<f64>,
+    #[serde(default)]
+    pub principal: Option<f64>,
+}
+
+/// Bien d'un profil (v12), vendu pour financer un projet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PropertyRef {
+    pub profile_id: String,
+    pub property_id: String,
+}
+
+/// Projet épinglé d'un profil (v12) ; `project_profile_id` nul = son propre projet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectPin {
+    #[serde(default)]
+    pub project_profile_id: Option<String>,
+    pub project_id: String,
+}
+
+/// Id du projet issu de l'ancienne cible patrimoniale (migration v12).
+pub const OBJECTIVE_PROJECT_ID: &str = "objectif-patrimoine";
+
 /// Projet : une somme à réunir (une montre, un voyage, un apport), avec une
 /// date facultative (v10). `month` : « AAAA-MM ». L'argent est mis de côté
 /// par compte dans `ProjectPart`.
@@ -393,8 +433,16 @@ pub enum ProjectStatus {
 pub struct Project {
     pub id: String,
     pub label: String,
-    /// Montant à réunir, net d'impôt.
-    pub amount: f64,
+    /// Montant à réunir, net d'impôt (facultatif : un bien peut être sans prix, v12).
+    pub amount: Option<f64>,
+    #[serde(default)]
+    pub kind: ProjectKind,
+    #[serde(default)]
+    pub notary_rate: Option<f64>,
+    #[serde(default)]
+    pub loan: Option<LoanTerms>,
+    #[serde(default)]
+    pub sale: Option<PropertyRef>,
     #[serde(default)]
     pub month: Option<String>,
     /// Projet du foyer : visible dans la vue perso de chacun.
@@ -602,7 +650,8 @@ pub struct Operation {
 /// v9 : projets (`projects`) et réserve de précaution (`project_reserve`).
 /// v10 : projets sans date, terminés (status, done_at) et parts mises de côté (project_parts).
 /// v11 : titres suivis (watchlist) et alertes de prix (price_alerts).
-pub const SCHEMA_VERSION: u32 = 11;
+/// v12 : types de projet, financement, épinglage.
+pub const SCHEMA_VERSION: u32 = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppData {
@@ -620,6 +669,9 @@ pub struct AppData {
     pub badges: HashMap<String, BadgeUnlock>,
     #[serde(default)]
     pub ultimate_target: Option<UltimateTarget>,
+    /// Projet épinglé du profil (v12).
+    #[serde(default)]
+    pub pinned_project: Option<ProjectPin>,
     #[serde(default = "default_currency")]
     pub currency: String,
     #[serde(default)]
@@ -721,6 +773,7 @@ impl AppData {
             objective_deadline: NaiveDate::from_ymd_opt(year, 12, 31).unwrap(),
             badges: HashMap::new(),
             ultimate_target: None,
+            pinned_project: None,
             currency: "EUR".into(),
             positions: vec![],
             portfolio_snapshots: HashMap::new(),
@@ -793,6 +846,30 @@ pub fn migrate_schema(data: &mut AppData) -> Result<(), StorageError> {
     // 8 → 9: no project, no reserve yet (serde defaults).
     // 9 → 10: months stay set, every project active, no part (serde defaults).
     // 10 → 11: no followed stock, no price alert (serde defaults).
+    // 11 → 12: projects are `other` (serde defaults) ; a positive `ultimate_target`
+    //          becomes the pinned net-worth project (unless already converted/pinned).
+    if data.schema_version < 12 && data.pinned_project.is_none()
+        && !data.projects.iter().any(|p| p.id == OBJECTIVE_PROJECT_ID)
+    {
+        if let Some(t) = data.ultimate_target.as_ref().filter(|t| t.amount > 0.0) {
+            data.projects.push(Project {
+                id: OBJECTIVE_PROJECT_ID.into(),
+                label: "Objectif patrimoine".into(),
+                amount: Some(t.amount),
+                kind: ProjectKind::NetWorth,
+                notary_rate: None,
+                loan: None,
+                sale: None,
+                month: t.target_date.map(|d| d.format("%Y-%m").to_string()),
+                shared: false,
+                keeps_value: false,
+                status: ProjectStatus::Active,
+                done_at: None,
+                modified_at: data.modified_at,
+            });
+            data.pinned_project = Some(ProjectPin { project_profile_id: None, project_id: OBJECTIVE_PROJECT_ID.into() });
+        }
+    }
     data.schema_version = SCHEMA_VERSION;
     Ok(())
 }
@@ -1481,7 +1558,7 @@ mod tests {
     #[test]
     fn an_undated_done_project_and_its_parts_roundtrip_in_json() {
         let mut d = AppData::empty();
-        d.projects.push(Project { id: "v".into(), label: "Voyage".into(), amount: 3000.0, month: None, shared: false,
+        d.projects.push(Project { id: "v".into(), label: "Voyage".into(), amount: Some(3000.0), kind: ProjectKind::Other, notary_rate: None, loan: None, sale: None, month: None, shared: false,
             keeps_value: true, status: ProjectStatus::Done, done_at: Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()), modified_at: epoch() });
         d.project_parts.push(ProjectPart { project_profile_id: "sam".into(), project_id: "v".into(), account_id: "livret-a".into(),
             base_amount: 1000.0, base_month: "2026-11".into(), monthly: 200.0, modified_at: epoch() });
@@ -1490,12 +1567,73 @@ mod tests {
         assert_eq!(back.project_parts, d.project_parts);
     }
 
+    fn v11_with_target(target: &str) -> AppData {
+        let json = format!(r#"{{"schema_version":11,"accounts":[],"entries":[],"objective_deadline":"2026-12-31","ultimate_target":{target}}}"#);
+        serde_json::from_str(&json).unwrap()
+    }
+
+    #[test]
+    fn v11_project_reads_as_other_with_amount() {
+        let v11 = r#"{"schema_version":11,"accounts":[],"entries":[],"objective_deadline":"2026-12-31",
+            "projects":[{"id":"m","label":"Montre","amount":5000,"month":"2028-12","shared":false,"keeps_value":false}]}"#;
+        let mut d: AppData = serde_json::from_str(v11).unwrap();
+        migrate_schema(&mut d).unwrap();
+        let p = &d.projects[0];
+        assert_eq!((p.kind, p.amount, p.loan.is_none()), (ProjectKind::Other, Some(5000.0), true));
+        assert!(p.notary_rate.is_none() && p.sale.is_none());
+        assert!(d.pinned_project.is_none());
+    }
+
+    #[test]
+    fn migrate_11_converts_ultimate_target() {
+        let mut d = v11_with_target(r#"{"amount":300000,"target_date":"2029-06-30"}"#);
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
+        assert_eq!(d.projects.len(), 1);
+        let p = &d.projects[0];
+        assert_eq!((p.id.as_str(), p.label.as_str()), ("objectif-patrimoine", "Objectif patrimoine"));
+        assert_eq!((p.kind, p.amount, p.status), (ProjectKind::NetWorth, Some(300_000.0), ProjectStatus::Active));
+        assert_eq!(p.month.as_deref(), Some("2029-06"));
+        assert_eq!(d.pinned_project, Some(ProjectPin { project_profile_id: None, project_id: OBJECTIVE_PROJECT_ID.into() }));
+        assert_eq!(d.ultimate_target.unwrap().amount, 300_000.0);
+    }
+
+    #[test]
+    fn migrate_11_without_target_adds_nothing() {
+        for json in ["null", r#"{"amount":0,"target_date":null}"#, r#"{"amount":-5,"target_date":null}"#] {
+            let mut d = v11_with_target(json);
+            migrate_schema(&mut d).unwrap();
+            assert!(d.projects.is_empty() && d.pinned_project.is_none(), "{json}");
+        }
+    }
+
+    #[test]
+    fn migrate_11_target_without_date() {
+        let mut d = v11_with_target(r#"{"amount":100000,"target_date":null}"#);
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.projects[0].month, None);
+    }
+
+    #[test]
+    fn migrate_11_is_idempotent() {
+        let mut d = v11_with_target(r#"{"amount":300000,"target_date":"2029-06-30"}"#);
+        migrate_schema(&mut d).unwrap();
+        d.schema_version = 11;
+        migrate_schema(&mut d).unwrap();
+        assert_eq!(d.projects.len(), 1);
+        // Already pinned elsewhere: no conversion.
+        let mut e = v11_with_target(r#"{"amount":300000,"target_date":null}"#);
+        e.pinned_project = Some(ProjectPin { project_profile_id: Some("sam".into()), project_id: "x".into() });
+        migrate_schema(&mut e).unwrap();
+        assert!(e.projects.is_empty());
+    }
+
     #[test]
     fn a_v10_file_reads_as_v11_with_an_empty_watchlist() {
         let v10 = r#"{"schema_version":10,"accounts":[],"entries":[],"objective_deadline":"2026-12-31"}"#;
         let mut d: AppData = serde_json::from_str(v10).unwrap();
         migrate_schema(&mut d).unwrap();
-        assert_eq!(d.schema_version, 11);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
         assert!(d.watchlist.is_empty());
         assert!(d.price_alerts.is_empty());
         let mut back = AppData::empty();
