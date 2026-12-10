@@ -142,11 +142,15 @@ function buildPlans(o: {
  * autres), revente, crédit et frais. Mêmes hypothèses que la courbe du
  * patrimoine. `incomplete` : un membre du foyer attendu n'est pas encore lu.
  */
-export function useProjectPlans(): { plans: Record<string, ProjectPlan>; incomplete: boolean } {
-  const { view, people, data, incomplete } = useProjectsView();
+export function usePlansOf(v: ReturnType<typeof useProjectsView>): { plans: Record<string, ProjectPlan>; incomplete: boolean } {
+  const { view, people, data, incomplete } = v;
   const plans = useMemo(
     () => buildPlans({ lines: view.projects, people, data, incomplete, today: todayLocalIso(), now: new Date() }),
     [view, people, data, incomplete],
   );
   return { plans, incomplete };
+}
+
+export function useProjectPlans(): { plans: Record<string, ProjectPlan>; incomplete: boolean } {
+  return usePlansOf(useProjectsView());
 }

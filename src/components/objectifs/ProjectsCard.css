@@ -83,3 +83,17 @@
   font-size: var(--fs-s);
   color: var(--warn);
 }
+.projects-row-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+.projects-row-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  font-size: var(--fs-s);
+}
+.projects-row-facts dt { color: var(--text-secondary); }
+.projects-row-facts dd { margin: 0; color: var(--text-primary); }

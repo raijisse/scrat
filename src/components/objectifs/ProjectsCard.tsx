@@ -1,10 +1,16 @@
 import type { WriteProfile } from "../../ScopeContext";
-import { ymLabel, type ProjectLine, type ProjectsView } from "../../utils/projects";
+import type { ProjectPlan } from "../../utils/projectPlan";
+import { kindOf, ymLabel, type ProjectLine, type ProjectsView } from "../../utils/projects";
 import { Button, Card, CardHeader, Gauge, Money } from "../ui";
+import { ProjectHead } from "./ProjectHead";
 import "./ProjectsCard.css";
 
 interface Props {
   view: ProjectsView;
+  /** Plan des lignes du second moteur, par clé ; absent tant que les données de l'autre ne sont pas lues. */
+  plans?: Record<string, ProjectPlan>;
+  /** Ouvre la page d'un projet (Immobilier, Patrimoine, épinglé). */
+  onOpen?: (l: ProjectLine) => void;
   /** Personne de la vue perso (sa part d'un projet commun). */
   selfId: string;
   isFoyer: boolean;
@@ -24,7 +30,7 @@ interface Props {
  * choisi, et le €/mois qui tient la date s'il est en retard. La vue foyer
  * se lit seulement.
  */
-export function ProjectsCard({ view, selfId, isFoyer, reserve, write, onNew, onEdit, onDone, onReserve, currency }: Props) {
+export function ProjectsCard({ view, plans = {}, onOpen, selfId, isFoyer, reserve, write, onNew, onEdit, onDone, onReserve, currency }: Props) {
   const empty = view.projects.length === 0;
   // La réserve se règle même sans projet ; en lecture, seulement si elle existe.
   const reserveNode = write.canWrite ? (
@@ -42,7 +48,7 @@ export function ProjectsCard({ view, selfId, isFoyer, reserve, write, onNew, onE
       {!empty && (
         <ul className="projects-rows" aria-label="Projets en cours">
           {view.projects.map((l) => (
-            <Row key={l.key} l={l} selfId={selfId} isFoyer={isFoyer} canWrite={write.canWrite} onEdit={onEdit} onDone={onDone} currency={currency} />
+            <Row key={l.key} l={l} plan={plans[l.key]} onOpen={onOpen} selfId={selfId} isFoyer={isFoyer} canWrite={write.canWrite} onEdit={onEdit} onDone={onDone} currency={currency} />
           ))}
         </ul>
       )}
@@ -57,8 +63,10 @@ export function ProjectsCard({ view, selfId, isFoyer, reserve, write, onNew, onE
   );
 }
 
-function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
+function Row({ l, plan, onOpen, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
   l: ProjectLine;
+  plan?: ProjectPlan;
+  onOpen?: (l: ProjectLine) => void;
   selfId: string;
   isFoyer: boolean;
   canWrite: boolean;
@@ -67,12 +75,14 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
   currency?: string;
 }) {
   const { project } = l;
+  const kind = kindOf(project);
+  if (kind !== "other") return <EngineRow l={l} plan={plan} onOpen={onOpen} currency={currency} />;
   const pct = project.amount !== null && project.amount > 0 ? Math.min(100, (l.saved / project.amount) * 100) : 0;
   return (
     <li className="projects-row">
       <div className="projects-row-top">
-        {canWrite ? (
-          <button type="button" className="projects-row-label projects-row-edit" onClick={() => onEdit(l.key)}>
+        {canWrite || (l.pinned && onOpen) ? (
+          <button type="button" className="projects-row-label projects-row-edit" onClick={() => (l.pinned && onOpen ? onOpen(l) : onEdit(l.key))}>
             {project.label}
           </button>
         ) : (
@@ -87,6 +97,7 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
           )}
         </span>
       </div>
+      {l.pinned && (plan ? <ProjectHead plan={plan} currency={currency} compact /> : <p className="projects-row-pace">…</p>)}
       <Gauge value={pct} size={8} label={project.label} />
       <p className="projects-row-pace">
         {l.arrival && `${ymLabel(l.arrival)} · `}
@@ -108,6 +119,69 @@ function Row({ l, selfId, isFoyer, canWrite, onEdit, onDone, currency }: {
             C'est fait ?
           </Button>
         </div>
+      )}
+    </li>
+  );
+}
+
+/** Ligne Immobilier ou Patrimoine : la tête du plan, puis le crédit, l'apport et les frais. */
+function EngineRow({ l, plan, onOpen, currency }: { l: ProjectLine; plan?: ProjectPlan; onOpen?: (l: ProjectLine) => void; currency?: string }) {
+  const { project } = l;
+  const property = kindOf(project) === "property";
+  const loan = project.loan ?? null;
+  return (
+    <li className="projects-row">
+      <div className="projects-row-top">
+        <button type="button" className="projects-row-label projects-row-edit" onClick={() => onOpen?.(l)}>
+          {project.label}
+        </button>
+        <span className="projects-row-fig">
+          {plan ? (
+            property ? (
+              <>
+                {project.month && ymLabel(project.month)}
+                {project.month && project.amount !== null && " · "}
+                {project.amount !== null && <Money value={project.amount} currency={currency} compact />}
+              </>
+            ) : (
+              <>
+                <Money value={plan.savings} currency={currency} compact />
+                {project.amount !== null && (
+                  <span className="projects-row-of">
+                    {" "}/ <Money value={project.amount} currency={currency} compact />
+                  </span>
+                )}
+              </>
+            )
+          ) : (
+            "…"
+          )}
+        </span>
+      </div>
+      {plan ? <ProjectHead plan={plan} currency={currency} compact /> : <p className="projects-row-pace">…</p>}
+      {plan && property && (
+        <dl className="projects-row-facts">
+          {loan && (
+            <div>
+              <dt>Crédit</dt>
+              <dd>
+                <Money value={plan.payment} currency={currency} />/mois · {String(Math.round(loan.rate * 1e4) / 100).replace(".", ",")}&#8239;% · {Math.round(loan.months / 12)} ans
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Apport</dt>
+            <dd>
+              <Money value={plan.resale + plan.savings} currency={currency} compact />
+            </dd>
+          </div>
+          <div>
+            <dt>Frais de notaire</dt>
+            <dd>
+              <Money value={plan.notary} currency={currency} compact />
+            </dd>
+          </div>
+        </dl>
       )}
     </li>
   );

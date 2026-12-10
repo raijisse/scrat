@@ -5,6 +5,7 @@ import type { ProjectLine, ProjectsView } from "../../../utils/projects";
 
 const invokeMock = vi.fn();
 vi.mock("../../../invoke-adapter", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+import { projectPlan } from "../../../utils/projectPlan";
 import { ProjectsCard } from "../ProjectsCard";
 import { ReserveSheet } from "../ReserveSheet";
 
@@ -87,6 +88,70 @@ describe("ProjectsCard", () => {
     unmount();
     render(<ProjectsCard view={view()} selfId="camille" isFoyer reserve={0} write={readOnly} {...handlers()} />);
     expect(text()).not.toContain("Réserve");
+  });
+});
+
+describe("ProjectsCard, second engine", () => {
+  const flat = (v: number) => Array.from({ length: 1201 }, () => v);
+  const mk = (o: Partial<Parameters<typeof projectPlan>[0]>) =>
+    projectPlan({ price: null, month: null, notaryRate: 0.075, loan: { rate: 0.04, months: 300, payment: 2000, principal: null }, savings: flat(200_000), resale: flat(50_000), today: "2026-12-10", ...o });
+  const house = (): Project => ({ ...project("maison", 600_000, "2029-06"), label: "Maison", kind: "property", loan: { rate: 0.04, months: 300, payment: 2000, principal: null } });
+  const render1 = (lines: ProjectLine[], plans: Record<string, ReturnType<typeof mk>>, onOpen = vi.fn()) =>
+    render(<ProjectsCard view={view(...lines)} plans={plans} selfId="camille" isFoyer={false} reserve={0} write={canWrite} onOpen={onOpen} {...handlers()} />);
+
+  it("lists the pinned house before the earlier watch, with head, credit, contribution and notary", () => {
+    const maison = line(house(), { pinned: true });
+    const montre = line(project("montre", 5000, "2027-01"));
+    render1([maison, montre], { "camille:maison": mk({ price: 600_000, month: "2029-06" }) });
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Maison");
+    expect(rows[1]).toHaveTextContent("Montre");
+    expect(text()).toContain("Ilmanque15k€");
+    expect(text()).not.toContain("Épargneenplus");
+    expect(text()).toContain("Crédit2000€/mois·4%·25ans");
+    expect(text()).toContain("Apport250k€");
+    expect(text()).toContain("Fraisdenotaire45k€");
+    expect(text()).toContain("juin2029");
+  });
+
+  it("tapping a property, a net_worth or a pinned line opens its page; others open the sheet", () => {
+    const onOpen = vi.fn();
+    const h = handlers();
+    const maison = line(house(), { pinned: true });
+    const patrimoine = line({ ...project("objectif-patrimoine", 250_000, null), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
+    const montre = line({ ...project("montre", 5000, "2028-12"), label: "Montre" });
+    render(<ProjectsCard view={view(maison, patrimoine, montre)} plans={{ "camille:maison": mk({ price: 600_000, month: "2029-06" }), "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0 }) }}
+      selfId="camille" isFoyer={false} reserve={0} write={canWrite} onOpen={onOpen} {...h} />);
+    fireEvent.click(screen.getByRole("button", { name: "Maison" }));
+    expect(onOpen).toHaveBeenCalledWith(maison);
+    fireEvent.click(screen.getByRole("button", { name: "Objectif patrimoine" }));
+    expect(onOpen).toHaveBeenCalledWith(patrimoine);
+    fireEvent.click(screen.getByRole("button", { name: "Montre" }));
+    expect(h.onEdit).toHaveBeenCalledWith("camille:montre");
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("a net_worth line: measure over amount and the possible date", () => {
+    const p = line({ ...project("objectif-patrimoine", 250_000, null), label: "Objectif patrimoine", kind: "net_worth" }, { key: "camille:objectif-patrimoine" });
+    render1([p], { "camille:objectif-patrimoine": mk({ price: 250_000, loan: null, notaryRate: 0, savings: flat(260_000), resale: [] }) });
+    expect(text()).toContain("260k€/250k€");
+    expect(text()).toContain("déc.2026");
+  });
+
+  it("a pinned « other » line keeps its rows and adds the head", () => {
+    const montre = line(project("montre", 5000, "2028-12"), { pinned: true, saved: 1000, monthly: 167 });
+    render1([montre], { "camille:montre": mk({ price: 5000, month: "2028-12", loan: null, notaryRate: 0, savings: flat(1000), resale: [] }) });
+    expect(text()).toContain("1000/5000€");
+    expect(text()).toContain("Ilmanque");
+  });
+
+  it("shows « … » for a line without a plan while the data is incomplete, never a partial figure", () => {
+    const maison = line(house(), { pinned: true });
+    render1([maison], {});
+    expect(text()).toContain("…");
+    expect(text()).not.toContain("Ilmanque");
+    expect(text()).not.toContain("Crédit");
+    expect(text()).not.toContain("Apport");
   });
 });
 

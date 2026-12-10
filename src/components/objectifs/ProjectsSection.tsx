@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../AppDataContext";
 import { useWriteProfile } from "../../ScopeContext";
 import type { PersonData } from "../../utils/projects";
@@ -6,13 +7,17 @@ import { FinishProjectSheet } from "./FinishProjectSheet";
 import { ProjectSheet } from "./ProjectSheet";
 import { ProjectsCard } from "./ProjectsCard";
 import { ReserveSheet } from "./ReserveSheet";
+import { usePlansOf } from "./useProjectPlans";
 import { useProjectsView } from "./useProjectsView";
 
 type Open = { kind: "reserve" } | { kind: "new" } | { kind: "edit"; key: string } | { kind: "done"; key: string } | null;
 
 /** Objectifs, 3e bloc : la carte des projets et ses feuilles. */
 export function ProjectsSection({ currency }: { currency?: string }) {
-  const { view, people, selfId, isFoyer, incomplete, refresh } = useProjectsView();
+  const pv = useProjectsView();
+  const { view, people, selfId, isFoyer, incomplete, refresh } = pv;
+  const { plans } = usePlansOf(pv);
+  const navigate = useNavigate();
   const write = useWriteProfile();
   const { profiles } = useAppData();
   const names = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
@@ -31,6 +36,8 @@ export function ProjectsSection({ currency }: { currency?: string }) {
     <>
       <ProjectsCard
         view={view}
+        plans={plans}
+        onOpen={(l) => navigate(`/objectifs/projet/${l.profileId}/${l.project.id}`)}
         selfId={selfId}
         isFoyer={isFoyer}
         reserve={reserve}
