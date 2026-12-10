@@ -1,39 +1,17 @@
 import { useMemo, useState } from "react";
-import { invoke } from "../invoke-adapter";
 import { useAppData } from "../AppDataContext";
 import { joinNames, splitScopedId, useScope, useWriteProfile } from "../ScopeContext";
 import { AnnualTargetCard } from "../components/AnnualTargetCard";
 import { FoyerGoalHead, GoalLines, ProfileGoalHead, type FoyerGoalLine } from "../components/objectifs/GoalHead";
 import { LongTermCard, type ProjectionCardMember } from "../components/objectifs/LongTermCard";
 import { ProjectsSection } from "../components/objectifs/ProjectsSection";
-import type { RateSetting } from "../components/objectifs/Hypotheses";
-import type { PaceRuleItem } from "../components/objectifs/PaceRules";
-import { useMemberData } from "../components/point/useMemberData";
+import { useProjectionMembers } from "../components/objectifs/useProjectionMembers";
 import { PageHeader } from "../components/ui";
-import type { Account, Projection } from "../types";
 import { annualObjectives, annualPace, goalModel, monthLabel, type GoalModel } from "../utils/objectives";
 import { jointMonthsToTarget } from "../utils/projections";
-import { livretStreams } from "../utils/livrets";
-import { lastCash } from "../utils/cash";
 import { todayLocalIso } from "../utils/dates";
 import { withPlans } from "../utils/plans";
 import "./ObjectifsPage.css";
-
-const settingOf = (enabled: boolean | undefined, rate: number | undefined): RateSetting => ({ on: !!enabled, rate: rate ?? 0.03 });
-const effective = (s: RateSetting): number | null => (s.on && s.rate > 0 ? s.rate : null);
-
-/** Les mois du rythme de chaque compte, pour la règle des versements hors rythme (P3). */
-function paceItemsOf(projection: Projection | null, accounts: Account[], opts: { profileId?: string; prefix?: string } = {}): PaceRuleItem[] {
-  return (projection?.per_account ?? []).flatMap((a) => {
-    const label = accounts.find((x) => x.id === a.account_id)?.label ?? a.account_id;
-    return (a.pace_months ?? []).map((pm) => ({
-      ...(opts.profileId ? { profileId: opts.profileId } : {}),
-      accountId: splitScopedId(a.account_id)?.localId ?? a.account_id,
-      label: opts.prefix ? `${opts.prefix} · ${label}` : label,
-      pm,
-    }));
-  });
-}
 
 /**
  * Objectifs, en deux blocs (Régis, 30/11) : le long terme (l'objectif posé sur
@@ -42,19 +20,12 @@ function paceItemsOf(projection: Projection | null, accounts: Account[], opts: {
  */
 export function ObjectifsPage() {
   const {
-    ultimateTarget, netWorth, projection, properties, propertyUpdates, loans, currency, projectionInterestEnabled,
-    projectionInterestRate, accounts, entries, history, accountHistory, profiles, envelopeSummaries, reload, plans = [], allPositions = [],
-    currentProfile,
+    ultimateTarget, projection, properties, propertyUpdates, loans, currency, accounts, entries, history, accountHistory, profiles, reload,
+    plans = [], allPositions = [],
   } = useAppData();
   const { isFoyer, members } = useScope();
   const write = useWriteProfile();
   const year = new Date().getFullYear();
-  const [memberVersion, setMemberVersion] = useState(0);
-  const memberData = useMemberData(isFoyer ? members.map((m) => m.id) : [], memberVersion);
-  /** Rendement réglé pendant le geste (curseur) : la carte objectif et la courbe suivent avant l'écriture. */
-  const [pending, setPending] = useState<Record<string, RateSetting>>({});
-  /** Apports supposés de chacun (« et si… ») : la courbe et la phrase de l'objectif les suivent. */
-  const [apports, setApports] = useState<Record<string, number | undefined>>({});
   const [now] = useState(() => new Date());
 
   const summary = useMemo(
@@ -69,10 +40,6 @@ export function ObjectifsPage() {
   const planned = useMemo(() => withPlans(projection, plans, todayLocalIso(), allPositions), [projection, plans, allPositions]);
   // La couleur de « +X / Y » : le rythme de la projection, plans compris, prolongé au 31 décembre.
   const pace = useMemo(() => (summary.total ? annualPace(summary, planned.projection, todayLocalIso()) : null), [summary, planned]);
-  const livrets = useMemo(
-    () => livretStreams(accounts, planned.projection, envelopeSummaries, todayLocalIso(), (id) => lastCash(id, entries, accounts)),
-    [accounts, planned, envelopeSummaries, entries],
-  );
   const order = members.map((m) => m.id);
   const owner = isFoyer
     ? (id: string) => {
@@ -82,58 +49,7 @@ export function ObjectifsPage() {
       }
     : undefined;
 
-  const selfId = currentProfile || members[0]?.id || "";
-  const selfSetting = pending[selfId] ?? settingOf(projectionInterestEnabled, projectionInterestRate);
-
-  // Une personne en profil ; chacun en foyer, avec ses propres données (P2).
-  const projectionMembers: ProjectionCardMember[] = useMemo(() => {
-    const today = todayLocalIso();
-    if (!isFoyer) {
-      return [{
-        id: selfId, name: members[0]?.name ?? "", data: trendData, netWorth, projection: planned.projection, livrets,
-        source: planned.source, setting: selfSetting, rate: effective(selfSetting), writable: write.canWrite,
-      }];
-    }
-    return members.flatMap((m) => {
-      const d = memberData[m.id];
-      if (!d) return [];
-      const p = withPlans(d.projection, d.plans ?? [], today, d.positions ?? []);
-      const setting = pending[m.id] ?? settingOf(d.projection_interest_enabled, d.projection_interest_rate);
-      return [{
-        id: m.id, name: m.name,
-        data: { history: d.history ?? [], accounts: d.accounts ?? [], entries: d.entries ?? [], account_history: d.account_history ?? {},
-          properties: d.properties ?? [], property_updates: d.property_updates ?? [], loans: d.loans ?? [] },
-        netWorth: d.net_worth, projection: p.projection,
-        livrets: livretStreams(d.accounts ?? [], p.projection, d.envelope_summaries ?? [], today),
-        source: p.source, setting, rate: effective(setting), writable: !write.blocked,
-      }];
-    });
-  }, [isFoyer, selfId, members, trendData, netWorth, planned, livrets, selfSetting, write.canWrite, write.blocked, memberData, pending]);
-
-  // En foyer, la courbe attend les données de chacun (sinon : la courbe seule, sans projection).
-  const membersReady = !isFoyer || projectionMembers.length === members.length;
-
-  const paceItems: PaceRuleItem[] = isFoyer
-    ? members.flatMap((m) => {
-        const d = memberData[m.id];
-        if (!d) return [];
-        const p = withPlans(d.projection, d.plans ?? [], todayLocalIso(), d.positions ?? []).projection;
-        return paceItemsOf(p, d.accounts ?? [], { profileId: m.id, prefix: m.name });
-      })
-    : paceItemsOf(projection, accounts);
-
-  const refresh = async () => {
-    await reload();
-    if (isFoyer) setMemberVersion((v) => v + 1);
-  };
-
-  const onRate = (id: string, setting: RateSetting, commit: boolean) => {
-    setPending((p) => ({ ...p, [id]: setting }));
-    if (!commit) return;
-    void invoke("set_projection_interest", { ...(isFoyer ? { profileId: id } : {}), enabled: setting.on, rate: setting.rate })
-      .then(refresh)
-      .catch((err) => console.error("[scrat] set_projection_interest failed", err));
-  };
+  const { members: projectionMembers, ready: membersReady, paceItems, onRate, apports, setApports, refresh, memberData, selfId } = useProjectionMembers();
 
   // L'objectif de chacun, même moteur que la courbe (memberCurve) : mêmes flux, mêmes apports supposés.
   const goals = useMemo(() => {
@@ -187,7 +103,7 @@ export function ObjectifsPage() {
         preview={preview || undefined}
         target={chartTarget}
         apports={apports}
-        onApports={(id, v) => setApports((a) => ({ ...a, [id]: v }))}
+        onApports={setApports}
         now={now}
       />
       <AnnualTargetCard summary={summary} pace={pace} currency={currency} year={year} onChanged={() => void reload()} write={write} owner={owner} />
