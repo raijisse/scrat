@@ -1,7 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { DailyPoint } from "../../types";
 import { buildChartPoints, downsample, withProjection } from "../../utils/chartSeries";
-import { monthLabel } from "../../utils/objectives";
 import { impliedReturn, projectLinear, trendHistory } from "../../utils/projections";
 import type { RichText as RichParts } from "../../utils/richText";
 import { useIsPhone } from "../../platform";
@@ -64,11 +63,7 @@ interface Props {
   head?: ReactNode;
   /** Ancre de la carte dans la page. */
   id?: string;
-  /** La phrase de l'objectif, en tête de la feuille des hypothèses (téléphone). */
-  preview?: ReactNode;
-  /** La cible tracée sur la courbe, et le mois où la projection l'atteint (null : hors d'atteinte). */
-  target?: { value: number; months: number | null } | null;
-  /** Apports supposés de chacun (« et si… ») : la courbe ET la phrase les suivent. */
+  /** Apports supposés de chacun (« et si… ») : la courbe les suit. */
   apports: Record<string, number | undefined>;
   onApports: (id: string, monthly: number | undefined) => void;
   now: Date;
@@ -76,7 +71,6 @@ interface Props {
 
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const monthYear = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
-const timeOf = (iso: string) => new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)).getTime();
 
 function sourceOf(members: ProjectionMember[]): ContributionSource {
   const s = new Set(members.map((m) => m.source));
@@ -84,15 +78,15 @@ function sourceOf(members: ProjectionMember[]): ContributionSource {
 }
 
 /**
- * Le long terme en un bloc (30/11) : l'objectif en tête, posé sur la courbe
- * (ligne de cible, mois où la projection l'atteint), puis les hypothèses —
- * une feuille au téléphone, une colonne à l'ordinateur. Courbe et phrase
- * sortent du même moteur (memberCurve = goalStreams) : pour chaque personne,
- * versements et gains moyens par compte sur 12 mois, hors mois exceptionnels,
- * ou ses versements au rendement supposé. Le foyer est la somme de chacun.
+ * La projection du patrimoine en un bloc : la courbe réelle puis projetée,
+ * puis les hypothèses — une feuille au téléphone, une colonne à l'ordinateur.
+ * La courbe sort du moteur des projets (memberCurve = goalStreams) : pour
+ * chaque personne, versements et gains moyens par compte sur 12 mois, hors
+ * mois exceptionnels, ou ses versements au rendement supposé. Le foyer est la
+ * somme de chacun.
  */
 export function LongTermCard({
-  data, members, isFoyer = false, currency, onRate, paceItems = [], onPaceChange = () => {}, head, id, preview, target, apports, onApports, now,
+  data, members, isFoyer = false, currency, onRate, paceItems = [], onPaceChange = () => {}, head, id, apports, onApports, now,
 }: Props) {
   const phone = useIsPhone();
   const [horizon, setHorizonState] = useState<Horizon>(readHorizon);
@@ -149,11 +143,6 @@ export function LongTermCard({
     ? "Versements et gains moyens de chaque compte sur 12 mois, hors mois exceptionnels, plus le capital remboursé des prêts."
     : `Placements au rendement supposé, fourchette ± 2 points${members.some((m) => m.livrets.length) ? ", livrets à leur taux" : ""}${isFoyer ? " ; le foyer est la somme de chacun" : ""}.`;
 
-  // La cible sur la courbe ; le point daté seulement dans l'horizon, en euros courants.
-  const k = target?.months;
-  const at = curve && k != null && k > 0 && k <= months && !real ? curve.points[k]?.date : undefined;
-  const chartTarget = target ? { value: target.value, ...(at ? { at: timeOf(at), label: monthLabel(now, k!) } : {}) } : undefined;
-
   const hypMembers = members.map((m) => ({
     id: m.id,
     name: m.name,
@@ -182,7 +171,7 @@ export function LongTermCard({
       currency={currency}
       layout={layout}
       implied={implied}
-      preview={layout === "sheet" ? <>{preview}{headlineEl}</> : undefined}
+      preview={layout === "sheet" ? headlineEl : undefined}
     />
   );
 
@@ -201,12 +190,11 @@ export function LongTermCard({
             <EmptyState compact icon="trend" title="Projection dès 3 mois de relevés." />
           ) : (
             <>
-              <NetWorthAreaChart data={series} currency={currency} height={260} axisY target={chartTarget} />
+              <NetWorthAreaChart data={series} currency={currency} height={260} axisY />
               <ul className="proj-legend" aria-hidden="true">
                 <li><i className="proj-sw proj-sw--past" />Patrimoine</li>
                 <li><i className="proj-sw proj-sw--proj" />Projection</li>
                 {ranged && <li><i className="proj-sw proj-sw--band" />Fourchette</li>}
-                {target && <li><i className="proj-sw proj-sw--target" />Objectif</li>}
               </ul>
               {headlineEl}
               {phone && hypotheses("sheet")}

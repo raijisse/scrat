@@ -181,21 +181,6 @@ export function monthlyGap(inputs: ProjectionStreams, months: number): number | 
   return (inputs.target - total) / annuity;
 }
 
-/**
- * Mois où la SOMME de plusieurs patrimoines atteint `target` (lot D, P2 :
- * « Ensemble atteint vers… »), chacun avec ses flux et son hypothèse. 0 si
- * déjà atteint, null au-delà de `max` mois.
- */
-export function jointMonthsToTarget(streams: Omit<ProjectionStreams, "target">[], target: number, max = 1200): number | null {
-  const start = streams.reduce((t, s) => t + s.financialStart + s.realEstateStart + new Livrets(s.livrets).total, 0);
-  if (start >= target) return 0;
-  const series = streams.map((s) => streamTotals(s, max));
-  for (let m = 1; m <= max; m++) {
-    if (series.reduce((t, s) => t + s[m - 1], 0) >= target) return m;
-  }
-  return null;
-}
-
 /** Fourchette de la projection (lot D, P4) : le rendement supposé ± 2 points
  *  (plancher 0 %), appliqué aux placements seuls. Pas de Monte-Carlo : des
  *  volatilités inventées donneraient une fausse précision. */

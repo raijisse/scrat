@@ -1,17 +1,13 @@
 import type { Account, DashboardData, DashboardLoan, Projection, Property, PropertyUpdate } from "../types";
 import { accountPeriod } from "./growth";
-import {
-  computeMonthlyContributions, computeSavingsMonthlyGrowth, computeYearlyCheckpoints, monthlyGap,
-  monthsToTargetWithInterest, streamTotals, type ProjectionStreams, type YearlyCheckpoint,
-} from "./projections";
-import type { RichText } from "./richText";
+import { computeMonthlyContributions, computeSavingsMonthlyGrowth, type ProjectionStreams } from "./projections";
 import { monthlyRepayments } from "./propertyEquity";
 import { localIsoDate } from "./dates";
 import type { LivretStream } from "./livrets";
 
 /**
  * Objectifs : l'objectif de l'année par compte (un SOLDE à atteindre au
- * 31 décembre, cf. projection.rs) et la phrase de l'objectif long terme.
+ * 31 décembre, cf. projection.rs) et les flux de la projection du patrimoine.
  * Fonctions pures, dates « AAAA-MM-JJ ».
  */
 
@@ -147,77 +143,7 @@ export function progressLabel(pct: number | null, reached: boolean, fmt: (n: num
   return pct <= 200 ? `${fmt(pct)} · atteint` : "atteint";
 }
 
-// ─── Objectif long terme ─────────────────────────────────────────────────────
-
-const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-
-/** « juil. 2028 » pour le mois `months` après `now`. */
-export function monthLabel(now: Date, months: number): string {
-  const d = new Date(now.getFullYear(), now.getMonth() + months, 1);
-  return `${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
-}
-
-/** « 2 ans 3 mois », « 14 mois », « 3 ans ». */
-export function formatDuration(months: number): string {
-  if (months < 24) return `${months} mois`;
-  const years = Math.floor(months / 12);
-  const rem = months % 12;
-  return rem > 0 ? `${years} ans ${rem} mois` : `${years} ans`;
-}
-
-export interface GoalSentenceInput {
-  /** Mois avant d'atteindre la cible au rythme retenu ; 0 = atteinte ; null = hors d'atteinte. */
-  paceMonths: number | null;
-  /** Mois jusqu'à l'échéance (null sans date cible). */
-  deadlineMonths: number | null;
-  /** Taux appliqué (null = rythme actuel, sans hypothèse de rendement). */
-  rate: number | null;
-  /** « 4 %/an » déjà formaté (fmtPct). */
-  rateLabel?: string;
-  now: Date;
-  /** false : sans « au rythme actuel » ni « avec X %/an » (dits à côté). */
-  how?: boolean;
-}
-
-/**
- * Une seule phrase, cohérente (calc09) : la date d'atteinte, le mode de calcul,
- * et sa position par rapport à l'échéance — au lieu de « 3 ans 9 mois restants »
- * juxtaposé à « Au rythme actuel : 20 mois ✓ », qui se lisaient comme une
- * contradiction.
- */
-export function goalSentence({ paceMonths, deadlineMonths, rate, rateLabel, now, how: withHow = true }: GoalSentenceInput): {
-  text: string;
-  tone: "reached" | "ahead" | "late" | "none";
-} {
-  if (paceMonths === 0) return { text: "Objectif atteint.", tone: "reached" };
-  const how = !withHow ? "" : rate != null && rate > 0 ? ` avec ${rateLabel ?? `${rate * 100} %/an`}` : " au rythme actuel";
-  const deadline = deadlineMonths != null ? monthLabel(now, deadlineMonths) : null;
-  // Le constat, sans injonction ; l'échéance n'est pas redite entre
-  // parenthèses (elle est affichée à côté de la phrase, avec son année).
-  if (paceMonths == null) {
-    return {
-      text: `Hors d'atteinte${how}${deadline ? ` d'ici ${deadline}` : ""}.`,
-      tone: "none",
-    };
-  }
-  const when = monthLabel(now, paceMonths);
-  if (deadlineMonths == null) return { text: `Atteint vers ${when}${how}.`, tone: "ahead" };
-  if (deadlineMonths <= 0) return { text: `Atteint vers ${when}${how}, après l'échéance passée.`, tone: "late" };
-  const gap = deadlineMonths - paceMonths;
-  if (gap === 0) return { text: `Atteint vers ${when}${how}, pile à l'échéance.`, tone: "ahead" };
-  return gap > 0
-    ? { text: `Atteint vers ${when}${how}, ${formatDuration(gap)} avant l'échéance.`, tone: "ahead" }
-    : { text: `Atteint vers ${when}${how}, ${formatDuration(-gap)} après l'échéance.`, tone: "late" };
-}
-
-/** Mois entiers entre `now` et une date « AAAA-MM-JJ » (calendrier). */
-export function monthsUntil(iso: string, now: Date): number {
-  const y = Number(iso.slice(0, 4));
-  const m = Number(iso.slice(5, 7)) - 1;
-  return (y - now.getFullYear()) * 12 + (m - now.getMonth());
-}
-
-// ─── Modèle d'un objectif long terme ─────────────────────────────────────────
+// ─── Flux de la projection du patrimoine ─────────────────────────────────────
 
 export interface GoalInput {
   target: { amount: number; target_date: string | null };
@@ -234,26 +160,6 @@ export interface GoalInput {
   now: Date;
   /** Versements mensuels supposés (« et si je versais… ») à la place des siens. */
   apports?: number;
-}
-
-/** L'effort qui tient l'échéance (lot D, P1) : versements mensuels qui
- *  suffisent, et ceux d'aujourd'hui (programmés ou rythme moyen). */
-export interface GoalEffort {
-  needed: number;
-  current: number;
-}
-
-export interface GoalModel {
-  current: number;
-  target: number;
-  pct: number;
-  paceMonths: number | null;
-  deadlineMonths: number | null;
-  checkpoints: YearlyCheckpoint[];
-  /** null : pas d'échéance à venir, ou objectif déjà atteint. */
-  effort: GoalEffort | null;
-  /** Les flux du modèle (pour sommer plusieurs objectifs, cf. jointMonthsToTarget). */
-  streams: ProjectionStreams;
 }
 
 /**
@@ -280,58 +186,4 @@ export function goalStreams({ target, netWorth, projection, properties, property
     annualRate: r,
     livrets: ls,
   };
-}
-
-/** Où en est l'objectif long terme, quand il sera atteint, et l'effort mensuel
- *  qui tient son échéance (même modèle, inversé). */
-export function goalModel(input: GoalInput): GoalModel {
-  const { target, netWorth, projection, now } = input;
-  const current = netWorth?.total ?? 0;
-  const streams = goalStreams(input);
-  const paceMonths = monthsToTargetWithInterest(streams);
-  const deadlineMonths = target.target_date ? monthsUntil(target.target_date, now) : null;
-  const gap = paceMonths !== 0 && deadlineMonths != null ? monthlyGap(streams, deadlineMonths) : null;
-  const paid = input.apports ?? computeMonthlyContributions(projection);
-  return {
-    current,
-    target: target.amount,
-    pct: target.amount > 0 ? (current / target.amount) * 100 : 0,
-    paceMonths,
-    deadlineMonths,
-    checkpoints: computeYearlyCheckpoints(streams, now),
-    effort: gap == null ? null : { needed: paid + gap, current: paid },
-    streams,
-  };
-}
-
-/**
- * La couleur de l'objectif long terme, même règle que l'année (paceTone) : le
- * patrimoine projeté à l'échéance contre la cible, « proche » quand il manque
- * au plus 10 % du chemin qui reste à faire. Sans échéance : atteignable ou non.
- */
-export function goalTone(model: GoalModel): PaceTone {
-  if (model.paceMonths === 0) return "ok";
-  const d = model.deadlineMonths;
-  if (d == null) return model.paceMonths != null ? "ok" : "far";
-  if (d <= 0) return "far";
-  const expected = streamTotals(model.streams, d)[d - 1];
-  return paceTone(expected, model.target, model.target - model.current);
-}
-
-/** Arrondi d'affichage de l'effort : à la dizaine d'euros supérieure (ce qui
- *  « suffit » ne doit pas manquer de quelques euros). */
-const tens = (x: number) => Math.ceil(x / 10 - 1e-9) * 10;
-
-/**
- * La ligne de l'effort, sous la phrase de l'objectif : « 490 €/mois
- * suffisent · tu verses 755 € » ou « Il manque 210 €/mois ». `who` : le
- * prénom en vue foyer (« Sam verse »), absent pour soi (« tu verses »), null
- * pour ne pas dire ce qu'on verse (la ligne Hypothèses le dit déjà).
- */
-export function effortParts(effort: GoalEffort, who?: string | null): RichText {
-  const pays: RichText =
-    who !== null && effort.current >= 0.5 ? [` · ${who ? `${who} verse` : "tu verses"} `, { money: effort.current }] : [];
-  if (effort.needed > effort.current + 0.5) return ["Il manque ", { money: tens(effort.needed - effort.current) }, "/mois"];
-  if (effort.needed <= 0) return ["Aucun versement nécessaire", ...pays];
-  return [{ money: Math.min(tens(effort.needed), Math.round(effort.current)) }, "/mois suffisent", ...pays];
 }

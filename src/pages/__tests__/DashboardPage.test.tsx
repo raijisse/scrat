@@ -55,7 +55,6 @@ function appData(d: DashboardData, over: Record<string, unknown> = {}) {
     taxSavings: d.tax_savings,
     households: d.households,
     allPositions: d.positions,
-    ultimateTarget: d.ultimate_target,
     snapshots: d.snapshots,
     currency: "EUR",
     reload,
@@ -525,7 +524,7 @@ describe("Accueil — états vides et téléphone", () => {
     mockAppData = appData(camille, {
       accounts: [], entries: [], history: [], accountHistory: {}, properties: [], propertyUpdates: [],
       netWorth: { total: 0, total_savings: 0, total_equity: 0, latent_exit_tax: 0, properties: [] },
-      periodPerf: null, allocation: null, envelopeSummaries: [], maturities: [], ultimateTarget: null,
+      periodPerf: null, allocation: null, envelopeSummaries: [], maturities: [],
     });
     renderHome("camille");
     expect(screen.getByText("Commence par ajouter un compte")).toBeInTheDocument();

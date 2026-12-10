@@ -54,9 +54,6 @@
 .proj-sw--proj {
   border-top-style: dashed;
 }
-.proj-sw--target {
-  border-top: 1.5px dotted var(--violet);
-}
 .proj-sw--band {
   height: 10px;
   border: 0;

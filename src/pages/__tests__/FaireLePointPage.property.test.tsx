@@ -47,7 +47,7 @@ beforeEach(() => {
       statement("u9", "2026-09-28", 263019.48),
       statement("u10", "2026-10-28", 262034.49),
     ],
-    projection: null, history: [], accountHistory: {}, netWorth: { total: 49000 }, ultimateTarget: null,
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 49000 },
     reload,
   };
 });

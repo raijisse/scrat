@@ -12,7 +12,6 @@ const history = Array.from({ length: 400 }, (_, i) => {
 const baseData = {
   accounts: [{ id: "pea", label: "PEA", initial_balance: 0, target: 23000, color: "", target_history: {}, envelope_type: "pea" }],
   entries: [],
-  ultimateTarget: { amount: 500000, target_date: null },
   projection: { total_current: 18000, total_target: 23000, per_account: [], estimated_target_date: null },
   netWorth: { total: 18000, total_savings: 18000, total_equity: 0, latent_exit_tax: 0, properties: [] },
   properties: [], propertyUpdates: [], currency: "EUR", reload: vi.fn(),

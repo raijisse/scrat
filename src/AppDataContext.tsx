@@ -16,7 +16,7 @@ import {
 } from "./ScopeContext";
 import type {
   Account, Allocation, Entry, EnvelopeSummary, Projection, MonthlySnapshot, Property, PropertyUpdate,
-  NetWorth, Profile, UltimateTarget, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
+  NetWorth, Profile, DashboardData, Portfolio, Position, Household, TaxSaving, CeilingStatus, MaturityStatus,
   DailyPoint, PeriodPerf, DividendReceived, PerfStat, BenchmarkLevels, OperationRecord, DashboardLoan, RecurringPlan, DueOccurrence, Project, ProjectPart, Subscription,
 } from "./types";
 
@@ -42,7 +42,6 @@ interface AppData {
   snapshots: MonthlySnapshot[];
   properties: Property[];
   netWorth: NetWorth | null;
-  ultimateTarget: UltimateTarget | null;
   projectionInterestEnabled: boolean;
   projectionInterestRate: number;
   portfolios: Record<string, Portfolio>;
@@ -213,7 +212,6 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
   const [snapshots, setSnapshots] = useState<MonthlySnapshot[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [netWorth, setNetWorth] = useState<NetWorth | null>(null);
-  const [ultimateTarget, setUltimateTarget] = useState<UltimateTarget | null>(null);
   const [projectionInterestEnabled, setProjectionInterestEnabled] = useState(false);
   const [projectionInterestRate, setProjectionInterestRate] = useState(0.03);
   const [portfolios, setPortfolios] = useState<Record<string, Portfolio>>({});
@@ -321,7 +319,6 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
       setSnapshots(data.snapshots);
       setProperties(data.properties);
       setNetWorth(data.net_worth);
-      setUltimateTarget(data.ultimate_target);
       setProjectionInterestEnabled(data.projection_interest_enabled ?? false);
       setProjectionInterestRate(data.projection_interest_rate ?? 0.03);
       setPortfolios(data.portfolios ?? {});
@@ -578,7 +575,7 @@ export function AppDataProvider({ children, onMilestone, onCoinCelebrate }: Prov
 
   const value: AppData = {
     profiles, profilesLoaded, currentProfile, loadedProfile, everLoaded, booting, accounts, entries, projection, snapshots,
-    properties, netWorth, ultimateTarget, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
+    properties, netWorth, projectionInterestEnabled, projectionInterestRate, portfolios, portfolioSnapshots,
     allPositions, propertyUpdates, envelopeSummaries, allocation, households, taxSavings, ceilingStatus, maturities, history, accountHistory, accountReturns, periodPerf, benchmarkLevels, dividendsReceived, operations, loans, plans, subscriptions, projects, projectReserve, projectParts, scopeParts, dueOccurrences, tickerZones, currency, loading, offlineNoData, showNewYear, setShowNewYear,
     lastChangedAccountId,
     clearLastChanged: () => setLastChangedAccountId(null),

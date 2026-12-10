@@ -57,7 +57,7 @@ beforeEach(() => {
     dividendsReceived: [{ account_id: "cto", ticker: "MC.PA", date: "2026-12-02", amount: 16.5 }],
     operations: [],
     properties: [], propertyUpdates: [], envelopeSummaries: [],
-    projection: null, history: [], accountHistory: {}, netWorth: { total: 30000 }, ultimateTarget: null,
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 30000 },
     plans: [], dueOccurrences: [],
     reload: vi.fn().mockResolvedValue({}),
   };

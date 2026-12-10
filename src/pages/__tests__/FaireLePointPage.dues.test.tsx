@@ -87,7 +87,7 @@ beforeEach(() => {
     allPositions: [cw8(10), { id: "paeem", account_id: "pea", ticker: "PAEEM", label: "Émergents", shares: 2, avg_cost: 20 } as Position],
     portfolios: { pea: { lines: [{ position: { id: "cw8" }, current_price: 480 }, { position: { id: "paeem" }, current_price: 25 }] } },
     properties: [], propertyUpdates: [], envelopeSummaries: [],
-    projection: null, history: [], accountHistory: {}, netWorth: { total: 15000 }, ultimateTarget: null,
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 15000 },
     plans: [plan("p-livret", "livret", "deposit", 200, 5), plan("p-av", "av", "deposit", 150, 10), plan("p-pea", "pea", "buy", 500, 5, "cw8")],
     dueOccurrences: [ACCOUNT_DUE_IN_STATEMENT, LIVRET_DUE, PEA_DUE, AV_DUE],
     reload,

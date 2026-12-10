@@ -46,7 +46,7 @@ beforeEach(() => {
       { id: "3", account_id: "ldds", date: "2026-11-02", balance: 300, contribution: 0 },
     ],
     allPositions: [], portfolios: {}, properties: [], propertyUpdates: [], envelopeSummaries: [],
-    projection: null, history: [], accountHistory: {}, netWorth: { total: 6300 }, ultimateTarget: null,
+    projection: null, history: [], accountHistory: {}, netWorth: { total: 6300 },
     reload,
   };
 });
@@ -168,7 +168,7 @@ describe("Faire le point — le projet épinglé au récap", () => {
   });
 
   it("avant (au début du point) → après (relu) du projet épinglé, sans l'objectif long terme", async () => {
-    mockData = { ...mockData, scopeParts: [{ profileId: "eva", data: evaRaw(6_000) }], ultimateTarget: { amount: 1, target_date: null } };
+    mockData = { ...mockData, scopeParts: [{ profileId: "eva", data: evaRaw(6_000) }] };
     reload.mockImplementation(async () => {
       mockData = { ...mockData, scopeParts: [{ profileId: "eva", data: evaRaw(7_000) }] };
       return {};
@@ -190,7 +190,7 @@ describe("Faire le point — le projet épinglé au récap", () => {
 
   it("sans projet épinglé : aucune ligne d'objectif, même avec un objectif long terme en base", async () => {
     const raw = { ...evaRaw(6_000), pinned_project: null };
-    mockData = { ...mockData, scopeParts: [{ profileId: "eva", data: raw }], ultimateTarget: { amount: 10_000, target_date: null } };
+    mockData = { ...mockData, scopeParts: [{ profileId: "eva", data: raw }] };
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Commencer/ }));
     await act(async () => {
